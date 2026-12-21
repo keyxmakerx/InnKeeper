@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
+use inn_protocol::{STORY_LIMITS, TurnOrder, Turns};
+use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -11,33 +12,6 @@ use crate::random::Random;
 use crate::text::find_word;
 use crate::work::Work;
 use crate::{Line, Member, Roleplay, Speaker, Style};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum TurnOrder {
-    /// Those named in the last message, then others by how talkative they are.
-    Natural,
-    /// Everyone, in the order of the cast.
-    List,
-    /// Everyone once for each message of the user's, in random order.
-    Pooled,
-    /// Nobody, until the user picks.
-    Manual,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../engine/types/")]
-pub struct Turns {
-    pub order: TurnOrder,
-    /// The most who speak before the user's next turn. A crowded stage would
-    /// otherwise answer every message with dozens of replies.
-    pub most: usize,
-    /// Whether whoever spoke last may speak again straight away.
-    #[serde(default)]
-    #[ts(as = "Option<_>", optional)]
-    pub repeat: bool,
-}
 
 /// Who speaks now, in order: the narrator who voices everyone, or members on
 /// stage who are not muted.
@@ -53,7 +27,7 @@ pub fn next_speakers(scene: &Roleplay, turns: Turns) -> Vec<Speaker> {
 
 fn next_members(scene: &Roleplay, turns: Turns) -> Vec<Uuid> {
     let mut random = Random::new(scene.turn_seed);
-    let last = scene.visible().next_back().map(|(_, line)| line);
+    let last = scene.story().next_back().map(|(_, line)| line);
     let last_speaker = match last.map(|line| line.from) {
         Some(Speaker::Character(id)) if !turns.repeat => Some(id),
         _ => None,
@@ -76,7 +50,7 @@ fn next_members(scene: &Roleplay, turns: Turns) -> Vec<Uuid> {
         TurnOrder::List => ready.iter().map(|member| member.id).collect(),
         TurnOrder::Pooled => {
             let spoken: Vec<Uuid> = scene
-                .visible()
+                .story()
                 .rev()
                 .take_while(|(_, line)| line.from != Speaker::User)
                 .filter_map(|(_, line)| match line.from {
@@ -115,7 +89,7 @@ fn next_members(scene: &Roleplay, turns: Turns) -> Vec<Uuid> {
     if speakers.is_empty() && !ready.is_empty() {
         speakers.push(ready[random.below(ready.len())].id);
     }
-    speakers.truncate(turns.most.max(1));
+    speakers.truncate(turns.most.clamp(1, STORY_LIMITS.turns) as usize);
     speakers
 }
 
@@ -139,7 +113,7 @@ pub enum ArrivalReason {
 /// keys are often everyday words, so that reason suits an offer better than an
 /// automatic entrance.
 pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
-    let Some((_, line)) = scene.visible().next_back() else {
+    let Some((_, line)) = scene.story().next_back() else {
         return Vec::new();
     };
     let named = named_in(line, &scene.cast);
@@ -231,7 +205,7 @@ mod tests {
     use crate::Presence;
     use crate::testing::{line, member, scene};
 
-    fn turns(order: TurnOrder, most: usize) -> Turns {
+    fn turns(order: TurnOrder, most: u32) -> Turns {
         Turns {
             order,
             most,

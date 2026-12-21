@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use crate::{Card, Line, Member, Persona, Presence, Roleplay, Speaker, Style};
+use crate::{Card, Line, Member, Persona, Presence, Present, Roleplay, Speaker, Stamps, Style};
 
 pub fn member(id: u128, name: &str) -> Member {
     Member {
@@ -39,6 +39,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         instructions: None,
         closing: None,
         note: None,
+        stamps: Stamps::Off,
         chat_seed: 1,
         turn_seed: 1,
     }
@@ -55,7 +56,9 @@ pub fn line(from: Speaker, text: &str) -> Line {
         },
         text: text.to_owned(),
         hidden: false,
-        present: Vec::new(),
+        present: Present::Unknown,
         revision: 0,
+        stamp: None,
+        out_of_character: None,
     }
 }

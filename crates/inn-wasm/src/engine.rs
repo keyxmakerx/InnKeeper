@@ -2,7 +2,7 @@
 //! them types. A failure throws the error as JSON text.
 
 use inn_engine::{
-    Aim, Card, ImportedChat, Lorebook, Macros, ModelRef, Roleplay, Room, Speaker, Turns,
+    Aim, Audience, Card, ImportedChat, Lorebook, Macros, ModelRef, Roleplay, Room, Speaker, Turns,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -119,6 +119,44 @@ pub fn estimate_tokens(text: &str) -> usize {
     inn_engine::estimate_tokens(text)
 }
 
+/// Positions in the branch of the messages that may be sent to `audience`.
+#[wasm_bindgen(js_name = messagesFor)]
+pub fn messages_for(scene: &str, audience: &str) -> Answer {
+    let scene: Roleplay = read(scene)?;
+    let messages = scene.messages_for(read::<Audience>(audience)?);
+    write(&messages.map(|(at, _)| at).collect::<Vec<_>>())
+}
+
+#[wasm_bindgen(js_name = answersOutOfCharacter)]
+pub fn answers_out_of_character(scene: &str) -> Answer {
+    write(&read::<Roleplay>(scene)?.answers_out_of_character())
+}
+
+#[wasm_bindgen(js_name = typedOutOfCharacter)]
+pub fn typed_out_of_character(text: &str) -> Option<String> {
+    inn_engine::typed_out_of_character(text)
+}
+
+/// Takes the time and place out of a story reply while it streams.
+#[wasm_bindgen]
+pub struct StampReader(inn_engine::StampReader);
+
+#[wasm_bindgen]
+impl StampReader {
+    #[wasm_bindgen(constructor)]
+    pub fn new(speaker: &str) -> Self {
+        Self(inn_engine::StampReader::new(speaker))
+    }
+
+    pub fn push(&mut self, piece: &str) -> String {
+        self.0.push(piece)
+    }
+
+    pub fn finish(self) -> Answer {
+        write(&self.0.finish())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,8 +174,8 @@ mod tests {
         let scene = format!(
             r#"{{"style":"cast","persona":{{"id":"{id}","name":"Sam"}},"chat_seed":1,"turn_seed":2,
                 "cast":[{{"id":"{id}","card":{{"name":"Ilse"}},"place":"stage"}}],
-                "branch":[{{"id":"{id}","from":"user","name":"Sam","text":"Hello."}},
-                    {{"id":"{id}","from":{{"character":"{id}"}},"name":"Ilse","text":"Hm."}}]}}"#
+                "branch":[{{"id":"{id}","from":"user","name":"Sam","present":"unknown","text":"Hello."}},
+                    {{"id":"{id}","from":{{"character":"{id}"}},"name":"Ilse","present":{{"known":["{id}"]}},"text":"Hm."}}]}}"#
         );
         let turn = |context| {
             format!(
@@ -149,6 +187,8 @@ mod tests {
         assert_eq!(prompt["messages"][0]["role"], "system");
         let error = build_prompt(&scene, &turn(150)).unwrap_err();
         assert!(error.starts_with(r#"{"too_long":{"needed":"#), "{error}");
+        let forgotten = scene.replace(r#""present":"unknown","#, "");
+        assert_eq!(arrivals(&forgotten), Err("\"bad_input\"".into()));
         let speakers = next_speakers(&scene, r#"{"order":"natural","most":3}"#).unwrap();
         assert_eq!(speakers, format!(r#"[{{"character":"{id}"}}]"#));
     }

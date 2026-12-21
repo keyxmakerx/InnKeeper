@@ -4,6 +4,7 @@
  */
 import * as core from "../wasm/inn_wasm";
 import type { Aim } from "./types/Aim";
+import type { Audience } from "./types/Audience";
 import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
 import type { ImportError } from "./types/ImportError";
@@ -19,7 +20,8 @@ import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
 import type { Roleplay } from "./types/Roleplay";
 import type { Speaker } from "./types/Speaker";
-import type { Turns } from "./types/Turns";
+import type { StampedReply } from "./types/StampedReply";
+import type { Turns } from "../protocol/Turns";
 
 export type EngineProblem = ImportError | PromptError | "bad_input" | "bad_output";
 
@@ -83,6 +85,35 @@ export interface Turn {
 
 export const buildPrompt = (scene: Roleplay, turn: Turn) =>
   answer<Prompt>(() => core.buildPrompt(json(scene), json(turn)));
+
+/**
+ * Positions in the branch of the messages that may be sent to `audience`. Every
+ * request that carries messages must choose them with this.
+ */
+export const messagesFor = (scene: Roleplay, audience: Audience) =>
+  answer<number[]>(() => core.messagesFor(json(scene), json(audience)));
+
+/** Whose model answers a message outside the story, unless the user picks. */
+export const answersOutOfCharacter = (scene: Roleplay) =>
+  answer<Speaker | null>(() => core.answersOutOfCharacter(json(scene)));
+
+/**
+ * The words, if the user typed `OOC:` or `((...))`. Only for the message box, at
+ * the moment of sending. Never for text from an AI, a card or a library.
+ */
+export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(text);
+
+/**
+ * Separates the time and place from a story reply. `push` returns the text to
+ * show so far, and `finish` must be called when the reply ends or is stopped.
+ */
+export function readStamp(speaker: string) {
+  const reader = new core.StampReader(speaker);
+  return {
+    push: (piece: string) => reader.push(piece),
+    finish: () => answer<StampedReply>(() => reader.finish()),
+  };
+}
 
 /** Cuts off a leading name, and anything written for someone else. */
 export const tidyReply = (reply: string, speaker: string, others: string[]) =>

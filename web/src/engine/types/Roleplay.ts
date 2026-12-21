@@ -4,6 +4,7 @@ import type { Line } from "./Line";
 import type { Lorebook } from "./Lorebook";
 import type { Member } from "./Member";
 import type { Persona } from "./Persona";
+import type { Stamps } from "./Stamps";
 import type { Style } from "./Style";
 
 export type Roleplay = { style: Style, 
@@ -46,7 +47,7 @@ closing?: string | null,
 /**
  * The author's note.
  */
-note?: DepthNote | null, 
+note?: DepthNote | null, stamps?: Stamps, 
 /**
  * Fixed for the life of the roleplay.
  */
