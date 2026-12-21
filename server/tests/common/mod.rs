@@ -13,6 +13,9 @@ use uuid::Uuid;
 pub const ORIGIN: &str = "https://inn.example";
 pub const ADMIN_ORIGIN: &str = "https://desk.example";
 
+/// Small, so that a test can fill it.
+pub const USER_STORAGE: u64 = 20 << 20;
+
 pub struct Inn {
     pub app: Router,
     pub admin: Option<Router>,
@@ -53,11 +56,13 @@ pub async fn inn(separate_admin: bool) -> Inn {
         extra_ai_origins: vec!["https://llm.example".into()],
         secret_file: data_dir.join("server.secret"),
         data_dir: data_dir.clone(),
+        user_storage: USER_STORAGE,
         web_dir,
     };
     let state = AppState {
         db: db::open(&data_dir).await.unwrap(),
         secret: ServerSecret::load_or_create(&config.secret_file).unwrap(),
+        user_storage: config.user_storage,
     };
     let db = state.db.clone();
     let routers = routers(&config, state);

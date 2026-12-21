@@ -5,6 +5,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod input;
 pub mod logging;
 pub mod records;
 pub mod secret;
@@ -33,6 +34,8 @@ use crate::{
 pub struct AppState {
     pub db: SqlitePool,
     pub secret: ServerSecret,
+    /// How many bytes each user may store.
+    pub user_storage: u64,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.

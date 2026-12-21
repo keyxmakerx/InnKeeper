@@ -10,20 +10,21 @@ use serde::{
     Deserialize,
     de::{IntoDeserializer, value::StrDeserializer},
 };
-use sqlx::{Row, SqliteConnection, SqlitePool, sqlite::SqliteRow};
+use sqlx::{Row, SqliteConnection, SqliteExecutor, SqlitePool, sqlite::SqliteRow};
 use uuid::Uuid;
 
 use super::{MAX_RECORD, bad_request, check_sealed};
-use crate::{auth::CurrentUser, error::ApiError};
+use crate::{AppState, auth::CurrentUser, error::ApiError};
 
 /// A page stops early once its records add up to this many bytes.
 const MAX_PAGE_BYTES: usize = 4 << 20;
 
-/// One user's records. All queries on the two tables live in this file, and
+/// One user's records. All queries on these tables live in this file, and
 /// each is limited to `self.user`.
 pub struct Store {
     db: SqlitePool,
     user: Uuid,
+    limit: u64,
 }
 
 /// A checked [`RecordWrite`].
@@ -63,8 +64,12 @@ impl TryFrom<RecordWrite> for Write {
 }
 
 impl Store {
-    pub fn new(db: SqlitePool, user: CurrentUser) -> Self {
-        Self { db, user: user.id }
+    pub fn new(state: &AppState, user: CurrentUser) -> Self {
+        Self {
+            db: state.db.clone(),
+            user: user.id,
+            limit: state.user_storage,
+        }
     }
 
     pub async fn changes(&self, since: i64, limit: u32) -> Result<RecordPage, ApiError> {
@@ -77,7 +82,7 @@ impl Store {
         // One more than asked for shows whether there is a next page.
         .bind(limit + 1)
         .fetch(&self.db);
-        collect(rows, limit).await
+        collect(rows, limit, self.latest(&self.db).await?).await
     }
 
     pub async fn page(
@@ -98,7 +103,7 @@ impl Store {
         .bind(before)
         .bind(limit + 1)
         .fetch(&self.db);
-        collect(rows, limit).await
+        collect(rows, limit, self.latest(&self.db).await?).await
     }
 
     /// Applies all writes or none.
@@ -110,11 +115,8 @@ impl Store {
         // Taking the write lock first keeps two batches from reading the same
         // `seq`. Dropping the transaction on an error undoes it.
         let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
-        let mut seq: i64 =
-            sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) FROM records WHERE user_id = ?1")
-                .bind(self.user)
-                .fetch_one(&mut *tx)
-                .await?;
+        let mut seq = self.latest(&mut *tx).await?;
+        let used = self.used(&mut tx).await?;
         for write in writes {
             seq += 1;
             self.write_one(&mut tx, write, seq).await?;
@@ -122,7 +124,37 @@ impl Store {
                 seq += self.delete_children(&mut tx, write.id, seq).await?;
             }
         }
+        self.check_room(&mut tx, used).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// The highest `seq` in use, or 0.
+    async fn latest(&self, db: impl SqliteExecutor<'_>) -> Result<i64, ApiError> {
+        Ok(
+            sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) FROM records WHERE user_id = ?1")
+                .bind(self.user)
+                .fetch_one(db)
+                .await?,
+        )
+    }
+
+    async fn used(&self, db: &mut SqliteConnection) -> Result<i64, ApiError> {
+        Ok(
+            sqlx::query_scalar("SELECT bytes FROM storage WHERE user_id = ?1")
+                .bind(self.user)
+                .fetch_optional(db)
+                .await?
+                .unwrap_or(0),
+        )
+    }
+
+    /// Refuses a change that ends above the limit, unless it freed space.
+    async fn check_room(&self, db: &mut SqliteConnection, before: i64) -> Result<(), ApiError> {
+        let after = self.used(db).await?;
+        if after > before && after as u64 > self.limit {
+            return Err(ApiError(ErrorCode::StorageFull));
+        }
         Ok(())
     }
 
@@ -210,14 +242,18 @@ impl Store {
     /// Storing the same picture twice is fine, so a browser can safely retry.
     /// Changing one is not.
     pub async fn put_blob(&self, id: Uuid, data: &[u8]) -> Result<(), ApiError> {
+        let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
+        let used = self.used(&mut tx).await?;
         let done = sqlx::query(
             "INSERT INTO blobs (user_id, id, data) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
         )
         .bind(self.user)
         .bind(id)
         .bind(data)
-        .execute(&self.db)
+        .execute(&mut *tx)
         .await?;
+        self.check_room(&mut tx, used).await?;
+        tx.commit().await?;
         if done.rows_affected() == 1 || self.get_blob(id).await? == data {
             Ok(())
         } else {
@@ -249,7 +285,9 @@ impl Store {
 async fn collect(
     mut rows: impl Stream<Item = Result<SqliteRow, sqlx::Error>> + Unpin,
     limit: u32,
+    latest: i64,
 ) -> Result<RecordPage, ApiError> {
+    let latest = latest as u64;
     let mut records = Vec::new();
     let mut bytes = 0;
     let mut last = 0;
@@ -258,6 +296,7 @@ async fn collect(
             return Ok(RecordPage {
                 records,
                 next: Some(last),
+                latest,
             });
         }
         let record = record(&row)?;
@@ -268,6 +307,7 @@ async fn collect(
     Ok(RecordPage {
         records,
         next: None,
+        latest,
     })
 }
 

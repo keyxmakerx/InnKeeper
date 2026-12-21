@@ -37,6 +37,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     let state = AppState {
         db: db::open(&config.data_dir).await?,
         secret: ServerSecret::load_or_create(&config.secret_file)?,
+        user_storage: config.user_storage,
     };
     let pool = state.db.clone();
     let routers = routers(&config, state);

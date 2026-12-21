@@ -10,7 +10,7 @@ use axum::{
     body::Bytes,
     extract::{
         DefaultBodyLimit, FromRequestParts, Path, Query,
-        rejection::{BytesRejection, JsonRejection, PathRejection, QueryRejection},
+        rejection::{BytesRejection, PathRejection, QueryRejection},
     },
     http::{HeaderName, StatusCode, header, request::Parts},
     routing::{get, post, put},
@@ -19,7 +19,7 @@ use inn_protocol::{Collection, ErrorCode, RecordBatch, RecordPage};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{AppState, auth::CurrentUser, error::ApiError};
+use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input};
 use store::{Store, Write};
 
 /// Largest sealed record and picture, before base64.
@@ -57,7 +57,7 @@ impl FromRequestParts<AppState> for Store {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let user = CurrentUser::from_request_parts(parts, state).await?;
-        Ok(Self::new(state.db.clone(), user))
+        Ok(Self::new(state, user))
     }
 }
 
@@ -101,11 +101,7 @@ async fn page(
 
 /// Applies every write or none. A conflict does not say which record caused it:
 /// the browser finds out by asking for the changes it has not seen.
-async fn batch(
-    store: Store,
-    body: Result<Json<RecordBatch>, JsonRejection>,
-) -> Result<StatusCode, ApiError> {
-    let Json(batch) = body.map_err(|error| too_large_or_bad(error.status()))?;
+async fn batch(store: Store, Input(batch): Input<RecordBatch>) -> Result<StatusCode, ApiError> {
     if batch.writes.len() > MAX_BATCH_WRITES {
         return Err(ApiError(ErrorCode::TooLarge));
     }
@@ -124,7 +120,12 @@ async fn put_blob(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<StatusCode, ApiError> {
     let Path(id) = id.map_err(bad_request)?;
-    let data = body.map_err(|error| too_large_or_bad(error.status()))?;
+    let data = body.map_err(|error| {
+        ApiError(match error.status() {
+            StatusCode::PAYLOAD_TOO_LARGE => ErrorCode::TooLarge,
+            _ => ErrorCode::BadRequest,
+        })
+    })?;
     check_sealed(&data, MAX_PICTURE)?;
     store.put_blob(id, &data).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -181,14 +182,6 @@ fn cursor(value: u64) -> Result<i64, ApiError> {
 /// The reason is dropped on purpose, because it can quote the request.
 fn bad_request<E>(_: E) -> ApiError {
     ApiError(ErrorCode::BadRequest)
-}
-
-fn too_large_or_bad(status: StatusCode) -> ApiError {
-    ApiError(if status == StatusCode::PAYLOAD_TOO_LARGE {
-        ErrorCode::TooLarge
-    } else {
-        ErrorCode::BadRequest
-    })
 }
 
 #[cfg(test)]

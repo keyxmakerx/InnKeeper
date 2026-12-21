@@ -64,4 +64,8 @@ pub struct RecordPage {
     /// Pass back as `since` or `before` to continue. None at the end.
     #[ts(type = "number | null")]
     pub next: Option<u64>,
+    /// This user's highest `seq`. If it is lower than one the browser has seen,
+    /// the server was restored from an older backup.
+    #[ts(type = "number")]
+    pub latest: u64,
 }

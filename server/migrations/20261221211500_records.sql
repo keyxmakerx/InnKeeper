@@ -30,3 +30,32 @@ CREATE TABLE blobs (
     data    BLOB NOT NULL,
     PRIMARY KEY (user_id, id)
 ) STRICT;
+
+-- How much each user stores, kept current by the triggers below. Each row counts
+-- 200 bytes on top of its contents, so that empty ones are not free.
+CREATE TABLE storage (
+    user_id BLOB    PRIMARY KEY NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    bytes   INTEGER NOT NULL
+) STRICT;
+
+CREATE TRIGGER records_added AFTER INSERT ON records BEGIN
+    INSERT INTO storage VALUES (NEW.user_id, 200 + coalesce(length(NEW.blob), 0))
+    ON CONFLICT DO UPDATE SET bytes = bytes + excluded.bytes;
+END;
+CREATE TRIGGER records_changed AFTER UPDATE OF blob ON records BEGIN
+    UPDATE storage
+    SET bytes = bytes + coalesce(length(NEW.blob), 0) - coalesce(length(OLD.blob), 0)
+    WHERE user_id = NEW.user_id;
+END;
+CREATE TRIGGER records_removed AFTER DELETE ON records BEGIN
+    UPDATE storage SET bytes = bytes - 200 - coalesce(length(OLD.blob), 0)
+    WHERE user_id = OLD.user_id;
+END;
+CREATE TRIGGER blobs_added AFTER INSERT ON blobs BEGIN
+    INSERT INTO storage VALUES (NEW.user_id, 200 + length(NEW.data))
+    ON CONFLICT DO UPDATE SET bytes = bytes + excluded.bytes;
+END;
+CREATE TRIGGER blobs_removed AFTER DELETE ON blobs BEGIN
+    UPDATE storage SET bytes = bytes - 200 - length(OLD.data)
+    WHERE user_id = OLD.user_id;
+END;

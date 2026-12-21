@@ -9,7 +9,7 @@ use axum::{
     http::{Request, Response, StatusCode, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Inn, ORIGIN, inn};
+use common::{Inn, ORIGIN, USER_STORAGE, inn};
 use http_body_util::BodyExt;
 use inn_protocol::{Collection, ErrorBody, ErrorCode, RecordBatch, RecordPage, RecordWrite};
 use tower::ServiceExt;
@@ -123,7 +123,7 @@ async fn changes_arrive_once_and_in_order() {
 
     let all = records(&app, "/api/records/changes").await;
     assert_eq!(ids(&all), [b, a, c]);
-    assert_eq!(all.next, None);
+    assert_eq!((all.next, all.latest), (None, 4));
     assert_eq!(all.records[1].version, 2);
     assert_eq!(
         all.records[1].blob.as_deref(),
@@ -365,4 +365,55 @@ async fn removing_a_user_removes_everything_they_stored() {
             .await
             .unwrap();
     assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn a_full_store_refuses_more_but_still_deletes() {
+    let (inn, app, other) = two_users().await;
+    let picture = |n: u8| format!("/api/blobs/{}", Uuid::from_bytes([n; 16]));
+    let big = vec![1; 105 + (4 << 20)];
+    for n in 0..4 {
+        assert_eq!(
+            send(&app, "PUT", &picture(n), big.clone()).await.status(),
+            204
+        );
+    }
+    assert_eq!(
+        send(&app, "PUT", &picture(4), big.clone()).await.status(),
+        507
+    );
+    assert_eq!(send(&app, "GET", &picture(4), vec![]).await.status(), 404);
+
+    // Records count towards the same limit.
+    let record = |id| RecordWrite {
+        blob: Some(BASE64_STANDARD.encode(vec![0; 105 + (1 << 20)])),
+        ..write(id, 0, 0)
+    };
+    let ids = [(); 4].map(|()| Uuid::new_v4());
+    for id in &ids[..3] {
+        batch(&app, vec![record(*id)]).await.unwrap();
+    }
+    let refused = batch(&app, vec![record(ids[3])]).await;
+    assert_eq!(refused, Err(ErrorCode::StorageFull));
+
+    let used: i64 = sqlx::query_scalar("SELECT bytes FROM storage")
+        .fetch_one(&inn.db)
+        .await
+        .unwrap();
+    let expected = 4 * (200 + 105 + (4 << 20)) + 3 * (200 + 105 + (1 << 20));
+    assert_eq!(used, expected);
+    assert!(used as u64 <= USER_STORAGE);
+
+    // Another user has their own allowance, and deleting makes room again.
+    assert_eq!(
+        send(&other, "PUT", &picture(4), big.clone()).await.status(),
+        204
+    );
+    batch(&app, vec![delete(ids[0], 1)]).await.unwrap();
+    batch(&app, vec![record(ids[3])]).await.unwrap();
+    assert_eq!(
+        send(&app, "DELETE", &picture(0), vec![]).await.status(),
+        204
+    );
+    assert_eq!(send(&app, "PUT", &picture(4), big).await.status(), 204);
 }
