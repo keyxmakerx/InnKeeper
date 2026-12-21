@@ -141,6 +141,11 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         .await;
     assert_eq!(status, 200);
     let uploaded: Value = serde_json::from_slice(&uploaded).unwrap();
+    let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
+    let (_, spare) = reader
+        .send_bytes(Method::PUT, "/api/library/pictures", picture)
+        .await;
+    let spare: Value = serde_json::from_slice(&spare).unwrap();
     let mut item = json!({
         "update": null, "creator": pen["id"], "kind": "scene", "name": PUBLIC_MARK,
         "summary": PUBLIC_MARK, "tags": [PUBLIC_MARK], "explicit": false,
@@ -170,6 +175,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             json!({ "id": pen["id"], "name": "otter marker 2264" }),
         ),
         ("withdraw", id),
+        ("pictures/discard", json!({ "id": spare["id"] })),
         ("creators/delete", json!({ "id": pen["id"] })),
     ] {
         let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
@@ -184,6 +190,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         "creators/rename",
         "creators/delete",
         "withdraw",
+        "pictures/discard",
         "publish",
     ] {
         reader

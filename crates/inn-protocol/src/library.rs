@@ -10,6 +10,7 @@ use std::{collections::HashSet, hash::Hash};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use unicode_normalization::is_nfkc;
 use uuid::Uuid;
 
 use crate::text::{is_line, is_tag, is_text};
@@ -295,6 +296,8 @@ pub struct MyLibrary {
     pub creators: Vec<Creator>,
     pub items: Vec<CatalogueEntry>,
     pub taken_down: Vec<TakenDown>,
+    /// Uploaded and not published. Deleted after a day, or when discarded.
+    pub unused_pictures: Vec<Uuid>,
     /// The admin has stopped this account from publishing.
     pub stopped: bool,
 }
@@ -323,11 +326,19 @@ fn no_repeats<T: Eq + Hash>(list: &[T]) -> bool {
 }
 
 /// What makes two pen names the same: letters and digits, whatever their case.
-/// None if the name is not acceptable. Letters of different scripts that look
-/// alike still count as different.
+/// None if the name is not acceptable.
+///
+/// It refuses letters in unusual forms, such as full width, and Latin, Greek and
+/// Cyrillic letters in one name, because those are ways to copy a name without
+/// anyone seeing it. Names within one script can still look alike, and so can a
+/// name written wholly in another script.
 pub fn pen_name_key(name: &str) -> Option<String> {
     let allowed = |c: char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '\'');
-    if !is_line(name, 2, MAX_PEN_NAME) || !name.chars().all(allowed) {
+    if !is_line(name, 2, MAX_PEN_NAME)
+        || !name.chars().all(allowed)
+        || !is_nfkc(name)
+        || mixes_scripts(name)
+    {
         return None;
     }
     let key: String = name
@@ -336,6 +347,23 @@ pub fn pen_name_key(name: &str) -> Option<String> {
         .flat_map(char::to_lowercase)
         .collect();
     (key.chars().count() >= 2).then_some(key)
+}
+
+fn mixes_scripts(name: &str) -> bool {
+    let mut scripts = name.chars().filter_map(|c| match c {
+        'a'..='z'
+        | 'A'..='Z'
+        | '\u{c0}'..='\u{2af}'
+        | '\u{1e00}'..='\u{1eff}'
+        | '\u{2c60}'..='\u{2c7f}'
+        | '\u{a722}'..='\u{a7ff}'
+        | '\u{ab30}'..='\u{ab64}' => Some('L'),
+        '\u{370}'..='\u{3ff}' | '\u{1f00}'..='\u{1fff}' => Some('G'),
+        '\u{400}'..='\u{52f}' | '\u{1c80}'..='\u{1c8f}' | '\u{a640}'..='\u{a69f}' => Some('C'),
+        _ => None,
+    });
+    let first = scripts.next();
+    scripts.any(|script| Some(script) != first)
 }
 
 #[cfg(test)]
@@ -473,6 +501,30 @@ mod tests {
         assert_ne!(pen_name_key("Quiet Ink"), pen_name_key("Quiet Inks"));
         for bad in ["", "a", "--", " ink", "ink@inn.example", "a\u{200b}bc"] {
             assert_eq!(pen_name_key(bad), None, "{bad:?}");
+        }
+        for good in [
+            "Zoë's Ink",
+            "Тихие чернила",
+            "Ήσυχο μελάνι",
+            "静かなインク",
+            "Ink 9",
+        ] {
+            assert!(pen_name_key(good).is_some(), "{good:?}");
+        }
+    }
+
+    #[test]
+    fn a_pen_name_cannot_be_copied_without_anyone_seeing_it() {
+        for (copy, how) in [
+            ("Quiet Ink\u{3164}", "Hangul filler"),
+            ("Quiet\u{115f} Ink", "Hangul filler"),
+            ("Quiet Ink\u{ffa0}", "half-width filler"),
+            ("\u{ff31}uiet Ink", "full-width letter"),
+            ("\u{1d410}uiet Ink", "mathematical letter"),
+            ("Qu\u{456}et Ink", "Cyrillic letter"),
+            ("Quiet \u{399}nk", "Greek letter"),
+        ] {
+            assert_eq!(pen_name_key(copy), None, "{how}");
         }
     }
 }

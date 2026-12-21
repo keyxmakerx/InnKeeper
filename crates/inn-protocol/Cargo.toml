@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 uuid.workspace = true
+unicode-normalization = "0.1"
 ts-rs = { version = "12", features = ["uuid-impl"] }
 
 [dev-dependencies]

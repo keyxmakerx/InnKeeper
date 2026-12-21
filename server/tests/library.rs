@@ -3,11 +3,13 @@
 #[allow(dead_code)]
 mod common;
 
+use std::time::Duration;
+
 use axum::http::Method;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Browser, Inn, inn, sign_up_body};
 use inn_protocol::{ErrorCode, ReportReason};
-use innkeeper_server::{auth::invites, error::ApiError, library::moderation};
+use innkeeper_server::{auth::invites, error::ApiError, library, library::moderation};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -152,6 +154,7 @@ async fn nobody_can_change_or_use_what_belongs_to_another() {
         ),
         ("creators/delete", json!({ "id": pen })),
         ("picture", json!({ "id": hers })),
+        ("pictures/discard", json!({ "id": hers })),
     ] {
         assert_eq!(call(&mut osric, path, body).await.0, 404, "{path}");
     }
@@ -182,6 +185,7 @@ async fn everything_needs_a_signed_in_user() {
         "creators/rename",
         "creators/delete",
         "withdraw",
+        "pictures/discard",
         "publish",
     ] {
         assert_eq!(call(&mut stranger, path, id.clone()).await.0, 401, "{path}");
@@ -281,14 +285,36 @@ async fn pictures_follow_their_item() {
     call(&mut wren, "withdraw", json!({ "id": published["id"] })).await;
     assert_eq!(count(&inn, pictures).await, 0);
 
-    // One that was never used is cleared away a day later.
+    // One that was never used can be discarded, or is cleared away a day later.
+    let spare = upload(&mut wren).await;
+    let (_, mine) = wren.get("/api/library/mine").await;
+    assert_eq!(mine["unused_pictures"], json!([spare]));
+    let spare = json!({ "id": spare });
+    assert_eq!(
+        call(&mut wren, "pictures/discard", spare.clone()).await.0,
+        204
+    );
+    assert_eq!(call(&mut wren, "pictures/discard", spare).await.0, 404);
+    let mut kept = draft(&pen, "Tamsin");
+    kept["pictures"] = json!([upload(&mut wren).await]);
+    assert_eq!(call(&mut wren, "publish", kept).await.0, 200);
     upload(&mut wren).await;
     sqlx::query("UPDATE library_pictures SET uploaded_at = uploaded_at - 90000")
         .execute(&inn.db)
         .await
         .unwrap();
     upload(&mut wren).await;
-    assert_eq!(count(&inn, pictures).await, 1);
+    assert_eq!(count(&inn, pictures).await, 3);
+    // The server runs this when it starts, before it waits for the next hour.
+    let cleaning = tokio::spawn(library::keep_clean(inn.db.clone()));
+    for _ in 0..100 {
+        if count(&inn, pictures).await == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    cleaning.abort();
+    assert_eq!(count(&inn, pictures).await, 2, "one in use and one fresh");
     let (status, _) = wren
         .send_bytes(Method::PUT, "/api/library/pictures", b"<svg/>".to_vec())
         .await;
@@ -334,6 +360,67 @@ async fn pen_names_are_unique_and_can_be_renamed() {
     }
     let sixth = json!({ "name": "Ink 6" });
     assert_eq!(call(&mut wren, "creators/add", sixth).await.0, 413);
+}
+
+#[tokio::test]
+async fn an_old_pen_name_is_kept_for_the_one_who_had_it() {
+    let inn = inn(false).await;
+    let (mut wren, wren_id, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
+    let (mut osric, _) = guest(&inn, "osric@inn.example").await;
+    let rename = |name: &str| json!({ "id": pen, "name": name });
+    let old = json!({ "name": "quiet ink" });
+    let run = |sql: &'static str| sqlx::query(sql).execute(&inn.db);
+
+    assert_eq!(
+        call(&mut wren, "creators/rename", rename("Night Ink"))
+            .await
+            .0,
+        204
+    );
+    assert_eq!(call(&mut osric, "creators/add", old.clone()).await.0, 409);
+    let soon = call(&mut wren, "creators/rename", rename("Quiet Ink")).await;
+    assert_eq!(soon.0, 429, "one rename a week");
+    run("UPDATE library_creators SET renamed_at = renamed_at - 604800")
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&mut wren, "creators/rename", rename("Quiet Ink"))
+            .await
+            .0,
+        204
+    );
+
+    // Deleting the account leaves no link to it, and nobody gets the names.
+    sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(wren_id)
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let linked = "SELECT count(*) FROM library_old_names WHERE user_id IS NOT NULL";
+    assert_eq!(count(&inn, linked).await, 0);
+    let night = json!({ "name": "Night Ink" });
+    for name in [&old, &night] {
+        assert_eq!(call(&mut osric, "creators/add", name.clone()).await.0, 409);
+    }
+    run("UPDATE library_old_names SET until = until - 7776000")
+        .await
+        .unwrap();
+    assert_eq!(call(&mut osric, "creators/add", old).await.0, 200);
+}
+
+#[tokio::test]
+async fn names_cannot_be_hoarded_by_adding_and_deleting() {
+    let inn = inn(false).await;
+    let (mut wren, _) = guest(&inn, "wren@inn.example").await;
+    for at in 0..20 {
+        let name = json!({ "name": format!("Ink {at}") });
+        let (status, pen) = call(&mut wren, "creators/add", name).await;
+        assert_eq!(status, 200);
+        let old = json!({ "id": pen["id"] });
+        assert_eq!(call(&mut wren, "creators/delete", old).await.0, 204);
+    }
+    let next = json!({ "name": "Ink 20" });
+    assert_eq!(call(&mut wren, "creators/add", next).await.0, 413);
 }
 
 #[tokio::test]

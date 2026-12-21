@@ -8,6 +8,10 @@ import type { TakenDown } from "./TakenDown";
  */
 export type MyLibrary = { creators: Array<Creator>, items: Array<CatalogueEntry>, taken_down: Array<TakenDown>, 
 /**
+ * Uploaded and not published. Deleted after a day, or when discarded.
+ */
+unused_pictures: Array<string>, 
+/**
  * The admin has stopped this account from publishing.
  */
 stopped: boolean, };

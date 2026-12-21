@@ -8,7 +8,9 @@ use std::{
 };
 
 use axum::Router;
-use innkeeper_server::{AppState, auth::Auth, config::Config, db, routers, secret::ServerSecret};
+use innkeeper_server::{
+    AppState, auth::Auth, config::Config, db, library, routers, secret::ServerSecret,
+};
 use tokio::net::TcpListener;
 use tracing::Level;
 
@@ -41,6 +43,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         secret,
     };
     let pool = state.db.clone();
+    tokio::spawn(library::keep_clean(pool.clone()));
     let routers = routers(&config, state);
 
     let app = listen(config.bind, routers.app);

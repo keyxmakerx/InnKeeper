@@ -7,9 +7,34 @@ CREATE TABLE library_creators (
     user_id  BLOB NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     name     TEXT NOT NULL,
     -- What makes two names the same.
-    name_key TEXT NOT NULL UNIQUE
+    name_key TEXT NOT NULL UNIQUE,
+    renamed_at INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX library_creators_user ON library_creators (user_id);
+
+-- Names given up lately, so that nobody can pose as the one who had them. Only
+-- the account that had one may take it back. Once that account is deleted, no
+-- link to it is left here and nobody can.
+CREATE TABLE library_old_names (
+    name_key TEXT    PRIMARY KEY NOT NULL,
+    user_id  BLOB    REFERENCES users (id) ON DELETE SET NULL,
+    -- Seconds since 1970, rounded down to the day.
+    until    INTEGER NOT NULL
+) STRICT;
+CREATE INDEX library_old_names_user ON library_old_names (user_id);
+
+-- 7776000 seconds are 90 days.
+CREATE TRIGGER library_name_changed AFTER UPDATE OF name_key ON library_creators
+WHEN OLD.name_key <> NEW.name_key BEGIN
+    INSERT OR REPLACE INTO library_old_names
+    VALUES (OLD.name_key, OLD.user_id, unixepoch() / 86400 * 86400 + 7776000);
+END;
+CREATE TRIGGER library_name_dropped AFTER DELETE ON library_creators BEGIN
+    INSERT OR REPLACE INTO library_old_names
+    -- No user is found if it is the account that is being deleted.
+    VALUES (OLD.name_key, (SELECT id FROM users WHERE id = OLD.user_id),
+            unixepoch() / 86400 * 86400 + 7776000);
+END;
 
 CREATE TABLE library_items (
     id         BLOB    PRIMARY KEY NOT NULL CHECK (length(id) = 16),
@@ -41,7 +66,7 @@ CREATE TABLE library_revisions (
 CREATE TABLE library_pictures (
     id          BLOB    PRIMARY KEY NOT NULL CHECK (length(id) = 16),
     user_id     BLOB    NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    -- NULL until an item uses it. Unused ones are deleted after a day.
+    -- NULL until an item uses it. The server deletes unused ones after a day.
     item_id     BLOB    REFERENCES library_items (id) ON DELETE CASCADE,
     uploaded_at INTEGER NOT NULL,
     format      TEXT    NOT NULL,

@@ -11,7 +11,7 @@
 pub mod moderation;
 mod store;
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{
     Json, Router,
@@ -30,6 +30,7 @@ use inn_protocol::{
 };
 use serde::Deserialize;
 use sha2::Sha256;
+use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input};
@@ -53,6 +54,7 @@ pub fn api() -> Router<AppState> {
         .route("/creators/rename", post(rename_creator))
         .route("/creators/delete", post(delete_creator))
         .route("/withdraw", post(withdraw))
+        .route("/pictures/discard", post(discard_picture))
         .layer(DefaultBodyLimit::max(4 * 1024))
         .route(
             "/publish",
@@ -188,6 +190,24 @@ async fn add_picture(
         width: checked.width,
         height: checked.height,
     }))
+}
+
+async fn discard_picture(
+    publisher: Publisher,
+    Input(old): Input<LibraryId>,
+) -> Result<StatusCode, ApiError> {
+    publisher.discard_picture(old.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes leftovers now and then every hour, for as long as the server runs.
+pub async fn keep_clean(db: SqlitePool) {
+    let mut hours = tokio::time::interval(Duration::from_secs(60 * 60));
+    loop {
+        hours.tick().await;
+        // A failure is already in the log, and the next hour tries again.
+        let _ = store::clean_up(&db).await;
+    }
 }
 
 const DAY: i64 = 24 * 60 * 60;

@@ -12,6 +12,10 @@ use super::{DAY, now, today};
 use crate::{auth::CurrentUser, error::ApiError};
 
 const MAX_CREATORS: i64 = 5;
+/// Pen names in use and given up lately, so that nobody can reserve many names
+/// by adding and deleting them.
+const MAX_NAMES: i64 = 20;
+const RENAME_EVERY: i64 = 7 * DAY;
 const MAX_ITEMS: i64 = 500;
 /// Text and pictures of one account together.
 const MAX_BYTES: i64 = 512 << 20;
@@ -186,6 +190,12 @@ impl Publisher {
                 day: row.try_get("day")?,
             });
         }
+        let unused_pictures = sqlx::query_scalar(
+            "SELECT id FROM library_pictures WHERE user_id = ? AND item_id IS NULL",
+        )
+        .bind(self.user)
+        .fetch_all(&mut *tx)
+        .await?;
         Ok(MyLibrary {
             creators: creators
                 .into_iter()
@@ -193,6 +203,7 @@ impl Publisher {
                 .collect(),
             items: items.iter().map(entry).collect::<Result<_, _>>()?,
             taken_down,
+            unused_pictures,
             stopped: is_stopped(&mut tx, self.user).await?,
         })
     }
@@ -251,16 +262,42 @@ impl Publisher {
             .ok_or(ApiError(ErrorCode::NotFound))
     }
 
+    /// Refuses a name that someone else gave up lately. Taking back an own one
+    /// ends its reservation.
+    async fn take_name(&self, db: &mut SqliteConnection, key: &str) -> Result<(), ApiError> {
+        let reserved = sqlx::query(
+            "SELECT 1 FROM library_old_names \
+             WHERE name_key = ? AND until > ? AND user_id IS NOT ?",
+        )
+        .bind(key)
+        .bind(now())
+        .bind(self.user)
+        .fetch_optional(&mut *db)
+        .await?;
+        if reserved.is_some() {
+            return Err(ApiError(ErrorCode::Conflict));
+        }
+        sqlx::query("DELETE FROM library_old_names WHERE name_key = ?")
+            .bind(key)
+            .execute(db)
+            .await?;
+        Ok(())
+    }
+
     pub async fn add_creator(&self, name: String, key: &str) -> Result<Creator, ApiError> {
         let mut tx = self.begin().await?;
-        let count: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM library_creators WHERE user_id = ?")
-                .bind(self.user)
-                .fetch_one(&mut *tx)
-                .await?;
-        if count >= MAX_CREATORS {
+        let (used, old): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM library_creators WHERE user_id = ?1), \
+             (SELECT count(*) FROM library_old_names WHERE user_id = ?1 AND until > ?2)",
+        )
+        .bind(self.user)
+        .bind(now())
+        .fetch_one(&mut *tx)
+        .await?;
+        if used >= MAX_CREATORS || used + old >= MAX_NAMES {
             return Err(ApiError(ErrorCode::TooLarge));
         }
+        self.take_name(&mut tx, key).await?;
         let id = Uuid::new_v4();
         let done = sqlx::query(
             "INSERT INTO library_creators (id, user_id, name, name_key) VALUES (?, ?, ?, ?) \
@@ -283,11 +320,23 @@ impl Publisher {
         let mut tx = self.begin().await?;
         self.check_creator(&mut tx, id).await?;
         self.count_change(&mut tx).await?;
+        // Every item is sent to everyone again with the new name.
+        let renamed_at: i64 =
+            sqlx::query_scalar("SELECT renamed_at FROM library_creators WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if renamed_at > now() - RENAME_EVERY {
+            return Err(ApiError(ErrorCode::RateLimited));
+        }
+        self.take_name(&mut tx, key).await?;
         let done = sqlx::query(
-            "UPDATE OR IGNORE library_creators SET name = ?, name_key = ? WHERE id = ?",
+            "UPDATE OR IGNORE library_creators SET name = ?, name_key = ?, renamed_at = ? \
+             WHERE id = ?",
         )
         .bind(name)
         .bind(key)
+        .bind(now())
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -474,11 +523,6 @@ impl Publisher {
 
     pub async fn add_picture(&self, id: Uuid, format: Format, data: &[u8]) -> Result<(), ApiError> {
         let mut tx = self.begin().await?;
-        // Left over from publishing that was never finished, by anyone.
-        sqlx::query("DELETE FROM library_pictures WHERE item_id IS NULL AND uploaded_at < ?")
-            .bind(now() - DAY)
-            .execute(&mut *tx)
-            .await?;
         sqlx::query(
             "INSERT INTO library_pictures (id, user_id, uploaded_at, format, data) \
              VALUES (?, ?, ?, ?, ?)",
@@ -492,6 +536,21 @@ impl Publisher {
         .await?;
         self.check_room(&mut tx).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// Deletes an uploaded picture that no item uses.
+    pub async fn discard_picture(&self, id: Uuid) -> Result<(), ApiError> {
+        let done = sqlx::query(
+            "DELETE FROM library_pictures WHERE id = ? AND user_id = ? AND item_id IS NULL",
+        )
+        .bind(id)
+        .bind(self.user)
+        .execute(&self.db)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(ApiError(ErrorCode::NotFound));
+        }
         Ok(())
     }
 
@@ -509,6 +568,20 @@ impl Publisher {
         let format = Format::from_mime(&format).ok_or(ApiError(ErrorCode::Internal))?;
         Ok((format, data))
     }
+}
+
+/// Deletes what has had its time: pictures left over from publishing that was
+/// never finished, and reservations of old names.
+pub async fn clean_up(db: &SqlitePool) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM library_pictures WHERE item_id IS NULL AND uploaded_at <= ?")
+        .bind(now() - DAY)
+        .execute(db)
+        .await?;
+    sqlx::query("DELETE FROM library_old_names WHERE until <= ?")
+        .bind(now())
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 async fn next_seq(db: &mut SqliteConnection) -> Result<i64, ApiError> {
