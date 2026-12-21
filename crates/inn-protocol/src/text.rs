@@ -71,7 +71,7 @@ pub fn shows_something(text: &str) -> bool {
             && !c.is_control()
             && !is_hidden(c)
             && !matches!(c,
-                '\u{2800}' | '\u{200c}' | '\u{200d}' | '\u{180b}'..='\u{180d}' | '\u{180f}'
+                '\u{200c}' | '\u{200d}' | '\u{180b}'..='\u{180d}' | '\u{180f}'
                 | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
     })
 }
@@ -80,9 +80,9 @@ pub fn shows_something(text: &str) -> bool {
 fn is_hidden(c: char) -> bool {
     matches!(c,
         '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180e}'
-        | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+        | '\u{200b}' | '\u{2800}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
         | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}'
-        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e00ff}' | '\u{e01f0}'..='\u{e0fff}')
+        | '\u{13430}' | '\u{1d159}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e00ff}' | '\u{e01f0}'..='\u{e0fff}')
 }
 
 fn is_keycap(c: char) -> bool {
@@ -159,6 +159,9 @@ mod tests {
             "\u{feff}",
             "\u{ffa0}",
             "\u{e0041}",
+            "\u{2800}",
+            "\u{13430}",
+            "\u{1d159}",
             // Allowed elsewhere, but with no work to do here.
             "\u{fe0f}",
             "\u{fe01}",

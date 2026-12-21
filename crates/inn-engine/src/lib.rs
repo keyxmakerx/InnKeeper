@@ -12,6 +12,7 @@ mod lenient;
 mod lorebook;
 pub mod memory;
 mod png;
+pub mod story;
 
 pub use card::{Card, DepthNote, ImportedCard, NoteRole, SourceFormat};
 pub use error::ImportError;
