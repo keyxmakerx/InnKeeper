@@ -8,7 +8,7 @@ RUN rustup show active-toolchain || rustup toolchain install
 RUN cargo install wasm-bindgen-cli --version 0.2.130 --locked
 COPY . .
 RUN cargo build --release --locked -p innkeeper-server && scripts/build-wasm.sh
-RUN mkdir /empty
+RUN mkdir --mode=700 /empty
 
 FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298 AS web
 WORKDIR /src/web
@@ -22,14 +22,16 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872
 COPY --from=rust /src/target/release/innkeeper /usr/local/bin/innkeeper
 COPY --from=web /src/web/dist /srv/web
 COPY --from=rust --chown=nonroot:nonroot /empty /data
+COPY --from=rust --chown=nonroot:nonroot /empty /secret
 # /admin answers only on its own port, so a proxy that sends everything to 8080
 # does not expose it by accident.
 ENV INNKEEPER_BIND=0.0.0.0:8080 \
     INNKEEPER_ADMIN_BIND=0.0.0.0:8081 \
     INNKEEPER_DATA_DIR=/data \
+    INNKEEPER_SECRET_FILE=/secret/server.secret \
     INNKEEPER_WEB_DIR=/srv/web
 USER nonroot
-VOLUME /data
+VOLUME /data /secret
 EXPOSE 8080 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["/usr/local/bin/innkeeper", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/innkeeper"]

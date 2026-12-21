@@ -1,5 +1,7 @@
 //! A whole server on a temporary folder.
 
+pub mod leaks;
+pub mod routes;
 pub mod service;
 
 use std::fs;
