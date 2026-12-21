@@ -3,7 +3,13 @@
  * explains the formats and the usual order of calls.
  */
 export { fromBase64, toBase64 } from "./bytes";
-export { keepOnDevice, lockVault, noteActivity, reopenOnDevice } from "./device";
+export {
+  keepOnDevice,
+  lockVault,
+  noteActivity,
+  reopenOnDevice,
+  TRUSTED_IDLE,
+} from "./device";
 export { VaultError, type VaultErrorCode } from "./error";
 export { onLock } from "./lock";
 export { type PasskeyAnswer, passkeyExtensions, readPasskey } from "./passkey";

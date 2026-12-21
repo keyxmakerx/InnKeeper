@@ -106,8 +106,9 @@ Everything comes from `web/src/app/vault`.
   having started fresh, warn them and do not write to it.
 - **Stay unlocked.** `keepOnDevice` returns the blob for the session row. After a
   reload, `reopenOnDevice` takes it back. Undefined means unlock again. The
-  browser's half expires after 12 idle hours, or never if you pass `Infinity` for
-  a trusted device. Call `noteActivity` whenever the person does something.
+  browser's half expires after 12 idle hours. Pass `TRUSTED_IDLE`, 30 days, for a
+  trusted device. The server's sessions use the same limits. Call `noteActivity`
+  whenever the person does something.
 - **Lock or sign out.** `lockVault` locks every open tab and forgets the browser's
   half. Use `onLock` to clear the screen, because text already shown is outside
   the vault. An `OpenVault` that was locked throws `locked`.

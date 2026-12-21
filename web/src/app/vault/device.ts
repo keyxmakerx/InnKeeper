@@ -19,6 +19,10 @@ const DATABASE = "innkeeper-vault";
 const STORE = "devices";
 const HOUR = 60 * 60 * 1000;
 
+/** Idle limits, the same as for the server's sessions. */
+const USUAL_IDLE = 12 * HOUR;
+export const TRUSTED_IDLE = 30 * 24 * HOUR;
+
 interface Entry extends DeviceKeys {
   /** Milliseconds without use before this entry is worthless. */
   idle: number;
@@ -29,12 +33,12 @@ const expired = (entry: Entry) => Date.now() - entry.usedAt > entry.idle;
 
 /**
  * Returns the blob for the session, in base64. The browser's half is stored
- * first. For a device the person trusts, pass `Infinity`.
+ * first. For a device the person trusts, pass `TRUSTED_IDLE`.
  */
 export async function keepOnDevice(
   copy: WrappedCopy,
   using: Unlocker,
-  idle = 12 * HOUR,
+  idle = USUAL_IDLE,
 ): Promise<string> {
   const under = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
     "wrapKey",
