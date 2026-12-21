@@ -18,6 +18,8 @@ pub enum ErrorCode {
     /// Not signed in, or the session has ended.
     Unauthorized,
     Forbidden,
+    /// Signed in, but this change needs the person to confirm who they are.
+    ConfirmNeeded,
     /// Also returned for things that exist but belong to somebody else.
     NotFound,
     /// The record changed since the browser last read it.

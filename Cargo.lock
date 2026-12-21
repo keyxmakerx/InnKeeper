@@ -736,6 +736,7 @@ dependencies = [
  "futures-util",
  "getrandom",
  "hkdf",
+ "hmac",
  "http-body-util",
  "inn-protocol",
  "serde",
