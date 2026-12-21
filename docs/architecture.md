@@ -1,7 +1,7 @@
 # InnKeeper architecture
 
-Status: draft 3, 2026-12-21. Adds the public library, large casts, automatic
-memory and the assistant, as the owner asked.
+Status: draft 4, 2026-12-21. Adds the narrator beside a cast, pieces with
+sections and kinds the user can shape, importance, events, scenes and settings.
 Points marked **[default]** are recommendations the owner has not confirmed yet.
 Everything else is settled unless someone finds a reason it cannot work.
 
@@ -159,8 +159,8 @@ parallel.
 
 - `id` is a random UUID made in the browser. `collection` is a fixed name from
   `inn-protocol` (`character`, `chat`, `message`, `persona`, `lorebook`,
-  `preset`, `provider`, `settings`, `memory`). `parent_id` groups messages under
-  a chat so they can be paged.
+  `lore`, `scene`, `preset`, `provider`, `settings`, `memory`). `parent_id`
+  groups messages under a chat so they can be paged.
 - `seq` rises with each change by that user and drives sync between devices.
 - Deleting a record empties it and everything below it, pictures included, so a
   deleted chat leaves nothing behind. `updated_at` is rounded to the day.
@@ -173,7 +173,8 @@ parallel.
   syncing, keeps everything, and offers to send it again.
   This can miss a restore if another device has already written past the old
   number. Nothing is lost locally then, but it is not offered again by itself.
-- Only messages and memories have a parent, and it must be a chat.
+- Messages and memories belong to a chat, and lore belongs to a lorebook. Nothing
+  else has a parent.
 - Writes name the version they replace. A mismatch returns 409 and the browser
   merges.
 
@@ -295,36 +296,141 @@ providers forbid it and may close the admin's account.
 
 ## 11. Roleplay model
 
-A roleplay has a cast of characters, one persona for the user, lorebooks, an
-optional scenario, and one of two styles:
+A roleplay has a cast, one persona for the user, lorebooks, and a narrator
+setting:
 
-- **Cast.** Characters take turns and each speaks through its own model. Orders:
-  natural (named characters first, then by talkativeness), list, pooled, and
-  manual. Tapping a portrait makes that character speak next.
-- **Narrator.** One model writes everyone, which suits flowing scenes and costs
-  less.
+- **Narrator and cast.** Characters take turns, each through its own model. The
+  narrator is one more voice with its own model and instructions. It sets
+  scenes, runs events and plays bystanders.
+- **Narrator voices everyone.** One model writes the whole reply, which suits
+  flowing scenes and costs less.
+- **No narrator.** Only characters speak.
+
+Turn orders are natural (named characters first, then by talkativeness and
+importance), list, pooled, and manual. Tapping a portrait makes that character
+speak next. Beside a cast the narrator speaks when needed (a new scene, a
+running event, or nobody present to answer), first in each round, last in each
+round, or only when asked. "When needed" is the default. It is told not to write
+for characters who have their own voice, nor for the user.
+
+A message records who wrote it: the user, a character, or the narrator.
+
+### Pieces
+
+Characters and lore are the same kind of thing, a **piece**, so that every
+feature works on both. A piece has:
+
+- a **kind**: person, place, faction, thing, event, rule, plot, other, or one the
+  user made. A kind is data: a name, a colour, an icon from a fixed set, starting
+  sections and starting settings. The engine never looks at a kind's name.
+- a name, a picture, and one line that sums it up;
+- **sections**, as many as the user likes, in any order. Each has a title, text,
+  a lock, and who may read it;
+- importance, when it is used, and links to other pieces;
+- optional parts that give it abilities: a **voice** (openings, example lines,
+  talkativeness), or a **plan** (when an event starts and ends).
+
+A character is a piece with a voice, kept by itself so that many roleplays can
+use it. Other pieces belong to a lorebook. Giving a piece a voice turns a
+bystander into a character.
+
+**Who may read a section:** everyone in the scene, only this character and the
+narrator, only the narrator, or no AI. This is enforced where the prompt is
+built. Another character's model sees the one line and the sections for everyone,
+never the rest, because a character often holds secrets. When one model voices
+everyone it plays the narrator, so it reads all but the last. Text from another
+program starts as "this character and the narrator".
+
+**When a piece is used:** always, on trigger words, when it fits the scene, or
+when a linked piece is used. "When it fits" is a small extra AI request. It sends
+the one-line list and the latest messages, and may only choose from that list. It
+is off until the user turns it on, and its reader follows the rule below.
+
+**Rules** are pieces that are always used and stand with the instructions.
+
+**Other programs.** Cards and World Info are read and written in their own
+formats. A long description with headings can be split into sections, but only
+when joining them gives back the same text. An export writes the sections into
+the usual fields for other programs and keeps the full piece in `extensions`.
+Sections for the narrator or for no AI go only there, and the screen says so.
+Fields this version does not know are kept.
+
+Changing one section never touches another. That is what lets the assistant
+adjust a single section (section 14), and what lets two devices merge edits.
+
+### Importance
+
+Five steps: minor, supporting, standard, important, critical. It can be changed
+for one roleplay without changing the piece. It decides, in this order:
+
+- what is left out first when the prompt is full;
+- how much detail others get about someone who is not speaking;
+- how likely a character is to speak in natural order;
+- whose facts automatic memory keeps in most detail.
+
+It is not the same as always used. Something critical may still be off scene.
+
+### Events
+
+An event starts by hand, after a number of messages, on trigger words, by chance,
+after another event, or when the story reaches a described point. The last one is
+judged by the same small request as "when it fits". It ends by hand, after a
+number of messages, or when one of its outcomes is reached. It can happen once or
+again after a pause.
+
+While it runs, its text goes to the narrator, or to whoever speaks if there is
+none. An outcome is remembered as a fact, and can start another event. There is
+no scripting language, so a shared scene cannot run code.
+
+What has started, ended or been rolled by chance is stored with the message where
+it happened. Rewinding and branching therefore undo it, as they do memories.
+
+### Scenes
+
+A **scene** is a ready-made starting point: cast, lorebooks, rules, events,
+narrator, one or more openings to choose from, and a page that presents it. Only
+the user's own choices are private to a roleplay started from it. The page is
+made of headings, text, dividers and the scene's own pictures, with accent
+colours from a fixed set. It is never HTML.
+
+### Models and settings
 
 The model for a turn is the first one set of: this character in this roleplay,
-the roleplay, the character's own default, the user's default. If it is not
-available, the next is used and the screen says so. Each character's full card
-goes only to its own model. Other characters' models see a separate short
-**brief**, written by the user or the assistant, because a card often holds
-secrets. A character without a brief appears by name only.
+its group, the roleplay, the character's own default, the user's default. If it
+is not available, the next is used and the screen says so. The narrator has its
+own place in that order, like a character.
+
+Settings follow the same order, one setting at a time, and then the user's
+settings for that model. They are temperature, top P, top K, min P, repetition,
+frequency and presence penalties, reply length, how much of the chat to send,
+reasoning effort and stop words. Each is one row in a table: its range, which AI
+formats accept it, and a plain explanation. Screens are drawn from that table, so
+a new setting is a new row. A setting the chosen model refuses is shown as unused
+and is not sent. Settings can be saved together as a preset.
+
+Writing style (reply length in words, point of view, tense, balance of speech and
+narration) is wording in the prompt, so it works with every model.
+
+The user can open **what will be sent** for any turn: every part, where it came
+from, its size, and what was left out and why.
+
+### Untrusted text
 
 Imported cards, lorebooks, library items and AI replies are untrusted:
 
 - They are shown as text with limited formatting, never as HTML. Remote pictures
   are never loaded. Links are shown as plain text with a copy button, because a
   link can carry private words out in its address.
-- Any model, service, address or sampling setting in them is ignored. Only the
-  user decides where text goes.
+- Any model, service, address or setting in them is ignored, and "when it fits"
+  stays off. Only the user decides where text goes and what is spent.
 - Regular expressions run on an engine that cannot hang.
 
 **Where a roleplay's text may go.** Each roleplay remembers which AI services
-have been allowed to read it: the ones chosen for its characters, and any the
-user approved. The assistant and automatic memory must check this before sending
-its text anywhere else, and ask once per roleplay **[default]**. This is enforced
-in the code that sends requests, not left to the model.
+have been allowed to read it: the ones chosen for its characters and narrator,
+and any the user approved. The assistant, automatic memory and "when it fits"
+must check this before sending its text anywhere else, and ask once per roleplay
+**[default]**. This is enforced in the code that sends requests, not left to the
+model.
 
 ### Large casts
 
@@ -334,16 +440,15 @@ A roleplay may hold 100 or more characters, and a library many more.
   usually two to six. Only characters on stage take turns. Someone who is named,
   or whose lore is triggered, can be brought on. The user can always do it by
   hand.
-- The prompt budget is shared out: the speaker's full card, the briefs of the
-  others on stage, one line for those nearby, and nothing for the rest.
+- The prompt budget is shared out: everything the speaker may read about
+  itself, the open sections of the others on stage, one line for those nearby,
+  and nothing for the rest.
 - Nobody sets 100 models by hand. Cast members can be put in **groups** (such as
-  leads, townsfolk), and a group has a model. The order in this section becomes:
-  character in this roleplay, its group, the roleplay, the character's default,
-  the user's default.
+  leads, townsfolk), and a group has a model and settings.
 - Lists load small summaries first and pictures only when they scroll into view.
   The browser keeps the encrypted records in local storage, so opening the app
   fetches only what changed. Targets to test against: 2,000 characters, and a
-  roleplay with 150 characters and 10,000 messages.
+  roleplay with 150 characters, 300 pieces of lore and 10,000 messages.
 
 ## 12. Automatic memory
 
@@ -370,7 +475,7 @@ The engine writes the request and reads the answer. It never calls a model.
 
 ## 13. Public library
 
-Users can publish characters, scenarios ("scenes") and lorebooks for others on
+Users can publish characters, scenes and lorebooks for others on
 the same server to browse and copy. Subscribing to a creator comes later, and
 the data is shaped for it now.
 
@@ -382,8 +487,9 @@ therefore kept apart from private content in every way:
   readable copy after the user confirms.
 - The public copy is its own type in `inn-protocol`, built from a **fixed list of
   allowed fields**. The server refuses unknown fields. Chats, memories, personas,
-  private notes, unknown card fields, and model and service settings are not on
-  the list.
+  sections marked for no AI, unknown fields, and model and service settings are
+  not on the list. Sections for the narrator only are published, and marked as
+  spoilers.
 - The confirmation screen is drawn from the exact data about to be sent, with
   every field open. An update shows what changed. An attached lorebook is off
   until chosen. The browser looks for the user's email, persona names and
@@ -434,6 +540,9 @@ same assistant with the open card in view.
 - **It proposes and the user applies.** Changes arrive as drafts to accept, edit
   or reject. Publishing, deleting, spending settings, security settings and
   unlock methods are not among its tools.
+- **It can adjust one section at a time.** The request names the section, and the
+  code applies the answer to that section only. Locked sections are refused. The
+  user sees before and after.
 - It never sees API keys, passwords or recovery codes.
 - Text it reads may contain instructions meant to trick it. Proposing alone does
   not make that safe, because sending text to a model is itself a way out. So:
