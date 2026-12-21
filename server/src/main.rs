@@ -59,6 +59,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         secret,
     };
     let pool = state.db.clone();
+    tokio::spawn(db::keep_clean(pool.clone()));
     let routers = routers(&config, state);
 
     let app = listen(config.bind, routers.app);
