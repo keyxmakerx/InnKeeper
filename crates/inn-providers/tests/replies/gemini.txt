@@ -1,0 +1,8 @@
+data: {"candidates": [{"content": {"parts": [{"text": "Short and warm.","thought": true}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 20,"totalTokenCount": 20},"modelVersion": "gemini-3.8-flash"}
+
+data: {"candidates": [{"content": {"parts": [{"text": "Good"}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 20,"candidatesTokenCount": 1,"thoughtsTokenCount": 5,"totalTokenCount": 26},"modelVersion": "gemini-3.8-flash"}
+
+data: {"candidates": [{"content": {"parts": [{"text": " evening."}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 20,"candidatesTokenCount": 4,"thoughtsTokenCount": 5,"totalTokenCount": 29},"modelVersion": "gemini-3.8-flash"}
+
+data: {"candidates": [{"content": {"parts": [{"text": "","thoughtSignature": "AbC"}],"role": "model"},"finishReason": "STOP","index": 0}],"usageMetadata": {"promptTokenCount": 20,"candidatesTokenCount": 4,"thoughtsTokenCount": 5,"totalTokenCount": 29},"modelVersion": "gemini-3.8-flash"}
+
