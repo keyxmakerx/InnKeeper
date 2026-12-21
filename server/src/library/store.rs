@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use inn_protocol::{
     CatalogueEntry, CataloguePage, Creator, ErrorCode, LibraryItem, MyLibrary, Publish, Published,
     Report, Revision, TakenDown,
@@ -101,10 +99,11 @@ pub async fn item(db: &SqlitePool, id: Uuid) -> Result<LibraryItem, ApiError> {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(ApiError(ErrorCode::NotFound))?;
-    let body: String = sqlx::query_scalar("SELECT body FROM library_items WHERE id = ?")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let (pictures, story): (String, String) =
+        sqlx::query_as("SELECT pictures, story FROM library_items WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     let mut revisions: Vec<Revision> = sqlx::query_as(
         "SELECT number, note, day FROM library_revisions WHERE item_id = ? \
          ORDER BY number DESC LIMIT ?",
@@ -119,7 +118,8 @@ pub async fn item(db: &SqlitePool, id: Uuid) -> Result<LibraryItem, ApiError> {
     revisions.reverse();
     Ok(LibraryItem {
         entry: entry(&row)?,
-        body: from_json(&body)?,
+        pictures: from_json(&pictures)?,
+        story: from_json(&story)?,
         revisions,
     })
 }
@@ -227,7 +227,7 @@ impl Publisher {
         let used: i64 = sqlx::query_scalar(
             "SELECT (SELECT coalesce(sum(length(data)), 0) FROM library_pictures \
                      WHERE user_id = ?1) \
-                  + (SELECT coalesce(sum(octet_length(body)), 0) FROM library_items \
+                  + (SELECT coalesce(sum(octet_length(story)), 0) FROM library_items \
                      WHERE creator_id IN (SELECT id FROM library_creators WHERE user_id = ?1))",
         )
         .bind(self.user)
@@ -367,11 +367,12 @@ impl Publisher {
         let seq = next_seq(&mut tx).await?;
         sqlx::query(
             "INSERT INTO library_items \
-             (id, creator_id, seq, kind, name, summary, tags, explicit, picture, revision, body) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+             (id, creator_id, seq, kind, name, summary, tags, explicit, picture, pictures, \
+             revision, story) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
              ON CONFLICT (id) DO UPDATE SET seq = excluded.seq, name = excluded.name, \
              summary = excluded.summary, tags = excluded.tags, explicit = excluded.explicit, \
-             picture = excluded.picture, revision = excluded.revision, body = excluded.body",
+             picture = excluded.picture, pictures = excluded.pictures, \
+             revision = excluded.revision, story = excluded.story",
         )
         .bind(published.id)
         .bind(item.creator)
@@ -381,9 +382,10 @@ impl Publisher {
         .bind(&item.summary)
         .bind(to_json(&item.tags)?)
         .bind(item.explicit)
-        .bind(item.picture)
+        .bind(item.picture.map(|at| item.pictures[usize::from(at)]))
+        .bind(to_json(&item.pictures)?)
         .bind(published.revision)
-        .bind(to_json(&item.body)?)
+        .bind(to_json(&item.story)?)
         .execute(&mut *tx)
         .await?;
         sqlx::query(
@@ -395,7 +397,7 @@ impl Publisher {
         .bind(today())
         .execute(&mut *tx)
         .await?;
-        self.use_pictures(&mut tx, published.id, item.pictures().collect())
+        self.use_pictures(&mut tx, published.id, &item.pictures)
             .await?;
         self.check_room(&mut tx).await?;
         tx.commit().await?;
@@ -422,9 +424,9 @@ impl Publisher {
         &self,
         db: &mut SqliteConnection,
         item: Uuid,
-        wanted: HashSet<Uuid>,
+        wanted: &[Uuid],
     ) -> Result<(), ApiError> {
-        for id in &wanted {
+        for id in wanted {
             let done = sqlx::query(
                 "UPDATE library_pictures SET item_id = ?1 \
                  WHERE id = ?2 AND user_id = ?3 AND (item_id IS NULL OR item_id = ?1)",

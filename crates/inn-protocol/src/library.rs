@@ -6,6 +6,8 @@
 //!
 //! Types that hold text have no `Debug`, so they cannot be written to a log.
 
+use std::{collections::HashSet, hash::Hash};
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -15,6 +17,7 @@ pub const MAX_SUMMARY: usize = 300;
 pub const MAX_NOTE: usize = 500;
 pub const MAX_TAGS: usize = 12;
 pub const MAX_TAG: usize = 30;
+pub const MAX_PICTURES: usize = 300;
 pub const MAX_PEN_NAME: usize = 40;
 /// Everyone in an explicit item is at least this old.
 pub const ADULT: u16 = 18;
@@ -98,7 +101,9 @@ pub struct Revision {
 #[ts(export)]
 pub struct LibraryItem {
     pub entry: CatalogueEntry,
-    pub body: PublicBody,
+    /// `story` names them by their position in this list.
+    pub pictures: Vec<Uuid>,
+    pub story: PublicStory,
     /// Oldest first.
     pub revisions: Vec<Revision>,
 }
@@ -120,11 +125,14 @@ pub struct Publish {
     /// Lower case, without repeats.
     pub tags: Vec<String>,
     pub explicit: bool,
-    /// Pictures are uploaded first.
-    pub picture: Option<Uuid>,
+    /// Uploaded before. `picture` and `story` name them by their position in
+    /// this list.
+    pub pictures: Vec<Uuid>,
+    /// The main picture, shown in the catalogue.
+    pub picture: Option<u16>,
     /// What changed. May be empty.
     pub note: String,
-    pub body: PublicBody,
+    pub story: PublicStory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -146,12 +154,11 @@ pub struct Published {
 /// The readable content of an item.
 ///
 /// A stand-in until the public form of pieces and scenes exists in `story.rs`.
-/// The server relies only on [`PublicBody::check`], [`PublicBody::all_adults`]
-/// and [`PublicBody::pictures`].
+/// The server relies only on [`PublicStory::check`].
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
-pub struct PublicBody {
+pub struct PublicStory {
     pub pieces: Vec<PublicPiece>,
 }
 
@@ -163,7 +170,7 @@ pub struct PublicPiece {
     /// Whether this is someone, who then needs an age in an explicit item.
     pub character: bool,
     pub age: Option<u16>,
-    pub picture: Option<Uuid>,
+    pub picture: Option<u16>,
     pub sections: Vec<PublicSection>,
 }
 
@@ -177,9 +184,10 @@ pub struct PublicSection {
     pub spoiler: bool,
 }
 
-impl PublicBody {
-    /// Whether the text and the amounts are acceptable.
-    pub fn check(&self) -> bool {
+impl PublicStory {
+    /// Whether the text, the amounts and the ages are acceptable. `pictures` is
+    /// how many are published with it.
+    pub fn check(&self, explicit: bool, pictures: usize) -> bool {
         const PIECES: usize = 1000;
         const SECTIONS: usize = 100;
         const TEXT: usize = 100_000;
@@ -187,24 +195,13 @@ impl PublicBody {
             && self.pieces.len() <= PIECES
             && self.pieces.iter().all(|piece| {
                 is_line(&piece.name, 1, MAX_NAME)
+                    && piece.picture.is_none_or(|at| usize::from(at) < pictures)
+                    && (!explicit || !piece.character || piece.age.is_some_and(|age| age >= ADULT))
                     && piece.sections.len() <= SECTIONS
                     && piece.sections.iter().all(|section| {
                         is_line(&section.title, 0, MAX_NAME) && is_text(&section.text, TEXT)
                     })
             })
-    }
-
-    /// Whether everyone in it has a stated age of 18 or over.
-    pub fn all_adults(&self) -> bool {
-        self.pieces
-            .iter()
-            .filter(|piece| piece.character)
-            .all(|piece| piece.age.is_some_and(|age| age >= ADULT))
-    }
-
-    /// The pictures it shows, possibly with repeats.
-    pub fn pictures(&self) -> impl Iterator<Item = Uuid> {
-        self.pieces.iter().filter_map(|piece| piece.picture)
     }
 }
 
@@ -218,14 +215,13 @@ impl Publish {
             && is_text(&self.note, MAX_NOTE)
             && self.tags.len() <= MAX_TAGS
             && self.tags.iter().all(|tag| is_tag(tag))
-            && (1..self.tags.len()).all(|at| !self.tags[..at].contains(&self.tags[at]))
-            && self.body.check()
-            && (!self.explicit || self.body.all_adults())
-    }
-
-    /// Every picture this item shows, possibly with repeats.
-    pub fn pictures(&self) -> impl Iterator<Item = Uuid> {
-        self.picture.into_iter().chain(self.body.pictures())
+            && no_repeats(&self.tags)
+            && self.pictures.len() <= MAX_PICTURES
+            && no_repeats(&self.pictures)
+            && self
+                .picture
+                .is_none_or(|at| usize::from(at) < self.pictures.len())
+            && self.story.check(self.explicit, self.pictures.len())
     }
 }
 
@@ -319,6 +315,11 @@ pub struct ReportedItem {
     pub reasons: Vec<ReasonCount>,
 }
 
+fn no_repeats<T: Eq + Hash>(list: &[T]) -> bool {
+    let mut seen = HashSet::new();
+    list.iter().all(|one| seen.insert(one))
+}
+
 /// One line of text of `min` to `max` characters, without spaces at its ends.
 fn is_line(text: &str, min: usize, max: usize) -> bool {
     let length = text.chars().count();
@@ -381,9 +382,10 @@ mod tests {
             summary: "Knows everyone in town.".into(),
             tags: vec!["slice of life".into(), "cosy".into()],
             explicit: false,
+            pictures: Vec::new(),
             picture: None,
             note: String::new(),
-            body: PublicBody {
+            story: PublicStory {
                 pieces: vec![PublicPiece {
                     name: "Wren".into(),
                     character: true,
@@ -410,14 +412,14 @@ mod tests {
             (Some(18), true),
             (Some(340), true),
         ] {
-            item.body.pieces[0].age = age;
+            item.story.pieces[0].age = age;
             assert_eq!(item.check(), accepted, "{age:?}");
         }
-        let mut second = item.body.pieces[0].clone();
+        let mut second = item.story.pieces[0].clone();
         second.age = None;
-        item.body.pieces.push(second);
+        item.story.pieces.push(second);
         assert!(!item.check(), "one without an age is enough to refuse");
-        item.body.pieces[1].character = false;
+        item.story.pieces[1].character = false;
         assert!(item.check(), "a place needs no age");
     }
 
@@ -427,9 +429,9 @@ mod tests {
             |p| &mut p.name,
             |p| &mut p.summary,
             |p| &mut p.note,
-            |p| &mut p.body.pieces[0].name,
-            |p| &mut p.body.pieces[0].sections[0].title,
-            |p| &mut p.body.pieces[0].sections[0].text,
+            |p| &mut p.story.pieces[0].name,
+            |p| &mut p.story.pieces[0].sections[0].title,
+            |p| &mut p.story.pieces[0].sections[0].text,
         ];
         for (at, place) in places.iter().enumerate() {
             for hidden in ['\0', '\u{200b}', '\u{202e}', '\u{e0041}', '\u{feff}'] {
@@ -466,10 +468,30 @@ mod tests {
     }
 
     #[test]
+    fn pictures_are_named_by_a_position_that_exists() {
+        let places: [fn(&mut Publish) -> &mut Option<u16>; 2] =
+            [|p| &mut p.picture, |p| &mut p.story.pieces[0].picture];
+        for place in places {
+            let mut item = publish();
+            *place(&mut item) = Some(0);
+            assert!(!item.check());
+            item.pictures = vec![Uuid::nil()];
+            assert!(item.check());
+            item.pictures = vec![Uuid::nil(), Uuid::nil()];
+            assert!(!item.check(), "a repeat");
+        }
+    }
+
+    #[test]
     fn unknown_fields_are_refused_at_every_level() {
         let good = serde_json::to_value(publish()).unwrap();
         assert!(serde_json::from_value::<Publish>(good.clone()).is_ok());
-        for place in ["", "/body", "/body/pieces/0", "/body/pieces/0/sections/0"] {
+        for place in [
+            "",
+            "/story",
+            "/story/pieces/0",
+            "/story/pieces/0/sections/0",
+        ] {
             let mut bad = good.clone();
             bad.pointer_mut(place).unwrap()["model"] = "some-model".into();
             assert!(serde_json::from_value::<Publish>(bad).is_err(), "{place}");

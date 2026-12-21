@@ -36,8 +36,9 @@ use uuid::Uuid;
 use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input};
 use store::Publisher;
 
-/// Largest item, as JSON.
-const MAX_ITEM_BODY: usize = 4 << 20;
+/// Largest item, as JSON. Its text may be about half of this, because JSON
+/// spells some characters with more bytes.
+const MAX_ITEM_BODY: usize = 8 << 20;
 const MAX_PICTURE: usize = 4 << 20;
 const MAX_PAGE: u32 = 1000;
 

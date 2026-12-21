@@ -5,4 +5,4 @@ export type PublicPiece = { name: string,
 /**
  * Whether this is someone, who then needs an age in an explicit item.
  */
-character: boolean, age: number | null, picture: string | null, sections: Array<PublicSection>, };
+character: boolean, age: number | null, picture: number | null, sections: Array<PublicSection>, };

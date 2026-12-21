@@ -5,7 +5,6 @@ import type { PublicPiece } from "./PublicPiece";
  * The readable content of an item.
  *
  * A stand-in until the public form of pieces and scenes exists in `story.rs`.
- * The server relies only on [`PublicBody::check`], [`PublicBody::all_adults`]
- * and [`PublicBody::pictures`].
+ * The server relies only on [`PublicStory::check`].
  */
-export type PublicBody = { pieces: Array<PublicPiece>, };
+export type PublicStory = { pieces: Array<PublicPiece>, };

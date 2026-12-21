@@ -65,8 +65,8 @@ fn draft(creator: &Value, name: &str) -> Value {
     json!({
         "update": null, "creator": creator, "kind": "character", "name": name,
         "summary": "Knows everyone in town.", "tags": ["cosy"], "explicit": false,
-        "picture": null, "note": "",
-        "body": { "pieces": [{
+        "pictures": [], "picture": null, "note": "",
+        "story": { "pieces": [{
             "name": name, "character": true, "age": 31, "picture": null,
             "sections": [{ "title": "Looks", "text": "Flour on both sleeves.", "spoiler": false }],
         }] },
@@ -104,14 +104,14 @@ async fn an_item_is_published_updated_and_withdrawn() {
 
     let mut changed = update(draft(&pen, "Mirelle"), &id, 1);
     changed["note"] = "New scar.".into();
-    changed["body"]["pieces"][0]["sections"][0]["text"] = "A scar.".into();
+    changed["story"]["pieces"][0]["sections"][0]["text"] = "A scar.".into();
     let (status, second) = call(&mut wren, "publish", changed.clone()).await;
     assert_eq!((status, &second["revision"]), (200, &json!(2)));
     assert_eq!(call(&mut wren, "publish", changed).await.0, 409);
 
     let (status, item) = call(&mut osric, "item", json!({ "id": id })).await;
     assert_eq!(status, 200);
-    assert_eq!(item["body"]["pieces"][0]["sections"][0]["text"], "A scar.");
+    assert_eq!(item["story"]["pieces"][0]["sections"][0]["text"], "A scar.");
     assert_eq!(item["revisions"][1]["note"], "New scar.");
     assert_eq!(item["revisions"].as_array().unwrap().len(), 2);
     let page = catalogue(&mut osric, latest).await;
@@ -156,7 +156,7 @@ async fn nobody_can_change_or_use_what_belongs_to_another() {
         assert_eq!(call(&mut osric, path, body).await.0, 404, "{path}");
     }
     let mut borrowed = draft(&other_pen, "Soren");
-    borrowed["picture"] = hers;
+    borrowed["pictures"] = json!([hers]);
     assert_eq!(call(&mut osric, "publish", borrowed).await.0, 400);
 
     // Nothing another user can ask for shows the account.
@@ -201,8 +201,8 @@ async fn an_item_must_keep_to_the_rules() {
         ("/kind", "chat".into()),
         ("/name", "".into()),
         ("/tags/0", "Not Lower Case".into()),
-        ("/body/pieces", json!([])),
-        ("/picture", json!(Uuid::new_v4())),
+        ("/story/pieces", json!([])),
+        ("/pictures", json!([Uuid::new_v4()])),
         ("/note", "\u{202e}".into()),
     ];
     for (place, value) in changes {
@@ -212,13 +212,13 @@ async fn an_item_must_keep_to_the_rules() {
     }
     for field in ["model", "temperature", "private_record"] {
         let mut bad = good.clone();
-        bad["body"]["pieces"][0][field] = "x".into();
+        bad["story"]["pieces"][0][field] = "x".into();
         assert_eq!(call(&mut wren, "publish", bad).await.0, 400, "{field}");
     }
     let mut explicit = good.clone();
     explicit["explicit"] = true.into();
     for (age, status) in [(json!(null), 400), (json!(17), 400), (json!(18), 200)] {
-        explicit["body"]["pieces"][0]["age"] = age;
+        explicit["story"]["pieces"][0]["age"] = age;
         let answer = call(&mut wren, "publish", explicit.clone()).await;
         assert_eq!(answer.0, status);
     }
@@ -246,8 +246,9 @@ async fn pictures_follow_their_item() {
     assert_eq!(status, 404, "nobody else sees it before it is published");
 
     let mut item = draft(&pen, "Mirelle");
-    item["picture"] = cover.clone();
-    item["body"]["pieces"][0]["picture"] = inside;
+    item["pictures"] = json!([inside, cover]);
+    item["picture"] = 1.into();
+    item["story"]["pieces"][0]["picture"] = 0.into();
     let (_, published) = call(&mut wren, "publish", item.clone()).await;
     let (status, data) = osric.send_bytes(Method::POST, show, ask.clone()).await;
     assert_eq!(
@@ -258,10 +259,18 @@ async fn pictures_follow_their_item() {
     assert_eq!(osric.last_headers["x-content-type-options"], "nosniff");
 
     let mut second = draft(&pen, "Soren");
-    second["picture"] = cover;
+    second["pictures"] = json!([cover]);
     let answer = call(&mut wren, "publish", second).await;
     assert_eq!(answer.0, 400, "a picture belongs to one item");
 
+    assert_eq!(
+        catalogue(&mut osric, 0).await["entries"][0]["picture"],
+        cover
+    );
+    let (_, shown) = call(&mut osric, "item", json!({ "id": published["id"] })).await;
+    assert_eq!(shown["pictures"], json!([inside, cover]));
+
+    item["pictures"] = json!([inside]);
     item["picture"] = Value::Null;
     let item = update(item, &published["id"], 1);
     assert_eq!(call(&mut wren, "publish", item).await.0, 200);
@@ -342,7 +351,7 @@ async fn a_long_catalogue_arrives_whole_in_pages() {
         } else {
             sqlx::query(
                 "INSERT INTO library_items VALUES \
-                 (?2, ?3, ?1, 'scene', 'Ferry', '', '[]', 0, NULL, 1, '{\"pieces\":[]}')",
+                 (?2, ?3, ?1, 'scene', 'Ferry', '', '[]', 0, NULL, '[]', 1, '{\"pieces\":[]}')",
             )
             .bind(seq)
             .bind(id)

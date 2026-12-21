@@ -22,9 +22,11 @@ CREATE TABLE library_items (
     tags       TEXT    NOT NULL,
     explicit   INTEGER NOT NULL CHECK (explicit IN (0, 1)),
     picture    BLOB    CHECK (length(picture) = 16),
+    -- Every picture of the item, in the order its text counts them.
+    pictures   TEXT    NOT NULL,
     revision   INTEGER NOT NULL CHECK (revision > 0),
     -- The newest text only. An update overwrites the one before.
-    body       TEXT    NOT NULL
+    story      TEXT    NOT NULL
 ) STRICT;
 CREATE INDEX library_items_creator ON library_items (creator_id);
 

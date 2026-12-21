@@ -144,8 +144,8 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     let mut item = json!({
         "update": null, "creator": pen["id"], "kind": "scene", "name": PUBLIC_MARK,
         "summary": PUBLIC_MARK, "tags": [PUBLIC_MARK], "explicit": false,
-        "picture": uploaded["id"], "note": PUBLIC_MARK,
-        "body": { "pieces": [{
+        "pictures": [uploaded["id"]], "picture": 0, "note": PUBLIC_MARK,
+        "story": { "pieces": [{
             "name": PUBLIC_MARK, "character": false, "age": null, "picture": null,
             "sections": [{ "title": PUBLIC_MARK, "text": PUBLIC_MARK, "spoiler": true }],
         }] },
