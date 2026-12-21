@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { HTMLSelectAttributes } from "svelte/elements";
-  import "./control.css";
+  import Choice from "./Choice.svelte";
   import Field from "./Field.svelte";
+
+  import type { Option } from "./Choice.svelte";
 
   type Props = {
     label: string;
-    options: readonly { value: string; label: string; disabled?: boolean }[];
+    options: readonly Option[];
     value?: string;
     hint?: string;
     error?: string;
@@ -16,17 +18,6 @@
 
 <Field {label} {hint} {error}>
   {#snippet control(links)}
-    <select {...rest} {...links} class="control" bind:value>
-      {#each options as option (option.value)}
-        <option value={option.value} disabled={option.disabled}>{option.label}</option>
-      {/each}
-    </select>
+    <Choice {...rest} {...links} {options} bind:value />
   {/snippet}
 </Field>
-
-<style>
-  option {
-    background: var(--panel);
-    color: var(--ink);
-  }
-</style>
