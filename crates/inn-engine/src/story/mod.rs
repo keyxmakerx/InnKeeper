@@ -14,7 +14,9 @@ mod kept;
 mod kinds;
 mod reading;
 
-pub use book::{ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece};
+pub use book::{
+    ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
+};
 pub use card::{ExportedCard, ImportedCharacter, character_from_card, character_to_card};
 pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
 pub use events::{EventTurn, advance_events, event_states, remembered};

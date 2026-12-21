@@ -93,17 +93,52 @@ pub(super) fn read_book(
     ImportedBook { book, pieces }
 }
 
-/// Sections for the narrator alone or for nobody go where only InnKeeper looks
-/// for them. The second value names them, so that the screen can say so.
+#[derive(Clone, PartialEq)]
+pub struct ExportedBook {
+    pub lorebook: Lorebook,
+    /// Sections that only InnKeeper will find in the file. The screen says so.
+    pub only_here: Vec<Uuid>,
+    /// Sections that are not in the file at all. The screen says this too.
+    pub left_out: Vec<Uuid>,
+}
+
+crate::private_debug!(ExportedBook);
+
+/// Sections for the narrator alone go where only InnKeeper looks for them.
+///
+/// People share these files, so sections marked for no AI stay out, unless the
+/// user picked them for `include`.
 pub fn book_to_lorebook(
     book: &Book,
     pieces: &[Piece],
+    include: &[Uuid],
     new_id: &mut dyn FnMut() -> Uuid,
-) -> (Lorebook, Vec<Uuid>) {
-    let mut fresh = pieces.to_vec();
+) -> ExportedBook {
+    let mut left_out = Vec::new();
+    let pieces: Vec<Piece> = pieces
+        .iter()
+        .map(|piece| shareable(piece, include, &mut left_out))
+        .collect();
+    let mut fresh = pieces.clone();
     renew_ids(&mut fresh, new_id);
-    let left_out = pieces.iter().flat_map(only_here).collect();
-    (write_book(book, pieces, &fresh), left_out)
+    ExportedBook {
+        only_here: pieces.iter().flat_map(only_here).collect(),
+        lorebook: write_book(book, &pieces, &fresh),
+        left_out,
+    }
+}
+
+/// The piece without its sections for nobody, except those in `include`.
+pub(super) fn shareable(piece: &Piece, include: &[Uuid], left_out: &mut Vec<Uuid>) -> Piece {
+    let mut piece = piece.clone();
+    piece.sections.retain(|section| {
+        let stays = section.reader != Reader::Nobody || include.contains(&section.id);
+        if !stays {
+            left_out.push(section.id);
+        }
+        stays
+    });
+    piece
 }
 
 /// `fresh` are the same pieces with ids that may leave the user's records.
@@ -491,7 +526,8 @@ mod tests {
     }
 
     fn export(imported: &ImportedBook) -> Lorebook {
-        book_to_lorebook(&imported.book, &imported.pieces, &mut counter()).0
+        let all = &[id(13)];
+        book_to_lorebook(&imported.book, &imported.pieces, all, &mut counter()).lorebook
     }
 
     #[test]
@@ -593,8 +629,13 @@ mod tests {
     #[test]
     fn a_piece_made_here_survives_a_file() {
         let before = rich();
-        let (file, left_out) = book_to_lorebook(&before.book, &before.pieces, &mut counter());
-        assert_eq!(left_out, [id(12), id(13)]);
+        let ExportedBook {
+            lorebook: file,
+            only_here,
+            left_out,
+        } = book_to_lorebook(&before.book, &before.pieces, &[id(13)], &mut counter());
+        assert_eq!(only_here, [id(12), id(13)]);
+        assert!(left_out.is_empty());
         assert_eq!(file.entries[0].content, "## Signs\nLow cloud.");
         let json = file.to_json();
         let text = String::from_utf8(json.clone()).unwrap();
@@ -614,6 +655,17 @@ mod tests {
         };
         assert!(same(&unlinked(storm), &unlinked(&before.pieces[0])));
         assert!(same(quay, &before.pieces[1]));
+    }
+
+    #[test]
+    fn what_no_ai_may_read_stays_out_unless_picked() {
+        let mut before = rich();
+        before.pieces[0].sections[2].text = "PRIVATE".to_owned().into();
+        let exported = book_to_lorebook(&before.book, &before.pieces, &[], &mut counter());
+        assert_eq!(exported.only_here, [id(12)]);
+        assert_eq!(exported.left_out, [id(13)]);
+        let text = String::from_utf8(exported.lorebook.to_json()).unwrap();
+        assert!(!text.contains("PRIVATE") && !text.contains("To do"));
     }
 
     #[test]

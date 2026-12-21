@@ -7,7 +7,7 @@ use inn_protocol::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::book::{ImportedBook, adopt, for_others, read_book, write_book};
+use super::book::{ImportedBook, adopt, for_others, read_book, shareable, write_book};
 use super::kept::{Carried, EXTENSION, Field, Kept, same, take_text, to_map};
 use super::renew_ids;
 use crate::Card;
@@ -23,6 +23,8 @@ pub struct ExportedCard {
     pub card: Card,
     /// Sections that only InnKeeper will find in the file. The screen says so.
     pub only_here: Vec<Uuid>,
+    /// Sections that are not in the file at all. The screen says this too.
+    pub left_out: Vec<Uuid>,
 }
 
 crate::private_debug!(ImportedCharacter, ExportedCard);
@@ -61,14 +63,24 @@ pub fn character_from_card(
 }
 
 /// A card has room for one lorebook, so the caller chooses if there are more.
+///
+/// People share these files, so sections marked for no AI stay out, the
+/// creator's notes among them, unless the user picked them for `include`.
 pub fn character_to_card(
     piece: &Piece,
     book: Option<(&Book, &[Piece])>,
+    include: &[Uuid],
     new_id: &mut dyn FnMut() -> Uuid,
 ) -> ExportedCard {
-    let pieces = book.map_or(&[][..], |(_, pieces)| pieces);
+    let mut left_out = Vec::new();
+    let piece = &shareable(piece, include, &mut left_out);
+    let pieces: Vec<Piece> = book
+        .map_or(&[][..], |(_, pieces)| pieces)
+        .iter()
+        .map(|piece| shareable(piece, include, &mut left_out))
+        .collect();
     let mut fresh = vec![piece.clone()];
-    fresh.extend_from_slice(pieces);
+    fresh.extend_from_slice(&pieces);
     renew_ids(&mut fresh, new_id);
 
     let (mut card, mut only_here) = write_card(piece);
@@ -79,9 +91,13 @@ pub fn character_to_card(
         let carried = json!(Carried::new(&fresh[0]));
         card.extensions.insert(EXTENSION.to_owned(), carried);
     }
-    card.character_book = book.map(|(book, pieces)| write_book(book, pieces, &fresh[1..]));
+    card.character_book = book.map(|(book, _)| write_book(book, &pieces, &fresh[1..]));
     only_here.extend(pieces.iter().flat_map(super::book::only_here));
-    ExportedCard { card, only_here }
+    ExportedCard {
+        card,
+        only_here,
+        left_out,
+    }
 }
 
 /// Without the lorebook, and with the ids that the file holds.
@@ -365,9 +381,21 @@ mod tests {
     }
 
     fn export(character: &ImportedCharacter) -> ExportedCard {
+        export_with(character, &[])
+    }
+
+    /// With everything the user could tick.
+    fn export_all(character: &ImportedCharacter) -> ExportedCard {
+        let lore = character.book.iter().flat_map(|book| &book.pieces);
+        let sections = lore.chain([&character.piece]).flat_map(|p| &p.sections);
+        let all: Vec<Uuid> = sections.map(|section| section.id).collect();
+        export_with(character, &all)
+    }
+
+    fn export_with(character: &ImportedCharacter, include: &[Uuid]) -> ExportedCard {
         let book = character.book.as_ref();
         let book = book.map(|book| (&book.book, &book.pieces[..]));
-        character_to_card(&character.piece, book, &mut counter())
+        character_to_card(&character.piece, book, include, &mut counter())
     }
 
     fn odd() -> Card {
@@ -389,9 +417,9 @@ mod tests {
             for split in [true, false] {
                 let character = character_from_card(&card, split, &mut counter());
                 character.piece.check().unwrap();
-                let exported = export(&character);
+                let exported = export_all(&character);
                 assert!(exported.card == card, "{}", card.name);
-                assert!(exported.only_here.is_empty());
+                assert!(exported.only_here.is_empty() && exported.left_out.is_empty());
             }
         }
     }
@@ -439,7 +467,7 @@ mod tests {
         let mut expected = odd();
         expected.description = "『PROFILE』\nAge 34 | Pilot\n\n『LOOKS』\nTall.".into();
         expected.scenario = "A quay.".into();
-        assert!(export(&character).card == expected);
+        assert!(export_all(&character).card == expected);
 
         character.piece.sections.remove(5);
         let card = export(&character).card;
@@ -485,9 +513,43 @@ mod tests {
     }
 
     #[test]
+    fn what_no_ai_may_read_stays_out_unless_picked() {
+        let mut character = made_here();
+        let note = |number| section(number, "To do", "PRIVATE", Reader::Nobody);
+        character.piece.sections.push(note(15));
+        let book = character.book.as_mut().unwrap();
+        book.pieces[0].sections.push(note(22));
+        let has = |exported: &ExportedCard| {
+            let text = String::from_utf8(exported.card.to_json()).unwrap();
+            text.matches("PRIVATE").count()
+        };
+
+        let exported = export(&character);
+        assert_eq!(exported.left_out, [id(15), id(22)]);
+        assert_eq!((has(&exported), exported.only_here), (0, vec![id(12)]));
+
+        let exported = export_with(&character, &[id(22)]);
+        assert_eq!(exported.left_out, [id(15)]);
+        assert_eq!(has(&exported), 1);
+        assert_eq!(exported.only_here, [id(12), id(22)]);
+    }
+
+    #[test]
+    fn creators_notes_go_along_only_if_picked() {
+        let character = import(&odd());
+        let exported = export(&character);
+        assert_eq!(exported.left_out, [character.piece.sections[6].id]);
+        let mut expected = odd();
+        expected.creator_notes.clear();
+        assert!(exported.card == expected);
+    }
+
+    #[test]
     fn a_character_made_here_survives_a_file() {
         let before = made_here();
-        let ExportedCard { card, only_here } = export(&before);
+        let ExportedCard {
+            card, only_here, ..
+        } = export(&before);
         assert_eq!(only_here, [id(12)]);
         assert_eq!(card.description, "## Looks\nTall.\n\n## Fear\nDeep water.");
         let json = card.to_json();
