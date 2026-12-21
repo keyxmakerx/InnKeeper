@@ -44,5 +44,17 @@ export default defineConfig({
         INNKEEPER_WEB_DIR: "target/e2e-gallery-web",
       },
     },
+    {
+      // The same server with the AI test page in place of the app.
+      ...server,
+      command: `npm --prefix web exec -- vite build --config web/e2e/ai/vite.config.ts && ${server.command}`,
+      url: "http://localhost:8092/api/health",
+      env: {
+        INNKEEPER_BIND: "127.0.0.1:8092",
+        INNKEEPER_ORIGIN: "http://localhost:8092",
+        INNKEEPER_DATA_DIR: "target/e2e-ai-data",
+        INNKEEPER_WEB_DIR: "target/e2e-ai-web",
+      },
+    },
   ],
 });

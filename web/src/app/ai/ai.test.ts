@@ -1,0 +1,259 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { createServer, type RequestListener, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { ProviderKind } from "../../protocol/ProviderKind";
+import { initSync } from "../../wasm/inn_wasm";
+import {
+  AiError,
+  accepts,
+  type Chat,
+  isLocal,
+  listGlobalModels,
+  listOwnModels,
+  type OwnService,
+  type ReplyEvent,
+  readerOf,
+  stream,
+  type Target,
+} from "./index";
+
+const root = new URL("../../../../", import.meta.url);
+const recorded = (name: string) =>
+  readFileSync(new URL(`crates/inn-providers/tests/replies/${name}.txt`, root));
+
+const chat: Chat = {
+  messages: [{ role: "user", content: "Any rooms?" }],
+  params: { max_tokens: 300, temperature: null, top_p: null, stop: [] },
+};
+
+let server: Server | undefined;
+
+beforeAll(() => {
+  const wasm = new URL("../../wasm/inn_wasm_bg.wasm", import.meta.url);
+  initSync({ module: readFileSync(wasm) });
+});
+
+afterEach(() => {
+  server?.closeAllConnections();
+  server?.close();
+  vi.unstubAllGlobals();
+});
+
+async function serve(answer: RequestListener): Promise<string> {
+  const started = createServer(answer);
+  server = started;
+  await new Promise<void>((resolve) => started.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(started.address() as AddressInfo).port}`;
+}
+
+/** Our own server's addresses have no host, which only a browser can fill in. */
+async function serveApi(answer: RequestListener): Promise<void> {
+  const address = await serve(answer);
+  const real = fetch;
+  vi.stubGlobal("fetch", (path: string, options: RequestInit) => real(address + path, options));
+}
+
+const own = (base_url: string, kind: ProviderKind = "openai_compatible"): OwnService => ({
+  kind,
+  base_url,
+  key: "sk-test",
+  model: "small",
+  no_retention: true,
+});
+
+const offered: OfferedModel = {
+  id: "m1",
+  reader: "r1",
+  service_name: "Home server",
+  local: true,
+  name: "The small",
+  context_tokens: null,
+  explicit_allowed: true,
+  tools: true,
+};
+
+/** A reply from a service the user agreed to. */
+const ask = (target: Target, signal?: AbortSignal) =>
+  stream(target, chat, [readerOf(target)], signal);
+
+async function collect(events: AsyncIterable<ReplyEvent>): Promise<ReplyEvent[]> {
+  const all: ReplyEvent[] = [];
+  for await (const event of events) all.push(event);
+  return all;
+}
+
+const said = (events: ReplyEvent[]) =>
+  events.map((event) => (event.type === "delta" ? event.text : "")).join("");
+
+async function problem(work: Promise<unknown>): Promise<[string, string | null]> {
+  const thrown = await work.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(thrown).toBeInstanceOf(AiError);
+  return [(thrown as AiError).problem, (thrown as AiError).detail];
+}
+
+test.each([
+  ["openai_compatible", "ollama", "Wet boots off"],
+  ["anthropic", "anthropic", "Hello! 🍞"],
+  ["gemini", "gemini", "Good evening."],
+] as const)("streams from a user's own %s service", async (kind, name, text) => {
+  const address = await serve((_, response) => {
+    // Cut in the middle of whatever stands there.
+    const reply = recorded(name);
+    response.write(reply.subarray(0, 700));
+    setTimeout(() => response.end(reply.subarray(700)), 20);
+  });
+  const events = await collect(ask({ own: own(address, kind) }));
+  expect(said(events)).toBe(text);
+  expect(events.at(-1)?.type).toBe("done");
+});
+
+test("passes tool calls on", async () => {
+  const address = await serve((_, response) => response.end(recorded("ollama-tools")));
+  const events = await collect(ask({ own: own(address) }));
+  const calls = events.filter((event) => event.type === "tool_call");
+  expect(calls.map((call) => call.arguments)).toEqual(['{"text":"tea"}', '{"text":"rain"}']);
+});
+
+test("explains what went wrong with a user's own service", async () => {
+  const refuse = await serve((request, response) => {
+    if (request.url?.startsWith("/moved")) {
+      response.writeHead(307, { location: "/elsewhere" }).end();
+    } else if (request.url?.startsWith("/cut")) {
+      response.end(recorded("ollama").subarray(0, 300));
+    } else {
+      response.writeHead(400).end('{"error":{"message":"no such setting"}}');
+    }
+  });
+  const failure = (address: string) =>
+    problem((async () => collect(ask({ own: own(address) })))());
+  expect(await failure(refuse)).toEqual(["service_failed", "no such setting"]);
+  expect(await failure(`${refuse}/moved`)).toEqual(["local_silent", null]);
+  expect(await failure(`${refuse}/cut`)).toEqual(["service_failed", null]);
+  expect(await failure("http://127.0.0.1:9")).toEqual(["local_silent", null]);
+  expect(await failure("https://nowhere.invalid/v1")).toEqual(["unreachable", null]);
+  for (const address of ["", "openrouter.ai/api/v1", "javascript:alert(1)//"]) {
+    expect(await failure(address)).toEqual(["bad_address", null]);
+  }
+});
+
+test("sends nothing to a service that may not read the roleplay", async () => {
+  let calls = 0;
+  await serveApi((_, response) => {
+    calls += 1;
+    response.end();
+  });
+  const mine = { own: own("http://localhost:11434/v1") };
+  expect(readerOf(mine)).toBe("http://localhost:11434");
+  for (const target of [mine, { global: offered }]) {
+    for (const readers of [[], ["http://localhost:1234", "https://localhost:11434", "r2"]]) {
+      expect(await problem(collect(stream(target, chat, readers)))).toEqual(["not_agreed", null]);
+    }
+  }
+  expect(calls).toBe(0);
+});
+
+test("only this computer counts as local", () => {
+  for (const address of ["http://localhost:1", "http://127.0.0.1/v1", "http://[::1]:80"]) {
+    expect(isLocal(address)).toBe(true);
+  }
+  for (const address of ["https://127.evil.example", "https://localhost.example", "local"]) {
+    expect(isLocal(address)).toBe(false);
+  }
+});
+
+test("an error never carries the service's words in its message", async () => {
+  expect(String(new AiError("service_failed", "Any rooms?"))).toBe("AiError: service_failed");
+});
+
+test.each(["signal", "leaving the loop"])("stopping by %s hangs up", async (how) => {
+  let closed = () => {};
+  const hungUp = new Promise<void>((resolve) => {
+    closed = resolve;
+  });
+  const address = await serve((_, response) => {
+    response.on("close", closed);
+    response.write('data: {"choices":[{"delta":{"content":"rain"}}]}\n\n');
+  });
+  const stop = new AbortController();
+  const events = ask({ own: own(address) }, stop.signal);
+  const work = (async () => {
+    for await (const _ of events) {
+      if (how === "signal") stop.abort();
+      else break;
+    }
+  })();
+  if (how === "signal") await expect(work).rejects.toThrow("aborted");
+  else await work;
+  await hungUp;
+});
+
+test("lists the models of a service", async () => {
+  const address = await serve((request, response) => {
+    expect(request.headers.authorization).toBe("Bearer sk-test");
+    response.end(request.url === "/v1/models" ? '{"data":[{"id":"small"}]}' : "<html>");
+  });
+  expect(await listOwnModels(own(`${address}/v1`))).toEqual([
+    { id: "small", name: "small", context_tokens: null },
+  ]);
+  expect(await problem(listOwnModels(own(address)))).toEqual(["service_failed", null]);
+});
+
+test("says which settings a model takes", async () => {
+  const claude = { ...own("https://api.anthropic.com", "anthropic"), model: "claude-opus-5-6" };
+  expect(await accepts(claude)).toEqual({ sampling: false, stop: true });
+});
+
+test("streams from a model the admin offers", async () => {
+  const seen: unknown[] = [];
+  await serveApi((request, response) => {
+    if (request.url === "/api/relay/models") {
+      response.end("[]");
+      return;
+    }
+    request.on("data", (body) => seen.push(JSON.parse(String(body))));
+    const bread = Buffer.from('data: {"type":"delta","text":"🍞"}\n\n');
+    response.write(": waiting\n\n");
+    response.write(bread.subarray(0, 30));
+    setTimeout(() => {
+      response.write(bread.subarray(30));
+      response.end('data: {"type":"done","reason":"stop"}\n\n');
+    }, 20);
+  });
+  expect(await listGlobalModels()).toEqual([]);
+  expect(await collect(ask({ global: offered }))).toEqual([
+    { type: "delta", text: "🍞" },
+    { type: "done", reason: "stop" },
+  ]);
+  expect(seen).toEqual([{ ...chat, model: "m1", reader: "r1" }]);
+});
+
+test("explains what went wrong with a global model", async () => {
+  let answer: [number, string] = [200, ""];
+  await serveApi((_, response) => {
+    response.writeHead(answer[0]).end(answer[1]);
+  });
+  for (const [status, body, expected] of [
+    [429, '{"code":"allowance_spent"}', ["allowance_spent", null]],
+    [429, '{"code":"rate_limited"}', ["slow_down", null]],
+    [401, '{"code":"unauthorized"}', ["signed_out", null]],
+    [404, '{"code":"not_found"}', ["model_gone", null]],
+    [409, '{"code":"conflict"}', ["model_moved", null]],
+    [502, "<html>", ["service_failed", null]],
+    [200, 'data: {"type":"delta","text":"Come"}\n\n', ["interrupted", null]],
+    [200, "data: Any rooms?\n\n", ["interrupted", null]],
+    [
+      200,
+      'data: {"type":"error","code":"rate_limited","detail":"slow down"}\n\n',
+      ["rate_limited", "slow down"],
+    ],
+  ] as const) {
+    answer = [status, body];
+    expect(await problem(collect(ask({ global: offered })))).toEqual(expected);
+  }
+});

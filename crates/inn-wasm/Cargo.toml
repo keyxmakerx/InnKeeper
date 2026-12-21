@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 inn-engine.workspace = true
+inn-protocol.workspace = true
+inn-providers.workspace = true
 inn-vault.workspace = true
 js-sys = "0.3"
 serde.workspace = true
