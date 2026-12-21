@@ -116,6 +116,20 @@ impl Browser {
     }
 
     async fn send(&mut self, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
+        let body = body.map_or_else(Vec::new, |body| body.to_string().into_bytes());
+        let (status, bytes) = self.send_bytes(method, path, body).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    pub async fn send_bytes(
+        &mut self,
+        method: Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> (u16, Vec<u8>) {
         let cookies: Vec<_> = self
             .cookies
             .iter()
@@ -126,7 +140,7 @@ impl Browser {
             .uri(path)
             .header(header::ORIGIN, ORIGIN)
             .header(header::COOKIE, cookies.join("; "))
-            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .body(Body::from(body))
             .unwrap();
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
@@ -141,9 +155,6 @@ impl Browser {
             }
         }
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        (status, bytes.to_vec())
     }
 }

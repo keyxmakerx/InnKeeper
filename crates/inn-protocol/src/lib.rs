@@ -5,6 +5,7 @@
 
 mod accounts;
 mod error;
+mod library;
 mod private;
 mod records;
 mod relay;
@@ -12,6 +13,7 @@ mod server;
 
 pub use accounts::*;
 pub use error::*;
+pub use library::*;
 pub use private::*;
 pub use records::*;
 pub use relay::*;

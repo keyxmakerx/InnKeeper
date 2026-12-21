@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod input;
+pub mod library;
 pub mod logging;
 pub mod secret;
 pub mod security;
@@ -84,6 +85,7 @@ fn app_api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .nest("/auth", auth::api())
+        .nest("/library", library::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))
         .layer(middleware::from_fn_with_state(

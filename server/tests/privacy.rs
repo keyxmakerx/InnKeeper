@@ -17,10 +17,14 @@ use axum::{
     body::Body,
     http::{Method, Request, header},
 };
+use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Browser, ORIGIN, blob, inn, sign_up_body};
 use innkeeper_server::auth::invites;
-use serde_json::json;
+use serde_json::{Value, json};
 use tower::ServiceExt;
+
+/// Three by two pixels.
+const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAE0lEQVR4nGM8EaDRwAAFTAxIAAAp7gHEg3AQWwAAAABJRU5ErkJggg==";
 
 /// Collects everything written to the log.
 #[derive(Clone, Default)]
@@ -121,10 +125,87 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         }
     }
 
+    // The library. What is published may be stored, but never logged. What was
+    // refused may be neither.
+    const PUBLIC_MARK: &str = "otter-marker-2264";
+    let mut reader = Browser::new(&inn);
+    let invite = invites::create(&inn.db).await.unwrap();
+    let body = sign_up_body(invite.expose(), "reader@inn.example");
+    assert_eq!(reader.post("/api/auth/sign-up", body).await.0, 200);
+    let pen = json!({ "name": PUBLIC_MARK });
+    let (status, pen) = reader.post("/api/library/creators/add", pen).await;
+    assert_eq!(status, 200);
+    let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
+    let (status, uploaded) = reader
+        .send_bytes(Method::PUT, "/api/library/pictures", picture)
+        .await;
+    assert_eq!(status, 200);
+    let uploaded: Value = serde_json::from_slice(&uploaded).unwrap();
+    let mut item = json!({
+        "update": null, "creator": pen["id"], "kind": "scene", "name": PUBLIC_MARK,
+        "summary": PUBLIC_MARK, "tags": [PUBLIC_MARK], "explicit": false,
+        "picture": uploaded["id"], "note": PUBLIC_MARK,
+        "body": { "pieces": [{
+            "name": PUBLIC_MARK, "character": false, "age": null, "picture": null,
+            "sections": [{ "title": PUBLIC_MARK, "text": PUBLIC_MARK, "spoiler": true }],
+        }] },
+    });
+    let (status, published) = reader.post("/api/library/publish", item.clone()).await;
+    assert_eq!(status, 200);
+    item["private_note"] = MARK.into();
+    assert_eq!(reader.post("/api/library/publish", item).await.0, 400);
+    let id = json!({ "id": published["id"] });
+    for path in ["catalogue?since=0", "mine"] {
+        assert_eq!(reader.get(&format!("/api/library/{path}")).await.0, 200);
+    }
+    for (path, body) in [
+        ("item", id.clone()),
+        ("picture", json!({ "id": uploaded["id"] })),
+        (
+            "report",
+            json!({ "id": published["id"], "reason": "other" }),
+        ),
+        (
+            "creators/rename",
+            json!({ "id": pen["id"], "name": "otter marker 2264" }),
+        ),
+        ("withdraw", id),
+        ("creators/delete", json!({ "id": pen["id"] })),
+    ] {
+        let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
+        assert!(matches!(status, 200 | 204), "{path}: {status}");
+    }
+    let marked = json!({ "id": MARK, "name": MARK, "reason": MARK, "update": MARK });
+    for path in [
+        "item",
+        "picture",
+        "report",
+        "creators/add",
+        "creators/rename",
+        "creators/delete",
+        "withdraw",
+        "publish",
+    ] {
+        reader
+            .post(&format!("/api/library/{path}"), marked.clone())
+            .await;
+    }
+    let bytes = MARK.as_bytes().to_vec();
+    reader
+        .send_bytes(Method::PUT, "/api/library/pictures", bytes)
+        .await;
+    reader
+        .get(&format!("/api/library/catalogue?since={MARK}"))
+        .await;
+
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
     assert!(!logged.contains(MARK), "content reached the log");
     assert!(!logged.contains(EMAIL_MARK), "an email reached the log");
+    assert!(
+        !logged.contains(PUBLIC_MARK),
+        "a published item reached the log"
+    );
 
     let data: PathBuf = inn.dir.path().join("data");
     for entry in fs::read_dir(data).unwrap() {
