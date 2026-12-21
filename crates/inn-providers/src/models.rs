@@ -1,0 +1,129 @@
+use inn_protocol::ProviderKind;
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::{Caller, HttpCall, Method, Service};
+
+/// A model a service offers. The names come from outside, so show them as text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModelInfo {
+    /// What goes in [`Service::model`].
+    pub id: String,
+    pub name: String,
+    /// How much it can read at once, if the service says.
+    pub context_tokens: Option<u32>,
+}
+
+/// Asks which models a service has. It also shows whether the key works, at no
+/// cost, except on OpenRouter, where the list is public.
+pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
+    let path = match service.kind {
+        ProviderKind::OpenaiCompatible => "/models",
+        ProviderKind::Anthropic => "/v1/models?limit=1000",
+        ProviderKind::Gemini => "/models?pageSize=1000",
+    };
+    HttpCall {
+        method: Method::Get,
+        url: service.url(path),
+        headers: service.headers(caller),
+        body: None,
+    }
+}
+
+/// Reads the answer to [`models_call`]. `None` means it was not a model list,
+/// which usually points to a wrong address.
+pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let (list, name, context) = match kind {
+        ProviderKind::OpenaiCompatible => ("data", "name", "context_length"),
+        ProviderKind::Anthropic => ("data", "display_name", "max_input_tokens"),
+        ProviderKind::Gemini => ("models", "displayName", "inputTokenLimit"),
+    };
+    let models = body.get(list)?.as_array()?;
+    Some(
+        models
+            .iter()
+            .filter(|model| can_chat(model))
+            .filter_map(|model| {
+                let id = match kind {
+                    ProviderKind::Gemini => model["name"].as_str()?.strip_prefix("models/")?,
+                    _ => model["id"].as_str()?,
+                };
+                Some(ModelInfo {
+                    id: id.to_owned(),
+                    name: model[name].as_str().unwrap_or(id).to_owned(),
+                    context_tokens: model[context].as_u64().and_then(|n| n.try_into().ok()),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Gemini lists embedding models beside the others. The rest do not say.
+fn can_chat(model: &Value) -> bool {
+    model["supportedGenerationMethods"]
+        .as_array()
+        .is_none_or(|methods| methods.iter().any(|method| method == "generateContent"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::service;
+
+    fn info(id: &str, name: &str, context_tokens: Option<u32>) -> ModelInfo {
+        ModelInfo {
+            id: id.into(),
+            name: name.into(),
+            context_tokens,
+        }
+    }
+
+    #[test]
+    fn all_three_lists_read_the_same() {
+        let local = br#"{"object":"list","data":[{"id":"llama3.2:latest","object":"model","created":1,"owned_by":"library"}]}"#;
+        assert_eq!(
+            parse_models(ProviderKind::OpenaiCompatible, local).unwrap(),
+            [info("llama3.2:latest", "llama3.2:latest", None)]
+        );
+        let router = br#"{"data":[{"id":"a/b","name":"A: B","context_length":131072}]}"#;
+        assert_eq!(
+            parse_models(ProviderKind::OpenaiCompatible, router).unwrap(),
+            [info("a/b", "A: B", Some(131_072))]
+        );
+        let claude = br#"{"data":[{"type":"model","id":"claude-opus-5-6","display_name":"Claude Opus 5.6","max_input_tokens":1000000}],"has_more":false}"#;
+        assert_eq!(
+            parse_models(ProviderKind::Anthropic, claude).unwrap(),
+            [info("claude-opus-5-6", "Claude Opus 5.6", Some(1_000_000))]
+        );
+        let gemini = br#"{"models":[
+            {"name":"models/gemini-3.8-flash","displayName":"Gemini 3.8 Flash","inputTokenLimit":1048576,"supportedGenerationMethods":["generateContent","countTokens"]},
+            {"name":"models/embedding","displayName":"Embedding","supportedGenerationMethods":["embedContent"]}]}"#;
+        assert_eq!(
+            parse_models(ProviderKind::Gemini, gemini).unwrap(),
+            [info(
+                "gemini-3.8-flash",
+                "Gemini 3.8 Flash",
+                Some(1_048_576)
+            )]
+        );
+    }
+
+    #[test]
+    fn something_else_is_not_an_empty_list() {
+        for body in [&b"<html>"[..], b"{}", b"{\"data\":3}"] {
+            assert_eq!(parse_models(ProviderKind::OpenaiCompatible, body), None);
+        }
+    }
+
+    #[test]
+    fn the_list_is_asked_for_with_the_key() {
+        let claude = service(ProviderKind::Anthropic, "https://api.anthropic.com/", "");
+        let call = models_call(&claude, Caller::Server);
+        assert_eq!(
+            call.url.expose(),
+            "https://api.anthropic.com/v1/models?limit=1000"
+        );
+        assert!(call.headers.iter().any(|(name, _)| *name == "x-api-key"));
+    }
+}

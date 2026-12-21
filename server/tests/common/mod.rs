@@ -1,5 +1,8 @@
 //! A whole server on a temporary folder.
 
+pub mod leaks;
+pub mod routes;
+
 use std::{collections::BTreeMap, fs};
 
 use axum::{
