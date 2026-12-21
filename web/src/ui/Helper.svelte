@@ -33,7 +33,9 @@
     } else if (!open && panel.open) panel.close();
   });
 
+  // The browser tells a moment after closing. By then it may be open again.
   async function closed() {
+    if (panel.open) return;
     open = false;
     panel.style.translate = "";
     await tick();
@@ -96,12 +98,12 @@
     if (event.target === panel) closed();
   }}
   onpointerdown={(event) => {
-    if (event.target === panel) panel.close();
+    if (event.target === panel) open = false;
   }}
   onkeydown={(event) => {
     if (event.key === "Escape" && !event.defaultPrevented) {
       event.preventDefault();
-      panel.close();
+      open = false;
     }
   }}
 >
@@ -119,7 +121,7 @@
     </div>
     <div class="top">
       <h2 id="{id}-title"><Icon name="lamp" size={24} />{title}</h2>
-      <IconButton icon="close" label="Close {title}" onclick={() => panel.close()} />
+      <IconButton icon="close" label="Close {title}" onclick={() => (open = false)} />
     </div>
     <!-- Text to read may hold nothing to press, so it takes focus to scroll. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
