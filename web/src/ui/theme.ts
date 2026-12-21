@@ -9,12 +9,34 @@ export function showTheme(theme: Theme): void {
   else page.dataset.theme = theme;
 }
 
-/** Accent colours a scene can choose from. */
-export const tints = ["ember", "moss", "rose", "brass", "tide", "frost"] as const;
-export type Tint = (typeof tints)[number];
-export const tintClass = (tint: Tint) => `tint-${tint}`;
+/** The colours people choose from, for a scene, a character or a kind of lore. */
+export const accents = [
+  "gray",
+  "red",
+  "orange",
+  "gold",
+  "green",
+  "teal",
+  "blue",
+  "purple",
+  "pink",
+] as const;
+export type Accent = (typeof accents)[number];
 
-/** Colours a character can choose from. */
-export const voices = [0, 1, 2, 3, 4, 5, 6, 7] as const;
-export type Voice = (typeof voices)[number];
-export const voiceClass = (voice: Voice) => `voice-${voice}`;
+/** Buttons and links inside follow this colour, as `--acc`. */
+export const tintClass = (accent: Accent) => `tint-${accent}`;
+/** For anything about one character or piece, as `--voice`. */
+export const voiceClass = (accent: Accent) => `voice-${accent}`;
+
+/** What people see when they pick one. */
+export const accentNames: Record<Accent, string> = {
+  gray: "Ash",
+  red: "Garnet",
+  orange: "Ember",
+  gold: "Brass",
+  green: "Moss",
+  teal: "Tide",
+  blue: "Frost",
+  purple: "Dusk",
+  pink: "Rose",
+};

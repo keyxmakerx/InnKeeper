@@ -1,0 +1,60 @@
+/* Words and links someone has added, with the box to add one more: one height. */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tags > ul > li {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 4px 0 11px;
+  border-radius: var(--r);
+  background: var(--soft);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.tags > ul > li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tags .drop {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 32px;
+  border-radius: 4px;
+  color: var(--mut);
+}
+.tags .drop:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.tags .control {
+  width: 150px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+@media (max-width: 640px) {
+  .tags {
+    gap: 8px;
+  }
+  .tags > ul > li {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .tags .drop {
+    width: 40px;
+    height: 44px;
+  }
+  .tags .control {
+    width: 180px;
+    min-height: 44px;
+    font-size: 16px; /* smaller makes some phones zoom in */
+  }
+}

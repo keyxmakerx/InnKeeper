@@ -7,13 +7,15 @@
     hint?: string;
     /** A switch acts at once. A box to tick is for something sent later, in a form. */
     look?: "switch" | "box";
+    /** Only the control, for a row that already says what it is about. */
+    bare?: boolean;
   } & Omit<HTMLInputAttributes, "checked" | "type" | "id" | "class" | "role">;
 
-  let { label, checked = $bindable(false), hint, look = "switch", ...rest }: Props = $props();
+  let { label, checked = $bindable(false), hint, look = "switch", bare = false, ...rest }: Props = $props();
   const id = $props.id();
 </script>
 
-<div class={["row", look]}>
+<div class={["row", look, { bare }]}>
   <input
     {...rest}
     {id}
@@ -22,7 +24,7 @@
     aria-describedby={hint ? `${id}-hint` : undefined}
     bind:checked
   />
-  <div>
+  <div class={{ unseen: bare }}>
     <label for={id}>{label}</label>
     {#if hint}<p id="{id}-hint">{hint}</p>{/if}
   </div>
@@ -56,46 +58,89 @@
     cursor: pointer;
   }
   .box input {
+    display: grid;
+    place-content: center;
+    appearance: none;
     width: 20px;
     height: 20px;
     margin-top: 3px;
-    accent-color: var(--acc);
+    border: 1.5px solid var(--edge);
+    border-radius: 4px;
+    background: var(--field);
+  }
+  .box input::after {
+    content: "";
+    width: 12px;
+    height: 10px;
+    background: var(--onacc);
+    clip-path: polygon(0 52%, 14% 36%, 38% 62%, 86% 4%, 100% 20%, 38% 96%);
+    scale: 0;
+    transition: scale 0.12s;
   }
   .switch input {
     position: relative;
     appearance: none;
-    width: 46px;
-    height: 26px;
-    border-radius: 13px;
-    background: var(--edge);
+    width: 40px;
+    height: 24px;
+    margin-top: 1px;
+    border: 1.5px solid var(--edge);
+    border-radius: 12px;
+    background: var(--field);
   }
   .switch input::after {
     content: "";
     position: absolute;
     top: 3px;
     left: 3px;
-    width: 20px;
-    height: 20px;
+    width: 15px;
+    height: 15px;
     border-radius: 50%;
-    background: var(--panel);
+    background: var(--edge);
     transition: translate 0.15s;
   }
-  .switch input:checked {
+  .row:hover input:not(:disabled) {
+    border-color: var(--ink);
+  }
+  .row input:checked,
+  .row:hover input:checked:not(:disabled) {
+    border-color: var(--acc);
     background: var(--acc);
   }
+  .box input:checked::after {
+    scale: 1;
+  }
   .switch input:checked::after {
-    translate: 20px 0;
+    background: var(--onacc);
+    translate: 16px 0;
+  }
+  .bare {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .bare input {
+    margin: 0;
+  }
+  /* The whole 44px square can be tapped. */
+  .bare input::before {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
   }
   input:disabled {
     opacity: 0.5;
     cursor: not-allowed;
   }
   @media (forced-colors: active) {
-    .switch input {
-      border: 1px solid;
+    .row input {
+      appearance: auto;
     }
-    .switch input::after {
-      background: CanvasText;
+    .row input::after {
+      display: none;
     }
   }
 </style>

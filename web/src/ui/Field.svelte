@@ -13,6 +13,8 @@
 
   type Props = {
     label: string;
+    /** Read aloud only, under a heading that already says it. */
+    unseen?: boolean;
     hint?: string;
     /** What is wrong and how to put it right. */
     error?: string;
@@ -21,7 +23,7 @@
     control: Snippet<[FieldLinks]>;
   };
 
-  let { label, hint, error, beside, control }: Props = $props();
+  let { label, unseen = false, hint, error, beside, control }: Props = $props();
   const id = $props.id();
   const describedBy = $derived(
     [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined,
@@ -29,7 +31,7 @@
 </script>
 
 <div class="field">
-  <div class="top">
+  <div class={unseen ? "unseen" : "top"}>
     <label for={id}>{label}</label>
     {@render beside?.()}
   </div>
@@ -42,6 +44,7 @@
 
 <style>
   .field {
+    position: relative;
     min-width: 0;
   }
   .top {
