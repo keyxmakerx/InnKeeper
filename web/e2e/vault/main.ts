@@ -12,4 +12,6 @@ declare global {
   }
 }
 
+// The test looks for this mark in the built app, where it must not be.
+document.documentElement.dataset.page = "vault-test-page";
 window.vault = harness;

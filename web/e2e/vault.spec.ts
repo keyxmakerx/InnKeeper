@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { PasswordSetup, Place, WrappedCopy } from "../src/app/vault";
 import type {} from "./vault/main";
@@ -25,6 +27,20 @@ async function open(page: Page): Promise<string[]> {
   await page.waitForFunction(() => "vault" in window);
   return problems;
 }
+
+test("the vault test page is not in the built app", () => {
+  const marked = (folder: string) => {
+    const files = readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name));
+    expect(files).not.toEqual([]);
+    return files.filter((file) => readFileSync(file).includes("vault-test-page"));
+  };
+  const web = resolve(import.meta.dirname, "..");
+  // Finding the mark in the test build shows that the search works.
+  expect(marked(resolve(web, "../target/e2e-vault-web"))).not.toEqual([]);
+  expect(marked(resolve(web, "dist"))).toEqual([]);
+});
 
 test("a password vault survives a reload, and signing out closes it", async ({ page }) => {
   const problems = await open(page);
