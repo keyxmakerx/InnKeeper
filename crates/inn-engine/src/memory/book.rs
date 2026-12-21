@@ -1,0 +1,434 @@
+//! What is stored: runs of automatic memory, and the user's own notes on them.
+
+use serde::{Deserialize, Serialize};
+
+use crate::private_debug;
+
+/// A message as memory sees it. `revision` must change when the text of the
+/// message is edited in place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageRef {
+    pub id: String,
+    #[serde(default)]
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Person,
+    Relationship,
+    Place,
+    Item,
+    Event,
+    /// What happened in a stretch of the story.
+    Summary,
+}
+
+/// Which characters may be told a memory.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Knowers {
+    Everyone,
+    /// Ids of characters, and of the user's persona. The narrator knows
+    /// everything, so an empty list means the narrator only.
+    Only(Vec<String>),
+}
+
+impl Knowers {
+    pub fn include(&self, who: &str) -> bool {
+        match self {
+            Self::Everyone => true,
+            Self::Only(ids) => ids.iter().any(|id| id == who),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wording {
+    pub title: String,
+    pub text: String,
+    /// Names of the people, places and things it is about.
+    #[serde(default)]
+    pub about: Vec<String>,
+    /// Ids of the pieces it is about, so that a new name does not lose it.
+    #[serde(default)]
+    pub pieces: Vec<String>,
+    #[serde(default)]
+    pub keywords: Vec<String>,
+    pub known_by: Knowers,
+}
+
+/// One memory as one run worded it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub memory: String,
+    pub kind: Kind,
+    pub wording: Wording,
+    /// The messages it came from, as places in the run's `messages`.
+    #[serde(default)]
+    pub sources: Vec<usize>,
+    #[serde(default)]
+    pub undone: bool,
+}
+
+/// Everything one answer from the AI added. Stored as a single record, so a tab
+/// that closes halfway leaves either all of it or nothing.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Run {
+    pub id: String,
+    /// The messages that were read, in order. Empty for a run that condensed
+    /// older summaries.
+    #[serde(default)]
+    pub messages: Vec<MessageRef>,
+    pub changes: Vec<Change>,
+    /// Changes to locked memories, waiting for the user.
+    #[serde(default)]
+    pub held: Vec<Change>,
+    /// Zero for messages, one for a summary of summaries, and so on.
+    #[serde(default)]
+    pub level: u8,
+    /// The summaries this one stands in for.
+    #[serde(default)]
+    pub parts: Vec<String>,
+    /// The runs those summaries came from.
+    #[serde(default)]
+    pub built_on: Vec<String>,
+    /// The outcome of an event, at the one message where it happened. It does
+    /// not mean that the message was read.
+    #[serde(default)]
+    pub outcome: bool,
+    /// The user asked for these messages to be read again.
+    #[serde(default)]
+    pub retired: bool,
+}
+
+/// What the user did to one memory. Its record id is the memory's id.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Note {
+    pub memory: String,
+    pub pinned: bool,
+    pub locked: bool,
+    /// A memory the user wrote. It belongs to every branch.
+    pub written: Option<(Kind, Wording)>,
+    pub edits: Vec<Edit>,
+}
+
+impl Run {
+    pub(super) fn empty(id: String) -> Self {
+        Self {
+            id,
+            messages: Vec::new(),
+            changes: Vec::new(),
+            held: Vec::new(),
+            level: 0,
+            parts: Vec::new(),
+            built_on: Vec::new(),
+            outcome: false,
+            retired: false,
+        }
+    }
+}
+
+impl Note {
+    /// Whether the user did something to this memory that must outlive a fresh
+    /// reading of the messages behind `run`.
+    pub(super) fn keeps(&self, run: &str) -> bool {
+        self.pinned || self.locked || self.edits.iter().any(|edit| edit.run == run)
+    }
+}
+
+/// The user's wording in place of the one from `run`. It comes and goes with
+/// that run when the branch changes.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edit {
+    pub run: String,
+    pub wording: Wording,
+}
+
+/// One encrypted record in the `memory` collection, below its chat.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Record {
+    Run(Run),
+    Note(Note),
+}
+
+/// What an event led to.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fact {
+    /// The memory it changes, if the event has happened before.
+    #[serde(default)]
+    pub memory: Option<String>,
+    pub kind: Kind,
+    pub wording: Wording,
+}
+
+private_debug!(Fact, Knowers, Wording, Change, Run, Note, Edit, Record);
+
+/// Record ids the app has to store again or delete.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Touched {
+    pub saved: Vec<String>,
+    pub deleted: Vec<String>,
+}
+
+impl Touched {
+    fn one(id: &str) -> Self {
+        Self {
+            saved: vec![id.to_owned()],
+            deleted: Vec::new(),
+        }
+    }
+}
+
+/// All memory of one roleplay, on every branch.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Book {
+    pub(super) runs: Vec<Run>,
+    pub(super) notes: Vec<Note>,
+}
+
+private_debug!(Book);
+
+impl Book {
+    /// The order of the records does not matter.
+    pub fn from_records(records: impl IntoIterator<Item = Record>) -> Self {
+        let mut book = Self::default();
+        for record in records {
+            match record {
+                Record::Run(run) => book.runs.push(run),
+                Record::Note(note) => book.notes.push(note),
+            }
+        }
+        book
+    }
+
+    /// The record with this id, to store after a change.
+    pub fn record(&self, id: &str) -> Option<Record> {
+        let run = self.runs.iter().find(|run| run.id == id);
+        run.cloned().map(Record::Run).or_else(|| {
+            let note = self.note(id)?;
+            Some(Record::Note(note.clone()))
+        })
+    }
+
+    pub(super) fn note(&self, memory: &str) -> Option<&Note> {
+        self.notes.iter().find(|note| note.memory == memory)
+    }
+
+    pub(super) fn changes(&self) -> impl Iterator<Item = (&Run, &Change)> {
+        self.runs
+            .iter()
+            .flat_map(|run| run.changes.iter().map(move |change| (run, change)))
+    }
+
+    fn exists(&self, memory: &str) -> bool {
+        self.note(memory).is_some_and(|note| note.written.is_some())
+            || self.changes().any(|(_, change)| change.memory == memory)
+    }
+
+    fn change_note(&mut self, memory: &str, change: impl FnOnce(&mut Note)) -> Touched {
+        if !self.exists(memory) {
+            return Touched::default();
+        }
+        let at = self.notes.iter().position(|note| note.memory == memory);
+        let at = at.unwrap_or_else(|| {
+            self.notes.push(Note {
+                memory: memory.to_owned(),
+                ..Note::default()
+            });
+            self.notes.len() - 1
+        });
+        change(&mut self.notes[at]);
+        Touched::one(memory)
+    }
+
+    /// Adds a memory in the user's own words, locked like any edited one.
+    pub fn write(&mut self, id: String, kind: Kind, wording: Wording) -> Touched {
+        let touched = Touched::one(&id);
+        self.notes.push(Note {
+            memory: id,
+            locked: true,
+            written: Some((kind, wording)),
+            ..Note::default()
+        });
+        touched
+    }
+
+    /// Remembers the outcome of an event at the message where it happened, and
+    /// so only on branches that hold that message.
+    pub fn add_outcome(
+        &mut self,
+        run: String,
+        at: MessageRef,
+        facts: Vec<Fact>,
+        mut new_id: impl FnMut() -> String,
+    ) -> Touched {
+        let touched = Touched::one(&run);
+        let mut changes = Vec::new();
+        let mut held = Vec::new();
+        for fact in facts {
+            let known = fact.memory.filter(|memory| self.exists(memory));
+            let locked = |memory: &String| self.note(memory).is_some_and(|note| note.locked);
+            let is_locked = known.as_ref().is_some_and(locked);
+            let list = if is_locked { &mut held } else { &mut changes };
+            list.push(Change {
+                memory: known.unwrap_or_else(&mut new_id),
+                kind: fact.kind,
+                wording: fact.wording,
+                sources: vec![0],
+                undone: false,
+            });
+        }
+        self.runs.push(Run {
+            messages: vec![at],
+            changes,
+            held,
+            outcome: true,
+            ..Run::empty(run)
+        });
+        touched
+    }
+
+    /// Rewords a memory and locks it. `run` is the run of the version on
+    /// screen, or `None` for one the user wrote.
+    pub fn edit(&mut self, memory: &str, run: Option<&str>, wording: Wording) -> Touched {
+        let version_exists = match run {
+            Some(run) => self
+                .changes()
+                .any(|(from, change)| from.id == run && change.memory == memory),
+            None => self.note(memory).is_some_and(|note| note.written.is_some()),
+        };
+        if !version_exists {
+            return Touched::default();
+        }
+        self.change_note(memory, |note| {
+            note.locked = true;
+            match run {
+                None => {
+                    if let Some((_, written)) = &mut note.written {
+                        *written = wording;
+                    }
+                }
+                Some(run) => {
+                    note.edits.retain(|edit| edit.run != run);
+                    note.edits.push(Edit {
+                        run: run.to_owned(),
+                        wording,
+                    });
+                }
+            }
+        })
+    }
+
+    /// Goes back to the automatic wording. The memory stays locked.
+    pub fn drop_edit(&mut self, memory: &str, run: &str) -> Touched {
+        self.change_note(memory, |note| note.edits.retain(|edit| edit.run != run))
+    }
+
+    pub fn pin(&mut self, memory: &str, pinned: bool) -> Touched {
+        self.change_note(memory, |note| note.pinned = pinned)
+    }
+
+    /// Unlocking lets automatic memory update it again.
+    pub fn lock(&mut self, memory: &str, locked: bool) -> Touched {
+        self.change_note(memory, |note| note.locked = locked)
+    }
+
+    /// Removes a memory and every wording of it, on all branches. Condensed
+    /// summaries that were made from it go too, and are made afresh without it.
+    pub fn delete(&mut self, memory: &str) -> Touched {
+        let mut touched = Touched::default();
+        let mut gone = vec![memory.to_owned()];
+        let mut at = 0;
+        while at < gone.len() {
+            let memory = gone[at].clone();
+            at += 1;
+            self.runs.retain(|run| {
+                let made_from_it = run.parts.contains(&memory);
+                if made_from_it {
+                    gone.extend(run.changes.iter().map(|change| change.memory.clone()));
+                    touched.deleted.push(run.id.clone());
+                }
+                !made_from_it
+            });
+            for run in &mut self.runs {
+                let before = run.changes.len() + run.held.len();
+                run.changes.retain(|change| change.memory != memory);
+                run.held.retain(|change| change.memory != memory);
+                if run.changes.len() + run.held.len() != before {
+                    touched.saved.push(run.id.clone());
+                }
+            }
+            if self.note(&memory).is_some() {
+                self.notes.retain(|note| note.memory != memory);
+                touched.deleted.push(memory);
+            }
+        }
+        // A condensed summary that was itself deleted leaves an empty run.
+        self.runs.retain(|run| {
+            let empty = run.level > 0 && run.changes.is_empty();
+            if empty {
+                touched.deleted.push(run.id.clone());
+            }
+            !empty
+        });
+        let deleted = &touched.deleted;
+        touched.saved.retain(|id| !deleted.contains(id));
+        touched
+    }
+
+    fn change_run(&mut self, run: &str, change: impl FnOnce(&mut Run)) -> Touched {
+        match self.runs.iter_mut().find(|known| known.id == run) {
+            Some(known) => {
+                change(known);
+                Touched::one(run)
+            }
+            None => Touched::default(),
+        }
+    }
+
+    /// Undoes one automatic change, or puts it back. The wording before it
+    /// counts again.
+    pub fn undo(&mut self, memory: &str, run: &str, undone: bool) -> Touched {
+        self.change_run(run, |run| {
+            for change in &mut run.changes {
+                if change.memory == memory {
+                    change.undone = undone;
+                }
+            }
+        })
+    }
+
+    /// Undoes everything one run did, or puts it back. Its messages are not
+    /// read again.
+    pub fn undo_run(&mut self, run: &str, undone: bool) -> Touched {
+        self.change_run(run, |run| {
+            for change in &mut run.changes {
+                change.undone = undone;
+            }
+        })
+    }
+
+    /// Has the messages of a run read afresh. What the user edited, pinned or
+    /// locked stays.
+    pub fn read_again(&mut self, run: &str) -> Touched {
+        self.change_run(run, |run| run.retired = true)
+    }
+
+    /// Applies a change that was held back from a locked memory.
+    pub fn accept_held(&mut self, run: &str, memory: &str) -> Touched {
+        self.change_run(run, |run| {
+            if let Some(at) = run.held.iter().position(|held| held.memory == memory) {
+                let held = run.held.remove(at);
+                run.changes.push(held);
+            }
+        })
+    }
+
+    pub fn dismiss_held(&mut self, run: &str, memory: &str) -> Touched {
+        self.change_run(run, |run| run.held.retain(|held| held.memory != memory))
+    }
+}
