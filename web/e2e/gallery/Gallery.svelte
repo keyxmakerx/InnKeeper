@@ -1,0 +1,253 @@
+<script lang="ts">
+  import Button from "../../src/ui/Button.svelte";
+  import Dialog from "../../src/ui/Dialog.svelte";
+  import Frame from "../../src/ui/Frame.svelte";
+  import Icon from "../../src/ui/Icon.svelte";
+  import IconButton from "../../src/ui/IconButton.svelte";
+  import { type IconName, icons } from "../../src/ui/icons";
+  import type { NavItem } from "../../src/ui/nav";
+  import Notice from "../../src/ui/Notice.svelte";
+  import SearchField from "../../src/ui/SearchField.svelte";
+  import Segments from "../../src/ui/Segments.svelte";
+  import Select from "../../src/ui/Select.svelte";
+  import Slider from "../../src/ui/Slider.svelte";
+  import Switch from "../../src/ui/Switch.svelte";
+  import TextArea from "../../src/ui/TextArea.svelte";
+  import TextField from "../../src/ui/TextField.svelte";
+  import { showTheme, type Theme, type Tint, tintClass, tints, voiceClass, voices } from "../../src/ui/theme";
+  import TopFrame from "../../src/ui/TopFrame.svelte";
+
+  const nav: NavItem[] = [
+    { id: "home", label: "Home", icon: "home", href: "#home" },
+    { id: "browse", label: "Browse", icon: "browse", href: "#browse" },
+    { id: "library", label: "Library", icon: "library", href: "#library" },
+    { id: "stories", label: "Stories", icon: "stories", href: "#stories" },
+    { id: "tools", label: "Tools", icon: "settings", href: "#tools" },
+  ];
+  const tools: NavItem[] = [
+    { id: "people", label: "People", icon: "people", href: "#tools" },
+    { id: "services", label: "AI services", icon: "key", href: "#tools" },
+    { id: "back", label: "Back to parts", icon: "back", href: "#home" },
+  ];
+  const themes = [
+    { value: "system", label: "Device" },
+    { value: "light", label: "Light" },
+    { value: "dark", label: "Dark" },
+  ] as const;
+  const tintNames = tints.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }));
+
+  let page = $state(location.hash.slice(1) || "home");
+  let theme = $state<Theme>("system");
+  let tint = $state<Tint>("ember");
+  let slim = $state(false);
+
+  let name = $state("Wren Aldous");
+  let password = $state("");
+  let greeting = $state("“You’re late,” Wren says, and turns the sign to Closed.");
+  let model = $state("lantern");
+  let temperature = $state(0.8);
+  let context = $state(16000);
+  let notify = $state(true);
+  let agreed = $state(false);
+  let query = $state("");
+  let pinned = $state(false);
+  let saving = $state(false);
+  let presses = $state(0);
+
+  let renaming = $state(false);
+  let reading = $state(false);
+  let answering = $state(false);
+</script>
+
+<svelte:window onhashchange={() => (page = location.hash.slice(1) || "home")} />
+
+{#if page === "tools"}
+  <TopFrame note="Admin" items={tools} current="people">
+    <h1>People</h1>
+    <p>The frame for /admin: a bar along the top and a page that scrolls.</p>
+  </TopFrame>
+{:else}
+  <Frame items={nav} current={page} {slim}>
+    {#snippet aside()}
+      <div class="aside">
+        <h2>Open stories</h2>
+        <p>The Last Room at the Lantern</p>
+      </div>
+    {/snippet}
+
+    <div class={["page", tintClass(tint)]}>
+      <header>
+        <h1>Parts</h1>
+        <p class="mut">Everything the screens are built from.</p>
+      </header>
+
+      <section class="row">
+        <Segments label="Theme" options={themes} bind:value={theme} onchange={showTheme} />
+        <Segments label="Accent" options={tintNames} bind:value={tint} />
+      </section>
+      <Switch label="Slim navigation" bind:checked={slim} />
+
+      <section>
+        <h2>Buttons</h2>
+        <div class="row">
+          <Button look="main" icon="stories" onclick={() => presses++}>Start a story</Button>
+          <Button icon="edit" onclick={() => (renaming = true)}>Rename</Button>
+          <Button look="danger" onclick={() => (answering = true)}>Delete</Button>
+          <Button disabled>Not yet</Button>
+          <Button look="main" busy={saving} onclick={() => ((saving = true), presses++)}>Save</Button>
+        </div>
+        <div class="row">
+          <Button small icon="add">Add</Button>
+          <Button small look="main">Follow</Button>
+          <Button small href="#library">Open library</Button>
+          <Button small onclick={() => (reading = true)}>House rules</Button>
+          <IconButton icon="pin" label="Pin" pressed={pinned} onclick={() => (pinned = !pinned)} />
+          <IconButton icon="more" label="More" />
+          <IconButton icon="retry" label="Try again" disabled />
+        </div>
+        <p class="mut">Pressed {presses} times</p>
+      </section>
+
+      <section class="form">
+        <h2>Fields</h2>
+        <SearchField label="Search characters" bind:value={query} />
+        <TextField label="Name" hint="Shown above everything they say." bind:value={name} />
+        <TextField
+          label="Password"
+          type="password"
+          autocomplete="new-password"
+          error={password && password.length < 12 ? "Use 12 characters or more." : undefined}
+          bind:value={password}
+        />
+        <TextField label="Address" type="url" value="https://ai.example/v1" readonly />
+        <TextArea label="Greeting" bind:value={greeting} />
+        <Select
+          label="Model"
+          bind:value={model}
+          options={[
+            { value: "lantern", label: "Lantern 12B, on this computer" },
+            { value: "harbour", label: "Harbour Large, offered by the server" },
+          ]}
+        />
+        <Slider
+          label="Temperature"
+          min={0}
+          max={2}
+          step={0.05}
+          format={(value) => value.toFixed(2)}
+          hint="Higher is more surprising."
+          bind:value={temperature}
+        />
+        <Slider
+          label="Context"
+          min={2000}
+          max={64000}
+          step={1000}
+          format={(value) => `${value.toLocaleString("en")} tokens`}
+          bind:value={context}
+        />
+        <Slider label="Top K" min={0} max={100} value={40} disabled hint="Not used by this model." />
+        <Switch label="Tell me when a story moves on" hint="Only on this device." bind:checked={notify} />
+        <Switch look="box" label="I have saved my recovery code" bind:checked={agreed} />
+      </section>
+
+      <section class="form">
+        <h2>Notices</h2>
+        <Notice>Saved so only you can open it.</Notice>
+        <Notice look="warning" title="A new AI service will read this story">
+          Harbour Large is run by someone else.
+        </Notice>
+        <Notice look="problem" title="Could not sign in">Check the password and try again.</Notice>
+      </section>
+
+      <section>
+        <h2>Character colours</h2>
+        <ul class="row">
+          {#each voices as voice (voice)}
+            <li class={["voice", voiceClass(voice)]}>Speaker {voice + 1}</li>
+          {/each}
+        </ul>
+      </section>
+
+      <section>
+        <h2>Icons</h2>
+        <ul class="icons">
+          {#each Object.keys(icons) as icon (icon)}
+            <li><Icon name={icon as IconName} size={24} />{icon}</li>
+          {/each}
+        </ul>
+      </section>
+    </div>
+  </Frame>
+{/if}
+
+<Dialog title="Rename character" bind:open={renaming}>
+  <TextField label="New name" bind:value={name} />
+  {#snippet actions()}
+    <Button onclick={() => (renaming = false)}>Cancel</Button>
+    <Button look="main" onclick={() => (renaming = false)}>Rename</Button>
+  {/snippet}
+</Dialog>
+
+<Dialog title="House rules" wide bind:open={reading}>
+  {#each { length: 24 }, index}
+    <p>Rule {index + 1}. Whoever finishes the tea puts the kettle back on, whatever the hour.</p>
+  {/each}
+</Dialog>
+
+<Dialog title="Delete Wren Aldous?" dismissable={false} bind:open={answering}>
+  <p>This cannot be undone.</p>
+  {#snippet actions()}
+    <Button onclick={() => (answering = false)}>Keep</Button>
+    <Button look="danger" onclick={() => (answering = false)}>Delete</Button>
+  {/snippet}
+</Dialog>
+
+<style>
+  .page {
+    display: grid;
+    gap: 34px;
+    max-width: 900px;
+  }
+  section {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+  }
+  .form {
+    gap: 20px;
+    max-width: 520px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .mut {
+    color: var(--mut);
+  }
+  .voice {
+    color: var(--voice);
+    font-weight: 700;
+  }
+  .icons {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 16px 8px;
+    font-size: 14px;
+  }
+  .icons li {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+  }
+  .aside {
+    padding: 0 20px;
+    font-size: 15px;
+  }
+  .aside h2 {
+    margin-bottom: 6px;
+    font: 600 14px var(--ui);
+  }
+</style>

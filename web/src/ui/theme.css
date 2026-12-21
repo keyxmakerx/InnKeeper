@@ -1,0 +1,250 @@
+/* Hearthlight: wine and umber rooms, brass key tags, and an accent colour that
+   follows the scene. theme.test.ts checks every text colour against every
+   surface it sits on, so add new pairs there. */
+
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url(./fonts/hanken-grotesk-latin-wght-normal.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url(./fonts/hanken-grotesk-latin-ext-wght-normal.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url(./fonts/hanken-grotesk-latin-wght-italic.woff2) format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url(./fonts/hanken-grotesk-latin-ext-wght-italic.woff2) format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: Grenze;
+  src: url(./fonts/grenze-latin-600-normal.woff2) format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: Grenze;
+  src: url(./fonts/grenze-latin-ext-600-normal.woff2) format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: Grenze;
+  src: url(./fonts/grenze-latin-700-normal.woff2) format("woff2");
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: Grenze;
+  src: url(./fonts/grenze-latin-ext-700-normal.woff2) format("woff2");
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --bg: light-dark(#ebe5e3, #1a1115);
+  --panel: light-dark(#faf7f5, #271a20);
+  --drawer: light-dark(#f5f0ee, #20151a);
+  --soft: light-dark(#e6d8d5, #3a262e);
+  /* Over scene art. Nearly solid, so text stays readable on any picture. */
+  --glass: light-dark(#fbf8f6f5, #1f1418f2);
+
+  /* Text */
+  --ink: light-dark(#2b1820, #f5eae4);
+  --mut: light-dark(#6d565d, #bba5a6);
+  --bad: light-dark(#a01c2c, #ff9d9d);
+  --ok: light-dark(#286842, #8bd0a2);
+
+  /* Lines. --line only divides; --edge marks something you can use. */
+  --line: light-dark(#d3c5c5, #48343c);
+  --edge: light-dark(#857077, #8a7077);
+
+  /* The house colours, the same in light and dark rooms */
+  --wine: light-dark(#4b1526, #33101c);
+  --onwine: #f3dccb;
+  --lamplight: #f1cd86;
+  --brass: light-dark(#e6c176, #d9b36a);
+  --onbrass: #33220a;
+  --mark: light-dark(#f0d9a4, #59431c);
+  --onmark: light-dark(#452f05, #f7e0ac);
+  --onacc: light-dark(#ffffff, #221106);
+
+  --ui: "Hanken Grotesk", system-ui, sans-serif;
+  --head: Grenze, Georgia, serif;
+  --r: 6px;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* The accent. Put one of these on the part of the page that belongs to a scene. */
+:root,
+.tint-ember {
+  --acc: light-dark(#a23a0c, #f4a45c);
+}
+.tint-moss {
+  --acc: light-dark(#2f6440, #9fcf9d);
+}
+.tint-rose {
+  --acc: light-dark(#9c2f52, #f5a0ae);
+}
+.tint-brass {
+  --acc: light-dark(#7d5409, #e8bf62);
+}
+.tint-tide {
+  --acc: light-dark(#11616c, #7fd0d3);
+}
+.tint-frost {
+  --acc: light-dark(#2d5a8a, #a5c9ee);
+}
+
+/* The colour of one character's name, doorway and speech. */
+.voice-0 {
+  --voice: light-dark(#98380f, #ffb488);
+}
+.voice-1 {
+  --voice: light-dark(#77480a, #ecc677);
+}
+.voice-2 {
+  --voice: light-dark(#46610f, #c3d687);
+}
+.voice-3 {
+  --voice: light-dark(#12664a, #88d9b7);
+}
+.voice-4 {
+  --voice: light-dark(#0f5f74, #8dd3e6);
+}
+.voice-5 {
+  --voice: light-dark(#34549b, #afc6ff);
+}
+.voice-6 {
+  --voice: light-dark(#7b3c96, #e2b4f3);
+}
+.voice-7 {
+  --voice: light-dark(#a02d57, #ffaac3);
+}
+
+/* Plain elements. :where() keeps these weaker than any part's own styles. */
+:where(*, ::before, ::after) {
+  box-sizing: border-box;
+}
+:where(html) {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+:where(body) {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 var(--ui);
+}
+:where(h1, h2, h3, p, ul, ol, dl, dd, figure, blockquote, fieldset, legend) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:where(ul, ol) {
+  list-style: none;
+}
+:where(h1, h2) {
+  font: 700 40px/1.1 var(--head);
+  text-wrap: balance;
+}
+:where(h2) {
+  font-size: 25px;
+}
+:where(h3) {
+  font: 700 15px/1.3 var(--ui);
+}
+:where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+:where(button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+:where(a) {
+  color: var(--acc);
+  text-underline-offset: 3px;
+}
+:where(img) {
+  display: block;
+  max-width: 100%;
+  object-fit: cover;
+}
+:where(:focus-visible) {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+::placeholder {
+  color: var(--mut);
+  opacity: 1;
+}
+
+/* For screen readers only. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  :where(h1) {
+    font-size: 32px;
+  }
+  :where(h2) {
+    font-size: 23px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
