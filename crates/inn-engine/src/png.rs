@@ -4,6 +4,13 @@ use crate::ImportError;
 
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+/// The chunks that draw the picture, still or animated. A colour profile
+/// (`iCCP`) is not among them because it can hold free text.
+const DRAWING: [&[u8]; 14] = [
+    b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"gAMA", b"cHRM", b"sRGB", b"sBIT", b"cICP",
+    b"pHYs", b"acTL", b"fcTL", b"fdAT",
+];
+
 struct Chunk<'a> {
     kind: &'a [u8],
     data: &'a [u8],
@@ -48,21 +55,20 @@ pub fn read_text<'a>(png: &'a [u8], keyword: &str) -> Result<Option<&'a [u8]>, I
         }))
 }
 
-/// Replaces all text and camera data in the picture with the given chunks.
+/// Copies only what draws the picture, and adds the given text.
 ///
-/// Everything else textual is dropped on purpose: image generators store the
-/// user's prompt there, and cameras store where a photo was taken.
+/// Everything else is dropped on purpose: image generators store the user's
+/// prompt, cameras store where a photo was taken, and editors store a history.
 pub fn write_text(png: &[u8], texts: &[(&str, &str)]) -> Result<Vec<u8>, ImportError> {
     let mut out = SIGNATURE.to_vec();
     for chunk in chunks(png)? {
-        match chunk.kind {
-            b"tEXt" | b"zTXt" | b"iTXt" | b"eXIf" => continue,
-            b"IEND" => {
-                for (keyword, text) in texts {
-                    push_text(&mut out, keyword, text)?;
-                }
+        if !DRAWING.contains(&chunk.kind) {
+            continue;
+        }
+        if chunk.kind == b"IEND" {
+            for (keyword, text) in texts {
+                push_text(&mut out, keyword, text)?;
             }
-            _ => {}
         }
         out.extend_from_slice(chunk.whole);
     }
@@ -120,18 +126,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn writing_drops_other_text_and_camera_data() {
+    fn writing_keeps_only_what_draws_the_picture() {
         let png = tiny(&[
             (b"tEXt", b"parameters\0a private image prompt"),
             (b"eXIf", b"a place"),
             (b"tEXt", b"Chara\0old"),
+            (b"caBX", b"an edit history"),
+            (b"tIME", b"a time"),
+            (b"iCCP", b"a profile name"),
+            (b"prVt", b"something nobody has heard of"),
+            (b"pHYs", b"\0\0\0\x01\0\0\0\x01\0"),
         ]);
         assert_eq!(read_text(&png, "chara").unwrap(), Some(&b"old"[..]));
 
         let out = write_text(&png, &[("chara", "new")]).unwrap();
         assert_eq!(read_text(&out, "chara").unwrap(), Some(&b"new"[..]));
         assert_eq!(read_text(&out, "parameters").unwrap(), None);
-        assert_eq!(out, tiny(&[(b"tEXt", b"chara\0new")]));
+        let kept = tiny(&[
+            (b"pHYs", b"\0\0\0\x01\0\0\0\x01\0"),
+            (b"tEXt", b"chara\0new"),
+        ]);
+        assert_eq!(out, kept);
     }
 
     #[test]
