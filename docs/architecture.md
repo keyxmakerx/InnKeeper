@@ -31,7 +31,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters and chats someone has, how many messages each chat holds, rough sizes, the day of the last change, and which global model was used with how many tokens. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters and chats someone has, how many messages each chat holds, how many pictures a record has, rough sizes, the day of the last change, and which global model was used with how many tokens. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -105,8 +105,13 @@ password      -> Argon2id (64 MiB, t=3, p=1) -> HKDF "innkeeper/v1/auth"   -> se
                                              -> HKDF "innkeeper/v1/unlock" -> wraps the vault key
 passkey PRF   -> HKDF "innkeeper/v1/passkey"  -> wraps the vault key (one copy per passkey)
 recovery code -> HKDF "innkeeper/v1/recovery" -> wraps the vault key
-vault key     -> wraps a random key per record
+vault key     -> two keys, and both are needed to open the random key of each record
 ```
+
+One of the two is kept in the browser, marked non-extractable. The other is locked
+for the session. Script that got into the page could read what the user can read
+at that moment, but could not carry off what opens records written later.
+`docs/vault-format.md` has the details and the limits.
 
 - The browser makes one random 256-bit **vault key** per user. The server stores
   only wrapped copies. Adding or removing an unlock method never re-encrypts
@@ -130,9 +135,12 @@ vault key     -> wraps a random key per record
   still signs in, and the password or recovery code does the unlocking.
 - Every account has two ways to unlock, one of them the recovery code
   **[default]**.
-- Between page loads, a non-extractable key in the browser opens a wrapped vault
-  key held in the server's session row. Neither half is enough alone. It locks
-  after 12 idle hours unless the device is trusted **[default]**.
+- Between page loads, one of the two keys stays in the browser and the other,
+  wrapped, in the server's session row. Neither is enough alone. It locks after
+  12 idle hours unless the device is trusted **[default]**, in every open tab.
+- An old password with an old backup still opens the vault, so changing a
+  password does not lock out someone who has both. "Change my vault key" does,
+  for everything written after it. The screens must say this correctly.
 - Approving a new device passes its public key by QR code, never through the
   server.
 - Emailed reset: single-use token, 30 minutes, stored hashed. It asks for the
@@ -154,8 +162,8 @@ parallel.
   `preset`, `provider`, `settings`, `memory`). `parent_id` groups messages under
   a chat so they can be paged.
 - `seq` rises with each change by that user and drives sync between devices.
-- Deleting a record empties it and its direct children, so a deleted chat leaves
-  no messages behind. `updated_at` is rounded to the day.
+- Deleting a record empties it and everything below it, pictures included, so a
+  deleted chat leaves nothing behind. `updated_at` is rounded to the day.
 - Paging follows the order of creation, so editing an old message does not move
   it.
 - Each user has a storage limit, `INNKEEPER_USER_STORAGE_MB`, for records and
@@ -163,6 +171,9 @@ parallel.
 - Answers carry the user's highest `seq`. If it is lower than what a browser has
   seen, the server was restored from an older backup. The browser then stops
   syncing, keeps everything, and offers to send it again.
+  This can miss a restore if another device has already written past the old
+  number. Nothing is lost locally then, but it is not offered again by itself.
+- Only messages and memories have a parent, and it must be a chat.
 - Writes name the version they replace. A mismatch returns 409 and the browser
   merges.
 
@@ -178,9 +189,8 @@ InnKeeper normally logs addresses. They travel in request bodies or headers, so
 some reads are `POST`. A `GET` never changes anything, since the origin check
 skips it.
 
-The server cannot tell which pictures belong to a chat. When something is
-deleted, the browser must delete its pictures too, and finish the job later if it
-is closed halfway.
+A picture names its record when it is stored, and is deleted together with it in
+one step, so a browser closed halfway leaves nothing behind.
 
 Requests the page makes by itself, such as sync, carry
 `x-innkeeper-background: 1`. They do not count as use, so an open tab still locks

@@ -54,7 +54,8 @@ backgrounds, visual novel mode, expressions, translation.
 ## Rules for every piece
 
 - Tests come with the code. A security rule gets a test that fails without it.
-- Every new route is added to `server/tests/privacy.rs` with a marked body.
+- Every new route gets a call that succeeds in `server/tests/privacy.rs`, with a
+  marked body. The test fails until it has one.
 - No content in logs (architecture section 9).
 - No inline scripts, inline styles or outside files in the web code. The content
   policy blocks them.

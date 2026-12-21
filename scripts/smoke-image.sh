@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts a built image the way compose.yaml does and checks that it is healthy,
-# that /admin answers only on its own port, and that data survives a a new container.
+# that /admin answers only on its own port, and that data survives a new container.
 set -euo pipefail
 image=${1:?usage: smoke-image.sh IMAGE}
 name=innkeeper-smoke-$$
