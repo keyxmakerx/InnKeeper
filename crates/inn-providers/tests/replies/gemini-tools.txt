@@ -1,0 +1,4 @@
+data: {"candidates": [{"content": {"parts": [{"functionCall": {"id": "fc_1","name": "search","args": {"text": "tea"}},"thoughtSignature": "SigA"}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 40,"candidatesTokenCount": 12}}
+
+data: {"candidates": [{"content": {"parts": [{"functionCall": {"name": "search","args": {"text": "rain"}}}],"role": "model"},"finishReason": "STOP","index": 0}],"usageMetadata": {"promptTokenCount": 40,"candidatesTokenCount": 20}}
+
