@@ -705,11 +705,14 @@ dependencies = [
 [[package]]
 name = "inn-providers"
 version = "0.1.0"
+<<<<<<< HEAD
 dependencies = [
  "inn-protocol",
  "serde",
  "serde_json",
 ]
+=======
+>>>>>>> origin/main
 
 [[package]]
 name = "inn-vault"
