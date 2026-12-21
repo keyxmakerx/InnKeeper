@@ -39,7 +39,7 @@ Characters, lore, events and rules are all pieces:
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker` | Changing it |
-| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them |
+| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
 | `PlanEditor` | When an event starts and how it can end |
 | `SettingsForm` | Temperature and the like, from a table of rows |
 | `LongList` | Thousands of cards, drawing only those near the screen |
@@ -55,12 +55,31 @@ Everything is changed where it stands: no tabs, no second screen, no Save button
 - `PieceList` holds the rows, in a `Fold` when there are many. `open` is one id
   for the whole page, and that row unfolds as an `OpenPiece` with a `SideBlock`
   for each thing at the side. Rows out of sight stay on the page but are not
-  drawn, so that the browser's own search finds them.
+  drawn, so that the browser's own search finds them. `onnear` says when a row
+  is about to come on screen: decrypt its picture then, not all at once.
 - Keep one `History` for the page. Call `add` before each change, with a name for
   the place, and put an `UndoButton` with that name there. Only the one beside
   the last change shows.
 - `SavedNote` says when a change has not reached the server. `SharedNote` says
   that other stories use a piece too.
+
+## Playing a story
+
+`Stage` is for playing and `ReadBack` for reading the whole story, with the same
+people, stamp and message box. `e2e/gallery/Play.svelte` (`#play` in the gallery)
+puts them together. Both fill a `Frame` that is `slim`, `bare` and `alone`, with a
+`Helper` that is `unseen`, because the message box opens it.
+
+| Part | For |
+|---|---|
+| `Said` | On the stage: one moment, with steps to earlier and later ones |
+| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there |
+| `Message`, `StoryNote` | One message, and a quiet line that nobody says |
+| `Compose` | The message box, with out of character and who reads it |
+| `Stamp` | Time and place, which people can correct |
+| `Ideas` | What the person could do next |
+| `Speech` | A message's words. Colours what is said aloud, and never makes a link or HTML |
+| `StoryShelf` | The newest stories, under the navigation on a computer |
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests
 check for contrast, labels and keyboard use in light and dark, on a computer and

@@ -198,9 +198,9 @@ test("on a phone the assistant is pulled up and pushed down", async ({ page }) =
   await open(page, "/#library");
   const panel = page.getByRole("dialog", { name: "Keeper" });
   const box = (await page.getByRole("button", { name: "Ask Keeper" }).boundingBox())!;
-  await page.mouse.move(box.x + 100, box.y + 20);
+  await page.mouse.move(box.x + 30, box.y + 20);
   await page.mouse.down();
-  await page.mouse.move(box.x + 100, box.y - 60, { steps: 4 });
+  await page.mouse.move(box.x + 30, box.y - 60, { steps: 4 });
   await page.mouse.up();
   await expect(panel).toBeVisible();
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
