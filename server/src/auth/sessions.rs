@@ -11,7 +11,7 @@ use inn_protocol::{EndSession, ErrorCode, Private, SaveSessionKey, SessionInfo};
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-use super::{Auth, CurrentUser, keys::MAX_BLOB, now, token};
+use super::{Auth, CurrentUser, Side, keys::MAX_BLOB, now, token};
 use crate::{
     AppState,
     error::ApiError,
@@ -338,7 +338,7 @@ impl Auth {
     /// The `__Host-` prefix makes browsers refuse a copy set by another
     /// subdomain. It needs HTTPS.
     pub(super) fn session_cookie(&self) -> &'static str {
-        if self.0.secure {
+        if self.secure(Side::App) {
             "__Host-innkeeper"
         } else {
             "innkeeper"
@@ -346,7 +346,13 @@ impl Auth {
     }
 
     fn set_session_cookie(&self, value: &str, max_age: Option<i64>) -> HeaderValue {
-        build_cookie(self.session_cookie(), value, "/", max_age, self.0.secure)
+        build_cookie(
+            self.session_cookie(),
+            value,
+            "/",
+            max_age,
+            self.secure(Side::App),
+        )
     }
 
     /// Without trust the browser forgets the cookie when it closes.

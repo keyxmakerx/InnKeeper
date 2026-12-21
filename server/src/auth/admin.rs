@@ -1,0 +1,568 @@
+//! Admin accounts: the setup code, sign-in and sessions.
+//!
+//! Nothing is shared with user accounts. Admins have their own tables, their
+//! own cookie and their own request types, so neither kind of session can
+//! stand in for the other. An admin always needs an authenticator code.
+
+use std::time::Instant;
+
+use argon2::{Algorithm, Argon2, Params, Version};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, FromRequestParts, Request, State},
+    http::{HeaderMap, StatusCode, header, request::Parts},
+    middleware::Next,
+    response::{AppendHeaders, IntoResponse, Response},
+    routing::{get, post},
+};
+use hmac::Mac;
+use inn_protocol::{
+    AdminAccount, AdminConfirm, AdminNotice, AdminNoticeKind, AdminNoticesRead, AdminSetup,
+    AdminSetupCode, AdminSetupStart, AdminSignIn, ErrorCode, Private,
+};
+use sqlx::{SqliteConnection, SqlitePool};
+use uuid::Uuid;
+
+use super::{
+    Auth, Side, email, limits, now,
+    sessions::{build_cookie, cookie},
+    token, totp,
+};
+use crate::{AppState, error::ApiError, input::Input};
+
+const HOUR: i64 = 60 * 60;
+
+/// Admin sessions are short. They end after this long without use.
+const IDLE: i64 = HOUR / 2;
+/// They end after this long in any case.
+const LONGEST: i64 = 12 * HOUR;
+/// How long proving who you are covers risky changes.
+const CONFIRMED_FOR: i64 = 10 * 60;
+const SEEN_STEP: i64 = 60;
+const SETUP_VALID_FOR: i64 = 24 * HOUR;
+
+const MIN_PASSWORD: usize = 14;
+const MAX_PASSWORD: usize = 1024;
+
+/// The signed-in admin. Has no access to anything that takes a `CurrentUser`.
+#[derive(Debug, Clone, Copy)]
+pub struct CurrentAdmin {
+    pub id: Uuid,
+    session: Uuid,
+    confirmed_at: i64,
+}
+
+impl<S: Sync> FromRequestParts<S> for CurrentAdmin {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, ApiError> {
+        parts
+            .extensions
+            .get::<Self>()
+            .copied()
+            .ok_or(ApiError(ErrorCode::Unauthorized))
+    }
+}
+
+/// An admin who proved who they are within the last few minutes. Risky actions
+/// take this.
+#[derive(Debug, Clone, Copy)]
+pub struct ConfirmedAdmin {
+    pub id: Uuid,
+}
+
+impl<S: Sync> FromRequestParts<S> for ConfirmedAdmin {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        let admin = CurrentAdmin::from_request_parts(parts, state).await?;
+        if now() - admin.confirmed_at < CONFIRMED_FOR {
+            Ok(Self { id: admin.id })
+        } else {
+            Err(ApiError(ErrorCode::ConfirmNeeded))
+        }
+    }
+}
+
+/// Routes below `/admin/api/auth`.
+pub fn api() -> Router<AppState> {
+    Router::new()
+        .route("/setup/start", post(setup_start))
+        .route("/setup/finish", post(setup_finish))
+        .route("/sign-in", post(sign_in))
+        .route("/confirm", post(confirm))
+        .route("/session", get(session))
+        .route("/notices/read", post(notices_read))
+        .route("/sign-out", post(sign_out))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+}
+
+pub async fn any_exist(db: &SqlitePool) -> Result<bool, ApiError> {
+    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM admins)")
+        .fetch_one(db)
+        .await?)
+}
+
+/// Called at each start. Until there is an admin, it logs a link for setting
+/// one up. This is the one secret that is ever logged. It works once, for a
+/// day, and making the first admin uses it up.
+pub async fn announce_setup(state: &AppState, origin: &str) -> Result<(), ApiError> {
+    if !any_exist(&state.db).await? {
+        let link = new_setup_link(state, origin).await?;
+        tracing::warn!(
+            "no admin yet. Open this link to set one up: {}",
+            link.expose()
+        );
+    }
+    Ok(())
+}
+
+/// The code goes after `#`, which browsers do not send, so no proxy logs it.
+pub async fn new_setup_link(state: &AppState, origin: &str) -> Result<Private<String>, ApiError> {
+    let code = new_setup_code(state).await?;
+    Ok(format!("{origin}/admin#setup={}", code.expose()).into())
+}
+
+/// Makes a code that allows setting up one admin, and cancels any earlier one.
+/// No route leads here: it takes access to the machine. Admins who already
+/// exist keep working and get a notice.
+pub async fn new_setup_code(state: &AppState) -> Result<Private<String>, ApiError> {
+    let (token, hash) = token::create()?;
+    let secret = state.auth.0.seal.lock(&hash, &totp::new_secret()?)?;
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO admin_setup (only_one, token_hash, expires_at, totp)
+         VALUES (1, ?, ?, ?)",
+    )
+    .bind(&hash[..])
+    .bind(now() + SETUP_VALID_FOR)
+    .bind(secret)
+    .execute(&mut *db)
+    .await?;
+    notify(&mut db, AdminNoticeKind::SetupLinkMade, Uuid::nil()).await?;
+    db.commit().await?;
+    Ok(token)
+}
+
+/// Leaves a notice for every admin but one.
+async fn notify(
+    db: &mut SqliteConnection,
+    kind: AdminNoticeKind,
+    except: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "INSERT INTO admin_notices (admin_id, kind, created_at)
+         SELECT id, ?, ? FROM admins WHERE id <> ?",
+    )
+    .bind(match kind {
+        AdminNoticeKind::SetupLinkMade => "setup_link_made",
+        AdminNoticeKind::AdminAdded => "admin_added",
+    })
+    .bind(now())
+    .bind(except)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn notices_read(
+    State(state): State<AppState>,
+    admin: CurrentAdmin,
+    Input(input): Input<AdminNoticesRead>,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query("DELETE FROM admin_notices WHERE admin_id = ? AND id <= ?")
+        .bind(admin.id)
+        .bind(input.up_to)
+        .execute(&state.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The signed-in admin and what they should know.
+async fn account(db: &SqlitePool, admin: Uuid) -> Result<AdminAccount, ApiError> {
+    let email = email_of(db, admin).await?.into();
+    let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+        "SELECT id, kind, created_at FROM admin_notices WHERE admin_id = ? ORDER BY id",
+    )
+    .bind(admin)
+    .fetch_all(db)
+    .await?;
+    let notices = rows
+        .into_iter()
+        .map(|(id, kind, at)| AdminNotice {
+            id,
+            kind: if kind == "admin_added" {
+                AdminNoticeKind::AdminAdded
+            } else {
+                AdminNoticeKind::SetupLinkMade
+            },
+            at,
+        })
+        .collect();
+    Ok(AdminAccount { email, notices })
+}
+
+/// The authenticator secret that belongs to a valid setup code.
+async fn setup_secret(state: &AppState, hash: &token::Hash) -> Result<Vec<u8>, ApiError> {
+    let sealed: Vec<u8> =
+        sqlx::query_scalar("SELECT totp FROM admin_setup WHERE token_hash = ? AND expires_at > ?")
+            .bind(&hash[..])
+            .bind(now())
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or(ApiError(ErrorCode::NotFound))?;
+    state.auth.0.seal.open(hash, &sealed)
+}
+
+async fn setup_start(
+    State(state): State<AppState>,
+    Input(input): Input<AdminSetupCode>,
+) -> Result<Json<AdminSetupStart>, ApiError> {
+    let hash = token::hash(input.code.expose()).ok_or(ApiError(ErrorCode::NotFound))?;
+    let secret = setup_secret(&state, &hash).await?;
+    let (secret, address) = totp::describe(&secret, "admin");
+    Ok(Json(AdminSetupStart { secret, address }))
+}
+
+async fn setup_finish(
+    State(state): State<AppState>,
+    Input(input): Input<AdminSetup>,
+) -> Result<Response, ApiError> {
+    let email = email::parse(input.email.expose())?;
+    let length = input.password.expose().chars().count();
+    if !(MIN_PASSWORD..=MAX_PASSWORD).contains(&length) {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    let hash = token::hash(input.code.expose()).ok_or(ApiError(ErrorCode::NotFound))?;
+    let secret = setup_secret(&state, &hash).await?;
+    let step =
+        totp::check(&secret, input.totp.expose(), now())?.ok_or(ApiError(ErrorCode::BadRequest))?;
+
+    let id = Uuid::from_bytes(token::random()?);
+    let salt = token::random()?;
+    let verifier = stretch(&state.auth, input.password, salt).await?;
+    let sealed = state.auth.0.seal.lock(id.as_bytes(), &secret)?;
+
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let used = sqlx::query("DELETE FROM admin_setup WHERE token_hash = ? AND expires_at > ?")
+        .bind(&hash[..])
+        .bind(now())
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
+    if used != 1 {
+        return Err(ApiError(ErrorCode::NotFound));
+    }
+    sqlx::query(
+        "INSERT INTO admins (id, created_at, email, salt, verifier, totp, totp_step)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(now())
+    .bind(&email)
+    .bind(&salt[..])
+    .bind(&verifier[..])
+    .bind(sealed)
+    .bind(step)
+    .execute(&mut *db)
+    .await
+    .map_err(|error| match error.as_database_error() {
+        Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
+        _ => error.into(),
+    })?;
+    notify(&mut db, AdminNoticeKind::AdminAdded, id).await?;
+    let token = start(&mut db, id).await?;
+    db.commit().await?;
+    tracing::warn!("admin account created");
+    signed_in(&state, &email, id, &token).await
+}
+
+async fn sign_in(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Input(input): Input<AdminSignIn>,
+) -> Result<Response, ApiError> {
+    let email = email::parse(input.email.expose())?;
+    match check(&state, &headers, &email, input.password, input.totp).await? {
+        Checked::Right(admin) => {
+            let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+            // A browser that signs in again leaves no old session behind.
+            end(&mut db, &state.auth, &headers).await?;
+            let token = start(&mut db, admin).await?;
+            db.commit().await?;
+            tracing::info!("admin signed in");
+            signed_in(&state, &email, admin, &token).await
+        }
+        Checked::Wrong => Err(ApiError(ErrorCode::Unauthorized)),
+        Checked::TooSoon(answer) => Ok(answer),
+    }
+}
+
+async fn confirm(
+    State(state): State<AppState>,
+    admin: CurrentAdmin,
+    headers: HeaderMap,
+    Input(input): Input<AdminConfirm>,
+) -> Result<Response, ApiError> {
+    let email = email_of(&state.db, admin.id).await?;
+    match check(&state, &headers, &email, input.password, input.totp).await? {
+        Checked::Right(id) if id == admin.id => {
+            sqlx::query("UPDATE admin_sessions SET confirmed_at = ? WHERE id = ?")
+                .bind(now())
+                .bind(admin.session)
+                .execute(&state.db)
+                .await?;
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
+        // Not 401, which would tell the browser that the session has ended.
+        Checked::Right(_) | Checked::Wrong => Err(ApiError(ErrorCode::Forbidden)),
+        Checked::TooSoon(answer) => Ok(answer),
+    }
+}
+
+async fn session(
+    State(state): State<AppState>,
+    admin: CurrentAdmin,
+) -> Result<Json<AdminAccount>, ApiError> {
+    account(&state.db, admin.id).await.map(Json)
+}
+
+async fn sign_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let mut db = state.db.acquire().await?;
+    end(&mut db, &state.auth, &headers).await?;
+    let clear = state.auth.admin_cookie("", Some(0));
+    Ok((
+        StatusCode::NO_CONTENT,
+        AppendHeaders([(header::SET_COOKIE, clear)]),
+    )
+        .into_response())
+}
+
+async fn email_of(db: &SqlitePool, admin: Uuid) -> Result<String, ApiError> {
+    sqlx::query_scalar("SELECT email FROM admins WHERE id = ?")
+        .bind(admin)
+        .fetch_optional(db)
+        .await?
+        .ok_or(ApiError(ErrorCode::Unauthorized))
+}
+
+enum Checked {
+    Right(Uuid),
+    Wrong,
+    TooSoon(Response),
+}
+
+/// Checks the password and the code together. The answer does not say which
+/// was wrong, and an unknown email takes as long as a known one.
+async fn check(
+    state: &AppState,
+    headers: &HeaderMap,
+    email: &str,
+    password: Private<String>,
+    code: Private<String>,
+) -> Result<Checked, ApiError> {
+    if password.expose().chars().count() > MAX_PASSWORD {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    let auth = &state.auth.0;
+    let who = state.auth.who(Side::Admin, headers, email);
+    if let Err(wait) = auth.admin_limits.begin(who, Instant::now()) {
+        tracing::warn!("admin sign-in slowed down");
+        return Ok(Checked::TooSoon(limits::too_soon(wait)));
+    }
+
+    type Row = (Uuid, Vec<u8>, Vec<u8>, Vec<u8>);
+    let row: Option<Row> =
+        sqlx::query_as("SELECT id, salt, verifier, totp FROM admins WHERE email = ?")
+            .bind(email)
+            .fetch_optional(&state.db)
+            .await?;
+    let salt = row
+        .as_ref()
+        .and_then(|row| row.1.as_slice().try_into().ok())
+        .unwrap_or([0; 16]);
+    let found = stretch(&state.auth, password, salt).await?;
+
+    if let Some((id, _, verifier, sealed)) = row {
+        // Hashing both sides under a key makes the comparison constant-time.
+        let right = token::keyed(&auth.verifier_key, [b"", &found])
+            .verify_slice(
+                &token::keyed(&auth.verifier_key, [b"", &verifier])
+                    .finalize()
+                    .into_bytes(),
+            )
+            .is_ok();
+        if right {
+            let secret = auth.seal.open(id.as_bytes(), &sealed)?;
+            if let Some(step) = totp::check(&secret, code.expose(), now())? {
+                // In one statement, so the same code cannot be used twice at once.
+                let fresh =
+                    sqlx::query("UPDATE admins SET totp_step = ? WHERE id = ? AND totp_step < ?")
+                        .bind(step)
+                        .bind(id)
+                        .bind(step)
+                        .execute(&state.db)
+                        .await?
+                        .rows_affected();
+                if fresh == 1 {
+                    auth.admin_limits.succeeded(who);
+                    return Ok(Checked::Right(id));
+                }
+            }
+        }
+    }
+    tracing::warn!("admin sign-in failed");
+    Ok(Checked::Wrong)
+}
+
+/// Argon2id with 64 MiB, 3 passes and 1 lane, keyed with the server secret. A
+/// few run at a time and few may wait, so that a flood of sign-ins cannot use up
+/// the memory.
+async fn stretch(
+    auth: &Auth,
+    password: Private<String>,
+    salt: [u8; 16],
+) -> Result<[u8; 32], ApiError> {
+    let internal = || ApiError(ErrorCode::Internal);
+    let _place = auth
+        .0
+        .stretch_queue
+        .try_acquire()
+        .map_err(|_| ApiError(ErrorCode::RateLimited))?;
+    let permit = auth
+        .0
+        .stretching
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| internal())?;
+    let pepper = auth.0.admin_password_key;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let params = Params::new(64 * 1024, 3, 1, Some(32)).ok()?;
+        let argon =
+            Argon2::new_with_secret(&pepper, Algorithm::Argon2id, Version::V0x13, params).ok()?;
+        let mut out = [0; 32];
+        argon
+            .hash_password_into(password.expose().as_bytes(), &salt, &mut out)
+            .ok()?;
+        Some(out)
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(internal)
+}
+
+/// The session layer for `/admin/api`.
+pub async fn identify(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    let hash = cookie(request.headers(), state.auth.admin_cookie_name()).and_then(token::hash);
+    if let Some(hash) = hash {
+        match find(&state.db, hash).await {
+            Ok(Some(admin)) => {
+                request.extensions_mut().insert(admin);
+            }
+            Ok(None) => {}
+            Err(error) => return error.into_response(),
+        }
+    }
+    next.run(request).await
+}
+
+async fn find(db: &SqlitePool, hash: token::Hash) -> Result<Option<CurrentAdmin>, ApiError> {
+    let now = now();
+    let row: Option<(Uuid, Uuid, i64, i64)> = sqlx::query_as(
+        "SELECT admin_id, id, confirmed_at, last_seen_at FROM admin_sessions
+         WHERE token_hash = ? AND last_seen_at > ? AND created_at > ?",
+    )
+    .bind(&hash[..])
+    .bind(now - IDLE)
+    .bind(now - LONGEST)
+    .fetch_optional(db)
+    .await?;
+    let Some((id, session, confirmed_at, last_seen_at)) = row else {
+        return Ok(None);
+    };
+    if now - last_seen_at >= SEEN_STEP {
+        sqlx::query("UPDATE admin_sessions SET last_seen_at = ? WHERE id = ?")
+            .bind(now)
+            .bind(session)
+            .execute(db)
+            .await?;
+    }
+    Ok(Some(CurrentAdmin {
+        id,
+        session,
+        confirmed_at,
+    }))
+}
+
+async fn start(db: &mut SqliteConnection, admin: Uuid) -> Result<Private<String>, ApiError> {
+    let now = now();
+    sqlx::query("DELETE FROM admin_sessions WHERE last_seen_at <= ? OR created_at <= ?")
+        .bind(now - IDLE)
+        .bind(now - LONGEST)
+        .execute(&mut *db)
+        .await?;
+    let (token, hash) = token::create()?;
+    sqlx::query(
+        "INSERT INTO admin_sessions
+           (token_hash, id, admin_id, created_at, last_seen_at, confirmed_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&hash[..])
+    .bind(Uuid::from_bytes(token::random()?))
+    .bind(admin)
+    .bind(now)
+    .bind(now)
+    .bind(now)
+    .execute(db)
+    .await?;
+    Ok(token)
+}
+
+/// Ends the session whose cookie the request carries, if any.
+async fn end(db: &mut SqliteConnection, auth: &Auth, headers: &HeaderMap) -> Result<(), ApiError> {
+    if let Some(hash) = cookie(headers, auth.admin_cookie_name()).and_then(token::hash) {
+        sqlx::query("DELETE FROM admin_sessions WHERE token_hash = ?")
+            .bind(&hash[..])
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn signed_in(
+    state: &AppState,
+    email: &str,
+    admin: Uuid,
+    token: &Private<String>,
+) -> Result<Response, ApiError> {
+    let auth = &state.auth;
+    let cookies = AppendHeaders([
+        (header::SET_COOKIE, auth.admin_cookie(token.expose(), None)),
+        (
+            header::SET_COOKIE,
+            auth.familiar_cookie(Side::Admin, email)?,
+        ),
+    ]);
+    let account = account(&state.db, admin).await?;
+    Ok((cookies, Json(account)).into_response())
+}
+
+impl Auth {
+    /// Browsers send a cookie to every port of a host, so the app and `/admin`
+    /// need different names even when each has its own listener.
+    fn admin_cookie_name(&self) -> &'static str {
+        if self.secure(Side::Admin) {
+            "__Secure-innkeeper-admin"
+        } else {
+            "innkeeper-admin"
+        }
+    }
+
+    fn admin_cookie(&self, value: &str, max_age: Option<i64>) -> axum::http::HeaderValue {
+        let secure = self.secure(Side::Admin);
+        build_cookie(self.admin_cookie_name(), value, "/admin", max_age, secure)
+    }
+}
