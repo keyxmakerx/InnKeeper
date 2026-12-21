@@ -19,6 +19,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{ORIGIN, inn};
+use inn_protocol::SEALED_OVERHEAD;
 use serde_json::json;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -85,7 +86,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         .to_string()
         .into_bytes()
     };
-    let sealed = [0x21; 105 + 256];
+    let sealed = [0x21; SEALED_OVERHEAD + 256];
     let long = MARK.repeat(5000);
     let ids = id.to_string();
     let query = json!({ "collection": "chat", "parent": id, "before": null, "limit": null });
@@ -137,7 +138,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             "POST",
             "/api/records/batch",
             MARK,
-            write(&long.as_bytes()[..105 + 256]),
+            write(&long.as_bytes()[..SEALED_OVERHEAD + 256]),
             400,
         ),
         ("POST", "/api/records/batch", MARK, write(&sealed), 204),

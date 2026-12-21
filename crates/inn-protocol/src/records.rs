@@ -35,7 +35,7 @@ impl Collection {
 /// The first byte of everything the vault seals, which is the format.
 pub const SEALED_FORMAT: u8 = 0x21;
 /// How many bytes the vault adds to the padded content.
-pub const SEALED_OVERHEAD: usize = 105;
+pub const SEALED_OVERHEAD: usize = 133;
 
 /// One encrypted record as the server stores it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

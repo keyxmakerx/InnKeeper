@@ -13,6 +13,7 @@ use common::{Inn, ORIGIN, USER_STORAGE, inn};
 use http_body_util::BodyExt;
 use inn_protocol::{
     Collection, ErrorBody, ErrorCode, PictureId, RecordBatch, RecordPage, RecordQuery, RecordWrite,
+    SEALED_OVERHEAD,
 };
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -24,7 +25,7 @@ fn sealed(fill: u8) -> Vec<u8> {
 }
 
 fn sealed_of(padded: usize, fill: u8) -> Vec<u8> {
-    let mut blob = vec![fill; 105 + padded];
+    let mut blob = vec![fill; SEALED_OVERHEAD + padded];
     blob[0] = 0x21;
     blob
 }
@@ -350,7 +351,7 @@ async fn pictures_can_be_retried_and_deleted_but_not_changed() {
         ("DELETE", vec![], 204),
         ("GET", vec![], 404),
         ("PUT", sealed_of(17 << 20, 1), 413),
-        ("PUT", vec![b't'; 105 + 256], 400),
+        ("PUT", vec![b't'; SEALED_OVERHEAD + 256], 400),
     ] {
         let response = picture(&app, method, id, record, body).await;
         assert_eq!(response.status(), status, "{method}");
@@ -532,9 +533,10 @@ async fn a_full_store_refuses_more_but_still_deletes() {
         .fetch_one(&inn.db)
         .await
         .unwrap();
-    let expected =
-        5 * (200 + 105 + 256) + 4 * (200 + 105 + (4 << 20)) + 3 * (200 + 105 + (1 << 20));
-    assert_eq!(used, expected);
+    let expected = 5 * (200 + SEALED_OVERHEAD + 256)
+        + 4 * (200 + SEALED_OVERHEAD + (4 << 20))
+        + 3 * (200 + SEALED_OVERHEAD + (1 << 20));
+    assert_eq!(used, expected as i64);
     assert!(used as u64 <= USER_STORAGE);
 
     // Another user has their own allowance, and deleting makes room again.

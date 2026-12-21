@@ -201,7 +201,10 @@ mod tests {
             assert_eq!(check(bad), Err(ApiError(ErrorCode::BadRequest)), "{bad}");
         }
         assert_eq!(check(2 << 20), Err(ApiError(ErrorCode::TooLarge)));
-        for text in ["a readable message".into(), "t".repeat(105 + 256)] {
+        for text in [
+            "a readable message".into(),
+            "t".repeat(SEALED_OVERHEAD + 256),
+        ] {
             assert!(check_sealed(text.as_bytes(), MAX_RECORD).is_err());
         }
     }
