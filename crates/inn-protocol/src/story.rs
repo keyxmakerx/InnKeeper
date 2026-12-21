@@ -32,13 +32,17 @@ pub struct Piece {
     #[ts(as = "String")]
     pub name: Private<String>,
     /// One line that sums it up. Every model in the scene may read it, so it
-    /// holds no secrets.
+    /// holds no secrets. For a [`spoiler`](Self::spoiler), only the narrator
+    /// and the "when it fits" request do.
     #[serde(default)]
     #[ts(as = "String")]
     pub summary: Private<String>,
     /// An encrypted picture that belongs to this record.
     #[serde(default)]
     pub picture: Option<Uuid>,
+    /// Colours the name and what it says. None means the app picks one.
+    #[serde(default)]
+    pub accent: Option<Accent>,
     #[serde(default)]
     #[ts(as = "Vec<String>")]
     pub tags: Vec<Private<String>>,
@@ -57,7 +61,7 @@ pub struct Piece {
     pub usage: Usage,
     /// Where its sections stand, unless one says otherwise.
     #[serde(default)]
-    pub place: Place,
+    pub place: PromptPlace,
     /// Other pieces this one leads to. When this one is used, those with
     /// [`Usage::when_linked`] are used too. It goes one step and no further.
     #[serde(default)]
@@ -96,7 +100,7 @@ pub struct Section {
     pub locked: bool,
     /// None means the piece's own.
     #[serde(default)]
-    pub place: Option<Place>,
+    pub place: Option<PromptPlace>,
 }
 
 /// Which models may be sent a section.
@@ -117,7 +121,7 @@ pub enum Reader {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[ts(export)]
-pub enum Place {
+pub enum PromptPlace {
     /// With the character it describes. For lore, wherever suits best.
     #[default]
     Auto,
@@ -331,6 +335,10 @@ pub struct Outcome<Id> {
     #[serde(default)]
     #[ts(as = "String")]
     pub fact: Private<String>,
+    /// Nobody in the story notices, so only the narrator remembers it.
+    /// Otherwise everyone present does.
+    #[serde(default)]
+    pub unnoticed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -420,6 +428,9 @@ pub struct Kind {
     pub name: Private<String>,
     pub accent: Accent,
     pub icon: Icon,
+    /// Its pieces are people, so in explicit published items they need an age.
+    /// Never left out of the data, because the wrong guess would be unsafe.
+    pub people: bool,
     #[serde(default)]
     pub starts_with: KindStart,
 }
@@ -432,7 +443,7 @@ pub struct KindStart {
     pub sections: Vec<SectionStart>,
     pub importance: Importance,
     pub usage: Usage,
-    pub place: Place,
+    pub place: PromptPlace,
     pub voice: bool,
     pub plan: bool,
 }
@@ -555,6 +566,8 @@ pub struct Scene {
     #[serde(default)]
     pub narrator: Narrator,
     #[serde(default)]
+    pub turns: Turns,
+    #[serde(default)]
     pub openings: Vec<SceneOpening>,
     #[serde(default)]
     pub page: Page<Uuid>,
@@ -614,6 +627,43 @@ pub enum NarratorTurn {
     FirstEachRound,
     LastEachRound,
     WhenAsked,
+}
+
+/// Which characters answer the user, and in what order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Turns {
+    pub order: TurnOrder,
+    /// The most who speak before the user's next turn.
+    pub most: u32,
+    /// Whoever spoke last may speak again straight away.
+    pub repeat: bool,
+}
+
+impl Default for Turns {
+    fn default() -> Self {
+        Self {
+            order: TurnOrder::default(),
+            most: 3,
+            repeat: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TurnOrder {
+    /// Those named in the last message, then others by how talkative they are.
+    #[default]
+    Natural,
+    /// Everyone, in the order of the cast.
+    List,
+    /// Everyone once for each message of the user's, in random order.
+    Pooled,
+    /// Nobody, until the user picks.
+    Manual,
 }
 
 /// One way into a scene.

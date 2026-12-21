@@ -12,4 +12,9 @@ point: string,
 /**
  * What is remembered afterwards. Empty means `point`.
  */
-fact: string, };
+fact: string, 
+/**
+ * Nobody in the story notices, so only the narrator remembers it.
+ * Otherwise everyone present does.
+ */
+unnoticed: boolean, };

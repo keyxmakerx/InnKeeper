@@ -2,4 +2,4 @@
 import type { Accent } from "./Accent";
 import type { Icon } from "./Icon";
 
-export type PublicKind = { number: number, name: string, accent: Accent, icon: Icon, };
+export type PublicKind = { number: number, name: string, accent: Accent, icon: Icon, people: boolean, };

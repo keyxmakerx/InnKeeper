@@ -5,6 +5,7 @@ import type { Narrator } from "./Narrator";
 import type { Page } from "./Page";
 import type { SceneOpening } from "./SceneOpening";
 import type { Section } from "./Section";
+import type { Turns } from "./Turns";
 
 /**
  * A ready-made starting point for a roleplay. Rules, events and other lore
@@ -19,4 +20,4 @@ sections: Array<Section>, cast: Array<CastMember>,
 /**
  * Lets cast members share settings, such as a model.
  */
-groups: Array<CastGroup>, books: Array<string>, narrator: Narrator, openings: Array<SceneOpening>, page: Page<string>, };
+groups: Array<CastGroup>, books: Array<string>, narrator: Narrator, turns: Turns, openings: Array<SceneOpening>, page: Page<string>, };

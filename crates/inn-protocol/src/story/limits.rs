@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::*;
+use crate::text::shows_everything;
 
 /// The limits in one place, so that a screen can show the number that the check
 /// uses. Texts are counted in Unicode characters.
@@ -119,6 +120,10 @@ pub enum StoryProblem {
         most: u32,
     },
     NoName,
+    /// A published text holds characters that a reader would not see.
+    Hidden {
+        part: StoryPart,
+    },
     /// A number out of its range.
     OutOfRange {
         part: StoryPart,
@@ -133,7 +138,7 @@ pub enum StoryProblem {
     },
     /// An explicit item must state the age of everyone in it.
     AgeNeeded,
-    /// An explicit item may hold nobody under 18.
+    /// An explicit item may state no age under 18.
     Underage,
 }
 
@@ -143,11 +148,24 @@ type Checked = Result<(), StoryProblem>;
 pub(super) struct Meter {
     bytes: usize,
     most: u32,
+    public: bool,
 }
 
 impl Meter {
     pub fn new(most: u32) -> Self {
-        Self { bytes: 0, most }
+        Self {
+            bytes: 0,
+            most,
+            public: false,
+        }
+    }
+
+    /// For what others will read.
+    pub fn public(most: u32) -> Self {
+        Self {
+            public: true,
+            ..Self::new(most)
+        }
     }
 
     fn add(&mut self, bytes: usize) -> Checked {
@@ -163,6 +181,9 @@ impl Meter {
         // Counting is slow for a long text, and rarely needed.
         if text.len() > most as usize && text.chars().count() > most as usize {
             return Err(StoryProblem::TooLong { part, most });
+        }
+        if self.public && !shows_everything(text) {
+            return Err(StoryProblem::Hidden { part });
         }
         self.add(text.len())
     }

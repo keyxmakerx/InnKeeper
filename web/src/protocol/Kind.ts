@@ -7,4 +7,9 @@ import type { KindStart } from "./KindStart";
  * How pieces of one sort look, and what a new one starts with. The engine
  * decides nothing by kind.
  */
-export type Kind = { id: string, name: string, accent: Accent, icon: Icon, starts_with: KindStart, };
+export type Kind = { id: string, name: string, accent: Accent, icon: Icon, 
+/**
+ * Its pieces are people, so in explicit published items they need an age.
+ * Never left out of the data, because the wrong guess would be unsafe.
+ */
+people: boolean, starts_with: KindStart, };

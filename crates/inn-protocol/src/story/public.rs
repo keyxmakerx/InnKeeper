@@ -48,6 +48,7 @@ pub struct PublicPiece {
     pub summary: Private<String>,
     /// Counted from 0 among the pictures published with the item.
     pub picture: Option<u16>,
+    pub accent: Option<Accent>,
     #[ts(as = "Vec<String>")]
     pub tags: Vec<Private<String>>,
     pub age: Option<u32>,
@@ -55,7 +56,7 @@ pub struct PublicPiece {
     pub importance: Importance,
     /// Whoever takes a copy gets it with `when_it_fits` off.
     pub usage: Usage,
-    pub place: Place,
+    pub place: PromptPlace,
     pub links: Vec<u16>,
     pub spoiler: bool,
     pub voice: Option<PublicVoice>,
@@ -71,7 +72,7 @@ pub struct PublicSection {
     #[ts(as = "String")]
     pub text: Private<String>,
     pub reader: PublicReader,
-    pub place: Option<Place>,
+    pub place: Option<PromptPlace>,
 }
 
 /// [`Reader`] without `nobody`. Such a section is never published.
@@ -127,6 +128,7 @@ pub struct PublicKind {
     pub name: Private<String>,
     pub accent: Accent,
     pub icon: Icon,
+    pub people: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -141,6 +143,9 @@ pub struct PublicBook {
     #[ts(as = "Vec<String>")]
     pub tags: Vec<Private<String>>,
     pub look_back: Option<u32>,
+    /// The number of the character it belongs to, for sections that only "this
+    /// character" may read. None means that it belongs to nobody.
+    pub owner: Option<u16>,
     pub pieces: Vec<PublicPiece>,
 }
 
@@ -159,6 +164,7 @@ pub struct PublicScene {
     pub cast: Vec<PublicCastMember>,
     pub groups: Vec<PublicCastGroup>,
     pub narrator: Narrator,
+    pub turns: Turns,
     pub openings: Vec<PublicSceneOpening>,
     pub page: Page<u16>,
 }
@@ -195,6 +201,15 @@ pub struct PublicSceneOpening {
     pub stage: Vec<u16>,
 }
 
+/// See [`PublicStory::listing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PublicListing<'a> {
+    pub name: &'a Private<String>,
+    pub summary: &'a Private<String>,
+    pub tags: &'a [Private<String>],
+    pub picture: Option<u16>,
+}
+
 fn known(part: StoryPart, is_known: bool) -> Result<(), StoryProblem> {
     if is_known {
         Ok(())
@@ -217,6 +232,26 @@ impl PublicStory {
             .chain(self.books.iter().flat_map(|book| &book.pieces))
     }
 
+    /// What a list of published items shows: the item's own words, so the two
+    /// cannot differ. None if a lorebook item has no lorebook, which
+    /// [`Self::check`] refuses.
+    pub fn listing(&self) -> Option<PublicListing<'_>> {
+        let (name, summary, tags, picture) = match &self.body {
+            PublicBody::Character(it) => (&it.name, &it.summary, &it.tags, it.picture),
+            PublicBody::Scene(it) => (&it.name, &it.summary, &it.tags, it.picture),
+            PublicBody::Lorebook => {
+                let it = self.books.first()?;
+                (&it.name, &it.summary, &it.tags, it.picture)
+            }
+        };
+        Some(PublicListing {
+            name,
+            summary,
+            tags,
+            picture,
+        })
+    }
+
     /// The server calls this on everything it is sent, and the browser before
     /// it sends. `pictures` is how many are published with the item.
     pub fn check(&self, explicit: bool, pictures: usize) -> Result<(), StoryProblem> {
@@ -229,8 +264,12 @@ impl PublicStory {
         unique(StoryPart::Kinds, self.kinds.iter().map(|kind| kind.number))?;
 
         let mut check = Check {
-            meter: Meter::new(limits.public_bytes),
-            kinds: self.kinds.iter().map(|kind| kind.number).collect(),
+            meter: Meter::public(limits.public_bytes),
+            kinds: self
+                .kinds
+                .iter()
+                .map(|kind| (kind.number, kind.people))
+                .collect(),
             plans: self
                 .pieces()
                 .map(|piece| (piece.number, piece.plan.as_ref()))
@@ -244,6 +283,11 @@ impl PublicStory {
         for book in &self.books {
             check.meter.heading(&book.name, &book.summary, &book.tags)?;
             check.picture(book.picture)?;
+            let owned = |number| {
+                self.pieces()
+                    .any(|piece| piece.number == number && piece.voice.is_some())
+            };
+            known(StoryPart::Books, book.owner.is_none_or(owned))?;
         }
         match &self.body {
             PublicBody::Character(piece) => {
@@ -259,7 +303,8 @@ impl PublicStory {
 
 struct Check<'a> {
     meter: Meter,
-    kinds: HashSet<u16>,
+    /// Whether each describes people.
+    kinds: HashMap<u16, bool>,
     plans: HashMap<u16, Option<&'a Plan<u16>>>,
     pictures: usize,
     explicit: bool,
@@ -280,17 +325,22 @@ impl Check<'_> {
 
     fn piece(&mut self, piece: &PublicPiece) -> Result<(), StoryProblem> {
         let limits = &STORY_LIMITS;
-        let someone =
-            piece.voice.is_some() || piece.kind == PublicKindRef::BuiltIn(BuiltInKind::Person);
-        if self.explicit && someone {
-            match piece.age {
-                None => return Err(StoryProblem::AgeNeeded),
-                Some(0..18) => return Err(StoryProblem::Underage),
-                Some(_) => {}
+        let people = match piece.kind {
+            PublicKindRef::BuiltIn(kind) => kind == BuiltInKind::Person,
+            PublicKindRef::Own(number) => {
+                let kind = self.kinds.get(&number).copied();
+                kind.ok_or(StoryProblem::Missing {
+                    part: StoryPart::Kinds,
+                })?
             }
-        }
-        if let PublicKindRef::Own(number) = piece.kind {
-            known(StoryPart::Kinds, self.kinds.contains(&number))?;
+        };
+        if self.explicit {
+            match piece.age {
+                // Whatever the kind says it is.
+                Some(0..18) => return Err(StoryProblem::Underage),
+                None if people || piece.voice.is_some() => return Err(StoryProblem::AgeNeeded),
+                _ => {}
+            }
         }
         self.picture(piece.picture)?;
         self.meter

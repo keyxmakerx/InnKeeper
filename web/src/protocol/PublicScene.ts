@@ -5,5 +5,6 @@ import type { PublicCastGroup } from "./PublicCastGroup";
 import type { PublicCastMember } from "./PublicCastMember";
 import type { PublicSceneOpening } from "./PublicSceneOpening";
 import type { PublicSection } from "./PublicSection";
+import type { Turns } from "./Turns";
 
-export type PublicScene = { name: string, summary: string, picture: number | null, tags: Array<string>, sections: Array<PublicSection>, cast: Array<PublicCastMember>, groups: Array<PublicCastGroup>, narrator: Narrator, openings: Array<PublicSceneOpening>, page: Page<number>, };
+export type PublicScene = { name: string, summary: string, picture: number | null, tags: Array<string>, sections: Array<PublicSection>, cast: Array<PublicCastMember>, groups: Array<PublicCastGroup>, narrator: Narrator, turns: Turns, openings: Array<PublicSceneOpening>, page: Page<number>, };

@@ -9,6 +9,7 @@ mod records;
 mod relay;
 mod server;
 mod story;
+pub mod text;
 
 pub use error::*;
 pub use private::*;

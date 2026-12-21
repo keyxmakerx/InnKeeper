@@ -22,6 +22,7 @@ fn piece() -> Piece {
         name: text("Wren MARKER"),
         summary: text("Ferry pilot MARKER"),
         picture: None,
+        accent: Some(Accent::Gold),
         tags: vec![text("MARKER")],
         creator: text("MARKER"),
         age: Some(34),
@@ -31,7 +32,7 @@ fn piece() -> Piece {
             text: text("Afraid of deep water. MARKER"),
             reader: Reader::Character,
             locked: true,
-            place: Some(Place::AmongMessages { below: 4 }),
+            place: Some(PromptPlace::AmongMessages { below: 4 }),
         }],
         importance: Importance::Important,
         usage: Usage {
@@ -41,7 +42,7 @@ fn piece() -> Piece {
             },
             ..Usage::default()
         },
-        place: Place::Auto,
+        place: PromptPlace::Auto,
         links: vec![id(9)],
         spoiler: false,
         voice: Some(Voice {
@@ -68,6 +69,7 @@ fn piece() -> Piece {
                 id: id(4),
                 point: text("MARKER"),
                 fact: text("MARKER"),
+                unnoticed: false,
             }],
             ..Plan::default()
         }),
@@ -100,6 +102,7 @@ fn scene() -> Scene {
             },
             instructions: text("MARKER"),
         },
+        turns: Turns::default(),
         openings: vec![SceneOpening {
             id: id(22),
             title: text("MARKER"),
@@ -131,6 +134,7 @@ fn public_piece(number: u16) -> PublicPiece {
         name: text("Wren"),
         summary: text("Ferry pilot"),
         picture: None,
+        accent: None,
         tags: Vec::new(),
         age: Some(34),
         sections: vec![PublicSection {
@@ -141,7 +145,7 @@ fn public_piece(number: u16) -> PublicPiece {
         }],
         importance: Importance::Standard,
         usage: Usage::default(),
-        place: Place::Auto,
+        place: PromptPlace::Auto,
         links: Vec::new(),
         spoiler: false,
         voice: Some(PublicVoice {
@@ -166,6 +170,7 @@ fn event(number: u16, starts: Vec<Start<u16>>) -> PublicPiece {
                 id: 1,
                 point: text("The storm passes."),
                 fact: text(""),
+                unnoticed: false,
             }],
             ..Plan::default()
         }),
@@ -191,6 +196,7 @@ fn public_scene() -> PublicStory {
                 name: text("Crew"),
             }],
             narrator: Narrator::default(),
+            turns: Turns::default(),
             openings: vec![PublicSceneOpening {
                 title: text("At the quay"),
                 text: text("Rain."),
@@ -210,6 +216,7 @@ fn public_scene() -> PublicStory {
             name: text("Weather"),
             accent: Accent::Teal,
             icon: Icon::Moon,
+            people: false,
         }],
         books: vec![PublicBook {
             name: text("The strait"),
@@ -217,6 +224,7 @@ fn public_scene() -> PublicStory {
             picture: None,
             tags: Vec::new(),
             look_back: Some(4),
+            owner: Some(1),
             pieces: vec![
                 PublicPiece {
                     links: vec![1],
@@ -262,6 +270,21 @@ fn objects(value: &Value, at: String, found: &mut Vec<String>) {
     }
 }
 
+/// Every text inside a value, by its JSON pointer.
+fn texts(value: &Value, at: String, found: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .for_each(|(name, inner)| texts(inner, format!("{at}/{name}"), found)),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .for_each(|(index, inner)| texts(inner, format!("{at}/{index}"), found)),
+        Value::String(_) => found.push(at),
+        _ => {}
+    }
+}
+
 #[test]
 fn debug_output_holds_nothing_private() {
     let kind = Kind {
@@ -269,6 +292,7 @@ fn debug_output_holds_nothing_private() {
         name: text("MARKER"),
         accent: Accent::Red,
         icon: Icon::Star,
+        people: false,
         starts_with: KindStart {
             sections: vec![SectionStart {
                 title: text("MARKER"),
@@ -409,7 +433,8 @@ fn a_published_scene_is_complete_in_itself() {
     assert!(story.check(true, 1).is_err());
 
     type Change = fn(&mut PublicStory);
-    let broken: [(&str, Change); 9] = [
+    let broken: [(&str, Change); 10] = [
+        ("owner of a book", |s| s.books[0].owner = Some(2)),
         ("link", |s| s.books[0].pieces[0].links = vec![9]),
         ("same number", |s| s.books[0].pieces[0].number = 1),
         ("kind", |s| s.kinds.clear()),
@@ -450,6 +475,12 @@ fn an_explicit_item_holds_adults_only() {
         story.check(false, 2).unwrap();
         assert_eq!(story.check(true, 2), Err(problem));
 
+        // So do people of a kind the user made.
+        let mut story = public_scene();
+        story.kinds[0].people = true;
+        story.books[0].pieces[1].age = age;
+        assert_eq!(story.check(true, 2), Err(problem));
+
         // A bystander in a lorebook counts too.
         let mut story = public_scene();
         story.books[0].pieces.push(PublicPiece {
@@ -459,6 +490,89 @@ fn an_explicit_item_holds_adults_only() {
         });
         assert_eq!(story.check(true, 2), Err(problem));
     }
+}
+
+#[test]
+fn a_stated_age_under_18_counts_whatever_the_kind() {
+    let mut story = public_scene();
+    story.check(true, 2).unwrap();
+    story.books[0].pieces[1].age = Some(17);
+    assert_eq!(story.check(true, 2), Err(StoryProblem::Underage));
+}
+
+#[test]
+fn a_kind_must_say_whether_it_means_people() {
+    let kind = json!({ "id": id(1), "name": "Townsfolk", "accent": "red", "icon": "dot" });
+    assert!(read::<Kind>(kind).is_err());
+}
+
+/// Fails if a text is added that the check does not look at.
+#[test]
+fn hidden_characters_are_refused_in_every_published_text() {
+    let mut story = public_scene();
+    scene_of(&mut story).page.blocks.extend([
+        Block::Heading {
+            text: text("The strait"),
+            accent: None,
+        },
+        Block::Text {
+            text: text("Cold and wide."),
+            accent: None,
+        },
+    ]);
+    let starts = &mut story.books[0].pieces[0].plan.as_mut().unwrap().starts;
+    starts.push(Start::Reached {
+        point: text("Clouds gather."),
+    });
+    starts.push(Start::Words(Triggers {
+        any: vec![text("thunder")],
+        also: vec![text("sea")],
+        ..Triggers::default()
+    }));
+    let voice = scene_of(&mut story).cast[0].piece.voice.as_mut().unwrap();
+    voice.openings.push(PublicOpening {
+        title: text("Dawn"),
+        text: text("Ahoy."),
+        group: false,
+    });
+    story.check(true, 2).unwrap();
+    let whole = serde_json::to_value(&story).unwrap();
+    let mut places = Vec::new();
+    texts(&whole, String::new(), &mut places);
+
+    let mut checked = 0;
+    for place in places {
+        let mut changed = whole.clone();
+        let value = changed.pointer_mut(&place).unwrap();
+        *value = format!("{}\u{200b}", value.as_str().unwrap()).into();
+        // Words from a fixed set, such as an accent, are refused when read.
+        let Ok(changed) = read::<PublicStory>(changed) else {
+            continue;
+        };
+        checked += 1;
+        assert!(
+            matches!(changed.check(true, 2), Err(StoryProblem::Hidden { .. })),
+            "{place}"
+        );
+    }
+    assert!(checked > 30, "{checked}");
+
+    // An imported file may hold them, so a private piece may too.
+    let mut private = piece();
+    private.name = text("Wren\u{200b}");
+    private.check().unwrap();
+}
+
+#[test]
+fn a_listing_shows_the_items_own_words() {
+    let mut story = public_scene();
+    let listing = story.listing().unwrap();
+    assert_eq!(listing.name, &text("The last ferry"));
+    assert_eq!(listing.picture, Some(0));
+    story.body = PublicBody::Lorebook;
+    assert_eq!(story.listing().unwrap().name, &text("The strait"));
+    story.books.clear();
+    assert!(story.listing().is_none());
 }
 
 #[test]
