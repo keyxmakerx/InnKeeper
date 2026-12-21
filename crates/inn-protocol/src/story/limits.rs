@@ -1,0 +1,379 @@
+//! How large a story may be, and the check that enforces it.
+
+use std::collections::HashSet;
+use std::hash::Hash;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use super::*;
+
+/// The limits in one place, so that a screen can show the number that the check
+/// uses. Texts are counted in Unicode characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct StoryLimits {
+    pub name: u32,
+    pub summary: u32,
+    pub title: u32,
+    /// A section, an opening, example lines, instructions or a block of a page.
+    pub text: u32,
+    /// A point in the story or a remembered fact.
+    pub point: u32,
+    /// A trigger word or a tag.
+    pub word: u32,
+
+    pub tags: u32,
+    pub sections: u32,
+    /// In each list of trigger words.
+    pub words: u32,
+    pub links: u32,
+    pub openings: u32,
+    pub starts: u32,
+    pub outcomes: u32,
+    pub books: u32,
+    pub cast: u32,
+    pub groups: u32,
+    pub blocks: u32,
+    /// Pieces in one published item.
+    pub public_pieces: u32,
+    /// Kinds in one published item.
+    pub public_kinds: u32,
+
+    /// All texts of one piece, lorebook or scene together, in bytes of UTF-8.
+    /// Leaves room for the rest within the 1 MB a record can hold.
+    pub record_bytes: u32,
+    /// The same for a whole published item.
+    pub public_bytes: u32,
+}
+
+pub const STORY_LIMITS: StoryLimits = StoryLimits {
+    name: 200,
+    summary: 300,
+    title: 200,
+    text: 100_000,
+    point: 2_000,
+    word: 500,
+
+    tags: 100,
+    sections: 100,
+    words: 200,
+    links: 200,
+    openings: 200,
+    starts: 20,
+    outcomes: 20,
+    books: 50,
+    cast: 500,
+    groups: 50,
+    blocks: 200,
+    public_pieces: 1_000,
+    public_kinds: 100,
+
+    record_bytes: 600_000,
+    public_bytes: 4_000_000,
+};
+
+/// Which part of a story a problem is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum StoryPart {
+    Name,
+    Summary,
+    Creator,
+    Tags,
+    Sections,
+    Triggers,
+    Links,
+    Openings,
+    Examples,
+    Starts,
+    Outcomes,
+    Books,
+    Cast,
+    Groups,
+    Narrator,
+    Page,
+    Pieces,
+    Kinds,
+    Plan,
+}
+
+/// Why a story cannot be saved or published. Never quotes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum StoryProblem {
+    /// A text in this part has more characters than it may.
+    TooLong {
+        part: StoryPart,
+        most: u32,
+    },
+    /// This part has more entries than it may.
+    TooMany {
+        part: StoryPart,
+        most: u32,
+    },
+    /// Everything together is too large.
+    TooBig {
+        most: u32,
+    },
+    NoName,
+    /// A number out of its range.
+    OutOfRange {
+        part: StoryPart,
+    },
+    /// Two things share an id or a number.
+    Repeated {
+        part: StoryPart,
+    },
+    /// It names something that is not in the same item.
+    Missing {
+        part: StoryPart,
+    },
+    /// An explicit item must state the age of everyone in it.
+    AgeNeeded,
+    /// An explicit item may hold nobody under 18.
+    Underage,
+}
+
+type Checked = Result<(), StoryProblem>;
+
+/// Checks each part and adds up the size.
+pub(super) struct Meter {
+    bytes: usize,
+    most: u32,
+}
+
+impl Meter {
+    pub fn new(most: u32) -> Self {
+        Self { bytes: 0, most }
+    }
+
+    fn add(&mut self, bytes: usize) -> Checked {
+        self.bytes += bytes;
+        if self.bytes > self.most as usize {
+            return Err(StoryProblem::TooBig { most: self.most });
+        }
+        Ok(())
+    }
+
+    pub fn text(&mut self, part: StoryPart, text: &Private<String>, most: u32) -> Checked {
+        let text = text.expose();
+        // Counting is slow for a long text, and rarely needed.
+        if text.len() > most as usize && text.chars().count() > most as usize {
+            return Err(StoryProblem::TooLong { part, most });
+        }
+        self.add(text.len())
+    }
+
+    /// The parts that everything with a page in a library shares.
+    pub fn heading(
+        &mut self,
+        name: &Private<String>,
+        summary: &Private<String>,
+        tags: &[Private<String>],
+    ) -> Checked {
+        if name.expose().trim().is_empty() {
+            return Err(StoryProblem::NoName);
+        }
+        self.text(StoryPart::Name, name, STORY_LIMITS.name)?;
+        self.text(StoryPart::Summary, summary, STORY_LIMITS.summary)?;
+        self.words(StoryPart::Tags, tags, STORY_LIMITS.tags)
+    }
+
+    fn words(&mut self, part: StoryPart, words: &[Private<String>], most: u32) -> Checked {
+        count(part, words.len(), most)?;
+        words
+            .iter()
+            .try_for_each(|word| self.text(part, word, STORY_LIMITS.word))
+    }
+
+    pub fn triggers(&mut self, triggers: &Triggers) -> Checked {
+        for words in [&triggers.any, &triggers.also] {
+            self.words(StoryPart::Triggers, words, STORY_LIMITS.words)?;
+        }
+        Ok(())
+    }
+
+    pub fn usage(&mut self, usage: &Usage) -> Checked {
+        percent(StoryPart::Triggers, usage.chance)?;
+        self.triggers(&usage.words)
+    }
+
+    pub fn plan<Id: Eq + Hash>(&mut self, plan: &Plan<Id>) -> Checked {
+        count(StoryPart::Starts, plan.starts.len(), STORY_LIMITS.starts)?;
+        for start in &plan.starts {
+            match start {
+                Start::Words(triggers) => self.triggers(triggers)?,
+                Start::Chance { percent: chance } => percent(StoryPart::Starts, *chance)?,
+                Start::Reached { point } => {
+                    self.text(StoryPart::Starts, point, STORY_LIMITS.point)?;
+                }
+                Start::AfterMessages { .. } | Start::AfterEvent { .. } => {}
+            }
+        }
+        if plan.lasts == Some(0) {
+            return Err(StoryProblem::OutOfRange {
+                part: StoryPart::Plan,
+            });
+        }
+        let outcomes = &plan.outcomes;
+        count(StoryPart::Outcomes, outcomes.len(), STORY_LIMITS.outcomes)?;
+        unique(StoryPart::Outcomes, outcomes.iter().map(|o| &o.id))?;
+        for outcome in outcomes {
+            for text in [&outcome.point, &outcome.fact] {
+                self.text(StoryPart::Outcomes, text, STORY_LIMITS.point)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn page<Id>(&mut self, page: &Page<Id>) -> Checked {
+        count(StoryPart::Page, page.blocks.len(), STORY_LIMITS.blocks)?;
+        for block in &page.blocks {
+            match block {
+                Block::Heading { text, .. } => {
+                    self.text(StoryPart::Page, text, STORY_LIMITS.title)?;
+                }
+                Block::Text { text, .. } => {
+                    self.text(StoryPart::Page, text, STORY_LIMITS.text)?;
+                }
+                Block::Picture { description, .. } => {
+                    self.text(StoryPart::Page, description, STORY_LIMITS.point)?;
+                }
+                Block::Divider => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// A titled text, such as a section or an opening.
+    pub fn titled(
+        &mut self,
+        part: StoryPart,
+        title: &Private<String>,
+        text: &Private<String>,
+    ) -> Checked {
+        self.text(part, title, STORY_LIMITS.title)?;
+        self.text(part, text, STORY_LIMITS.text)
+    }
+
+    fn sections(&mut self, sections: &[Section]) -> Checked {
+        count(StoryPart::Sections, sections.len(), STORY_LIMITS.sections)?;
+        unique(StoryPart::Sections, sections.iter().map(|s| &s.id))?;
+        sections
+            .iter()
+            .try_for_each(|s| self.titled(StoryPart::Sections, &s.title, &s.text))
+    }
+
+    /// The length of the JSON, so that a large import cannot make a record that
+    /// the server refuses.
+    fn kept(&mut self, kept: &Private<Map<String, Value>>) -> Checked {
+        if kept.expose().is_empty() {
+            return Ok(());
+        }
+        self.add(serde_json::to_string(kept).map_or(usize::MAX / 2, |json| json.len()))
+    }
+}
+
+pub(super) fn count(part: StoryPart, len: usize, most: u32) -> Checked {
+    if len > most as usize {
+        return Err(StoryProblem::TooMany { part, most });
+    }
+    Ok(())
+}
+
+pub(super) fn percent(part: StoryPart, value: u8) -> Checked {
+    if value > 100 {
+        return Err(StoryProblem::OutOfRange { part });
+    }
+    Ok(())
+}
+
+pub(super) fn unique<Id: Eq + Hash>(part: StoryPart, ids: impl Iterator<Item = Id>) -> Checked {
+    let mut seen = HashSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(StoryProblem::Repeated { part });
+        }
+    }
+    Ok(())
+}
+
+impl Piece {
+    /// Call before saving.
+    pub fn check(&self) -> Checked {
+        let mut meter = Meter::new(STORY_LIMITS.record_bytes);
+        meter.heading(&self.name, &self.summary, &self.tags)?;
+        meter.text(StoryPart::Creator, &self.creator, STORY_LIMITS.name)?;
+        meter.sections(&self.sections)?;
+        meter.usage(&self.usage)?;
+        count(StoryPart::Links, self.links.len(), STORY_LIMITS.links)?;
+        if let Some(voice) = &self.voice {
+            meter.text(StoryPart::Name, &voice.called, STORY_LIMITS.name)?;
+            meter.text(StoryPart::Examples, &voice.examples, STORY_LIMITS.text)?;
+            percent(StoryPart::Openings, voice.talkativeness)?;
+            count(StoryPart::Books, voice.books.len(), STORY_LIMITS.books)?;
+            let openings = &voice.openings;
+            count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
+            unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;
+            for opening in openings {
+                meter.titled(StoryPart::Openings, &opening.title, &opening.text)?;
+            }
+        }
+        if let Some(plan) = &self.plan {
+            meter.plan(plan)?;
+        }
+        meter.kept(&self.kept)
+    }
+}
+
+impl Kind {
+    pub fn check(&self) -> Checked {
+        let mut meter = Meter::new(STORY_LIMITS.record_bytes);
+        meter.heading(&self.name, &Private::default(), &[])?;
+        meter.usage(&self.starts_with.usage)?;
+        let sections = &self.starts_with.sections;
+        count(StoryPart::Sections, sections.len(), STORY_LIMITS.sections)?;
+        sections
+            .iter()
+            .try_for_each(|s| meter.text(StoryPart::Sections, &s.title, STORY_LIMITS.title))
+    }
+}
+
+impl Book {
+    pub fn check(&self) -> Checked {
+        let mut meter = Meter::new(STORY_LIMITS.record_bytes);
+        meter.heading(&self.name, &self.summary, &self.tags)?;
+        meter.text(StoryPart::Creator, &self.creator, STORY_LIMITS.name)?;
+        meter.kept(&self.kept)
+    }
+}
+
+impl Scene {
+    pub fn check(&self) -> Checked {
+        let mut meter = Meter::new(STORY_LIMITS.record_bytes);
+        meter.heading(&self.name, &self.summary, &self.tags)?;
+        meter.text(StoryPart::Creator, &self.creator, STORY_LIMITS.name)?;
+        meter.sections(&self.sections)?;
+        count(StoryPart::Cast, self.cast.len(), STORY_LIMITS.cast)?;
+        unique(StoryPart::Cast, self.cast.iter().map(|m| &m.piece))?;
+        count(StoryPart::Groups, self.groups.len(), STORY_LIMITS.groups)?;
+        unique(StoryPart::Groups, self.groups.iter().map(|g| &g.id))?;
+        for group in &self.groups {
+            meter.text(StoryPart::Groups, &group.name, STORY_LIMITS.title)?;
+        }
+        count(StoryPart::Books, self.books.len(), STORY_LIMITS.books)?;
+        let instructions = &self.narrator.instructions;
+        meter.text(StoryPart::Narrator, instructions, STORY_LIMITS.text)?;
+        let openings = &self.openings;
+        count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
+        unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;
+        for opening in openings {
+            meter.titled(StoryPart::Openings, &opening.title, &opening.text)?;
+            count(StoryPart::Cast, opening.stage.len(), STORY_LIMITS.cast)?;
+        }
+        meter.page(&self.page)
+    }
+}

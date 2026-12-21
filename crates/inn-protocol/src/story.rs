@@ -1,0 +1,688 @@
+//! Characters, lore, events and scenes.
+//!
+//! A character and a piece of lore are the same type, a [`Piece`], so every
+//! feature works on both. All of this is private and lives inside encrypted
+//! records. The one exception is a [`PublicStory`], which a user publishes.
+//!
+//! Unknown fields are refused everywhere in this module. In a published item
+//! they could carry something the user never saw. In a private one they mean
+//! that the page is older than the record, and saving it would lose them.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Private;
+
+mod limits;
+mod public;
+
+pub use limits::*;
+pub use public::*;
+
+/// A character, or anything else a story can refer to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Piece {
+    /// The same as the id of the record that holds it.
+    pub id: Uuid,
+    pub kind: KindRef,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    /// One line that sums it up. Every model in the scene may read it, so it
+    /// holds no secrets.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub summary: Private<String>,
+    /// An encrypted picture that belongs to this record.
+    #[serde(default)]
+    pub picture: Option<Uuid>,
+    #[serde(default)]
+    #[ts(as = "Vec<String>")]
+    pub tags: Vec<Private<String>>,
+    /// Who made it, as they wish to be named.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub creator: Private<String>,
+    /// In years, for anything that has one.
+    #[serde(default)]
+    pub age: Option<u32>,
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    #[serde(default)]
+    pub importance: Importance,
+    #[serde(default)]
+    pub usage: Usage,
+    /// Where its sections stand, unless one says otherwise.
+    #[serde(default)]
+    pub place: Place,
+    /// Other pieces this one leads to. When this one is used, those with
+    /// [`Usage::when_linked`] are used too. It goes one step and no further.
+    #[serde(default)]
+    pub links: Vec<Uuid>,
+    /// Hidden from the person playing until they choose to look.
+    #[serde(default)]
+    pub spoiler: bool,
+    /// Present on anyone who can speak for themselves.
+    #[serde(default)]
+    pub voice: Option<Voice>,
+    /// Present on events.
+    #[serde(default)]
+    pub plan: Option<Plan<Uuid>>,
+    /// What an imported file held that has no field here, for exporting it
+    /// again. Never sent to an AI and never published.
+    #[serde(default)]
+    #[ts(type = "Record<string, unknown>")]
+    pub kept: Private<Map<String, Value>>,
+}
+
+/// One titled part of a piece. Changing one never touches another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Section {
+    /// Stays the same when the section is renamed or moved.
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub title: Private<String>,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// Never left out of the data, so that a missing value cannot open it up.
+    pub reader: Reader,
+    /// The assistant may not change it.
+    #[serde(default)]
+    pub locked: bool,
+    /// None means the piece's own.
+    #[serde(default)]
+    pub place: Option<Place>,
+}
+
+/// Which models may be sent a section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Reader {
+    /// Whoever speaks in the scene.
+    Everyone,
+    /// The character it belongs to, and the narrator.
+    Character,
+    Narrator,
+    /// No AI at all: a note for people.
+    Nobody,
+}
+
+/// Where text stands in a prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum Place {
+    /// With the character it describes. For lore, wherever suits best.
+    #[default]
+    Auto,
+    /// With the instructions, where rules belong.
+    Instructions,
+    BeforeCharacters,
+    AfterCharacters,
+    /// With the description of the situation.
+    Scenario,
+    /// Among the messages, with this many below it.
+    AmongMessages {
+        below: u32,
+    },
+    /// The last thing the model reads.
+    End,
+}
+
+/// How much a piece matters, from least to most.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize, TS,
+)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Importance {
+    Minor,
+    Supporting,
+    #[default]
+    Standard,
+    Important,
+    Critical,
+}
+
+/// When a piece is used. Any one of the ways is enough.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Usage {
+    /// Off means never, whatever the rest says.
+    pub enabled: bool,
+    pub always: bool,
+    pub words: Triggers,
+    /// When a small extra AI request says that it fits. Always off in anything
+    /// that came from outside until the user turns it on.
+    pub when_it_fits: bool,
+    /// When a piece that links to it is used.
+    pub when_linked: bool,
+    /// Out of 100. Below that it is left to chance each time.
+    pub chance: u8,
+    /// Lower goes earlier among pieces in the same place.
+    pub order: i32,
+}
+
+impl Default for Usage {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            always: false,
+            words: Triggers::default(),
+            when_it_fits: false,
+            when_linked: false,
+            chance: 100,
+            order: 100,
+        }
+    }
+}
+
+/// Words that bring something in. With no `any`, they never do.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Triggers {
+    /// One of these has to appear.
+    #[ts(as = "Vec<String>")]
+    pub any: Vec<Private<String>>,
+    /// A second list that narrows the first. Ignored while empty.
+    #[ts(as = "Vec<String>")]
+    pub also: Vec<Private<String>>,
+    pub also_rule: AlsoRule,
+    pub exact_case: bool,
+    pub whole_words: bool,
+    /// The words are regular expressions.
+    pub patterns: bool,
+    /// How many of the newest messages are searched. None means the lorebook's
+    /// own number, or the app's.
+    pub look_back: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AlsoRule {
+    #[default]
+    Any,
+    All,
+    NotAll,
+    None,
+}
+
+/// What lets a piece speak and take turns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Voice {
+    /// Used in place of the name in prompts, unless empty.
+    #[ts(as = "String")]
+    pub called: Private<String>,
+    pub openings: Vec<Opening>,
+    /// Lines that show how they talk.
+    #[ts(as = "String")]
+    pub examples: Private<String>,
+    /// How often they speak up unasked, out of 100.
+    pub talkativeness: u8,
+    /// The user may play as them.
+    pub playable: bool,
+    /// Lorebooks that come along with them.
+    pub books: Vec<Uuid>,
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Self {
+            called: Private::default(),
+            openings: Vec::new(),
+            examples: Private::default(),
+            talkativeness: 50,
+            playable: false,
+            books: Vec::new(),
+        }
+    }
+}
+
+/// A first message to choose from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Opening {
+    pub id: Uuid,
+    /// May be empty.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub title: Private<String>,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// Meant only for roleplays with several characters.
+    #[serde(default)]
+    pub group: bool,
+}
+
+/// When an event starts and ends. The user can always do either by hand.
+///
+/// `Id` is how it names other pieces: a record id in private data, a number in
+/// a published item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    default,
+    deny_unknown_fields,
+    bound(deserialize = "Id: Deserialize<'de>")
+)]
+#[ts(export)]
+pub struct Plan<Id> {
+    /// Any one of these starts it. None means only by hand.
+    pub starts: Vec<Start<Id>>,
+    /// Ends after this many messages.
+    pub lasts: Option<u32>,
+    pub outcomes: Vec<Outcome<Id>>,
+    pub again: Again,
+}
+
+impl<Id> Default for Plan<Id> {
+    fn default() -> Self {
+        Self {
+            starts: Vec::new(),
+            lasts: None,
+            outcomes: Vec::new(),
+            again: Again::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum Start<Id> {
+    /// Once the roleplay is this many messages long.
+    AfterMessages { messages: u32 },
+    /// When the newest messages hold these words.
+    Words(Triggers),
+    /// Rolled once for each new message, out of 100.
+    Chance { percent: u8 },
+    /// When another event ends, with this outcome or, if none is named, any.
+    AfterEvent { event: Id, outcome: Option<Id> },
+    /// When the story reaches this point. Judged by the same small AI request
+    /// as "when it fits", so it needs that to be on.
+    Reached {
+        #[ts(as = "String")]
+        point: Private<String>,
+    },
+}
+
+/// One way an event can end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Outcome<Id> {
+    pub id: Id,
+    /// What happens in the story. Reaching it is judged by the small AI
+    /// request, or picked by hand.
+    #[ts(as = "String")]
+    pub point: Private<String>,
+    /// What is remembered afterwards. Empty means `point`.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub fact: Private<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum Again {
+    #[default]
+    Never,
+    /// Can start again once this many messages have passed since it ended.
+    AfterPause { messages: u32 },
+}
+
+/// Something that happened to an event. Stored with the message where it
+/// happened, so that rewinding and branching undo it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct EventChange {
+    pub event: Uuid,
+    pub change: EventStep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum EventStep {
+    Started,
+    /// Left to chance at this message, and it did not start. Kept so that
+    /// opening the roleplay again does not roll again.
+    Missed,
+    Ended {
+        /// None if it ran out of time or was ended by hand.
+        outcome: Option<Uuid>,
+    },
+}
+
+/// How an event stands at one point of one branch. Worked out from the
+/// [`EventChange`]s on the way there, and never stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum EventState {
+    #[default]
+    NotStarted,
+    Running {
+        /// Messages since it started.
+        messages: u32,
+    },
+    Ended {
+        messages: u32,
+        outcome: Option<Uuid>,
+    },
+}
+
+/// What sort of thing a piece is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum KindRef {
+    BuiltIn(BuiltInKind),
+    /// The id of a [`Kind`] the user made. If it is gone, show it as `other`.
+    Own(Uuid),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BuiltInKind {
+    Person,
+    Place,
+    Faction,
+    Thing,
+    Event,
+    Rule,
+    Plot,
+    Other,
+}
+
+/// How pieces of one sort look, and what a new one starts with. The engine
+/// decides nothing by kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Kind {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    pub accent: Accent,
+    pub icon: Icon,
+    #[serde(default)]
+    pub starts_with: KindStart,
+}
+
+/// What a new piece of a kind starts with.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct KindStart {
+    pub sections: Vec<SectionStart>,
+    pub importance: Importance,
+    pub usage: Usage,
+    pub place: Place,
+    pub voice: bool,
+    pub plan: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SectionStart {
+    #[ts(as = "String")]
+    pub title: Private<String>,
+    pub reader: Reader,
+}
+
+/// Colours a user can choose from. The theme decides the exact shades, so that
+/// they stay readable in light and dark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Accent {
+    #[default]
+    Gray,
+    Red,
+    Orange,
+    Gold,
+    Green,
+    Teal,
+    Blue,
+    Purple,
+    Pink,
+}
+
+/// Icons a user can choose from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Icon {
+    Person,
+    Place,
+    Banner,
+    Box,
+    Hourglass,
+    Scroll,
+    Thread,
+    Dot,
+    Heart,
+    Star,
+    Moon,
+    Flame,
+    Leaf,
+    Paw,
+    Crown,
+    Sword,
+    Shield,
+    Key,
+    Coin,
+    Book,
+    Eye,
+    Skull,
+}
+
+/// A lorebook. Its pieces are records of their own that sit below it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Book {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub summary: Private<String>,
+    #[serde(default)]
+    pub picture: Option<Uuid>,
+    #[serde(default)]
+    #[ts(as = "Vec<String>")]
+    pub tags: Vec<Private<String>>,
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub creator: Private<String>,
+    /// How many of the newest messages are searched for trigger words.
+    #[serde(default)]
+    pub look_back: Option<u32>,
+    /// See [`Piece::kept`].
+    #[serde(default)]
+    #[ts(type = "Record<string, unknown>")]
+    pub kept: Private<Map<String, Value>>,
+}
+
+/// A ready-made starting point for a roleplay. Rules, events and other lore
+/// come from its lorebooks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Scene {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub summary: Private<String>,
+    #[serde(default)]
+    pub picture: Option<Uuid>,
+    #[serde(default)]
+    #[ts(as = "Vec<String>")]
+    pub tags: Vec<Private<String>>,
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub creator: Private<String>,
+    /// The situation. A section for "this character" is the narrator's here,
+    /// because a scene is nobody's.
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    #[serde(default)]
+    pub cast: Vec<CastMember>,
+    /// Lets cast members share settings, such as a model.
+    #[serde(default)]
+    pub groups: Vec<CastGroup>,
+    #[serde(default)]
+    pub books: Vec<Uuid>,
+    #[serde(default)]
+    pub narrator: Narrator,
+    #[serde(default)]
+    pub openings: Vec<SceneOpening>,
+    #[serde(default)]
+    pub page: Page<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CastMember {
+    pub piece: Uuid,
+    /// None means the piece's own.
+    #[serde(default)]
+    pub importance: Option<Importance>,
+    #[serde(default)]
+    pub group: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CastGroup {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Narrator {
+    pub style: NarratorStyle,
+    /// Added to the app's own instructions for narrators.
+    #[ts(as = "String")]
+    pub instructions: Private<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum NarratorStyle {
+    /// Only characters speak.
+    None,
+    /// One more voice beside the characters.
+    BesideCast { speaks: NarratorTurn },
+    /// Writes everyone except the user.
+    #[default]
+    VoicesEveryone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum NarratorTurn {
+    /// For a new scene, a running event, or when nobody present can answer.
+    #[default]
+    WhenNeeded,
+    FirstEachRound,
+    LastEachRound,
+    WhenAsked,
+}
+
+/// One way into a scene.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SceneOpening {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub title: Private<String>,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// The cast member who says it. None means the narrator.
+    #[serde(default)]
+    pub speaker: Option<Uuid>,
+    /// The cast members who are present when it begins.
+    #[serde(default)]
+    pub stage: Vec<Uuid>,
+}
+
+/// What presents a scene to someone choosing one. Never HTML.
+///
+/// `Id` is how it names pictures, as in [`Plan`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    default,
+    deny_unknown_fields,
+    bound(deserialize = "Id: Deserialize<'de>")
+)]
+#[ts(export)]
+pub struct Page<Id> {
+    pub accent: Accent,
+    pub blocks: Vec<Block<Id>>,
+}
+
+impl<Id> Default for Page<Id> {
+    fn default() -> Self {
+        Self {
+            accent: Accent::default(),
+            blocks: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum Block<Id> {
+    Heading {
+        #[ts(as = "String")]
+        text: Private<String>,
+        /// None means the page's own.
+        accent: Option<Accent>,
+    },
+    /// Shown with the same limited formatting as messages. Emphasised words
+    /// take the accent colour.
+    Text {
+        #[ts(as = "String")]
+        text: Private<String>,
+        accent: Option<Accent>,
+    },
+    Divider,
+    Picture {
+        picture: Id,
+        /// Read out to people who cannot see it.
+        #[ts(as = "String")]
+        description: Private<String>,
+    },
+}
+
+#[cfg(test)]
+mod tests;

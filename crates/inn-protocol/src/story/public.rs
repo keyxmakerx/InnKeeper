@@ -1,0 +1,377 @@
+//! What a published item holds. This is a list of what may be published, not of
+//! what is left out: a new private field stays private until it is added here.
+//!
+//! Everything in an item is numbered by the browser that publishes it. Private
+//! ids are not numbers, so none can slip in by mistake.
+
+use std::collections::{HashMap, HashSet};
+
+use super::limits::{Meter, count, percent, unique};
+use super::*;
+
+/// The readable copy of a character, lorebook or scene.
+///
+/// There is no field for a model, a service, an address or a model setting, nor
+/// for what an imported file held besides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicStory {
+    pub body: PublicBody,
+    /// The kinds the user made that its pieces use.
+    pub kinds: Vec<PublicKind>,
+    /// Lorebooks the user chose to include.
+    pub books: Vec<PublicBook>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum PublicBody {
+    Character(Box<PublicPiece>),
+    /// The first of `books`, which is what the item is about.
+    Lorebook,
+    Scene(Box<PublicScene>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicPiece {
+    /// Unlike any other piece in the item. Keeps its value in later revisions,
+    /// so that an update can be matched with a copy.
+    pub number: u16,
+    pub kind: PublicKindRef,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    #[ts(as = "String")]
+    pub summary: Private<String>,
+    /// Counted from 0 among the pictures published with the item.
+    pub picture: Option<u16>,
+    #[ts(as = "Vec<String>")]
+    pub tags: Vec<Private<String>>,
+    pub age: Option<u32>,
+    pub sections: Vec<PublicSection>,
+    pub importance: Importance,
+    /// Whoever takes a copy gets it with `when_it_fits` off.
+    pub usage: Usage,
+    pub place: Place,
+    pub links: Vec<u16>,
+    pub spoiler: bool,
+    pub voice: Option<PublicVoice>,
+    pub plan: Option<Plan<u16>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicSection {
+    #[ts(as = "String")]
+    pub title: Private<String>,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    pub reader: PublicReader,
+    pub place: Option<Place>,
+}
+
+/// [`Reader`] without `nobody`. Such a section is never published.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum PublicReader {
+    Everyone,
+    Character,
+    /// Shown to people as a spoiler.
+    Narrator,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicVoice {
+    #[ts(as = "String")]
+    pub called: Private<String>,
+    pub openings: Vec<PublicOpening>,
+    #[ts(as = "String")]
+    pub examples: Private<String>,
+    pub talkativeness: u8,
+    pub playable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicOpening {
+    #[ts(as = "String")]
+    pub title: Private<String>,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    pub group: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum PublicKindRef {
+    BuiltIn(BuiltInKind),
+    /// The number of a [`PublicKind`] in the same item.
+    Own(u16),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicKind {
+    pub number: u16,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    pub accent: Accent,
+    pub icon: Icon,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicBook {
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    #[ts(as = "String")]
+    pub summary: Private<String>,
+    pub picture: Option<u16>,
+    #[ts(as = "Vec<String>")]
+    pub tags: Vec<Private<String>>,
+    pub look_back: Option<u32>,
+    pub pieces: Vec<PublicPiece>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicScene {
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    #[ts(as = "String")]
+    pub summary: Private<String>,
+    pub picture: Option<u16>,
+    #[ts(as = "Vec<String>")]
+    pub tags: Vec<Private<String>>,
+    pub sections: Vec<PublicSection>,
+    pub cast: Vec<PublicCastMember>,
+    pub groups: Vec<PublicCastGroup>,
+    pub narrator: Narrator,
+    pub openings: Vec<PublicSceneOpening>,
+    pub page: Page<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicCastMember {
+    pub piece: PublicPiece,
+    pub importance: Option<Importance>,
+    /// The number of a group in the same scene.
+    pub group: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicCastGroup {
+    pub number: u16,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PublicSceneOpening {
+    #[ts(as = "String")]
+    pub title: Private<String>,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// The number of a cast member's piece. None means the narrator.
+    pub speaker: Option<u16>,
+    pub stage: Vec<u16>,
+}
+
+fn known(part: StoryPart, is_known: bool) -> Result<(), StoryProblem> {
+    if is_known {
+        Ok(())
+    } else {
+        Err(StoryProblem::Missing { part })
+    }
+}
+
+impl PublicStory {
+    /// Every piece in the item: the cast or the character first, then lore.
+    pub fn pieces(&self) -> impl Iterator<Item = &PublicPiece> {
+        let (character, cast) = match &self.body {
+            PublicBody::Character(piece) => (Some(&**piece), &[][..]),
+            PublicBody::Lorebook => (None, &[][..]),
+            PublicBody::Scene(scene) => (None, &scene.cast[..]),
+        };
+        character
+            .into_iter()
+            .chain(cast.iter().map(|member| &member.piece))
+            .chain(self.books.iter().flat_map(|book| &book.pieces))
+    }
+
+    /// The server calls this on everything it is sent, and the browser before
+    /// it sends. `pictures` is how many are published with the item.
+    pub fn check(&self, explicit: bool, pictures: usize) -> Result<(), StoryProblem> {
+        let limits = &STORY_LIMITS;
+        count(StoryPart::Books, self.books.len(), limits.books)?;
+        count(StoryPart::Kinds, self.kinds.len(), limits.public_kinds)?;
+        let total = self.pieces().count();
+        count(StoryPart::Pieces, total, limits.public_pieces)?;
+        unique(StoryPart::Pieces, self.pieces().map(|piece| piece.number))?;
+        unique(StoryPart::Kinds, self.kinds.iter().map(|kind| kind.number))?;
+
+        let mut check = Check {
+            meter: Meter::new(limits.public_bytes),
+            kinds: self.kinds.iter().map(|kind| kind.number).collect(),
+            plans: self
+                .pieces()
+                .map(|piece| (piece.number, piece.plan.as_ref()))
+                .collect(),
+            pictures,
+            explicit,
+        };
+        for kind in &self.kinds {
+            check.meter.heading(&kind.name, &Private::default(), &[])?;
+        }
+        for book in &self.books {
+            check.meter.heading(&book.name, &book.summary, &book.tags)?;
+            check.picture(book.picture)?;
+        }
+        match &self.body {
+            PublicBody::Character(piece) => {
+                // Without one it is lore, and belongs in a lorebook.
+                known(StoryPart::Openings, piece.voice.is_some())?;
+            }
+            PublicBody::Lorebook => known(StoryPart::Books, !self.books.is_empty())?,
+            PublicBody::Scene(scene) => check.scene(scene)?,
+        }
+        self.pieces().try_for_each(|piece| check.piece(piece))
+    }
+}
+
+struct Check<'a> {
+    meter: Meter,
+    kinds: HashSet<u16>,
+    plans: HashMap<u16, Option<&'a Plan<u16>>>,
+    pictures: usize,
+    explicit: bool,
+}
+
+impl Check<'_> {
+    fn picture(&self, picture: Option<u16>) -> Result<(), StoryProblem> {
+        let is_known = picture.is_none_or(|number| usize::from(number) < self.pictures);
+        known(StoryPart::Page, is_known)
+    }
+
+    fn sections(&mut self, sections: &[PublicSection]) -> Result<(), StoryProblem> {
+        count(StoryPart::Sections, sections.len(), STORY_LIMITS.sections)?;
+        sections
+            .iter()
+            .try_for_each(|s| self.meter.titled(StoryPart::Sections, &s.title, &s.text))
+    }
+
+    fn piece(&mut self, piece: &PublicPiece) -> Result<(), StoryProblem> {
+        let limits = &STORY_LIMITS;
+        let someone =
+            piece.voice.is_some() || piece.kind == PublicKindRef::BuiltIn(BuiltInKind::Person);
+        if self.explicit && someone {
+            match piece.age {
+                None => return Err(StoryProblem::AgeNeeded),
+                Some(0..18) => return Err(StoryProblem::Underage),
+                Some(_) => {}
+            }
+        }
+        if let PublicKindRef::Own(number) = piece.kind {
+            known(StoryPart::Kinds, self.kinds.contains(&number))?;
+        }
+        self.picture(piece.picture)?;
+        self.meter
+            .heading(&piece.name, &piece.summary, &piece.tags)?;
+        self.sections(&piece.sections)?;
+        self.meter.usage(&piece.usage)?;
+        count(StoryPart::Links, piece.links.len(), limits.links)?;
+        for link in &piece.links {
+            known(StoryPart::Links, self.plans.contains_key(link))?;
+        }
+        if let Some(voice) = &piece.voice {
+            percent(StoryPart::Openings, voice.talkativeness)?;
+            self.meter
+                .text(StoryPart::Name, &voice.called, limits.name)?;
+            self.meter
+                .text(StoryPart::Examples, &voice.examples, limits.text)?;
+            count(StoryPart::Openings, voice.openings.len(), limits.openings)?;
+            for opening in &voice.openings {
+                self.meter
+                    .titled(StoryPart::Openings, &opening.title, &opening.text)?;
+            }
+        }
+        let Some(plan) = &piece.plan else {
+            return Ok(());
+        };
+        self.meter.plan(plan)?;
+        for start in &plan.starts {
+            if let Start::AfterEvent { event, outcome } = start {
+                let other = self.plans.get(event).copied().flatten();
+                let has = |wanted: &u16| {
+                    other.is_some_and(|plan| plan.outcomes.iter().any(|o| o.id == *wanted))
+                };
+                let is_known = other.is_some() && outcome.as_ref().is_none_or(has);
+                known(StoryPart::Starts, is_known)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn scene(&mut self, scene: &PublicScene) -> Result<(), StoryProblem> {
+        let limits = &STORY_LIMITS;
+        self.meter
+            .heading(&scene.name, &scene.summary, &scene.tags)?;
+        self.picture(scene.picture)?;
+        self.sections(&scene.sections)?;
+
+        count(StoryPart::Groups, scene.groups.len(), limits.groups)?;
+        let groups = || scene.groups.iter().map(|group| group.number);
+        unique(StoryPart::Groups, groups())?;
+        for group in &scene.groups {
+            self.meter
+                .text(StoryPart::Groups, &group.name, limits.title)?;
+        }
+        count(StoryPart::Cast, scene.cast.len(), limits.cast)?;
+        for member in &scene.cast {
+            known(StoryPart::Cast, member.piece.voice.is_some())?;
+            let is_known = member
+                .group
+                .is_none_or(|n| groups().any(|group| group == n));
+            known(StoryPart::Groups, is_known)?;
+        }
+
+        let instructions = &scene.narrator.instructions;
+        self.meter
+            .text(StoryPart::Narrator, instructions, limits.text)?;
+        count(StoryPart::Openings, scene.openings.len(), limits.openings)?;
+        let cast: HashSet<u16> = scene.cast.iter().map(|m| m.piece.number).collect();
+        for opening in &scene.openings {
+            self.meter
+                .titled(StoryPart::Openings, &opening.title, &opening.text)?;
+            count(StoryPart::Cast, opening.stage.len(), limits.cast)?;
+            let mut named = opening.stage.iter().chain(&opening.speaker);
+            known(StoryPart::Cast, named.all(|number| cast.contains(number)))?;
+        }
+
+        self.meter.page(&scene.page)?;
+        for block in &scene.page.blocks {
+            if let Block::Picture { picture, .. } = block {
+                self.picture(Some(*picture))?;
+            }
+        }
+        Ok(())
+    }
+}

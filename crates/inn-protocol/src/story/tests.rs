@@ -1,0 +1,478 @@
+use serde::de::DeserializeOwned;
+use serde_json::json;
+
+use super::*;
+
+fn text(value: &str) -> Private<String> {
+    value.to_string().into()
+}
+
+fn read<T: DeserializeOwned>(value: Value) -> Result<T, serde_json::Error> {
+    serde_json::from_value(value)
+}
+
+fn id(number: u128) -> Uuid {
+    Uuid::from_u128(number)
+}
+
+fn piece() -> Piece {
+    Piece {
+        id: id(1),
+        kind: KindRef::BuiltIn(BuiltInKind::Person),
+        name: text("Wren MARKER"),
+        summary: text("Ferry pilot MARKER"),
+        picture: None,
+        tags: vec![text("MARKER")],
+        creator: text("MARKER"),
+        age: Some(34),
+        sections: vec![Section {
+            id: id(2),
+            title: text("Secret MARKER"),
+            text: text("Afraid of deep water. MARKER"),
+            reader: Reader::Character,
+            locked: true,
+            place: Some(Place::AmongMessages { below: 4 }),
+        }],
+        importance: Importance::Important,
+        usage: Usage {
+            words: Triggers {
+                any: vec![text("MARKER")],
+                ..Triggers::default()
+            },
+            ..Usage::default()
+        },
+        place: Place::Auto,
+        links: vec![id(9)],
+        spoiler: false,
+        voice: Some(Voice {
+            examples: text("MARKER"),
+            openings: vec![Opening {
+                id: id(3),
+                title: text("MARKER"),
+                text: text("Ahoy. MARKER"),
+                group: false,
+            }],
+            ..Voice::default()
+        }),
+        plan: Some(Plan {
+            starts: vec![
+                Start::Reached {
+                    point: text("MARKER"),
+                },
+                Start::AfterEvent {
+                    event: id(7),
+                    outcome: None,
+                },
+            ],
+            outcomes: vec![Outcome {
+                id: id(4),
+                point: text("MARKER"),
+                fact: text("MARKER"),
+            }],
+            ..Plan::default()
+        }),
+        kept: Map::from_iter([("note".to_string(), json!("MARKER"))]).into(),
+    }
+}
+
+fn scene() -> Scene {
+    Scene {
+        id: id(20),
+        name: text("MARKER"),
+        summary: text("MARKER"),
+        picture: None,
+        tags: Vec::new(),
+        creator: text("MARKER"),
+        sections: Vec::new(),
+        cast: vec![CastMember {
+            piece: id(1),
+            importance: Some(Importance::Critical),
+            group: Some(id(21)),
+        }],
+        groups: vec![CastGroup {
+            id: id(21),
+            name: text("MARKER"),
+        }],
+        books: vec![id(30)],
+        narrator: Narrator {
+            style: NarratorStyle::BesideCast {
+                speaks: NarratorTurn::WhenNeeded,
+            },
+            instructions: text("MARKER"),
+        },
+        openings: vec![SceneOpening {
+            id: id(22),
+            title: text("MARKER"),
+            text: text("MARKER"),
+            speaker: None,
+            stage: vec![id(1)],
+        }],
+        page: Page {
+            accent: Accent::Teal,
+            blocks: vec![
+                Block::Heading {
+                    text: text("MARKER"),
+                    accent: None,
+                },
+                Block::Divider,
+                Block::Picture {
+                    picture: id(23),
+                    description: text("MARKER"),
+                },
+            ],
+        },
+    }
+}
+
+fn public_piece(number: u16) -> PublicPiece {
+    PublicPiece {
+        number,
+        kind: PublicKindRef::BuiltIn(BuiltInKind::Person),
+        name: text("Wren"),
+        summary: text("Ferry pilot"),
+        picture: None,
+        tags: Vec::new(),
+        age: Some(34),
+        sections: vec![PublicSection {
+            title: text("Looks"),
+            text: text("Wind-burned."),
+            reader: PublicReader::Everyone,
+            place: None,
+        }],
+        importance: Importance::Standard,
+        usage: Usage::default(),
+        place: Place::Auto,
+        links: Vec::new(),
+        spoiler: false,
+        voice: Some(PublicVoice {
+            called: text(""),
+            openings: Vec::new(),
+            examples: text(""),
+            talkativeness: 50,
+            playable: true,
+        }),
+        plan: None,
+    }
+}
+
+fn event(number: u16, starts: Vec<Start<u16>>) -> PublicPiece {
+    PublicPiece {
+        kind: PublicKindRef::BuiltIn(BuiltInKind::Event),
+        age: None,
+        voice: None,
+        plan: Some(Plan {
+            starts,
+            outcomes: vec![Outcome {
+                id: 1,
+                point: text("The storm passes."),
+                fact: text(""),
+            }],
+            ..Plan::default()
+        }),
+        ..public_piece(number)
+    }
+}
+
+fn public_scene() -> PublicStory {
+    PublicStory {
+        body: PublicBody::Scene(Box::new(PublicScene {
+            name: text("The last ferry"),
+            summary: text("A storm, a crossing."),
+            picture: Some(0),
+            tags: vec![text("cosy")],
+            sections: Vec::new(),
+            cast: vec![PublicCastMember {
+                piece: public_piece(1),
+                importance: None,
+                group: Some(1),
+            }],
+            groups: vec![PublicCastGroup {
+                number: 1,
+                name: text("Crew"),
+            }],
+            narrator: Narrator::default(),
+            openings: vec![PublicSceneOpening {
+                title: text("At the quay"),
+                text: text("Rain."),
+                speaker: Some(1),
+                stage: vec![1],
+            }],
+            page: Page {
+                accent: Accent::Blue,
+                blocks: vec![Block::Picture {
+                    picture: 1,
+                    description: text("A map"),
+                }],
+            },
+        })),
+        kinds: vec![PublicKind {
+            number: 1,
+            name: text("Weather"),
+            accent: Accent::Teal,
+            icon: Icon::Moon,
+        }],
+        books: vec![PublicBook {
+            name: text("The strait"),
+            summary: text(""),
+            picture: None,
+            tags: Vec::new(),
+            look_back: Some(4),
+            pieces: vec![
+                PublicPiece {
+                    links: vec![1],
+                    ..event(2, vec![Start::Chance { percent: 10 }])
+                },
+                PublicPiece {
+                    kind: PublicKindRef::Own(1),
+                    ..event(
+                        3,
+                        vec![Start::AfterEvent {
+                            event: 2,
+                            outcome: Some(1),
+                        }],
+                    )
+                },
+            ],
+        }],
+    }
+}
+
+fn scene_of(story: &mut PublicStory) -> &mut PublicScene {
+    match &mut story.body {
+        PublicBody::Scene(scene) => scene,
+        _ => unreachable!("the example is a scene"),
+    }
+}
+
+/// Every object inside a value, by its JSON pointer.
+fn objects(value: &Value, at: String, found: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            found.push(at.clone());
+            for (name, inner) in map {
+                objects(inner, format!("{at}/{name}"), found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, inner) in items.iter().enumerate() {
+                objects(inner, format!("{at}/{index}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn debug_output_holds_nothing_private() {
+    let kind = Kind {
+        id: id(5),
+        name: text("MARKER"),
+        accent: Accent::Red,
+        icon: Icon::Star,
+        starts_with: KindStart {
+            sections: vec![SectionStart {
+                title: text("MARKER"),
+                reader: Reader::Everyone,
+            }],
+            ..KindStart::default()
+        },
+    };
+    let book = Book {
+        id: id(30),
+        name: text("MARKER"),
+        summary: text("MARKER"),
+        picture: None,
+        tags: vec![text("MARKER")],
+        creator: text("MARKER"),
+        look_back: None,
+        kept: Map::from_iter([("note".to_string(), json!("MARKER"))]).into(),
+    };
+    let printed = format!("{:?} {:?} {kind:?} {book:?}", piece(), scene());
+    assert!(!printed.contains("MARKER"));
+    let printed = format!("{:?}", public_scene());
+    for word in ["Wren", "ferry", "Rain", "storm", "Weather", "strait"] {
+        assert!(!printed.contains(word), "{word}");
+    }
+}
+
+#[test]
+fn everything_survives_saving() {
+    let value = serde_json::to_value(piece()).unwrap();
+    assert_eq!(read::<Piece>(value).unwrap(), piece());
+    let value = serde_json::to_value(scene()).unwrap();
+    assert_eq!(read::<Scene>(value).unwrap(), scene());
+    let value = serde_json::to_value(public_scene()).unwrap();
+    assert_eq!(read::<PublicStory>(value).unwrap(), public_scene());
+}
+
+#[test]
+fn a_short_piece_gets_sensible_defaults() {
+    let piece: Piece = read(json!({
+        "id": id(1), "kind": { "built_in": "place" }, "name": "The quay",
+    }))
+    .unwrap();
+    assert_eq!(piece.importance, Importance::Standard);
+    assert!(piece.usage.enabled && !piece.usage.when_it_fits);
+    assert_eq!(piece.usage.chance, 100);
+    piece.check().unwrap();
+}
+
+#[test]
+fn a_section_must_say_who_may_read_it() {
+    let section = json!({ "id": id(1), "title": "Secret", "text": "Afraid of water." });
+    assert!(read::<Section>(section).is_err());
+}
+
+/// Fails if any type in a published item stops refusing unknown fields.
+#[test]
+fn unknown_fields_are_refused_at_every_level() {
+    let whole = serde_json::to_value(public_scene()).unwrap();
+    let mut places = Vec::new();
+    objects(&whole, String::new(), &mut places);
+    assert!(places.len() > 20);
+    for place in places {
+        let mut changed = whole.clone();
+        let object = changed.pointer_mut(&place).unwrap().as_object_mut();
+        object.unwrap().insert("model".into(), json!("mine"));
+        assert!(read::<PublicStory>(changed).is_err(), "{place}");
+    }
+}
+
+#[test]
+fn a_private_record_cannot_pass_as_a_public_one() {
+    assert!(read::<PublicPiece>(serde_json::to_value(piece()).unwrap()).is_err());
+    let hidden = json!({ "title": "", "text": "", "reader": "nobody", "place": null });
+    assert!(read::<PublicSection>(hidden).is_err());
+}
+
+#[test]
+fn limits_are_checked() {
+    piece().check().unwrap();
+    scene().check().unwrap();
+
+    let mut long = piece();
+    // Counted in characters, not bytes.
+    long.name = text(&"é".repeat(200));
+    long.check().unwrap();
+    long.name = text(&"é".repeat(201));
+    let part = StoryPart::Name;
+    assert_eq!(long.check(), Err(StoryProblem::TooLong { part, most: 200 }));
+    long.name = text("  ");
+    assert_eq!(long.check(), Err(StoryProblem::NoName));
+
+    let mut many = piece();
+    many.links = vec![id(1); 201];
+    let part = StoryPart::Links;
+    assert_eq!(many.check(), Err(StoryProblem::TooMany { part, most: 200 }));
+
+    let mut twice = piece();
+    twice.sections.push(twice.sections[0].clone());
+    let part = StoryPart::Sections;
+    assert_eq!(twice.check(), Err(StoryProblem::Repeated { part }));
+
+    let mut chance = piece();
+    chance.usage.chance = 101;
+    assert!(matches!(
+        chance.check(),
+        Err(StoryProblem::OutOfRange { .. })
+    ));
+}
+
+#[test]
+fn the_whole_piece_has_a_limit_too() {
+    let most = STORY_LIMITS.record_bytes;
+    let mut large = piece();
+    large.sections = (0..7)
+        .map(|number| Section {
+            id: id(number),
+            text: text(&"a".repeat(STORY_LIMITS.text as usize)),
+            ..piece().sections[0].clone()
+        })
+        .collect();
+    assert_eq!(large.check(), Err(StoryProblem::TooBig { most }));
+
+    let mut kept = piece();
+    let rest = json!("a".repeat(most as usize));
+    kept.kept = Map::from_iter([("rest".to_string(), rest)]).into();
+    assert_eq!(kept.check(), Err(StoryProblem::TooBig { most }));
+}
+
+#[test]
+fn a_published_scene_is_complete_in_itself() {
+    let story = public_scene();
+    story.check(true, 2).unwrap();
+    assert_eq!(
+        story.pieces().map(|p| p.number).collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    // The page uses the second picture.
+    assert!(story.check(true, 1).is_err());
+
+    type Change = fn(&mut PublicStory);
+    let broken: [(&str, Change); 9] = [
+        ("link", |s| s.books[0].pieces[0].links = vec![9]),
+        ("same number", |s| s.books[0].pieces[0].number = 1),
+        ("kind", |s| s.kinds.clear()),
+        ("group", |s| scene_of(s).groups.clear()),
+        ("speaker", |s| scene_of(s).openings[0].speaker = Some(2)),
+        ("stage", |s| scene_of(s).openings[0].stage = vec![1, 3]),
+        ("silent cast", |s| scene_of(s).cast[0].piece.voice = None),
+        ("event", |s| {
+            let after = Start::AfterEvent {
+                event: 1,
+                outcome: None,
+            };
+            s.books[0].pieces[1] = event(3, vec![after]);
+        }),
+        ("outcome", |s| {
+            let after = Start::AfterEvent {
+                event: 2,
+                outcome: Some(8),
+            };
+            s.books[0].pieces[1] = event(3, vec![after]);
+        }),
+    ];
+    for (what, change) in broken {
+        let mut story = public_scene();
+        change(&mut story);
+        assert!(story.check(true, 2).is_err(), "{what}");
+    }
+}
+
+#[test]
+fn an_explicit_item_holds_adults_only() {
+    for (age, problem) in [
+        (None, StoryProblem::AgeNeeded),
+        (Some(17), StoryProblem::Underage),
+    ] {
+        let mut story = public_scene();
+        scene_of(&mut story).cast[0].piece.age = age;
+        story.check(false, 2).unwrap();
+        assert_eq!(story.check(true, 2), Err(problem));
+
+        // A bystander in a lorebook counts too.
+        let mut story = public_scene();
+        story.books[0].pieces.push(PublicPiece {
+            age,
+            voice: None,
+            ..public_piece(4)
+        });
+        assert_eq!(story.check(true, 2), Err(problem));
+    }
+}
+
+#[test]
+fn a_lorebook_or_character_needs_its_subject() {
+    let empty = |body| PublicStory {
+        body,
+        kinds: Vec::new(),
+        books: Vec::new(),
+    };
+    assert!(empty(PublicBody::Lorebook).check(false, 0).is_err());
+    let mut character = public_piece(1);
+    let ok = empty(PublicBody::Character(Box::new(character.clone())));
+    ok.check(false, 0).unwrap();
+    character.voice = None;
+    let lore = empty(PublicBody::Character(Box::new(character)));
+    assert!(lore.check(false, 0).is_err());
+}
