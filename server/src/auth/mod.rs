@@ -1,14 +1,36 @@
-//! Sign-in and sessions.
+//! Accounts, sign-in and sessions.
 //!
-//! The accounts work fills this in. What is fixed now is how every other part
-//! learns who is asking: a handler takes [`CurrentUser`] as an argument. The
-//! session layer puts it on the request, and without it the answer is 401.
+//! Other parts learn who is asking by taking [`CurrentUser`] as an argument.
+//! The session layer puts it on the request, and without it the answer is 401.
+//!
+//! Nothing here can open what a user writes. Wrapped keys pass through as
+//! bytes, and the half of the password that unlocks them never arrives.
 
-use axum::{extract::FromRequestParts, http::request::Parts};
-use inn_protocol::ErrorCode;
+pub mod invites;
+mod keys;
+mod limits;
+mod password;
+pub mod sessions;
+mod token;
+
+use std::{
+    fmt,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, FromRequestParts, State},
+    http::request::Parts,
+    routing::{get, post, put},
+};
+use inn_protocol::{Account, ErrorCode, SessionKey};
+use sqlx::SqlitePool;
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::{AppState, config::Config, error::ApiError, input::to_base64, secret::ServerSecret};
+use sessions::CurrentSession;
 
 /// The signed-in user. Never an admin: admin sessions are a separate type and
 /// have no access to anything that takes a `CurrentUser`.
@@ -27,4 +49,95 @@ impl<S: Sync> FromRequestParts<S> for CurrentUser {
             .copied()
             .ok_or(ApiError(ErrorCode::Unauthorized))
     }
+}
+
+/// What sign-in needs to keep in memory: keys made from the server secret, and
+/// the record of failed attempts.
+#[derive(Clone)]
+pub struct Auth(Arc<AuthInner>);
+
+struct AuthInner {
+    /// Cookies are limited to HTTPS. Off only for `http://localhost`.
+    secure: bool,
+    verifier_key: [u8; 32],
+    made_up_salt_key: [u8; 32],
+    familiar_key: [u8; 32],
+    limits: limits::Limits,
+}
+
+impl Auth {
+    pub fn new(config: &Config, secret: &ServerSecret) -> Self {
+        Self(Arc::new(AuthInner {
+            secure: config.origin.starts_with("https://"),
+            verifier_key: secret.derive("innkeeper/v1/password-verifier"),
+            made_up_salt_key: secret.derive("innkeeper/v1/made-up-salt"),
+            familiar_key: secret.derive("innkeeper/v1/familiar-browser"),
+            limits: limits::Limits::default(),
+        }))
+    }
+}
+
+impl fmt::Debug for Auth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[private]")
+    }
+}
+
+/// Routes below `/api/auth`. Values that identify anyone travel in bodies and
+/// never in addresses, which a reverse proxy may log.
+pub fn api() -> Router<AppState> {
+    Router::new()
+        .route("/invite", post(invites::check))
+        .route("/sign-up", post(password::sign_up))
+        .route("/password/hint", post(password::hint))
+        .route("/password/sign-in", post(password::sign_in))
+        .route("/password/change", post(password::change))
+        .route("/confirm/password", post(password::confirm))
+        .route("/recovery/change", post(keys::change_recovery))
+        .route("/session", get(session))
+        .route("/session/key", put(sessions::save_key))
+        .route("/sessions", get(sessions::list))
+        .route("/sessions/end", post(sessions::end_one))
+        .route("/sessions/end-others", post(sessions::end_others))
+        .route("/sign-out", post(sessions::sign_out))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+}
+
+async fn session(
+    State(state): State<AppState>,
+    session: CurrentSession,
+) -> Result<Json<Account>, ApiError> {
+    account(&state.db, session.user, session.id).await.map(Json)
+}
+
+/// Everything the browser needs after signing in or reloading.
+async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, ApiError> {
+    let (email, vault, key, key_vault): (String, Uuid, Option<Vec<u8>>, Option<Uuid>) =
+        sqlx::query_as(
+            "SELECT users.email, users.vault, session_key, session_key_vault
+         FROM users JOIN sessions ON sessions.user_id = users.id
+         WHERE users.id = ? AND sessions.id = ?",
+        )
+        .bind(user)
+        .bind(session)
+        .fetch_optional(db)
+        .await?
+        .ok_or(ApiError(ErrorCode::Unauthorized))?;
+    Ok(Account {
+        user,
+        email: email.into(),
+        vault,
+        keys: keys::list(db, user).await?,
+        session_key: key.zip(key_vault).map(|(blob, vault)| SessionKey {
+            vault,
+            blob: to_base64(&blob).into(),
+        }),
+    })
+}
+
+/// Seconds since 1970.
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs() as i64)
 }
