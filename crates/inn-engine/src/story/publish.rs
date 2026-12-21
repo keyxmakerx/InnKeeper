@@ -1,0 +1,938 @@
+//! From the user's private pieces to an item in the public library.
+//!
+//! Every private type is taken apart here field by field, without `..`. So a
+//! new field does not compile until somebody decides whether it is published.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+
+use inn_protocol::*;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::book_owner;
+
+/// Which number stands for which private id in one published item. Keep it with
+/// the user's encrypted data and give it back for the next revision, so that
+/// every number keeps its meaning.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Numbers {
+    given: BTreeMap<Uuid, u16>,
+    /// Never given again, even when a piece is taken out of the item.
+    used: u16,
+}
+
+crate::private_debug!(Numbers);
+
+impl Numbers {
+    pub(super) fn from_given(given: BTreeMap<Uuid, u16>) -> Self {
+        Self {
+            used: given.values().copied().max().unwrap_or_default(),
+            given,
+        }
+    }
+
+    fn of(&mut self, id: Uuid) -> Result<u16, PublishError> {
+        if let Some(number) = self.given.get(&id) {
+            return Ok(*number);
+        }
+        self.used = self.used.checked_add(1).ok_or(PublishError)?;
+        self.given.insert(id, self.used);
+        Ok(self.used)
+    }
+}
+
+/// The item would need more numbers than there are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PublishError;
+
+impl fmt::Display for PublishError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("too many things in one item")
+    }
+}
+
+impl std::error::Error for PublishError {}
+
+#[derive(Clone, Copy)]
+pub enum Subject<'a> {
+    Character(&'a Piece),
+    /// The first of the books.
+    Lorebook,
+    Scene(&'a Scene, &'a [Piece]),
+}
+
+/// What the user chose to publish. Nothing else is, whatever these refer to.
+#[derive(Clone, Copy)]
+pub struct Selection<'a> {
+    pub subject: Subject<'a>,
+    /// Only the lorebooks that the user ticked, with their pieces.
+    pub books: &'a [(&'a Book, &'a [Piece])],
+    /// The kinds the user made. Those in use are published.
+    pub kinds: &'a [Kind],
+}
+
+pub struct Published {
+    /// Show this to the user, then call `check` on it and send it unchanged.
+    pub story: PublicStory,
+    /// The private pictures to redraw and send, in the order of their numbers.
+    pub pictures: Vec<Uuid>,
+}
+
+crate::private_debug!(Subject<'_>, Selection<'_>, Published);
+
+pub fn publish(selection: Selection, numbers: &mut Numbers) -> Result<Published, PublishError> {
+    let Selection {
+        subject,
+        books,
+        kinds,
+    } = selection;
+    let people = match subject {
+        Subject::Character(piece) => std::slice::from_ref(piece),
+        Subject::Lorebook => &[],
+        Subject::Scene(_, cast) => cast,
+    };
+    let pieces: HashMap<Uuid, &Piece> = people
+        .iter()
+        .chain(books.iter().flat_map(|(_, pieces)| *pieces))
+        .map(|piece| (piece.id, piece))
+        .collect();
+    let mut out = Publisher {
+        numbers,
+        pieces,
+        kinds,
+        kinds_used: Vec::new(),
+        pictures: Vec::new(),
+    };
+    let body = match subject {
+        Subject::Character(piece) => PublicBody::Character(Box::new(out.piece(piece)?)),
+        Subject::Lorebook => PublicBody::Lorebook,
+        Subject::Scene(scene, cast) => PublicBody::Scene(Box::new(out.scene(scene, cast)?)),
+    };
+    let books = books
+        .iter()
+        .map(|(book, pieces)| {
+            // The owner has to be in the item too.
+            let everyone = people.iter().chain(books.iter().flat_map(|(_, p)| *p));
+            out.book(book, pieces, book_owner(book.id, everyone))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Published {
+        story: PublicStory {
+            body,
+            kinds: out.kinds_used,
+            books,
+        },
+        pictures: out.pictures,
+    })
+}
+
+struct Publisher<'a> {
+    numbers: &'a mut Numbers,
+    pieces: HashMap<Uuid, &'a Piece>,
+    kinds: &'a [Kind],
+    kinds_used: Vec<PublicKind>,
+    pictures: Vec<Uuid>,
+}
+
+impl Publisher<'_> {
+    fn picture(&mut self, picture: Option<Uuid>) -> Result<Option<u16>, PublishError> {
+        let Some(picture) = picture else {
+            return Ok(None);
+        };
+        let at = self.pictures.iter().position(|known| *known == picture);
+        let at = at.unwrap_or_else(|| {
+            self.pictures.push(picture);
+            self.pictures.len() - 1
+        });
+        u16::try_from(at).map(Some).map_err(|_| PublishError)
+    }
+
+    fn kind(&mut self, kind: KindRef) -> Result<PublicKindRef, PublishError> {
+        let id = match kind {
+            KindRef::BuiltIn(kind) => return Ok(PublicKindRef::BuiltIn(kind)),
+            KindRef::Own(id) => id,
+        };
+        let Some(kind) = self.kinds.iter().find(|kind| kind.id == id) else {
+            return Ok(PublicKindRef::BuiltIn(BuiltInKind::Other));
+        };
+        let number = self.numbers.of(id)?;
+        if !self.kinds_used.iter().any(|used| used.number == number) {
+            let Kind {
+                id: _,
+                name,
+                accent,
+                icon,
+                people,
+                starts_with: _,
+            } = kind;
+            self.kinds_used.push(PublicKind {
+                number,
+                name: text(name),
+                accent: *accent,
+                icon: *icon,
+                people: *people,
+            });
+        }
+        Ok(PublicKindRef::Own(number))
+    }
+
+    fn piece(&mut self, piece: &Piece) -> Result<PublicPiece, PublishError> {
+        let Piece {
+            id,
+            kind,
+            name,
+            summary,
+            picture,
+            accent,
+            tags,
+            // The pen name takes its place.
+            creator: _,
+            age,
+            sections: parts,
+            importance,
+            usage: when,
+            place,
+            links,
+            spoiler,
+            voice,
+            plan,
+            kept: _,
+        } = piece;
+        Ok(PublicPiece {
+            number: self.numbers.of(*id)?,
+            kind: self.kind(*kind)?,
+            name: text(name),
+            summary: text(summary),
+            picture: self.picture(*picture)?,
+            accent: *accent,
+            tags: texts(tags),
+            age: *age,
+            sections: sections(parts),
+            importance: *importance,
+            usage: usage(when),
+            place: *place,
+            links: self.known(links)?,
+            spoiler: *spoiler,
+            voice: voice.as_ref().map(public_voice),
+            plan: match plan {
+                Some(plan) => Some(self.plan(plan)?),
+                None => None,
+            },
+        })
+    }
+
+    /// Numbers of the pieces that are in the item. Others are not mentioned.
+    fn known(&mut self, ids: &[Uuid]) -> Result<Vec<u16>, PublishError> {
+        ids.iter()
+            .filter(|id| self.pieces.contains_key(id))
+            .map(|id| self.numbers.of(*id))
+            .collect()
+    }
+
+    fn plan(&mut self, plan: &Plan<Uuid>) -> Result<Plan<u16>, PublishError> {
+        let Plan {
+            starts,
+            lasts,
+            outcomes,
+            again,
+        } = plan;
+        let mut public = Plan {
+            starts: Vec::new(),
+            lasts: *lasts,
+            outcomes: Vec::new(),
+            again: *again,
+        };
+        for start in starts {
+            public.starts.push(match start {
+                Start::AfterMessages { messages } => Start::AfterMessages {
+                    messages: *messages,
+                },
+                Start::Words(words) => Start::Words(triggers(words)),
+                Start::Chance { percent } => Start::Chance { percent: *percent },
+                Start::Reached { point, watched } => Start::Reached {
+                    point: text(point),
+                    watched: *watched,
+                },
+                Start::AfterEvent { event, outcome } => {
+                    let plan = self.pieces.get(event).and_then(|it| it.plan.as_ref());
+                    let is_known = plan.is_some_and(|plan| {
+                        outcome.is_none_or(|id| plan.outcomes.iter().any(|o| o.id == id))
+                    });
+                    if !is_known {
+                        continue;
+                    }
+                    Start::AfterEvent {
+                        event: self.numbers.of(*event)?,
+                        outcome: match outcome {
+                            Some(id) => Some(self.numbers.of(*id)?),
+                            None => None,
+                        },
+                    }
+                }
+            });
+        }
+        for outcome in outcomes {
+            let Outcome {
+                id,
+                point,
+                watched,
+                fact,
+                unnoticed,
+            } = outcome;
+            public.outcomes.push(Outcome {
+                id: self.numbers.of(*id)?,
+                point: text(point),
+                watched: *watched,
+                fact: text(fact),
+                unnoticed: *unnoticed,
+            });
+        }
+        Ok(public)
+    }
+
+    fn book(
+        &mut self,
+        book: &Book,
+        pieces: &[Piece],
+        owner: Option<Uuid>,
+    ) -> Result<PublicBook, PublishError> {
+        let Book {
+            id: _,
+            name,
+            summary,
+            picture,
+            tags,
+            creator: _,
+            look_back,
+            kept: _,
+        } = book;
+        Ok(PublicBook {
+            name: text(name),
+            summary: text(summary),
+            picture: self.picture(*picture)?,
+            tags: texts(tags),
+            look_back: *look_back,
+            owner: match owner {
+                Some(owner) => Some(self.numbers.of(owner)?),
+                None => None,
+            },
+            pieces: pieces
+                .iter()
+                .map(|piece| self.piece(piece))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    fn scene(&mut self, scene: &Scene, pieces: &[Piece]) -> Result<PublicScene, PublishError> {
+        let Scene {
+            id: _,
+            name,
+            summary,
+            picture,
+            tags,
+            creator: _,
+            sections: parts,
+            cast,
+            groups,
+            // The user ticks lorebooks one by one.
+            books: _,
+            narrator: who_narrates,
+            turns,
+            openings,
+            page,
+        } = scene;
+        let mut public = PublicScene {
+            name: text(name),
+            summary: text(summary),
+            picture: self.picture(*picture)?,
+            tags: texts(tags),
+            sections: sections(parts),
+            cast: Vec::new(),
+            groups: Vec::new(),
+            narrator: narrator(who_narrates),
+            turns: copy_turns(turns),
+            openings: Vec::new(),
+            page: Page {
+                accent: page.accent,
+                blocks: Vec::new(),
+            },
+        };
+        for CastGroup { id, name } in groups {
+            let is_member = |member: &CastMember| {
+                member.group == Some(*id) && pieces.iter().any(|one| one.id == member.piece)
+            };
+            if !cast.iter().any(is_member) {
+                continue;
+            }
+            public.groups.push(PublicCastGroup {
+                number: self.numbers.of(*id)?,
+                name: text(name),
+            });
+        }
+        let mut present = Vec::new();
+        for member in cast {
+            let CastMember {
+                piece,
+                importance,
+                group,
+            } = member;
+            let Some(piece) = pieces.iter().find(|one| one.id == *piece) else {
+                continue;
+            };
+            present.push(piece.id);
+            let group = group.filter(|id| groups.iter().any(|group| group.id == *id));
+            public.cast.push(PublicCastMember {
+                piece: self.piece(piece)?,
+                importance: *importance,
+                group: match group {
+                    Some(group) => Some(self.numbers.of(group)?),
+                    None => None,
+                },
+            });
+        }
+        for opening in openings {
+            let SceneOpening {
+                id: _,
+                title,
+                text: words,
+                speaker,
+                stage,
+                stamp: begins,
+            } = opening;
+            let speaker = speaker.filter(|id| present.contains(id));
+            let stage = stage.iter().filter(|id| present.contains(id));
+            public.openings.push(PublicSceneOpening {
+                title: text(title),
+                text: text(words),
+                speaker: match speaker {
+                    Some(speaker) => Some(self.numbers.of(speaker)?),
+                    None => None,
+                },
+                stage: stage
+                    .map(|id| self.numbers.of(*id))
+                    .collect::<Result<_, _>>()?,
+                stamp: begins.as_ref().map(stamp),
+            });
+        }
+        let Page { accent: _, blocks } = page;
+        for shown in blocks {
+            let picture = match shown {
+                Block::Picture { picture, .. } => self.picture(Some(*picture))?,
+                _ => None,
+            };
+            public.page.blocks.extend(block(shown, picture));
+        }
+        Ok(public)
+    }
+}
+
+/// The library refuses the old Windows line ends, which show nothing. Nothing
+/// else is changed, so what else it refuses comes to the user's notice.
+fn text(text: &Private<String>) -> Private<String> {
+    text.expose().replace("\r\n", "\n").into()
+}
+
+fn texts(all: &[Private<String>]) -> Vec<Private<String>> {
+    all.iter().map(text).collect()
+}
+
+fn sections(sections: &[Section]) -> Vec<PublicSection> {
+    let public = |section: &Section| {
+        let Section {
+            id: _,
+            title,
+            text: words,
+            reader,
+            locked: _,
+            place,
+        } = section;
+        let reader = match reader {
+            Reader::Everyone => PublicReader::Everyone,
+            Reader::Character => PublicReader::Character,
+            Reader::Narrator => PublicReader::Narrator,
+            Reader::Nobody => return None,
+        };
+        Some(PublicSection {
+            title: text(title),
+            text: text(words),
+            reader,
+            place: *place,
+        })
+    };
+    sections.iter().filter_map(public).collect()
+}
+
+fn public_voice(voice: &Voice) -> PublicVoice {
+    let Voice {
+        called,
+        openings,
+        examples,
+        talkativeness,
+        playable,
+        // The user ticks lorebooks one by one.
+        books: _,
+    } = voice;
+    let opening = |opening: &Opening| {
+        let Opening {
+            id: _,
+            title,
+            text: words,
+            group,
+            stamp: begins,
+        } = opening;
+        PublicOpening {
+            title: text(title),
+            text: text(words),
+            group: *group,
+            stamp: begins.as_ref().map(stamp),
+        }
+    };
+    PublicVoice {
+        called: text(called),
+        openings: openings.iter().map(opening).collect(),
+        examples: text(examples),
+        talkativeness: *talkativeness,
+        playable: *playable,
+    }
+}
+
+fn usage(usage: &Usage) -> Usage {
+    let Usage {
+        enabled,
+        always,
+        words,
+        when_it_fits,
+        when_linked,
+        chance,
+        order,
+    } = usage;
+    Usage {
+        enabled: *enabled,
+        always: *always,
+        words: triggers(words),
+        when_it_fits: *when_it_fits,
+        when_linked: *when_linked,
+        chance: *chance,
+        order: *order,
+    }
+}
+
+fn triggers(words: &Triggers) -> Triggers {
+    let Triggers {
+        any,
+        also,
+        also_rule,
+        exact_case,
+        whole_words,
+        patterns,
+        look_back,
+    } = words;
+    Triggers {
+        any: texts(any),
+        also: texts(also),
+        also_rule: *also_rule,
+        exact_case: *exact_case,
+        whole_words: *whole_words,
+        patterns: *patterns,
+        look_back: *look_back,
+    }
+}
+
+fn stamp(stamp: &Stamp) -> Stamp {
+    let Stamp { time, place } = stamp;
+    Stamp {
+        time: text(time),
+        place: text(place),
+    }
+}
+
+fn narrator(narrator: &Narrator) -> Narrator {
+    let Narrator {
+        style,
+        instructions,
+    } = narrator;
+    Narrator {
+        style: *style,
+        instructions: text(instructions),
+    }
+}
+
+fn copy_turns(turns: &Turns) -> Turns {
+    let Turns {
+        order,
+        most,
+        repeat,
+    } = turns;
+    Turns {
+        order: *order,
+        most: *most,
+        repeat: *repeat,
+    }
+}
+
+/// The same block with another name for its picture. None if it has lost it.
+pub(super) fn block<A, B>(block: &Block<A>, new_picture: Option<B>) -> Option<Block<B>> {
+    Some(match block {
+        Block::Heading {
+            text: words,
+            accent,
+        } => Block::Heading {
+            text: text(words),
+            accent: *accent,
+        },
+        Block::Text {
+            text: words,
+            accent,
+        } => Block::Text {
+            text: text(words),
+            accent: *accent,
+        },
+        Block::Divider => Block::Divider,
+        Block::Picture {
+            picture: _,
+            description,
+        } => Block::Picture {
+            picture: new_picture?,
+            description: text(description),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Map, json};
+
+    use super::super::testing::{counter, id, piece, section};
+    use super::super::{CopiedSubject, copy_story};
+    use super::*;
+
+    struct Example {
+        scene: Scene,
+        cast: Vec<Piece>,
+        book: Book,
+        lore: Vec<Piece>,
+        kinds: Vec<Kind>,
+    }
+
+    fn private(text: &str) -> Private<String> {
+        text.to_owned().into()
+    }
+
+    fn kind(number: u128, name: &str) -> Kind {
+        Kind {
+            id: id(number),
+            name: private(name),
+            accent: Accent::Teal,
+            icon: Icon::Moon,
+            people: false,
+            starts_with: KindStart::default(),
+        }
+    }
+
+    /// SECRET marks everything that must stay behind.
+    fn example() -> Example {
+        let kept: Private<_> = Map::from_iter([("note".to_owned(), json!("SECRET"))]).into();
+        let mut wren = piece(1, "Wren");
+        wren.picture = Some(id(71));
+        wren.creator = private("SECRET");
+        wren.age = Some(34);
+        wren.kept = kept.clone();
+        wren.links = vec![id(3), id(99)];
+        wren.sections = vec![
+            section(11, "Looks", "Tall.\r\nWind-burned.", Reader::Everyone),
+            section(12, "Fear", "Deep water.", Reader::Character),
+            section(13, "Fate", "She leaves.", Reader::Narrator),
+            section(14, "SECRET", "SECRET", Reader::Nobody),
+        ];
+        wren.voice = Some(Voice {
+            openings: vec![Opening {
+                id: id(15),
+                title: private("Dawn"),
+                text: private("Ahoy."),
+                group: false,
+                stamp: Some(Stamp {
+                    time: private("Dawn"),
+                    place: private("The quay"),
+                }),
+            }],
+            // The second one was not ticked.
+            books: vec![id(40), id(41)],
+            ..Voice::default()
+        });
+        let mut sam = piece(2, "Sam");
+        sam.age = Some(40);
+        sam.voice = Some(Voice::default());
+
+        let outcome = |number| Outcome {
+            id: id(number),
+            point: private("It passes."),
+            watched: true,
+            fact: private(""),
+            unnoticed: true,
+        };
+        let after = |event, outcome| Start::AfterEvent {
+            event: id(event),
+            outcome,
+        };
+        let mut storm = piece(3, "Storm");
+        storm.kind = KindRef::Own(id(50));
+        storm.usage.when_it_fits = true;
+        storm.plan = Some(Plan {
+            starts: vec![Start::Reached {
+                point: private("Clouds gather."),
+                watched: true,
+            }],
+            outcomes: vec![outcome(31)],
+            ..Plan::default()
+        });
+        let mut calm = piece(4, "Calm");
+        calm.kind = KindRef::Own(id(59));
+        calm.plan = Some(Plan {
+            starts: vec![
+                after(3, Some(id(31))),
+                after(3, Some(id(32))),
+                after(98, None),
+            ],
+            ..Plan::default()
+        });
+
+        let mut book = super::super::book_from_lorebook(
+            &crate::Lorebook::default(),
+            "The strait",
+            Reader::Everyone,
+            false,
+            &mut counter(),
+        )
+        .book;
+        book.id = id(40);
+        book.creator = private("SECRET");
+        book.kept = kept;
+
+        let member = |number, group| CastMember {
+            piece: id(number),
+            importance: Some(Importance::Critical),
+            group,
+        };
+        let scene = Scene {
+            id: id(20),
+            name: private("The last ferry"),
+            summary: private("A storm, a crossing."),
+            picture: Some(id(72)),
+            tags: vec![private("cosy")],
+            creator: private("SECRET"),
+            sections: vec![section(21, "SECRET", "SECRET", Reader::Nobody)],
+            cast: vec![
+                member(1, Some(id(22))),
+                member(2, None),
+                member(97, Some(id(24))),
+            ],
+            // Nobody who is published belongs to the last two.
+            groups: [(22, "Crew"), (24, "SECRET"), (25, "SECRET")]
+                .map(|(number, name)| CastGroup {
+                    id: id(number),
+                    name: private(name),
+                })
+                .into(),
+            books: vec![id(40), id(42)],
+            narrator: Narrator::default(),
+            turns: Turns::default(),
+            openings: vec![SceneOpening {
+                id: id(23),
+                title: private("At the quay"),
+                text: private("Rain."),
+                speaker: Some(id(97)),
+                stage: vec![id(1), id(97)],
+                stamp: None,
+            }],
+            page: Page {
+                accent: Accent::Blue,
+                blocks: vec![
+                    Block::Divider,
+                    Block::Picture {
+                        picture: id(72),
+                        description: private("A map"),
+                    },
+                ],
+            },
+        };
+        Example {
+            scene,
+            cast: vec![wren, sam],
+            book,
+            lore: vec![storm, calm],
+            kinds: vec![kind(50, "Weather"), kind(51, "SECRET")],
+        }
+    }
+
+    fn publish_scene(example: &Example, numbers: &mut Numbers) -> Published {
+        let books = [(&example.book, &example.lore[..])];
+        let selection = Selection {
+            subject: Subject::Scene(&example.scene, &example.cast),
+            books: &books,
+            kinds: &example.kinds,
+        };
+        publish(selection, numbers).unwrap()
+    }
+
+    #[test]
+    fn only_what_may_be_published_comes_through() {
+        let example = example();
+        let Published { story, pictures } = publish_scene(&example, &mut Numbers::default());
+        assert_eq!(pictures, [id(72), id(71)]);
+        story.check(true, pictures.len()).unwrap();
+
+        let json = serde_json::to_string(&story).unwrap();
+        assert!(!json.contains("SECRET"));
+        assert!(!json.contains('\r'));
+        // Every id in the example ends its text form like this.
+        assert!(!json.contains("00000000-0000"), "a private id");
+        for kept in ["Deep water.", "She leaves.", "Weather", "Ahoy."] {
+            assert!(json.contains(kept), "{kept}");
+        }
+
+        let PublicBody::Scene(scene) = &story.body else {
+            panic!("a scene");
+        };
+        assert_eq!(scene.cast.len(), 2);
+        assert_eq!(scene.groups.len(), 1);
+        assert_eq!(scene.openings[0].speaker, None);
+        assert_eq!(scene.openings[0].stage, [scene.cast[0].piece.number]);
+        assert_eq!(story.books[0].owner, Some(scene.cast[0].piece.number));
+        let calm = &story.books[0].pieces[1];
+        assert_eq!(calm.kind, PublicKindRef::BuiltIn(BuiltInKind::Other));
+        assert_eq!(calm.plan.as_ref().unwrap().starts.len(), 1);
+    }
+
+    #[test]
+    fn an_unticked_lorebook_stays_behind() {
+        let example = example();
+        let selection = Selection {
+            subject: Subject::Character(&example.cast[0]),
+            books: &[],
+            kinds: &example.kinds,
+        };
+        let published = publish(selection, &mut Numbers::default()).unwrap();
+        published
+            .story
+            .check(true, published.pictures.len())
+            .unwrap();
+        assert!(published.story.books.is_empty() && published.story.kinds.is_empty());
+        let json = serde_json::to_string(&published.story).unwrap();
+        assert!(!json.contains("strait") && !json.contains("Storm"));
+        assert!(published.story.pieces().all(|piece| piece.links.is_empty()));
+    }
+
+    #[test]
+    fn numbers_keep_their_meaning_in_the_next_revision() {
+        let mut example = example();
+        let mut numbers = Numbers::default();
+        let of = |published: &Published| -> HashMap<String, u16> {
+            let pieces = published.story.pieces();
+            pieces
+                .map(|p| (p.name.expose().clone(), p.number))
+                .collect()
+        };
+        let first = of(&publish_scene(&example, &mut numbers));
+        let saved = serde_json::to_string(&numbers).unwrap();
+        let mut numbers: Numbers = serde_json::from_str(&saved).unwrap();
+
+        example.cast.remove(0);
+        example.lore.insert(0, piece(5, "Fog"));
+        let second = of(&publish_scene(&example, &mut numbers));
+        for name in ["Sam", "Storm", "Calm"] {
+            assert_eq!(first[name], second[name], "{name}");
+        }
+        assert!(!first.values().any(|number| *number == second["Fog"]));
+    }
+
+    #[test]
+    fn running_out_of_numbers_is_an_error() {
+        let mut numbers = Numbers {
+            used: u16::MAX - 1,
+            ..Numbers::default()
+        };
+        assert_eq!(numbers.of(id(1)), Ok(u16::MAX));
+        assert_eq!(numbers.of(id(2)), Err(PublishError));
+        assert_eq!(numbers.of(id(1)), Ok(u16::MAX));
+    }
+
+    #[test]
+    fn a_copy_is_complete_and_asks_for_no_requests() {
+        let example = example();
+        let Published { story, pictures } = publish_scene(&example, &mut Numbers::default());
+        let own = kind(80, "Weather");
+        let copied = copy_story(&story, "Gull", std::slice::from_ref(&own), &mut counter());
+        assert!(copied.kinds.is_empty(), "the user has this kind already");
+
+        let CopiedSubject::Scene(scene, cast) = &copied.subject else {
+            panic!("a scene");
+        };
+        scene.check().unwrap();
+        let book = &copied.books[0];
+        let lore = &book.pieces;
+        for piece in cast.iter().chain(lore) {
+            piece.check().unwrap();
+            assert_eq!(piece.creator.expose(), "Gull");
+            assert!(!piece.usage.when_it_fits);
+            if let Some(plan) = &piece.plan {
+                assert!(plan.outcomes.iter().all(|outcome| !outcome.watched));
+                let watched =
+                    |start: &Start<Uuid>| matches!(start, Start::Reached { watched: true, .. });
+                assert!(!plan.starts.iter().any(watched));
+            }
+        }
+        assert_eq!(scene.books, [book.book.id]);
+        assert_eq!(cast[0].voice.as_ref().unwrap().books, [book.book.id]);
+        assert!(cast[1].voice.as_ref().unwrap().books.is_empty());
+        assert_eq!(scene.cast[0].piece, cast[0].id);
+        assert_eq!(scene.cast[0].group, Some(scene.groups[0].id));
+        assert_eq!(scene.openings[0].stage, [cast[0].id]);
+        assert_eq!(cast[0].links, [lore[0].id]);
+        assert_eq!(lore[0].kind, KindRef::Own(own.id));
+        let storm = lore[0].plan.as_ref().unwrap();
+        assert_eq!(
+            lore[1].plan.as_ref().unwrap().starts,
+            [Start::AfterEvent {
+                event: lore[0].id,
+                outcome: Some(storm.outcomes[0].id),
+            }]
+        );
+
+        // The scene shows one picture twice, and each use is its own.
+        let records: Vec<_> = copied
+            .pictures
+            .iter()
+            .map(|p| (p.number, p.record))
+            .collect();
+        assert_eq!(records.iter().filter(|r| r.1 == scene.id).count(), 2);
+        assert!(records.contains(&(1, cast[0].id)));
+        assert_eq!(pictures.len(), 2);
+
+        // Publishing the copy again says the same as the original.
+        let books = [(&book.book, &lore[..])];
+        let again = Selection {
+            subject: Subject::Scene(scene, cast),
+            books: &books,
+            kinds: &[own],
+        };
+        let mut numbers = copied.numbers.clone();
+        let again = publish(again, &mut numbers).unwrap().story;
+        let numbers = |story: &PublicStory| story.pieces().map(|p| p.number).collect::<Vec<_>>();
+        assert_eq!(numbers(&again), numbers(&story));
+        again.check(true, 3).unwrap();
+    }
+
+    #[test]
+    fn a_kind_the_user_lacks_comes_along() {
+        let example = example();
+        let story = publish_scene(&example, &mut Numbers::default()).story;
+        let copied = copy_story(&story, "Gull", &[], &mut counter());
+        assert_eq!(copied.kinds.len(), 1);
+        copied.kinds[0].check().unwrap();
+        assert_eq!(
+            copied.books[0].pieces[0].kind,
+            KindRef::Own(copied.kinds[0].id)
+        );
+    }
+}
