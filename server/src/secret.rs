@@ -2,15 +2,12 @@
 //! password checks. It has no part in protecting what users write: that is
 //! locked with keys this server never has.
 
-use std::{
-    fmt, fs,
-    io::{self, Write},
-    path::Path,
-    sync::Arc,
-};
+use std::{fmt, fs, io, path::Path, sync::Arc};
 
 use hkdf::Hkdf;
 use sha2::Sha256;
+
+use crate::files;
 
 const LENGTH: usize = 32;
 
@@ -23,12 +20,15 @@ impl ServerSecret {
     /// reset, so it belongs in the backup, kept apart from the database.
     pub fn load_or_create(path: &Path) -> io::Result<Self> {
         match fs::read(path) {
-            Ok(bytes) => Ok(Self(Arc::new(bytes.try_into().map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "the server secret file is damaged: restore it from a backup",
-                )
-            })?))),
+            Ok(bytes) => {
+                files::warn_if_open_to_others(path);
+                Ok(Self(Arc::new(bytes.try_into().map_err(|_| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "the server secret file is damaged: restore it from a backup",
+                    )
+                })?)))
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Self::create(path),
             Err(error) => Err(error),
         }
@@ -38,13 +38,7 @@ impl ServerSecret {
         let mut bytes = [0; LENGTH];
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
 
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(path)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
+        files::write_new_private(path, &bytes)?;
         Ok(Self(Arc::new(bytes)))
     }
 
