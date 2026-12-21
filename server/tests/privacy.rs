@@ -36,7 +36,8 @@ impl Write for Captured {
 }
 
 /// Sends marked text through every place a request can carry it. New routes
-/// must be added here with their bodies.
+/// must be added here with a call that succeeds: `routes::assert_all_answered`
+/// fails until they are.
 #[tokio::test]
 async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     const MARK: &str = "zebra-marker-7731";
@@ -45,6 +46,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
         .with_writer(move || writer.clone())
+        .with_ansi(false)
         .finish();
     tracing::subscriber::set_global_default(subscriber).unwrap();
 
@@ -70,15 +72,26 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         }
     }
 
+    for path in ["/api/health", "/admin/api/health"] {
+        let request = Request::builder()
+            .uri(format!("{path}?q={MARK}"))
+            .header(header::COOKIE, format!("session={MARK}"))
+            .header(header::USER_AGENT, MARK)
+            .body(Body::from(MARK))
+            .unwrap();
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+    }
+
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
-    assert!(!logged.contains(MARK), "content reached the log");
+    common::leaks::assert_absent("the log", logged.as_bytes(), MARK);
+    common::routes::assert_all_answered(&logged);
 
     let data: PathBuf = inn.dir.path().join("data");
     for entry in fs::read_dir(data).unwrap() {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap();
-        let found = bytes.windows(MARK.len()).any(|w| w == MARK.as_bytes());
-        assert!(!found, "content reached {}", path.display());
+        common::leaks::assert_absent(&path.display().to_string(), &bytes, MARK);
     }
 }

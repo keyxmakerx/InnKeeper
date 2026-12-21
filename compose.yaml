@@ -13,6 +13,9 @@ services:
       - "127.0.0.1:8081:8081" # /admin
     volumes:
       - data:/data
+      # Back this up too, but keep it apart from the data. A thief needs both to
+      # read your global AI keys, and without it passwords stop working.
+      - secret:/secret
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -22,3 +25,4 @@ services:
 
 volumes:
   data:
+  secret:

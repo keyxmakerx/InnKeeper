@@ -5,10 +5,16 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+const FILE: &str = "innkeeper.db";
+
+pub fn exists(data_dir: &Path) -> bool {
+    data_dir.join(FILE).exists()
+}
+
 /// Opens the database in `data_dir`, creating and upgrading it as needed.
 pub async fn open(data_dir: &Path) -> Result<SqlitePool, sqlx::Error> {
     let options = SqliteConnectOptions::new()
-        .filename(data_dir.join("innkeeper.db"))
+        .filename(data_dir.join(FILE))
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Full)
