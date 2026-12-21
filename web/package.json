@@ -1,0 +1,27 @@
+{
+  "name": "innkeeper-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite --config vite.app.ts",
+    "dev:admin": "vite --config vite.admin.ts",
+    "build": "vite build --config vite.app.ts && vite build --config vite.admin.ts",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "vitest run --config vite.app.ts",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^26.6.12",
+    "jsdom": "^31.3.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

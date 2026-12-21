@@ -1,0 +1,101 @@
+//! Rules applied to every response and request.
+
+use axum::{
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, Method, header},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use inn_protocol::ErrorCode;
+
+use crate::error::ApiError;
+
+/// Which of the two web apps a router serves.
+#[derive(Debug, Clone)]
+pub struct Site {
+    /// The only origin allowed to change anything through this router.
+    pub origin: String,
+    pub policy: HeaderValue,
+}
+
+/// AI services that accept calls straight from a browser. A user's own keys and
+/// messages go to them directly and never pass through this server.
+///
+/// Keep the list short: it is also the list of places injected code could send
+/// data to. The admin can extend it with `INNKEEPER_EXTRA_AI_ORIGINS`.
+const DIRECT_AI_ORIGINS: &str = "http://localhost:* http://127.0.0.1:* \
+     https://api.anthropic.com https://api.openai.com https://api.x.ai \
+     https://generativelanguage.googleapis.com https://openrouter.ai";
+
+/// The app may load only its own files. `wasm-unsafe-eval` allows WebAssembly
+/// and nothing else.
+pub fn app_policy(extra_ai_origins: &[String]) -> String {
+    let extra = extra_ai_origins.join(" ");
+    format!(
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; \
+         img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob:; \
+         connect-src 'self' {DIRECT_AI_ORIGINS} {extra}; worker-src 'self'; \
+         manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; \
+         require-trusted-types-for 'script'; trusted-types svelte-trusted-html"
+    )
+}
+
+pub const ADMIN_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
+     img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; \
+     form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; \
+     trusted-types svelte-trusted-html";
+
+pub async fn protect(State(site): State<Site>, request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    // Built files carry a hash in their name, so they never change.
+    let hashed = path.starts_with("/assets/") || path.starts_with("/admin/assets/");
+    let api = path.starts_with("/api/") || path.starts_with("/admin/api/");
+
+    let mut response = if comes_from_our_page(&site, request.method(), request.headers()) {
+        next.run(request).await
+    } else {
+        ApiError(ErrorCode::Forbidden).into_response()
+    };
+
+    let cache = match (response.status().is_success(), hashed, api) {
+        (true, true, _) => "public, max-age=31536000, immutable",
+        (_, _, true) => "no-store",
+        _ => "no-cache",
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_SECURITY_POLICY, site.policy);
+    for (name, value) in [
+        (header::CACHE_CONTROL, cache),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    headers.insert(
+        "cross-origin-opener-policy",
+        HeaderValue::from_static("same-origin"),
+    );
+    headers.insert(
+        "cross-origin-resource-policy",
+        HeaderValue::from_static("same-origin"),
+    );
+    if site.origin.starts_with("https://") {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000"),
+        );
+    }
+    response
+}
+
+/// Another website must not be able to act as a signed-in user. Browsers always
+/// send `Origin` with requests that change something.
+fn comes_from_our_page(site: &Site, method: &Method, headers: &HeaderMap) -> bool {
+    if matches!(*method, Method::GET | Method::HEAD) {
+        return true;
+    }
+    headers
+        .get(header::ORIGIN)
+        .is_some_and(|origin| origin.as_bytes() == site.origin.as_bytes())
+}

@@ -1,0 +1,84 @@
+//! Proof that content stays out of the logs and off the disk.
+//!
+//! Keep this the only test in the file. It captures the log of the whole
+//! process, including database worker threads.
+
+#[allow(dead_code)]
+mod common;
+
+use std::{
+    fs,
+    io::{self, Write},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
+use axum::{
+    body::Body,
+    http::{Method, Request, header},
+};
+use common::{ORIGIN, inn};
+use tower::ServiceExt;
+
+/// Collects everything written to the log.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Sends marked text through every place a request can carry it. New routes
+/// must be added here with their bodies.
+#[tokio::test]
+async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
+    const MARK: &str = "zebra-marker-7731";
+    let log = Captured::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::set_global_default(subscriber).unwrap();
+
+    let inn = inn(false).await;
+    for path in ["/api/health", "/api", "/admin/api", "/admin", ""] {
+        for method in [
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::from_bytes(MARK.as_bytes()).unwrap(),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(format!("{path}/{MARK}?q={MARK}"))
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::COOKIE, format!("session={MARK}"))
+                .header(header::AUTHORIZATION, format!("Bearer {MARK}"))
+                .header(header::USER_AGENT, MARK)
+                .body(Body::from(format!("{{\"text\":\"{MARK}\"}}")))
+                .unwrap();
+            inn.app.clone().oneshot(request).await.unwrap();
+        }
+    }
+
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("request"), "the log was not captured");
+    assert!(!logged.contains(MARK), "content reached the log");
+
+    let data: PathBuf = inn.dir.path().join("data");
+    for entry in fs::read_dir(data).unwrap() {
+        let path = entry.unwrap().path();
+        let bytes = fs::read(&path).unwrap();
+        let found = bytes.windows(MARK.len()).any(|w| w == MARK.as_bytes());
+        assert!(!found, "content reached {}", path.display());
+    }
+}

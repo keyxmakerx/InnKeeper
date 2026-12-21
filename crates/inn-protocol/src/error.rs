@@ -1,0 +1,28 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Every failed API call answers with this body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ErrorBody {
+    pub code: ErrorCode,
+}
+
+/// Fixed codes only. The browser turns them into words, so no message text
+/// built from user input can travel through an error or into a log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ErrorCode {
+    BadRequest,
+    /// Not signed in, or the session has ended.
+    Unauthorized,
+    Forbidden,
+    /// Also returned for things that exist but belong to somebody else.
+    NotFound,
+    /// The record changed since the browser last read it.
+    Conflict,
+    TooLarge,
+    RateLimited,
+    Internal,
+}

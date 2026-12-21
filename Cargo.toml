@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+[workspace.dependencies]
+inn-protocol = { path = "crates/inn-protocol" }
+inn-vault = { path = "crates/inn-vault" }
+inn-providers = { path = "crates/inn-providers" }
+inn-engine = { path = "crates/inn-engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

@@ -1,0 +1,17 @@
+[package]
+name = "inn-wasm"
+description = "Browser bindings for the shared Rust crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The command line tool must match exactly: see scripts/build-wasm.sh.
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

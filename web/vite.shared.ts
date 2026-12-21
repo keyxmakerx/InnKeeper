@@ -1,0 +1,27 @@
+import { resolve } from "node:path";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import type { UserConfig } from "vite";
+
+/**
+ * The app and the admin page are two separate builds. They share no files once
+ * built, so everything the admin page loads sits under `/admin`.
+ */
+export function bundle(name: "app" | "admin", base: string, port: number): UserConfig {
+  return {
+    root: resolve(import.meta.dirname, "src", name),
+    base,
+    plugins: [svelte({ configFile: false })],
+    build: {
+      outDir: resolve(import.meta.dirname, "dist", name),
+      emptyOutDir: true,
+      // The content policy forbids data: scripts and inline code.
+      assetsInlineLimit: 0,
+      modulePreload: { polyfill: false },
+    },
+    server: {
+      port,
+      strictPort: true,
+      proxy: { [`${base}api`]: "http://localhost:8080" },
+    },
+  };
+}
