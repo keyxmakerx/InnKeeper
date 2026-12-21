@@ -6,15 +6,18 @@ use base64::engine::DecodePaddingMode;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use ts_rs::TS;
 
 use crate::{ImportError, Lorebook, lenient, png, private_debug};
 
 /// A character in the shape of a V3 card's `data`.
 ///
 /// Holds only what is safe to share. App settings such as the character's
-/// default model belong beside the card, so that an export cannot leak them.
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+/// default model belong beside the card, so that an export cannot leak them. In
+/// return, a model or service named in an imported card means nothing here.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct Card {
     #[serde(deserialize_with = "lenient::text")]
     pub name: String,
@@ -23,6 +26,7 @@ pub struct Card {
         deserialize_with = "lenient::maybe_text",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub nickname: Option<String>,
     #[serde(deserialize_with = "lenient::text")]
     pub description: String,
@@ -56,12 +60,15 @@ pub struct Card {
         deserialize_with = "maybe_book",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub character_book: Option<Lorebook>,
     #[serde(deserialize_with = "lenient::object")]
+    #[ts(type = "Record<string, unknown>")]
     pub extensions: Map<String, Value>,
     /// `assets`, `source`, dates and any field this version does not know, kept
     /// for export.
     #[serde(flatten)]
+    #[ts(skip)]
     pub other: Map<String, Value>,
 }
 
@@ -74,7 +81,8 @@ fn maybe_book<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Lorebook>
 }
 
 /// A note SillyTavern cards can place a few messages above the newest one.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct DepthNote {
     pub text: String,
     /// Messages between the note and the end of the chat.
@@ -82,7 +90,10 @@ pub struct DepthNote {
     pub role: NoteRole,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Who a note placed among the messages speaks as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
 pub enum NoteRole {
     #[default]
     System,
@@ -90,8 +101,9 @@ pub enum NoteRole {
     Assistant,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
 pub enum SourceFormat {
     V1,
     V2,
@@ -101,6 +113,8 @@ pub enum SourceFormat {
     Newer,
 }
 
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ImportedCard {
     pub card: Card,
     pub format: SourceFormat,
@@ -172,6 +186,28 @@ impl Card {
         let mut card = self.clone();
         card.character_book = card.character_book.map(Lorebook::without_decorators);
         json!({ "spec": "chara_card_v2", "spec_version": "2.0", "data": card })
+    }
+
+    /// The card with nothing but the fields a reader of the public library
+    /// should get. Other programs keep their own settings in `extensions` and in
+    /// fields of their own, and those may be private.
+    pub fn for_library(&self) -> Self {
+        let mut extensions = Map::new();
+        if self.extensions.contains_key("talkativeness") {
+            extensions.insert("talkativeness".into(), self.talkativeness().into());
+        }
+        if let Some(note) = self.depth_note() {
+            extensions.insert(
+                "depth_prompt".into(),
+                json!({ "prompt": note.text, "depth": note.depth, "role": note.role }),
+            );
+        }
+        Self {
+            character_book: self.character_book.as_ref().map(Lorebook::for_library),
+            extensions,
+            other: Map::new(),
+            ..self.clone()
+        }
     }
 
     /// The name used inside prompts.
@@ -400,6 +436,39 @@ mod tests {
         ] {
             assert_eq!(Card::import(&file).unwrap_err(), error);
         }
+    }
+
+    #[test]
+    fn the_library_gets_known_fields_only() {
+        let mut card = Card::import(V2).unwrap().card;
+        let book = card.character_book.as_mut().unwrap();
+        let entry = &mut book.entries[0];
+        for map in [
+            &mut card.other,
+            &mut card.extensions,
+            &mut book.other,
+            &mut book.extensions,
+            &mut entry.other,
+            &mut entry.extensions,
+        ] {
+            map.insert("another_app".into(), "MARKER".into());
+        }
+        card.extensions["depth_prompt"]["another_app"] = "MARKER".into();
+
+        let public = card.for_library();
+        assert!(
+            !String::from_utf8(public.to_json())
+                .unwrap()
+                .contains("MARKER")
+        );
+        assert!(!public.extensions.contains_key("world"));
+        assert_eq!(public.description, card.description);
+        assert!(public.depth_note() == card.depth_note());
+        let entry = &public.character_book.unwrap().entries[0];
+        assert_eq!(
+            entry.extensions["selectiveLogic"], 0,
+            "still works the same"
+        );
     }
 
     #[test]

@@ -8,8 +8,12 @@ publish.workspace = true
 
 [dependencies]
 base64 = "0.22"
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
+inn-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ts-rs = { version = "12", features = ["no-serde-warnings", "serde-json-impl", "uuid-impl"] }
+uuid.workspace = true
 
 [lints]
 workspace = true

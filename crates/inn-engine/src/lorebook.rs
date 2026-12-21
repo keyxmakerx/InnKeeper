@@ -5,66 +5,79 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use ts_rs::TS;
 
 use crate::{ImportError, decorators, lenient, private_debug};
 
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct Lorebook {
     #[serde(
         deserialize_with = "lenient::maybe_text",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub name: Option<String>,
     #[serde(
         deserialize_with = "lenient::maybe_text",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub description: Option<String>,
     /// How many recent messages are searched for keys.
     #[serde(
         deserialize_with = "lenient::maybe_number",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub scan_depth: Option<f64>,
     #[serde(
         deserialize_with = "lenient::maybe_number",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub token_budget: Option<f64>,
     /// Whether the text of one entry can bring in another.
     #[serde(
         deserialize_with = "lenient::maybe_flag",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub recursive_scanning: Option<bool>,
     #[serde(deserialize_with = "lenient::object")]
+    #[ts(type = "Record<string, unknown>")]
     pub extensions: Map<String, Value>,
     #[serde(deserialize_with = "entries")]
     pub entries: Vec<Entry>,
     /// Fields this version does not know, kept for export.
     #[serde(flatten)]
+    #[ts(skip)]
     pub other: Map<String, Value>,
 }
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct Entry {
     #[serde(deserialize_with = "lenient::words")]
     pub keys: Vec<String>,
     #[serde(deserialize_with = "lenient::text")]
     pub content: String,
     #[serde(deserialize_with = "lenient::object")]
+    #[ts(type = "Record<string, unknown>")]
     pub extensions: Map<String, Value>,
     #[serde(deserialize_with = "lenient::flag_or_true")]
     pub enabled: bool,
     /// Lower goes earlier in the prompt.
     #[serde(deserialize_with = "lenient::integer")]
+    #[ts(type = "number")]
     pub insertion_order: i64,
     #[serde(
         deserialize_with = "lenient::maybe_flag",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub case_sensitive: Option<bool>,
     #[serde(deserialize_with = "lenient::flag")]
     pub use_regex: bool,
@@ -75,17 +88,20 @@ pub struct Entry {
         deserialize_with = "lenient::maybe_text",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub name: Option<String>,
     #[serde(
         deserialize_with = "lenient::maybe_text",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub comment: Option<String>,
     /// Lower is dropped first when the token budget runs out.
     #[serde(
         deserialize_with = "lenient::maybe_number",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub priority: Option<f64>,
     /// Whether `secondary_keys` are used.
     #[serde(deserialize_with = "lenient::flag")]
@@ -97,9 +113,11 @@ pub struct Entry {
         deserialize_with = "lenient::maybe_text",
         skip_serializing_if = "Option::is_none"
     )]
+    #[ts(optional)]
     pub position: Option<String>,
     /// Fields this version does not know, and `id`, kept for export.
     #[serde(flatten)]
+    #[ts(skip)]
     pub other: Map<String, Value>,
 }
 
@@ -160,6 +178,23 @@ impl Lorebook {
         json!({ "spec": "lorebook_v3", "data": self })
             .to_string()
             .into_bytes()
+    }
+
+    /// Keeps only settings this app understands. See [`crate::Card::for_library`].
+    pub fn for_library(&self) -> Self {
+        let mut book = self.clone();
+        book.extensions.clear();
+        book.other.clear();
+        for entry in &mut book.entries {
+            entry.other.clear();
+            entry.extensions.retain(|name, value| {
+                // Lists and objects could hold anything.
+                EXTENSION_NAMES.iter().any(|(_, known)| known == name)
+                    && !value.is_object()
+                    && !value.is_array()
+            });
+        }
+        book
     }
 
     /// Older programs would send decorator lines to the AI as ordinary text.
