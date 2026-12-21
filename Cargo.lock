@@ -740,7 +740,6 @@ dependencies = [
  "inn-engine",
  "serde",
  "serde_json",
- "uuid",
  "wasm-bindgen",
 ]
 
