@@ -33,7 +33,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters and chats someone has, how many messages each chat holds, how many pictures a record has, rough sizes, the day of the last change, and which global model was used with how many tokens. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters and chats someone has, how many messages each chat holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures were asked of which global service each day. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -261,20 +261,33 @@ and users can connect their own, which the browser calls directly.
 - **Only when the user asks.** A picture can be a portrait, a scene background,
   or the current moment of a chat. The app never makes one by itself.
 - **The picture service gets a description and never the chat.** For the current
-  moment, a model that may already read the roleplay writes the description. The
-  user sees it, can change it, and then sends it.
+  moment, a model that may already read the roleplay writes the description. It
+  is given only what is on the user's screen: the latest messages, without
+  hidden and out-of-character ones, and the sections for everyone of those
+  present. Never memories, notes or anything for the narrator, or it could give
+  away a twist. The user sees the description, can change it, and then sends it.
+- **A description is only text.** It may come from an AI that has read a
+  stranger's card, and some picture programs look for commands in it. The
+  adapter replaces every `<` and `>`, and puts the text into a workflow as a
+  value and never by pasting.
+- **Only text goes out.** No picture of the user's is sent as an example.
 - **It is one more reader.** Even a description says something about the story,
-  so the app asks once per roleplay before a picture service gets one. Sections
-  for no AI are never used, and what is marked as a spoiler stays out.
+  so the app asks once per roleplay before a picture service gets one, or once
+  per story for a portrait. The button always names the service. Sections for no
+  AI are never used, and what is marked as a spoiler stays out.
 - **Adults.** A picture is asked for as not intimate unless the user switches
-  that on. That needs a stated age of 18 or over for everyone in it, and the
-  fixed sentence about adults always goes along. This looks at the age field and
-  not at words.
+  that on. That needs a stated age of 18 or over for everyone in it, which for a
+  moment of a chat means everyone on stage and the persona. This and the fixed
+  sentence about adults are added by the code after the user's last change, also
+  when the browser calls the service itself, and the screen shows them. This
+  looks at the age field and not at words, so it catches mistakes and not bad
+  intent.
 - **The answer is untrusted.** It must hold the picture itself. An address to
   fetch it from is refused, so that no service can send the server or the
-  browser somewhere. The browser redraws the picture, which also removes the
-  description that some programs hide in the file, and makes a small copy for
-  lists.
+  browser somewhere. Type and dimensions are read from the first bytes before
+  anything decodes it, also for uploads. The browser redraws the picture, which
+  also removes the description that some programs hide in the file, and makes a
+  small copy for lists.
 - **Uploading works everywhere too.** Every place that takes a picture by AI
   (portraits, scene backgrounds, moments in a chat) also takes the user's own
   file, by choosing, dropping or pasting it. The browser redraws it before
@@ -283,17 +296,24 @@ and users can connect their own, which the browser calls directly.
   never SVG. An uploaded picture is not sent to any AI, and nobody looks at what
   it shows.
 - **Saving.** Nothing is kept until the user keeps it. Then it is an encrypted
-  picture of its record, and the description is stored encrypted beside it. It
-  counts towards the user's storage.
+  picture of its record, and the description is stored encrypted beside it. The
+  description may quote the story, so it stays behind when something is
+  published or shared, and is never put in a prompt. Pictures count towards the
+  user's storage.
 - **The relay** passes description and picture through memory only. It limits
   the size of both and the time, and allows one picture at a time for each user.
   The admin sets how many pictures a day each user may make, because tokens do
   not count here.
-- **What the other system keeps is out of our hands.** ComfyUI, for example,
-  keeps a list of what it made, and depending on its workflow saves the files,
-  so whoever runs it can look. We delete our entry from that list afterwards.
-  The app names who runs the service, and the admin's page says what to switch
-  off.
+- **What the other system keeps is out of our hands.** Whoever runs it can look
+  at what it is sent, and the app says so and names who that is. ComfyUI, for
+  example, keeps a list of what it made, and depending on its workflow saves the
+  files. We delete our entries when we can, also after a cancel, an error or a
+  timeout, and always by our own job's id. Each job gets a random name that says
+  nothing about the user. The admin's page says what to switch off.
+- **Letting a browser call a program at home** needs a switch in that program.
+  Our instructions always give the exact address to allow, because allowing
+  every address would let any website read the user's pictures. Better still,
+  only the server reaches it.
 - A home machine that only speaks plain http can be reached by the server, or by
   the browser on that same machine. Browsers refuse it from another device.
 
@@ -859,10 +879,14 @@ secret.
 - The link leads to the start page (`/#share=...`), so that loading it looks
   like any visit. The page takes the secret out of the address bar and keeps it
   in memory only, never in browser storage or a "return to" address. The app can
-  also take a pasted link, which then never reaches the browser's history.
-- The receiver signs in, sees what the sender stated (sexual content or not, and
-  the ages), and presses a button. Only that uses up the link. Loading the page
-  does not.
+  also take a pasted link, which then never reaches the browser's history. The
+  browser still holds the full link in its record of the page load, so nothing
+  may send that anywhere.
+- The receiver signs in and presses a button. Only that fetches the copy and
+  uses up the link. Loading the page does not. The browser decrypts it and first
+  shows only what the sender stated: sexual content or not, and the ages. A
+  second press shows the rest. The statement is inside the encrypted copy, so
+  the server never learns it.
 - The first opening brings the hash of a random token. Only that token can fetch
   the copy again, so a broken download loses nothing.
 - The receiver's browser saves the encrypted copy and its secret among the
@@ -897,7 +921,8 @@ text. The check catches mistakes. Against someone who lies there are reports.
 sender, the hash of the encrypted copy, its size step and the last day. The
 receiver can send the encrypted copy and the secret back with a report. The
 server accepts them only if the hash matches, so nobody can make something up,
-and stopping a share does not destroy the evidence.
+and stopping a share does not destroy the evidence. If the sender has deleted
+their account since, the report says so.
 
 - From then on the server can read this one share, and the admin sees it. It is
   kept only with the report and deleted when the report is closed. The secret is
