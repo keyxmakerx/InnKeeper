@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod logging;
+pub mod relay;
 pub mod secret;
 pub mod security;
 
@@ -24,6 +25,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::{
     config::Config,
     error::ApiError,
+    relay::Relay,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
 };
@@ -32,6 +34,7 @@ use crate::{
 pub struct AppState {
     pub db: SqlitePool,
     pub secret: ServerSecret,
+    pub relay: Relay,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.
@@ -80,6 +83,7 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
 fn app_api() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
+        .nest("/relay", relay::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))
 }

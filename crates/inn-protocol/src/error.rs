@@ -24,5 +24,8 @@ pub enum ErrorCode {
     Conflict,
     TooLarge,
     RateLimited,
+    /// Today's tokens for global AI services are used up. A new day starts at
+    /// midnight UTC.
+    AllowanceSpent,
     Internal,
 }

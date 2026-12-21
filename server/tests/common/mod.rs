@@ -1,10 +1,15 @@
 //! A whole server on a temporary folder.
 
+pub mod service;
+
 use std::fs;
 
 use axum::Router;
-use innkeeper_server::{AppState, config::Config, db, routers, secret::ServerSecret};
+use innkeeper_server::{
+    AppState, auth::CurrentUser, config::Config, db, relay::Relay, routers, secret::ServerSecret,
+};
 use tempfile::TempDir;
+use uuid::Uuid;
 
 pub const ORIGIN: &str = "https://inn.example";
 pub const ADMIN_ORIGIN: &str = "https://desk.example";
@@ -13,6 +18,7 @@ pub struct Inn {
     pub app: Router,
     pub admin: Option<Router>,
     pub dir: TempDir,
+    pub state: AppState,
 }
 
 pub async fn inn(separate_admin: bool) -> Inn {
@@ -40,11 +46,24 @@ pub async fn inn(separate_admin: bool) -> Inn {
     let state = AppState {
         db: db::open(&data_dir).await.unwrap(),
         secret: ServerSecret::load_or_create(&config.secret_file).unwrap(),
+        relay: Relay::new().unwrap(),
     };
-    let routers = routers(&config, state);
+    let routers = routers(&config, state.clone());
     Inn {
         app: routers.app,
         admin: routers.admin,
         dir,
+        state,
     }
+}
+
+/// Adds a user to the database.
+pub async fn user(inn: &Inn) -> CurrentUser {
+    let user = CurrentUser { id: Uuid::new_v4() };
+    sqlx::query("INSERT INTO users (id, created_at) VALUES (?, 0)")
+        .bind(user.id)
+        .execute(&inn.state.db)
+        .await
+        .unwrap();
+    user
 }

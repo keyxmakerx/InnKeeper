@@ -2,13 +2,27 @@
 
 /**
  * A model the admin offers to everyone. `GET /api/relay/models` answers a list
- * of these. Where it runs and whose key pays for it are not included.
+ * of these. The address of the service and the key are not included.
  */
 export type OfferedModel = { 
 /**
  * What goes in [`ChatRequest::model`].
  */
-id: string, name: string, 
+id: string, 
+/**
+ * Stands for the service that reads the text. The same for all models on
+ * one service, and new when the admin points it at another computer.
+ */
+reader: string, 
+/**
+ * The admin's name for that service, such as "OpenRouter".
+ */
+service_name: string, 
+/**
+ * It runs on this server's own network. Worked out from the address, not
+ * claimed by the admin.
+ */
+local: boolean, name: string, 
 /**
  * How much it can read at once, if known.
  */

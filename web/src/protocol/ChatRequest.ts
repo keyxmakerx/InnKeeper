@@ -8,4 +8,9 @@ export type ChatRequest = {
  * A model the admin offers. A user's own services never come through the
  * server: the browser calls them itself.
  */
-model: string, messages: Array<ChatMessage>, params: ChatParams, tools?: Array<ToolDefinition>, };
+model: string, 
+/**
+ * The [`OfferedModel::reader`] the user agreed to. If the model has moved
+ * to another service since, the answer is `conflict` and nothing is sent.
+ */
+reader: string, messages: Array<ChatMessage>, params: ChatParams, tools?: Array<ToolDefinition>, };

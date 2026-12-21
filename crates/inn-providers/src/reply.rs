@@ -58,6 +58,15 @@ impl ReplyParser {
         self.ended
     }
 
+    /// Tokens in and out as far as the service has said. The `Usage` event holds
+    /// the same, but comes only at the end.
+    pub fn counted(&self) -> (u32, u32) {
+        (
+            self.input_tokens.unwrap_or_default(),
+            self.output_tokens.unwrap_or_default(),
+        )
+    }
+
     pub fn push(&mut self, bytes: &[u8]) -> Vec<ChatEvent> {
         let mut events = Vec::new();
         for piece in bytes.split_inclusive(|byte| *byte == b'\n') {

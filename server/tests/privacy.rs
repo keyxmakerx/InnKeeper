@@ -17,7 +17,8 @@ use axum::{
     body::Body,
     http::{Method, Request, header},
 };
-use common::{ORIGIN, inn};
+use common::{ORIGIN, inn, service, user};
+use http_body_util::BodyExt;
 use tower::ServiceExt;
 
 /// Collects everything written to the log.
@@ -40,6 +41,7 @@ impl Write for Captured {
 #[tokio::test]
 async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     const MARK: &str = "zebra-marker-7731";
+    const KEY: &str = "sk-walrus-5520";
     let log = Captured::default();
     let writer = log.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -70,15 +72,50 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         }
     }
 
+    // The relay: a reply, and a refusal, that both quote the prompt.
+    let user = user(&inn).await;
+    for (status, reply) in [
+        (
+            200,
+            format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{MARK}\"}},\"finish_reason\":\"stop\"}}]}}\n\ndata: [DONE]\n\n"
+            ),
+        ),
+        (200, format!("data: {{\"broken {MARK}\n\n")),
+        (
+            400,
+            format!("{{\"error\":{{\"message\":\"cannot answer: {MARK}\"}}}}"),
+        ),
+        (500, format!("<p>{MARK}</p>")),
+    ] {
+        let fake = service::start(status, reply.clone()).await;
+        let model = service::offer(&inn, &fake, KEY).await;
+        let body = service::chat_body(&model, MARK);
+        let request = service::request(user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        let answer = String::from_utf8(answer.to_vec()).unwrap();
+        // Proves the text really went out and came back.
+        assert!(fake.last_body().contains(MARK));
+        if reply.contains("choices") {
+            assert!(answer.contains(MARK));
+        }
+    }
+    let broken = service::request(user, format!("{{\"model\":\"{MARK}\"}}"));
+    inn.app.clone().oneshot(broken).await.unwrap();
+
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
     assert!(!logged.contains(MARK), "content reached the log");
+    assert!(!logged.contains(KEY), "a key reached the log");
 
     let data: PathBuf = inn.dir.path().join("data");
     for entry in fs::read_dir(data).unwrap() {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap();
-        let found = bytes.windows(MARK.len()).any(|w| w == MARK.as_bytes());
-        assert!(!found, "content reached {}", path.display());
+        for mark in [MARK, KEY] {
+            let found = bytes.windows(mark.len()).any(|w| w == mark.as_bytes());
+            assert!(!found, "{mark} reached {}", path.display());
+        }
     }
 }
