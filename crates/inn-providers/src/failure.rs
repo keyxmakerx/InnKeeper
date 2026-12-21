@@ -1,0 +1,204 @@
+use inn_protocol::{ChatEvent, Private, RelayErrorCode};
+use serde_json::Value;
+
+/// Long enough to explain, short enough for a screen.
+const DETAIL_CHARS: usize = 1000;
+
+/// Turns a refused request into an event. `status` is the HTTP status and
+/// `body` whatever came with it.
+pub fn failure(status: u16, body: &[u8]) -> ChatEvent {
+    from_json(status, serde_json::from_slice(body).as_ref().ok())
+}
+
+/// `status` is 0 when the error came inside a stream that began well.
+pub(crate) fn from_json(status: u16, body: Option<&Value>) -> ChatEvent {
+    let null = Value::Null;
+    let body = body.unwrap_or(&null);
+    // Google can wrap the object in a list.
+    let body = body.get(0).unwrap_or(body);
+    let error = body.get("error").unwrap_or(body);
+    // Ollama and others answer `{"error": "text"}`.
+    let message = error
+        .as_str()
+        .or_else(|| error["message"].as_str())
+        .or_else(|| error["detail"].as_str())
+        .unwrap_or_default();
+
+    ChatEvent::Error {
+        code: code(status, error, message),
+        detail: (!message.is_empty())
+            .then(|| Private::new(message.chars().take(DETAIL_CHARS).collect())),
+    }
+}
+
+fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
+    // Each service names its errors in a different field.
+    let google = error["details"].as_array().into_iter().flatten();
+    let names: Vec<&str> = [
+        &error["code"],
+        &error["type"],
+        &error["status"],
+        &error["metadata"]["error_type"],
+    ]
+    .into_iter()
+    .chain(google.map(|detail| &detail["reason"]))
+    .filter_map(Value::as_str)
+    .collect();
+    let named = |wanted: &[&str]| names.iter().any(|name| wanted.contains(name));
+
+    if named(&["context_length_exceeded", "exceed_context_size_error"])
+        || (matches!(status, 0 | 400 | 413 | 500) && says_too_long(message))
+    {
+        return RelayErrorCode::ContextTooLong;
+    }
+    if named(&["authentication_error", "API_KEY_INVALID", "invalid_api_key"]) {
+        return RelayErrorCode::BadCredentials;
+    }
+    // A flagged message says nothing about the key.
+    if named(&[
+        "content_policy_violation",
+        "refusal",
+        "misalignment_policy_violation",
+    ]) {
+        return RelayErrorCode::ServiceFailed;
+    }
+    // Waiting does not help an empty account.
+    if named(&["insufficient_quota", "credit_balance_exhausted"]) {
+        return RelayErrorCode::ServiceFailed;
+    }
+    if named(&["rate_limit_error", "rate_limit_exceeded"]) {
+        return RelayErrorCode::RateLimited;
+    }
+    if named(&["timeout_error", "timeout", "DEADLINE_EXCEEDED"]) {
+        return RelayErrorCode::TimedOut;
+    }
+    let status = match status {
+        // OpenRouter and Google repeat the status inside the stream.
+        0 => error["code"].as_u64().unwrap_or_default(),
+        _ => status.into(),
+    };
+    match status {
+        401 | 403 => RelayErrorCode::BadCredentials,
+        408 | 504 => RelayErrorCode::TimedOut,
+        429 => RelayErrorCode::RateLimited,
+        _ => RelayErrorCode::ServiceFailed,
+    }
+}
+
+/// Anthropic, Google and vLLM have no code for this, only words. The words can
+/// change: a miss shows the general error with the service's own explanation.
+fn says_too_long(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    [
+        "prompt is too long",
+        "maximum context length",
+        "context window",
+        "available context size",
+        "exceeds the maximum number of tokens",
+    ]
+    .iter()
+    .any(|words| message.contains(words))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_service_s_errors_become_the_same_few_codes() {
+        use RelayErrorCode::*;
+        for (status, body, expected) in [
+            (
+                401,
+                r#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}"#,
+                BadCredentials,
+            ),
+            (
+                400,
+                r#"{"error":{"message":"Too many tokens","type":"invalid_request_error","code":"context_length_exceeded"}}"#,
+                ContextTooLong,
+            ),
+            (
+                429,
+                r#"{"error":{"message":"Rate limit reached for requests","type":"requests","code":"rate_limit_exceeded"}}"#,
+                RateLimited,
+            ),
+            (
+                429,
+                r#"{"error":{"message":"No credit","type":"insufficient_quota","code":"credit_balance_exhausted"}}"#,
+                ServiceFailed,
+            ),
+            (
+                401,
+                r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#,
+                BadCredentials,
+            ),
+            (
+                400,
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}"#,
+                ContextTooLong,
+            ),
+            (
+                400,
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: Field required"}}"#,
+                ServiceFailed,
+            ),
+            (
+                529,
+                r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,
+                ServiceFailed,
+            ),
+            (
+                504,
+                r#"{"type":"error","error":{"type":"timeout_error","message":"Timed out"}}"#,
+                TimedOut,
+            ),
+            (
+                400,
+                r#"{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID"}]}}"#,
+                BadCredentials,
+            ),
+            (
+                429,
+                r#"[{"error":{"code":429,"message":"Slow down","status":"RESOURCE_EXHAUSTED"}}]"#,
+                RateLimited,
+            ),
+            (
+                403,
+                r#"{"error":{"code":403,"message":"Flagged","metadata":{"error_type":"content_policy_violation"}}}"#,
+                ServiceFailed,
+            ),
+            (
+                402,
+                r#"{"error":{"code":402,"message":"Insufficient credits"}}"#,
+                ServiceFailed,
+            ),
+            (
+                400,
+                r#"{"error":{"code":400,"message":"too big","type":"exceed_context_size_error"}}"#,
+                ContextTooLong,
+            ),
+            (404, r#"{"error":"model 'x' not found"}"#, ServiceFailed),
+            (502, "<html>Bad gateway</html>", ServiceFailed),
+            (403, "", BadCredentials),
+        ] {
+            let ChatEvent::Error { code, .. } = failure(status, body.as_bytes()) else {
+                panic!("not an error");
+            };
+            assert_eq!(code, expected, "{status} {body}");
+        }
+    }
+
+    #[test]
+    fn the_service_s_words_are_kept_short_and_do_not_print() {
+        let body = format!(r#"{{"error":"MARKER {}"}}"#, "é".repeat(5000));
+        let event = failure(400, body.as_bytes());
+        assert!(!format!("{event:?}").contains("MARKER"));
+        let ChatEvent::Error { detail, .. } = event else {
+            panic!("not an error");
+        };
+        let detail = detail.unwrap();
+        assert!(detail.expose().starts_with("MARKER"));
+        assert_eq!(detail.expose().chars().count(), DETAIL_CHARS);
+    }
+}

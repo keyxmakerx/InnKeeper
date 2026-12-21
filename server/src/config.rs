@@ -60,6 +60,14 @@ impl Config {
             None => origin.clone(),
         };
 
+        if admin_origin != origin && admin_bind.is_none() {
+            return Err(
+                "INNKEEPER_ADMIN_ORIGIN differs from INNKEEPER_ORIGIN, so set \
+                 INNKEEPER_ADMIN_BIND too. Otherwise /admin would still answer on the \
+                 public address"
+                    .into(),
+            );
+        }
         let extra_ai_origins = get("INNKEEPER_EXTRA_AI_ORIGINS")
             .unwrap_or_default()
             .split_whitespace()
@@ -156,6 +164,13 @@ mod tests {
     fn origins_are_written_the_way_browsers_send_them() {
         let config = load(&[("INNKEEPER_ORIGIN", "https://Inn.Example:443/")]).unwrap();
         assert_eq!(config.origin, "https://inn.example");
+    }
+
+    #[test]
+    fn a_separate_admin_name_needs_a_separate_listener() {
+        let name = ("INNKEEPER_ADMIN_ORIGIN", "https://desk.example");
+        assert!(load(&[name]).is_err());
+        assert!(load(&[name, ("INNKEEPER_ADMIN_BIND", "127.0.0.1:8081")]).is_ok());
     }
 
     #[test]

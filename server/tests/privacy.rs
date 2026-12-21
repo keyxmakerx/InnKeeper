@@ -40,7 +40,8 @@ impl Write for Captured {
 }
 
 /// Sends marked text through every place a request can carry it. New routes
-/// must be added here with their bodies.
+/// must be added here with a call that succeeds: `routes::assert_all_answered`
+/// fails until they are.
 #[tokio::test]
 async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     const MARK: &str = "zebra-marker-7731";
@@ -49,6 +50,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
         .with_writer(move || writer.clone())
+        .with_ansi(false)
         .finish();
     tracing::subscriber::set_global_default(subscriber).unwrap();
 
@@ -74,6 +76,17 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         }
     }
 
+    for path in ["/api/health", "/admin/api/health"] {
+        let request = Request::builder()
+            .uri(format!("{path}?q={MARK}"))
+            .header(header::COOKIE, format!("session={MARK}"))
+            .header(header::USER_AGENT, MARK)
+            .body(Body::from(MARK))
+            .unwrap();
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+    }
+
     // The record store, as a signed-in user. Text that skipped the vault must be
     // turned away, and ids must stay out of the log.
     let app = inn.signed_in().await;
@@ -91,6 +104,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     let ids = id.to_string();
     let query = json!({ "collection": "chat", "parent": id, "before": null, "limit": null });
     for (method, path, picture, body, status) in [
+        ("GET", "/api/records/changes", MARK, vec![], 200),
         (
             "GET",
             "/api/records/changes?since=zebra-marker-7731",
@@ -189,14 +203,15 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
 
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
-    assert!(!logged.contains(MARK), "content reached the log");
-    assert!(!logged.contains(&id.to_string()), "an id reached the log");
+    for private in [MARK, &ids, &id.simple().to_string()] {
+        common::leaks::assert_absent("the log", logged.as_bytes(), private);
+    }
+    common::routes::assert_all_answered(&logged);
 
     let data: PathBuf = inn.dir.path().join("data");
     for entry in fs::read_dir(data).unwrap() {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap();
-        let found = bytes.windows(MARK.len()).any(|w| w == MARK.as_bytes());
-        assert!(!found, "content reached {}", path.display());
+        common::leaks::assert_absent(&path.display().to_string(), &bytes, MARK);
     }
 }
