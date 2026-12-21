@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use inn_protocol::{Piece, PromptPlace, Reader, Section, Start};
+use inn_protocol::{BuiltInKind, KindRef, Piece, PromptPlace, Reader, Section, Start};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use super::headings::{Layout, Part, join, split};
+use super::headings::{Layout, Part, join, known_layout, split};
 
 /// Where a file for other programs carries what only InnKeeper understands,
 /// inside its `extensions`.
@@ -38,6 +38,7 @@ pub struct Kept {
     /// Sections that were one whole field. They are written without a heading.
     pub whole: BTreeMap<Field, Uuid>,
     /// How the description marked its headings.
+    #[serde(deserialize_with = "known_layout")]
     pub layout: Option<Layout>,
     /// The `@@` lines a lorebook entry began with.
     pub decorators: String,
@@ -151,7 +152,7 @@ pub struct Carried {
     pub piece: Piece,
     #[serde(default)]
     pub whole: BTreeMap<Field, Uuid>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known_layout")]
     pub layout: Option<Layout>,
 }
 
@@ -209,11 +210,15 @@ pub fn switch_off_requests(piece: &mut Piece) {
     }
 }
 
-/// Without what only means something in the user's own records.
+/// Without what only means something in the user's own records. A kind the user
+/// made is a record too, and its id would be the same in all their files.
 fn bare(piece: &Piece) -> Piece {
     let mut piece = piece.clone();
     piece.kept = Default::default();
     piece.picture = None;
+    if let KindRef::Own(_) = piece.kind {
+        piece.kind = KindRef::BuiltIn(BuiltInKind::Other);
+    }
     if let Some(voice) = &mut piece.voice {
         voice.books.clear();
     }

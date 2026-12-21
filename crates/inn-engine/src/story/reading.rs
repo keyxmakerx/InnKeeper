@@ -34,6 +34,9 @@ pub fn readable_summary(piece: &Piece, audience: Audience) -> Option<&str> {
 
 /// The character a lorebook came with. One that several characters share, or
 /// none has, belongs to nobody.
+///
+/// `cast` is everyone in the roleplay, also those who are not on stage. Without
+/// them a shared lorebook would seem to belong to one character.
 pub fn book_owner<'a>(book: Uuid, cast: impl IntoIterator<Item = &'a Piece>) -> Option<Uuid> {
     let mut owners = cast.into_iter().filter(|piece| {
         let voice = piece.voice.as_ref();
