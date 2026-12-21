@@ -1,0 +1,376 @@
+import type { Collection } from "../../protocol/Collection";
+import { type Bytes, fromBase64, randomBytes, toBase64 } from "./bytes";
+import { checked, core, owned } from "./core";
+import { VaultError } from "./error";
+import { onLock } from "./lock";
+import { requireAccepted } from "./strength";
+import { KIND_BYTE, type UnlockKind, type Unlocker, wrappingKey } from "./unlocker";
+
+const AES = "AES-GCM";
+const NONCE_BYTES = 12;
+const SALT_BYTES = 16;
+
+/** One wrapped copy of the vault key, as the server stores it. */
+export interface WrappedCopy {
+  /** The id of this way to unlock. Made here, and bound into the copy. */
+  method: string;
+  kind: UnlockKind;
+  /** The vault this copy opens. */
+  vault: string;
+  /** Base64. */
+  blob: string;
+}
+
+/** Where a record belongs. All of it is bound into the encryption. */
+export interface Place {
+  /** Pictures use "blob". */
+  collection: Collection | "blob";
+  id: string;
+  parent: string | null;
+  /** The version this write creates: the one it replaces, plus one. */
+  version: number;
+}
+
+/**
+ * Every record needs both. Script in the page can use them while the vault is
+ * open. It can read the session key, with the session's blob, but never the
+ * browser key.
+ */
+export interface VaultKeys {
+  browser: CryptoKey;
+  session: CryptoKey;
+}
+
+/** The parts of a record, as the core numbers them. */
+const PART = { key: 1, outer: 2, body: 3 } as const;
+type Part = (typeof PART)[keyof typeof PART];
+
+/** An unlocked vault. The keys inside can be used but not read. */
+export class OpenVault {
+  readonly id: string;
+  #keys: VaultKeys | undefined;
+
+  constructor(id: string, keys: VaultKeys) {
+    if (keys.browser.extractable || keys.session.extractable) {
+      throw new Error("An open vault must not hold readable keys");
+    }
+    this.id = id;
+    this.#keys = keys;
+    const stop = onLock(() => {
+      this.#keys = undefined;
+      stop();
+    });
+  }
+
+  get locked(): boolean {
+    return this.#keys === undefined;
+  }
+
+  #open(): VaultKeys {
+    if (!this.#keys) throw new VaultError("locked");
+    return this.#keys;
+  }
+
+  async seal(place: Place, content: Uint8Array): Promise<Bytes> {
+    const keys = this.#open();
+    const wasm = await core();
+    // A new key for every write, so no key ever encrypts two contents.
+    const key = await crypto.subtle.generateKey({ name: AES, length: 256 }, true, ["encrypt"]);
+    const [keyNonce, outerNonce, bodyNonce] = [
+      randomBytes(NONCE_BYTES),
+      randomBytes(NONCE_BYTES),
+      randomBytes(NONCE_BYTES),
+    ];
+    const inner = await crypto.subtle.wrapKey(
+      "raw",
+      key,
+      keys.session,
+      await this.#aes(place, PART.key, keyNonce),
+    );
+    const sealedKey = await crypto.subtle.encrypt(
+      await this.#aes(place, PART.outer, outerNonce),
+      keys.browser,
+      inner,
+    );
+    const body = await this.#aes(place, PART.body, bodyNonce);
+    const padded = owned(checked(() => wasm.padContent(content)));
+    let sealedBody: ArrayBuffer;
+    try {
+      sealedBody = await crypto.subtle.encrypt(body, key, padded);
+    } finally {
+      padded.fill(0);
+    }
+    return owned(
+      checked(() =>
+        wasm.joinRecord(
+          this.id,
+          keyNonce,
+          outerNonce,
+          new Uint8Array(sealedKey),
+          bodyNonce,
+          new Uint8Array(sealedBody),
+        ),
+      ),
+    );
+  }
+
+  /** Throws `damaged` unless this exact record was sealed for this exact place. */
+  async open(place: Place, blob: Uint8Array): Promise<Bytes> {
+    const keys = this.#open();
+    const wasm = await core();
+    const parts = checked(() => new wasm.RecordParts(blob));
+    try {
+      if (parts.vault !== this.id) throw new VaultError("other_vault");
+      const outer = await this.#aes(place, PART.outer, owned(parts.outerNonce));
+      const inner = await this.#aes(place, PART.key, owned(parts.keyNonce));
+      const body = await this.#aes(place, PART.body, owned(parts.bodyNonce));
+      let padded: Bytes;
+      try {
+        const once = await crypto.subtle.decrypt(outer, keys.browser, owned(parts.sealedKey));
+        const key = await crypto.subtle.unwrapKey("raw", once, keys.session, inner, AES, false, [
+          "decrypt",
+        ]);
+        padded = new Uint8Array(await crypto.subtle.decrypt(body, key, owned(parts.sealedBody)));
+      } catch {
+        throw new VaultError("damaged");
+      }
+      try {
+        return owned(checked(() => wasm.unpadContent(padded)));
+      } finally {
+        padded.fill(0);
+      }
+    } finally {
+      parts.free();
+    }
+  }
+
+  /** How one part of a record is encrypted: its nonce, and the place it is bound to. */
+  async #aes(place: Place, part: Part, iv: Bytes): Promise<AesGcmParams> {
+    return { name: AES, iv, additionalData: await this.#binding(place, part) };
+  }
+
+  async #binding(place: Place, part: Part): Promise<Bytes> {
+    const { collection, id, parent, version } = place;
+    // The core takes 32 bits and would silently drop the rest.
+    if (!Number.isInteger(version) || version < 1 || version > 0xffff_ffff) {
+      throw new RangeError("A record version is a whole number from 1");
+    }
+    const wasm = await core();
+    return owned(
+      checked(() => wasm.recordBinding(part, this.id, collection, id, parent, version)),
+    );
+  }
+}
+
+/** Makes a new vault key and one copy of it for each way to unlock. */
+export async function createVault(
+  unlockers: readonly Unlocker[],
+): Promise<{ vault: OpenVault; copies: WrappedCopy[] }> {
+  if (unlockers.length === 0) throw new Error("A vault needs a way to unlock it");
+  const id = crypto.randomUUID();
+  const root = await crypto.subtle.generateKey({ name: AES, length: 256 }, true, ["encrypt"]);
+  const copies = await Promise.all(unlockers.map((one) => wrapFor(id, root, one)));
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", root));
+  const source = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
+  raw.fill(0);
+  return { vault: new OpenVault(id, await vaultKeys(id, source)), copies };
+}
+
+/** Opens the vault. Throws `wrong_unlock` if this is not the right unlocker. */
+export async function openVault(copy: WrappedCopy, using: Unlocker): Promise<OpenVault> {
+  const { vault, source } = await openCopy(copy, using);
+  return new OpenVault(vault, await vaultKeys(vault, source));
+}
+
+/**
+ * Makes a copy for one more way to unlock. Needs a way that already works,
+ * because an open vault cannot give out its key.
+ */
+export async function addUnlocker(
+  copy: WrappedCopy,
+  using: Unlocker,
+  added: Unlocker,
+): Promise<WrappedCopy> {
+  const { parts, under } = await fit(copy, using);
+  const root = await unwrapKey(parts, copy.method, under, AES, true, ["encrypt"]);
+  return wrapFor(parts.vault, root, added);
+}
+
+/** The salt inside a password copy. */
+export async function copySalt(blob: string): Promise<Bytes> {
+  const parts = await readCopy(blob);
+  if (parts.kind !== KIND_BYTE.password) throw new VaultError("wrong_unlock");
+  return parts.salt;
+}
+
+/** Opens a copy as a source of keys. The vault key itself stays unreadable. */
+async function openCopy(copy: WrappedCopy, using: Unlocker) {
+  const { parts, under } = await fit(copy, using);
+  const source = await unwrapKey(parts, copy.method, under, "HKDF", false, ["deriveKey"]);
+  return { vault: parts.vault, source };
+}
+
+async function vaultKeys(vault: string, source: CryptoKey): Promise<VaultKeys> {
+  const [browser, session] = await Promise.all([
+    vaultKey("browser", vault, source, false),
+    vaultKey("session", vault, source, false),
+  ]);
+  return { browser, session };
+}
+
+async function vaultKey(
+  which: keyof VaultKeys,
+  vault: string,
+  source: CryptoKey,
+  readable: boolean,
+): Promise<CryptoKey> {
+  const wasm = await core();
+  const label = which === "browser" ? wasm.browserKeyLabel() : wasm.sessionKeyLabel();
+  const salt = Uint8Array.from(vault.replaceAll("-", "").match(/../g) ?? [], (pair) =>
+    Number.parseInt(pair, 16),
+  );
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode(label) },
+    source,
+    { name: AES, length: 256 },
+    readable,
+    which === "browser" ? ["encrypt", "decrypt"] : ["wrapKey", "unwrapKey"],
+  );
+}
+
+async function wrapFor(vault: string, key: CryptoKey, unlocker: Unlocker): Promise<WrappedCopy> {
+  requireAccepted(unlocker);
+  const method = crypto.randomUUID();
+  const salt = unlocker.salt ?? randomBytes(SALT_BYTES);
+  const blob = await wrapKey({
+    kind: KIND_BYTE[unlocker.kind],
+    vault,
+    salt,
+    method,
+    key,
+    under: await wrappingKey(unlocker, salt),
+  });
+  return { method, kind: unlocker.kind, vault, blob };
+}
+
+/** Checks that this unlocker is for this copy, and gives the key that opens it. */
+async function fit(copy: WrappedCopy, using: Unlocker) {
+  const parts = await readCopy(copy.blob);
+  // A password hashed with another salt cannot fit: see `oldPasswordUnlocker`.
+  const otherSalt = using.salt && toBase64(using.salt) !== toBase64(parts.salt);
+  if (parts.kind !== KIND_BYTE[using.kind] || otherSalt) throw new VaultError("wrong_unlock");
+  return { parts, under: await wrappingKey(using, parts.salt) };
+}
+
+interface CopyParts {
+  kind: number;
+  vault: string;
+  salt: Bytes;
+  nonce: Bytes;
+  sealed: Bytes;
+}
+
+async function readCopy(blob: string): Promise<CopyParts> {
+  const wasm = await core();
+  let bytes: Bytes;
+  try {
+    bytes = fromBase64(blob);
+  } catch {
+    throw new VaultError("damaged");
+  }
+  const parts = checked(() => new wasm.WrappedParts(bytes));
+  const { kind, vault } = parts;
+  const [salt, nonce, sealed] = [owned(parts.salt), owned(parts.nonce), owned(parts.sealed)];
+  parts.free();
+  return { kind, vault, salt, nonce, sealed };
+}
+
+async function wrapKey(to: {
+  kind: number;
+  vault: string;
+  salt: Bytes;
+  method: string;
+  key: CryptoKey;
+  under: CryptoKey;
+}): Promise<string> {
+  const wasm = await core();
+  const nonce = randomBytes(NONCE_BYTES);
+  const additionalData = owned(
+    checked(() => wasm.wrapBinding(to.kind, to.vault, to.salt, to.method)),
+  );
+  const sealed = await crypto.subtle.wrapKey("raw", to.key, to.under, {
+    name: AES,
+    iv: nonce,
+    additionalData,
+  });
+  return toBase64(
+    checked(() => wasm.joinWrapped(to.kind, to.vault, to.salt, nonce, new Uint8Array(sealed))),
+  );
+}
+
+async function unwrapKey(
+  parts: CopyParts,
+  method: string,
+  under: CryptoKey,
+  as: "AES-GCM" | "HKDF",
+  readable: boolean,
+  uses: KeyUsage[],
+): Promise<CryptoKey> {
+  const wasm = await core();
+  const additionalData = owned(
+    checked(() => wasm.wrapBinding(parts.kind, parts.vault, parts.salt, method)),
+  );
+  try {
+    return await crypto.subtle.unwrapKey(
+      "raw",
+      parts.sealed,
+      under,
+      { name: AES, iv: parts.nonce, additionalData },
+      as,
+      readable,
+      uses,
+    );
+  } catch {
+    throw new VaultError("wrong_unlock");
+  }
+}
+
+/**
+ * For `device.ts`: the browser key to keep here, and the session key wrapped
+ * under a key that also stays here.
+ */
+export async function splitForDevice(
+  copy: WrappedCopy,
+  using: Unlocker,
+  device: string,
+  under: CryptoKey,
+): Promise<{ vault: string; browser: CryptoKey; blob: string }> {
+  const { vault, source } = await openCopy(copy, using);
+  const session = await vaultKey("session", vault, source, true);
+  const salt = new Uint8Array(SALT_BYTES);
+  const kind = KIND_BYTE.device;
+  const blob = await wrapKey({ kind, vault, salt, method: device, key: session, under });
+  return { vault, browser: await vaultKey("browser", vault, source, false), blob };
+}
+
+/** What a browser keeps for a vault: `browser` is a vault key, `under` opens the blob. */
+export interface DeviceKeys {
+  id: string;
+  browser: CryptoKey;
+  under: CryptoKey;
+}
+
+export async function openWithDevice(
+  blob: string,
+  find: (vault: string) => Promise<DeviceKeys | undefined>,
+): Promise<OpenVault | undefined> {
+  const parts = await readCopy(blob);
+  if (parts.kind !== KIND_BYTE.device) throw new VaultError("wrong_unlock");
+  const device = await find(parts.vault);
+  if (!device) return undefined;
+  const session = await unwrapKey(parts, device.id, device.under, AES, false, [
+    "wrapKey",
+    "unwrapKey",
+  ]);
+  return new OpenVault(parts.vault, { browser: device.browser, session });
+}

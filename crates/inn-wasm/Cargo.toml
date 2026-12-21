@@ -11,8 +11,12 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 inn-picture.workspace = true
+inn-vault.workspace = true
+js-sys = "0.3"
+uuid.workspace = true
 # The command line tool must match exactly: see scripts/build-wasm.sh.
 wasm-bindgen = "=0.2.130"
+zeroize = "1"
 
 [lints]
 workspace = true
