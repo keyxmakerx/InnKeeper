@@ -2,10 +2,10 @@ import { type Bytes, fromBase64, randomBytes, toBase64 } from "./bytes";
 import { core } from "./core";
 import { VaultError } from "./error";
 import { hashPassword } from "./passwordHash";
+import { acceptPassword, passwordStrength } from "./strength";
 import { type Unlocker, unlocker } from "./unlocker";
 import { copySalt } from "./vault";
 
-export const SHORTEST_PASSWORD = 14;
 const SALT_BYTES = 16;
 
 /** What the server keeps for a password, and hands back when signing in starts. */
@@ -23,13 +23,19 @@ export interface PasswordKeys extends PasswordSetup {
   unlocker: Unlocker;
 }
 
-/** For signing up and for changing a password. */
-export async function newPassword(password: string): Promise<PasswordKeys> {
-  // Counts whole characters, so an emoji is one and not two.
-  if ([...password.normalize("NFKC")].length < SHORTEST_PASSWORD) {
-    throw new VaultError("password_too_short");
-  }
-  return derive(password, randomBytes(SALT_BYTES), (await core()).passwordKdf());
+/**
+ * For signing up and for changing a password. Throws `weak_password` if
+ * `passwordStrength` says no; pass the same `personal` words to both.
+ */
+export async function newPassword(
+  password: string,
+  personal: readonly string[] = [],
+): Promise<PasswordKeys> {
+  const { strong } = await passwordStrength(password, personal);
+  if (!strong) throw new VaultError("weak_password");
+  const keys = await derive(password, randomBytes(SALT_BYTES), (await core()).passwordKdf());
+  acceptPassword(keys.unlocker);
+  return keys;
 }
 
 /** For signing in. */
@@ -57,6 +63,8 @@ export async function oldPasswordUnlocker(password: string, copy: string): Promi
 
 async function derive(password: string, salt: Bytes, kdf: number): Promise<PasswordKeys> {
   const wasm = await core();
+  // The core reads this as one byte, so 257 would reach it as 1.
+  if (kdf !== wasm.passwordKdf()) throw new VaultError("unsupported");
   const root = await hashPassword({ password: password.normalize("NFKC"), salt, kdf });
   const opener = await unlocker("password", root, salt);
   root.fill(0);

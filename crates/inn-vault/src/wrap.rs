@@ -2,9 +2,18 @@ use uuid::Uuid;
 
 use crate::{Error, ID_LEN, KEY_LEN, NONCE_LEN, PASSWORD_KDF, SALT_LEN, TAG_LEN, take};
 
-/// First byte of a wrapped vault key: the format and its version.
+/// First byte of a wrapped key: the format and its version.
 pub const WRAP_FORMAT: u8 = 0x11;
 const HEADER_LEN: usize = 3 + ID_LEN + SALT_LEN;
+
+/// The vault key itself encrypts nothing but gives two keys by HKDF, with the
+/// vault id as salt. Every record needs both. This one stays in the browser,
+/// where script can use it but not read it.
+pub const BROWSER_KEY_LABEL: &str = "innkeeper/v1/browser-key";
+
+/// The other one. Between page loads the server's session holds it, wrapped
+/// under a key kept in the browser.
+pub const SESSION_KEY_LABEL: &str = "innkeeper/v1/session-key";
 
 /// What opens a wrapped copy of the vault key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +22,8 @@ pub enum UnlockKind {
     Password = 1,
     Passkey = 2,
     Recovery = 3,
-    /// A key kept in this browser, so a reload does not ask again.
+    /// A key kept in this browser, so a reload does not ask again. Its copy
+    /// holds the session key and not the vault key.
     Device = 4,
 }
 

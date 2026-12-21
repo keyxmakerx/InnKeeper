@@ -3,8 +3,9 @@
  * explains the formats and the usual order of calls.
  */
 export { fromBase64, toBase64 } from "./bytes";
-export { forgetDevice, keepOnDevice, reopenOnDevice } from "./device";
+export { keepOnDevice, lockVault, noteActivity, reopenOnDevice } from "./device";
 export { VaultError, type VaultErrorCode } from "./error";
+export { onLock } from "./lock";
 export { type PasskeyAnswer, passkeyExtensions, readPasskey } from "./passkey";
 export {
   enterPassword,
@@ -12,8 +13,8 @@ export {
   oldPasswordUnlocker,
   type PasswordKeys,
   type PasswordSetup,
-  SHORTEST_PASSWORD,
 } from "./password";
+export { type PasswordStrength, passwordStrength, SHORTEST_PASSWORD } from "./strength";
 export { newRecoveryCode, recoveryUnlocker, type Unlocker, type UnlockKind } from "./unlocker";
 export {
   addUnlocker,

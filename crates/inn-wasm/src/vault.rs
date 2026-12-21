@@ -1,12 +1,18 @@
 //! Bindings for `inn-vault`. A refused value throws the error's code as a
 //! string.
+//!
+//! Freed WebAssembly memory keeps its bytes. So secrets and content never cross
+//! as `Vec`, `String` or slices, whose buffers nobody wipes: they are copied
+//! out of and into JavaScript by hand, on this side in `Zeroizing`.
 
 use inn_vault::{
-    Error, KEY_LEN, NONCE_LEN, PASSWORD_KDF, Part, Place, SealedRecord, TAG_LEN, UnlockKind,
-    WrapHeader, WrappedKey,
+    BROWSER_KEY_LABEL, Error, NONCE_LEN, PASSWORD_KDF, Part, Place, SESSION_KEY_LABEL,
+    SealedRecord, TWICE_SEALED_LEN, UnlockKind, WrapHeader, WrappedKey,
 };
+use js_sys::{JsString, Uint8Array};
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
+use zeroize::{Zeroize, Zeroizing};
 
 fn thrown(error: Error) -> JsValue {
     JsValue::from_str(error.code())
@@ -20,6 +26,28 @@ fn id(text: &str) -> Result<Uuid, JsValue> {
     Uuid::try_parse(text).map_err(|_| thrown(Error::Malformed))
 }
 
+fn private(bytes: &Uint8Array) -> Zeroizing<Vec<u8>> {
+    Zeroizing::new(bytes.to_vec())
+}
+
+/// Runs `work`, then clears the part of the stack it used. Values that moved
+/// between functions leave copies there that `Zeroizing` does not reach.
+fn leaving_nothing<T>(work: impl FnOnce() -> T) -> T {
+    #[inline(never)]
+    fn run<T>(work: impl FnOnce() -> T) -> T {
+        work()
+    }
+    #[inline(never)]
+    fn wipe() {
+        let mut used = [0u8; 8 * 1024];
+        used.zeroize();
+        std::hint::black_box(&mut used);
+    }
+    let result = run(work);
+    wipe();
+    result
+}
+
 /// The Argon2id settings a new password uses.
 #[wasm_bindgen(js_name = passwordKdf)]
 pub fn password_kdf() -> u8 {
@@ -28,14 +56,25 @@ pub fn password_kdf() -> u8 {
 
 /// Slow, and uses 64 MiB. Run it in the password worker.
 #[wasm_bindgen(js_name = passwordRoot)]
-pub fn password_root(password: &str, salt: &[u8], kdf: u8) -> Result<Vec<u8>, JsValue> {
-    let root = inn_vault::password_root(password, &fixed(salt)?, kdf).map_err(thrown)?;
-    Ok(root.to_vec())
+pub fn password_root(password: &JsString, salt: &[u8], kdf: u8) -> Result<Uint8Array, JsValue> {
+    let password = Zeroizing::new(String::from(password));
+    let root = inn_vault::password_root(&password, &fixed(salt)?, kdf).map_err(thrown)?;
+    Ok(Uint8Array::from(root.as_slice()))
 }
 
 #[wasm_bindgen(js_name = authLabel)]
 pub fn auth_label() -> String {
     inn_vault::AUTH_LABEL.to_owned()
+}
+
+#[wasm_bindgen(js_name = sessionKeyLabel)]
+pub fn session_key_label() -> String {
+    SESSION_KEY_LABEL.to_owned()
+}
+
+#[wasm_bindgen(js_name = browserKeyLabel)]
+pub fn browser_key_label() -> String {
+    BROWSER_KEY_LABEL.to_owned()
 }
 
 /// Undefined for a device key, which is used without HKDF.
@@ -46,14 +85,20 @@ pub fn unlock_label(kind: u8) -> Result<Option<String>, JsValue> {
 }
 
 #[wasm_bindgen(js_name = recoveryCode)]
-pub fn recovery_code(secret: &[u8]) -> Result<String, JsValue> {
-    Ok(inn_vault::recovery_code(&fixed(secret)?).to_string())
+pub fn recovery_code(secret: &Uint8Array) -> Result<JsString, JsValue> {
+    leaving_nothing(|| {
+        let secret = Zeroizing::new(fixed(&private(secret))?);
+        Ok(JsString::from(inn_vault::recovery_code(&secret).as_str()))
+    })
 }
 
 #[wasm_bindgen(js_name = recoverySecret)]
-pub fn recovery_secret(code: &str) -> Result<Vec<u8>, JsValue> {
-    let secret = inn_vault::recovery_secret(code).map_err(thrown)?;
-    Ok(secret.to_vec())
+pub fn recovery_secret(code: &JsString) -> Result<Uint8Array, JsValue> {
+    leaving_nothing(|| {
+        let code = Zeroizing::new(String::from(code));
+        let secret = inn_vault::recovery_secret(&code).map_err(thrown)?;
+        Ok(Uint8Array::from(secret.as_slice()))
+    })
 }
 
 fn header(kind: u8, vault: &str, salt: &[u8]) -> Result<WrapHeader, JsValue> {
@@ -122,10 +167,11 @@ impl WrappedParts {
     }
 }
 
-/// The associated data for a record's key (`body` false) or its content.
+/// The associated data for one part of a record: 1 for its key, 2 for the outer
+/// layer around that, 3 for the content.
 #[wasm_bindgen(js_name = recordBinding)]
 pub fn record_binding(
-    body: bool,
+    part: u8,
     vault: &str,
     collection: &str,
     record: &str,
@@ -139,24 +185,33 @@ pub fn record_binding(
         parent: parent.as_deref().map(id).transpose()?,
         version,
     };
-    Ok(place.binding(if body { Part::Body } else { Part::Key }))
+    let part = match part {
+        1 => Part::Key,
+        2 => Part::Outer,
+        3 => Part::Body,
+        _ => return Err(thrown(Error::Malformed)),
+    };
+    Ok(place.binding(part))
 }
 
 #[wasm_bindgen(js_name = padContent)]
-pub fn pad_content(content: &[u8]) -> Result<Vec<u8>, JsValue> {
-    let padded = inn_vault::pad(content).map_err(thrown)?;
-    Ok(padded.to_vec())
+pub fn pad_content(content: &Uint8Array) -> Result<Uint8Array, JsValue> {
+    let padded = inn_vault::pad(&private(content)).map_err(thrown)?;
+    Ok(Uint8Array::from(padded.as_slice()))
 }
 
 #[wasm_bindgen(js_name = unpadContent)]
-pub fn unpad_content(padded: &[u8]) -> Result<Vec<u8>, JsValue> {
-    inn_vault::unpad(padded).map(<[u8]>::to_vec).map_err(thrown)
+pub fn unpad_content(padded: &Uint8Array) -> Result<Uint8Array, JsValue> {
+    let padded = private(padded);
+    let content = inn_vault::unpad(&padded).map_err(thrown)?;
+    Ok(Uint8Array::from(content))
 }
 
 #[wasm_bindgen(js_name = joinRecord)]
 pub fn join_record(
     vault: &str,
     key_nonce: &[u8],
+    outer_nonce: &[u8],
     sealed_key: &[u8],
     body_nonce: &[u8],
     sealed_body: &[u8],
@@ -164,6 +219,7 @@ pub fn join_record(
     let record = SealedRecord {
         vault: id(vault)?,
         key_nonce: fixed(key_nonce)?,
+        outer_nonce: fixed(outer_nonce)?,
         sealed_key: fixed(sealed_key)?,
         body_nonce: fixed(body_nonce)?,
         sealed_body,
@@ -176,7 +232,8 @@ pub fn join_record(
 pub struct RecordParts {
     vault: Uuid,
     key_nonce: [u8; NONCE_LEN],
-    sealed_key: [u8; KEY_LEN + TAG_LEN],
+    outer_nonce: [u8; NONCE_LEN],
+    sealed_key: [u8; TWICE_SEALED_LEN],
     body_nonce: [u8; NONCE_LEN],
     sealed_body: Vec<u8>,
 }
@@ -189,6 +246,7 @@ impl RecordParts {
         Ok(Self {
             vault: record.vault,
             key_nonce: record.key_nonce,
+            outer_nonce: record.outer_nonce,
             sealed_key: record.sealed_key,
             body_nonce: record.body_nonce,
             sealed_body: record.sealed_body.to_vec(),
@@ -203,6 +261,11 @@ impl RecordParts {
     #[wasm_bindgen(getter, js_name = keyNonce)]
     pub fn key_nonce(&self) -> Vec<u8> {
         self.key_nonce.to_vec()
+    }
+
+    #[wasm_bindgen(getter, js_name = outerNonce)]
+    pub fn outer_nonce(&self) -> Vec<u8> {
+        self.outer_nonce.to_vec()
     }
 
     #[wasm_bindgen(getter, js_name = sealedKey)]

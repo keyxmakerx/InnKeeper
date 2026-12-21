@@ -100,12 +100,15 @@ password      -> Argon2id (64 MiB, t=3, p=1) -> HKDF "innkeeper/v1/auth"   -> se
                                              -> HKDF "innkeeper/v1/unlock" -> wraps the vault key
 passkey PRF   -> HKDF "innkeeper/v1/passkey"  -> wraps the vault key (one copy per passkey)
 recovery code -> HKDF "innkeeper/v1/recovery" -> wraps the vault key
-vault key     -> wraps a random key per record
+vault key     -> HKDF -> browser key + session key -> both wrap a random key per record
 ```
 
 - The browser makes one random 256-bit **vault key** per user, with a random
   **vault id**. The server stores only wrapped copies. Adding or removing an
   unlock method never re-encrypts content.
+- The vault key gives two keys, and every record needs both. The browser key
+  never leaves the browser and cannot be read out. The session key is the half
+  the server's session holds, wrapped.
 - Records use AES-256-GCM with a fresh random nonce. Vault id, record id,
   collection, parent, version and format are bound in, so records cannot be
   swapped, relabelled or moved to another chat. The version is the one the write
@@ -119,7 +122,8 @@ vault key     -> wraps a random key per record
 - The server stores HMAC-SHA-256 of the sign-in half under its own secret. It
   answers unknown emails with a stable made-up salt, so nobody can test which
   addresses have accounts. The browser refuses weak Argon2id settings.
-- Passwords need 14 or more characters and a strength check in the browser.
+- Passwords need 14 or more characters and must pass a strength check. The vault
+  itself refuses weak ones, so no screen can skip it.
 - **`credential.toJSON()` contains the passkey's unlock secret.** Delete
   `clientExtensionResults` before anything is sent. A test must prove it.
 - After creating a passkey, sign in with it once and check that it opens the
@@ -127,9 +131,10 @@ vault key     -> wraps a random key per record
   still signs in, and the password or recovery code does the unlocking.
 - Every account has two ways to unlock, one of them the recovery code
   **[default]**.
-- Between page loads, a non-extractable key in the browser opens a wrapped vault
-  key held in the server's session row. Neither half is enough alone. It locks
-  after 12 idle hours unless the device is trusted **[default]**.
+- Between page loads, the browser keeps the browser key and a second key that
+  opens the session key held in the server's session row. Neither side is enough
+  alone. It locks after 12 idle hours unless the device is trusted
+  **[default]**. Locking reaches every open tab.
 - Approving a new device passes its public key by QR code, never through the
   server.
 - Emailed reset: single-use token, 30 minutes, stored hashed. It asks for the

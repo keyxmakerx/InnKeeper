@@ -2,7 +2,8 @@ import type { Bytes } from "./bytes";
 import { type Unlocker, unlocker } from "./unlocker";
 
 /**
- * Add this to the options of `navigator.credentials.create` and `.get`. It asks
+ * Add this to the options of `navigator.credentials.create` and `.get`, and set
+ * `userVerification: "required"` in both, or `readPasskey` gives no unlocker. It asks
  * the passkey for its unlock secret, which differs for every passkey. The input
  * is fixed for good: changing it would lock people out.
  */
@@ -15,7 +16,8 @@ export interface PasskeyAnswer {
   json: Record<string, unknown>;
   /**
    * Opens the vault. Missing if this passkey cannot do that; many give nothing
-   * when they are created, and only answer at a sign-in.
+   * when they are created, and only answer at a sign-in. Also missing if the
+   * passkey did not check a fingerprint, face or PIN.
    */
   unlocker?: Unlocker;
 }
@@ -30,12 +32,25 @@ export async function readPasskey(credential: PublicKeyCredential): Promise<Pass
   const { id, rawId, type, authenticatorAttachment, response } = credential.toJSON();
   const json = { id, rawId, type, authenticatorAttachment, response };
 
+  // Without that check the passkey could be anyone's who holds the device, and it
+  // answers with a different secret.
+  if (!personWasChecked(credential.response)) return { json };
+
   const first = credential.getClientExtensionResults().prf?.results?.first;
   const secret = first === undefined ? undefined : copyOf(first);
   if (secret?.length !== 32) return { json };
   const opener = await unlocker("passkey", secret);
   secret.fill(0);
   return { json, unlocker: opener };
+}
+
+/** Reads the "user verified" flag, which follows a 32-byte hash. */
+function personWasChecked(response: AuthenticatorResponse): boolean {
+  const data =
+    "authenticatorData" in response
+      ? (response as AuthenticatorAssertionResponse).authenticatorData
+      : (response as AuthenticatorAttestationResponse).getAuthenticatorData();
+  return ((new Uint8Array(data)[32] ?? 0) & 0x04) !== 0;
 }
 
 function copyOf(source: BufferSource): Bytes {

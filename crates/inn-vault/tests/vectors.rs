@@ -71,13 +71,24 @@ fn record(collection: &str, id: Uuid, parent: Option<Uuid>, version: u32, text: 
         parent,
         version,
     };
-    let (key, key_nonce, body_nonce) = (from::<KEY_LEN>(0x80), from(0xc0), from(0xd0));
-    let sealed_key = encrypt(&from(0x40), &key_nonce, &key, &place.binding(Part::Key));
+    let vault_key = from::<KEY_LEN>(0x40);
+    let session_key = hkdf(&vault_key, VAULT.as_bytes(), SESSION_KEY_LABEL);
+    let browser_key = hkdf(&vault_key, VAULT.as_bytes(), BROWSER_KEY_LABEL);
+    let key = from::<KEY_LEN>(0x80);
+    let (key_nonce, outer_nonce, body_nonce) = (from(0xc0), from(0xe0), from(0xd0));
+    let inner = encrypt(&session_key, &key_nonce, &key, &place.binding(Part::Key));
+    let sealed_key = encrypt(
+        &browser_key,
+        &outer_nonce,
+        &inner,
+        &place.binding(Part::Outer),
+    );
     let padded = pad(text.as_bytes()).unwrap();
     let sealed_body = encrypt(&key, &body_nonce, &padded, &place.binding(Part::Body));
     let blob = SealedRecord {
         vault: VAULT,
         key_nonce,
+        outer_nonce,
         sealed_key: sealed_key.try_into().unwrap(),
         body_nonce,
         sealed_body: &sealed_body,

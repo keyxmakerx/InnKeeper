@@ -30,7 +30,17 @@ change means a new format byte, with this version still readable.
   12-bit check that catches typing mistakes. The check is the first 12 bits of
   `SHA-256("innkeeper/v1/recovery-check" + the 16 bytes)`.
 
-## A wrapped copy of the vault key: 95 bytes
+### Two keys from one
+
+The vault key encrypts no records itself. It gives two keys, each
+`HKDF-SHA-256(vault key, 16-byte vault id, label)`, and every record needs both:
+
+| Key | Label | Between page loads |
+|---|---|---|
+| Browser key | `innkeeper/v1/browser-key` | In this browser, where script can use it but not read it |
+| Session key | `innkeeper/v1/session-key` | In the server's session, wrapped under a key in this browser |
+
+## A wrapped copy: 95 bytes
 
 | Bytes | Field |
 |---|---|
@@ -40,19 +50,20 @@ change means a new format byte, with this version still readable.
 | 16 | Vault id |
 | 16 | Salt, zero for kind 4 |
 | 12 | Nonce |
-| 48 | Vault key and tag, AES-256-GCM |
+| 48 | Vault key and tag, AES-256-GCM. For kind 4, the session key instead |
 
 Bound data: `innkeeper/wrap`, every byte before the nonce, then the 16-byte
 method id. The method id is random and made in the browser for each copy.
 
-## A record: 105 bytes more than its padded content
+## A record: 133 bytes more than its padded content
 
 | Bytes | Field |
 |---|---|
 | 1 | Format, `0x21` |
 | 16 | Vault id |
-| 12 | Nonce for the record key |
-| 48 | Record key and tag, under the vault key |
+| 12 | Nonce for the inner layer |
+| 12 | Nonce for the outer layer |
+| 64 | Record key, encrypted under the session key, and that result encrypted under the browser key. Each layer adds a tag |
 | 12 | Nonce for the content |
 | rest | Padded content and tag, under the record key |
 
@@ -60,13 +71,13 @@ Each write has a new record key. Padded content is a 4-byte big-endian length,
 the content, then zeros up to 256 bytes, a power of two up to 64 KB, or a
 multiple of 64 KB. The limit is 64 MB.
 
-Bound data, for both the key and the content:
+Bound data, for both layers and for the content:
 
 | Bytes | Field |
 |---|---|
 | 16 | `innkeeper/record` |
 | 1 | `0x21` |
-| 1 | 1 for the record key, 2 for the content |
+| 1 | 1 for the inner layer, 2 for the outer layer, 3 for the content |
 | 16 | Vault id |
 | 16 | Record id |
 | 1 | 1 if there is a parent, otherwise 0 |
@@ -81,14 +92,28 @@ picture gets a new id.
 
 Everything comes from `web/src/app/vault`.
 
+- **Choose a password.** `passwordStrength` judges it as the person types, with
+  their email address and name as `personal` words. Its word lists load on first
+  use, about 1.7 MB (0.85 MB compressed). `newPassword` runs the same check and
+  refuses a weak one, and a new copy can be made only with what `newPassword`
+  returned. "Start fresh" therefore needs a new password too.
 - **Sign up.** `newPassword`, `newRecoveryCode`, then `createVault` with both.
   Send `signIn`, `salt`, `kdf` and the copies.
 - **Sign in.** `enterPassword` with the salt and settings number from the
   server. Send `signIn`, get the copies back, then `openVault`.
+- **Check which vault.** A server can hand back an old copy. Remember the current
+  vault id in the browser. If a sign-in opens a different one without the person
+  having started fresh, warn them and do not write to it.
 - **Stay unlocked.** `keepOnDevice` returns the blob for the session row. After a
-  reload, `reopenOnDevice` takes it back. Undefined means unlock again. Call
-  `forgetDevice` on signing out and on locking.
-- **Add a passkey.** Pass `passkeyExtensions()` to `create` and to `get`. Give
+  reload, `reopenOnDevice` takes it back. Undefined means unlock again. The
+  browser's half expires after 12 idle hours, or never if you pass `Infinity` for
+  a trusted device. Call `noteActivity` whenever the person does something.
+- **Lock or sign out.** `lockVault` locks every open tab and forgets the browser's
+  half. Use `onLock` to clear the screen, because text already shown is outside
+  the vault. An `OpenVault` that was locked throws `locked`.
+- **Add a passkey.** Pass `passkeyExtensions()` to `create` and to `get`, and set
+  `userVerification: "required"` in both. `readPasskey` gives no unlocker if the
+  passkey did not check a fingerprint, face or PIN. Give
   every result to `readPasskey` and send only its `json`. Sign in with the new
   passkey once, pass that `unlocker` to `addUnlocker`, and store the copy once
   `openVault` has opened it. No `unlocker` means this passkey cannot unlock.
@@ -104,6 +129,20 @@ from before a "start fresh": show it as locked, not broken.
 - A server that deletes records, or returns an older version of one together with
   its old version number.
 - Altered page code, as described in section 1 of `architecture.md`.
-- Weak passwords, once someone has a copy of the database.
-- Injected script while the vault is open. It could not read the vault key, but
-  it could use it.
+- Weak passwords, once someone has a copy of the database. The strength check
+  asks for about a million million guesses, as estimated by zxcvbn. That is an
+  estimate, not a promise.
+- **An old way to unlock, together with an old copy.** Changing a password,
+  removing a passkey or replacing a recovery code does not change the vault key.
+  Someone with the old password and an old copy, such as one from a backup, can
+  open everything, including what was written later. Screens must not say that a
+  new password locks an intruder out. A "change my vault key" function is
+  planned for the first version.
+- **Injected script while the vault is open.** It can read everything the person
+  has at that moment, and take away the keys of every record that exists. It can
+  also plant records. It cannot take away the browser key, so records written
+  after it is gone stay closed to it. If it is running at the moment of
+  unlocking, it can take the password, code or vault key itself, and then nothing
+  written later is safe either.
+- What is left in the browser's own memory. The vault clears its copies where it
+  can, but JavaScript cannot promise that text is gone.

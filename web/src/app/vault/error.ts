@@ -9,7 +9,10 @@ export type VaultErrorCode =
   | "unsupported"
   /** A recovery code with a missing or mistyped character. */
   | "recovery_code"
-  | "password_too_short"
+  /** Too short or too easy to guess: ask `passwordStrength` why. */
+  | "weak_password"
+  /** The vault was locked, here or in another tab. */
+  | "locked"
   | "too_large"
   /** The password worker could not start or stopped early. */
   | "worker";

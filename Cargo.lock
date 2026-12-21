@@ -822,8 +822,10 @@ name = "inn-wasm"
 version = "0.1.0"
 dependencies = [
  "inn-vault",
+ "js-sys",
  "uuid",
  "wasm-bindgen",
+ "zeroize",
 ]
 
 [[package]]

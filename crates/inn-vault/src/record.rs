@@ -5,6 +5,8 @@ use crate::{Error, ID_LEN, KEY_LEN, NONCE_LEN, TAG_LEN, take};
 
 /// First byte of an encrypted record: the format and its version.
 pub const RECORD_FORMAT: u8 = 0x21;
+/// A record key with the tags of both layers.
+pub const TWICE_SEALED_LEN: usize = KEY_LEN + 2 * TAG_LEN;
 const LENGTH_LEN: usize = 4;
 const SMALLEST: usize = 256;
 const STEP: usize = 64 * 1024;
@@ -23,14 +25,16 @@ pub struct Place<'a> {
     pub version: u32,
 }
 
-/// The two things encrypted for each record.
+/// The three things encrypted for each record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Part {
-    /// The record's own random key, under the vault key.
+    /// The record's own random key, under the session key.
     Key = 1,
+    /// The result of that, under the browser key.
+    Outer = 2,
     /// The padded content, under the record's key.
-    Body = 2,
+    Body = 3,
 }
 
 impl Place<'_> {
@@ -58,20 +62,23 @@ impl Place<'_> {
 pub struct SealedRecord<'a> {
     pub vault: Uuid,
     pub key_nonce: [u8; NONCE_LEN],
-    pub sealed_key: [u8; KEY_LEN + TAG_LEN],
+    pub outer_nonce: [u8; NONCE_LEN],
+    /// The record key, encrypted twice. See [`crate::SESSION_KEY_LABEL`].
+    pub sealed_key: [u8; TWICE_SEALED_LEN],
     pub body_nonce: [u8; NONCE_LEN],
     pub sealed_body: &'a [u8],
 }
 
 impl<'a> SealedRecord<'a> {
     /// Bytes added to the padded content, tag included.
-    pub const OVERHEAD: usize = 1 + ID_LEN + 2 * NONCE_LEN + KEY_LEN + 2 * TAG_LEN;
+    pub const OVERHEAD: usize = 1 + ID_LEN + 3 * NONCE_LEN + TWICE_SEALED_LEN + TAG_LEN;
 
     pub fn to_bytes(&self) -> Vec<u8> {
         [
             [RECORD_FORMAT].as_slice(),
             self.vault.as_bytes(),
             &self.key_nonce,
+            &self.outer_nonce,
             &self.sealed_key,
             &self.body_nonce,
             self.sealed_body,
@@ -87,6 +94,7 @@ impl<'a> SealedRecord<'a> {
         Ok(Self {
             vault: Uuid::from_bytes(take(&mut bytes)?),
             key_nonce: take(&mut bytes)?,
+            outer_nonce: take(&mut bytes)?,
             sealed_key: take(&mut bytes)?,
             body_nonce: take(&mut bytes)?,
             sealed_body: bytes,
@@ -173,16 +181,17 @@ mod tests {
         let record = SealedRecord {
             vault: Uuid::from_bytes([1; 16]),
             key_nonce: [2; 12],
-            sealed_key: [3; 48],
+            outer_nonce: [6; 12],
+            sealed_key: [3; 64],
             body_nonce: [4; 12],
             sealed_body: &[5; 272],
         };
         let bytes = record.to_bytes();
         assert_eq!(bytes.len(), SealedRecord::OVERHEAD + 256);
-        assert_eq!(SealedRecord::OVERHEAD, 105);
+        assert_eq!(SealedRecord::OVERHEAD, 133);
         assert_eq!(SealedRecord::from_bytes(&bytes), Ok(record));
         assert_eq!(
-            SealedRecord::from_bytes(&bytes[..88]),
+            SealedRecord::from_bytes(&bytes[..116]),
             Err(Error::Malformed)
         );
         assert_eq!(SealedRecord::from_bytes(&[0x22]), Err(Error::Unsupported));
@@ -201,6 +210,7 @@ mod tests {
         let bindings = [
             place.binding(Part::Body),
             place.binding(Part::Key),
+            place.binding(Part::Outer),
             Place {
                 vault: other,
                 ..place

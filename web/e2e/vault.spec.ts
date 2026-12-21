@@ -1,12 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import type { PasswordSetup, Place, WrappedCopy } from "../src/app/vault";
+import type { OpenVault, PasswordSetup, Place, WrappedCopy } from "../src/app/vault";
 import type {} from "./vault/main";
 
 test.use({ baseURL: "http://localhost:8090" });
 
-const PASSWORD = "a made-up test passphrase";
+const PASSWORD = "nine paper boats on a grey canal";
 const NOTE = "The tide went out at noon.";
 const PLACE: Place = {
   collection: "message",
@@ -42,7 +42,7 @@ test("the vault test page is not in the built app", () => {
   expect(marked(resolve(web, "dist"))).toEqual([]);
 });
 
-test("a password vault survives a reload, and signing out closes it", async ({ page }) => {
+test("a password vault survives a reload, and locking closes it", async ({ page }) => {
   const problems = await open(page);
   const workers: string[] = [];
   let ended = 0;
@@ -82,7 +82,7 @@ test("a password vault survives a reload, and signing out closes it", async ({ p
         return new TextDecoder().decode(bytes);
       };
       const open = await read(kept.session);
-      await window.vault.forgetDevice();
+      await window.vault.lockVault();
       return { open, forgotten: (await read(kept.session)) === undefined };
     },
     { kept, place: PLACE },
@@ -106,7 +106,7 @@ test("a password vault survives a reload, and signing out closes it", async ({ p
   expect(problems).toEqual([]);
 });
 
-test("neither the browser's half nor the session's half gives up the key", async ({ page }) => {
+test("the keys kept in the browser cannot be read out", async ({ page }) => {
   await open(page);
   const stored = await page.evaluate(async () => {
     const { unlocker } = await window.vault.newRecoveryCode();
@@ -116,18 +116,81 @@ test("neither the browser's half nor the session's half gives up the key", async
       const request = indexedDB.open("innkeeper-vault");
       request.onsuccess = () => resolve(request.result);
     });
-    const devices = await new Promise<{ key: CryptoKey }[]>((resolve) => {
+    const devices = await new Promise<{ browser: CryptoKey; under: CryptoKey }[]>((resolve) => {
       const request = database.transaction("devices").objectStore("devices").getAll();
       request.onsuccess = () => resolve(request.result);
     });
-    const key = devices[0]!.key;
-    const exported = await crypto.subtle.exportKey("raw", key).then(
-      () => "exported",
-      () => "refused",
+    const keys = [devices[0]!.browser, devices[0]!.under];
+    const exported = await Promise.all(
+      keys.map((key) =>
+        crypto.subtle.exportKey("raw", key).then(
+          () => "exported",
+          () => "refused",
+        ),
+      ),
     );
-    return { count: devices.length, readable: key.extractable, exported };
+    // Nothing kept here may be able to produce the browser key again.
+    const uses = keys.map((key) => key.usages.toSorted());
+    return { count: devices.length, fields: Object.keys(devices[0]!).toSorted(), exported, uses };
   });
-  expect(stored).toEqual({ count: 1, readable: false, exported: "refused" });
+  expect(stored).toEqual({
+    count: 1,
+    fields: ["browser", "id", "idle", "under", "usedAt"],
+    exported: ["refused", "refused"],
+    uses: [
+      ["decrypt", "encrypt"],
+      ["unwrapKey", "wrapKey"],
+    ],
+  });
+});
+
+test("locking one tab locks them all, and an unused vault expires", async ({ context }) => {
+  const [here, there] = [await context.newPage(), await context.newPage()];
+  await open(here);
+  await open(there);
+  type Tab = Window & { left?: OpenVault; heard?: number };
+  const keep = (page: Page, idle: number) =>
+    page.evaluate(async (idle) => {
+      const { unlocker } = await window.vault.newRecoveryCode();
+      const { copies } = await window.vault.createVault([unlocker]);
+      return window.vault.keepOnDevice(copies[0]!, unlocker, idle);
+    }, idle);
+  const reopen = (page: Page, session: string) =>
+    page.evaluate(async (session) => {
+      const tab = window as Tab;
+      tab.left = await window.vault.reopenOnDevice(session);
+      window.vault.onLock(() => {
+        tab.heard = (tab.heard ?? 0) + 1;
+      });
+      return tab.left !== undefined;
+    }, session);
+
+  const session = await keep(here, 60_000);
+  expect(await reopen(there, session)).toBe(true);
+  await here.evaluate(() => window.vault.lockVault());
+  await there.waitForFunction(() => (window as Tab).left?.locked === true);
+  expect(await there.evaluate(() => (window as Tab).heard)).toBe(1);
+  expect(await reopen(there, session)).toBe(false);
+
+  // Loading any page clears what has expired, without anyone signing in.
+  await keep(here, 1);
+  const kept = () =>
+    here.evaluate(async () => {
+      const database = await new Promise<IDBDatabase>((resolve) => {
+        const request = indexedDB.open("innkeeper-vault");
+        request.onsuccess = () => resolve(request.result);
+      });
+      return new Promise<number>((resolve) => {
+        const request = database.transaction("devices").objectStore("devices").count();
+        request.onsuccess = () => {
+          database.close();
+          resolve(request.result);
+        };
+      });
+    });
+  expect(await kept()).toBe(1);
+  await here.reload();
+  await expect.poll(kept).toBe(0);
 });
 
 test("no script but the password worker can start", async ({ page }) => {
