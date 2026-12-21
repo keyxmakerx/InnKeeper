@@ -38,7 +38,7 @@ on them: tests put a `CurrentUser` on the request directly.
 | N. Library screens: browse, search, publish, creator page, copy and update | `web/src/app/library` | C, F, K |
 | O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
 | I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
-| J. Account: sign-up, unlock, recovery, security settings, encrypted backup | `web/src/app/account` | A, B, F |
+| J. Account: sign-up, unlock, recovery, security settings, encrypted backup. Remembers the current vault id and warns if a sign-in opens another (`vault-format.md`). "Start fresh" asks for a new password | `web/src/app/account` | A, B, F |
 
 ## Stage 3: before anyone else is invited
 
