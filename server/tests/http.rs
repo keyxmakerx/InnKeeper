@@ -62,6 +62,10 @@ async fn a_separate_admin_listener_hides_admin_from_the_public_one() {
         assert_eq!(public, StatusCode::NOT_FOUND, "public {path}");
         assert_eq!(get(admin, path).await.status(), StatusCode::OK, "{path}");
     }
+    // Someone probing for it still leaves a log line and gets the headers.
+    let headers = get(&inn.app, "/admin").await.headers().clone();
+    assert!(headers.contains_key("x-request-id"));
+    assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
     for path in ["/", "/api/health"] {
         let status = get(admin, path).await.status();
         assert_eq!(status, StatusCode::NOT_FOUND, "admin listener {path}");

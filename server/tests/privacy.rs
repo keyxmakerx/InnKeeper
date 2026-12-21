@@ -18,11 +18,19 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, ORIGIN, blob, inn, sign_up_body};
+use common::{Browser, Inn, ORIGIN, blob, inn, key, sign_up_body};
 use innkeeper_server::auth::invites;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use uuid::Uuid;
 
+const MARK: &str = "zebra-marker-7731";
+const EMAIL_MARK: &str = "heron-marker-5502";
+/// Inside the sign-in half of a password.
+const PROOF_MARK: &str = "otter-marker-4410";
+
+/// In what someone publishes, which may be stored but not logged.
+const PUBLIC_MARK: &str = "badger-marker-2264";
 /// Three by two pixels.
 const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAE0lEQVR4nGM8EaDRwAAFTAxIAAAp7gHEg3AQWwAAAABJRU5ErkJggg==";
 
@@ -42,16 +50,16 @@ impl Write for Captured {
 }
 
 /// Sends marked text through every place a request can carry it. New routes
-/// must be added here with their bodies.
+/// must be added here with a call that succeeds: `routes::assert_all_answered`
+/// fails until they are.
 #[tokio::test]
 async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
-    const MARK: &str = "zebra-marker-7731";
-    const EMAIL_MARK: &str = "heron-marker-5502";
     let log = Captured::default();
     let writer = log.clone();
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
         .with_writer(move || writer.clone())
+        .with_ansi(false)
         .finish();
     tracing::subscriber::set_global_default(subscriber).unwrap();
 
@@ -77,16 +85,48 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         }
     }
 
-    // Every accounts route, first with the mark in each field, then for real
-    // with the mark only in the email. An email may be stored but not logged.
-    let mut browser = Browser::new(&inn);
+    for path in ["/api/health", "/admin/api/health"] {
+        let request = Request::builder()
+            .uri(format!("{path}?q={MARK}"))
+            .header(header::COOKIE, format!("session={MARK}"))
+            .header(header::USER_AGENT, MARK)
+            .body(Body::from(MARK))
+            .unwrap();
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+    }
+    refused_account_calls(&mut Browser::new(&inn)).await;
+    real_account_calls(&inn).await;
+    library_calls(&inn).await;
+
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("request"), "the log was not captured");
+    for mark in [MARK, EMAIL_MARK, PROOF_MARK, PUBLIC_MARK] {
+        common::leaks::assert_absent("the log", logged.as_bytes(), mark);
+    }
+    common::routes::assert_all_answered(&logged);
+
+    let data: PathBuf = inn.dir.path().join("data");
+    for entry in fs::read_dir(data).unwrap() {
+        let path = entry.unwrap().path();
+        let bytes = fs::read(&path).unwrap();
+        // An email may be stored. What someone writes may not, and neither may
+        // the half of a password that signs in.
+        for mark in [MARK, PROOF_MARK] {
+            common::leaks::assert_absent(&path.display().to_string(), &bytes, mark);
+        }
+    }
+}
+
+/// Every accounts route that reads a body, with the mark in each field.
+async fn refused_account_calls(browser: &mut Browser) {
     let marked = json!({
         "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
         "trust_device": MARK, "keys": MARK,
         "key": { "id": MARK, "vault": MARK, "kind": MARK, "blob": MARK },
         "password": { "kdf": MARK, "salt": MARK, "proof": MARK },
     });
-    let posts = [
+    for path in [
         "/api/auth/invite",
         "/api/auth/sign-up",
         "/api/auth/password/hint",
@@ -95,92 +135,90 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         "/api/auth/confirm/password",
         "/api/auth/recovery/change",
         "/api/auth/sessions/end",
-        "/api/auth/sessions/end-others",
-        "/api/auth/sign-out",
-    ];
-    let gets = ["/api/auth/session", "/api/auth/sessions"];
-    for signed_in in [false, true] {
-        if signed_in {
-            let invite = invites::create(&inn.db).await.unwrap();
-            let email = format!("{EMAIL_MARK}@inn.example");
-            let body = sign_up_body(invite.expose(), &email);
-            assert_eq!(browser.post("/api/auth/sign-up", body).await.0, 200);
-            let again = invites::create(&inn.db).await.unwrap();
-            let body = sign_up_body(again.expose(), &email);
-            assert_eq!(browser.post("/api/auth/sign-up", body).await.0, 409);
-            for proof in [blob(1, 32), blob(9, 32)] {
-                let body = json!({ "email": email, "proof": proof, "trust_device": true });
-                browser.post("/api/auth/password/sign-in", body).await;
-            }
-            let body = json!({ "email": email });
-            browser.post("/api/auth/password/hint", body).await;
-        }
-        for path in gets {
-            browser.get(path).await;
-        }
-        browser.put("/api/auth/session/key", marked.clone()).await;
-        // Sign-out is last, so that the others are asked by a signed-in user.
-        for path in posts {
-            browser.post(path, marked.clone()).await;
-        }
+    ] {
+        let status = browser.post(path, marked.clone()).await.0;
+        assert!((400..500).contains(&status), "{path}");
     }
+    let status = browser.put("/api/auth/session/key", marked).await.0;
+    assert!((400..500).contains(&status));
+}
 
-    // The library. What is published may be stored, but never logged. What was
-    // refused may be neither.
-    const PUBLIC_MARK: &str = "otter-marker-2264";
-    let mut reader = Browser::new(&inn);
+/// Every accounts route used for real. The email and the sign-in half carry
+/// marks of their own, and each body carries the content mark in a field that
+/// the server does not know.
+async fn real_account_calls(inn: &Inn) {
+    let email = format!("{EMAIL_MARK}@inn.example");
+    let mut proof = PROOF_MARK.as_bytes().to_vec();
+    proof.resize(32, 0);
+    let proof = BASE64_STANDARD.encode(proof);
+
+    let post = async |browser: &mut Browser, path: &str, mut body: Value| {
+        body["note"] = MARK.into();
+        let (status, answer) = browser.post(&format!("/api/auth/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+        answer
+    };
+    let mut browser = Browser::new(inn);
+    let invite = invites::create(&inn.db).await.unwrap();
+    post(&mut browser, "invite", json!({ "invite": invite.expose() })).await;
+    let mut sign_up = sign_up_body(invite.expose(), &email);
+    sign_up["password"]["proof"] = proof.clone().into();
+    let account = post(&mut browser, "sign-up", sign_up).await;
+    let vault: Uuid = account["vault"].as_str().unwrap().parse().unwrap();
+    // Again as a signed-in user, whose bodies are read further.
+    refused_account_calls(&mut browser).await;
+
+    post(&mut browser, "password/hint", json!({ "email": email })).await;
+    let sign_in = json!({ "email": email, "proof": proof, "trust_device": true });
+    let mut other = Browser::new(inn);
+    post(&mut other, "password/sign-in", sign_in.clone()).await;
+    let answer = browser.get("/api/auth/sessions").await;
+    assert_eq!(answer.0, 200);
+    let sessions = answer.1;
+    let sessions = sessions.as_array().unwrap();
+    let elsewhere = sessions.iter().find(|s| s["current"] == false).unwrap();
+    post(
+        &mut browser,
+        "sessions/end",
+        json!({ "id": elsewhere["id"] }),
+    )
+    .await;
+    post(&mut browser, "sessions/end-others", json!({})).await;
+
+    let copy = json!({ "key": { "vault": vault, "blob": blob(5, 95) }, "note": MARK });
+    assert_eq!(browser.put("/api/auth/session/key", copy).await.0, 204);
+    assert_eq!(browser.get("/api/auth/session").await.0, 200);
+
+    post(&mut browser, "confirm/password", json!({ "proof": proof })).await;
+    let recovery = json!({ "key": key("recovery", vault, 6) });
+    post(&mut browser, "recovery/change", recovery).await;
+    let change = json!({
+        "password": { "kdf": 1, "salt": blob(8, 16), "proof": proof },
+        "key": key("password", vault, 6),
+    });
+    post(&mut browser, "password/change", change).await;
+    post(&mut browser, "sign-out", json!({})).await;
+
+    // A wrong password and a taken email take other paths through the code.
+    let mut wrong = sign_in;
+    wrong["proof"] = blob(9, 32).into();
+    assert_eq!(
+        browser.post("/api/auth/password/sign-in", wrong).await.0,
+        401
+    );
+    let invite = invites::create(&inn.db).await.unwrap();
+    let taken = sign_up_body(invite.expose(), &email);
+    assert_eq!(browser.post("/api/auth/sign-up", taken).await.0, 409);
+}
+
+/// Every library route, first refused with the content mark and then for real
+/// with the mark for published text.
+async fn library_calls(inn: &Inn) {
+    let mut reader = Browser::new(inn);
     let invite = invites::create(&inn.db).await.unwrap();
     let body = sign_up_body(invite.expose(), "reader@inn.example");
     assert_eq!(reader.post("/api/auth/sign-up", body).await.0, 200);
-    let pen = json!({ "name": PUBLIC_MARK });
-    let (status, pen) = reader.post("/api/library/creators/add", pen).await;
-    assert_eq!(status, 200);
-    let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
-    let (status, uploaded) = reader
-        .send_bytes(Method::PUT, "/api/library/pictures", picture)
-        .await;
-    assert_eq!(status, 200);
-    let uploaded: Value = serde_json::from_slice(&uploaded).unwrap();
-    let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
-    let (_, spare) = reader
-        .send_bytes(Method::PUT, "/api/library/pictures", picture)
-        .await;
-    let spare: Value = serde_json::from_slice(&spare).unwrap();
-    let mut item = json!({
-        "update": null, "creator": pen["id"], "kind": "scene", "name": PUBLIC_MARK,
-        "summary": PUBLIC_MARK, "tags": [PUBLIC_MARK], "explicit": false,
-        "pictures": [uploaded["id"]], "picture": 0, "note": PUBLIC_MARK,
-        "story": { "pieces": [{
-            "name": PUBLIC_MARK, "character": false, "age": null, "picture": null,
-            "sections": [{ "title": PUBLIC_MARK, "text": PUBLIC_MARK, "spoiler": true }],
-        }] },
-    });
-    let (status, published) = reader.post("/api/library/publish", item.clone()).await;
-    assert_eq!(status, 200);
-    item["private_note"] = MARK.into();
-    assert_eq!(reader.post("/api/library/publish", item).await.0, 400);
-    let id = json!({ "id": published["id"] });
-    for path in ["catalogue?since=0", "mine"] {
-        assert_eq!(reader.get(&format!("/api/library/{path}")).await.0, 200);
-    }
-    for (path, body) in [
-        ("item", id.clone()),
-        ("picture", json!({ "id": uploaded["id"] })),
-        (
-            "report",
-            json!({ "id": published["id"], "reason": "other" }),
-        ),
-        (
-            "creators/rename",
-            json!({ "id": pen["id"], "name": "otter marker 2264" }),
-        ),
-        ("withdraw", id),
-        ("pictures/discard", json!({ "id": spare["id"] })),
-        ("creators/delete", json!({ "id": pen["id"] })),
-    ] {
-        let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
-        assert!(matches!(status, 200 | 204), "{path}: {status}");
-    }
+
     let marked = json!({ "id": MARK, "name": MARK, "reason": MARK, "update": MARK });
     for path in [
         "item",
@@ -193,32 +231,59 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         "pictures/discard",
         "publish",
     ] {
-        reader
-            .post(&format!("/api/library/{path}"), marked.clone())
-            .await;
+        let path = format!("/api/library/{path}");
+        assert_eq!(reader.post(&path, marked.clone()).await.0, 400, "{path}");
     }
+    let pictures = "/api/library/pictures";
     let bytes = MARK.as_bytes().to_vec();
-    reader
-        .send_bytes(Method::PUT, "/api/library/pictures", bytes)
-        .await;
-    reader
-        .get(&format!("/api/library/catalogue?since={MARK}"))
-        .await;
+    assert_eq!(reader.send_bytes(Method::PUT, pictures, bytes).await.0, 400);
+    let wrong = format!("/api/library/catalogue?since={MARK}");
+    assert_eq!(reader.get(&wrong).await.0, 400);
 
-    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    assert!(logged.contains("request"), "the log was not captured");
-    assert!(!logged.contains(MARK), "content reached the log");
-    assert!(!logged.contains(EMAIL_MARK), "an email reached the log");
-    assert!(
-        !logged.contains(PUBLIC_MARK),
-        "a published item reached the log"
-    );
+    let mut uploaded = Vec::new();
+    for _ in 0..2 {
+        let bytes = BASE64_STANDARD.decode(PICTURE).unwrap();
+        let (status, answer) = reader.send_bytes(Method::PUT, pictures, bytes).await;
+        assert_eq!(status, 200);
+        let answer: Value = serde_json::from_slice(&answer).unwrap();
+        uploaded.push(json!({ "id": answer["id"] }));
+    }
+    let pen = json!({ "name": PUBLIC_MARK });
+    let (status, pen) = reader.post("/api/library/creators/add", pen).await;
+    assert_eq!(status, 200);
+    let mut item = json!({
+        "update": null, "creator": pen["id"], "level": "edge", "themes": [PUBLIC_MARK],
+        "pictures": [uploaded[0]["id"]], "note": PUBLIC_MARK,
+        "story": { "kinds": [], "body": "lorebook", "books": [{
+            "name": PUBLIC_MARK, "summary": PUBLIC_MARK, "picture": 0,
+            "tags": [PUBLIC_MARK], "look_back": null, "owner": null, "pieces": [],
+        }] },
+    });
+    let (status, published) = reader.post("/api/library/publish", item.clone()).await;
+    assert_eq!(status, 200);
+    item["private_note"] = MARK.into();
+    assert_eq!(reader.post("/api/library/publish", item).await.0, 400);
 
-    let data: PathBuf = inn.dir.path().join("data");
-    for entry in fs::read_dir(data).unwrap() {
-        let path = entry.unwrap().path();
-        let bytes = fs::read(&path).unwrap();
-        let found = bytes.windows(MARK.len()).any(|w| w == MARK.as_bytes());
-        assert!(!found, "content reached {}", path.display());
+    for path in ["catalogue?since=0", "mine"] {
+        assert_eq!(reader.get(&format!("/api/library/{path}")).await.0, 200);
+    }
+    let id = json!({ "id": published["id"] });
+    for (path, body) in [
+        ("item", id.clone()),
+        ("picture", uploaded[0].clone()),
+        ("pictures/discard", uploaded[1].clone()),
+        (
+            "report",
+            json!({ "id": published["id"], "reason": "other" }),
+        ),
+        (
+            "creators/rename",
+            json!({ "id": pen["id"], "name": "badger marker 2264" }),
+        ),
+        ("withdraw", id),
+        ("creators/delete", json!({ "id": pen["id"] })),
+    ] {
+        let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
     }
 }

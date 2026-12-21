@@ -6,12 +6,15 @@
 
 use std::collections::BTreeMap;
 
-use inn_protocol::{ErrorCode, LibraryItem, ReasonCount, ReportReason, ReportedItem};
+use inn_protocol::{
+    Correction, ErrorCode, LibraryItem, LibraryLevel, PublicStory, ReasonCount, ReportReason,
+    ReportedItem,
+};
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
 use super::{
-    store::{self, entries, entry, from_name, to_name},
+    store::{self, entries, entry, from_json, from_name, next_seq, to_json, to_name},
     today,
 };
 use crate::error::ApiError;
@@ -48,6 +51,7 @@ pub async fn reported(db: &SqlitePool) -> Result<Vec<ReportedItem>, ApiError> {
             .await?;
         items.push(ReportedItem {
             stopped: store::is_stopped(&mut tx, account).await?,
+            correction: store::correction(&row)?,
             entry,
             account,
             reasons,
@@ -68,6 +72,69 @@ pub async fn read(db: &SqlitePool, item: Uuid) -> Result<LibraryItem, ApiError> 
 pub async fn dismiss(db: &SqlitePool, item: Uuid) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM library_reports WHERE item_id = ?")
         .bind(item)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Puts an item that was marked wrongly at a higher level, or adds themes to it.
+/// Replaces any earlier correction, and an empty one takes it back. The creator
+/// sees it and keeps it in later revisions.
+///
+/// A conflict means that the item cannot have that level, because an age in it is
+/// empty or under 18. It can only be taken down then.
+pub async fn correct(db: &SqlitePool, new: &Correction) -> Result<(), ApiError> {
+    if !new.check() {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let (level, themes, pictures, story): (String, String, String, String) =
+        sqlx::query_as("SELECT level, themes, pictures, story FROM library_items WHERE id = ?")
+            .bind(new.id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ApiError(ErrorCode::NotFound))?;
+    let own: Vec<String> = from_json(&themes)?;
+    let (level, themes) = new.apply(from_name(&level)?, &own);
+    if !level.accepts(&themes) {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    let highest = store::highest_level(&mut tx).await?;
+    if new.level.is_some_and(|least| least > highest) {
+        return Err(ApiError(ErrorCode::Forbidden));
+    }
+    let pictures: Vec<Uuid> = from_json(&pictures)?;
+    let story: PublicStory = from_json(&story)?;
+    if story.check(level.is_explicit(), pictures.len()).is_err() {
+        return Err(ApiError(ErrorCode::Conflict));
+    }
+    sqlx::query("DELETE FROM library_corrections WHERE item_id = ?")
+        .bind(new.id)
+        .execute(&mut *tx)
+        .await?;
+    if new.level.is_some() || !new.themes.is_empty() {
+        sqlx::query("INSERT INTO library_corrections (item_id, level, themes) VALUES (?, ?, ?)")
+            .bind(new.id)
+            .bind(new.level.map(to_name).transpose()?)
+            .bind(to_json(&new.themes)?)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let seq = next_seq(&mut tx).await?;
+    sqlx::query("UPDATE library_items SET seq = ? WHERE id = ?")
+        .bind(seq)
+        .bind(new.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The highest level that new and updated items may have. Items that are already
+/// above it stay until they are taken down.
+pub async fn set_highest_level(db: &SqlitePool, level: LibraryLevel) -> Result<(), ApiError> {
+    sqlx::query("UPDATE library_settings SET highest_level = ?")
+        .bind(to_name(level)?)
         .execute(db)
         .await?;
     Ok(())

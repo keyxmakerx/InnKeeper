@@ -1,7 +1,7 @@
 use inn_picture::Format;
 use inn_protocol::{
-    CatalogueEntry, CataloguePage, Creator, ErrorCode, LibraryItem, MyLibrary, Publish, Published,
-    Report, Revision, TakenDown,
+    CatalogueEntry, CataloguePage, Correction, Creator, ErrorCode, LibraryItem, LibraryLevel,
+    Listing, MyLibrary, Publish, Published, Report, Revision, TakenDown,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -27,23 +27,31 @@ const MAX_REVISIONS_SHOWN: i64 = 100;
 macro_rules! entries {
     ($ending:literal) => {
         concat!(
-            "SELECT i.id, i.seq, i.kind, i.name, i.summary, i.tags, i.explicit, i.picture, \
-             i.revision, c.id AS creator_id, c.name AS creator_name \
-             FROM library_items i JOIN library_creators c ON c.id = i.creator_id ",
+            "SELECT i.id, i.seq, i.kind, i.name, i.summary, i.tags, i.level, i.themes, \
+             i.picture, i.revision, x.level AS least_level, x.themes AS added_themes, c.id AS creator_id, c.name AS creator_name \
+             FROM library_items i JOIN library_creators c ON c.id = i.creator_id \
+             LEFT JOIN library_corrections x ON x.item_id = i.id ",
             $ending
         )
     };
 }
 pub(super) use entries;
 
+/// An entry as readers see it, with any correction by the admin.
 pub(super) fn entry(row: &SqliteRow) -> Result<CatalogueEntry, sqlx::Error> {
+    let mut level = from_name(row.try_get("level")?)?;
+    let mut themes: Vec<String> = from_json(row.try_get("themes")?)?;
+    if let Some(correction) = correction(row)? {
+        (level, themes) = correction.apply(level, &themes);
+    }
     Ok(CatalogueEntry {
         id: row.try_get("id")?,
         kind: from_name(row.try_get("kind")?)?,
         name: row.try_get("name")?,
         summary: row.try_get("summary")?,
         tags: from_json(row.try_get("tags")?)?,
-        explicit: row.try_get("explicit")?,
+        level,
+        themes,
         creator: Creator {
             id: row.try_get("creator_id")?,
             name: row.try_get("creator_name")?,
@@ -51,6 +59,25 @@ pub(super) fn entry(row: &SqliteRow) -> Result<CatalogueEntry, sqlx::Error> {
         revision: row.try_get("revision")?,
         picture: row.try_get("picture")?,
     })
+}
+
+pub(super) fn correction(row: &SqliteRow) -> Result<Option<Correction>, sqlx::Error> {
+    let Some(themes) = row.try_get::<Option<&str>, _>("added_themes")? else {
+        return Ok(None);
+    };
+    let level: Option<&str> = row.try_get("least_level")?;
+    Ok(Some(Correction {
+        id: row.try_get("id")?,
+        level: level.map(from_name).transpose()?,
+        themes: from_json(themes)?,
+    }))
+}
+
+pub(super) async fn highest_level(db: &mut SqliteConnection) -> Result<LibraryLevel, ApiError> {
+    let name: String = sqlx::query_scalar("SELECT highest_level FROM library_settings")
+        .fetch_one(db)
+        .await?;
+    Ok(from_name(&name)?)
 }
 
 /// Everything that changed after `since`. The rows and `latest` come from one
@@ -196,15 +223,21 @@ impl Publisher {
         .bind(self.user)
         .fetch_all(&mut *tx)
         .await?;
+        let mut corrections = Vec::new();
+        for row in &items {
+            corrections.extend(correction(row)?);
+        }
         Ok(MyLibrary {
             creators: creators
                 .into_iter()
                 .map(|(id, name)| Creator { id, name })
                 .collect(),
             items: items.iter().map(entry).collect::<Result<_, _>>()?,
+            corrections,
             taken_down,
             unused_pictures,
             stopped: is_stopped(&mut tx, self.user).await?,
+            highest_level: highest_level(&mut tx).await?,
         })
     }
 
@@ -378,11 +411,12 @@ impl Publisher {
         Ok(())
     }
 
-    /// The item must have passed [`Publish::check`].
-    pub async fn publish(&self, item: &Publish) -> Result<Published, ApiError> {
+    /// `listing` is what [`Publish::check`] returned for the item.
+    pub async fn publish(&self, item: &Publish, listing: &Listing) -> Result<Published, ApiError> {
         let mut tx = self.begin().await?;
         self.check_creator(&mut tx, item.creator).await?;
         self.count_change(&mut tx).await?;
+        let mut level = item.level;
         let published = match item.update {
             None => {
                 self.check_item_count(&mut tx).await?;
@@ -392,47 +426,60 @@ impl Publisher {
                 }
             }
             Some(update) => {
-                let (creator, kind, revision): (Uuid, String, u32) = sqlx::query_as(
-                    "SELECT creator_id, kind, revision FROM library_items WHERE id = ? \
-                     AND creator_id IN (SELECT id FROM library_creators WHERE user_id = ?)",
-                )
-                .bind(update.id)
-                .bind(self.user)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(ApiError(ErrorCode::NotFound))?;
+                let row = sqlx::query(entries!("WHERE i.id = ? AND c.user_id = ?"))
+                    .bind(update.id)
+                    .bind(self.user)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or(ApiError(ErrorCode::NotFound))?;
+                let old = entry(&row)?;
                 // Moving an item would show that two pen names are one person.
-                if creator != item.creator || kind != to_name(item.kind)? {
+                if old.creator.id != item.creator || old.kind != listing.kind {
                     return Err(ApiError(ErrorCode::BadRequest));
                 }
-                if revision != update.base_revision {
+                if old.revision != update.base_revision {
                     return Err(ApiError(ErrorCode::Conflict));
+                }
+                if let Some(correction) = correction(&row)? {
+                    let themes;
+                    (level, themes) = correction.apply(level, &item.themes);
+                    // The rules hold for the level that readers will see.
+                    let explicit = level.is_explicit();
+                    if !level.accepts(&themes)
+                        || item.story.check(explicit, item.pictures.len()).is_err()
+                    {
+                        return Err(ApiError(ErrorCode::BadRequest));
+                    }
                 }
                 Published {
                     id: update.id,
-                    revision: revision + 1,
+                    revision: old.revision + 1,
                 }
             }
         };
+        if level > highest_level(&mut tx).await? {
+            return Err(ApiError(ErrorCode::Forbidden));
+        }
         let seq = next_seq(&mut tx).await?;
         sqlx::query(
-            "INSERT INTO library_items \
-             (id, creator_id, seq, kind, name, summary, tags, explicit, picture, pictures, \
-             revision, story) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+            "INSERT INTO library_items (id, creator_id, seq, kind, name, summary, tags, level, \
+             themes, picture, pictures, revision, story) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
              ON CONFLICT (id) DO UPDATE SET seq = excluded.seq, name = excluded.name, \
-             summary = excluded.summary, tags = excluded.tags, explicit = excluded.explicit, \
-             picture = excluded.picture, pictures = excluded.pictures, \
+             summary = excluded.summary, tags = excluded.tags, level = excluded.level, \
+             themes = excluded.themes, picture = excluded.picture, pictures = excluded.pictures, \
              revision = excluded.revision, story = excluded.story",
         )
         .bind(published.id)
         .bind(item.creator)
         .bind(seq)
-        .bind(to_name(item.kind)?)
-        .bind(&item.name)
-        .bind(&item.summary)
-        .bind(to_json(&item.tags)?)
-        .bind(item.explicit)
-        .bind(item.picture.map(|at| item.pictures[usize::from(at)]))
+        .bind(to_name(listing.kind)?)
+        .bind(&listing.name)
+        .bind(&listing.summary)
+        .bind(to_json(&listing.tags)?)
+        .bind(to_name(item.level)?)
+        .bind(to_json(&item.themes)?)
+        .bind(listing.picture)
         .bind(to_json(&item.pictures)?)
         .bind(published.revision)
         .bind(to_json(&item.story)?)
@@ -584,7 +631,7 @@ pub async fn clean_up(db: &SqlitePool) -> Result<(), ApiError> {
     Ok(())
 }
 
-async fn next_seq(db: &mut SqliteConnection) -> Result<i64, ApiError> {
+pub(super) async fn next_seq(db: &mut SqliteConnection) -> Result<i64, ApiError> {
     Ok(
         sqlx::query_scalar("UPDATE library_clock SET seq = seq + 1 RETURNING seq")
             .fetch_one(db)
@@ -612,11 +659,11 @@ pub(super) fn from_name<T: DeserializeOwned>(name: &str) -> Result<T, sqlx::Erro
     serde_json::from_value(Value::String(name.into())).map_err(unreadable)
 }
 
-fn to_json(value: &impl Serialize) -> Result<String, ApiError> {
+pub(super) fn to_json(value: &impl Serialize) -> Result<String, ApiError> {
     serde_json::to_string(value).map_err(|_| ApiError(ErrorCode::Internal))
 }
 
-fn from_json<T: DeserializeOwned>(text: &str) -> Result<T, sqlx::Error> {
+pub(super) fn from_json<T: DeserializeOwned>(text: &str) -> Result<T, sqlx::Error> {
     serde_json::from_str(text).map_err(unreadable)
 }
 

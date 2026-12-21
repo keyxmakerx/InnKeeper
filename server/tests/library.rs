@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::http::Method;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Browser, Inn, inn, sign_up_body};
-use inn_protocol::{ErrorCode, ReportReason};
+use inn_protocol::{Correction, ErrorCode, LibraryLevel, ReportReason};
 use innkeeper_server::{auth::invites, error::ApiError, library, library::moderation};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -65,14 +65,29 @@ fn uuid(value: &Value) -> Uuid {
 
 fn draft(creator: &Value, name: &str) -> Value {
     json!({
-        "update": null, "creator": creator, "kind": "character", "name": name,
-        "summary": "Knows everyone in town.", "tags": ["cosy"], "explicit": false,
-        "pictures": [], "picture": null, "note": "",
-        "story": { "pieces": [{
-            "name": name, "character": true, "age": 31, "picture": null,
-            "sections": [{ "title": "Looks", "text": "Flour on both sleeves.", "spoiler": false }],
-        }] },
+        "update": null, "creator": creator, "level": "sfw", "themes": [],
+        "pictures": [], "note": "",
+        "story": { "kinds": [], "books": [], "body": { "character": {
+            "number": 0, "kind": { "built_in": "person" }, "name": name,
+            "summary": "Knows everyone in town.", "picture": null, "accent": null,
+            "tags": ["cosy"], "age": 31,
+            "sections": [{
+                "title": "Looks", "text": "Flour on both sleeves.",
+                "reader": "everyone", "place": null,
+            }],
+            "importance": "standard", "usage": {}, "place": "auto", "links": [],
+            "spoiler": false, "plan": null,
+            "voice": {
+                "called": "", "openings": [], "examples": "",
+                "talkativeness": 50, "playable": true,
+            },
+        } } },
     })
+}
+
+/// The character inside a draft.
+fn piece(draft: &mut Value) -> &mut Value {
+    &mut draft["story"]["body"]["character"]
 }
 
 fn update(mut draft: Value, id: &Value, base: u32) -> Value {
@@ -98,7 +113,7 @@ async fn an_item_is_published_updated_and_withdrawn() {
     assert_eq!(page["entries"][0]["creator"]["name"], "Quiet Ink");
     assert_eq!(
         page["entries"][0].as_object().unwrap().len(),
-        9,
+        10,
         "keep it small"
     );
     let latest = page["latest"].as_u64().unwrap();
@@ -106,14 +121,15 @@ async fn an_item_is_published_updated_and_withdrawn() {
 
     let mut changed = update(draft(&pen, "Mirelle"), &id, 1);
     changed["note"] = "New scar.".into();
-    changed["story"]["pieces"][0]["sections"][0]["text"] = "A scar.".into();
+    piece(&mut changed)["sections"][0]["text"] = "A scar.".into();
     let (status, second) = call(&mut wren, "publish", changed.clone()).await;
     assert_eq!((status, &second["revision"]), (200, &json!(2)));
     assert_eq!(call(&mut wren, "publish", changed).await.0, 409);
 
     let (status, item) = call(&mut osric, "item", json!({ "id": id })).await;
     assert_eq!(status, 200);
-    assert_eq!(item["story"]["pieces"][0]["sections"][0]["text"], "A scar.");
+    let character = &item["story"]["body"]["character"];
+    assert_eq!(character["sections"][0]["text"], "A scar.");
     assert_eq!(item["revisions"][1]["note"], "New scar.");
     assert_eq!(item["revisions"].as_array().unwrap().len(), 2);
     let page = catalogue(&mut osric, latest).await;
@@ -160,6 +176,7 @@ async fn nobody_can_change_or_use_what_belongs_to_another() {
     }
     let mut borrowed = draft(&other_pen, "Soren");
     borrowed["pictures"] = json!([hers]);
+    piece(&mut borrowed)["picture"] = 0.into();
     assert_eq!(call(&mut osric, "publish", borrowed).await.0, 400);
 
     // Nothing another user can ask for shows the account.
@@ -201,36 +218,51 @@ async fn an_item_must_keep_to_the_rules() {
     let inn = inn(false).await;
     let (mut wren, _, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
     let good = draft(&pen, "Mirelle");
-    let changes: [(&str, Value); 6] = [
-        ("/kind", "chat".into()),
-        ("/name", "".into()),
-        ("/tags/0", "Not Lower Case".into()),
-        ("/story/pieces", json!([])),
-        ("/pictures", json!([Uuid::new_v4()])),
-        ("/note", "\u{202e}".into()),
+    let inside = |field: &str| format!("/story/body/character/{field}");
+    let changes: [(String, Value); 7] = [
+        ("/level".into(), "tame".into()),
+        ("/themes".into(), json!(["captivity"])),
+        (inside("name"), "".into()),
+        (inside("summary"), "two\nlines".into()),
+        (inside("tags/0"), "Not Lower Case".into()),
+        ("/pictures".into(), json!([Uuid::new_v4()])),
+        ("/note".into(), "\u{202e}".into()),
     ];
     for (place, value) in changes {
         let mut bad = good.clone();
-        *bad.pointer_mut(place).unwrap() = value;
+        *bad.pointer_mut(&place).unwrap() = value;
         assert_eq!(call(&mut wren, "publish", bad).await.0, 400, "{place}");
     }
     for field in ["model", "temperature", "private_record"] {
         let mut bad = good.clone();
-        bad["story"]["pieces"][0][field] = "x".into();
+        piece(&mut bad)[field] = "x".into();
         assert_eq!(call(&mut wren, "publish", bad).await.0, 400, "{field}");
     }
-    let mut explicit = good.clone();
-    explicit["explicit"] = true.into();
+    let mut missing = good.clone();
+    missing.as_object_mut().unwrap().remove("level");
+    let answer = call(&mut wren, "publish", missing).await;
+    assert_eq!(answer.0, 400, "no level is chosen for the creator");
+    let mut edge = good.clone();
+    edge["level"] = "edge".into();
+    assert_eq!(call(&mut wren, "publish", edge.clone()).await.0, 400);
+    edge["themes"] = json!(["captivity"]);
     for (age, status) in [(json!(null), 400), (json!(17), 400), (json!(18), 200)] {
-        explicit["story"]["pieces"][0]["age"] = age;
-        let answer = call(&mut wren, "publish", explicit.clone()).await;
-        assert_eq!(answer.0, status);
+        piece(&mut edge)["age"] = age;
+        assert_eq!(call(&mut wren, "publish", edge.clone()).await.0, status);
     }
 
     // An item cannot change its kind, nor move between pen names.
     let (_, item) = call(&mut wren, "publish", good.clone()).await;
     let mut other_kind = update(good.clone(), &item["id"], 1);
-    other_kind["kind"] = "scene".into();
+    let character = piece(&mut other_kind).take();
+    other_kind["story"]["body"] = "lorebook".into();
+    other_kind["story"]["books"] = json!([{
+        "name": "Mirelle", "summary": "", "picture": null, "tags": [],
+        "look_back": null, "owner": null, "pieces": [character],
+    }]);
+    let mut book = other_kind.clone();
+    book["update"] = Value::Null;
+    assert_eq!(call(&mut wren, "publish", book).await.0, 200);
     assert_eq!(call(&mut wren, "publish", other_kind).await.0, 400);
     let (_, second) = call(&mut wren, "creators/add", json!({ "name": "Night Ink" })).await;
     let mut moved = update(good, &item["id"], 1);
@@ -251,8 +283,11 @@ async fn pictures_follow_their_item() {
 
     let mut item = draft(&pen, "Mirelle");
     item["pictures"] = json!([inside, cover]);
-    item["picture"] = 1.into();
-    item["story"]["pieces"][0]["picture"] = 0.into();
+    piece(&mut item)["picture"] = 1.into();
+    item["story"]["books"] = json!([{
+        "name": "Town", "summary": "", "picture": 0, "tags": [],
+        "look_back": null, "owner": null, "pieces": [],
+    }]);
     let (_, published) = call(&mut wren, "publish", item.clone()).await;
     let (status, data) = osric.send_bytes(Method::POST, show, ask.clone()).await;
     assert_eq!(
@@ -264,6 +299,7 @@ async fn pictures_follow_their_item() {
 
     let mut second = draft(&pen, "Soren");
     second["pictures"] = json!([cover]);
+    piece(&mut second)["picture"] = 0.into();
     let answer = call(&mut wren, "publish", second).await;
     assert_eq!(answer.0, 400, "a picture belongs to one item");
 
@@ -275,7 +311,7 @@ async fn pictures_follow_their_item() {
     assert_eq!(shown["pictures"], json!([inside, cover]));
 
     item["pictures"] = json!([inside]);
-    item["picture"] = Value::Null;
+    piece(&mut item)["picture"] = Value::Null;
     let item = update(item, &published["id"], 1);
     assert_eq!(call(&mut wren, "publish", item).await.0, 200);
     let (status, _) = osric.send_bytes(Method::POST, show, ask).await;
@@ -297,6 +333,7 @@ async fn pictures_follow_their_item() {
     assert_eq!(call(&mut wren, "pictures/discard", spare).await.0, 404);
     let mut kept = draft(&pen, "Tamsin");
     kept["pictures"] = json!([upload(&mut wren).await]);
+    piece(&mut kept)["picture"] = 0.into();
     assert_eq!(call(&mut wren, "publish", kept).await.0, 200);
     upload(&mut wren).await;
     sqlx::query("UPDATE library_pictures SET uploaded_at = uploaded_at - 90000")
@@ -438,7 +475,7 @@ async fn a_long_catalogue_arrives_whole_in_pages() {
         } else {
             sqlx::query(
                 "INSERT INTO library_items VALUES \
-                 (?2, ?3, ?1, 'scene', 'Ferry', '', '[]', 0, NULL, '[]', 1, '{\"pieces\":[]}')",
+                 (?2, ?3, ?1, 'scene', 'Ferry', '', '[]', 'sfw', '[]', NULL, '[]', 1, '')",
             )
             .bind(seq)
             .bind(id)
@@ -554,6 +591,93 @@ async fn reports_lead_to_a_take_down_that_the_creator_learns_about() {
     assert_eq!(mine["taken_down"][0]["id"], json!(id));
     assert_eq!(mine["taken_down"][0]["reason"], "copied");
     assert_eq!(mine["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_wrong_level_is_corrected_and_stays_corrected() {
+    let inn = inn(false).await;
+    let (mut wren, _, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
+    let good = draft(&pen, "Mirelle");
+    let (_, item) = call(&mut wren, "publish", good.clone()).await;
+    let mut ageless = draft(&pen, "Soren");
+    piece(&mut ageless)["age"] = Value::Null;
+    let (_, no_age) = call(&mut wren, "publish", ageless).await;
+    let (id, no_age) = (uuid(&item["id"]), uuid(&no_age["id"]));
+    let latest = catalogue(&mut wren, 0).await["latest"].as_u64().unwrap();
+
+    let correct = async |id: Uuid, level: Option<LibraryLevel>, themes: &[&str]| {
+        let themes = themes.iter().map(|&theme| theme.to_owned()).collect();
+        moderation::correct(&inn.db, &Correction { id, level, themes }).await
+    };
+    let refused = |code| Err(ApiError(code));
+    use LibraryLevel::{Edge, Nsfw};
+    let answer = correct(no_age, Some(Nsfw), &[]).await;
+    assert_eq!(
+        answer,
+        refused(ErrorCode::Conflict),
+        "only a take-down is left"
+    );
+    let answer = correct(id, Some(Edge), &[]).await;
+    assert_eq!(answer, refused(ErrorCode::BadRequest), "edge needs a theme");
+    let answer = correct(id, None, &["horror"]).await;
+    assert_eq!(answer, refused(ErrorCode::BadRequest), "sfw has none");
+    let answer = correct(Uuid::new_v4(), Some(Nsfw), &[]).await;
+    assert_eq!(answer, refused(ErrorCode::NotFound));
+
+    correct(id, Some(Edge), &["horror"]).await.unwrap();
+    let page = catalogue(&mut wren, latest).await;
+    assert_eq!(page["entries"][0]["level"], "edge");
+    assert_eq!(page["entries"][0]["themes"], json!(["horror"]));
+    let (_, mine) = wren.get("/api/library/mine").await;
+    assert_eq!(mine["corrections"][0]["level"], "edge");
+
+    // A later revision keeps it, and has to follow the rules of that level.
+    let mut without_age = update(good.clone(), &item["id"], 1);
+    piece(&mut without_age)["age"] = Value::Null;
+    assert_eq!(call(&mut wren, "publish", without_age).await.0, 400);
+    let again = update(good.clone(), &item["id"], 1);
+    assert_eq!(call(&mut wren, "publish", again).await.0, 200);
+    let (_, seen) = call(&mut wren, "item", json!({ "id": id })).await;
+    assert_eq!(seen["entry"]["level"], "edge");
+    assert_eq!(seen["entry"]["themes"], json!(["horror"]));
+
+    correct(id, None, &[]).await.unwrap();
+    let (_, seen) = call(&mut wren, "item", json!({ "id": id })).await;
+    assert_eq!(
+        seen["entry"]["level"], "sfw",
+        "a correction can be taken back"
+    );
+}
+
+#[tokio::test]
+async fn the_library_accepts_nothing_above_its_highest_level() {
+    let inn = inn(false).await;
+    let (mut wren, _, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
+    let mut nsfw = draft(&pen, "Mirelle");
+    nsfw["level"] = "nsfw".into();
+    let (_, old) = call(&mut wren, "publish", nsfw.clone()).await;
+    let (_, tame) = call(&mut wren, "publish", draft(&pen, "Soren")).await;
+    moderation::set_highest_level(&inn.db, LibraryLevel::Sfw)
+        .await
+        .unwrap();
+    assert_eq!(
+        wren.get("/api/library/mine").await.1["highest_level"],
+        "sfw"
+    );
+    assert_eq!(call(&mut wren, "publish", nsfw.clone()).await.0, 403);
+    let changed = update(nsfw, &old["id"], 1);
+    assert_eq!(call(&mut wren, "publish", changed).await.0, 403);
+    assert_eq!(
+        call(&mut wren, "publish", draft(&pen, "Tamsin")).await.0,
+        200
+    );
+    let raise = Correction {
+        id: uuid(&tame["id"]),
+        level: Some(LibraryLevel::Nsfw),
+        themes: Vec::new(),
+    };
+    let answer = moderation::correct(&inn.db, &raise).await;
+    assert_eq!(answer, Err(ApiError(ErrorCode::Forbidden)));
 }
 
 #[tokio::test]

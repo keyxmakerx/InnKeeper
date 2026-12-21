@@ -1,0 +1,6 @@
+# The log is the only thing that writes, because its tests check that it holds
+# no content. `print!` and the like are refused in Cargo.toml.
+disallowed-methods = [
+  { path = "std::io::stdout", reason = "use tracing: this would write past the log" },
+  { path = "std::io::stderr", reason = "use tracing: this would write past the log" },
+]

@@ -691,6 +691,11 @@ dependencies = [
 [[package]]
 name = "inn-engine"
 version = "0.1.0"
+dependencies = [
+ "base64",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "inn-picture"
@@ -713,6 +718,11 @@ dependencies = [
 [[package]]
 name = "inn-providers"
 version = "0.1.0"
+dependencies = [
+ "inn-protocol",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "inn-vault"
@@ -1590,6 +1600,7 @@ dependencies = [
  "tokio-util",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]

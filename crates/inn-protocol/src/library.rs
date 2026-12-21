@@ -14,16 +14,17 @@ use unicode_normalization::is_nfkc;
 use uuid::Uuid;
 
 use crate::text::{is_line, is_tag, is_text};
+use crate::{PublicBody, PublicStory};
 
 pub const MAX_NAME: usize = 100;
 pub const MAX_SUMMARY: usize = 300;
 pub const MAX_NOTE: usize = 500;
 pub const MAX_TAGS: usize = 12;
 pub const MAX_TAG: usize = 30;
+/// By the creator, and as many again by the admin.
+pub const MAX_THEMES: usize = 12;
 pub const MAX_PICTURES: usize = 300;
 pub const MAX_PEN_NAME: usize = 40;
-/// Everyone in an explicit item is at least this old.
-pub const ADULT: u16 = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +33,34 @@ pub enum LibraryKind {
     Character,
     Lorebook,
     Scene,
+}
+
+/// Who an item is for. The creator chooses, and there is no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LibraryLevel {
+    Sfw,
+    Nsfw,
+    /// What most readers of NSFW would not want to come across.
+    Edge,
+}
+
+impl LibraryLevel {
+    /// Whether everyone in the item needs a stated age of 18 or over.
+    pub fn is_explicit(self) -> bool {
+        self > Self::Sfw
+    }
+
+    /// Whether these themes go with the level: none with SFW, at least one with
+    /// Edge.
+    pub fn accepts(self, themes: &[String]) -> bool {
+        match self {
+            Self::Sfw => themes.is_empty(),
+            Self::Nsfw => true,
+            Self::Edge => !themes.is_empty(),
+        }
+    }
 }
 
 /// A pen name. The account behind it is known to its owner and the admin only.
@@ -52,9 +81,11 @@ pub struct CatalogueEntry {
     pub name: String,
     pub summary: String,
     pub tags: Vec<String>,
-    /// The browser hides these until the reader opts in, and never tells the
+    /// The browser hides what the reader has not turned on, and never tells the
     /// server about that choice.
-    pub explicit: bool,
+    pub level: LibraryLevel,
+    /// What the item is about, for readers who want to avoid it.
+    pub themes: Vec<String>,
     pub creator: Creator,
     /// Starts at 1 and rises by one with each update.
     pub revision: u32,
@@ -122,17 +153,12 @@ pub struct Publish {
     /// One of the user's own pen names. An item cannot move to another one, nor
     /// change its kind.
     pub creator: Uuid,
-    pub kind: LibraryKind,
-    pub name: String,
-    pub summary: String,
-    /// Lower case, without repeats.
-    pub tags: Vec<String>,
-    pub explicit: bool,
-    /// Uploaded before. `picture` and `story` name them by their position in
-    /// this list.
+    pub level: LibraryLevel,
+    /// In the creator's own words, spelled like tags.
+    pub themes: Vec<String>,
+    /// Uploaded before. `story` names them by their position in this list, and
+    /// shows each of them.
     pub pictures: Vec<Uuid>,
-    /// The main picture, shown in the catalogue.
-    pub picture: Option<u16>,
     /// What changed. May be empty.
     pub note: String,
     pub story: PublicStory,
@@ -154,77 +180,82 @@ pub struct Published {
     pub revision: u32,
 }
 
-/// The readable content of an item.
-///
-/// A stand-in until the public form of pieces and scenes exists in `story.rs`.
-/// The server relies only on [`PublicStory::check`].
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export)]
-pub struct PublicStory {
-    pub pieces: Vec<PublicPiece>,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export)]
-pub struct PublicPiece {
+/// The part of a catalogue entry that comes out of the item itself.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Listing {
+    pub kind: LibraryKind,
     pub name: String,
-    /// Whether this is someone, who then needs an age in an explicit item.
-    pub character: bool,
-    pub age: Option<u16>,
-    pub picture: Option<u16>,
-    pub sections: Vec<PublicSection>,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export)]
-pub struct PublicSection {
-    pub title: String,
-    pub text: String,
-    /// Only the narrator may know this. Readers are warned before they see it.
-    pub spoiler: bool,
-}
-
-impl PublicStory {
-    /// Whether the text, the amounts and the ages are acceptable. `pictures` is
-    /// how many are published with it.
-    pub fn check(&self, explicit: bool, pictures: usize) -> bool {
-        const PIECES: usize = 1000;
-        const SECTIONS: usize = 100;
-        const TEXT: usize = 100_000;
-        !self.pieces.is_empty()
-            && self.pieces.len() <= PIECES
-            && self.pieces.iter().all(|piece| {
-                is_line(&piece.name, 1, MAX_NAME)
-                    && piece.picture.is_none_or(|at| usize::from(at) < pictures)
-                    && (!explicit || !piece.character || piece.age.is_some_and(|age| age >= ADULT))
-                    && piece.sections.len() <= SECTIONS
-                    && piece.sections.iter().all(|section| {
-                        is_line(&section.title, 0, MAX_NAME) && is_text(&section.text, TEXT)
-                    })
-            })
-    }
+    pub summary: String,
+    pub tags: Vec<String>,
+    pub picture: Option<Uuid>,
 }
 
 impl Publish {
-    /// Whether the server accepts this, apart from who sends it. The browser can
-    /// ask the same before sending. Text is never corrected: what the user saw
-    /// on the confirmation screen is what gets published, or nothing is.
-    pub fn check(&self) -> bool {
-        is_line(&self.name, 1, MAX_NAME)
-            && is_line(&self.summary, 0, MAX_SUMMARY)
+    /// What the catalogue will show, or none if the server refuses the item. The
+    /// browser can ask the same before sending. Text is never corrected: what
+    /// the user saw on the confirmation screen is what gets published, or nothing
+    /// is.
+    pub fn check(&self) -> Option<Listing> {
+        let shown = self.story.listing()?;
+        let picture = match shown.picture {
+            Some(at) => Some(*self.pictures.get(usize::from(at))?),
+            None => None,
+        };
+        let listing = Listing {
+            kind: match self.story.body {
+                PublicBody::Character(_) => LibraryKind::Character,
+                PublicBody::Lorebook => LibraryKind::Lorebook,
+                PublicBody::Scene(_) => LibraryKind::Scene,
+            },
+            name: shown.name.expose().clone(),
+            summary: shown.summary.expose().clone(),
+            tags: shown.tags.iter().map(|tag| tag.expose().clone()).collect(),
+            picture,
+        };
+        let accepted = is_line(&listing.name, 1, MAX_NAME)
+            && is_line(&listing.summary, 0, MAX_SUMMARY)
+            && are_labels(&listing.tags, MAX_TAGS)
+            && are_labels(&self.themes, MAX_THEMES)
+            && self.level.accepts(&self.themes)
             && is_text(&self.note, MAX_NOTE)
-            && self.tags.len() <= MAX_TAGS
-            && self.tags.iter().all(|tag| is_tag(tag, MAX_TAG))
-            && no_repeats(&self.tags)
             && self.pictures.len() <= MAX_PICTURES
             && no_repeats(&self.pictures)
             && self
-                .picture
-                .is_none_or(|at| usize::from(at) < self.pictures.len())
-            && self.story.check(self.explicit, self.pictures.len())
+                .story
+                .check(self.level.is_explicit(), self.pictures.len())
+                .is_ok();
+        accepted.then_some(listing)
+    }
+}
+
+/// What the admin changed about an item that was marked wrongly. It counts on
+/// top of what the creator chooses, now and in later revisions, and can only
+/// raise the level.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Correction {
+    pub id: Uuid,
+    /// The lowest level the item can have.
+    pub level: Option<LibraryLevel>,
+    /// Shown besides the creator's own.
+    pub themes: Vec<String>,
+}
+
+impl Correction {
+    pub fn check(&self) -> bool {
+        are_labels(&self.themes, MAX_THEMES)
+    }
+
+    /// The level and themes that readers see.
+    pub fn apply(&self, level: LibraryLevel, themes: &[String]) -> (LibraryLevel, Vec<String>) {
+        let mut all = themes.to_vec();
+        for theme in &self.themes {
+            if !all.contains(theme) {
+                all.push(theme.clone());
+            }
+        }
+        (self.level.map_or(level, |least| level.max(least)), all)
     }
 }
 
@@ -260,8 +291,8 @@ pub struct RenamePenName {
 pub enum ReportReason {
     /// Sexual content involving someone under 18.
     Minors,
-    /// Explicit, but not marked as such.
-    NotMarkedExplicit,
+    /// Belongs at a higher level, or a theme is missing.
+    WrongLevel,
     /// Shows a real person's private details or likeness.
     PrivatePerson,
     /// Somebody else's work.
@@ -294,12 +325,17 @@ pub struct TakenDown {
 #[ts(export)]
 pub struct MyLibrary {
     pub creators: Vec<Creator>,
+    /// As readers see them.
     pub items: Vec<CatalogueEntry>,
+    /// What the admin changed about them.
+    pub corrections: Vec<Correction>,
     pub taken_down: Vec<TakenDown>,
     /// Uploaded and not published. Deleted after a day, or when discarded.
     pub unused_pictures: Vec<Uuid>,
     /// The admin has stopped this account from publishing.
     pub stopped: bool,
+    /// The highest level that this server's library accepts.
+    pub highest_level: LibraryLevel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -317,7 +353,12 @@ pub struct ReportedItem {
     /// The account behind the pen name.
     pub account: Uuid,
     pub stopped: bool,
+    pub correction: Option<Correction>,
     pub reasons: Vec<ReasonCount>,
+}
+
+fn are_labels(labels: &[String], most: usize) -> bool {
+    labels.len() <= most && labels.iter().all(|label| is_tag(label, MAX_TAG)) && no_repeats(labels)
 }
 
 fn no_repeats<T: Eq + Hash>(list: &[T]) -> bool {
@@ -368,83 +409,111 @@ fn mixes_scripts(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::PublicPiece;
 
     fn publish() -> Publish {
-        Publish {
-            update: None,
-            creator: Uuid::nil(),
-            kind: LibraryKind::Character,
-            name: "Wren the baker".into(),
-            summary: "Knows everyone in town.".into(),
-            tags: vec!["slice of life".into(), "cosy".into()],
-            explicit: false,
-            pictures: Vec::new(),
-            picture: None,
-            note: String::new(),
-            story: PublicStory {
-                pieces: vec![PublicPiece {
-                    name: "Wren".into(),
-                    character: true,
-                    age: None,
-                    picture: None,
-                    sections: vec![PublicSection {
-                        title: "Looks".into(),
-                        text: "Flour on both sleeves.\n\tAlways.".into(),
-                        spoiler: false,
-                    }],
-                }],
+        serde_json::from_value(json!({
+            "update": null,
+            "creator": Uuid::nil(),
+            "level": "sfw",
+            "themes": [],
+            "pictures": [],
+            "note": "",
+            "story": {
+                "kinds": [],
+                "books": [],
+                "body": { "character": {
+                    "number": 0,
+                    "kind": { "built_in": "person" },
+                    "name": "Wren the baker",
+                    "summary": "Knows everyone in town.",
+                    "picture": null,
+                    "accent": null,
+                    "tags": ["slice of life", "cosy"],
+                    "age": null,
+                    "sections": [],
+                    "importance": "standard",
+                    "usage": {},
+                    "place": "auto",
+                    "links": [],
+                    "spoiler": false,
+                    "voice": {
+                        "called": "", "openings": [], "examples": "",
+                        "talkativeness": 50, "playable": true,
+                    },
+                    "plan": null,
+                } },
             },
+        }))
+        .unwrap()
+    }
+
+    fn wren(item: &mut Publish) -> &mut PublicPiece {
+        match &mut item.story.body {
+            PublicBody::Character(piece) => piece,
+            _ => unreachable!(),
         }
     }
 
     #[test]
-    fn everyone_in_an_explicit_item_is_a_stated_adult() {
+    fn the_catalogue_shows_what_is_inside() {
         let mut item = publish();
-        assert!(item.check());
-        item.explicit = true;
-        for (age, accepted) in [
-            (None, false),
-            (Some(17), false),
-            (Some(18), true),
-            (Some(340), true),
-        ] {
-            item.story.pieces[0].age = age;
-            assert_eq!(item.check(), accepted, "{age:?}");
-        }
-        let mut second = item.story.pieces[0].clone();
-        second.age = None;
-        item.story.pieces.push(second);
-        assert!(!item.check(), "one without an age is enough to refuse");
-        item.story.pieces[1].character = false;
-        assert!(item.check(), "a place needs no age");
+        wren(&mut item).picture = Some(1);
+        assert!(item.check().is_none(), "no such picture");
+        wren(&mut item).picture = Some(0);
+        item.pictures = vec![Uuid::max()];
+        let listing = item.check().unwrap();
+        assert_eq!(listing.name, "Wren the baker");
+        assert_eq!(listing.tags, ["slice of life", "cosy"]);
+        assert!(listing.kind == LibraryKind::Character && listing.picture == Some(Uuid::max()));
+        item.pictures = vec![Uuid::max(), Uuid::nil()];
+        assert!(item.check().is_none(), "one that nothing shows");
+        item.pictures = vec![Uuid::max(), Uuid::max()];
+        assert!(item.check().is_none(), "a repeat");
     }
 
     #[test]
-    fn hidden_characters_are_refused_everywhere() {
-        let places: [fn(&mut Publish) -> &mut String; 6] = [
-            |p| &mut p.name,
-            |p| &mut p.summary,
-            |p| &mut p.note,
-            |p| &mut p.story.pieces[0].name,
-            |p| &mut p.story.pieces[0].sections[0].title,
-            |p| &mut p.story.pieces[0].sections[0].text,
-        ];
-        for (at, place) in places.iter().enumerate() {
-            for hidden in ['\0', '\u{200b}', '\u{202e}', '\u{e0041}', '\u{feff}'] {
-                let mut item = publish();
-                *place(&mut item) = format!("a{hidden}b");
-                assert!(!item.check(), "place {at}, {hidden:?}");
-            }
+    fn everyone_above_sfw_is_a_stated_adult() {
+        for level in [LibraryLevel::Nsfw, LibraryLevel::Edge] {
             let mut item = publish();
-            *place(&mut item) = "👩\u{200d}🚀 می\u{200c}خواهم".into();
-            assert!(item.check(), "place {at} refused ordinary text");
+            item.level = level;
+            item.themes = vec!["captivity".into()];
+            for (age, accepted) in [
+                (None, false),
+                (Some(17), false),
+                (Some(18), true),
+                (Some(340), true),
+            ] {
+                wren(&mut item).age = age;
+                assert_eq!(item.check().is_some(), accepted, "{level:?} {age:?}");
+            }
         }
     }
 
     #[test]
-    fn tags_have_one_spelling() {
+    fn themes_go_with_the_level() {
         let mut item = publish();
+        wren(&mut item).age = Some(30);
+        for (level, themes, accepted) in [
+            (LibraryLevel::Sfw, 0, true),
+            (LibraryLevel::Sfw, 1, false),
+            (LibraryLevel::Nsfw, 0, true),
+            (LibraryLevel::Nsfw, MAX_THEMES, true),
+            (LibraryLevel::Nsfw, MAX_THEMES + 1, false),
+            (LibraryLevel::Edge, 0, false),
+            (LibraryLevel::Edge, 1, true),
+        ] {
+            item.level = level;
+            item.themes = (0..themes).map(|at| format!("theme {at}")).collect();
+            assert_eq!(item.check().is_some(), accepted, "{level:?} {themes}");
+        }
+    }
+
+    #[test]
+    fn labels_have_one_spelling() {
         for bad in [
             "",
             "Cosy",
@@ -455,40 +524,47 @@ mod tests {
             "a/b",
             "#cosy",
         ] {
-            item.tags = vec![bad.into()];
-            assert!(!item.check(), "{bad:?}");
+            let mut item = publish();
+            wren(&mut item).tags = vec![bad.to_owned().into()];
+            assert!(item.check().is_none(), "tag {bad:?}");
+            let mut item = publish();
+            wren(&mut item).age = Some(30);
+            item.level = LibraryLevel::Nsfw;
+            item.themes = vec![bad.into()];
+            assert!(item.check().is_none(), "theme {bad:?}");
         }
-        item.tags = vec!["cosy".into(), "cosy".into()];
-        assert!(!item.check(), "a repeat");
-        item.tags = vec!["slow-burn".into(), "été".into(), "1920s".into()];
-        assert!(item.check());
+        assert!(!are_labels(&["cosy".into(), "cosy".into()], 5), "a repeat");
+        let good = ["slow-burn".into(), "été".into(), "1920s".into()];
+        assert!(are_labels(&good, 3) && !are_labels(&good, 2));
     }
 
     #[test]
-    fn pictures_are_named_by_a_position_that_exists() {
-        let places: [fn(&mut Publish) -> &mut Option<u16>; 2] =
-            [|p| &mut p.picture, |p| &mut p.story.pieces[0].picture];
-        for place in places {
-            let mut item = publish();
-            *place(&mut item) = Some(0);
-            assert!(!item.check());
-            item.pictures = vec![Uuid::nil()];
-            assert!(item.check());
-            item.pictures = vec![Uuid::nil(), Uuid::nil()];
-            assert!(!item.check(), "a repeat");
+    fn a_correction_only_adds() {
+        let own = ["captivity".to_owned()];
+        let correction = |level, themes: &[&str]| Correction {
+            id: Uuid::nil(),
+            level,
+            themes: themes.iter().map(|&theme| theme.into()).collect(),
+        };
+        use LibraryLevel::{Edge, Nsfw, Sfw};
+        for (least, chosen, seen) in [
+            (None, Nsfw, Nsfw),
+            (Some(Sfw), Nsfw, Nsfw),
+            (Some(Edge), Nsfw, Edge),
+            (Some(Nsfw), Edge, Edge),
+        ] {
+            let (level, themes) = correction(least, &["horror", "captivity"]).apply(chosen, &own);
+            assert_eq!(level, seen);
+            assert_eq!(themes, ["captivity", "horror"]);
         }
+        assert!(!correction(None, &["Horror"]).check());
     }
 
     #[test]
     fn unknown_fields_are_refused_at_every_level() {
         let good = serde_json::to_value(publish()).unwrap();
         assert!(serde_json::from_value::<Publish>(good.clone()).is_ok());
-        for place in [
-            "",
-            "/story",
-            "/story/pieces/0",
-            "/story/pieces/0/sections/0",
-        ] {
+        for place in ["", "/story", "/story/body/character"] {
             let mut bad = good.clone();
             bad.pointer_mut(place).unwrap()["model"] = "some-model".into();
             assert!(serde_json::from_value::<Publish>(bad).is_err(), "{place}");

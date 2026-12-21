@@ -4,4 +4,4 @@
  * Fixed reasons and no free text, so that nobody pastes a private chat into a
  * report. Also used when the admin takes something down.
  */
-export type ReportReason = "minors" | "not_marked_explicit" | "private_person" | "copied" | "illegal" | "other";
+export type ReportReason = "minors" | "wrong_level" | "private_person" | "copied" | "illegal" | "other";

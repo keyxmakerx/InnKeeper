@@ -1,0 +1,52 @@
+{
+  "entries": {
+    "0": {
+      "uid": 0,
+      "key": ["tide bell", "/\\bbells?\\b/i"],
+      "keysecondary": ["harbour"],
+      "comment": "Tide bell",
+      "content": "The tide bell rings an hour before high water.",
+      "constant": false,
+      "selective": true,
+      "selectiveLogic": 2,
+      "order": 50,
+      "position": 0,
+      "disable": false,
+      "excludeRecursion": true,
+      "probability": 100,
+      "useProbability": true,
+      "depth": 4,
+      "scanDepth": null,
+      "caseSensitive": null,
+      "displayIndex": 0
+    },
+    "2": {
+      "uid": 2,
+      "key": [],
+      "keysecondary": [],
+      "comment": "Weather",
+      "content": "It has rained for nine days.",
+      "constant": true,
+      "selective": true,
+      "order": 100,
+      "position": 4,
+      "depth": 2,
+      "role": 0,
+      "disable": false,
+      "displayIndex": 11
+    },
+    "10": {
+      "uid": 10,
+      "key": ["ferry"],
+      "keysecondary": [],
+      "comment": "Ferry",
+      "content": "The ferry stops at dusk.",
+      "constant": false,
+      "selective": true,
+      "order": 100,
+      "position": 1,
+      "disable": true,
+      "displayIndex": 1
+    }
+  }
+}

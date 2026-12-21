@@ -9,7 +9,8 @@ use std::{
 
 use axum::Router;
 use innkeeper_server::{
-    AppState, auth::Auth, config::Config, db, library, routers, secret::ServerSecret,
+    AppState, auth::Auth, config::Config, db, files, library, logging, routers,
+    secret::ServerSecret,
 };
 use tokio::net::TcpListener;
 use tracing::Level;
@@ -18,6 +19,7 @@ use tracing::Level;
 async fn main() -> ExitCode {
     // Fixed at INFO: libraries can print addresses and values at lower levels.
     tracing_subscriber::fmt().with_max_level(Level::INFO).init();
+    logging::install_panic_hook();
 
     let result = match env::args().nth(1).as_deref() {
         None => serve().await,
@@ -35,7 +37,23 @@ async fn main() -> ExitCode {
 
 async fn serve() -> Result<(), Box<dyn Error>> {
     let config = Config::from_env()?;
-    std::fs::create_dir_all(&config.data_dir)?;
+    files::private_dir(&config.data_dir)?;
+    if db::exists(&config.data_dir) && !config.secret_file.exists() {
+        return Err(format!(
+            "there is a database but no server secret at {}. Restore the secret from \
+             your backup: without it nobody can sign in with a password",
+            config.secret_file.display()
+        )
+        .into());
+    }
+    if config.secret_file.starts_with(&config.data_dir) {
+        tracing::warn!(
+            "the server secret is kept beside the database, so one stolen backup holds \
+             both. Set INNKEEPER_SECRET_FILE to a place outside the data folder"
+        );
+    }
+    // Before the database: a database left behind without a secret would make
+    // every later start ask for a secret that never existed.
     let secret = ServerSecret::load_or_create(&config.secret_file)?;
     let state = AppState {
         db: db::open(&config.data_dir).await?,
@@ -43,6 +61,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         secret,
     };
     let pool = state.db.clone();
+    tokio::spawn(db::keep_clean(pool.clone()));
     tokio::spawn(library::keep_clean(pool.clone()));
     let routers = routers(&config, state);
 

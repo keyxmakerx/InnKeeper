@@ -29,6 +29,7 @@ unless they come from `INNKEEPER_ORIGIN`, so start the server with
 ## Conventions
 
 - Shared Rust crates do no input or output.
+- Never use `{@html}` in Svelte. `npm run check` refuses it.
 - Handlers return `ApiError` with a fixed code. Never build error text from input.
 - SQL is a fixed string with bound values. Name migrations by date and time.
 - Pin GitHub Actions and base images by hash.

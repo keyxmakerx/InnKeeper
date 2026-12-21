@@ -45,7 +45,9 @@ CREATE TABLE library_items (
     name       TEXT    NOT NULL,
     summary    TEXT    NOT NULL,
     tags       TEXT    NOT NULL,
-    explicit   INTEGER NOT NULL CHECK (explicit IN (0, 1)),
+    -- What the creator chose. Readers see it together with any correction.
+    level      TEXT    NOT NULL,
+    themes     TEXT    NOT NULL,
     picture    BLOB    CHECK (length(picture) = 16),
     -- Every picture of the item, in the order its text counts them.
     pictures   TEXT    NOT NULL,
@@ -53,6 +55,18 @@ CREATE TABLE library_items (
     -- The newest text only. An update overwrites the one before.
     story      TEXT    NOT NULL
 ) STRICT;
+-- What the admin changed about an item that was marked wrongly. Kept apart, so
+-- that a later revision by the creator does not undo it.
+CREATE TABLE library_corrections (
+    item_id BLOB PRIMARY KEY NOT NULL REFERENCES library_items (id) ON DELETE CASCADE,
+    level   TEXT,
+    themes  TEXT NOT NULL
+) STRICT;
+
+-- One row. New and updated items above `highest_level` are refused.
+CREATE TABLE library_settings (highest_level TEXT NOT NULL) STRICT;
+INSERT INTO library_settings VALUES ('edge');
+
 CREATE INDEX library_items_creator ON library_items (creator_id);
 
 CREATE TABLE library_revisions (

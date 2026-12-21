@@ -158,10 +158,8 @@ async fn publish(
     publisher: Publisher,
     Input(item): Input<Publish>,
 ) -> Result<Json<Published>, ApiError> {
-    if !item.check() {
-        return Err(ApiError(ErrorCode::BadRequest));
-    }
-    Ok(Json(publisher.publish(&item).await?))
+    let listing = item.check().ok_or(ApiError(ErrorCode::BadRequest))?;
+    Ok(Json(publisher.publish(&item, &listing).await?))
 }
 
 async fn withdraw(

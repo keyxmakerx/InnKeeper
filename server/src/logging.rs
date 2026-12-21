@@ -5,7 +5,7 @@
 //! here. Do not add a general tracing layer from another crate: most log the
 //! full address by default.
 
-use std::time::Instant;
+use std::{panic, time::Instant};
 
 use axum::{
     extract::{MatchedPath, Request},
@@ -14,6 +14,18 @@ use axum::{
     response::Response,
 };
 use uuid::Uuid;
+
+/// Reports a crash by place only. Rust's own report prints the crash message
+/// straight to the container's output, and a message can hold whatever the code
+/// was working on.
+pub fn install_panic_hook() {
+    panic::set_hook(Box::new(|info| {
+        let (file, line) = info
+            .location()
+            .map_or(("unknown", 0), |place| (place.file(), place.line()));
+        tracing::error!(file, line, "crashed");
+    }));
+}
 
 pub async fn log_request(request: Request, next: Next) -> Response {
     let started = Instant::now();

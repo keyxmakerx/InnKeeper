@@ -4,9 +4,11 @@
 //! show nothing could carry instructions that nobody sees, so they are refused.
 //! Text is never corrected: it passes as it is or not at all.
 
-/// One line of `min` to `max` characters, without spaces at its ends.
+/// One line of `min` to `max` characters, without spaces at its ends. Unless
+/// `min` is 0, something of it must show.
 pub fn is_line(text: &str, min: usize, max: usize) -> bool {
     text.chars().count() >= min
+        && (min == 0 || shows_something(text))
         && text.trim() == text
         && !text.contains(['\n', '\t'])
         && is_text(text, max)
@@ -29,53 +31,91 @@ pub fn is_tag(tag: &str, max: usize) -> bool {
 
 /// Whether a reader can see everything that is there.
 ///
-/// Emoji and some scripts need a few characters that show nothing themselves,
-/// so those are allowed, but not in a row: a run of them can spell a message.
+/// Emoji and some scripts need a few characters that show nothing themselves.
+/// Each is allowed only where it has work to do. Anywhere else, one after each
+/// letter could spell a message.
 pub fn shows_everything(text: &str) -> bool {
-    let mut before = Helper::None;
-    let mut run = 0;
-    for c in text.chars() {
-        if (c.is_control() && c != '\n' && c != '\t') || is_hidden(c) {
+    let mut chars = text.chars().peekable();
+    let mut before = None;
+    while let Some(c) = chars.next() {
+        let after = chars.peek().copied();
+        let fits = match c {
+            '\n' | '\t' => true,
+            '\u{fe0e}' | '\u{fe0f}' => {
+                before.is_some_and(|b| is_emoji(b) || (is_keycap(b) && after == Some('\u{20e3}')))
+            }
+            '\u{fe00}'..='\u{fe02}' | '\u{e0100}'..='\u{e01ef}' => before.is_some_and(is_cjk),
+            '\u{180b}'..='\u{180d}' | '\u{180f}' => before.is_some_and(is_mongolian),
+            '\u{200c}' | '\u{200d}' => match (before, after) {
+                (Some(b), Some(a)) => {
+                    (joins(b) && joins(a))
+                        || (c == '\u{200d}' && (is_emoji(b) || b == '\u{fe0f}') && is_emoji(a))
+                }
+                _ => false,
+            },
+            '\u{fe03}'..='\u{fe0d}' => false,
+            _ => !c.is_control() && !is_hidden(c),
+        };
+        if !fits {
             return false;
         }
-        let helper = helper(c);
-        run = if helper == Helper::None { 0 } else { run + 1 };
-        // An emoji such as a heart on fire has a selector and then a joiner.
-        if run > 2 || (helper == Helper::Selector && before == Helper::Selector) {
-            return false;
-        }
-        before = helper;
+        before = Some(c);
     }
     true
+}
+
+/// Whether there is anything to see at all.
+pub fn shows_something(text: &str) -> bool {
+    text.chars().any(|c| {
+        !c.is_whitespace()
+            && !c.is_control()
+            && !is_hidden(c)
+            && !matches!(c,
+                '\u{2800}' | '\u{200c}' | '\u{200d}' | '\u{180b}'..='\u{180d}' | '\u{180f}'
+                | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+    })
 }
 
 /// Characters that show nothing or reorder what is shown.
 fn is_hidden(c: char) -> bool {
     matches!(c,
-        '\u{ad}' | '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180e}'
-        | '\u{200b}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180e}'
+        | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
         | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}'
         | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e00ff}' | '\u{e01f0}'..='\u{e0fff}')
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Helper {
-    None,
-    /// Picks a form of the character before it.
-    Selector,
-    /// Joins or separates letters, or marks the direction of writing.
-    Joiner,
+fn is_keycap(c: char) -> bool {
+    c.is_ascii_digit() || c == '#' || c == '*'
 }
 
-fn helper(c: char) -> Helper {
-    match c {
-        '\u{180b}'..='\u{180d}'
-        | '\u{180f}'
-        | '\u{fe00}'..='\u{fe0f}'
-        | '\u{e0100}'..='\u{e01ef}' => Helper::Selector,
-        '\u{200c}'..='\u{200f}' | '\u{61c}' => Helper::Joiner,
-        _ => Helper::None,
-    }
+/// Emoji, and the older symbols that can be shown as one.
+fn is_emoji(c: char) -> bool {
+    matches!(c,
+        '©' | '®' | '\u{203c}' | '\u{2049}' | '\u{2122}' | '\u{2139}' | '\u{2194}'..='\u{21aa}'
+        | '\u{231a}'..='\u{23fa}' | '\u{24c2}' | '\u{25aa}'..='\u{25fe}' | '\u{2600}'..='\u{27bf}'
+        | '\u{2934}' | '\u{2935}' | '\u{2b05}'..='\u{2b55}' | '\u{3030}' | '\u{303d}'
+        | '\u{3297}' | '\u{3299}' | '\u{1f000}'..='\u{1faff}')
+}
+
+/// Chinese and Japanese characters and punctuation that have several forms.
+fn is_cjk(c: char) -> bool {
+    matches!(c,
+        '\u{3001}' | '\u{3002}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}' | '\u{ff01}' | '\u{ff0c}' | '\u{ff0e}' | '\u{ff1a}'
+        | '\u{ff1b}' | '\u{ff1f}' | '\u{20000}'..='\u{323af}')
+}
+
+fn is_mongolian(c: char) -> bool {
+    matches!(c, '\u{1820}'..='\u{18aa}')
+}
+
+/// Scripts whose letters change shape beside each other.
+fn joins(c: char) -> bool {
+    matches!(c,
+        '\u{620}'..='\u{8ff}' | '\u{900}'..='\u{dff}' | '\u{1000}'..='\u{109f}'
+        | '\u{1780}'..='\u{17d3}' | '\u{1820}'..='\u{18aa}' | '\u{1b00}'..='\u{1b4b}'
+        | '\u{a980}'..='\u{a9c0}' | '\u{fb50}'..='\u{fdfb}' | '\u{fe70}'..='\u{fefc}')
 }
 
 #[cfg(test)]
@@ -88,8 +128,11 @@ mod tests {
             "Flour on both sleeves.\n\tAlways.",
             "👩\u{200d}🚀 ❤\u{fe0f}\u{200d}🔥 👨\u{200d}👩\u{200d}👧 1\u{fe0f}\u{20e3}",
             "می\u{200c}خواهم",
-            "שלום\u{200f} (hi)\u{200e}",
+            "שלום (hi)",
             "葛\u{e0100}城",
+            "क्\u{200d}ष",
+            "✂\u{fe0e} ©\u{fe0f} 👍🏽",
+            "ᠠ\u{180b}",
             "é, e\u{301} and ẹ\u{301}",
         ] {
             assert!(is_text(text, 100), "{text}");
@@ -103,6 +146,9 @@ mod tests {
             "\u{1b}",
             "\u{ad}",
             "\u{34f}",
+            "\u{61c}",
+            "\u{200e}",
+            "\u{200f}",
             "\u{115f}",
             "\u{1160}",
             "\u{180e}",
@@ -113,7 +159,13 @@ mod tests {
             "\u{feff}",
             "\u{ffa0}",
             "\u{e0041}",
-            // Runs that could spell something.
+            // Allowed elsewhere, but with no work to do here.
+            "\u{fe0f}",
+            "\u{fe01}",
+            "\u{e0100}",
+            "\u{180b}",
+            "\u{200c}",
+            "\u{200d}",
             "\u{fe00}\u{fe01}",
             "\u{e0100}\u{e0101}",
             "\u{200c}\u{200d}\u{200c}",
@@ -121,6 +173,49 @@ mod tests {
         ] {
             assert!(!is_text(&format!("a{hidden}b"), 100), "{hidden:?}");
             assert!(!is_line(&format!("a{hidden}b"), 0, 100), "{hidden:?}");
+        }
+    }
+
+    #[test]
+    fn no_letter_of_ordinary_words_can_carry_a_hidden_one() {
+        for hidden in [
+            "\u{fe00}",
+            "\u{fe05}",
+            "\u{fe0f}",
+            "\u{e0101}",
+            "\u{180b}",
+            "\u{200c}",
+            "\u{200d}",
+            "\u{200e}",
+            "\u{200d}\u{200d}",
+        ] {
+            let spelled: String = "baker 42".chars().map(|c| format!("{c}{hidden}")).collect();
+            assert!(!shows_everything(&spelled), "{hidden:?}");
+            // A word of another script beside it does not open the way.
+            assert!(
+                !shows_everything(&format!("{spelled} שלום 葛 👩")),
+                "{hidden:?}"
+            );
+        }
+        for repeated in [
+            "👩\u{200d}\u{200d}👩",
+            "❤\u{fe0f}\u{fe0f}",
+            "葛\u{e0100}\u{e0101}",
+            "می\u{200c}\u{200d}خ",
+            "1\u{fe0f}",
+        ] {
+            assert!(!shows_everything(repeated), "{repeated:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_needs_something_to_see() {
+        assert!(is_line("👩", 1, 9) && is_line("葛", 1, 9));
+        for empty in [
+            "", " ", "\u{2800}", "\u{200d}", "\u{fe0f}", "\u{200f}", "\u{200b}",
+        ] {
+            assert!(!shows_something(empty), "{empty:?}");
+            assert!(!is_line(empty, 1, 9), "{empty:?}");
         }
     }
 
