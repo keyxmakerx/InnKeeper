@@ -280,12 +280,17 @@ impl Store {
         Ok(done.rows_affected() as i64)
     }
 
+    /// The record a picture belongs to has to be there first.
+    ///
     /// Storing the same picture twice is fine, so a browser can safely retry.
     /// Changing one is not.
     pub async fn put_blob(&self, id: Uuid, record: Uuid, data: &[u8]) -> Result<(), ApiError> {
         let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
-        if matches!(self.kind_of(&mut tx, record).await?, Some((_, true))) {
-            return Err(ApiError(ErrorCode::Conflict));
+        // Otherwise nothing would ever delete the picture.
+        match self.kind_of(&mut tx, record).await? {
+            Some((_, false)) => {}
+            Some((_, true)) => return Err(ApiError(ErrorCode::Conflict)),
+            None => return Err(ApiError(ErrorCode::NotFound)),
         }
         let used = self.used(&mut tx).await?;
         let done = sqlx::query(

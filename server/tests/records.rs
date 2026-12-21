@@ -338,6 +338,9 @@ async fn no_user_can_reach_anothers_data() {
 async fn pictures_can_be_retried_and_deleted_but_not_changed() {
     let (_inn, app, _) = two_users().await;
     let (id, record) = (Uuid::new_v4(), Uuid::new_v4());
+    let early = picture(&app, "PUT", id, record, sealed(1)).await;
+    assert_eq!(early.status(), 404, "the record has to be there first");
+    batch(&app, vec![write(record, 0, 1)]).await.unwrap();
     for (method, body, status) in [
         ("GET", vec![], 404),
         ("PUT", sealed(1), 204),
@@ -501,6 +504,12 @@ async fn a_full_store_refuses_more_but_still_deletes() {
         picture(app, method, id, id, body).await.status()
     };
     let big = sealed_of(4 << 20, 1);
+    for user in [&app, &other] {
+        let owners = (0..5)
+            .map(|n| write(Uuid::from_bytes([n; 16]), 0, 1))
+            .collect();
+        batch(user, owners).await.unwrap();
+    }
     for n in 0..4 {
         assert_eq!(status(&app, "PUT", n, big.clone()).await, 204);
     }
@@ -519,11 +528,12 @@ async fn a_full_store_refuses_more_but_still_deletes() {
     let refused = batch(&app, vec![record(ids[3])]).await;
     assert_eq!(refused, Err(ErrorCode::StorageFull));
 
-    let used: i64 = sqlx::query_scalar("SELECT bytes FROM storage")
+    let used: i64 = sqlx::query_scalar("SELECT max(bytes) FROM storage")
         .fetch_one(&inn.db)
         .await
         .unwrap();
-    let expected = 4 * (200 + 105 + (4 << 20)) + 3 * (200 + 105 + (1 << 20));
+    let expected =
+        5 * (200 + 105 + 256) + 4 * (200 + 105 + (4 << 20)) + 3 * (200 + 105 + (1 << 20));
     assert_eq!(used, expected);
     assert!(used as u64 <= USER_STORAGE);
 

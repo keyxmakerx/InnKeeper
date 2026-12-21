@@ -27,10 +27,10 @@ CREATE INDEX records_by_parent ON records (user_id, parent_id);
 CREATE TABLE blobs (
     user_id   BLOB NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     id        BLOB NOT NULL CHECK (length(id) = 16),
-    -- Not a foreign key: a picture may arrive before its record.
     record_id BLOB NOT NULL CHECK (length(record_id) = 16),
     data      BLOB NOT NULL,
-    PRIMARY KEY (user_id, id)
+    PRIMARY KEY (user_id, id),
+    FOREIGN KEY (user_id, record_id) REFERENCES records (user_id, id) ON DELETE CASCADE
 ) STRICT;
 
 CREATE INDEX blobs_by_record ON blobs (user_id, record_id);
