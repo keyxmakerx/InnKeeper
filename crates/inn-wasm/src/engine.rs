@@ -2,7 +2,8 @@
 //! them types. A failure throws the error as JSON text.
 
 use inn_engine::{
-    Aim, Audience, Card, ImportedChat, Lorebook, Macros, ModelRef, Roleplay, Room, Speaker, Turns,
+    Aim, Audience, Card, ImportedChat, Lorebook, Macros, ModelRef, Roleplay, Room, Speaker,
+    Stretch, Turns,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -53,11 +54,13 @@ pub fn import_chat(file: &[u8]) -> Answer {
     write(&ImportedChat::from_jsonl(file).map_err(failed)?)
 }
 
-#[wasm_bindgen(js_name = nextSpeakers)]
-pub fn next_speakers(scene: &str, turns: &str) -> Answer {
-    write(&inn_engine::next_speakers(
+#[wasm_bindgen(js_name = nextTurn)]
+pub fn next_turn(scene: &str, turns: &str, stretch: &str, said: Option<String>) -> Answer {
+    write(&inn_engine::next_turn(
         &read::<Roleplay>(scene)?,
         read::<Turns>(turns)?,
+        read::<Stretch>(stretch)?,
+        said.as_deref(),
     ))
 }
 
@@ -137,15 +140,15 @@ pub fn typed_out_of_character(text: &str) -> Option<String> {
     inn_engine::typed_out_of_character(text)
 }
 
-/// Takes the time and place out of a story reply while it streams.
+/// Takes the engine's own lines out of a story reply while it streams.
 #[wasm_bindgen]
-pub struct StampReader(inn_engine::StampReader);
+pub struct ReplyReader(inn_engine::ReplyReader);
 
 #[wasm_bindgen]
-impl StampReader {
+impl ReplyReader {
     #[wasm_bindgen(constructor)]
     pub fn new(speaker: &str) -> Self {
-        Self(inn_engine::StampReader::new(speaker))
+        Self(inn_engine::ReplyReader::new(speaker))
     }
 
     pub fn push(&mut self, piece: &str) -> String {
@@ -189,8 +192,17 @@ mod tests {
         assert!(error.starts_with(r#"{"too_long":{"needed":"#), "{error}");
         let forgotten = scene.replace(r#""present":"unknown","#, "");
         assert_eq!(arrivals(&forgotten), Err("\"bad_input\"".into()));
-        let speakers = next_speakers(&scene, r#"{"order":"natural","most":3}"#).unwrap();
-        assert_eq!(speakers, format!(r#"[{{"character":"{id}"}}]"#));
+        let next = next_turn(
+            &scene,
+            r#"{"order":"natural","most":3}"#,
+            r#"{"replies":0}"#,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            next,
+            format!(r#"{{"speak":{{"speaker":{{"character":"{id}"}},"more":true}}}}"#)
+        );
     }
 
     #[test]

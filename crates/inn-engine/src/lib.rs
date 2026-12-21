@@ -18,6 +18,7 @@ mod model;
 mod png;
 mod prompt;
 mod random;
+mod reply;
 mod roleplay;
 mod stamp;
 pub mod story;
@@ -38,13 +39,13 @@ pub use model::{
     ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
 };
 pub use prompt::{Prompt, PromptError, build_prompt, tidy_reply};
+pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{
     Aim, Audience, Line, Member, MessageReader, OutOfCharacter, Persona, Presence, Present,
     Roleplay, Room, Speaker, Stamps, Style, typed_out_of_character,
 };
-pub use stamp::{StampReader, StampedReply};
 pub use text::estimate_tokens;
-pub use turns::{Arrival, ArrivalReason, arrivals, next_speakers};
+pub use turns::{Arrival, ArrivalReason, NextTurn, StopReason, Stretch, arrivals, next_turn};
 
 /// Gives types that hold private text a `Debug` that shows only their name.
 macro_rules! private_debug {

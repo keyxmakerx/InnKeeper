@@ -42,6 +42,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         stamps: Stamps::Off,
         chat_seed: 1,
         turn_seed: 1,
+        more_to_come: false,
     }
 }
 

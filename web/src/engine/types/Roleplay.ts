@@ -55,4 +55,9 @@ chat_seed: number,
 /**
  * New for every turn and every regeneration.
  */
-turn_seed: number, };
+turn_seed: number, 
+/**
+ * For this turn: whether another reply may follow without the user. The
+ * model is then asked to say whose.
+ */
+more_to_come?: boolean, };

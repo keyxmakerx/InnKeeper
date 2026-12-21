@@ -55,6 +55,11 @@ pub struct Roleplay {
     pub chat_seed: u32,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
+    /// For this turn: whether another reply may follow without the user. The
+    /// model is then asked to say whose.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub more_to_come: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

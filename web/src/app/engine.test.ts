@@ -29,7 +29,9 @@ test("a card becomes a prompt in the browser build", () => {
     chat_seed: 1,
     turn_seed: 2,
   };
-  expect(engine.nextSpeakers(scene, { order: "natural", most: 3, repeat: false })).toEqual([{ character: id }]);
+  expect(
+    engine.nextTurn(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }),
+  ).toEqual({ speak: { speaker: { character: id }, more: true } });
   const prompt = engine.buildPrompt(scene, {
     speaker: { character: id },
     aim: "reply",
@@ -40,11 +42,15 @@ test("a card becomes a prompt in the browser build", () => {
   expect(prompt.repeats).toBe(1);
 });
 
-test("the time and place come out of a streamed reply", () => {
-  const reader = engine.readStamp("Ilse");
-  const shown = ["[Now: Day 3 | The", " bakery]\n", "Hm."].map(reader.push);
-  expect(shown).toEqual(["", "", "Hm."]);
-  expect(reader.finish()).toEqual({ rest: "", stamp: { time: "Day 3", place: "The bakery" } });
+test("our own lines come out of a streamed reply", () => {
+  const reader = engine.readReply("Ilse");
+  const shown = ["[Now: Day 3 | The", " bakery]\n", "Hm.", "\n[Next: Sam]"].map(reader.push);
+  expect(shown).toEqual(["", "", "Hm.", ""]);
+  expect(reader.finish()).toEqual({
+    rest: "",
+    stamp: { time: "Day 3", place: "The bakery" },
+    next: "Sam",
+  });
   expect(engine.typedOutOfCharacter("((slower))")).toBe("slower");
   expect(engine.typedOutOfCharacter("Slower.")).toBeUndefined();
 });

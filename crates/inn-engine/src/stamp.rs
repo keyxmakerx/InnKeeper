@@ -3,19 +3,12 @@
 
 use inn_protocol::text::is_line;
 use inn_protocol::{STORY_LIMITS, Stamp};
-use serde::Serialize;
-use ts_rs::TS;
-
-use crate::private_debug;
-
 /// The most characters in each of the two texts.
 const MOST: usize = STORY_LIMITS.stamp as usize;
 const MARK: &str = "[now:";
 /// The two texts, with room for untidy spacing. A line that goes on for longer
 /// without closing is story that only looks like a stamp.
 const LONGEST: usize = 2 * MOST + 20;
-
-private_debug!(StampedReply, StampReader);
 
 /// A stamp comes from a model or a shared scene, so it is untrusted. Only one
 /// with two short lines that hide nothing is ever used. Either may be empty.
@@ -48,16 +41,6 @@ fn parse(text: &str) -> Option<Stamp> {
         place: place.to_owned().into(),
     };
     is_valid(&stamp).then_some(stamp)
-}
-
-/// What is left when a reply has ended.
-#[derive(Clone, PartialEq, Eq, Serialize, TS)]
-#[ts(export, export_to = "../engine/types/")]
-pub struct StampedReply {
-    /// Story text that was still held back.
-    pub rest: String,
-    /// None if the line was missing or broken: the last stamp stays.
-    pub stamp: Option<Stamp>,
 }
 
 /// Separates the stamp from a story reply while it streams.
@@ -126,17 +109,15 @@ impl StampReader {
         std::mem::take(&mut self.held)
     }
 
-    /// Call when the reply has ended, also when it was cut short.
-    pub fn finish(mut self) -> StampedReply {
+    /// The story text still held back, and the stamp. None if the line was
+    /// missing or broken: the last stamp stays.
+    pub fn finish(mut self) -> (String, Option<Stamp>) {
         // A line that was cut off part way is not story.
         let cut_line = self.stage == Stage::Line && matches!(self.look(), Found::Unsure(true));
         if cut_line {
             self.held.clear();
         }
-        StampedReply {
-            rest: self.held,
-            stamp: self.stamp,
-        }
+        (self.held, self.stamp)
     }
 
     fn look(&self) -> Found {
@@ -211,9 +192,9 @@ mod tests {
     fn read(pieces: &[&str]) -> (String, Option<Stamp>) {
         let mut reader = StampReader::new("Ilse");
         let mut story: String = pieces.iter().map(|piece| reader.push(piece)).collect();
-        let end = reader.finish();
-        story.push_str(&end.rest);
-        (story, end.stamp)
+        let (rest, stamp) = reader.finish();
+        story.push_str(&rest);
+        (story, stamp)
     }
 
     fn bakery() -> Option<Stamp> {

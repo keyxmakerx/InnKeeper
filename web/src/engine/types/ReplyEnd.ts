@@ -4,7 +4,7 @@ import type { Stamp } from "../../protocol/Stamp";
 /**
  * What is left when a reply has ended.
  */
-export type StampedReply = { 
+export type ReplyEnd = { 
 /**
  * Story text that was still held back.
  */
@@ -12,4 +12,9 @@ rest: string,
 /**
  * None if the line was missing or broken: the last stamp stays.
  */
-stamp: Stamp | null, };
+stamp: Stamp | null, 
+/**
+ * Who the model says should speak next, for [`crate::next_turn`]. Not to be
+ * shown or stored.
+ */
+next: string | null, };

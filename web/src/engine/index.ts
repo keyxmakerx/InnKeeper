@@ -20,7 +20,9 @@ import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
 import type { Roleplay } from "./types/Roleplay";
 import type { Speaker } from "./types/Speaker";
-import type { StampedReply } from "./types/StampedReply";
+import type { NextTurn } from "./types/NextTurn";
+import type { ReplyEnd } from "./types/ReplyEnd";
+import type { Stretch } from "./types/Stretch";
 import type { Turns } from "../protocol/Turns";
 
 export type EngineProblem = ImportError | PromptError | "bad_input" | "bad_output";
@@ -63,9 +65,16 @@ export const lorebookToJson = (book: Lorebook) => run(() => core.lorebookToJson(
 export const importChat = (file: Uint8Array) =>
   answer<ImportedChat>(() => core.importChat(file));
 
-/** Who speaks now, in order. */
-export const nextSpeakers = (scene: Roleplay, turns: Turns) =>
-  answer<Speaker[]>(() => core.nextSpeakers(json(scene), json(turns)));
+/**
+ * Who speaks now, or why nobody does. Call it again after every reply, with the
+ * `next` that `readReply` found.
+ */
+export const nextTurn = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null = null,
+) => answer<NextTurn>(() => core.nextTurn(json(scene), json(turns), json(stretch), said));
 
 /** Members off stage whom the last message calls for. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
@@ -104,14 +113,15 @@ export const answersOutOfCharacter = (scene: Roleplay) =>
 export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(text);
 
 /**
- * Separates the time and place from a story reply. `push` returns the text to
+ * Takes our own lines out of a story reply: the time and place, and who speaks
+ * next. `push` returns the text to
  * show so far, and `finish` must be called when the reply ends or is stopped.
  */
-export function readStamp(speaker: string) {
-  const reader = new core.StampReader(speaker);
+export function readReply(speaker: string) {
+  const reader = new core.ReplyReader(speaker);
   return {
     push: (piece: string) => reader.push(piece),
-    finish: () => answer<StampedReply>(() => reader.finish()),
+    finish: () => answer<ReplyEnd>(() => reader.finish()),
   };
 }
 
