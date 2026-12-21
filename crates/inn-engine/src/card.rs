@@ -188,28 +188,6 @@ impl Card {
         json!({ "spec": "chara_card_v2", "spec_version": "2.0", "data": card })
     }
 
-    /// The card with nothing but the fields a reader of the public library
-    /// should get. Other programs keep their own settings in `extensions` and in
-    /// fields of their own, and those may be private.
-    pub fn for_library(&self) -> Self {
-        let mut extensions = Map::new();
-        if self.extensions.contains_key("talkativeness") {
-            extensions.insert("talkativeness".into(), self.talkativeness().into());
-        }
-        if let Some(note) = self.depth_note() {
-            extensions.insert(
-                "depth_prompt".into(),
-                json!({ "prompt": note.text, "depth": note.depth, "role": note.role }),
-            );
-        }
-        Self {
-            character_book: self.character_book.as_ref().map(Lorebook::for_library),
-            extensions,
-            other: Map::new(),
-            ..self.clone()
-        }
-    }
-
     /// The name used inside prompts.
     pub fn prompt_name(&self) -> &str {
         self.nickname
@@ -436,39 +414,6 @@ mod tests {
         ] {
             assert_eq!(Card::import(&file).unwrap_err(), error);
         }
-    }
-
-    #[test]
-    fn the_library_gets_known_fields_only() {
-        let mut card = Card::import(V2).unwrap().card;
-        let book = card.character_book.as_mut().unwrap();
-        let entry = &mut book.entries[0];
-        for map in [
-            &mut card.other,
-            &mut card.extensions,
-            &mut book.other,
-            &mut book.extensions,
-            &mut entry.other,
-            &mut entry.extensions,
-        ] {
-            map.insert("another_app".into(), "MARKER".into());
-        }
-        card.extensions["depth_prompt"]["another_app"] = "MARKER".into();
-
-        let public = card.for_library();
-        assert!(
-            !String::from_utf8(public.to_json())
-                .unwrap()
-                .contains("MARKER")
-        );
-        assert!(!public.extensions.contains_key("world"));
-        assert_eq!(public.description, card.description);
-        assert!(public.depth_note() == card.depth_note());
-        let entry = &public.character_book.unwrap().entries[0];
-        assert_eq!(
-            entry.extensions["selectiveLogic"], 0,
-            "still works the same"
-        );
     }
 
     #[test]

@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 base64 = "0.22"
 regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
+# To judge what a pattern costs before it is compiled.
+regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
 inn-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true

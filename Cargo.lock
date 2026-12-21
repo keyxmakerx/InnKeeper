@@ -704,6 +704,7 @@ dependencies = [
  "base64",
  "inn-protocol",
  "regex",
+ "regex-syntax",
  "serde",
  "serde_json",
  "ts-rs",

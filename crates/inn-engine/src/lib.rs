@@ -22,6 +22,7 @@ mod roleplay;
 mod testing;
 mod text;
 mod turns;
+mod work;
 
 pub use card::{Card, DepthNote, ImportedCard, NoteRole, SourceFormat};
 pub use chat::{ImportedChat, ImportedMessage, ImportedSpeaker};

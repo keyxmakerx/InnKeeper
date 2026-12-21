@@ -1,8 +1,8 @@
 //! Decides which lorebook entries belong in the next prompt.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
@@ -10,6 +10,7 @@ use ts_rs::TS;
 use crate::decorators;
 use crate::random::Random;
 use crate::text::{estimate_tokens, find_word};
+use crate::work::{Pattern, Work};
 use crate::{Entry, Lorebook, Macros, NoteRole, lenient, private_debug};
 
 const DEFAULT_SCAN_DEPTH: usize = 4;
@@ -64,19 +65,20 @@ pub enum Place {
 }
 
 /// Whether any entry's keys appear in this one message.
-pub(crate) fn mentions(source: &LoreSource, line: &str) -> bool {
+pub(crate) fn mentions(source: &LoreSource, line: &str, work: &Work) -> bool {
     let lowered = line.to_lowercase();
     source
         .book
         .entries
         .iter()
-        .filter_map(|entry| Candidate::new(0, entry, source))
-        .any(|entry| entry.matches(line, &lowered))
+        .filter_map(|entry| Candidate::new(0, entry, source, work))
+        .any(|entry| entry.matches(line, &lowered, work))
 }
 
 /// The entries to include, in prompt order.
 pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
     let mut random = Random::new(scan.seed);
+    let work = &Work::new();
     let mut waiting: Vec<Candidate> = scan
         .sources
         .iter()
@@ -85,7 +87,7 @@ pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
             from.book
                 .entries
                 .iter()
-                .filter_map(move |entry| Candidate::new(source, entry, from))
+                .filter_map(move |entry| Candidate::new(source, entry, from, work))
         })
         .filter(|entry| entry.allowed(scan))
         .collect();
@@ -113,12 +115,12 @@ pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
                 !entry.waits_for_others
                     && (entry.always || {
                         let (text, lowered) = &recent[&entry.scan_depth];
-                        entry.matches(text, lowered)
+                        entry.matches(text, lowered, work)
                     })
             } else {
                 entry.can_chain
                     && (entry.always && entry.waits_for_others
-                        || entry.matches(&found_text, &lowered_found))
+                        || entry.matches(&found_text, &lowered_found, work))
             }
         });
         waiting = rest;
@@ -189,7 +191,7 @@ enum OthersRule {
 }
 
 impl Candidate {
-    fn new(source: usize, entry: &Entry, from: &LoreSource) -> Option<Self> {
+    fn new(source: usize, entry: &Entry, from: &LoreSource, work: &Work) -> Option<Self> {
         let number = |name: &str| entry.extensions.get(name).and_then(lenient::as_number);
         let flag = |name: &str| entry.extensions.get(name).and_then(lenient::as_bool);
         let count = |name: &str| number(name).map(|n| n as usize);
@@ -219,7 +221,7 @@ impl Candidate {
         let keys = |words: &[String]| -> Vec<Key> {
             words
                 .iter()
-                .filter_map(|word| Key::new(&from.macros.expand(word), style))
+                .filter_map(|word| Key::new(&from.macros.expand(word), style, work))
                 .collect()
         };
         let listed = |value: &str| keys(&lenient::split_commas(value));
@@ -344,8 +346,8 @@ impl Candidate {
                 || self.greeting == scan.greeting)
     }
 
-    fn matches(&self, text: &str, lowered: &str) -> bool {
-        let hit = |key: &Key| key.matches(text, lowered);
+    fn matches(&self, text: &str, lowered: &str, work: &Work) -> bool {
+        let hit = |key: &Key| key.matches(text, lowered, work);
         let others = self.others.is_empty()
             || match self.others_rule {
                 OthersRule::Any => self.others.iter().any(hit),
@@ -368,13 +370,14 @@ struct KeyStyle {
 }
 
 enum Key {
-    Pattern(Regex),
+    Pattern(Rc<Pattern>),
     Text { text: String, style: KeyStyle },
 }
 
 impl Key {
-    /// None for a blank key or a pattern that is not valid, which match nothing.
-    fn new(key: &str, style: KeyStyle) -> Option<Self> {
+    /// None for a blank key or a pattern that cannot be used, which match
+    /// nothing.
+    fn new(key: &str, style: KeyStyle, work: &Work) -> Option<Self> {
         let key = key.trim();
         if key.is_empty() {
             return None;
@@ -397,28 +400,21 @@ impl Key {
                 return Some(Self::Text { text, style });
             }
         };
-        // This engine always finishes in time proportional to the text. The
-        // size limit stops a short pattern from expanding into a huge one.
-        RegexBuilder::new(&pattern.replace("\\/", "/"))
-            .case_insensitive(flags.contains('i'))
-            .multi_line(flags.contains('m'))
-            .dot_matches_new_line(flags.contains('s'))
-            .size_limit(1 << 20)
-            .build()
-            .ok()
+        work.pattern(&pattern.replace("\\/", "/"), flags)
             .map(Self::Pattern)
     }
 
-    fn matches(&self, text: &str, lowered: &str) -> bool {
+    fn matches(&self, text: &str, lowered: &str, work: &Work) -> bool {
         match self {
-            Self::Pattern(pattern) => pattern.is_match(text),
+            Self::Pattern(pattern) => work.matches(pattern, text),
             Self::Text { text: key, style } => {
                 let text = if style.exact_case { text } else { lowered };
-                if style.whole_words {
-                    find_word(text, key).is_some()
-                } else {
-                    text.contains(key.as_str())
-                }
+                work.may_search(text)
+                    && if style.whole_words {
+                        find_word(text, key).is_some()
+                    } else {
+                        text.contains(key.as_str())
+                    }
             }
         }
     }
@@ -545,12 +541,7 @@ mod tests {
     ) -> Vec<ActiveEntry> {
         let sources = [LoreSource {
             book,
-            macros: Macros {
-                char: "Ilse".into(),
-                user: "Sam".into(),
-                turn_seed: 1,
-                chat_seed: 1,
-            },
+            macros: macros(),
         }];
         let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
         let mut scan = LoreScan {
@@ -563,6 +554,15 @@ mod tests {
         };
         change(&mut scan);
         activate(&scan)
+    }
+
+    fn macros() -> Macros {
+        Macros {
+            char: "Ilse".into(),
+            user: "Sam".into(),
+            turn_seed: 1,
+            chat_seed: 1,
+        }
     }
 
     fn run(entries: Value, lines: &[&str]) -> Vec<String> {
@@ -758,5 +758,44 @@ mod tests {
             ),
             ["x"]
         );
+    }
+
+    #[test]
+    fn a_hostile_lorebook_cannot_freeze_the_app() {
+        let entries: Vec<serde_json::Value> = (0..5_000)
+            .map(|n| {
+                let key = match n % 5 {
+                    0 => format!(r"/\w{{200}}{n}/"),
+                    1 => format!(r"/\w{{10}}{n}/i"),
+                    2 => format!(r"/(?:.?){{250}}{n}/s"),
+                    3 => format!(r"/[^z]{{100}}{n}/"),
+                    _ => format!(r"/{}{n}/i", r"[\w\d\s]".repeat(200)),
+                };
+                serde_json::json!({ "keys": [key], "content": format!("HEAVY {n}") })
+            })
+            .chain([serde_json::json!({ "keys": ["ferry"], "content": "PLAIN" })])
+            .collect();
+        let file = serde_json::json!({ "entries": entries, "scan_depth": 100 }).to_string();
+        let book = Lorebook::from_json(file.as_bytes()).unwrap();
+        let source = LoreSource {
+            book: &book,
+            macros: macros(),
+        };
+        let lines = vec!["She waits for the ferry. ".repeat(200); 20];
+        // The estimates are checked where they are made. This only has to tell
+        // a pause from minutes, in a build that is not optimised.
+        let start = std::time::Instant::now();
+        let active = activate(&LoreScan {
+            sources: std::slice::from_ref(&source),
+            lines: &lines,
+            replies: 10,
+            greeting: None,
+            budget: 1_000,
+            seed: 1,
+        });
+        let texts: Vec<_> = active.iter().map(|entry| entry.text.as_str()).collect();
+        assert_eq!(texts, ["PLAIN"], "plain keys still work");
+        assert!(!mentions(&source, "Hello.", &Work::new()));
+        assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
     }
 }

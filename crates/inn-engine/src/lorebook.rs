@@ -180,23 +180,6 @@ impl Lorebook {
             .into_bytes()
     }
 
-    /// Keeps only settings this app understands. See [`crate::Card::for_library`].
-    pub fn for_library(&self) -> Self {
-        let mut book = self.clone();
-        book.extensions.clear();
-        book.other.clear();
-        for entry in &mut book.entries {
-            entry.other.clear();
-            entry.extensions.retain(|name, value| {
-                // Lists and objects could hold anything.
-                EXTENSION_NAMES.iter().any(|(_, known)| known == name)
-                    && !value.is_object()
-                    && !value.is_array()
-            });
-        }
-        book
-    }
-
     /// Older programs would send decorator lines to the AI as ordinary text.
     pub(crate) fn without_decorators(mut self) -> Self {
         for entry in &mut self.entries {

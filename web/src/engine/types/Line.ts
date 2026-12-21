@@ -11,8 +11,10 @@ name: string, text: string,
  */
 hidden?: boolean, 
 /**
- * The persona and the cast on stage when this was written. Moving somebody
- * later must not change it. Empty means unknown.
+ * The persona and the cast on stage when this was written, and whoever it
+ * brings on stage, or they would arrive without knowing why. Moving
+ * somebody later must not change it. A character's model reads only the
+ * messages they were present for. Empty means unknown, and they read it.
  */
 present?: Array<string>, 
 /**

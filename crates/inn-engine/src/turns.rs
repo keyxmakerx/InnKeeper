@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::lore::{LoreSource, mentions};
 use crate::random::Random;
 use crate::text::find_word;
+use crate::work::Work;
 use crate::{Line, Member, Roleplay, Speaker, Style};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -148,6 +149,7 @@ pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
             .iter()
             .any(|member| member.id == *id && !member.on_stage())
     };
+    let work = Work::new();
     let by_lore = scene
         .cast
         .iter()
@@ -155,7 +157,7 @@ pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
         .filter(|member| {
             member.card.character_book.as_ref().is_some_and(|book| {
                 let macros = scene.macros(member.name());
-                mentions(&LoreSource { book, macros }, &line.text)
+                mentions(&LoreSource { book, macros }, &line.text, &work)
             })
         })
         .map(|member| Arrival {

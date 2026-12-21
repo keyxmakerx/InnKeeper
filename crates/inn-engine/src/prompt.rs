@@ -20,7 +20,7 @@ use crate::lore::{ActiveEntry, LoreScan, LoreSource, Place, activate, lore_cost}
 use crate::text::estimate_tokens;
 use crate::turns::named_in;
 use crate::{
-    Aim, DepthNote, Member, NoteRole, Presence, Roleplay, Room, Speaker, Style, private_debug,
+    Aim, DepthNote, Line, Member, NoteRole, Presence, Roleplay, Room, Speaker, Style, private_debug,
 };
 
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
@@ -125,6 +125,10 @@ pub fn build_prompt(
         _ => return Err(PromptError::NoSpeaker),
     };
     let last = scene.visible().next_back().map(|(_, line)| line.from);
+    let last_heard = scene
+        .heard_by(speaker.map(|speaker| speaker.id))
+        .next_back()
+        .map(|(_, line)| line.from);
     if aim == Aim::Continue {
         let own = match (last, speaker) {
             (Some(Speaker::Character(id)), Some(speaker)) => id == speaker.id,
@@ -143,11 +147,11 @@ pub fn build_prompt(
     let own_card = speaker.map_or_else(String::new, |speaker| build.full(speaker));
     let persona = build.persona();
     let scenario = build.scenario();
-    let closing = build.closing(aim, last);
+    let closing = build.closing(aim, last_heard);
     let mut notes = build.notes();
     // The closing words differ with who spoke last. Room for the longest is
     // always kept, so that this does not move the cut in the chat.
-    let closing_room = [(Aim::Continue, last), (Aim::Reply, None), (aim, last)]
+    let closing_room = [(Aim::Continue, None), (Aim::Reply, None), (aim, last_heard)]
         .into_iter()
         .map(|(aim, last)| estimate_tokens(&build.closing(aim, last)))
         .max()
@@ -167,7 +171,7 @@ pub fn build_prompt(
         + 1;
 
     let lines: Vec<(usize, Speaker, String)> = scene
-        .visible()
+        .heard_by(speaker.map(|speaker| speaker.id))
         .map(|(at, line)| (at, line.from, build.shown(line)))
         .collect();
     let costs: Vec<usize> = lines
@@ -365,6 +369,10 @@ struct Build<'a> {
 }
 
 impl Build<'_> {
+    fn heard(&self) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
+        self.scene.heard_by(self.speaker.map(|speaker| speaker.id))
+    }
+
     fn on_stage(&self) -> impl Iterator<Item = &Member> {
         self.scene.cast.iter().filter(|member| member.on_stage())
     }
@@ -554,7 +562,7 @@ impl Build<'_> {
     /// named, the most recently involved first.
     fn ranked(&self) -> Vec<&Member> {
         let mut involved: Vec<Uuid> = Vec::new();
-        for (_, line) in self.scene.visible().rev().take(RECENT_LINES) {
+        for (_, line) in self.heard().rev().take(RECENT_LINES) {
             let from = match line.from {
                 Speaker::Character(id) => Some(id),
                 _ => None,
@@ -608,16 +616,14 @@ impl Build<'_> {
     fn lore(&self, budget: usize) -> Vec<ActiveEntry> {
         let sources = self.lore_sources();
         let lines: Vec<String> = self
-            .scene
-            .visible()
+            .heard()
             .map(|(_, line)| format!("{}: {}", line.name, line.text))
             .collect();
         activate(&LoreScan {
             sources: &sources,
             lines: &lines,
             replies: self
-                .scene
-                .visible()
+                .heard()
                 .filter(|(_, line)| line.from != Speaker::User)
                 .count(),
             greeting: self.scene.greeting,
@@ -695,7 +701,7 @@ impl Build<'_> {
         }
     }
 
-    fn shown(&self, line: &crate::Line) -> String {
+    fn shown(&self, line: &Line) -> String {
         let own = self.role(line.from) == ChatRole::Assistant;
         let named = match self.speaker {
             Some(_) => self.names_needed() && !own && line.from != Speaker::Narrator,
@@ -768,7 +774,7 @@ impl Build<'_> {
     fn stops(&self) -> Vec<Private<String>> {
         let mut names = vec![self.scene.persona.name.clone()];
         if self.speaker.is_some() {
-            for (_, line) in self.scene.visible().rev() {
+            for (_, line) in self.heard().rev() {
                 if names.len() == MOST_STOPS {
                     break;
                 }
@@ -1057,6 +1063,48 @@ mod tests {
         ];
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(!sent.contains("HIDDEN") && !sent.contains("LORE"));
+    }
+
+    #[test]
+    fn a_character_knows_only_what_they_were_present_for() {
+        let mut scene = scene(&["Ilse", "Teodor", "Osric"]);
+        scene.cast[2].place = Presence::Away;
+        scene.lorebooks = vec![
+            Lorebook::from_json(br#"{"entries":[{"content":"LORE","keys":["treasure"]}]}"#)
+                .unwrap(),
+        ];
+        let said = |from, text: &str, present: &[u128]| Line {
+            present: present.iter().map(|n| id(*n)).collect(),
+            ..line(from, text)
+        };
+        scene.branch = vec![
+            line(Speaker::User, "From before anyone kept count."),
+            said(Speaker::Character(id(1)), "SECRET treasure, Osric!", &[1]),
+            said(Speaker::User, "Teodor, come in.", &[1, 2]),
+            said(Speaker::Character(id(2)), "Evening.", &[]),
+        ];
+        let prompt = build(&scene, 2, ROOMY);
+        let sent = all(&prompt);
+        for hidden in ["SECRET treasure", "LORE", "Osric"] {
+            assert!(!sent.contains(hidden), "{hidden}");
+        }
+        assert!(sent.contains("kept count") && sent.contains("come in"));
+        assert_eq!(prompt.stop.len(), 1, "no stop name gives away who spoke");
+
+        let sent = all(&build(&scene, 1, ROOMY));
+        assert!(
+            sent.contains("SECRET treasure") && sent.contains("LORE") && sent.contains("Osric")
+        );
+        scene.style = Style::Narrator;
+        assert!(all(&build(&scene, 0, ROOMY)).contains("SECRET treasure"));
+
+        // Continuing is about the real last message.
+        scene.style = Style::Cast;
+        scene
+            .branch
+            .push(said(Speaker::Character(id(1)), "Psst.", &[1]));
+        let refused = build_prompt(&scene, voice(&scene, 2), Aim::Continue, ROOMY);
+        assert_eq!(refused.unwrap_err(), PromptError::NothingToContinue);
     }
 
     #[test]

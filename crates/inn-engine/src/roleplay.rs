@@ -116,8 +116,10 @@ pub struct Line {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub hidden: bool,
-    /// The persona and the cast on stage when this was written. Moving somebody
-    /// later must not change it. Empty means unknown.
+    /// The persona and the cast on stage when this was written, and whoever it
+    /// brings on stage, or they would arrive without knowing why. Moving
+    /// somebody later must not change it. A character's model reads only the
+    /// messages they were present for. Empty means unknown, and they read it.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub present: Vec<Uuid>,
@@ -174,6 +176,20 @@ impl Roleplay {
             turn_seed: self.chat_seed,
             ..self.macros(char)
         }
+    }
+
+    /// The messages that a character may know of, or all of them for a narrator.
+    pub(crate) fn heard_by(
+        &self,
+        character: Option<Uuid>,
+    ) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
+        self.visible().filter(move |(_, line)| {
+            character.is_none_or(|id| {
+                line.present.is_empty()
+                    || line.present.contains(&id)
+                    || line.from == Speaker::Character(id)
+            })
+        })
     }
 
     pub(crate) fn visible(&self) -> impl DoubleEndedIterator<Item = (usize, &Line)> {

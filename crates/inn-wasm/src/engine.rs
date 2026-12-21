@@ -38,11 +38,6 @@ pub fn card_to_png(card: &str, picture: &[u8]) -> Result<Vec<u8>, String> {
     read::<Card>(card)?.to_png(picture).map_err(failed)
 }
 
-#[wasm_bindgen(js_name = cardForLibrary)]
-pub fn card_for_library(card: &str) -> Answer {
-    write(&read::<Card>(card)?.for_library())
-}
-
 #[wasm_bindgen(js_name = importLorebook)]
 pub fn import_lorebook(file: &[u8]) -> Answer {
     write(&Lorebook::from_json(file).map_err(failed)?)
@@ -51,11 +46,6 @@ pub fn import_lorebook(file: &[u8]) -> Answer {
 #[wasm_bindgen(js_name = lorebookToJson)]
 pub fn lorebook_to_json(book: &str) -> Result<Vec<u8>, String> {
     Ok(read::<Lorebook>(book)?.to_json())
-}
-
-#[wasm_bindgen(js_name = lorebookForLibrary)]
-pub fn lorebook_for_library(book: &str) -> Answer {
-    write(&read::<Lorebook>(book)?.for_library())
 }
 
 #[wasm_bindgen(js_name = importChat)]

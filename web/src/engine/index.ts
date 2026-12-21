@@ -52,18 +52,10 @@ export const cardToJson = (card: Card) => run(() => core.cardToJson(json(card)))
 export const cardToPng = (card: Card, picture: Uint8Array) =>
   run(() => core.cardToPng(json(card), picture));
 
-/** The card with only the fields that may be published. */
-export const cardForLibrary = (card: Card) =>
-  answer<Card>(() => core.cardForLibrary(json(card)));
-
 export const importLorebook = (file: Uint8Array) =>
   answer<Lorebook>(() => core.importLorebook(file));
 
 export const lorebookToJson = (book: Lorebook) => run(() => core.lorebookToJson(json(book)));
-
-/** The lorebook with only the fields that may be published. */
-export const lorebookForLibrary = (book: Lorebook) =>
-  answer<Lorebook>(() => core.lorebookForLibrary(json(book)));
 
 /** Reads a chat saved by SillyTavern. */
 export const importChat = (file: Uint8Array) =>

@@ -19,7 +19,6 @@ test("a card becomes a prompt in the browser build", () => {
   const { card, format } = engine.importCard(file);
   expect(format).toBe("v3");
   expect(engine.importCard(engine.cardToJson(card)).card).toEqual(card);
-  expect(engine.cardForLibrary(card)).not.toHaveProperty("source");
 
   const id = "00000000-0000-0000-0000-000000000001";
   const scene: Roleplay = {
