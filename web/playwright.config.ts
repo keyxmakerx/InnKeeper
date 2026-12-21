@@ -1,5 +1,11 @@
 import { defineConfig } from "@playwright/test";
 
+const server = {
+  command: "cargo run --locked -p innkeeper-server",
+  cwd: "..",
+  timeout: 300_000,
+};
+
 /** Runs against the real server and the built pages, content policy included. */
 export default defineConfig({
   testDir: "e2e",
@@ -8,11 +14,23 @@ export default defineConfig({
     // Set CHROMIUM_PATH to use a browser that is already installed.
     launchOptions: { executablePath: process.env.CHROMIUM_PATH },
   },
-  webServer: {
-    command: "cargo run --locked -p innkeeper-server",
-    cwd: "..",
-    url: "http://localhost:8080/api/health",
-    env: { INNKEEPER_DATA_DIR: "target/e2e-data", INNKEEPER_WEB_DIR: "web/dist" },
-    timeout: 300_000,
-  },
+  webServer: [
+    {
+      ...server,
+      url: "http://localhost:8080/api/health",
+      env: { INNKEEPER_DATA_DIR: "target/e2e-data", INNKEEPER_WEB_DIR: "web/dist" },
+    },
+    {
+      // The same server with the vault test page in place of the app.
+      ...server,
+      command: `npm --prefix web exec -- vite build --config web/e2e/vault/vite.config.ts && ${server.command}`,
+      url: "http://localhost:8090/api/health",
+      env: {
+        INNKEEPER_BIND: "127.0.0.1:8090",
+        INNKEEPER_ORIGIN: "http://localhost:8090",
+        INNKEEPER_DATA_DIR: "target/e2e-vault-data",
+        INNKEEPER_WEB_DIR: "target/e2e-vault-web",
+      },
+    },
+  ],
 });

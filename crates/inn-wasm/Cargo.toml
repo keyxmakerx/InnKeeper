@@ -10,6 +10,8 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+inn-vault.workspace = true
+uuid.workspace = true
 # The command line tool must match exactly: see scripts/build-wasm.sh.
 wasm-bindgen = "=0.2.130"
 

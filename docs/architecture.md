@@ -92,7 +92,8 @@ them run in both places and be tested exhaustively.
 
 ## 5. Keys and unlocking
 
-Full reasoning and test results: the privacy research file.
+Exact formats and how to use them: `vault-format.md`. Full reasoning and test
+results: the privacy research file.
 
 ```
 password      -> Argon2id (64 MiB, t=3, p=1) -> HKDF "innkeeper/v1/auth"   -> sent to sign in
@@ -102,12 +103,17 @@ recovery code -> HKDF "innkeeper/v1/recovery" -> wraps the vault key
 vault key     -> wraps a random key per record
 ```
 
-- The browser makes one random 256-bit **vault key** per user. The server stores
-  only wrapped copies. Adding or removing an unlock method never re-encrypts
-  content.
-- Records use AES-256-GCM with a fresh random nonce. User, record id,
-  collection, version and format are bound in, so records cannot be swapped or
-  relabelled. Every blob starts with a format byte.
+- The browser makes one random 256-bit **vault key** per user, with a random
+  **vault id**. The server stores only wrapped copies. Adding or removing an
+  unlock method never re-encrypts content.
+- Records use AES-256-GCM with a fresh random nonce. Vault id, record id,
+  collection, parent, version and format are bound in, so records cannot be
+  swapped, relabelled or moved to another chat. The version is the one the write
+  creates. Every blob starts with a format byte and names its vault id.
+- The vault id stands in for the user id. It also tells the old and new vaults
+  apart after "start fresh", and lets a backup be restored under another account.
+- Password hashing runs in a web worker that ends straight after. The content
+  policy lets no other script start one.
 - Records are padded to size steps: 256 bytes, then powers of two to 64 KB, then
   64 KB steps.
 - The server stores HMAC-SHA-256 of the sign-in half under its own secret. It
