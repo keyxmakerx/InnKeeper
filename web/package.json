@@ -11,9 +11,11 @@
     "build": "vite build --config vite.app.ts && vite build --config vite.admin.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run --config vite.app.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "gallery": "vite --config e2e/gallery/vite.config.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^26.6.12",
