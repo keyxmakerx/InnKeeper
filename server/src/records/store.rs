@@ -1,0 +1,312 @@
+use std::{
+    collections::HashSet,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use base64::{Engine, prelude::BASE64_STANDARD};
+use futures_util::{Stream, TryStreamExt};
+use inn_protocol::{Collection, ErrorCode, Record, RecordPage, RecordWrite};
+use serde::{
+    Deserialize,
+    de::{IntoDeserializer, value::StrDeserializer},
+};
+use sqlx::{Row, SqliteConnection, SqlitePool, sqlite::SqliteRow};
+use uuid::Uuid;
+
+use super::{MAX_RECORD, bad_request, check_sealed};
+use crate::{auth::CurrentUser, error::ApiError};
+
+/// A page stops early once its records add up to this many bytes.
+const MAX_PAGE_BYTES: usize = 4 << 20;
+
+/// One user's records. All queries on the two tables live in this file, and
+/// each is limited to `self.user`.
+pub struct Store {
+    db: SqlitePool,
+    user: Uuid,
+}
+
+/// A checked [`RecordWrite`].
+pub struct Write {
+    id: Uuid,
+    collection: Collection,
+    parent: Option<Uuid>,
+    base_version: u32,
+    blob: Option<Vec<u8>>,
+}
+
+impl TryFrom<RecordWrite> for Write {
+    type Error = ApiError;
+
+    fn try_from(write: RecordWrite) -> Result<Self, ApiError> {
+        let blob = write
+            .blob
+            .map(|text| BASE64_STANDARD.decode(text).map_err(bad_request))
+            .transpose()?;
+        match &blob {
+            Some(blob) => check_sealed(blob, MAX_RECORD)?,
+            // There is nothing to delete yet.
+            None if write.base_version == 0 => return Err(ApiError(ErrorCode::BadRequest)),
+            None => {}
+        }
+        if write.parent == Some(write.id) || write.base_version == u32::MAX {
+            return Err(ApiError(ErrorCode::BadRequest));
+        }
+        Ok(Self {
+            id: write.id,
+            collection: write.collection,
+            parent: write.parent,
+            base_version: write.base_version,
+            blob,
+        })
+    }
+}
+
+impl Store {
+    pub fn new(db: SqlitePool, user: CurrentUser) -> Self {
+        Self { db, user: user.id }
+    }
+
+    pub async fn changes(&self, since: i64, limit: u32) -> Result<RecordPage, ApiError> {
+        let rows = sqlx::query(
+            "SELECT id, collection, parent_id, version, seq, blob, seq AS cursor FROM records \
+             WHERE user_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
+        )
+        .bind(self.user)
+        .bind(since)
+        // One more than asked for shows whether there is a next page.
+        .bind(limit + 1)
+        .fetch(&self.db);
+        collect(rows, limit).await
+    }
+
+    pub async fn page(
+        &self,
+        collection: Collection,
+        parent: Option<Uuid>,
+        before: i64,
+        limit: u32,
+    ) -> Result<RecordPage, ApiError> {
+        let rows = sqlx::query(
+            "SELECT id, collection, parent_id, version, seq, blob, position AS cursor \
+             FROM records WHERE user_id = ?1 AND collection = ?2 AND parent_id IS ?3 \
+             AND position < ?4 AND blob IS NOT NULL ORDER BY position DESC LIMIT ?5",
+        )
+        .bind(self.user)
+        .bind(name(collection))
+        .bind(parent)
+        .bind(before)
+        .bind(limit + 1)
+        .fetch(&self.db);
+        collect(rows, limit).await
+    }
+
+    /// Applies all writes or none.
+    pub async fn apply(&self, writes: &[Write]) -> Result<(), ApiError> {
+        let mut seen = HashSet::new();
+        if !writes.iter().all(|write| seen.insert(write.id)) {
+            return Err(ApiError(ErrorCode::BadRequest));
+        }
+        // Taking the write lock first keeps two batches from reading the same
+        // `seq`. Dropping the transaction on an error undoes it.
+        let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
+        let mut seq: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) FROM records WHERE user_id = ?1")
+                .bind(self.user)
+                .fetch_one(&mut *tx)
+                .await?;
+        for write in writes {
+            seq += 1;
+            self.write_one(&mut tx, write, seq).await?;
+            if write.blob.is_none() {
+                seq += self.delete_children(&mut tx, write.id, seq).await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn write_one(
+        &self,
+        db: &mut SqliteConnection,
+        write: &Write,
+        seq: i64,
+    ) -> Result<(), ApiError> {
+        if write.blob.is_some() && self.is_deleted(db, write.parent).await? {
+            return Err(ApiError(ErrorCode::Conflict));
+        }
+        let query = if write.base_version == 0 {
+            sqlx::query(
+                "INSERT INTO records \
+                 (user_id, id, collection, parent_id, version, seq, position, blob, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5 + 1, ?6, ?6, ?7, ?8) ON CONFLICT DO NOTHING",
+            )
+        } else {
+            sqlx::query(
+                "UPDATE records SET parent_id = ?4, version = ?5 + 1, seq = ?6, blob = ?7, \
+                 updated_at = ?8 \
+                 WHERE user_id = ?1 AND id = ?2 AND collection = ?3 AND version = ?5",
+            )
+        };
+        let done = query
+            .bind(self.user)
+            .bind(write.id)
+            .bind(name(write.collection))
+            .bind(write.parent)
+            .bind(write.base_version)
+            .bind(seq)
+            .bind(write.blob.as_deref())
+            .bind(today())
+            .execute(db)
+            .await?;
+        if done.rows_affected() == 1 {
+            Ok(())
+        } else {
+            Err(ApiError(ErrorCode::Conflict))
+        }
+    }
+
+    /// Nothing may be added to a chat that another device has deleted.
+    async fn is_deleted(
+        &self,
+        db: &mut SqliteConnection,
+        id: Option<Uuid>,
+    ) -> Result<bool, ApiError> {
+        let Some(id) = id else { return Ok(false) };
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM records \
+             WHERE user_id = ?1 AND id = ?2 AND blob IS NULL)",
+        )
+        .bind(self.user)
+        .bind(id)
+        .fetch_one(db)
+        .await?)
+    }
+
+    /// Deleting a chat deletes its messages, including any this browser has not
+    /// loaded. Returns how many there were.
+    async fn delete_children(
+        &self,
+        db: &mut SqliteConnection,
+        parent: Uuid,
+        seq: i64,
+    ) -> Result<i64, ApiError> {
+        let done = sqlx::query(
+            "UPDATE records SET version = version + 1, seq = ?3 + child.n, blob = NULL, \
+             updated_at = ?4 \
+             FROM (SELECT id, row_number() OVER (ORDER BY seq) AS n FROM records \
+                   WHERE user_id = ?1 AND parent_id = ?2 AND blob IS NOT NULL) AS child \
+             WHERE records.user_id = ?1 AND records.id = child.id",
+        )
+        .bind(self.user)
+        .bind(parent)
+        .bind(seq)
+        .bind(today())
+        .execute(db)
+        .await?;
+        Ok(done.rows_affected() as i64)
+    }
+
+    /// Storing the same picture twice is fine, so a browser can safely retry.
+    /// Changing one is not.
+    pub async fn put_blob(&self, id: Uuid, data: &[u8]) -> Result<(), ApiError> {
+        let done = sqlx::query(
+            "INSERT INTO blobs (user_id, id, data) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+        )
+        .bind(self.user)
+        .bind(id)
+        .bind(data)
+        .execute(&self.db)
+        .await?;
+        if done.rows_affected() == 1 || self.get_blob(id).await? == data {
+            Ok(())
+        } else {
+            Err(ApiError(ErrorCode::Conflict))
+        }
+    }
+
+    pub async fn get_blob(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        sqlx::query_scalar("SELECT data FROM blobs WHERE user_id = ?1 AND id = ?2")
+            .bind(self.user)
+            .bind(id)
+            .fetch_optional(&self.db)
+            .await?
+            .ok_or(ApiError(ErrorCode::NotFound))
+    }
+
+    pub async fn delete_blob(&self, id: Uuid) -> Result<(), ApiError> {
+        sqlx::query("DELETE FROM blobs WHERE user_id = ?1 AND id = ?2")
+            .bind(self.user)
+            .bind(id)
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+}
+
+/// Turns rows into a page of at most `limit` records and about
+/// [`MAX_PAGE_BYTES`], with the cursor of the last one if more follow.
+async fn collect(
+    mut rows: impl Stream<Item = Result<SqliteRow, sqlx::Error>> + Unpin,
+    limit: u32,
+) -> Result<RecordPage, ApiError> {
+    let mut records = Vec::new();
+    let mut bytes = 0;
+    let mut last = 0;
+    while let Some(row) = rows.try_next().await? {
+        if records.len() == limit as usize || bytes >= MAX_PAGE_BYTES {
+            return Ok(RecordPage {
+                records,
+                next: Some(last),
+            });
+        }
+        let record = record(&row)?;
+        bytes += record.blob.as_ref().map_or(0, String::len);
+        last = row.try_get::<i64, _>("cursor")? as u64;
+        records.push(record);
+    }
+    Ok(RecordPage {
+        records,
+        next: None,
+    })
+}
+
+fn record(row: &SqliteRow) -> Result<Record, sqlx::Error> {
+    let collection: StrDeserializer<serde::de::value::Error> =
+        row.try_get::<&str, _>("collection")?.into_deserializer();
+    Ok(Record {
+        id: row.try_get("id")?,
+        collection: Collection::deserialize(collection)
+            .map_err(|error| sqlx::Error::Decode(error.into()))?,
+        parent: row.try_get("parent_id")?,
+        version: row.try_get("version")?,
+        seq: row.try_get::<i64, _>("seq")? as u64,
+        blob: row
+            .try_get::<Option<&[u8]>, _>("blob")?
+            .map(|blob| BASE64_STANDARD.encode(blob)),
+    })
+}
+
+/// How a collection is written in the database, the same as on the wire.
+fn name(collection: Collection) -> &'static str {
+    match collection {
+        Collection::Character => "character",
+        Collection::Chat => "chat",
+        Collection::Message => "message",
+        Collection::Persona => "persona",
+        Collection::Lorebook => "lorebook",
+        Collection::Preset => "preset",
+        Collection::Provider => "provider",
+        Collection::Settings => "settings",
+        Collection::Memory => "memory",
+    }
+}
+
+/// Now, rounded down to the day.
+fn today() -> i64 {
+    const DAY: u64 = 86_400;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    (now / DAY * DAY) as i64
+}

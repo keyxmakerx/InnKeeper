@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod logging;
+pub mod records;
 pub mod secret;
 pub mod security;
 
@@ -80,6 +81,7 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
 fn app_api() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
+        .merge(records::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))
 }

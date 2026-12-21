@@ -17,8 +17,11 @@ use axum::{
     body::Body,
     http::{Method, Request, header},
 };
+use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{ORIGIN, inn};
+use serde_json::json;
 use tower::ServiceExt;
+use uuid::Uuid;
 
 /// Collects everything written to the log.
 #[derive(Clone, Default)]
@@ -70,9 +73,63 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         }
     }
 
+    // The record store, as a signed-in user. Text that skipped the vault must be
+    // turned away, and ids must stay out of the log.
+    let app = inn.signed_in().await;
+    let id = Uuid::new_v4();
+    let write = |blob: &[u8]| {
+        json!({ "writes": [{
+            "id": id, "collection": "message", "parent": null, "base_version": 0,
+            "blob": BASE64_STANDARD.encode(blob),
+        }]})
+        .to_string()
+        .into_bytes()
+    };
+    let sealed = [7; 105 + 256];
+    let long = MARK.repeat(5000);
+    let marked_query = format!("/api/records?collection={MARK}&parent={MARK}&before={MARK}");
+    let marked_blob = format!("/api/blobs/{MARK}");
+    let blob = format!("/api/blobs/{id}");
+    for (method, path, body, status) in [
+        ("GET", marked_query.as_str(), vec![], 400),
+        (
+            "GET",
+            "/api/records/changes?since=zebra-marker-7731",
+            vec![],
+            400,
+        ),
+        ("POST", "/api/records/batch", MARK.into(), 400),
+        (
+            "POST",
+            "/api/records/batch",
+            json!({ "writes": MARK }).to_string().into(),
+            400,
+        ),
+        ("POST", "/api/records/batch", write(MARK.as_bytes()), 400),
+        ("POST", "/api/records/batch", write(long.as_bytes()), 400),
+        ("POST", "/api/records/batch", write(&sealed), 204),
+        ("POST", "/api/records/batch", write(&sealed), 409),
+        ("PUT", marked_blob.as_str(), sealed.to_vec(), 400),
+        ("PUT", blob.as_str(), long.clone().into(), 400),
+        ("PUT", blob.as_str(), sealed.to_vec(), 204),
+        ("GET", blob.as_str(), vec![], 200),
+        ("DELETE", blob.as_str(), vec![], 204),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status, "{method} {path}");
+    }
+
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
     assert!(!logged.contains(MARK), "content reached the log");
+    assert!(!logged.contains(&id.to_string()), "an id reached the log");
 
     let data: PathBuf = inn.dir.path().join("data");
     for entry in fs::read_dir(data).unwrap() {

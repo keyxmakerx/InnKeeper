@@ -2,9 +2,13 @@
 
 use std::fs;
 
-use axum::Router;
-use innkeeper_server::{AppState, config::Config, db, routers, secret::ServerSecret};
+use axum::{Extension, Router};
+use innkeeper_server::{
+    AppState, auth::CurrentUser, config::Config, db, routers, secret::ServerSecret,
+};
+use sqlx::SqlitePool;
 use tempfile::TempDir;
+use uuid::Uuid;
 
 pub const ORIGIN: &str = "https://inn.example";
 pub const ADMIN_ORIGIN: &str = "https://desk.example";
@@ -13,6 +17,20 @@ pub struct Inn {
     pub app: Router,
     pub admin: Option<Router>,
     pub dir: TempDir,
+    pub db: SqlitePool,
+}
+
+impl Inn {
+    /// Adds a user and returns the app as that user sees it once signed in.
+    pub async fn signed_in(&self) -> Router {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO users (id, created_at) VALUES (?1, 0)")
+            .bind(id)
+            .execute(&self.db)
+            .await
+            .unwrap();
+        self.app.clone().layer(Extension(CurrentUser { id }))
+    }
 }
 
 pub async fn inn(separate_admin: bool) -> Inn {
@@ -41,10 +59,12 @@ pub async fn inn(separate_admin: bool) -> Inn {
         db: db::open(&data_dir).await.unwrap(),
         secret: ServerSecret::load_or_create(&config.secret_file).unwrap(),
     };
+    let db = state.db.clone();
     let routers = routers(&config, state);
     Inn {
         app: routers.app,
         admin: routers.admin,
         dir,
+        db,
     }
 }
