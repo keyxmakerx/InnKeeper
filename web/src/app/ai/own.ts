@@ -1,3 +1,4 @@
+import type { Accepts } from "../../protocol/Accepts";
 import type { ChatEvent } from "../../protocol/ChatEvent";
 import { core } from "./core";
 import { AiError } from "./problem";
@@ -15,13 +16,6 @@ export interface ModelInfo {
   id: string;
   name: string;
   context_tokens: number | null;
-}
-
-/** Settings a model refuses are left out of its requests. */
-export interface Accepts {
-  /** Temperature and top-p. */
-  sampling: boolean;
-  stop: boolean;
 }
 
 /** Streams a reply straight from the user's own service. Our server is not involved. */
@@ -58,7 +52,7 @@ export async function listOwnModels(
   return JSON.parse(models) as ModelInfo[];
 }
 
-export async function accepts(service: OwnService): Promise<Accepts> {
+export async function ownAccepts(service: OwnService): Promise<Accepts> {
   return JSON.parse((await core()).serviceAccepts(JSON.stringify(service))) as Accepts;
 }
 

@@ -1,19 +1,21 @@
 //! Bindings for `inn-providers`. Values cross as JSON text. One that does not
 //! read as what it should be throws the string `bad_input`.
 
-use inn_protocol::{ChatMessage, ChatParams, ProviderKind, ToolDefinition};
-use inn_providers::{Caller, Service, chat_call, failure, models_call, parse_models};
+use inn_protocol::{ChatMessage, ChatParams, ProviderKind, SETTINGS, ToolDefinition};
+use inn_providers::{Caller, Chat, Service, chat_call, failure, models_call, parse_models};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
 
-/// A `ChatRequest` without the model, which the service names.
+/// A `ChatRequest` without the model and reader, which the service names.
 #[derive(Deserialize)]
-struct Chat {
+struct OwnedChat {
     messages: Vec<ChatMessage>,
     #[serde(default)]
     params: ChatParams,
     #[serde(default)]
     tools: Vec<ToolDefinition>,
+    #[serde(default)]
+    repeats: u32,
 }
 
 fn read<T: DeserializeOwned>(json: &str) -> Result<T, JsValue> {
@@ -27,14 +29,14 @@ fn write(value: &impl Serialize) -> Result<String, JsValue> {
 
 #[wasm_bindgen(js_name = chatCall)]
 pub fn chat(service: &str, chat: &str) -> Result<String, JsValue> {
-    let (service, chat): (Service, Chat) = (read(service)?, read(chat)?);
-    write(&chat_call(
-        &service,
-        &chat.messages,
-        &chat.params,
-        &chat.tools,
-        Caller::Browser,
-    ))
+    let (service, chat): (Service, OwnedChat) = (read(service)?, read(chat)?);
+    let chat = Chat {
+        messages: &chat.messages,
+        params: &chat.params,
+        tools: &chat.tools,
+        repeats: chat.repeats,
+    };
+    write(&chat_call(&service, &chat, Caller::Browser))
 }
 
 #[wasm_bindgen(js_name = modelsCall)]
@@ -49,7 +51,13 @@ pub fn read_models(service: &str, body: &[u8]) -> Result<Option<String>, JsValue
     parse_models(kind, body).as_ref().map(write).transpose()
 }
 
-/// Which settings the model takes.
+/// The table that settings screens are drawn from, a list of `Setting`.
+#[wasm_bindgen(js_name = settingsTable)]
+pub fn settings_table() -> Result<String, JsValue> {
+    write(&SETTINGS)
+}
+
+/// Which settings the model uses, a list of `SettingAnswer`.
 #[wasm_bindgen(js_name = serviceAccepts)]
 pub fn accepts(service: &str) -> Result<String, JsValue> {
     write(&read::<Service>(service)?.accepts())

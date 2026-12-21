@@ -208,7 +208,7 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
             name: "The small".into(),
             context_tokens: Some(8192),
             explicit_allowed: true,
-            tools: true,
+            accepts: shown.accepts.clone(),
         }]
     );
     let body = std::str::from_utf8(&body).unwrap();

@@ -13,4 +13,10 @@ model: string,
  * The [`OfferedModel::reader`] the user agreed to. If the model has moved
  * to another service since, the answer is `conflict` and nothing is sent.
  */
-reader: string, messages: Array<ChatMessage>, params: ChatParams, tools?: Array<ToolDefinition>, };
+reader: string, messages: Array<ChatMessage>, params: ChatParams, tools?: Array<ToolDefinition>, 
+/**
+ * How many messages, from the first, will likely come back unchanged next
+ * turn. A service that can keep a repeated opening ready for a few minutes
+ * is asked to, which makes long roleplays cheaper. 0 asks for nothing.
+ */
+repeats?: number, };

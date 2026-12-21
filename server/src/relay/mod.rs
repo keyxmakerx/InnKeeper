@@ -22,7 +22,9 @@ use axum::{
 };
 use futures_util::stream::poll_fn;
 use inn_protocol::{ChatRequest, ErrorCode, OfferedModel, RelayErrorCode};
-use inn_providers::{Caller, HttpCall, Method, ModelInfo, chat_call, models_call, parse_models};
+use inn_providers::{
+    Caller, Chat, HttpCall, Method, ModelInfo, chat_call, models_call, parse_models,
+};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use tokio::{sync::mpsc, task::spawn_blocking, time::timeout};
@@ -129,13 +131,13 @@ async fn chat(
     let (service_id, service) =
         services::for_model(&state.db, &state.secret, request.model, request.reader).await?;
     let (service, call) = apart(move || {
-        let call = chat_call(
-            &service,
-            &request.messages,
-            &request.params,
-            &request.tools,
-            Caller::Server,
-        );
+        let chat = Chat {
+            messages: &request.messages,
+            params: &request.params,
+            tools: &request.tools,
+            repeats: request.repeats,
+        };
+        let call = chat_call(&service, &chat, Caller::Server);
         (service, call)
     })
     .await?;

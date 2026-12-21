@@ -16,6 +16,7 @@ import {
   type OwnService,
   type ReplyEvent,
   readerOf,
+  settingsTable,
   stream,
   type Target,
 } from "./index";
@@ -26,7 +27,7 @@ const recorded = (name: string) =>
 
 const chat: Chat = {
   messages: [{ role: "user", content: "Any rooms?" }],
-  params: { max_tokens: 300, temperature: null, top_p: null, stop: [] },
+  params: { max_tokens: 300 },
 };
 
 let server: Server | undefined;
@@ -72,7 +73,7 @@ const offered: OfferedModel = {
   name: "The small",
   context_tokens: null,
   explicit_allowed: true,
-  tools: true,
+  accepts: { settings: [], tools: true, tools_note: null },
 };
 
 /** A reply from a service the user agreed to. */
@@ -206,7 +207,14 @@ test("lists the models of a service", async () => {
 
 test("says which settings a model takes", async () => {
   const claude = { ...own("https://api.anthropic.com", "anthropic"), model: "claude-opus-5-6" };
-  expect(await accepts(claude)).toEqual({ sampling: false, stop: true });
+  const { settings, tools } = await accepts({ own: claude });
+  expect(settings.map((answer) => answer.key)).toEqual(
+    (await settingsTable()).map((setting) => setting.key),
+  );
+  const used = settings.filter((answer) => answer.used === "yes").map((answer) => answer.key);
+  expect(used).toEqual(["max_tokens", "context_tokens", "reasoning_effort", "stop"]);
+  expect(tools).toBe(true);
+  expect(await accepts({ global: offered })).toBe(offered.accepts);
 });
 
 test("streams from a model the admin offers", async () => {

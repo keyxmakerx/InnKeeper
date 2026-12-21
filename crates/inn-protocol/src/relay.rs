@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Private;
+use crate::{Accepts, Private, ReasoningEffort};
 
 /// The request formats InnKeeper can speak.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -86,15 +86,23 @@ pub struct ToolCall {
     pub state: Option<Private<String>>,
 }
 
-/// Settings left out are not sent, so the service's own defaults apply.
+/// See [`SETTINGS`](crate::SETTINGS) for what each one means. Settings left out
+/// are not sent, so the service's own defaults apply. So are settings that the
+/// model does not use.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default)]
-#[ts(export)]
+#[ts(export, optional_fields = nullable)]
 pub struct ChatParams {
     pub max_tokens: Option<u32>,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
-    #[ts(as = "Vec<String>")]
+    pub top_k: Option<u32>,
+    pub min_p: Option<f32>,
+    pub repetition_penalty: Option<f32>,
+    pub frequency_penalty: Option<f32>,
+    pub presence_penalty: Option<f32>,
+    pub reasoning_effort: Option<ReasoningEffort>,
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub stop: Vec<Private<String>>,
 }
 
@@ -113,6 +121,12 @@ pub struct ChatRequest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<ToolDefinition>>", optional)]
     pub tools: Vec<ToolDefinition>,
+    /// How many messages, from the first, will likely come back unchanged next
+    /// turn. A service that can keep a repeated opening ready for a few minutes
+    /// is asked to, which makes long roleplays cheaper. 0 asks for nothing.
+    #[serde(default)]
+    #[ts(as = "Option<u32>", optional)]
+    pub repeats: u32,
 }
 
 /// A model the admin offers to everyone. `GET /api/relay/models` answers a list
@@ -135,8 +149,8 @@ pub struct OfferedModel {
     pub context_tokens: Option<u32>,
     /// The admin says the service permits explicit content.
     pub explicit_allowed: bool,
-    /// It can call tools.
-    pub tools: bool,
+    /// Which settings it uses, and whether it can call tools.
+    pub accepts: Accepts,
 }
 
 /// One event in a streamed reply.
@@ -196,6 +210,8 @@ pub enum RelayErrorCode {
     ContextTooLong,
     /// The service's content rules do not allow this chat.
     Refused,
+    /// The model cannot call tools.
+    NoTools,
     ServiceFailed,
 }
 
@@ -221,6 +237,7 @@ mod tests {
                 ..ChatMessage::new(ChatRole::Assistant, "MARKER hello")
             }],
             tools: Vec::new(),
+            repeats: 0,
             params: ChatParams {
                 stop: vec!["MARKER".to_string().into()],
                 ..ChatParams::default()

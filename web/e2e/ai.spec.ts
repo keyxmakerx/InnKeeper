@@ -51,8 +51,7 @@ async function ask(page: Page, base_url: string): Promise<string> {
       model: "small",
       no_retention: true,
     } as const;
-    const params = { max_tokens: null, temperature: null, top_p: null, stop: [] };
-    const chat = { messages: [{ role: "user", content: "Any rooms?" } as const], params };
+    const chat = { messages: [{ role: "user", content: "Any rooms?" } as const], params: {} };
     let text = "";
     try {
       for await (const event of window.ai.stream({ own }, chat, [new URL(base_url).origin])) {
