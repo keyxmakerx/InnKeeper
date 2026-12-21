@@ -1,0 +1,28 @@
+/* The box that text fields, long text and lists of choices share. */
+.control {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--ink);
+}
+.control:focus-visible {
+  border-color: var(--acc);
+  outline: 1.5px solid var(--acc);
+  outline-offset: 0;
+}
+.control[aria-invalid] {
+  border-color: var(--bad);
+}
+.control:read-only:not(select),
+.control:disabled {
+  border-style: dashed;
+  background: var(--soft);
+}
+.control:disabled {
+  color: var(--mut);
+  cursor: not-allowed;
+}

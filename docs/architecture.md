@@ -82,6 +82,7 @@ crates/inn-protocol/    API types and nothing else. The contract between sides
 crates/inn-vault/       Password hashing, key derivation, record format
 crates/inn-providers/   AI request building and stream parsing. No network
 crates/inn-engine/      Cards, lorebooks, prompt assembly, group turns
+crates/inn-picture/     Checks and cleans pictures that will be published
 crates/inn-wasm/        Thin browser bindings over the crates above
 server/                 The Rust program
   src/auth/  src/records/  src/relay/  src/admin/  src/mail/  migrations/
@@ -93,8 +94,8 @@ web/                    Vite project with two separate bundles
 docs/                   This file, decisions, threat model, sign-off
 ```
 
-`inn-vault`, `inn-engine` and `inn-providers` never do I/O. That is what lets
-them run in both places and be tested exhaustively.
+`inn-vault`, `inn-engine`, `inn-providers` and `inn-picture` never do I/O. That
+is what lets them run in both places and be tested exhaustively.
 
 ## 5. Keys and unlocking
 
@@ -166,7 +167,9 @@ parallel.
   groups messages under a chat so they can be paged.
 - `seq` rises with each change by that user and drives sync between devices.
 - Deleting a record empties it and everything below it, pictures included, so a
-  deleted chat leaves nothing behind. `updated_at` is rounded to the day.
+  deleted chat leaves nothing behind. SQLite overwrites deleted content, and the
+  server empties the write-ahead file every five minutes and when it stops.
+  `updated_at` is rounded to the day.
 - Paging follows the order of creation, so editing an old message does not move
   it.
 - Each user has a storage limit, `INNKEEPER_USER_STORAGE_MB`, for records and
@@ -316,7 +319,12 @@ running event, or nobody present to answer), first in each round, last in each
 round, or only when asked. "When needed" is the default. It is told not to write
 for characters who have their own voice, nor for the user.
 
-A message records who wrote it: the user, a character, or the narrator.
+A message records who wrote it (the user, a character, or the narrator) and who
+was present. Beside a cast, a character's model is only sent the messages that
+the character was present for, so talk behind their back stays there. Someone who
+walks in because of a message counts as present at it. Messages from before this
+was recorded, such as an imported chat, are sent to everyone. The narrator is
+sent all of them.
 
 ### Pieces
 
@@ -355,7 +363,8 @@ is off until the user turns it on, and its reader follows the rule below.
 formats. A long description with headings can be split into sections, but only
 when joining them gives back the same text. An export writes the sections into
 the usual fields for other programs and keeps the full piece in `extensions`.
-Sections for the narrator or for no AI go only there, and the screen says so.
+Sections for the narrator go only there. Sections for no AI are left out unless
+the user ticks them, because people share these files. The screen says both.
 Fields this version does not know are kept.
 
 Changing one section never touches another. That is what lets the assistant
@@ -364,7 +373,9 @@ adjust a single section (section 14), and what lets two devices merge edits.
 ### Importance
 
 Five steps: minor, supporting, standard, important, critical. It can be changed
-for one roleplay without changing the piece. It decides, in this order:
+for one roleplay without changing the piece, and so can when the piece is used.
+Everything else on a piece is the same wherever it is used. Importance decides, in
+this order:
 
 - what is left out first when the prompt is full;
 - how much detail others get about someone who is not speaking;
@@ -381,12 +392,73 @@ judged by the same small request as "when it fits". It ends by hand, after a
 number of messages, or when one of its outcomes is reached. It can happen once or
 again after a pause.
 
-While it runs, its text goes to the narrator, or to whoever speaks if there is
-none. An outcome is remembered as a fact, and can start another event. There is
-no scripting language, so a shared scene cannot run code.
+While it runs, its text goes to the narrator. If there is none, whoever speaks
+gets the sections that they may read. Text for the narrator only then goes to
+nobody, here and everywhere else, and the screen warns about it. An outcome is
+remembered as a fact, and can start another event. There is no scripting
+language, so a shared scene cannot run code.
 
 What has started, ended or been rolled by chance is stored with the message where
 it happened. Rewinding and branching therefore undo it, as they do memories.
+
+### Time and place
+
+A roleplay keeps track of where and when the story is, because models lose the
+thread without it. This **stamp** is two short texts, such as "Day 3, evening"
+and "The bakery". It has three settings: shown above each message, kept in the
+background, or off. Shown is the default **[default]**.
+
+- The prompt states the current stamp and asks the model to begin its reply with
+  the new one, on a line of a fixed form. The engine takes that line out of the
+  reply, also while it streams, so it never shows as story text. This needs no
+  extra AI request. If the line is missing or malformed, the last stamp stays.
+- The stamp is stored with the message, so rewinding and branching undo it. The
+  user can correct it by hand on any message. A correction is never overwritten
+  on that message, and later messages follow on from it.
+- An opening can state the first one.
+- The current stamp counts as recent text for the trigger words of lore, so the
+  lore of a place stays while the story is there. For events it counts only on
+  the message where it changed. Automatic memory notes the stamp of the messages
+  it summarises.
+- It is AI text that comes back in every later prompt, so it is untrusted: one
+  line of up to 60 characters each, no invisible characters, shown as plain text,
+  and placed with the story, never with the instructions.
+- A model is given the stamp of the latest message it may read, so someone off
+  stage is not told where the others went. The instruction to the model says that
+  a stamp must not give away a secret.
+- It is inside the encrypted message, and so are the marks described next.
+
+### Out of character
+
+The user can step outside the story to talk to the AI, for example to ask for a
+slower pace. The message box has a switch for it, and a message that begins with
+`OOC:` or stands wholly in `((double brackets))` counts too.
+
+- Such a message, and the reply to it, are stored as **out of character**. The
+  screen sets them apart and can hide them.
+- The narrator's model answers, as itself and not in a role. Without a narrator,
+  it is the model of whoever spoke last. The user can pick another voice, or ask
+  for no reply.
+- **Who reads it.** By default only the voice that answers, so a plan for a twist
+  stays between the user and the narrator. The user can choose everyone, for
+  something like "shorter replies please". The message box shows who will read it.
+  A reply is read only by the voice that wrote it until the user opens it to
+  others, because the narrator knows every secret.
+- Every request that carries messages is built by one function that applies these
+  readers: replies, memory, "when it fits", "reached" and the assistant.
+- Models that may read it get it marked as the user speaking, not as story. A
+  reply is marked as the AI's own. The user can keep a message as a standing
+  instruction, which stays after the message has scrolled out of the prompt and
+  goes when the message is deleted.
+- **Only what the user writes in the message box counts.** That is decided when it
+  is sent, and stored with the message. Brackets in a card, a library text or an
+  AI reply are ordinary text, and the prompt says so.
+- It is not part of the story. It is never remembered as a fact, never moves the
+  stamp, never sets off trigger words or events, and does not count as a turn.
+- Double brackets inside an ordinary message of the user's stay in it. The prompt
+  tells the models what they mean, and automatic memory leaves them out.
+- Hiding these messages on the screen does not stop them being sent, and the
+  screen says so.
 
 ### Scenes
 
@@ -424,15 +496,17 @@ Imported cards, lorebooks, library items and AI replies are untrusted:
 - They are shown as text with limited formatting, never as HTML. Remote pictures
   are never loaded. Links are shown as plain text with a copy button, because a
   link can carry private words out in its address.
-- Any model, service, address or setting in them is ignored, and "when it fits"
-  stays off. Only the user decides where text goes and what is spent.
+- Any model, service, address or setting in them is ignored. "When it fits", and
+  events that wait for a described point, stay off until the user turns them on,
+  because both cost extra AI requests. Numbers in them have upper limits. Only the
+  user decides where text goes and what is spent.
 - Regular expressions run on an engine that cannot hang.
 
 **Where a roleplay's text may go.** Each roleplay remembers which AI services
 have been allowed to read it: the ones chosen for its characters and narrator,
 and any the user approved. The assistant, automatic memory and "when it fits"
-must check this before sending its text anywhere else, and ask once per roleplay
-**[default]**. This is enforced in the code that sends requests, not left to the
+must check this before sending its text anywhere else, and ask once per
+roleplay. This is enforced in the code that sends requests, not left to the
 model.
 
 ### Large casts
@@ -467,8 +541,14 @@ background work, and the screen says which one.
 - Each memory records the messages it came from. Only memories whose source is on
   the current branch are used, so rewinding, regenerating and branching never
   leave false memories behind.
-- Each memory records who knows it. In Cast style a character is only told what
-  they witnessed or learned.
+- Each memory records who knows it. Beside a cast, a character is only told what
+  they witnessed or learned. The AI is only shown the memories that everyone
+  present in those messages already knows, so it cannot pass a secret on by
+  updating it. When a secret comes out in the story, that is a new memory, known
+  to those present at all of the messages it came from.
+- Hiding a message later, or editing a memory, makes whatever was built from it
+  out of date, so it is no longer used. What the user pinned, locked or edited
+  stays, and the screen says so.
 - Users can read, edit, pin, lock and delete memories. Automatic changes never
   touch an edited or locked one, and every automatic change can be undone.
 - What goes in a prompt is picked by people and places present, keywords, pins
@@ -522,9 +602,19 @@ fetched as changes since last time. This has three effects:
 The server could still guess that someone copied an item, because a new private
 record appears just after a download. The app must not promise otherwise.
 
+**What the app must say plainly.**
+
+- Deleting an account withdraws the items of all its pen names in one step, so
+  someone who kept the catalogue can see that those names belonged together. The
+  screen says so first, and suggests withdrawing them on different days.
+- A report hides who made it from the admin's screens. Someone with both the
+  server's secret and its database could still test whether a given account made
+  it.
+
 **Rules.** Browsing needs an account on the server **[default]**. Items carry
 tags and an explicit-content flag, hidden until the reader opts in. Characters in
-explicit items must have a stated age of 18 or over, and sexual content involving
+explicit items must have a stated age of 18 or over, the publishing screen asks
+the creator to confirm this for everyone in the item, and sexual content involving
 minors is refused and removed. Users can report an item, and the admin can remove
 items and stop a creator from publishing. Everything from the library is
 untrusted content (section 11).
@@ -566,7 +656,7 @@ same assistant with the open card in view.
 | Question | Waits on |
 |---|---|
 | The points marked **[default]** | The owner |
-| Visual direction (leaning to Hearthlight, with a richer layout) | The owner |
+| How a story is laid out: the stage while playing, and one page for editing | The owner |
 | Closing the tab mid-reply: the server could finish a global reply in memory and lock it to the user's public key | After the first version |
 | Licence. SillyTavern is AGPL, so its code is not copied | The owner |
 

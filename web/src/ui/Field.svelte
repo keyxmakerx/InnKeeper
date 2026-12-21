@@ -1,0 +1,75 @@
+<script lang="ts" module>
+  /** What a control needs so that its label, hint and error are read with it. */
+  export type FieldLinks = {
+    id: string;
+    "aria-describedby": string | undefined;
+    "aria-invalid": true | undefined;
+  };
+</script>
+
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
+
+  type Props = {
+    label: string;
+    hint?: string;
+    /** What is wrong and how to put it right. */
+    error?: string;
+    /** Sits at the end of the label's line, such as a slider's value. */
+    beside?: Snippet;
+    control: Snippet<[FieldLinks]>;
+  };
+
+  let { label, hint, error, beside, control }: Props = $props();
+  const id = $props.id();
+  const describedBy = $derived(
+    [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined,
+  );
+</script>
+
+<div class="field">
+  <div class="top">
+    <label for={id}>{label}</label>
+    {@render beside?.()}
+  </div>
+  {@render control({ id, "aria-describedby": describedBy, "aria-invalid": error ? true : undefined })}
+  {#if hint}<p id="{id}-hint" class="hint">{hint}</p>{/if}
+  <div role="alert">
+    {#if error}<p id="{id}-error" class="error"><Icon name="warning" size={16} />{error}</p>{/if}
+  </div>
+</div>
+
+<style>
+  .field {
+    min-width: 0;
+  }
+  .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 5px;
+  }
+  label {
+    font-weight: 700;
+  }
+  .hint,
+  .error {
+    margin-top: 5px;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .hint {
+    color: var(--mut);
+  }
+  .error {
+    display: flex;
+    gap: 6px;
+    color: var(--bad);
+    font-weight: 600;
+  }
+  .error :global(svg) {
+    margin-top: 2px;
+  }
+</style>
