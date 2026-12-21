@@ -1,0 +1,15 @@
+import { resolve } from "node:path";
+import { defineConfig, mergeConfig } from "vitest/config";
+import { bundle } from "./vite.shared.ts";
+
+export default mergeConfig(
+  bundle("app", "/", 5173),
+  defineConfig({
+    test: {
+      root: resolve(import.meta.dirname, "src"),
+      include: ["**/*.test.ts"],
+      environment: "jsdom",
+      passWithNoTests: true,
+    },
+  }),
+);

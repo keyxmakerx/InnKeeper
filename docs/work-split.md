@@ -1,0 +1,60 @@
+# Work split
+
+Status: draft 2, 2026-12-21. Read `architecture.md` and `SIGNOFF.md` first.
+
+Each piece owns its paths. Changing a path another piece owns, or anything in
+`inn-protocol`, goes through the director. One piece is one branch at a time and
+small pull requests, each reported to the tracking thread.
+
+## Stage 0: foundation (director)
+
+Workspace, server, database, content-free logging, content policy, API contract,
+wasm build, Docker image and CI.
+
+## Stage 1: can run at the same time
+
+| Piece | Owns | Done when |
+|---|---|---|
+| A. Vault | `crates/inn-vault`, vault part of `crates/inn-wasm`, `web/src/app/vault` | A vault key can be made, wrapped by password, passkey and recovery code, and opened again after a reload. Swapped, altered and relabelled records are refused. Fixed test vectors pass. A test proves the passkey secret is never sent |
+| B. Accounts | `server/src/auth`, `server/src/mail`, their migrations | Invite, sign-up, sign-in, passkeys, authenticator codes, wrapped-key storage, emailed reset, sessions. `CurrentUser` works for every other piece. Admin accounts and the first-start code |
+| C. Record store and sync | `server/src/records`, `web/src/app/data` | Two browsers stay in step, conflicts are reported, encrypted pictures work, and no user can reach another's records |
+| D. AI connections | `server/src/relay`, `crates/inn-providers`, `web/src/app/ai` | Replies stream from a global service through the server, and from a user's own service and local Ollama without it, in all three formats |
+| E. Engine | `crates/inn-engine` | Reads V1, V2 and V3 cards, lorebooks and SillyTavern chats from real sample files. Builds a prompt within a token budget. Picks the next speaker and the model for the turn. Cast and Narrator both work |
+| F. Look and feel | `web/src/ui` | The owner has signed a direction. Shared parts exist for phone and desktop, light and dark |
+
+A and B agree on the wrapped-key format first. A leads. C, D and E do not depend
+on them: tests put a `CurrentUser` on the request directly.
+
+## Stage 2: the first usable version
+
+| Piece | Owns | Needs |
+|---|---|---|
+| G. Chat: cast and narrator, stream, stop, edit, regenerate and flip, continue, branch, rewind, model per character or roleplay | `web/src/app/chat` | A, C, D, E, F |
+| H. Characters: library, editor, assistant, personas, lorebooks, import, export | `web/src/app/characters` | A, C, D, E, F |
+| I. Admin: users, invites, global services, allowances, email | `server/src/admin`, `web/src/admin` | B, D, F |
+| J. Account: sign-up, unlock, recovery, security settings, encrypted backup | `web/src/app/account` | A, B, F |
+
+## Stage 3: before anyone else is invited
+
+Independent security review of vault, accounts, relay and admin. Passkey tests on
+real phones and Windows. Install guide, backup and restore, upgrade test, signed
+images.
+
+## Later
+
+Second version: automatic memory, director buttons, suggested replies, chat
+search, image generation, read aloud, public library and share links, full
+themes. Third: semantic recall, several people in one chat, changing
+backgrounds, visual novel mode, expressions, translation.
+
+## Rules for every piece
+
+- Tests come with the code. A security rule gets a test that fails without it.
+- Every new route is added to `server/tests/privacy.rs` with a marked body.
+- No content in logs (architecture section 9).
+- No inline scripts, inline styles or outside files in the web code. The content
+  policy blocks them.
+- No new dependency for something small. Name new ones in the pull request.
+- Privacy-related changes need a reviewer who did not write them (SIGNOFF gate 2).
+- Dev questions go to the director. The owner is asked only about goals, product
+  and look, in plain words.

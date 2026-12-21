@@ -1,0 +1,67 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+/// The kinds of encrypted record. The server sees the kind and nothing else
+/// about what a record holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Collection {
+    Character,
+    Chat,
+    Message,
+    Persona,
+    Lorebook,
+    Preset,
+    /// A user's own AI service, including its address and key.
+    Provider,
+    Settings,
+    Memory,
+}
+
+/// One encrypted record as the server stores it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Record {
+    pub id: Uuid,
+    pub collection: Collection,
+    /// Groups records for paging. A message's parent is its chat.
+    pub parent: Option<Uuid>,
+    /// Starts at 1 and rises by one with each write to this record.
+    pub version: u32,
+    /// Rises with every change this user makes. Drives sync.
+    #[ts(type = "number")]
+    pub seq: u64,
+    /// Base64 ciphertext. Absent once the record is deleted.
+    pub blob: Option<String>,
+}
+
+/// Create, replace or delete one record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RecordWrite {
+    pub id: Uuid,
+    pub collection: Collection,
+    pub parent: Option<Uuid>,
+    /// The version being replaced, or 0 to create. A mismatch is a conflict.
+    pub base_version: u32,
+    /// Base64 ciphertext, or none to delete.
+    pub blob: Option<String>,
+}
+
+/// Applied together or not at all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RecordBatch {
+    pub writes: Vec<RecordWrite>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RecordPage {
+    pub records: Vec<Record>,
+    /// Pass back as `since` or `before` to continue. None at the end.
+    #[ts(type = "number | null")]
+    pub next: Option<u64>,
+}

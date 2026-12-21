@@ -1,0 +1,122 @@
+//! The InnKeeper server. See `docs/architecture.md`.
+
+pub mod admin;
+pub mod auth;
+pub mod config;
+pub mod db;
+pub mod error;
+pub mod logging;
+pub mod secret;
+pub mod security;
+
+use std::path::Path;
+
+use axum::{
+    Json, Router,
+    http::HeaderValue,
+    middleware,
+    routing::{any, get},
+};
+use inn_protocol::{ErrorCode, Health};
+use sqlx::SqlitePool;
+use tower_http::services::{ServeDir, ServeFile};
+
+use crate::{
+    config::Config,
+    error::ApiError,
+    secret::ServerSecret,
+    security::{ADMIN_POLICY, Site, app_policy},
+};
+
+#[derive(Debug, Clone)]
+pub struct AppState {
+    pub db: SqlitePool,
+    pub secret: ServerSecret,
+}
+
+/// The routers to serve: the app, and `/admin` if it has its own listener.
+pub struct Routers {
+    pub app: Router,
+    pub admin: Option<Router>,
+}
+
+pub fn routers(config: &Config, state: AppState) -> Routers {
+    let app = finish(
+        Router::new()
+            .nest("/api", app_api())
+            .merge(pages(&config.web_dir.join("app"), "")),
+        &config.origin,
+        &app_policy(&config.extra_ai_origins),
+        &state,
+    );
+    let admin = finish(
+        Router::new()
+            .nest("/admin/api", admin::api())
+            .merge(pages(&config.web_dir.join("admin"), "/admin")),
+        &config.admin_origin,
+        ADMIN_POLICY,
+        &state,
+    );
+
+    if config.admin_bind.is_some() {
+        // The app's own page must not answer for /admin either.
+        let hidden = Router::new()
+            .route("/admin", any(api_not_found))
+            .route("/admin/", any(api_not_found))
+            .route("/admin/{*rest}", any(api_not_found));
+        Routers {
+            app: hidden.merge(app),
+            admin: Some(admin),
+        }
+    } else {
+        Routers {
+            app: admin.merge(app),
+            admin: None,
+        }
+    }
+}
+
+/// Routes below `/api`.
+fn app_api() -> Router<AppState> {
+    Router::new()
+        .route("/health", get(health))
+        // A route and not a fallback: the page route would win over a fallback.
+        .route("/{*rest}", any(api_not_found))
+}
+
+/// Serves one built web app below `base`. Unknown addresses get its page, so
+/// that links into the app work. Missing asset files stay 404.
+fn pages(dir: &Path, base: &str) -> Router<AppState> {
+    let page = ServeFile::new(dir.join("index.html"));
+    let router = Router::new()
+        .nest_service(&format!("{base}/assets"), ServeDir::new(dir.join("assets")))
+        .route_service(&format!("{base}/{{*path}}"), page.clone());
+    if base.is_empty() {
+        router.route_service("/", page)
+    } else {
+        router
+            .route_service(base, page.clone())
+            .route_service(&format!("{base}/"), page)
+    }
+}
+
+fn finish(router: Router<AppState>, origin: &str, policy: &str, state: &AppState) -> Router {
+    let site = Site {
+        origin: origin.to_owned(),
+        policy: HeaderValue::from_str(policy).expect("origins are checked when loaded"),
+    };
+    router
+        .layer(middleware::from_fn_with_state(site, security::protect))
+        .layer(middleware::from_fn(logging::log_request))
+        .with_state(state.clone())
+}
+
+pub(crate) async fn health() -> Json<Health> {
+    Json(Health {
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    })
+}
+
+pub(crate) async fn api_not_found() -> ApiError {
+    ApiError(ErrorCode::NotFound)
+}

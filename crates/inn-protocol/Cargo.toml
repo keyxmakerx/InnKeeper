@@ -1,0 +1,18 @@
+[package]
+name = "inn-protocol"
+description = "The contract between the InnKeeper server and browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+uuid.workspace = true
+ts-rs = { version = "12", features = ["uuid-impl"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

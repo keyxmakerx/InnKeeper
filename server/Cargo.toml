@@ -1,0 +1,33 @@
+[package]
+name = "innkeeper-server"
+description = "The InnKeeper server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "innkeeper"
+path = "src/main.rs"
+
+[dependencies]
+inn-protocol.workspace = true
+serde_json.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+axum = "0.8"
+getrandom = "0.4"
+hkdf = "0.13"
+sha2 = "0.11"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+tower-http = { version = "0.7", features = ["fs"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true
