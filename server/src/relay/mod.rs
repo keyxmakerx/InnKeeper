@@ -16,7 +16,7 @@ use axum::{
     Json, Router,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, FromRequest, Request, State},
-    http::{HeaderName, header},
+    http::{HeaderName, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -36,6 +36,8 @@ const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 /// Tools and the arguments of calls are read as free JSON, which takes about 30
 /// times its size in memory.
 const MAX_TOOL_BYTES: usize = 512 * 1024;
+/// The settings of a request, of which stop words are the only long ones.
+const MAX_PARAM_BYTES: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 20_000;
 /// A connection that sends nothing must not hold on to memory for long.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -115,7 +117,13 @@ async fn chat(
     let body = timeout(UPLOAD_TIMEOUT, Bytes::from_request(request, &state))
         .await
         .map_err(|_| ApiError(ErrorCode::BadRequest))?
-        .map_err(|_| ApiError(ErrorCode::TooLarge))?;
+        .map_err(|problem| {
+            // Anything else is a connection that broke.
+            ApiError(match problem.status() {
+                StatusCode::PAYLOAD_TOO_LARGE => ErrorCode::TooLarge,
+                _ => ErrorCode::BadRequest,
+            })
+        })?;
     let request = apart(move || read(&body)).await??;
     usage::check_allowance(&state.db, user.id).await?;
     let (service_id, service) =
@@ -166,14 +174,17 @@ async fn apart<T: Send + 'static>(
 fn read(body: &[u8]) -> Result<ChatRequest, ApiError> {
     /// Measured before it is read.
     #[derive(Deserialize)]
-    struct Tools<'a> {
+    struct Sizes<'a> {
         #[serde(borrow, default)]
         tools: Option<&'a RawValue>,
+        #[serde(borrow, default)]
+        params: Option<&'a RawValue>,
     }
     let refused = |_| ApiError(ErrorCode::BadRequest);
-    let Tools { tools } = serde_json::from_slice(body).map_err(refused)?;
-    let mut tool_bytes = tools.map_or(0, |tools| tools.get().len());
-    if tool_bytes > MAX_TOOL_BYTES {
+    let sizes: Sizes = serde_json::from_slice(body).map_err(refused)?;
+    let length = |part: Option<&RawValue>| part.map_or(0, |part| part.get().len());
+    let mut tool_bytes = length(sizes.tools);
+    if tool_bytes > MAX_TOOL_BYTES || length(sizes.params) > MAX_PARAM_BYTES {
         return Err(ApiError(ErrorCode::TooLarge));
     }
     let request: ChatRequest = serde_json::from_slice(body).map_err(refused)?;

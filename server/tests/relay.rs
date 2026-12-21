@@ -229,6 +229,12 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
     assert_eq!(broken.status(), StatusCode::BAD_REQUEST);
     let huge = send(&inn, request(user, "x".repeat(9 * 1024 * 1024))).await;
     assert_eq!(huge.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let mut lost = request(user, String::new());
+    *lost.body_mut() = Body::from_stream(stream::iter([
+        Ok(Bytes::from_static(b"{")),
+        Err(std::io::Error::other("lost")),
+    ]));
+    assert_eq!(send(&inn, lost).await.status(), StatusCode::BAD_REQUEST);
     assert!(fake.received().is_empty());
 }
 
@@ -305,10 +311,11 @@ async fn one_user_cannot_fill_the_memory() {
 
     // Free JSON takes many times its size once it is read.
     let zeros = format!("[{}0]", "0,".repeat(300_000));
-    let body = |messages: &str, tools: &str| {
+    let body = |messages: &str, tools: &str, params: &str| {
         let (id, reader) = (model.id, model.reader);
         format!(
-            "{{\"model\":\"{id}\",\"reader\":\"{reader}\",\"messages\":{messages},\"tools\":{tools}}}"
+            "{{\"model\":\"{id}\",\"reader\":\"{reader}\",\"messages\":{messages},\
+             \"tools\":{tools},\"params\":{params}}}"
         )
     };
     let tool = format!("[{{\"name\":\"a\",\"description\":\"\",\"parameters\":{zeros}}}]");
@@ -320,7 +327,13 @@ async fn one_user_cannot_fill_the_memory() {
         "[{}]",
         vec![r#"{"role":"user","content":"a"}"#; 20_001].join(",")
     );
-    for body in [body("[]", &tool), body(&call, "[]"), body(&many, "[]")] {
+    let stop = format!("{{\"stop\":[{}]}}", vec![r#""a""#; 5_000].join(","));
+    for body in [
+        body("[]", &tool, "{}"),
+        body(&call, "[]", "{}"),
+        body(&many, "[]", "{}"),
+        body("[]", "[]", &stop),
+    ] {
         let response = send(&inn, request(ada, body)).await;
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
