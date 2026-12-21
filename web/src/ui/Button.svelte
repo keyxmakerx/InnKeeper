@@ -71,6 +71,9 @@
   .button:hover {
     background: var(--soft);
   }
+  .button:active {
+    background: var(--line);
+  }
   .main {
     border-color: transparent;
     background: var(--acc);
@@ -79,6 +82,9 @@
   }
   .main:hover {
     background: color-mix(in srgb, var(--acc) 88%, var(--ink));
+  }
+  .main:active {
+    background: color-mix(in srgb, var(--acc) 76%, var(--ink));
   }
   .danger {
     border-color: currentColor;
@@ -107,7 +113,7 @@
   }
   @media (max-width: 640px) {
     .small {
-      min-height: 40px;
+      min-height: 44px;
     }
   }
 </style>

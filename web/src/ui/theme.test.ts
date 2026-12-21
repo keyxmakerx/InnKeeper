@@ -1,15 +1,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { showTheme, tints, voices } from "./theme";
+import { accents, showTheme, tintClass, voiceClass } from "./theme";
 
 const css = readFileSync(resolve(import.meta.dirname, "theme.css"), "utf8");
 
 /** A colour from theme.css, in light and in dark. */
-function colours(name: string, block = ":root {"): [string, string] {
-  const from = css.indexOf(block);
-  const value = css.slice(from).match(new RegExp(`${name}: ([^;]+);`))?.[1];
-  if (from < 0 || !value) throw new Error(`No ${name} in ${block}`);
+function colours(name: string): [string, string] {
+  const value = css.match(new RegExp(`\\n  ${name}: ([^;]+);`))?.[1];
+  if (!value) throw new Error(`No ${name}`);
   const both = value.match(/light-dark\((#\w+), (#\w+)\)/);
   return both ? [both[1]!, both[2]!] : [value, value];
 }
@@ -33,17 +32,13 @@ function expectContrast(front: [string, string], back: [string, string], least: 
   }
 }
 
-const surfaces = ["--bg", "--panel", "--drawer", "--soft"];
-const accents = tints.map((tint) => [`tint-${tint}`, colours("--acc", `.tint-${tint} {`)] as const);
-const speakers = voices.map((v) => [`voice-${v}`, colours("--voice", `.voice-${v} {`)] as const);
-
+const surfaces = ["--bg", "--panel", "--drawer", "--soft", "--field"];
+const choices = accents.map((accent) => `--${accent}`);
+const texts = ["--ink", "--mut", "--bad", "--ok", ...choices];
 describe("readable text", () => {
   for (const surface of surfaces) {
-    test.each(["--ink", "--mut", "--bad", "--ok"])(`%s on ${surface}`, (text) => {
+    test.each(texts)(`%s on ${surface}`, (text) => {
       expectContrast(colours(text), colours(surface), 4.5);
-    });
-    test.each([...accents, ...speakers])(`%s on ${surface}`, (_, colour) => {
-      expectContrast(colour, colours(surface), 4.5);
     });
     test(`--edge shows on ${surface}`, () => {
       expectContrast(colours("--edge"), colours(surface), 3);
@@ -56,12 +51,19 @@ describe("readable text", () => {
     ["--onbrass", "--brass"],
     ["--onmark", "--mark"],
     ["--bg", "--ink"],
+    ["--onyours", "--yours"],
+    ["--saidbyyou", "--yours"],
   ])("%s on %s", (text, surface) => {
     expectContrast(colours(text), colours(surface), 4.5);
   });
 
-  test.each(accents)("button text on %s", (_, colour) => {
-    expectContrast(colours("--onacc"), colour, 4.5);
+  test.each(choices)("button text on %s", (colour) => {
+    expectContrast(colours("--onacc"), colours(colour), 4.5);
+  });
+
+  test.each(accents)("%s has its classes", (accent) => {
+    expect(css).toContain(`.${tintClass(accent)} {\n  --acc: var(--${accent});`);
+    expect(css).toContain(`.${voiceClass(accent)} {\n  --voice: var(--${accent});`);
   });
 });
 
