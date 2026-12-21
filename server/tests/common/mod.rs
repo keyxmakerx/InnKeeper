@@ -13,7 +13,7 @@ use axum::{
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
 use innkeeper_server::{
-    AppState, auth::Auth, config::Config, db, routers, secret::ServerSecret, upload::Uploads,
+    AppState, auth::Auth, config::Config, db, routers, secret::ServerSecret, uploads::Uploads,
 };
 use serde_json::{Value, json};
 use sqlx::SqlitePool;

@@ -123,6 +123,19 @@ CREATE TABLE library_taken_down (
 ) STRICT;
 CREATE INDEX library_taken_down_user ON library_taken_down (user_id);
 
+-- Items their creators withdrew while a report was open or a correction in place,
+-- for 90 days. Nothing here says what they held.
+CREATE TABLE library_withdrawn (
+    item_id   BLOB    PRIMARY KEY NOT NULL CHECK (length(item_id) = 16),
+    user_id   BLOB    NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- How many open reports gave each reason, as JSON.
+    reasons   TEXT    NOT NULL,
+    corrected INTEGER NOT NULL CHECK (corrected IN (0, 1)),
+    level     TEXT,
+    day       INTEGER NOT NULL
+) STRICT;
+CREATE INDEX library_withdrawn_user ON library_withdrawn (user_id);
+
 -- Accounts the admin has stopped from publishing, under any pen name.
 CREATE TABLE library_stopped (
     user_id BLOB PRIMARY KEY NOT NULL REFERENCES users (id) ON DELETE CASCADE

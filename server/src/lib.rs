@@ -11,7 +11,7 @@ pub mod library;
 pub mod logging;
 pub mod secret;
 pub mod security;
-pub mod upload;
+pub mod uploads;
 
 use std::path::Path;
 
@@ -35,7 +35,7 @@ use crate::{
     error::ApiError,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
-    upload::Uploads,
+    uploads::Uploads,
 };
 
 #[derive(Debug, Clone)]

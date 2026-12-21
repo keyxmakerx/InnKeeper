@@ -1,7 +1,8 @@
 use inn_picture::Format;
 use inn_protocol::{
     CatalogueEntry, CataloguePage, Correction, Creator, ErrorCode, LibraryItem, LibraryLevel,
-    Listing, MyLibrary, Publish, Published, Report, Revision, TakenDown,
+    Listing, MyLibrary, Publish, Published, ReasonCount, Report, Revision, TakenDown,
+    WithdrawnCorrection,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -22,6 +23,8 @@ const MAX_BYTES: i64 = 512 << 20;
 /// Every change is downloaded by everybody, so they are limited per day.
 const MAX_CHANGES_A_DAY: i64 = 100;
 const MAX_REVISIONS_SHOWN: i64 = 100;
+/// How long the admin sees that a reported or corrected item was withdrawn.
+const KEEP_WITHDRAWN: i64 = 90 * DAY;
 
 /// A query for catalogue entries, with the given ending.
 macro_rules! entries {
@@ -217,6 +220,22 @@ impl Publisher {
                 day: row.try_get("day")?,
             });
         }
+        let left = sqlx::query(
+            "SELECT item_id, level, day FROM library_withdrawn \
+             WHERE user_id = ? AND corrected ORDER BY day",
+        )
+        .bind(self.user)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut withdrawn = Vec::new();
+        for row in &left {
+            let level: Option<&str> = row.try_get("level")?;
+            withdrawn.push(WithdrawnCorrection {
+                id: row.try_get("item_id")?,
+                level: level.map(from_name).transpose()?,
+                day: row.try_get("day")?,
+            });
+        }
         let unused_pictures = sqlx::query_scalar(
             "SELECT id FROM library_pictures WHERE user_id = ? AND item_id IS NULL",
         )
@@ -235,6 +254,7 @@ impl Publisher {
             items: items.iter().map(entry).collect::<Result<_, _>>()?,
             corrections,
             taken_down,
+            withdrawn,
             unused_pictures,
             stopped: is_stopped(&mut tx, self.user).await?,
             highest_level: highest_level(&mut tx).await?,
@@ -553,18 +573,39 @@ impl Publisher {
 
     /// Also open to a creator who was stopped. Everything that belongs to the
     /// item goes with it, and the catalogue learns that it is gone.
+    /// A pen name can only go once its items are withdrawn, so this is the one
+    /// way out for an item but the admin's and the end of the account.
     pub async fn withdraw(&self, id: Uuid) -> Result<(), ApiError> {
-        let done = sqlx::query(
-            "DELETE FROM library_items WHERE id = ? \
-             AND creator_id IN (SELECT id FROM library_creators WHERE user_id = ?)",
-        )
-        .bind(id)
-        .bind(self.user)
-        .execute(&self.db)
-        .await?;
-        if done.rows_affected() == 0 {
-            return Err(ApiError(ErrorCode::NotFound));
+        // Not `begin`, because someone who is stopped may still withdraw.
+        let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query(entries!("WHERE i.id = ? AND c.user_id = ?"))
+            .bind(id)
+            .bind(self.user)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ApiError(ErrorCode::NotFound))?;
+        let correction = correction(&row)?;
+        let reasons = open_reports(&mut tx, id).await?;
+        if correction.is_some() || !reasons.is_empty() {
+            let level = correction.as_ref().and_then(|correction| correction.level);
+            sqlx::query(
+                "INSERT INTO library_withdrawn \
+                 (item_id, user_id, reasons, corrected, level, day) VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(self.user)
+            .bind(to_json(&reasons)?)
+            .bind(correction.is_some())
+            .bind(level.map(to_name).transpose()?)
+            .bind(today())
+            .execute(&mut *tx)
+            .await?;
         }
+        sqlx::query("DELETE FROM library_items WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -628,7 +669,33 @@ pub async fn clean_up(db: &SqlitePool) -> Result<(), ApiError> {
         .bind(now())
         .execute(db)
         .await?;
+    sqlx::query("DELETE FROM library_withdrawn WHERE day <= ?")
+        .bind(now() - KEEP_WITHDRAWN)
+        .execute(db)
+        .await?;
     Ok(())
+}
+
+/// How many open reports of an item give each reason, most frequent first.
+pub(super) async fn open_reports(
+    db: &mut SqliteConnection,
+    item: Uuid,
+) -> Result<Vec<ReasonCount>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT reason, count(*) AS count FROM library_reports WHERE item_id = ? \
+         GROUP BY reason ORDER BY count DESC, reason",
+    )
+    .bind(item)
+    .fetch_all(db)
+    .await?;
+    let mut reasons = Vec::new();
+    for row in rows {
+        reasons.push(ReasonCount {
+            reason: from_name(row.try_get("reason")?)?,
+            count: row.try_get("count")?,
+        });
+    }
+    Ok(reasons)
 }
 
 pub(super) async fn next_seq(db: &mut SqliteConnection) -> Result<i64, ApiError> {

@@ -4,6 +4,7 @@ import type { Correction } from "./Correction";
 import type { Creator } from "./Creator";
 import type { LibraryLevel } from "./LibraryLevel";
 import type { TakenDown } from "./TakenDown";
+import type { WithdrawnCorrection } from "./WithdrawnCorrection";
 
 /**
  * What the signed-in user has in the library.
@@ -17,6 +18,10 @@ items: Array<CatalogueEntry>,
  * What the admin changed about them.
  */
 corrections: Array<Correction>, taken_down: Array<TakenDown>, 
+/**
+ * The admin keeps these for 90 days.
+ */
+withdrawn: Array<WithdrawnCorrection>, 
 /**
  * Uploaded and not published. Deleted after a day, or when discarded.
  */

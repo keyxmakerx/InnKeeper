@@ -29,7 +29,13 @@ use sha2::Sha256;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input, upload::Upload};
+use crate::{
+    AppState,
+    auth::CurrentUser,
+    error::ApiError,
+    input::Input,
+    uploads::{JsonUpload, Upload},
+};
 use store::Publisher;
 
 /// Largest item, as JSON. Its text may be about half of this, because JSON
@@ -150,10 +156,13 @@ async fn delete_creator(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn publish(publisher: Publisher, upload: Upload) -> Result<Json<Published>, ApiError> {
-    let item: Publish = upload.json()?;
+async fn publish(
+    publisher: Publisher,
+    upload: JsonUpload<Publish>,
+) -> Result<Json<Published>, ApiError> {
+    let item = &upload.value;
     let listing = item.check().ok_or(ApiError(ErrorCode::BadRequest))?;
-    Ok(Json(publisher.publish(&item, &listing).await?))
+    Ok(Json(publisher.publish(item, &listing).await?))
 }
 
 async fn withdraw(

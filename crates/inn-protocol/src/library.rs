@@ -321,6 +321,18 @@ pub struct TakenDown {
     pub day: i64,
 }
 
+/// Tells a creator that an item they withdrew had been corrected by the admin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WithdrawnCorrection {
+    pub id: Uuid,
+    /// The level the admin gave it. Null if they only added themes.
+    pub level: Option<LibraryLevel>,
+    /// Seconds since 1970, rounded down to the day.
+    #[ts(type = "number")]
+    pub day: i64,
+}
+
 /// What the signed-in user has in the library.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -331,6 +343,8 @@ pub struct MyLibrary {
     /// What the admin changed about them.
     pub corrections: Vec<Correction>,
     pub taken_down: Vec<TakenDown>,
+    /// The admin keeps these for 90 days.
+    pub withdrawn: Vec<WithdrawnCorrection>,
     /// Uploaded and not published. Deleted after a day, or when discarded.
     pub unused_pictures: Vec<Uuid>,
     /// The admin has stopped this account from publishing.
@@ -356,6 +370,24 @@ pub struct ReportedItem {
     pub stopped: bool,
     pub correction: Option<Correction>,
     pub reasons: Vec<ReasonCount>,
+}
+
+/// For the admin: an item that its creator withdrew while it had open reports or
+/// a correction. Kept for 90 days, so that withdrawing something and publishing
+/// it again does not go unnoticed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WithdrawnItem {
+    pub id: Uuid,
+    pub account: Uuid,
+    /// The reports that were open.
+    pub reasons: Vec<ReasonCount>,
+    pub corrected: bool,
+    /// The level the admin gave it. Null if they only added themes, or nothing.
+    pub level: Option<LibraryLevel>,
+    /// Seconds since 1970, rounded down to the day.
+    #[ts(type = "number")]
+    pub day: i64,
 }
 
 fn are_labels(labels: &[String], most: usize) -> bool {

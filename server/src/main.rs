@@ -10,7 +10,7 @@ use std::{
 use axum::Router;
 use innkeeper_server::{
     AppState, auth::Auth, config::Config, db, files, library, logging, routers,
-    secret::ServerSecret, upload::Uploads,
+    secret::ServerSecret, uploads::Uploads,
 };
 use tokio::net::TcpListener;
 use tracing::Level;

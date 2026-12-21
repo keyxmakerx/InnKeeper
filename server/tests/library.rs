@@ -110,6 +110,20 @@ async fn count(inn: &Inn, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(&inn.db).await.unwrap()
 }
 
+/// Lets the server delete its leftovers until a count is right. It does so when
+/// it starts, before it waits for the next hour.
+async fn clean_until(inn: &Inn, sql: &'static str, wanted: i64) {
+    let cleaning = tokio::spawn(library::keep_clean(inn.db.clone()));
+    for _ in 0..100 {
+        if count(inn, sql).await == wanted {
+            break;
+        }
+        time::sleep(Duration::from_millis(20)).await;
+    }
+    cleaning.abort();
+    assert_eq!(count(inn, sql).await, wanted);
+}
+
 #[tokio::test]
 async fn an_item_is_published_updated_and_withdrawn() {
     let inn = inn(false).await;
@@ -353,16 +367,8 @@ async fn pictures_follow_their_item() {
         .unwrap();
     upload(&mut wren).await;
     assert_eq!(count(&inn, pictures).await, 3);
-    // The server runs this when it starts, before it waits for the next hour.
-    let cleaning = tokio::spawn(library::keep_clean(inn.db.clone()));
-    for _ in 0..100 {
-        if count(&inn, pictures).await == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    cleaning.abort();
-    assert_eq!(count(&inn, pictures).await, 2, "one in use and one fresh");
+    // One in use and one fresh.
+    clean_until(&inn, pictures, 2).await;
     let (status, _) = wren
         .send_bytes(Method::PUT, "/api/library/pictures", b"<svg/>".to_vec())
         .await;
@@ -754,20 +760,19 @@ async fn a_user_has_two_uploads_at_once_and_a_minute_for_each() {
     let first = hanging_upload(&inn, &wren, Method::POST, "publish").await;
     let second = hanging_upload(&inn, &wren, Method::PUT, "pictures").await;
 
-    let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
-    let answer = wren
-        .send_bytes(Method::PUT, "/api/library/pictures", picture)
-        .await;
-    assert_eq!(answer.0, 429);
+    let mut third = wren.clone();
     let mirelle = draft(&pen, "Mirelle");
-    assert_eq!(call(&mut wren, "publish", mirelle.clone()).await.0, 429);
+    let third = tokio::spawn(async move { call(&mut third, "publish", mirelle).await.0 });
     let soren = draft(&other, "Soren");
     assert_eq!(call(&mut osric, "publish", soren).await.0, 200);
+    assert!(!third.is_finished(), "it waits for its turn");
+    // Small requests do not wait.
+    assert_eq!(wren.get("/api/library/mine").await.0, 200);
 
     // Someone who gives up makes room at once.
     second.abort();
     assert!(second.await.unwrap_err().is_cancelled());
-    assert_eq!(call(&mut wren, "publish", mirelle.clone()).await.0, 200);
+    assert_eq!(third.await.unwrap(), 200);
 
     let second = hanging_upload(&inn, &wren, Method::PUT, "pictures").await;
     time::pause();
@@ -779,6 +784,62 @@ async fn a_user_has_two_uploads_at_once_and_a_minute_for_each() {
     for _ in 0..3 {
         upload(&mut wren).await;
     }
+}
+
+#[tokio::test]
+async fn withdrawing_does_not_hide_reports_and_corrections_from_the_admin() {
+    let inn = inn(false).await;
+    let (mut wren, wren_id, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
+    let (mut osric, _) = guest(&inn, "osric@inn.example").await;
+    let mut ids = Vec::new();
+    for name in ["Mirelle", "Soren", "Tamsin", "Ivo"] {
+        let (_, item) = call(&mut wren, "publish", draft(&pen, name)).await;
+        ids.push(item["id"].clone());
+    }
+    let [reported, corrected, dismissed, plain] = &ids[..] else {
+        panic!()
+    };
+    for id in [reported, dismissed] {
+        let report = json!({ "id": id, "reason": "copied" });
+        assert_eq!(call(&mut osric, "report", report).await.0, 204);
+    }
+    moderation::dismiss(&inn.db, uuid(dismissed)).await.unwrap();
+    let correction = Correction {
+        id: uuid(corrected),
+        level: Some(LibraryLevel::Nsfw),
+        themes: vec!["captivity".into()],
+    };
+    moderation::correct(&inn.db, &correction).await.unwrap();
+
+    // Not even someone else's attempt leaves a trace.
+    let theirs = json!({ "id": reported });
+    assert_eq!(call(&mut osric, "withdraw", theirs).await.0, 404);
+    assert!(moderation::withdrawn(&inn.db).await.unwrap().is_empty());
+    for id in [reported, corrected, dismissed, plain] {
+        let answer = call(&mut wren, "withdraw", json!({ "id": id })).await;
+        assert_eq!(answer.0, 204);
+    }
+
+    let found = moderation::withdrawn(&inn.db).await.unwrap();
+    assert_eq!(found.len(), 2);
+    let of = |id: &Value| found.iter().find(|item| item.id == uuid(id)).unwrap();
+    assert_eq!(of(reported).account, wren_id);
+    assert_eq!(of(reported).reasons[0].reason, ReportReason::Copied);
+    assert_eq!((of(reported).corrected, of(reported).level), (false, None));
+    assert!(of(corrected).reasons.is_empty() && of(corrected).corrected);
+    assert_eq!(of(corrected).level, Some(LibraryLevel::Nsfw));
+
+    // The creator learns of the correction, and not that someone reported them.
+    let (_, mine) = wren.get("/api/library/mine").await;
+    assert_eq!(mine["withdrawn"].as_array().unwrap().len(), 1);
+    assert_eq!(mine["withdrawn"][0]["id"], *corrected);
+    assert_eq!(mine["withdrawn"][0]["level"], "nsfw");
+
+    let age = "UPDATE library_withdrawn SET day = day - 86400 * (90 - corrected)";
+    sqlx::query(age).execute(&inn.db).await.unwrap();
+    clean_until(&inn, "SELECT count(*) FROM library_withdrawn", 1).await;
+    let left = moderation::withdrawn(&inn.db).await.unwrap();
+    assert!(left[0].corrected, "one has a day to go");
 }
 
 #[tokio::test]
@@ -823,6 +884,12 @@ async fn deleting_an_account_removes_its_items_from_every_catalogue() {
         call(&mut wren, "publish", draft(&pen, name)).await;
     }
     upload(&mut wren).await;
+    let (_, reported) = call(&mut wren, "publish", draft(&pen, "Tamsin")).await;
+    let report = json!({ "id": reported["id"], "reason": "other" });
+    assert_eq!(call(&mut osric, "report", report).await.0, 204);
+    let old = json!({ "id": reported["id"] });
+    assert_eq!(call(&mut wren, "withdraw", old).await.0, 204);
+    assert_eq!(moderation::withdrawn(&inn.db).await.unwrap().len(), 1);
     let latest = catalogue(&mut osric, 0).await["latest"].as_u64().unwrap();
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(wren_id)
@@ -834,6 +901,7 @@ async fn deleting_an_account_removes_its_items_from_every_catalogue() {
     assert_eq!(page["latest"], latest + 2);
     let left = "SELECT (SELECT count(*) FROM library_items) \
                 + (SELECT count(*) FROM library_creators) \
+                + (SELECT count(*) FROM library_withdrawn) \
                 + (SELECT count(*) FROM library_pictures)";
     assert_eq!(count(&inn, left).await, 0);
 }

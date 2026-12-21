@@ -4,11 +4,9 @@
 //! an admin session. They must never be reachable with a user session, because
 //! they show which account owns a pen name.
 
-use std::collections::BTreeMap;
-
 use inn_protocol::{
-    Correction, ErrorCode, LibraryItem, LibraryLevel, PublicStory, ReasonCount, ReportReason,
-    ReportedItem,
+    Correction, ErrorCode, LibraryItem, LibraryLevel, PublicStory, ReportReason, ReportedItem,
+    WithdrawnItem,
 };
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
@@ -22,24 +20,11 @@ use crate::error::ApiError;
 /// Everything with an open report, most reported first.
 pub async fn reported(db: &SqlitePool) -> Result<Vec<ReportedItem>, ApiError> {
     let mut tx = db.begin().await?;
-    let mut reasons: BTreeMap<Uuid, Vec<ReasonCount>> = BTreeMap::new();
-    for row in sqlx::query(
-        "SELECT item_id, reason, count(*) AS count FROM library_reports \
-         GROUP BY item_id, reason ORDER BY count DESC, reason",
-    )
-    .fetch_all(&mut *tx)
-    .await?
-    {
-        reasons
-            .entry(row.try_get("item_id")?)
-            .or_default()
-            .push(ReasonCount {
-                reason: from_name(row.try_get("reason")?)?,
-                count: row.try_get("count")?,
-            });
-    }
+    let reported: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT item_id FROM library_reports")
+        .fetch_all(&mut *tx)
+        .await?;
     let mut items = Vec::new();
-    for (id, reasons) in reasons {
+    for id in reported {
         let row = sqlx::query(entries!("WHERE i.id = ?"))
             .bind(id)
             .fetch_one(&mut *tx)
@@ -54,12 +39,36 @@ pub async fn reported(db: &SqlitePool) -> Result<Vec<ReportedItem>, ApiError> {
             correction: store::correction(&row)?,
             entry,
             account,
-            reasons,
+            reasons: store::open_reports(&mut tx, id).await?,
         });
     }
     items.sort_by_key(|item| {
         std::cmp::Reverse(item.reasons.iter().map(|reason| reason.count).sum::<u32>())
     });
+    Ok(items)
+}
+
+/// What creators withdrew in the last 90 days while it had open reports or a
+/// correction, newest first.
+pub async fn withdrawn(db: &SqlitePool) -> Result<Vec<WithdrawnItem>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT item_id, user_id, reasons, corrected, level, day FROM library_withdrawn \
+         ORDER BY day DESC, item_id",
+    )
+    .fetch_all(db)
+    .await?;
+    let mut items = Vec::new();
+    for row in &rows {
+        let level: Option<&str> = row.try_get("level")?;
+        items.push(WithdrawnItem {
+            id: row.try_get("item_id")?,
+            account: row.try_get("user_id")?,
+            reasons: from_json(row.try_get("reasons")?)?,
+            corrected: row.try_get("corrected")?,
+            level: level.map(from_name).transpose()?,
+            day: row.try_get("day")?,
+        });
+    }
     Ok(items)
 }
 
