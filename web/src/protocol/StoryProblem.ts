@@ -4,4 +4,4 @@ import type { StoryPart } from "./StoryPart";
 /**
  * Why a story cannot be saved or published. Never quotes it.
  */
-export type StoryProblem = { "too_long": { part: StoryPart, most: number, } } | { "too_many": { part: StoryPart, most: number, } } | { "too_big": { most: number, } } | "no_name" | { "hidden": { part: StoryPart, } } | { "out_of_range": { part: StoryPart, } } | { "repeated": { part: StoryPart, } } | { "missing": { part: StoryPart, } } | "age_needed" | "underage";
+export type StoryProblem = { "too_long": { part: StoryPart, most: number, } } | { "too_many": { part: StoryPart, most: number, } } | { "too_big": { most: number, } } | "no_name" | { "not_one_line": { part: StoryPart, } } | { "unused": { part: StoryPart, } } | { "hidden": { part: StoryPart, } } | { "out_of_range": { part: StoryPart, } } | { "repeated": { part: StoryPart, } } | { "missing": { part: StoryPart, } } | "age_needed" | "underage";

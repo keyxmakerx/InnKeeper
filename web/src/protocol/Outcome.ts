@@ -5,10 +5,14 @@
  */
 export type Outcome<Id> = { id: Id, 
 /**
- * What happens in the story. Reaching it is judged by the small AI
- * request, or picked by hand.
+ * What happens in the story. The user picks it by hand, or the small AI
+ * request notices it.
  */
 point: string, 
+/**
+ * As in [`Start::Reached`].
+ */
+watched: boolean, 
 /**
  * What is remembered afterwards. Empty means `point`.
  */

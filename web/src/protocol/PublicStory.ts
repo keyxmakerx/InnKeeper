@@ -11,7 +11,7 @@ import type { PublicKind } from "./PublicKind";
  */
 export type PublicStory = { body: PublicBody, 
 /**
- * The kinds the user made that its pieces use.
+ * The kinds the user made that its pieces use, and no others.
  */
 kinds: Array<PublicKind>, 
 /**

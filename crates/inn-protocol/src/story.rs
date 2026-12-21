@@ -268,6 +268,23 @@ pub struct Opening {
     /// Meant only for roleplays with several characters.
     #[serde(default)]
     pub group: bool,
+    /// When and where it begins.
+    #[serde(default)]
+    pub stamp: Option<Stamp>,
+}
+
+/// Where and when the story is. Everyone on stage is told, so it holds no
+/// secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Stamp {
+    /// One line, such as "Day 3, evening". May be empty.
+    #[ts(as = "String")]
+    pub time: Private<String>,
+    /// One line, such as "The bakery". May be empty.
+    #[ts(as = "String")]
+    pub place: Private<String>,
 }
 
 /// When an event starts and ends. The user can always do either by hand.
@@ -314,10 +331,14 @@ pub enum Start<Id> {
     /// When another event ends, with this outcome or, if none is named, any.
     AfterEvent { event: Id, outcome: Option<Id> },
     /// When the story reaches this point. Judged by the same small AI request
-    /// as "when it fits", so it needs that to be on.
+    /// as "when it fits".
     Reached {
         #[ts(as = "String")]
         point: Private<String>,
+        /// Off means that no request asks about it. Always off in anything that
+        /// came from outside until the user turns it on.
+        #[serde(default)]
+        watched: bool,
     },
 }
 
@@ -327,10 +348,13 @@ pub enum Start<Id> {
 #[ts(export)]
 pub struct Outcome<Id> {
     pub id: Id,
-    /// What happens in the story. Reaching it is judged by the small AI
-    /// request, or picked by hand.
+    /// What happens in the story. The user picks it by hand, or the small AI
+    /// request notices it.
     #[ts(as = "String")]
     pub point: Private<String>,
+    /// As in [`Start::Reached`].
+    #[serde(default)]
+    pub watched: bool,
     /// What is remembered afterwards. Empty means `point`.
     #[serde(default)]
     #[ts(as = "String")]
@@ -635,7 +659,8 @@ pub enum NarratorTurn {
 #[ts(export)]
 pub struct Turns {
     pub order: TurnOrder,
-    /// The most who speak before the user's next turn.
+    /// The most who speak before the user's next turn, from 1 to 10. It holds
+    /// for every order, because the user pays for each reply.
     pub most: u32,
     /// Whoever spoke last may speak again straight away.
     pub repeat: bool,
@@ -682,6 +707,9 @@ pub struct SceneOpening {
     /// The cast members who are present when it begins.
     #[serde(default)]
     pub stage: Vec<Uuid>,
+    /// When and where it begins.
+    #[serde(default)]
+    pub stamp: Option<Stamp>,
 }
 
 /// What presents a scene to someone choosing one. Never HTML.

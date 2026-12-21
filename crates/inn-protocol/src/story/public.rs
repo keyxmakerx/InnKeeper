@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::limits::{Meter, count, percent, unique};
+use super::limits::{Meter, count, look_back, percent, place, turns, unique};
 use super::*;
 
 /// The readable copy of a character, lorebook or scene.
@@ -18,7 +18,7 @@ use super::*;
 #[ts(export)]
 pub struct PublicStory {
     pub body: PublicBody,
-    /// The kinds the user made that its pieces use.
+    /// The kinds the user made that its pieces use, and no others.
     pub kinds: Vec<PublicKind>,
     /// Lorebooks the user chose to include.
     pub books: Vec<PublicBook>,
@@ -54,7 +54,8 @@ pub struct PublicPiece {
     pub age: Option<u32>,
     pub sections: Vec<PublicSection>,
     pub importance: Importance,
-    /// Whoever takes a copy gets it with `when_it_fits` off.
+    /// Whoever takes a copy gets it with `when_it_fits` off, and with
+    /// nothing `watched` in its plan.
     pub usage: Usage,
     pub place: PromptPlace,
     pub links: Vec<u16>,
@@ -108,6 +109,7 @@ pub struct PublicOpening {
     #[ts(as = "String")]
     pub text: Private<String>,
     pub group: bool,
+    pub stamp: Option<Stamp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -199,6 +201,7 @@ pub struct PublicSceneOpening {
     /// The number of a cast member's piece. None means the narrator.
     pub speaker: Option<u16>,
     pub stage: Vec<u16>,
+    pub stamp: Option<Stamp>,
 }
 
 /// See [`PublicStory::listing`].
@@ -275,6 +278,7 @@ impl PublicStory {
                 .map(|piece| (piece.number, piece.plan.as_ref()))
                 .collect(),
             pictures,
+            pictures_used: HashSet::new(),
             explicit,
         };
         for kind in &self.kinds {
@@ -283,6 +287,7 @@ impl PublicStory {
         for book in &self.books {
             check.meter.heading(&book.name, &book.summary, &book.tags)?;
             check.picture(book.picture)?;
+            look_back(book.look_back)?;
             let owned = |number| {
                 self.pieces()
                     .any(|piece| piece.number == number && piece.voice.is_some())
@@ -297,7 +302,24 @@ impl PublicStory {
             PublicBody::Lorebook => known(StoryPart::Books, !self.books.is_empty())?,
             PublicBody::Scene(scene) => check.scene(scene)?,
         }
-        self.pieces().try_for_each(|piece| check.piece(piece))
+        self.pieces().try_for_each(|piece| check.piece(piece))?;
+
+        // Something that nothing shows is something the user did not see before
+        // publishing it.
+        let used: HashSet<PublicKindRef> = self.pieces().map(|piece| piece.kind).collect();
+        let kinds_used = self
+            .kinds
+            .iter()
+            .all(|kind| used.contains(&PublicKindRef::Own(kind.number)));
+        if !kinds_used {
+            let part = StoryPart::Kinds;
+            return Err(StoryProblem::Unused { part });
+        }
+        if check.pictures_used.len() < pictures {
+            let part = StoryPart::Pictures;
+            return Err(StoryProblem::Unused { part });
+        }
+        Ok(())
     }
 }
 
@@ -307,20 +329,23 @@ struct Check<'a> {
     kinds: HashMap<u16, bool>,
     plans: HashMap<u16, Option<&'a Plan<u16>>>,
     pictures: usize,
+    pictures_used: HashSet<u16>,
     explicit: bool,
 }
 
 impl Check<'_> {
-    fn picture(&self, picture: Option<u16>) -> Result<(), StoryProblem> {
+    fn picture(&mut self, picture: Option<u16>) -> Result<(), StoryProblem> {
+        self.pictures_used.extend(picture);
         let is_known = picture.is_none_or(|number| usize::from(number) < self.pictures);
-        known(StoryPart::Page, is_known)
+        known(StoryPart::Pictures, is_known)
     }
 
     fn sections(&mut self, sections: &[PublicSection]) -> Result<(), StoryProblem> {
         count(StoryPart::Sections, sections.len(), STORY_LIMITS.sections)?;
-        sections
-            .iter()
-            .try_for_each(|s| self.meter.titled(StoryPart::Sections, &s.title, &s.text))
+        sections.iter().try_for_each(|s| {
+            place(s.place.unwrap_or_default())?;
+            self.meter.titled(StoryPart::Sections, &s.title, &s.text)
+        })
     }
 
     fn piece(&mut self, piece: &PublicPiece) -> Result<(), StoryProblem> {
@@ -347,6 +372,7 @@ impl Check<'_> {
             .heading(&piece.name, &piece.summary, &piece.tags)?;
         self.sections(&piece.sections)?;
         self.meter.usage(&piece.usage)?;
+        place(piece.place)?;
         count(StoryPart::Links, piece.links.len(), limits.links)?;
         for link in &piece.links {
             known(StoryPart::Links, self.plans.contains_key(link))?;
@@ -361,6 +387,7 @@ impl Check<'_> {
             for opening in &voice.openings {
                 self.meter
                     .titled(StoryPart::Openings, &opening.title, &opening.text)?;
+                self.meter.stamp(opening.stamp.as_ref())?;
             }
         }
         let Some(plan) = &piece.plan else {
@@ -382,6 +409,7 @@ impl Check<'_> {
 
     fn scene(&mut self, scene: &PublicScene) -> Result<(), StoryProblem> {
         let limits = &STORY_LIMITS;
+        turns(scene.turns)?;
         self.meter
             .heading(&scene.name, &scene.summary, &scene.tags)?;
         self.picture(scene.picture)?;
@@ -411,6 +439,7 @@ impl Check<'_> {
         for opening in &scene.openings {
             self.meter
                 .titled(StoryPart::Openings, &opening.title, &opening.text)?;
+            self.meter.stamp(opening.stamp.as_ref())?;
             count(StoryPart::Cast, opening.stage.len(), limits.cast)?;
             let mut named = opening.stage.iter().chain(&opening.speaker);
             known(StoryPart::Cast, named.all(|number| cast.contains(number)))?;

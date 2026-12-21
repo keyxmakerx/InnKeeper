@@ -16,11 +16,27 @@ point: number,
 /**
  * A trigger word or a tag.
  */
-word: number, tags: number, sections: number, 
+word: number, 
+/**
+ * Each half of a time and place.
+ */
+stamp: number, tags: number, sections: number, 
 /**
  * In each list of trigger words.
  */
 words: number, links: number, openings: number, starts: number, outcomes: number, books: number, cast: number, groups: number, blocks: number, 
+/**
+ * Characters who may answer in a row. At least 1.
+ */
+turns: number, 
+/**
+ * Messages searched for trigger words.
+ */
+look_back: number, 
+/**
+ * Any other number of messages, such as how long an event lasts.
+ */
+messages: number, 
 /**
  * Pieces in one published item.
  */

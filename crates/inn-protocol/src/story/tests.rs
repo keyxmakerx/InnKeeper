@@ -15,6 +15,13 @@ fn id(number: u128) -> Uuid {
     Uuid::from_u128(number)
 }
 
+fn stamp(value: &str) -> Option<Stamp> {
+    Some(Stamp {
+        time: text(value),
+        place: text(value),
+    })
+}
+
 fn piece() -> Piece {
     Piece {
         id: id(1),
@@ -52,6 +59,7 @@ fn piece() -> Piece {
                 title: text("MARKER"),
                 text: text("Ahoy. MARKER"),
                 group: false,
+                stamp: stamp("MARKER"),
             }],
             ..Voice::default()
         }),
@@ -59,6 +67,7 @@ fn piece() -> Piece {
             starts: vec![
                 Start::Reached {
                     point: text("MARKER"),
+                    watched: true,
                 },
                 Start::AfterEvent {
                     event: id(7),
@@ -69,6 +78,7 @@ fn piece() -> Piece {
                 id: id(4),
                 point: text("MARKER"),
                 fact: text("MARKER"),
+                watched: true,
                 unnoticed: false,
             }],
             ..Plan::default()
@@ -109,6 +119,7 @@ fn scene() -> Scene {
             text: text("MARKER"),
             speaker: None,
             stage: vec![id(1)],
+            stamp: stamp("MARKER"),
         }],
         page: Page {
             accent: Accent::Teal,
@@ -170,6 +181,7 @@ fn event(number: u16, starts: Vec<Start<u16>>) -> PublicPiece {
                 id: 1,
                 point: text("The storm passes."),
                 fact: text(""),
+                watched: true,
                 unnoticed: false,
             }],
             ..Plan::default()
@@ -202,6 +214,7 @@ fn public_scene() -> PublicStory {
                 text: text("Rain."),
                 speaker: Some(1),
                 stage: vec![1],
+                stamp: stamp("Dusk"),
             }],
             page: Page {
                 accent: Accent::Blue,
@@ -403,6 +416,103 @@ fn limits_are_checked() {
 }
 
 #[test]
+fn numbers_that_can_cost_money_have_limits() {
+    type Change<T> = fn(&mut T);
+    let pieces: [Change<Piece>; 7] = [
+        |p| p.usage.words.look_back = Some(1_001),
+        |p| p.place = PromptPlace::AmongMessages { below: 100_001 },
+        |p| p.sections[0].place = Some(PromptPlace::AmongMessages { below: 100_001 }),
+        |p| p.plan.as_mut().unwrap().lasts = Some(100_001),
+        |p| p.plan.as_mut().unwrap().lasts = Some(0),
+        |p| p.plan.as_mut().unwrap().again = Again::AfterPause { messages: 100_001 },
+        |p| {
+            let start = Start::AfterMessages { messages: 100_001 };
+            p.plan.as_mut().unwrap().starts.push(start);
+        },
+    ];
+    for (at, change) in pieces.into_iter().enumerate() {
+        let mut changed = piece();
+        change(&mut changed);
+        let problem = changed.check();
+        assert!(
+            matches!(problem, Err(StoryProblem::OutOfRange { .. })),
+            "{at}"
+        );
+    }
+
+    let part = StoryPart::Turns;
+    for order in [TurnOrder::Natural, TurnOrder::List, TurnOrder::Pooled] {
+        for (most, accepted) in [(0, false), (1, true), (10, true), (11, false)] {
+            let turns = Turns {
+                order,
+                most,
+                repeat: true,
+            };
+            let expected = accepted
+                .then_some(())
+                .ok_or(StoryProblem::OutOfRange { part });
+            let mut private = scene();
+            private.turns = turns;
+            assert_eq!(private.check(), expected);
+            let mut public = public_scene();
+            scene_of(&mut public).turns = turns;
+            assert_eq!(public.check(true, 2), expected);
+        }
+    }
+
+    let mut public = public_scene();
+    public.books[0].look_back = Some(1_001);
+    assert!(public.check(true, 2).is_err());
+    let mut public = public_scene();
+    let below = PromptPlace::AmongMessages { below: 100_001 };
+    public.books[0].pieces[0].sections[0].place = Some(below);
+    assert!(public.check(true, 2).is_err());
+}
+
+#[test]
+fn a_time_and_place_are_one_short_line_each() {
+    let part = StoryPart::Stamp;
+    for (value, problem) in [
+        ("a\nb".to_owned(), StoryProblem::NotOneLine { part }),
+        ("a".repeat(61), StoryProblem::TooLong { part, most: 60 }),
+    ] {
+        let mut private = piece();
+        private.voice.as_mut().unwrap().openings[0].stamp = stamp(&value);
+        assert_eq!(private.check(), Err(problem));
+        let mut private = scene();
+        private.openings[0].stamp = stamp(&value);
+        assert_eq!(private.check(), Err(problem));
+        let mut public = public_scene();
+        scene_of(&mut public).openings[0].stamp = stamp(&value);
+        assert_eq!(public.check(true, 2), Err(problem));
+    }
+}
+
+#[test]
+fn nothing_is_published_that_the_item_does_not_show() {
+    let part = StoryPart::Pictures;
+    let unused = Err(StoryProblem::Unused { part });
+    assert_eq!(public_scene().check(true, 3), unused);
+
+    let mut story = public_scene();
+    story.kinds.push(PublicKind {
+        number: 2,
+        ..story.kinds[0].clone()
+    });
+    let part = StoryPart::Kinds;
+    assert_eq!(story.check(true, 2), Err(StoryProblem::Unused { part }));
+}
+
+#[test]
+fn a_name_must_be_visible() {
+    for name in ["", " ", "\u{2800}", "\u{200d}"] {
+        let mut story = public_scene();
+        scene_of(&mut story).name = text(name);
+        assert_eq!(story.check(true, 2), Err(StoryProblem::NoName));
+    }
+}
+
+#[test]
 fn the_whole_piece_has_a_limit_too() {
     let most = STORY_LIMITS.record_bytes;
     let mut large = piece();
@@ -523,6 +633,7 @@ fn hidden_characters_are_refused_in_every_published_text() {
     let starts = &mut story.books[0].pieces[0].plan.as_mut().unwrap().starts;
     starts.push(Start::Reached {
         point: text("Clouds gather."),
+        watched: true,
     });
     starts.push(Start::Words(Triggers {
         any: vec![text("thunder")],
@@ -534,6 +645,7 @@ fn hidden_characters_are_refused_in_every_published_text() {
         title: text("Dawn"),
         text: text("Ahoy."),
         group: false,
+        stamp: stamp("Dawn"),
     });
     story.check(true, 2).unwrap();
     let whole = serde_json::to_value(&story).unwrap();

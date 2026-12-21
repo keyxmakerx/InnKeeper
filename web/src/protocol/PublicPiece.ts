@@ -19,6 +19,7 @@ number: number, kind: PublicKindRef, name: string, summary: string,
  */
 picture: number | null, accent: Accent | null, tags: Array<string>, age: number | null, sections: Array<PublicSection>, importance: Importance, 
 /**
- * Whoever takes a copy gets it with `when_it_fits` off.
+ * Whoever takes a copy gets it with `when_it_fits` off, and with
+ * nothing `watched` in its plan.
  */
 usage: Usage, place: PromptPlace, links: Array<number>, spoiler: boolean, voice: PublicVoice | null, plan: Plan<number> | null, };
