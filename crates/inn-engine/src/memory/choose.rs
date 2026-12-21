@@ -1,0 +1,259 @@
+//! Picks what goes in the next prompt.
+
+use std::collections::HashMap;
+
+use serde::Serialize;
+
+use super::book::{Kind, Knowers};
+use super::request::{Importance, Limits, PieceRef, names};
+use super::text::{Haystack, one_line, short_name, words};
+use super::view::{Remembered, Version, View};
+use crate::private_debug;
+
+/// Who the prompt is for.
+#[derive(Clone, Copy)]
+pub enum Viewer<'a> {
+    /// This character, who is told only what they know.
+    Character(&'a str),
+    /// The narrator, alone or beside a cast. It is told everything, with a note
+    /// on who knows it.
+    Narrator,
+}
+
+/// What is going on right now.
+#[derive(Clone, Copy)]
+pub struct Moment<'a> {
+    /// The cast, the persona and the lore of this roleplay.
+    pub pieces: &'a [PieceRef],
+    /// Ids of the characters present, and of the place if it is a piece.
+    pub stage: &'a [String],
+    /// The last few messages.
+    pub recent: &'a str,
+    /// The place on the branch of the oldest message that is still in the
+    /// prompt word for word. Summaries of later ones would repeat it.
+    pub history_from: Option<usize>,
+}
+
+/// A memory for the prompt.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Chosen {
+    pub memory: String,
+    /// One line.
+    pub text: String,
+    pub pinned: bool,
+}
+
+private_debug!(Viewer<'_>, Moment<'_>, Chosen);
+
+impl<'a> View<'a> {
+    /// The memories that matter now, most important first, so that a prompt
+    /// with too little room can drop from the end. Pinned ones lead.
+    ///
+    /// `limits` is about what the prompt has for memories. When they do not fit,
+    /// those about minor pieces are shortened first, and then the least
+    /// important left out.
+    pub fn choose(&self, viewer: Viewer, moment: &Moment, limits: Limits) -> Vec<Chosen> {
+        let replaced = self.replaced(|memory| seen_by(memory, viewer).is_some());
+        let mut ranked: Vec<_> = self
+            .rank(moment, |memory| {
+                seen_by(memory, viewer)
+                    .filter(|_| memory.pinned || !replaced.contains(memory.id))
+                    .filter(|version| {
+                        let repeats = version.kind == Kind::Summary
+                            && moment
+                                .history_from
+                                .is_some_and(|from| version.start >= from);
+                        // One the user wrote has no place in the story.
+                        memory.pinned || version.run.is_none() || !repeats
+                    })
+            })
+            .into_iter()
+            .filter(|(score, memory, _)| *score > 0 || memory.pinned)
+            .collect();
+        ranked.sort_by_key(|(_, memory, _)| !memory.pinned);
+        // Importance decides the order, so summaries say where they belong.
+        let mut parts: Vec<_> = ranked
+            .iter()
+            .filter(|(_, _, version)| version.kind == Kind::Summary)
+            .map(|(_, memory, version)| (version.start, memory.id))
+            .collect();
+        parts.sort_unstable();
+        let importance = by_id(moment.pieces);
+        let mut minor = Vec::new();
+        let mut chosen: Vec<Chosen> = ranked
+            .into_iter()
+            .map(|(_, memory, version)| {
+                let theirs = memory.pinned || memory.locked || version.kind == Kind::Summary;
+                minor.push(!theirs && matters(version, &importance) < Importance::Standard);
+                let mut text = line(memory, version, viewer, moment.pieces);
+                let part = (version.start, memory.id);
+                if let Ok(at) = parts.binary_search(&part)
+                    && version.kind == Kind::Summary
+                {
+                    text = format!("Story part {} of {}: {text}", at + 1, parts.len());
+                }
+                Chosen {
+                    memory: memory.id.to_owned(),
+                    text,
+                    pinned: memory.pinned,
+                }
+            })
+            .collect();
+
+        let mut costs: Vec<usize> = chosen.iter().map(|c| (limits.count)(&c.text) + 2).collect();
+        if costs.iter().sum::<usize>() > limits.tokens {
+            for at in (0..chosen.len()).filter(|at| minor[*at]) {
+                chosen[at].text = first_sentence(&chosen[at].text);
+                costs[at] = (limits.count)(&chosen[at].text) + 2;
+            }
+        }
+        let mut used = 0;
+        let fits = costs.iter().take_while(|cost| {
+            used += **cost;
+            used <= limits.tokens
+        });
+        let fits = fits.count();
+        chosen.truncate(fits);
+        chosen
+    }
+
+    /// Scores what `pick` lets through, best first. Zero means that nothing
+    /// ties it to the moment.
+    pub(super) fn rank<'v>(
+        &'v self,
+        moment: &Moment,
+        pick: impl Fn(&'v Remembered<'a>) -> Option<&'v Version<'a>>,
+    ) -> Vec<(u32, &'v Remembered<'a>, &'v Version<'a>)> {
+        let recent = Haystack::new(moment.recent);
+        let named: Vec<&str> = moment
+            .pieces
+            .iter()
+            .filter(|piece| is_named(piece, &recent))
+            .map(|piece| piece.id.as_str())
+            .collect();
+        let mut ranked: Vec<_> = self
+            .memories
+            .iter()
+            .filter_map(|memory| Some((0, memory, pick(memory)?)))
+            .collect();
+        // Newest first, which also settles ties below.
+        ranked.sort_by(|a, b| (b.2.end, b.2.start, a.1.id).cmp(&(a.2.end, a.2.start, b.1.id)));
+        let importance = by_id(moment.pieces);
+        let mut newer_summaries = 0;
+        for (score, _, version) in &mut ranked {
+            *score = if version.kind == Kind::Summary {
+                match version.level {
+                    0 => {
+                        newer_summaries += 1;
+                        90_u32.saturating_sub(20 * (newer_summaries - 1)).max(30)
+                    }
+                    level => 45 + u32::from(level.min(3)),
+                }
+            } else {
+                // Importance shifts what already fits the moment. By itself it
+                // does not make a memory fit.
+                let score = fact_score(version, moment.stage, &named, &recent);
+                score * (2 + matters(version, &importance) as u32) / 4
+            };
+        }
+        ranked.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
+        ranked
+    }
+}
+
+fn by_id(pieces: &[PieceRef]) -> HashMap<&str, Importance> {
+    let pieces = pieces.iter();
+    pieces
+        .map(|piece| (piece.id.as_str(), piece.importance))
+        .collect()
+}
+
+/// The importance of the most important piece a memory is about.
+fn matters(version: &Version, importance: &HashMap<&str, Importance>) -> Importance {
+    let pieces = version.wording.pieces.iter();
+    let known = pieces.filter_map(|id| importance.get(id.as_str()).copied());
+    known.max().unwrap_or_default()
+}
+
+/// Up to the end of the first sentence that is not just an abbreviation.
+fn first_sentence(text: &str) -> String {
+    const SHORTEST: usize = 40;
+    let mut ends = text.char_indices().filter(|(at, c)| {
+        let after = &text[at + c.len_utf8()..];
+        matches!(c, '。' | '！' | '？')
+            || (*at >= SHORTEST && matches!(c, '.' | '!' | '?') && after.starts_with(' '))
+    });
+    match ends.next() {
+        Some((at, c)) => text[..at + c.len_utf8()].to_owned(),
+        None => text.to_owned(),
+    }
+}
+
+fn seen_by<'v, 'a>(memory: &'v Remembered<'a>, viewer: Viewer) -> Option<&'v Version<'a>> {
+    match viewer {
+        Viewer::Character(who) => memory.known_to(who),
+        Viewer::Narrator => memory.current(),
+    }
+}
+
+fn is_named(piece: &PieceRef, text: &Haystack) -> bool {
+    text.has(&piece.name)
+        || piece.other_names.iter().any(|name| text.has(name))
+        || short_name(&piece.name).is_some_and(|name| text.has(&name))
+}
+
+fn fact_score(version: &Version, stage: &[String], named: &[&str], recent: &Haystack) -> u32 {
+    let wording = version.wording;
+    let present = wording.pieces.iter().filter(|id| stage.contains(id));
+    let mentioned = wording.pieces.iter().any(|id| named.contains(&id.as_str()));
+    let subject = recent.has(&wording.title) || (wording.about.iter()).any(|name| recent.has(name));
+    let keywords = wording.keywords.iter().filter(|word| recent.has(word));
+    let mut score = 25 * present.count().min(2) as u32
+        + 20 * keywords.count().min(3) as u32
+        + if subject || mentioned { 50 } else { 0 };
+    // A bond matters most when both sides are in the scene.
+    let together = wording.pieces.len() > 1 && wording.pieces.iter().all(|id| stage.contains(id));
+    if version.kind == Kind::Relationship && together {
+        score += 20;
+    }
+    // These can matter without naming anyone in the scene.
+    if version.run.is_none() || version.edited {
+        score.max(10)
+    } else if version.kind == Kind::Event {
+        score.max(5)
+    } else {
+        score
+    }
+}
+
+/// The text of a memory for one reader, with what each wording added.
+pub(super) fn told_text(memory: &Remembered, knows: impl Fn(&Version) -> bool) -> String {
+    let told = memory.told(knows).into_iter();
+    told.map(|version| one_line(&version.wording.text, usize::MAX))
+        .collect::<Vec<_>>()
+        .join(" Later: ")
+}
+
+fn line(memory: &Remembered, version: &Version, viewer: Viewer, pieces: &[PieceRef]) -> String {
+    let wording = version.wording;
+    let text = told_text(memory, |version| match viewer {
+        Viewer::Character(who) => version.wording.known_by.include(who),
+        Viewer::Narrator => true,
+    });
+    let mut line = String::new();
+    // A title that says nothing new is left out.
+    let repeats = words(&text).starts_with(&words(&wording.title));
+    if version.kind != Kind::Summary && !repeats {
+        line = one_line(&wording.title, usize::MAX) + ": ";
+    }
+    line += &text;
+    if let (Viewer::Narrator, Knowers::Only(ids)) = (viewer, &wording.known_by) {
+        let known_by = names(ids, pieces);
+        if ids.is_empty() {
+            line += " (no character knows this)";
+        } else if version.kind != Kind::Summary && !known_by.is_empty() {
+            line += &format!(" (known to {})", known_by.join(", "));
+        }
+    }
+    line
+}

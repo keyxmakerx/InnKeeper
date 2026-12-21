@@ -13,6 +13,7 @@ mod lenient;
 mod lore;
 mod lorebook;
 mod macros;
+pub mod memory;
 mod model;
 mod png;
 mod prompt;

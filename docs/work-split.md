@@ -1,6 +1,6 @@
 # Work split
 
-Status: draft 2, 2026-12-21. Read `architecture.md` and `SIGNOFF.md` first.
+Status: draft 5, 2026-12-21. Read `architecture.md` and `SIGNOFF.md` first.
 
 Each piece owns its paths. Changing a path another piece owns, or anything in
 `inn-protocol`, goes through the director. One piece is one branch at a time and
@@ -18,8 +18,11 @@ wasm build, Docker image and CI.
 | A. Vault | `crates/inn-vault`, vault part of `crates/inn-wasm`, `web/src/app/vault` | A vault key can be made, wrapped by password, passkey and recovery code, and opened again after a reload. Swapped, altered and relabelled records are refused. Fixed test vectors pass. A test proves the passkey secret is never sent |
 | B. Accounts | `server/src/auth`, `server/src/mail`, their migrations | Invite, sign-up, sign-in, passkeys, authenticator codes, wrapped-key storage, emailed reset, sessions. `CurrentUser` works for every other piece. Admin accounts and the first-start code |
 | C. Record store and sync | `server/src/records`, `web/src/app/data` | Two browsers stay in step, conflicts are reported, encrypted pictures work, and no user can reach another's records |
-| D. AI connections | `server/src/relay`, `crates/inn-providers`, `web/src/app/ai` | Replies stream from a global service through the server, and from a user's own service and local Ollama without it, in all three formats |
-| E. Engine | `crates/inn-engine` | Reads V1, V2 and V3 cards, lorebooks and SillyTavern chats from real sample files. Builds a prompt within a token budget. Picks the next speaker and the model for the turn. Cast and Narrator both work |
+| D. AI connections | `server/src/relay`, `crates/inn-providers`, `web/src/app/ai` | Replies stream from a global service through the server, and from a user's own service and local Ollama without it, in all three formats. The settings table (`crates/inn-protocol/src/settings.rs`) says what each format and model accepts |
+| E. Engine | `crates/inn-engine`, `crates/inn-protocol/src/roleplay.rs` (the stored roleplay) | Reads V1, V2 and V3 cards, lorebooks and SillyTavern chats from real sample files. Builds a prompt within a token budget. Picks the next speaker and the model for the turn. All three narrator settings work. Settings are resolved in the plan's order, and every prompt can say what it holds and why |
+| K. Library, server side | `server/src/library`, its migrations | Publish with revisions, pen names, tags, a catalogue the browser downloads and searches, public pictures, withdraw, report and take down. Unknown fields and extra picture data are refused |
+| M. Memory | `crates/inn-engine/src/memory` | Requests, answers, branches, who knows what, locks and undo all work on made-up long roleplays. Agrees its place in the prompt with E |
+| P. Pieces | `crates/inn-protocol/src/story.rs`, `crates/inn-engine/src/story` | Pieces, kinds, sections, importance, events and scenes exist as shared types with size limits. Cards and World Info turn into them and back without loss. Events start, end, rewind and branch correctly. Section readers are enforced by one function that E and M use |
 | F. Look and feel | `web/src/ui` | The owner has signed a direction. Shared parts exist for phone and desktop, light and dark |
 
 A and B agree on the wrapped-key format first. A leads. C, D and E do not depend
@@ -27,30 +30,78 @@ on them: tests put a `CurrentUser` on the request directly.
 
 ## Stage 2: the first usable version
 
+The owner approved the look on 2026-12-21. Screens go to whoever built the part
+below them: J to A, I to B, H to P, N to K and O to M. G and L are new pieces. G
+starts when C, D, E and the first shared parts are merged.
+
 | Piece | Owns | Needs |
 |---|---|---|
 | G. Chat: cast and narrator, stream, stop, edit, regenerate and flip, continue, branch, rewind, model per character or roleplay | `web/src/app/chat` | A, C, D, E, F |
-| H. Characters: library, editor, assistant, personas, lorebooks, import, export | `web/src/app/characters` | A, C, D, E, F |
-| I. Admin: users, invites, global services, allowances, email | `server/src/admin`, `web/src/admin` | B, D, F |
-| J. Account: sign-up, unlock, recovery, security settings, encrypted backup | `web/src/app/account` | A, B, F |
+| H. Characters: collection, editor, personas, lorebooks, import, export | `web/src/app/characters` | A, C, D, E, F |
+| L. Assistant: floating button and pull-up sheet, tools, drafts | `web/src/app/assistant` | C, D, E, F |
+| N. Library screens: browse, search, publish, creator page, copy and update | `web/src/app/library` | C, F, K |
+| O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
+| I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
+| J. Account: sign-up, unlock, recovery, security settings, encrypted backup. Remembers the current vault id and warns if a sign-in opens another (`vault-format.md`). "Start fresh" asks for a new password | `web/src/app/account` | A, B, F |
+
+What the plan leaves to a screen:
+
+- **G.** With every message, store who was present, a revision number, the stamp,
+  the out-of-character mark with its readers, and what events did. Whoever a
+  message brings on stage counts as present at it. When the user hides a message,
+  say that pinned, locked or edited memories from it are still used, and offer to
+  delete them.
+- **H.** Changes save by themselves. "Saved" shows only when the server has them.
+  Undo works for as long as the page is open. A piece used in several roleplays
+  says so, and can be copied for this one only. Its name, line, sections, trigger
+  words and links are the piece's own. Importance, when it is used, model and
+  group can be set for one roleplay.
+- **I.** Routes for library reports, taking an item down and stopping an account
+  from publishing. If a gateway picks the AI company by the path, the admin enters
+  each path as its own service. Say that OpenRouter's Safety Retention is set in
+  the OpenRouter account.
+- **J.** Before signing out, check for changes that never reached the server and
+  warn, because signing out erases them.
+- **N.** Upload pictures only after the user confirms. Ask the creator to confirm
+  that everyone in an explicit item is 18 or over. Say what section 13 of the
+  architecture asks for. The code that turns private records into a published
+  item, and the code that copies one, each get a privacy review before
+  publishing opens.
+- **H, L and N.** When publishing, copying or accepting a draft, show any
+  invisible characters in it.
 
 ## Stage 3: before anyone else is invited
 
 Independent security review of vault, accounts, relay and admin. Passkey tests on
 real phones and Windows. Install guide, backup and restore, upgrade test, signed
-images.
+images. The guide says that a proxy must not remove or change the security
+headers (`vault-format.md`).
 
 ## Later
 
-Second version: automatic memory, director buttons, suggested replies, chat
-search, image generation, read aloud, public library and share links, full
-themes. Third: semantic recall, several people in one chat, changing
-backgrounds, visual novel mode, expressions, translation.
+The owner wants basically everything FictionLab and DreamJourney have. The first
+usable version also gets pinning, renaming and archiving chats, folders and
+favourites (H and G), a mark on what memory changed since the last look (O), and
+out-of-character messages and the time and place stamp (E and G).
+
+Second version: subscribing to creators, director buttons, suggested replies,
+chat search, saved messages, image generation, read aloud, private share links,
+full themes, ratings and comments in the library, a timeline and map of the
+story, thinking templates, DreamJourney card import.
+
+Third: semantic recall, slash commands, co-authors for lorebooks and scenes,
+several people in one chat, changing backgrounds with music and a location
+banner, visual novel mode, expressions, translation, notifications that carry no
+content.
+
+Left out on purpose: credits, subscriptions, leaderboards and gifts, and replies
+written while the user is away, because only an open browser can read the chat.
 
 ## Rules for every piece
 
 - Tests come with the code. A security rule gets a test that fails without it.
-- Every new route is added to `server/tests/privacy.rs` with a marked body.
+- Every new route gets a call that succeeds in `server/tests/privacy.rs`, with a
+  marked body. The test fails until it has one.
 - No content in logs (architecture section 9).
 - No inline scripts, inline styles or outside files in the web code. The content
   policy blocks them.

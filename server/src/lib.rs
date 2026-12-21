@@ -5,6 +5,8 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod files;
+pub mod input;
 pub mod logging;
 pub mod secret;
 pub mod security;
@@ -15,13 +17,18 @@ use axum::{
     Json, Router,
     http::HeaderValue,
     middleware,
+    response::IntoResponse,
     routing::{any, get},
 };
 use inn_protocol::{ErrorCode, Health};
 use sqlx::SqlitePool;
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::{
+    catch_panic::CatchPanicLayer,
+    services::{ServeDir, ServeFile},
+};
 
 use crate::{
+    auth::Auth,
     config::Config,
     error::ApiError,
     secret::ServerSecret,
@@ -32,6 +39,7 @@ use crate::{
 pub struct AppState {
     pub db: SqlitePool,
     pub secret: ServerSecret,
+    pub auth: Auth,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.
@@ -41,10 +49,18 @@ pub struct Routers {
 }
 
 pub fn routers(config: &Config, state: AppState) -> Routers {
+    let mut app = Router::new()
+        .nest("/api", app_api(&state))
+        .merge(pages(&config.web_dir.join("app"), ""));
+    if config.admin_bind.is_some() {
+        // The app's own page must not answer for /admin either.
+        app = app
+            .route("/admin", any(api_not_found))
+            .route("/admin/", any(api_not_found))
+            .route("/admin/{*rest}", any(api_not_found));
+    }
     let app = finish(
-        Router::new()
-            .nest("/api", app_api())
-            .merge(pages(&config.web_dir.join("app"), "")),
+        app,
         &config.origin,
         &app_policy(&config.extra_ai_origins),
         &state,
@@ -59,13 +75,8 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
     );
 
     if config.admin_bind.is_some() {
-        // The app's own page must not answer for /admin either.
-        let hidden = Router::new()
-            .route("/admin", any(api_not_found))
-            .route("/admin/", any(api_not_found))
-            .route("/admin/{*rest}", any(api_not_found));
         Routers {
-            app: hidden.merge(app),
+            app,
             admin: Some(admin),
         }
     } else {
@@ -77,11 +88,16 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
 }
 
 /// Routes below `/api`.
-fn app_api() -> Router<AppState> {
+fn app_api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
+        .nest("/auth", auth::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::sessions::identify,
+        ))
 }
 
 /// Serves one built web app below `base`. Unknown addresses get its page, so
@@ -106,6 +122,10 @@ fn finish(router: Router<AppState>, origin: &str, policy: &str, state: &AppState
         policy: HeaderValue::from_str(policy).expect("origins are checked when loaded"),
     };
     router
+        // Innermost, so a crash still gets the headers and a log line.
+        .layer(CatchPanicLayer::custom(|_| {
+            ApiError(ErrorCode::Internal).into_response()
+        }))
         .layer(middleware::from_fn_with_state(site, security::protect))
         .layer(middleware::from_fn(logging::log_request))
         .with_state(state.clone())
