@@ -161,7 +161,8 @@ pub struct Request {
     pub send: bool,
 }
 
-/// What is needed to read the answer. Holds no message text.
+/// What is needed to read the answer. It holds names of
+/// times and places from the story, so store it encrypted or not at all.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pending {
     /// Id for the run the answer becomes.
@@ -387,11 +388,15 @@ impl View<'_> {
         for (_, memory, version) in facts.into_iter().take(MOST_LISTED) {
             let wording = version.wording;
             let mut line = format!(
-                "m{} [{}{}] {}: {}",
+                "m{} [{}{}] {}{}",
                 listed.len() + 1,
                 kind_name(version.kind),
                 if memory.locked { ", locked" } else { "" },
-                one_line(&wording.title, usize::MAX),
+                if wording.title.is_empty() {
+                    String::new()
+                } else {
+                    one_line(&wording.title, usize::MAX) + ": "
+                },
                 told_text(memory, |_| true),
             );
             if let Knowers::Only(ids) = &wording.known_by {

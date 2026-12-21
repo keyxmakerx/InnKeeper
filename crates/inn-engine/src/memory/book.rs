@@ -195,10 +195,10 @@ pub struct Fact {
 
 impl Fact {
     /// What an event led to. `present` holds the ids of everyone on stage at the
-    /// message where it ended.
+    /// message where it ended. It has no title, because the name of an event
+    /// can give away the twist.
     pub fn of_event(
         event: Uuid,
-        name: &str,
         outcome: &inn_protocol::Outcome<Uuid>,
         present: &[String],
         memory: Option<String>,
@@ -213,7 +213,7 @@ impl Fact {
             memory,
             kind: Kind::Event,
             wording: Wording {
-                title: name.to_owned(),
+                title: String::new(),
                 text: text.clone(),
                 about: Vec::new(),
                 pieces: vec![event.to_string()],
@@ -531,18 +531,19 @@ impl Book {
         let Some(change) = claim else {
             return Touched::default();
         };
-        change.claimed.retain(|claimed| claimed != who);
-        let mut touched = Touched::one(run);
         if knows {
-            change.wording.known_by.add(who);
             let mut notes = self.notes.iter_mut().filter(|note| note.memory == memory);
             let mut edits = notes.by_ref().flat_map(|note| &mut note.edits);
             if let Some(edit) = edits.find(|edit| edit.run == run) {
+                // Not the wording under it, which the user did not agree to. The
+                // claim stays there, in case they go back to it.
                 edit.wording.known_by.add(who);
-                touched.saved.push(memory.to_owned());
+                return Touched::one(memory);
             }
+            change.wording.known_by.add(who);
         }
-        touched
+        change.claimed.retain(|claimed| claimed != who);
+        Touched::one(run)
     }
 
     /// Undoes one automatic change, or puts it back. The wording before it
