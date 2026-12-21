@@ -22,6 +22,8 @@ pub enum ChatRole {
     System,
     User,
     Assistant,
+    /// Carries what a tool answered.
+    Tool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -30,6 +32,58 @@ pub struct ChatMessage {
     pub role: ChatRole,
     #[ts(as = "String")]
     pub content: Private<String>,
+    /// On an assistant message: the tools it asked for. Each call needs one
+    /// answer, in a `tool` message right after this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ToolCall>>", optional)]
+    pub tool_calls: Vec<ToolCall>,
+    /// On a `tool` message: the call it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tool_call_id: Option<String>,
+}
+
+impl ChatMessage {
+    pub fn new(role: ChatRole, content: impl Into<String>) -> Self {
+        Self {
+            role,
+            content: Private::new(content.into()),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+}
+
+/// Something the model may ask the browser to do. The server and the service
+/// never run one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ToolDefinition {
+    /// Letters, digits, `_` and `-`, at most 64.
+    pub name: String,
+    /// Tells the model what it does and when to use it.
+    pub description: String,
+    /// A JSON Schema of type `object`.
+    #[ts(type = "Record<string, unknown>")]
+    pub parameters: serde_json::Value,
+}
+
+/// A model's request to use a tool. The arguments come from the model, so check
+/// them before acting on them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ToolCall {
+    /// Tells calls apart within one conversation step.
+    pub id: String,
+    pub name: String,
+    /// A JSON object, as text.
+    #[ts(as = "String")]
+    pub arguments: Private<String>,
+    /// The service's own note about this call. Send it back unchanged: some
+    /// models refuse to go on without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>", optional)]
+    pub state: Option<Private<String>>,
 }
 
 /// Settings left out are not sent, so the service's own defaults apply.
@@ -53,6 +107,25 @@ pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     #[serde(default)]
     pub params: ChatParams,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ToolDefinition>>", optional)]
+    pub tools: Vec<ToolDefinition>,
+}
+
+/// A model the admin offers to everyone. `GET /api/relay/models` answers a list
+/// of these. Where it runs and whose key pays for it are not included.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OfferedModel {
+    /// What goes in [`ChatRequest::model`].
+    pub id: Uuid,
+    pub name: String,
+    /// How much it can read at once, if known.
+    pub context_tokens: Option<u32>,
+    /// The admin says the service permits explicit content.
+    pub explicit_allowed: bool,
+    /// It can call tools.
+    pub tools: bool,
 }
 
 /// One event in a streamed reply.
@@ -69,6 +142,8 @@ pub enum ChatEvent {
         #[ts(as = "String")]
         text: Private<String>,
     },
+    /// Complete, never in parts. Comes after the text and before `usage`.
+    ToolCall(ToolCall),
     Usage {
         input_tokens: u32,
         output_tokens: u32,
@@ -93,6 +168,8 @@ pub enum FinishReason {
     Length,
     /// The service declined to answer.
     Refused,
+    /// The model waits for the answers to its tool calls.
+    ToolCalls,
     Other,
 }
 
@@ -114,12 +191,21 @@ mod tests {
 
     #[test]
     fn debug_output_of_a_request_holds_nothing_private() {
+        let call = ToolCall {
+            id: "1".into(),
+            name: "search".into(),
+            arguments: "{\"text\":\"MARKER\"}".to_string().into(),
+            state: Some("MARKER".to_string().into()),
+        };
+        assert!(!format!("{:?}", ChatEvent::ToolCall(call.clone())).contains("MARKER"));
+
         let request = ChatRequest {
             model: Uuid::nil(),
             messages: vec![ChatMessage {
-                role: ChatRole::User,
-                content: "MARKER hello".to_string().into(),
+                tool_calls: vec![call.clone()],
+                ..ChatMessage::new(ChatRole::Assistant, "MARKER hello")
             }],
+            tools: Vec::new(),
             params: ChatParams {
                 stop: vec!["MARKER".to_string().into()],
                 ..ChatParams::default()
@@ -132,5 +218,26 @@ mod tests {
             detail: Some("MARKER".to_string().into()),
         };
         assert!(!format!("{error:?}").contains("MARKER"));
+    }
+
+    #[test]
+    fn plain_messages_and_tool_calls_have_a_simple_shape() {
+        let message: ChatMessage =
+            serde_json::from_str(r#"{"role":"user","content":"hello"}"#).unwrap();
+        assert_eq!(message, ChatMessage::new(ChatRole::User, "hello"));
+        assert_eq!(
+            serde_json::to_string(&message).unwrap(),
+            r#"{"role":"user","content":"hello"}"#
+        );
+        let event = ChatEvent::ToolCall(ToolCall {
+            id: "1".into(),
+            name: "search".into(),
+            arguments: "{}".to_string().into(),
+            state: None,
+        });
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"type":"tool_call","id":"1","name":"search","arguments":"{}"}"#
+        );
     }
 }
