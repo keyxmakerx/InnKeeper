@@ -160,9 +160,10 @@ Everything comes from `web/src/app/vault`.
   gives script in the page everything, later records included.
 - **Lock or sign out.** `lockVault` locks every open tab and forgets the browser's
   half. Use `onLock` to clear the screen, because text already shown is outside
-  the vault. It names the vaults that locked, or nothing if all did. A tab where
-  `keepOnDevice` or `reopenOnDevice` was called locks by itself when the idle time
-  runs out. An `OpenVault` that was locked throws `locked`, and so does opening one
+  the vault. It names the vaults that locked, or nothing if all did. Every
+  open vault locks by itself when the idle time runs out: the time given to
+  `keepOnDevice`, or 12 hours if it was not called or could not store anything.
+  `keepOnDevice` throws `locked` if any tab locked while it ran. An `OpenVault` that was locked throws `locked`, and so does opening one
   while a lock arrives.
 - **Add a passkey.** Pass `passkeyExtensions()` to `create` and to `get`, and set
   `userVerification: "required"` in both. `readPasskey` gives no unlocker if the

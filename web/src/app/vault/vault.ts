@@ -2,7 +2,7 @@ import type { Collection } from "../../protocol/Collection";
 import { type Bytes, fromBase64, randomBytes, toBase64 } from "./bytes";
 import { checked, core, owned } from "./core";
 import { VaultError } from "./error";
-import { lockCount, onLock } from "./lock";
+import { announceOpen, lockCount, onLock } from "./lock";
 import { requireAccepted } from "./strength";
 import { KIND_BYTE, type UnlockKind, type Unlocker, wrappingKey } from "./unlocker";
 
@@ -62,6 +62,7 @@ export class OpenVault {
       this.#keys = undefined;
       stop();
     });
+    announceOpen(id);
   }
 
   get locked(): boolean {
