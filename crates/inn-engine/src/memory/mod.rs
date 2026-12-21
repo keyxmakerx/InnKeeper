@@ -11,6 +11,14 @@
 //!    nothing and says why.
 //! 5. [`View::choose`] picks what the next speaker is told.
 //!
+//! # Secrets
+//!
+//! A request lists only memories that everyone in its messages already knows, so
+//! an answer cannot pass on a secret from anywhere else. A character counts as
+//! knowing something only if they were there for all messages it came from. One
+//! thing rests on the AI: if part of a batch was private to some, it must not mix
+//! that into a memory it says came from the other messages.
+//!
 //! What an event led to comes in through [`Book::add_outcome`], without an AI.
 //!
 //! Three rules keep memory honest:

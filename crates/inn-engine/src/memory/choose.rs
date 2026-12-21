@@ -85,7 +85,7 @@ impl<'a> View<'a> {
             .map(|(_, memory, version)| {
                 let theirs = memory.pinned || memory.locked || version.kind == Kind::Summary;
                 minor.push(!theirs && matters(version, &importance) < Importance::Standard);
-                let mut text = line(version, viewer, moment.pieces);
+                let mut text = line(memory, version, viewer, moment.pieces);
                 let part = (version.start, memory.id);
                 if let Ok(at) = parts.binary_search(&part)
                     && version.kind == Kind::Summary
@@ -226,15 +226,27 @@ fn fact_score(version: &Version, stage: &[String], named: &[&str], recent: &Hays
     }
 }
 
-fn line(version: &Version, viewer: Viewer, pieces: &[PieceRef]) -> String {
+/// The text of a memory for one reader, with what each wording added.
+pub(super) fn told_text(memory: &Remembered, knows: impl Fn(&Version) -> bool) -> String {
+    let told = memory.told(knows).into_iter();
+    told.map(|version| one_line(&version.wording.text, usize::MAX))
+        .collect::<Vec<_>>()
+        .join(" Later: ")
+}
+
+fn line(memory: &Remembered, version: &Version, viewer: Viewer, pieces: &[PieceRef]) -> String {
     let wording = version.wording;
+    let text = told_text(memory, |version| match viewer {
+        Viewer::Character(who) => version.wording.known_by.include(who),
+        Viewer::Narrator => true,
+    });
     let mut line = String::new();
     // A title that says nothing new is left out.
-    let repeats = words(&wording.text).starts_with(&words(&wording.title));
+    let repeats = words(&text).starts_with(&words(&wording.title));
     if version.kind != Kind::Summary && !repeats {
         line = one_line(&wording.title, usize::MAX) + ": ";
     }
-    line += &one_line(&wording.text, usize::MAX);
+    line += &text;
     if let (Viewer::Narrator, Knowers::Only(ids)) = (viewer, &wording.known_by) {
         let known_by = names(ids, pieces);
         if ids.is_empty() {

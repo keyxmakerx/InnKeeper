@@ -1,11 +1,12 @@
 //! Writes the request that asks an AI what to remember.
 
 use std::fmt::Write;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
 
-use super::book::{Kind, Knowers, MessageRef};
-use super::choose::Moment;
+use super::book::{Kind, Knowers, MessageRef, Wording};
+use super::choose::{Moment, told_text};
 use super::text::one_line;
 use super::view::View;
 use crate::private_debug;
@@ -109,9 +110,6 @@ pub struct Message {
     /// character knows only what was said in their own messages.
     #[serde(default)]
     pub present: Vec<String>,
-    /// Never sent to an AI.
-    #[serde(default)]
-    pub hidden: bool,
 }
 
 /// Room for the request, in tokens. Leave space for the answer outside it.
@@ -152,6 +150,19 @@ pub(super) struct Condense {
     pub parts: Vec<String>,
     pub built_on: Vec<String>,
     pub known_by: Knowers,
+    /// A mark of each part's wording, to notice a change.
+    pub marks: Vec<String>,
+}
+
+/// Changes when the text of a wording, or who knows it, changes.
+pub(super) fn mark(wording: &Wording) -> String {
+    let mut hasher = DefaultHasher::new();
+    wording.text.hash(&mut hasher);
+    match &wording.known_by {
+        Knowers::Everyone => 0.hash(&mut hasher),
+        Knowers::Only(ids) => ids.hash(&mut hasher),
+    }
+    hasher.finish().to_string()
 }
 
 private_debug!(PieceRef, Message, Limits<'_>, Request, Pending);
@@ -268,9 +279,14 @@ impl View<'_> {
         let mut listed = Vec::new();
         let facts = self.rank(&moment, |memory| {
             let version = memory.current()?;
-            // What only the narrator knows stays out: the answer goes to others.
-            let secret = version.wording.known_by == Knowers::Only(Vec::new());
-            (version.kind != Kind::Summary && !secret).then_some(version)
+            // The answer is told to those present, so the AI sees only what all
+            // of them know already.
+            let is_open = memory.told(|_| true).iter().all(|version| {
+                let known_by = &version.wording.known_by;
+                *known_by != Knowers::Only(Vec::new())
+                    && present.iter().all(|id| known_by.include(id))
+            });
+            (version.kind != Kind::Summary && is_open).then_some(version)
         });
         for (_, memory, version) in facts.into_iter().take(MOST_LISTED) {
             let wording = version.wording;
@@ -280,7 +296,7 @@ impl View<'_> {
                 kind_name(version.kind),
                 if memory.locked { ", locked" } else { "" },
                 one_line(&wording.title, usize::MAX),
-                one_line(&wording.text, usize::MAX),
+                told_text(memory, |_| true),
             );
             if let Knowers::Only(ids) = &wording.known_by {
                 let _ = write!(line, " (known by {})", names(ids, pieces).join(", "));
@@ -338,6 +354,7 @@ impl View<'_> {
             parts: Vec::new(),
             built_on: Vec::new(),
             known_by: Knowers::Everyone,
+            marks: Vec::new(),
         };
         for id in summaries {
             let version = self.find(id)?.current()?;
@@ -350,6 +367,7 @@ impl View<'_> {
             story += &line;
             condense.level = condense.level.max(version.level.saturating_add(1));
             condense.parts.push((*id).to_owned());
+            condense.marks.push(mark(version.wording));
             let run = version.run?.to_owned();
             if !condense.built_on.contains(&run) {
                 condense.built_on.push(run);
@@ -386,7 +404,7 @@ impl View<'_> {
 }
 
 fn is_sent(message: &Message) -> bool {
-    !message.hidden && !one_line(&message.text, 1).is_empty()
+    !message.at.hidden && !one_line(&message.text, 1).is_empty()
 }
 
 fn witnesses(message: &Message) -> impl Iterator<Item = String> {

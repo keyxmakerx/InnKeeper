@@ -11,6 +11,10 @@ pub struct MessageRef {
     pub id: String,
     #[serde(default)]
     pub revision: u64,
+    /// Never sent to an AI. Hiding a message that was read already has the
+    /// others around it read again, without it.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -68,6 +72,10 @@ pub struct Change {
     /// The messages it came from, as places in the run's `messages`.
     #[serde(default)]
     pub sources: Vec<usize>,
+    /// Written without sight of the older wordings, because someone in the
+    /// scene may not know them. It adds to them instead of replacing them.
+    #[serde(default)]
+    pub apart: bool,
     #[serde(default)]
     pub undone: bool,
 }
@@ -279,6 +287,7 @@ impl Book {
                 kind: fact.kind,
                 wording: fact.wording,
                 sources: vec![0],
+                apart: false,
                 undone: false,
             });
         }
@@ -293,7 +302,9 @@ impl Book {
     }
 
     /// Rewords a memory and locks it. `run` is the run of the version on
-    /// screen, or `None` for one the user wrote.
+    /// screen, or `None` for one the user wrote. A condensed summary that was
+    /// made from it is dropped, unless that one is in the user's words, and
+    /// made afresh from the new wording.
     pub fn edit(&mut self, memory: &str, run: Option<&str>, wording: Wording) -> Touched {
         let version_exists = match run {
             Some(run) => self
@@ -304,7 +315,8 @@ impl Book {
         if !version_exists {
             return Touched::default();
         }
-        self.change_note(memory, |note| {
+        let mut touched = self.drop_made_from(memory, true);
+        let noted = self.change_note(memory, |note| {
             note.locked = true;
             match run {
                 None => {
@@ -320,12 +332,21 @@ impl Book {
                     });
                 }
             }
-        })
+        });
+        touched.saved.extend(noted.saved);
+        touched
     }
 
     /// Goes back to the automatic wording. The memory stays locked.
     pub fn drop_edit(&mut self, memory: &str, run: &str) -> Touched {
-        self.change_note(memory, |note| note.edits.retain(|edit| edit.run != run))
+        let edits = self.note(memory).map(|note| &note.edits);
+        if !edits.is_some_and(|edits| edits.iter().any(|edit| edit.run == run)) {
+            return Touched::default();
+        }
+        let mut touched = self.drop_made_from(memory, true);
+        let noted = self.change_note(memory, |note| note.edits.retain(|edit| edit.run != run));
+        touched.saved.extend(noted.saved);
+        touched
     }
 
     pub fn pin(&mut self, memory: &str, pinned: bool) -> Touched {
@@ -337,36 +358,14 @@ impl Book {
         self.change_note(memory, |note| note.locked = locked)
     }
 
-    /// Removes a memory and every wording of it, on all branches. Condensed
-    /// summaries that were made from it go too, and are made afresh without it.
+    /// Removes a memory and every wording of it, on all branches, along with
+    /// condensed summaries that were made from it.
+    ///
+    /// The messages stay, and so do other memories and scene summaries that
+    /// mention the same thing. A screen must not promise more than that.
     pub fn delete(&mut self, memory: &str) -> Touched {
-        let mut touched = Touched::default();
-        let mut gone = vec![memory.to_owned()];
-        let mut at = 0;
-        while at < gone.len() {
-            let memory = gone[at].clone();
-            at += 1;
-            self.runs.retain(|run| {
-                let made_from_it = run.parts.contains(&memory);
-                if made_from_it {
-                    gone.extend(run.changes.iter().map(|change| change.memory.clone()));
-                    touched.deleted.push(run.id.clone());
-                }
-                !made_from_it
-            });
-            for run in &mut self.runs {
-                let before = run.changes.len() + run.held.len();
-                run.changes.retain(|change| change.memory != memory);
-                run.held.retain(|change| change.memory != memory);
-                if run.changes.len() + run.held.len() != before {
-                    touched.saved.push(run.id.clone());
-                }
-            }
-            if self.note(&memory).is_some() {
-                self.notes.retain(|note| note.memory != memory);
-                touched.deleted.push(memory);
-            }
-        }
+        let mut touched = self.drop_made_from(memory, false);
+        self.remove(memory, &mut touched);
         // A condensed summary that was itself deleted leaves an empty run.
         self.runs.retain(|run| {
             let empty = run.level > 0 && run.changes.is_empty();
@@ -378,6 +377,56 @@ impl Book {
         let deleted = &touched.deleted;
         touched.saved.retain(|id| !deleted.contains(id));
         touched
+    }
+
+    /// Drops the condensed summaries made from a memory, and those made from
+    /// them in turn.
+    fn drop_made_from(&mut self, memory: &str, keep_edited: bool) -> Touched {
+        let mut touched = Touched::default();
+        let mut sources = vec![memory.to_owned()];
+        while let Some(source) = sources.pop() {
+            let made: Vec<Run> = self
+                .runs
+                .extract_if(.., |run| {
+                    let mut changes = run.changes.iter();
+                    let edited = changes.any(|change| {
+                        let mut notes = self.notes.iter();
+                        notes.any(|note| note.memory == change.memory && !note.edits.is_empty())
+                    });
+                    run.parts.contains(&source) && !(keep_edited && edited)
+                })
+                .collect();
+            for run in made {
+                touched.deleted.push(run.id);
+                for change in run.changes {
+                    self.remove(&change.memory, &mut touched);
+                    sources.push(change.memory);
+                }
+            }
+        }
+        touched
+    }
+
+    fn remove(&mut self, memory: &str, touched: &mut Touched) {
+        for run in &mut self.runs {
+            let before = run.changes.len() + run.held.len();
+            run.changes.retain(|change| change.memory != memory);
+            run.held.retain(|change| change.memory != memory);
+            if run.changes.len() + run.held.len() != before {
+                touched.saved.push(run.id.clone());
+            }
+        }
+        if self.note(memory).is_some() {
+            self.notes.retain(|note| note.memory != memory);
+            touched.deleted.push(memory.to_owned());
+        }
+    }
+
+    /// The wording that counts for a change: the user's, if they edited it.
+    pub(super) fn wording<'a>(&'a self, run: &str, change: &'a Change) -> &'a Wording {
+        self.note(&change.memory)
+            .and_then(|note| note.edits.iter().find(|edit| edit.run == run))
+            .map_or(&change.wording, |edit| &edit.wording)
     }
 
     fn change_run(&mut self, run: &str, change: impl FnOnce(&mut Run)) -> Touched {

@@ -71,6 +71,8 @@ pub struct Version<'a> {
     pub run: Option<&'a str>,
     pub edited: bool,
     pub undone: bool,
+    /// It adds to the older wordings instead of replacing them.
+    pub apart: bool,
     pub(super) messages: &'a [MessageRef],
     pub(super) sources: &'a [usize],
     pub(super) level: u8,
@@ -105,6 +107,27 @@ impl<'a> Remembered<'a> {
     /// The newest wording. `None` if every version was undone.
     pub fn current(&self) -> Option<&Version<'a>> {
         self.versions.iter().rev().find(|version| !version.undone)
+    }
+
+    /// The wordings to tell someone, oldest first: the newest they know, and
+    /// any before it that it only adds to.
+    pub(super) fn told(&self, knows: impl Fn(&Version<'a>) -> bool) -> Vec<&Version<'a>> {
+        const MOST: usize = 5;
+        let mut told: Vec<&Version> = Vec::new();
+        for version in self.versions.iter().rev() {
+            if version.undone || !knows(version) {
+                continue;
+            }
+            let repeats = |newer: &&Version| newer.wording.text == version.wording.text;
+            if !told.last().is_some_and(repeats) {
+                told.push(version);
+            }
+            if !version.apart || told.len() == MOST {
+                break;
+            }
+        }
+        told.reverse();
+        told
     }
 
     /// The newest wording this character knows. Someone who missed a change
@@ -175,6 +198,7 @@ impl Book {
                     sources: &[],
                     edited: false,
                     undone: false,
+                    apart: false,
                     level: 0,
                     parts: &[],
                     start: 0,
@@ -212,6 +236,7 @@ impl Book {
                     sources: &change.sources,
                     edited: edit.is_some(),
                     undone: change.undone,
+                    apart: change.apart,
                     level: run.level,
                     parts: &run.parts,
                     start: start + change.sources.first().copied().unwrap_or(0),

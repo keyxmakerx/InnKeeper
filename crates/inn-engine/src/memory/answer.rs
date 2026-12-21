@@ -1,7 +1,7 @@
 //! Reads the AI's answer into the book. An answer is untrusted: it can be cut
 //! short, misshapen, or steered by something in the story.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
 use serde::Serialize;
@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use super::book::{Book, Change, Kind, Knowers, Run, Wording};
 use super::json;
+use super::request::mark;
 use super::request::{Condense, Pending, PieceRef};
 use super::text::{one_line, short_name, title_key, words};
 use crate::lenient::{as_number, as_text, split_commas};
@@ -19,6 +20,7 @@ const LONGEST_TITLE: usize = 120;
 const LONGEST_FACT: usize = 1_200;
 const LONGEST_SUMMARY: usize = 4_000;
 const MOST_WORDS: usize = 12;
+const MOST_ITEMS: usize = 200;
 
 /// Why an answer was not used. The book is unchanged, so the same messages can
 /// be asked about again.
@@ -59,8 +61,8 @@ pub struct Outcome {
     pub updated: usize,
     /// Changes to locked memories, kept on the run for the user to accept.
     pub held: usize,
-    /// Items that made no sense, repeated something known, or were about a
-    /// memory the user has deleted.
+    /// Items that made no sense, repeated something known, were about a memory
+    /// the user has deleted, or came after far too many others.
     pub skipped: usize,
 }
 
@@ -117,7 +119,9 @@ impl Book {
 
         if pending.present.iter().any(Option::is_some) {
             let answer = parse(answer).ok_or(AnswerError::NotUsable)?;
-            for scene in &answer.scenes {
+            let beyond = |items: usize| items.saturating_sub(MOST_ITEMS);
+            outcome.skipped = beyond(answer.scenes.len()) + beyond(answer.memories.len());
+            for scene in answer.scenes.iter().take(MOST_ITEMS) {
                 let Some(text) = text_of(scene) else {
                     outcome.skipped += 1;
                     continue;
@@ -137,15 +141,26 @@ impl Book {
                 }
             }
             let known = self.known(pending);
+            let mut unseen: Vec<(String, &str)> = known
+                .iter()
+                .filter(|(id, _)| !pending.listed.iter().any(|listed| listed == *id))
+                .map(|(id, (_, wording))| (title_key(&wording.title), *id))
+                .filter(|(title, _)| !title.is_empty())
+                .collect();
+            // Of two with one title, always the same one.
+            unseen.sort_unstable();
+            unseen.dedup_by(|a, b| a.0 == b.0);
+            let unseen = unseen.into_iter().collect();
             let mut reader = Reader {
                 book: self,
                 pending,
                 pieces,
                 known,
+                unseen,
                 run: &mut run,
                 outcome: &mut outcome,
             };
-            for item in &answer.memories {
+            for item in answer.memories.iter().take(MOST_ITEMS) {
                 if reader.read(item, &mut new_id).is_none() {
                     reader.outcome.skipped += 1;
                 }
@@ -159,25 +174,30 @@ impl Book {
     }
 
     fn check_unchanged(&self, condense: &Condense) -> Result<(), AnswerError> {
-        let same = condense.parts.iter().all(|part| {
-            let locked = self.note(part).is_some_and(|note| note.locked);
-            !locked
-                && self.changes().any(|(run, change)| {
-                    change.memory == *part && !change.undone && condense.built_on.contains(&run.id)
-                })
-        });
+        let same = condense
+            .parts
+            .iter()
+            .zip(&condense.marks)
+            .all(|(part, seen)| {
+                let locked = self.note(part).is_some_and(|note| note.locked);
+                !locked
+                    && self.changes().any(|(run, change)| {
+                        change.memory == *part
+                            && !change.undone
+                            && condense.built_on.contains(&run.id)
+                            && mark(self.wording(&run.id, change)) == *seen
+                    })
+            });
         same.then_some(()).ok_or(AnswerError::Outdated)
     }
 
-    /// The newest wording of each memory on the branch the request was about,
-    /// which may not be the one on screen any more. Only listed ones matter.
-    fn known(&self, pending: &Pending) -> HashMap<String, (Kind, Wording)> {
+    /// The newest wording of each fact on the branch the request was about, which
+    /// may not be the one on screen any more.
+    fn known(&self, pending: &Pending) -> HashMap<&str, (Kind, &Wording)> {
         let mut known = HashMap::new();
-        let listed: HashSet<&str> = pending.listed.iter().map(String::as_str).collect();
-        let listed = |memory: &str| listed.contains(memory);
-        for note in self.notes.iter().filter(|note| listed(&note.memory)) {
-            if let Some(written) = &note.written {
-                known.insert(note.memory.as_str(), (written.0, &written.1));
+        for note in &self.notes {
+            if let Some((kind, wording)) = &note.written {
+                known.insert(note.memory.as_str(), (*kind, wording));
             }
         }
         let runs: HashMap<&str, &Run> = self.runs.iter().map(|r| (r.id.as_str(), r)).collect();
@@ -185,21 +205,15 @@ impl Book {
             let Some(run) = runs.get(id.as_str()) else {
                 continue;
             };
-            for change in (run.changes.iter()).filter(|c| !c.undone && listed(&c.memory)) {
-                let note = self.note(&change.memory);
-                if !whole && !note.is_some_and(|note| note.keeps(id)) {
-                    continue;
+            for change in &run.changes {
+                let kept = *whole || self.note(&change.memory).is_some_and(|note| note.keeps(id));
+                if kept && !change.undone && change.kind != Kind::Summary {
+                    let wording = self.wording(id, change);
+                    known.insert(change.memory.as_str(), (change.kind, wording));
                 }
-                let edit = note.and_then(|n| n.edits.iter().find(|edit| edit.run == run.id));
-                let wording = edit.map_or(&change.wording, |edit| &edit.wording);
-                known.insert(change.memory.as_str(), (change.kind, wording));
             }
         }
-        // Copied only now, because each has many older wordings.
-        let known = known.into_iter();
         known
-            .map(|(id, (kind, wording))| (id.to_owned(), (kind, wording.clone())))
-            .collect()
     }
 }
 
@@ -216,50 +230,59 @@ fn summary(memory: String, text: String, known_by: Knowers, sources: Vec<usize>)
             known_by,
         },
         sources,
+        apart: false,
         undone: false,
     }
 }
 
 impl Pending {
-    /// The numbers given, as places in this batch. All of it if none make sense.
-    fn sources(&self, numbers: Vec<usize>) -> Vec<usize> {
-        let is_sent = |at: &usize| self.present.get(*at).is_some_and(Option::is_some);
-        let mut sources: Vec<usize> = numbers
-            .into_iter()
-            .filter_map(|number| number.checked_sub(1))
-            .filter(is_sent)
-            .collect();
-        sources.sort_unstable();
-        sources.dedup();
-        if sources.is_empty() {
-            sources = (0..self.present.len()).filter(is_sent).collect();
-        }
-        sources
+    fn is_sent(&self, at: usize) -> bool {
+        self.present.get(at).is_some_and(Option::is_some)
+    }
+
+    /// The messages an item names, as places in this batch. `None` if it names
+    /// none that make sense.
+    fn cited(&self, value: Option<&Value>) -> Option<Vec<usize>> {
+        let mut numbers = BTreeSet::new();
+        numbers_in(value?, self.present.len(), &mut numbers);
+        let places = numbers.into_iter().map(|number| number - 1);
+        let places: Vec<usize> = places.filter(|at| self.is_sent(*at)).collect();
+        (!places.is_empty()).then_some(places)
+    }
+
+    fn all_sent(&self) -> Vec<usize> {
+        let places = 0..self.present.len();
+        places.filter(|at| self.is_sent(*at)).collect()
     }
 
     fn scene_sources(&self, scene: &Map<String, Value>) -> Vec<usize> {
-        let one = |key| scene.get(key).and_then(numbers_in);
-        let from = one("from").and_then(|n| n.first().copied());
-        let to = one("to").and_then(|n| n.last().copied());
-        self.sources(match (from, to) {
-            (Some(from), Some(to)) => (from..=to.min(self.present.len())).collect(),
-            _ => one("messages").unwrap_or_default(),
-        })
+        let one = |key| self.cited(scene.get(key));
+        let from = one("from").and_then(|places| places.first().copied());
+        let to = one("to").and_then(|places| places.last().copied());
+        let places = match (from, to) {
+            (Some(from), Some(to)) if from <= to => {
+                Some((from..=to).filter(|at| self.is_sent(*at)).collect())
+            }
+            _ => one("messages"),
+        };
+        places.unwrap_or_else(|| self.all_sent())
+    }
+
+    fn was_at(&self, id: &str, at: usize) -> bool {
+        let present = self.present[at].iter().flatten();
+        present.into_iter().any(|known| known == id)
     }
 
     /// Those who were there for all of these messages.
     fn saw_all(&self, sources: &[usize]) -> Vec<String> {
-        let mut seen = sources.iter().filter_map(|at| self.present[*at].as_ref());
-        let mut ids = seen.next().cloned().unwrap_or_default();
-        for present in seen {
-            ids.retain(|id| present.contains(id));
-        }
+        let first = sources.first().and_then(|at| self.present[*at].clone());
+        let mut ids = first.unwrap_or_default();
+        ids.retain(|id| sources.iter().all(|at| self.was_at(id, *at)));
         ids
     }
 
     fn was_there(&self, id: &str) -> bool {
-        let mut present = self.present.iter().flatten();
-        present.any(|ids| ids.iter().any(|known| known == id))
+        (0..self.present.len()).any(|at| self.was_at(id, at))
     }
 }
 
@@ -267,7 +290,9 @@ struct Reader<'a> {
     book: &'a Book,
     pending: &'a Pending,
     pieces: &'a [PieceRef],
-    known: HashMap<String, (Kind, Wording)>,
+    known: HashMap<&'a str, (Kind, &'a Wording)>,
+    /// Those the AI did not see, by title.
+    unseen: HashMap<String, &'a str>,
     run: &'a mut Run,
     outcome: &'a mut Outcome,
 }
@@ -291,14 +316,17 @@ impl Reader<'_> {
             return None;
         }
         // A title that belongs to another memory outranks a mixed up ref.
-        let target = self.titled(&title).or(named).map(str::to_owned);
-        let before = target.as_ref().and_then(|id| self.known.get(id)).cloned();
+        let seen = self.titled(&title).or(named).map(str::to_owned);
+        let unseen = || self.unseen.get(&title_key(&title)).copied();
+        let apart = seen.is_none();
+        let target = seen.or_else(|| unseen().map(str::to_owned));
+        let before = target.as_deref().and_then(|id| self.known.get(id)).copied();
+        let apart = apart && before.is_some();
 
-        let sources = item.get("messages").and_then(numbers_in);
-        let sources = self.pending.sources(sources.unwrap_or_default());
-        let old = before.as_ref().map(|(_, wording)| wording);
+        let cited = self.pending.cited(item.get("messages"));
+        let sources = cited.unwrap_or_else(|| self.pending.all_sent());
         let mut known_by = self.known_by(item.get("known_by"), &sources);
-        if let Some(old) = old
+        if let Some((_, old)) = before
             && words(&old.text) == words(&text)
         {
             known_by = match (&old.known_by, known_by) {
@@ -314,7 +342,7 @@ impl Reader<'_> {
         }
 
         let about = name_list(item.get("about"));
-        let title = match (&before, title.is_empty()) {
+        let title = match (before, title.is_empty()) {
             (Some((_, old)), true) => old.title.clone(),
             (None, true) => text.split(' ').take(6).collect::<Vec<_>>().join(" "),
             _ => title,
@@ -326,9 +354,7 @@ impl Reader<'_> {
         let kind = item.get("kind").and_then(as_text).and_then(|k| kind_of(&k));
         let change = Change {
             memory: String::new(),
-            kind: kind
-                .or(before.as_ref().map(|(kind, _)| *kind))
-                .unwrap_or(Kind::Event),
+            kind: kind.or(before.map(|(kind, _)| kind)).unwrap_or(Kind::Event),
             wording: Wording {
                 title,
                 text,
@@ -338,6 +364,7 @@ impl Reader<'_> {
                 known_by,
             },
             sources,
+            apart,
             undone: false,
         };
         self.store(target, change, new_id)
@@ -398,46 +425,39 @@ impl Reader<'_> {
         self.pending.listed.get(at).map(String::as_str)
     }
 
-    /// A listed memory with this title. One that was not listed is left alone:
-    /// the AI did not see it, so its text cannot replace it.
+    /// A listed memory with this title.
     fn titled(&self, title: &str) -> Option<&str> {
         let key = title_key(title);
         if key.is_empty() {
             return None;
         }
-        self.pending
-            .listed
-            .iter()
-            .find(|id| {
-                let known = self.known.get(*id);
-                known.is_some_and(|(_, wording)| title_key(&wording.title) == key)
-            })
-            .map(String::as_str)
+        let mut listed = self.pending.listed.iter().map(String::as_str);
+        listed.find(|id| {
+            let known = self.known.get(id);
+            known.is_some_and(|(_, wording)| title_key(&wording.title) == key)
+        })
     }
 
+    /// Those who know an item: whoever was there for all of its messages, cut
+    /// down to the names the AI gives, if any. A claim about someone else does
+    /// not count and is not replaced by others, so it can leave the narrator
+    /// only. A mistake here forgets something. It does not give away a secret.
     fn known_by(&self, given: Option<&Value>, sources: &[usize]) -> Knowers {
-        let mut ids: Vec<String> = Vec::new();
-        for name in name_list(given) {
-            let found = match words(&name).as_str() {
-                "everyone" | "everybody" | "all" | "all present" | "everyone present" => {
-                    self.pending.saw_all(sources)
-                }
-                // Someone who was never there cannot have learned it, whatever
-                // the AI says, even if they knew how things were before.
-                _ => (self.piece(&name).into_iter())
-                    .filter(|id| self.pending.was_there(id))
-                    .collect(),
-            };
-            for id in found {
-                if !ids.contains(&id) {
-                    ids.push(id);
-                }
-            }
-        }
-        if ids.is_empty() {
-            ids = self.pending.saw_all(sources);
+        const ALL: [&str; 5] = [
+            "everyone",
+            "everybody",
+            "all",
+            "all present",
+            "everyone present",
+        ];
+        let mut ids = self.pending.saw_all(sources);
+        let names = name_list(given);
+        if !names.is_empty() && !names.iter().any(|name| ALL.contains(&words(name).as_str())) {
+            let named: Vec<String> = names.iter().filter_map(|name| self.piece(name)).collect();
+            ids.retain(|id| named.contains(id));
         }
         ids.sort_unstable();
+        ids.dedup();
         Knowers::Only(ids)
     }
 
@@ -547,29 +567,36 @@ fn name_list(value: Option<&Value>) -> Vec<String> {
     names.take(MOST_WORDS).collect()
 }
 
-/// Message numbers, as 3, "3", [3, 4], "3-5" or "3, 5".
-fn numbers_in(value: &Value) -> Option<Vec<usize>> {
-    const HIGHEST: usize = 10_000;
-    let numbers = match value {
-        Value::Array(items) => items.iter().filter_map(numbers_in).flatten().collect(),
-        Value::String(text) => text
-            .split(',')
-            .filter_map(|part| {
+/// Collects message numbers up to `most`, written as 3, "3", [3, 4], "3-5" or
+/// "3, 5".
+fn numbers_in(value: &Value, most: usize, into: &mut BTreeSet<usize>) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                if into.len() < most {
+                    numbers_in(item, most, into);
+                }
+            }
+        }
+        Value::String(text) => {
+            for part in text.split(',') {
+                if into.len() == most {
+                    break;
+                }
                 let mut ends = part
                     .split(|c: char| !c.is_ascii_digit())
                     .filter_map(|n| n.parse::<usize>().ok());
-                let from = ends.next()?;
-                let to = ends.next().unwrap_or(from).min(HIGHEST);
-                Some(from..=to)
-            })
-            .flatten()
-            .collect(),
-        other => as_number(other)
-            .filter(|n| (1.0..HIGHEST as f64).contains(n))
-            .map(|n| vec![n as usize])
-            .unwrap_or_default(),
-    };
-    Some(numbers).filter(|numbers: &Vec<usize>| !numbers.is_empty())
+                if let Some(from) = ends.next() {
+                    let to = ends.next().unwrap_or(from).min(most);
+                    into.extend(from.max(1)..=to);
+                }
+            }
+        }
+        other => {
+            let number = as_number(other).filter(|n| (1.0..=most as f64).contains(n));
+            into.extend(number.map(|n| n as usize));
+        }
+    }
 }
 
 fn kind_of(name: &str) -> Option<Kind> {
