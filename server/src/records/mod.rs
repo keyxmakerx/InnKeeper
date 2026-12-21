@@ -18,7 +18,9 @@ use axum::{
     http::{HeaderMap, HeaderName, StatusCode, header, request::Parts},
     routing::{get, post, put},
 };
-use inn_protocol::{ErrorCode, RecordBatch, RecordPage, RecordQuery};
+use inn_protocol::{
+    ErrorCode, PictureId, RecordBatch, RecordPage, RecordQuery, SEALED_FORMAT, SEALED_OVERHEAD,
+};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -26,17 +28,12 @@ use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input};
 use store::{Store, Write};
 
 /// Largest sealed record and picture, before base64.
-const MAX_RECORD: usize = SEAL_OVERHEAD + (1 << 20);
-const MAX_PICTURE: usize = SEAL_OVERHEAD + (16 << 20);
+const MAX_RECORD: usize = SEALED_OVERHEAD + (1 << 20);
+const MAX_PICTURE: usize = SEALED_OVERHEAD + (16 << 20);
 /// Largest batch, as JSON.
 const MAX_BATCH_BODY: usize = 8 << 20;
 const MAX_BATCH_WRITES: usize = 200;
 const MAX_PAGE: u32 = 500;
-
-/// What the vault adds around the padded content.
-const SEAL_OVERHEAD: usize = 105;
-/// The first byte of everything the vault seals. See `docs/vault-format.md`.
-const SEAL_FORMAT: u8 = 0x21;
 
 /// Names the picture, and the record it belongs to.
 const PICTURE: &str = "x-picture-id";
@@ -46,18 +43,17 @@ const RECORD: &str = "x-record-id";
 pub fn api() -> Router<AppState> {
     Router::new()
         .route("/records/changes", get(changes))
-        .route("/records/page", post(page))
+        .route("/records/list", post(list))
         .route(
             "/records/batch",
             post(batch).layer(DefaultBodyLimit::max(MAX_BATCH_BODY)),
         )
         .route(
             "/blobs",
-            put(put_blob)
-                .get(get_blob)
-                .delete(delete_blob)
-                .layer(DefaultBodyLimit::max(MAX_PICTURE)),
+            put(put_blob).layer(DefaultBodyLimit::max(MAX_PICTURE)),
         )
+        .route("/blobs/get", post(get_blob))
+        .route("/blobs/delete", post(delete_blob))
 }
 
 /// Every handler gets its store this way, so none can forget who is asking.
@@ -87,7 +83,7 @@ async fn changes(
     Ok(Json(store.changes(since, limit(query.limit)).await?))
 }
 
-async fn page(
+async fn list(
     store: Store,
     Input(query): Input<RecordQuery>,
 ) -> Result<Json<RecordPage>, ApiError> {
@@ -132,14 +128,17 @@ async fn put_blob(
 
 async fn get_blob(
     store: Store,
-    headers: HeaderMap,
+    Input(picture): Input<PictureId>,
 ) -> Result<([(HeaderName, &'static str); 1], Vec<u8>), ApiError> {
-    let data = store.get_blob(id(&headers, PICTURE)?).await?;
+    let data = store.get_blob(picture.id).await?;
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data))
 }
 
-async fn delete_blob(store: Store, headers: HeaderMap) -> Result<StatusCode, ApiError> {
-    store.delete_blob(id(&headers, PICTURE)?).await?;
+async fn delete_blob(
+    store: Store,
+    Input(picture): Input<PictureId>,
+) -> Result<StatusCode, ApiError> {
+    store.delete_blob(picture.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -159,13 +158,13 @@ fn check_sealed(data: &[u8], max: usize) -> Result<(), ApiError> {
     if data.len() > max {
         return Err(ApiError(ErrorCode::TooLarge));
     }
-    let padded = data.len().saturating_sub(SEAL_OVERHEAD);
+    let padded = data.len().saturating_sub(SEALED_OVERHEAD);
     let valid = if padded <= STEP {
         padded >= 256 && padded.is_power_of_two()
     } else {
         padded.is_multiple_of(STEP)
     };
-    if valid && data[0] == SEAL_FORMAT {
+    if valid && data[0] == SEALED_FORMAT {
         Ok(())
     } else {
         Err(ApiError(ErrorCode::BadRequest))
@@ -192,8 +191,9 @@ mod tests {
 
     #[test]
     fn only_sizes_the_vault_makes_are_accepted() {
-        let check =
-            |padded: usize| check_sealed(&vec![SEAL_FORMAT; SEAL_OVERHEAD + padded], MAX_RECORD);
+        let check = |padded: usize| {
+            check_sealed(&vec![SEALED_FORMAT; SEALED_OVERHEAD + padded], MAX_RECORD)
+        };
         for good in [256, 512, 65_536, 131_072, 196_608, 1 << 20] {
             assert_eq!(check(good), Ok(()), "{good}");
         }

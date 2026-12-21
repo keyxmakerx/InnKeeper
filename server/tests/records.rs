@@ -12,7 +12,7 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Inn, ORIGIN, USER_STORAGE, inn};
 use http_body_util::BodyExt;
 use inn_protocol::{
-    Collection, ErrorBody, ErrorCode, RecordBatch, RecordPage, RecordQuery, RecordWrite,
+    Collection, ErrorBody, ErrorCode, PictureId, RecordBatch, RecordPage, RecordQuery, RecordWrite,
 };
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -46,6 +46,20 @@ fn below(parent: Uuid, write: RecordWrite) -> RecordWrite {
     }
 }
 
+fn chat(id: Uuid, base_version: u32, fill: u8) -> RecordWrite {
+    RecordWrite {
+        collection: Collection::Chat,
+        ..write(id, base_version, fill)
+    }
+}
+
+fn delete_chat(id: Uuid, base_version: u32) -> RecordWrite {
+    RecordWrite {
+        blob: None,
+        ..chat(id, base_version, 0)
+    }
+}
+
 fn delete(id: Uuid, base_version: u32) -> RecordWrite {
     RecordWrite {
         blob: None,
@@ -54,18 +68,30 @@ fn delete(id: Uuid, base_version: u32) -> RecordWrite {
 }
 
 async fn send(app: &Router, method: &str, path: &str, body: Vec<u8>) -> Response<Body> {
-    picture(app, method, path, Uuid::nil(), Uuid::nil(), body).await
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::ORIGIN, ORIGIN)
+        .body(Body::from(body))
+        .unwrap();
+    app.clone().oneshot(request).await.unwrap()
 }
 
-/// A call about one picture, whose ids travel as headers.
+/// A call about one picture. Storing one names it in headers, the rest in the body.
 async fn picture(
     app: &Router,
-    method: &str,
-    path: &str,
+    call: &str,
     id: Uuid,
     record: Uuid,
     body: Vec<u8>,
 ) -> Response<Body> {
+    let named = serde_json::to_vec(&PictureId { id }).unwrap();
+    let (method, path, body) = match call {
+        "PUT" => ("PUT", "/api/blobs", body),
+        "GET" => ("POST", "/api/blobs/get", named),
+        "DELETE" => ("POST", "/api/blobs/delete", named),
+        _ => unreachable!(),
+    };
     let request = Request::builder()
         .method(method)
         .uri(path)
@@ -106,7 +132,7 @@ async fn page(app: &Router, parent: Option<Uuid>, before: Option<u64>) -> Record
         limit: Some(2),
     };
     let body = serde_json::to_vec(&query).unwrap();
-    json(send(app, "POST", "/api/records/page", body).await).await
+    json(send(app, "POST", "/api/records/list", body).await).await
 }
 
 fn ids(page: &RecordPage) -> Vec<Uuid> {
@@ -124,11 +150,11 @@ async fn nothing_works_without_signing_in() {
     let inn = inn(false).await;
     for (method, path) in [
         ("GET", "/api/records/changes"),
-        ("POST", "/api/records/page"),
+        ("POST", "/api/records/list"),
         ("POST", "/api/records/batch"),
         ("PUT", "/api/blobs"),
-        ("GET", "/api/blobs"),
-        ("DELETE", "/api/blobs"),
+        ("POST", "/api/blobs/get"),
+        ("POST", "/api/blobs/delete"),
     ] {
         let response = send(&inn.app, method, path, sealed(1)).await;
         assert_eq!(
@@ -195,27 +221,30 @@ async fn a_stale_write_is_a_conflict_and_undoes_its_batch() {
 #[tokio::test]
 async fn deleting_a_chat_removes_its_messages_from_the_database() {
     let (inn, app, other) = two_users().await;
-    let [chat, a, b, elsewhere] = [(); 4].map(|()| Uuid::new_v4());
+    let [inn_chat, a, b, elsewhere] = [(); 4].map(|()| Uuid::new_v4());
     batch(
         &app,
         vec![
-            write(chat, 0, 1),
-            below(chat, write(a, 0, 2)),
-            below(chat, write(b, 0, 3)),
+            chat(inn_chat, 0, 1),
+            below(inn_chat, write(a, 0, 2)),
+            below(inn_chat, write(b, 0, 3)),
             write(elsewhere, 0, 4),
         ],
     )
     .await
     .unwrap();
     // Another user's records may carry the same ids.
-    batch(&other, vec![write(chat, 0, 5), below(chat, write(a, 0, 6))])
-        .await
-        .unwrap();
+    batch(
+        &other,
+        vec![chat(inn_chat, 0, 5), below(inn_chat, write(a, 0, 6))],
+    )
+    .await
+    .unwrap();
 
-    batch(&app, vec![delete(chat, 1)]).await.unwrap();
+    batch(&app, vec![delete_chat(inn_chat, 1)]).await.unwrap();
 
     let changes = records(&app, "/api/records/changes?since=4").await;
-    assert_eq!(ids(&changes), [chat, a, b]);
+    assert_eq!(ids(&changes), [inn_chat, a, b]);
     assert!(
         changes
             .records
@@ -231,42 +260,45 @@ async fn deleting_a_chat_removes_its_messages_from_the_database() {
     assert_eq!(left, 3);
 
     // A device that has not heard yet cannot add to the deleted chat.
-    let late = below(chat, write(Uuid::new_v4(), 0, 7));
+    let late = below(inn_chat, write(Uuid::new_v4(), 0, 7));
     assert_eq!(batch(&app, vec![late]).await, Err(ErrorCode::Conflict));
 }
 
 #[tokio::test]
 async fn a_chat_pages_backwards_and_edits_do_not_move_messages() {
     let (_inn, app, _) = two_users().await;
-    let chat = Uuid::new_v4();
+    let story = Uuid::new_v4();
     let messages: Vec<_> = (0..5).map(|_| Uuid::new_v4()).collect();
-    batch(&app, vec![write(chat, 0, 0)]).await.unwrap();
+    let loose = Uuid::new_v4();
+    batch(&app, vec![chat(story, 0, 0), write(loose, 0, 0)])
+        .await
+        .unwrap();
     for id in &messages {
-        batch(&app, vec![below(chat, write(*id, 0, 1))])
+        batch(&app, vec![below(story, write(*id, 0, 1))])
             .await
             .unwrap();
     }
-    batch(&app, vec![below(chat, write(messages[0], 1, 2))])
+    batch(&app, vec![below(story, write(messages[0], 1, 2))])
         .await
         .unwrap();
-    batch(&app, vec![below(chat, delete(messages[3], 1))])
+    batch(&app, vec![below(story, delete(messages[3], 1))])
         .await
         .unwrap();
 
-    let first = page(&app, Some(chat), None).await;
+    let first = page(&app, Some(story), None).await;
     assert_eq!(ids(&first), [messages[4], messages[2]]);
-    let rest = page(&app, Some(chat), first.next).await;
+    let rest = page(&app, Some(story), first.next).await;
     assert_eq!(ids(&rest), [messages[1], messages[0]]);
     assert_eq!(rest.next, None);
-    // The chat itself has no parent.
-    assert_eq!(ids(&page(&app, None, None).await), [chat]);
+    // Without a parent, only messages that have none.
+    assert_eq!(ids(&page(&app, None, None).await), [loose]);
 }
 
 #[tokio::test]
 async fn no_user_can_reach_anothers_data() {
     let (_inn, one, two) = two_users().await;
     let id = Uuid::new_v4();
-    let blob = async |app, method, body| picture(app, method, "/api/blobs", id, id, body).await;
+    let blob = async |app, call, body| picture(app, call, id, id, body).await;
     batch(&one, vec![write(id, 0, 1)]).await.unwrap();
     assert_eq!(blob(&one, "PUT", sealed(1)).await.status(), 204);
     let before = records(&one, "/api/records/changes").await;
@@ -317,7 +349,7 @@ async fn pictures_can_be_retried_and_deleted_but_not_changed() {
         ("PUT", sealed_of(17 << 20, 1), 413),
         ("PUT", vec![b't'; 105 + 256], 400),
     ] {
-        let response = picture(&app, method, "/api/blobs", id, record, body).await;
+        let response = picture(&app, method, id, record, body).await;
         assert_eq!(response.status(), status, "{method}");
     }
 }
@@ -325,28 +357,29 @@ async fn pictures_can_be_retried_and_deleted_but_not_changed() {
 #[tokio::test]
 async fn deleting_reaches_every_level_and_the_pictures() {
     let (inn, app, _) = two_users().await;
-    let [character, chat, message, stays] = [(); 4].map(|()| Uuid::new_v4());
+    let [story, message, deeper, stays] = [(); 4].map(|()| Uuid::new_v4());
+    // Two levels are only possible when the lower one arrives first.
     batch(
         &app,
         vec![
-            write(character, 0, 1),
-            below(character, write(chat, 0, 2)),
-            below(chat, write(message, 0, 3)),
+            chat(story, 0, 1),
+            below(message, write(deeper, 0, 3)),
+            below(story, write(message, 0, 2)),
             write(stays, 0, 4),
         ],
     )
     .await
     .unwrap();
     // Each picture has the id of its record, to keep this short.
-    for id in [character, chat, message, stays] {
-        let put = picture(&app, "PUT", "/api/blobs", id, id, sealed(1)).await;
+    for id in [story, message, deeper, stays] {
+        let put = picture(&app, "PUT", id, id, sealed(1)).await;
         assert_eq!(put.status(), 204);
     }
 
-    batch(&app, vec![delete(character, 1)]).await.unwrap();
+    batch(&app, vec![delete_chat(story, 1)]).await.unwrap();
 
     let changes = records(&app, "/api/records/changes?since=4").await;
-    assert_eq!(ids(&changes), [character, chat, message]);
+    assert_eq!(ids(&changes), [story, deeper, message]);
     assert!(changes.records.iter().all(|record| record.blob.is_none()));
     let pictures: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM blobs")
         .fetch_all(&inn.db)
@@ -354,24 +387,35 @@ async fn deleting_reaches_every_level_and_the_pictures() {
         .unwrap();
     assert_eq!(pictures, [stays]);
     // An upload that was still under way must not leave a picture behind.
-    let late = picture(&app, "PUT", "/api/blobs", Uuid::new_v4(), chat, sealed(1)).await;
+    let late = picture(&app, "PUT", Uuid::new_v4(), message, sealed(1)).await;
     assert_eq!(late.status(), 409);
 }
 
 #[tokio::test]
-async fn records_that_point_at_each_other_can_be_deleted() {
+async fn only_messages_and_memories_go_below_and_only_below_a_chat() {
     let (_inn, app, _) = two_users().await;
-    let [a, b] = [(); 2].map(|()| Uuid::new_v4());
+    let [story, message] = [(); 2].map(|()| Uuid::new_v4());
     batch(
         &app,
-        vec![below(b, write(a, 0, 1)), below(a, write(b, 0, 2))],
+        vec![chat(story, 0, 1), below(story, write(message, 0, 2))],
     )
     .await
     .unwrap();
-    batch(&app, vec![below(b, delete(a, 1))]).await.unwrap();
-    let left = records(&app, "/api/records/changes").await;
-    assert_eq!(ids(&left), [a, b]);
-    assert!(left.records.iter().all(|record| record.blob.is_none()));
+    let memory = RecordWrite {
+        collection: Collection::Memory,
+        ..write(Uuid::new_v4(), 0, 3)
+    };
+    batch(&app, vec![below(story, memory)]).await.unwrap();
+    for misplaced in [
+        below(message, write(Uuid::new_v4(), 0, 4)),
+        below(story, chat(Uuid::new_v4(), 0, 4)),
+        below(Uuid::new_v4(), chat(Uuid::new_v4(), 0, 4)),
+    ] {
+        assert_eq!(
+            batch(&app, vec![misplaced]).await,
+            Err(ErrorCode::BadRequest)
+        );
+    }
 }
 
 #[tokio::test]
@@ -436,7 +480,7 @@ async fn removing_a_user_removes_everything_they_stored() {
     let (inn, app, _) = two_users().await;
     let id = Uuid::new_v4();
     batch(&app, vec![write(id, 0, 1)]).await.unwrap();
-    picture(&app, "PUT", "/api/blobs", id, id, sealed(1)).await;
+    picture(&app, "PUT", id, id, sealed(1)).await;
     sqlx::query("DELETE FROM users")
         .execute(&inn.db)
         .await
@@ -454,9 +498,7 @@ async fn a_full_store_refuses_more_but_still_deletes() {
     let (inn, app, other) = two_users().await;
     let status = async |app, method, n: u8, body| {
         let id = Uuid::from_bytes([n; 16]);
-        picture(app, method, "/api/blobs", id, id, body)
-            .await
-            .status()
+        picture(app, method, id, id, body).await.status()
     };
     let big = sealed_of(4 << 20, 1);
     for n in 0..4 {

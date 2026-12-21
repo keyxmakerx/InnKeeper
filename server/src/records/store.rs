@@ -50,7 +50,8 @@ impl TryFrom<RecordWrite> for Write {
             None if write.base_version == 0 => return Err(ApiError(ErrorCode::BadRequest)),
             None => {}
         }
-        if write.parent == Some(write.id) || write.base_version == u32::MAX {
+        let misplaced = write.parent.is_some() && !write.collection.can_have_parent();
+        if misplaced || write.parent == Some(write.id) || write.base_version == u32::MAX {
             return Err(ApiError(ErrorCode::BadRequest));
         }
         Ok(Self {
@@ -170,8 +171,10 @@ impl Store {
         write: &Write,
         seq: i64,
     ) -> Result<(), ApiError> {
-        if write.blob.is_some() && self.is_deleted(db, write.parent).await? {
-            return Err(ApiError(ErrorCode::Conflict));
+        if write.blob.is_some()
+            && let Some(parent) = write.parent
+        {
+            self.check_parent(db, write.collection, parent).await?;
         }
         let query = if write.base_version == 0 {
             sqlx::query(
@@ -204,21 +207,39 @@ impl Store {
         }
     }
 
-    /// Nothing may be added to a record that another device has deleted.
-    async fn is_deleted(
+    /// Nothing may be added to a chat that another device has deleted, nor to a
+    /// record of the wrong kind. One that is not there yet may still arrive.
+    async fn check_parent(
         &self,
         db: &mut SqliteConnection,
-        id: Option<Uuid>,
-    ) -> Result<bool, ApiError> {
-        let Some(id) = id else { return Ok(false) };
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM records \
-             WHERE user_id = ?1 AND id = ?2 AND blob IS NULL)",
+        child: Collection,
+        parent: Uuid,
+    ) -> Result<(), ApiError> {
+        match self.kind_of(db, parent).await? {
+            Some((kind, _)) if !child.fits_below(kind) => Err(ApiError(ErrorCode::BadRequest)),
+            Some((_, true)) => Err(ApiError(ErrorCode::Conflict)),
+            _ => Ok(()),
+        }
+    }
+
+    /// The kind of a record and whether it is deleted.
+    async fn kind_of(
+        &self,
+        db: &mut SqliteConnection,
+        id: Uuid,
+    ) -> Result<Option<(Collection, bool)>, ApiError> {
+        let row = sqlx::query(
+            "SELECT collection, blob IS NULL AS deleted FROM records \
+             WHERE user_id = ?1 AND id = ?2",
         )
         .bind(self.user)
         .bind(id)
-        .fetch_one(db)
-        .await?)
+        .fetch_optional(db)
+        .await?;
+        Ok(match row {
+            Some(row) => Some((collection(&row)?, row.try_get("deleted")?)),
+            None => None,
+        })
     }
 
     /// Deleting a record deletes everything below it, at any depth, and all their
@@ -263,7 +284,7 @@ impl Store {
     /// Changing one is not.
     pub async fn put_blob(&self, id: Uuid, record: Uuid, data: &[u8]) -> Result<(), ApiError> {
         let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
-        if self.is_deleted(&mut tx, Some(record)).await? {
+        if matches!(self.kind_of(&mut tx, record).await?, Some((_, true))) {
             return Err(ApiError(ErrorCode::Conflict));
         }
         let used = self.used(&mut tx).await?;
@@ -337,12 +358,9 @@ async fn collect(
 }
 
 fn record(row: &SqliteRow) -> Result<Record, sqlx::Error> {
-    let collection: StrDeserializer<serde::de::value::Error> =
-        row.try_get::<&str, _>("collection")?.into_deserializer();
     Ok(Record {
         id: row.try_get("id")?,
-        collection: Collection::deserialize(collection)
-            .map_err(|error| sqlx::Error::Decode(error.into()))?,
+        collection: collection(row)?,
         parent: row.try_get("parent_id")?,
         version: row.try_get("version")?,
         seq: row.try_get::<i64, _>("seq")? as u64,
@@ -350,6 +368,12 @@ fn record(row: &SqliteRow) -> Result<Record, sqlx::Error> {
             .try_get::<Option<&[u8]>, _>("blob")?
             .map(|blob| BASE64_STANDARD.encode(blob)),
     })
+}
+
+fn collection(row: &SqliteRow) -> Result<Collection, sqlx::Error> {
+    let name: StrDeserializer<serde::de::value::Error> =
+        row.try_get::<&str, _>("collection")?.into_deserializer();
+    Collection::deserialize(name).map_err(|error| sqlx::Error::Decode(error.into()))
 }
 
 /// How a collection is written in the database, the same as on the wire.
