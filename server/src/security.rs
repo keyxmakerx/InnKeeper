@@ -36,7 +36,7 @@ pub fn app_policy(extra_ai_origins: &[String]) -> String {
          img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob:; \
          connect-src 'self' {DIRECT_AI_ORIGINS} {extra}; worker-src 'self'; \
          manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; \
-         require-trusted-types-for 'script'; trusted-types svelte-trusted-html"
+         require-trusted-types-for 'script'; trusted-types svelte-trusted-html innkeeper-worker"
     )
 }
 
