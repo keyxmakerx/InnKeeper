@@ -21,7 +21,13 @@ export {
   type PasswordSetup,
 } from "./password";
 export { type PasswordStrength, passwordStrength, SHORTEST_PASSWORD } from "./strength";
-export { newRecoveryCode, recoveryUnlocker, type Unlocker, type UnlockKind } from "./unlocker";
+export {
+  dropUnlocker,
+  newRecoveryCode,
+  recoveryUnlocker,
+  type Unlocker,
+  type UnlockKind,
+} from "./unlocker";
 export {
   addUnlocker,
   createVault,

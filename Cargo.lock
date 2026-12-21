@@ -821,6 +821,7 @@ dependencies = [
  "aes-gcm",
  "argon2",
  "hkdf",
+ "hmac",
  "serde_json",
  "sha2",
  "uuid",
