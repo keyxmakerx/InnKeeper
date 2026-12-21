@@ -10,6 +10,7 @@ mod decorators;
 mod error;
 mod lenient;
 mod lorebook;
+pub mod memory;
 mod png;
 
 pub use card::{Card, DepthNote, ImportedCard, NoteRole, SourceFormat};

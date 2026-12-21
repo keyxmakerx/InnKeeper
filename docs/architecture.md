@@ -101,14 +101,15 @@ is what lets them run in both places and be tested exhaustively.
 
 ## 5. Keys and unlocking
 
-Full reasoning and test results: the privacy research file.
+Exact formats and how to use them: `vault-format.md`. Full reasoning and test
+results: the privacy research file.
 
 ```
 password      -> Argon2id (64 MiB, t=3, p=1) -> HKDF "innkeeper/v1/auth"   -> sent to sign in
                                              -> HKDF "innkeeper/v1/unlock" -> wraps the vault key
 passkey PRF   -> HKDF "innkeeper/v1/passkey"  -> wraps the vault key (one copy per passkey)
 recovery code -> HKDF "innkeeper/v1/recovery" -> wraps the vault key
-vault key     -> two keys, and both are needed to open the random key of each record
+vault key     -> HKDF -> browser key + session key -> both wrap a random key per record
 ```
 
 One of the two is kept in the browser, marked non-extractable. The other is
@@ -119,21 +120,30 @@ it can take the password, the code or the vault key itself, and then later
 records are not safe either. `docs/vault-format.md` has the details and the
 limits.
 
-- The browser makes one random 256-bit **vault key** per user. The server stores
-  only wrapped copies. Adding or removing an unlock method never re-encrypts
-  content.
-- Records use AES-256-GCM with a fresh random nonce. User, record id,
-  collection, version and format are bound in, so records cannot be swapped or
-  relabelled. Every blob starts with a format byte.
-- Passkeys always require a fingerprint, face or PIN. The input to the PRF is
-  one fixed value for the whole app. The recovery code holds at least 128 random
+- The browser makes one random 256-bit **vault key** per user, with a random
+  **vault id**. The server stores only wrapped copies. Adding or removing an
+  unlock method never re-encrypts content.
+- The vault key gives two keys, and every record needs both. The browser key
+  never leaves the browser and cannot be read out. The session key is the half
+  the server's session holds, wrapped.
+- Records use AES-256-GCM with a fresh random nonce. Vault id, record id,
+  collection, parent, version and format are bound in, so records cannot be
+  swapped, relabelled or moved to another chat. The version is the one the write
+  creates. Every blob starts with a format byte and names its vault id.
+- The vault id stands in for the user id. It also tells the old and new vaults
+  apart after "start fresh", and lets a backup be restored under another account.
+- Password hashing runs in a web worker that ends straight after. The content
+  policy lets no other script start one.
+- Passkeys always require a fingerprint, face or PIN. The input to the PRF is one
+  fixed value for the whole app. The recovery code holds at least 128 random
   bits.
 - Records are padded to size steps: 256 bytes, then powers of two to 64 KB, then
   64 KB steps.
 - The server stores HMAC-SHA-256 of the sign-in half under its own secret. It
   answers unknown emails with a stable made-up salt, so nobody can test which
   addresses have accounts. The browser refuses weak Argon2id settings.
-- Passwords need 14 or more characters and a strength check in the browser.
+- Passwords need 14 or more characters and must pass a strength check. The vault
+  itself refuses weak ones, so no screen can skip it.
 - **`credential.toJSON()` contains the passkey's unlock secret.** Delete
   `clientExtensionResults` before anything is sent. A test must prove it.
 - After creating a passkey, sign in with it once and check that it opens the
@@ -141,9 +151,10 @@ limits.
   still signs in, and the password or recovery code does the unlocking.
 - Every account has two ways to unlock, one of them the recovery code
   **[default]**.
-- Between page loads, one of the two keys stays in the browser and the other,
-  wrapped, in the server's session row. Neither is enough alone. It locks after
-  12 idle hours unless the device is trusted **[default]**, in every open tab.
+- Between page loads, the browser keeps the browser key and a second key that
+  opens the session key held in the server's session row. Neither side is enough
+  alone. It locks after 12 idle hours unless the device is trusted
+  **[default]**. Locking reaches every open tab.
 - An old password with an old backup still opens the vault, so changing a
   password does not lock out someone who has both. "Change my vault key" does,
   for everything written after it. The screens must say this correctly.

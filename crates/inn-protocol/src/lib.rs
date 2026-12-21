@@ -3,14 +3,19 @@
 //! Running `cargo test -p inn-protocol` rewrites the matching TypeScript in
 //! `web/src/protocol`. CI fails if the committed copy is out of date.
 
+mod accounts;
 mod error;
 mod private;
 mod records;
 mod relay;
 mod server;
+mod story;
+pub mod text;
 
+pub use accounts::*;
 pub use error::*;
 pub use private::*;
 pub use records::*;
 pub use relay::*;
 pub use server::*;
+pub use story::*;
