@@ -30,6 +30,10 @@
   }
   button:hover {
     background: var(--soft);
+    color: var(--ink);
+  }
+  button:active {
+    background: var(--line);
   }
   button[aria-pressed="true"] {
     background: var(--soft);

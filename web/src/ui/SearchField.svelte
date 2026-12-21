@@ -9,6 +9,7 @@
   } & Omit<HTMLInputAttributes, "value" | "type" | "class" | "placeholder">;
 
   let { label, value = $bindable(""), ...rest }: Props = $props();
+  let input: HTMLInputElement;
 </script>
 
 <label>
@@ -20,7 +21,13 @@
     aria-label={label}
     placeholder={label}
     bind:value
+    bind:this={input}
   />
+  {#if value}
+    <button type="button" aria-label="Clear the search" onclick={() => ((value = ""), input.focus())}>
+      <Icon name="close" size={15} />
+    </button>
+  {/if}
 </label>
 
 <style>
@@ -32,13 +39,31 @@
     padding: 0 12px;
     border: 1.5px solid var(--edge);
     border-radius: var(--r);
-    background: var(--panel);
+    background: var(--field);
     color: var(--mut);
     cursor: text;
+  }
+  label:hover {
+    border-color: var(--ink);
   }
   label:focus-within {
     border-color: var(--acc);
     outline: 1.5px solid var(--acc);
+  }
+  input::-webkit-search-cancel-button {
+    display: none;
+  }
+  button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 41px;
+    margin-right: -9px;
+    border-radius: 4px;
+  }
+  button:hover {
+    color: var(--ink);
   }
   input {
     flex: 1;

@@ -16,10 +16,12 @@
     /** Under the navigation on a computer, such as open stories. Hidden on a
         phone and when slim, so nothing may be reachable only from here. */
     aside?: Snippet;
+    /** The assistant's `Helper`, on every page. */
+    helper?: Snippet;
     children: Snippet;
   };
 
-  let { items, current, slim = false, bare = false, aside, children }: Props = $props();
+  let { items, current, slim = false, bare = false, aside, helper, children }: Props = $props();
   let main: HTMLElement;
 </script>
 
@@ -41,6 +43,7 @@
     {#if aside && !slim}<div class="aside">{@render aside()}</div>{/if}
   </header>
   <main bind:this={main} tabindex="-1" class={{ bare }}>{@render children()}</main>
+  {@render helper?.()}
 </div>
 
 <style>
@@ -131,14 +134,18 @@
     .frame,
     .slim {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 1fr) auto auto;
+    }
+    main {
+      grid-row: 1;
     }
     .side {
-      grid-row: 2;
+      grid-row: 3;
       padding: 0 0 env(safe-area-inset-bottom);
       overflow: visible;
     }
     .brand,
+    .slim .brand,
     .aside {
       display: none;
     }
