@@ -5,6 +5,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod input;
 pub mod logging;
 pub mod secret;
 pub mod security;
@@ -22,6 +23,7 @@ use sqlx::SqlitePool;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::{
+    auth::Auth,
     config::Config,
     error::ApiError,
     secret::ServerSecret,
@@ -32,6 +34,7 @@ use crate::{
 pub struct AppState {
     pub db: SqlitePool,
     pub secret: ServerSecret,
+    pub auth: Auth,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.
@@ -43,7 +46,7 @@ pub struct Routers {
 pub fn routers(config: &Config, state: AppState) -> Routers {
     let app = finish(
         Router::new()
-            .nest("/api", app_api())
+            .nest("/api", app_api(&state))
             .merge(pages(&config.web_dir.join("app"), "")),
         &config.origin,
         &app_policy(&config.extra_ai_origins),
@@ -77,11 +80,16 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
 }
 
 /// Routes below `/api`.
-fn app_api() -> Router<AppState> {
+fn app_api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
+        .nest("/auth", auth::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::sessions::identify,
+        ))
 }
 
 /// Serves one built web app below `base`. Unknown addresses get its page, so

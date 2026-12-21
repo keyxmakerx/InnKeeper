@@ -8,7 +8,7 @@ use std::{
 };
 
 use axum::Router;
-use innkeeper_server::{AppState, config::Config, db, routers, secret::ServerSecret};
+use innkeeper_server::{AppState, auth::Auth, config::Config, db, routers, secret::ServerSecret};
 use tokio::net::TcpListener;
 use tracing::Level;
 
@@ -34,9 +34,11 @@ async fn main() -> ExitCode {
 async fn serve() -> Result<(), Box<dyn Error>> {
     let config = Config::from_env()?;
     std::fs::create_dir_all(&config.data_dir)?;
+    let secret = ServerSecret::load_or_create(&config.secret_file)?;
     let state = AppState {
         db: db::open(&config.data_dir).await?,
-        secret: ServerSecret::load_or_create(&config.secret_file)?,
+        auth: Auth::new(&config, &secret),
+        secret,
     };
     let pool = state.db.clone();
     let routers = routers(&config, state);
