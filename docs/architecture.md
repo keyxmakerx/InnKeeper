@@ -110,7 +110,10 @@ vault key     -> two keys, and both are needed to open the random key of each re
 
 One of the two is kept in the browser, marked non-extractable. The other is locked
 for the session. Script that got into the page could read what the user can read
-at that moment, but could not carry off what opens records written later.
+at that moment, but could not carry off what opens records written later. The
+exception is script that is already running while the user unlocks: it can take
+the password, the code or the vault key itself, and then later records are not
+safe either.
 `docs/vault-format.md` has the details and the limits.
 
 - The browser makes one random 256-bit **vault key** per user. The server stores
