@@ -85,41 +85,75 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         .to_string()
         .into_bytes()
     };
-    let sealed = [7; 105 + 256];
+    let sealed = [0x21; 105 + 256];
     let long = MARK.repeat(5000);
-    let marked_query = format!("/api/records?collection={MARK}&parent={MARK}&before={MARK}");
-    let marked_blob = format!("/api/blobs/{MARK}");
-    let blob = format!("/api/blobs/{id}");
-    for (method, path, body, status) in [
-        ("GET", marked_query.as_str(), vec![], 400),
+    let ids = id.to_string();
+    let query = json!({ "collection": "chat", "parent": id, "before": null, "limit": null });
+    for (method, path, picture, body, status) in [
         (
             "GET",
             "/api/records/changes?since=zebra-marker-7731",
+            MARK,
             vec![],
             400,
         ),
-        ("POST", "/api/records/batch", MARK.into(), 400),
+        (
+            "POST",
+            "/api/records/page",
+            MARK,
+            json!({ "parent": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/page",
+            MARK,
+            query.to_string().into(),
+            200,
+        ),
+        ("POST", "/api/records/batch", MARK, MARK.into(), 400),
         (
             "POST",
             "/api/records/batch",
+            MARK,
             json!({ "writes": MARK }).to_string().into(),
             400,
         ),
-        ("POST", "/api/records/batch", write(MARK.as_bytes()), 400),
-        ("POST", "/api/records/batch", write(long.as_bytes()), 400),
-        ("POST", "/api/records/batch", write(&sealed), 204),
-        ("POST", "/api/records/batch", write(&sealed), 409),
-        ("PUT", marked_blob.as_str(), sealed.to_vec(), 400),
-        ("PUT", blob.as_str(), long.clone().into(), 400),
-        ("PUT", blob.as_str(), sealed.to_vec(), 204),
-        ("GET", blob.as_str(), vec![], 200),
-        ("DELETE", blob.as_str(), vec![], 204),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(MARK.as_bytes()),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(long.as_bytes()),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(&long.as_bytes()[..105 + 256]),
+            400,
+        ),
+        ("POST", "/api/records/batch", MARK, write(&sealed), 204),
+        ("POST", "/api/records/batch", MARK, write(&sealed), 409),
+        ("PUT", "/api/blobs", MARK, sealed.to_vec(), 400),
+        ("PUT", "/api/blobs", &ids, long.clone().into(), 400),
+        ("PUT", "/api/blobs", &ids, sealed.to_vec(), 204),
+        ("GET", "/api/blobs", &ids, vec![], 200),
+        ("DELETE", "/api/blobs", &ids, vec![], 204),
     ] {
         let request = Request::builder()
             .method(method)
             .uri(path)
             .header(header::ORIGIN, ORIGIN)
-            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-picture-id", picture)
+            .header("x-record-id", &ids)
             .body(Body::from(body))
             .unwrap();
         let response = app.clone().oneshot(request).await.unwrap();

@@ -72,7 +72,11 @@ impl Store {
         }
     }
 
+    /// `latest` and the rows come from one transaction, so that a write between
+    /// them cannot make the server look as if it went back in time.
     pub async fn changes(&self, since: i64, limit: u32) -> Result<RecordPage, ApiError> {
+        let mut tx = self.db.begin().await?;
+        let latest = self.latest(&mut *tx).await?;
         let rows = sqlx::query(
             "SELECT id, collection, parent_id, version, seq, blob, seq AS cursor FROM records \
              WHERE user_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
@@ -81,8 +85,8 @@ impl Store {
         .bind(since)
         // One more than asked for shows whether there is a next page.
         .bind(limit + 1)
-        .fetch(&self.db);
-        collect(rows, limit, self.latest(&self.db).await?).await
+        .fetch(&mut *tx);
+        collect(rows, limit, latest).await
     }
 
     pub async fn page(
@@ -92,6 +96,8 @@ impl Store {
         before: i64,
         limit: u32,
     ) -> Result<RecordPage, ApiError> {
+        let mut tx = self.db.begin().await?;
+        let latest = self.latest(&mut *tx).await?;
         let rows = sqlx::query(
             "SELECT id, collection, parent_id, version, seq, blob, position AS cursor \
              FROM records WHERE user_id = ?1 AND collection = ?2 AND parent_id IS ?3 \
@@ -102,8 +108,8 @@ impl Store {
         .bind(parent)
         .bind(before)
         .bind(limit + 1)
-        .fetch(&self.db);
-        collect(rows, limit, self.latest(&self.db).await?).await
+        .fetch(&mut *tx);
+        collect(rows, limit, latest).await
     }
 
     /// Applies all writes or none.
@@ -121,7 +127,7 @@ impl Store {
             seq += 1;
             self.write_one(&mut tx, write, seq).await?;
             if write.blob.is_none() {
-                seq += self.delete_children(&mut tx, write.id, seq).await?;
+                seq += self.delete_below(&mut tx, write.id, seq).await?;
             }
         }
         self.check_room(&mut tx, used).await?;
@@ -198,7 +204,7 @@ impl Store {
         }
     }
 
-    /// Nothing may be added to a chat that another device has deleted.
+    /// Nothing may be added to a record that another device has deleted.
     async fn is_deleted(
         &self,
         db: &mut SqliteConnection,
@@ -215,23 +221,37 @@ impl Store {
         .await?)
     }
 
-    /// Deleting a chat deletes its messages, including any this browser has not
-    /// loaded. Returns how many there were.
-    async fn delete_children(
+    /// Deleting a record deletes everything below it, at any depth, and all their
+    /// pictures. That includes what this browser has not loaded. Returns how many
+    /// records there were.
+    async fn delete_below(
         &self,
         db: &mut SqliteConnection,
-        parent: Uuid,
+        id: Uuid,
         seq: i64,
     ) -> Result<i64, ApiError> {
-        let done = sqlx::query(
-            "UPDATE records SET version = version + 1, seq = ?3 + child.n, blob = NULL, \
-             updated_at = ?4 \
-             FROM (SELECT id, row_number() OVER (ORDER BY seq) AS n FROM records \
-                   WHERE user_id = ?1 AND parent_id = ?2 AND blob IS NOT NULL) AS child \
-             WHERE records.user_id = ?1 AND records.id = child.id",
+        // UNION drops repeats, so records that point at each other end the search.
+        sqlx::query(
+            "DELETE FROM blobs WHERE user_id = ?1 AND record_id IN ( \
+                 WITH RECURSIVE tree (id) AS (SELECT ?2 UNION SELECT records.id \
+                     FROM records JOIN tree ON records.user_id = ?1 AND parent_id = tree.id) \
+                 SELECT id FROM tree)",
         )
         .bind(self.user)
-        .bind(parent)
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
+        let done = sqlx::query(
+            "WITH RECURSIVE tree (id) AS (SELECT ?2 UNION SELECT records.id \
+                 FROM records JOIN tree ON records.user_id = ?1 AND parent_id = tree.id) \
+             UPDATE records SET version = version + 1, seq = ?3 + below.n, blob = NULL, \
+             updated_at = ?4 \
+             FROM (SELECT id, row_number() OVER (ORDER BY seq) AS n FROM records \
+                   WHERE user_id = ?1 AND id IN tree AND blob IS NOT NULL) AS below \
+             WHERE records.user_id = ?1 AND records.id = below.id",
+        )
+        .bind(self.user)
+        .bind(id)
         .bind(seq)
         .bind(today())
         .execute(db)
@@ -241,14 +261,19 @@ impl Store {
 
     /// Storing the same picture twice is fine, so a browser can safely retry.
     /// Changing one is not.
-    pub async fn put_blob(&self, id: Uuid, data: &[u8]) -> Result<(), ApiError> {
+    pub async fn put_blob(&self, id: Uuid, record: Uuid, data: &[u8]) -> Result<(), ApiError> {
         let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
+        if self.is_deleted(&mut tx, Some(record)).await? {
+            return Err(ApiError(ErrorCode::Conflict));
+        }
         let used = self.used(&mut tx).await?;
         let done = sqlx::query(
-            "INSERT INTO blobs (user_id, id, data) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+            "INSERT INTO blobs (user_id, id, record_id, data) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT DO NOTHING",
         )
         .bind(self.user)
         .bind(id)
+        .bind(record)
         .bind(data)
         .execute(&mut *tx)
         .await?;

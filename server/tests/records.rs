@@ -11,15 +11,22 @@ use axum::{
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Inn, ORIGIN, USER_STORAGE, inn};
 use http_body_util::BodyExt;
-use inn_protocol::{Collection, ErrorBody, ErrorCode, RecordBatch, RecordPage, RecordWrite};
+use inn_protocol::{
+    Collection, ErrorBody, ErrorCode, RecordBatch, RecordPage, RecordQuery, RecordWrite,
+};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const SMALLEST: usize = 105 + 256;
-
-/// Stands in for sealed data. Only the length matters to the server.
+/// Stands in for sealed data. Only the length and the first byte matter
+/// to the server.
 fn sealed(fill: u8) -> Vec<u8> {
-    vec![fill; SMALLEST]
+    sealed_of(256, fill)
+}
+
+fn sealed_of(padded: usize, fill: u8) -> Vec<u8> {
+    let mut blob = vec![fill; 105 + padded];
+    blob[0] = 0x21;
+    blob
 }
 
 fn write(id: Uuid, base_version: u32, fill: u8) -> RecordWrite {
@@ -47,11 +54,24 @@ fn delete(id: Uuid, base_version: u32) -> RecordWrite {
 }
 
 async fn send(app: &Router, method: &str, path: &str, body: Vec<u8>) -> Response<Body> {
+    picture(app, method, path, Uuid::nil(), Uuid::nil(), body).await
+}
+
+/// A call about one picture, whose ids travel as headers.
+async fn picture(
+    app: &Router,
+    method: &str,
+    path: &str,
+    id: Uuid,
+    record: Uuid,
+    body: Vec<u8>,
+) -> Response<Body> {
     let request = Request::builder()
         .method(method)
         .uri(path)
         .header(header::ORIGIN, ORIGIN)
-        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-picture-id", id.to_string())
+        .header("x-record-id", record.to_string())
         .body(Body::from(body))
         .unwrap();
     app.clone().oneshot(request).await.unwrap()
@@ -78,6 +98,17 @@ async fn records(app: &Router, path: &str) -> RecordPage {
     json(response).await
 }
 
+async fn page(app: &Router, parent: Option<Uuid>, before: Option<u64>) -> RecordPage {
+    let query = RecordQuery {
+        collection: Collection::Message,
+        parent,
+        before,
+        limit: Some(2),
+    };
+    let body = serde_json::to_vec(&query).unwrap();
+    json(send(app, "POST", "/api/records/page", body).await).await
+}
+
 fn ids(page: &RecordPage) -> Vec<Uuid> {
     page.records.iter().map(|record| record.id).collect()
 }
@@ -91,15 +122,13 @@ async fn two_users() -> (Inn, Router, Router) {
 #[tokio::test]
 async fn nothing_works_without_signing_in() {
     let inn = inn(false).await;
-    let id = Uuid::new_v4();
-    let blob = format!("/api/blobs/{id}");
     for (method, path) in [
-        ("GET", "/api/records?collection=chat"),
         ("GET", "/api/records/changes"),
+        ("POST", "/api/records/page"),
         ("POST", "/api/records/batch"),
-        ("PUT", &blob),
-        ("GET", &blob),
-        ("DELETE", &blob),
+        ("PUT", "/api/blobs"),
+        ("GET", "/api/blobs"),
+        ("DELETE", "/api/blobs"),
     ] {
         let response = send(&inn.app, method, path, sealed(1)).await;
         assert_eq!(
@@ -224,24 +253,22 @@ async fn a_chat_pages_backwards_and_edits_do_not_move_messages() {
         .await
         .unwrap();
 
-    let path = format!("/api/records?collection=message&parent={chat}&limit=2");
-    let first = records(&app, &path).await;
+    let first = page(&app, Some(chat), None).await;
     assert_eq!(ids(&first), [messages[4], messages[2]]);
-    let rest = records(&app, &format!("{path}&before={}", first.next.unwrap())).await;
+    let rest = page(&app, Some(chat), first.next).await;
     assert_eq!(ids(&rest), [messages[1], messages[0]]);
     assert_eq!(rest.next, None);
     // The chat itself has no parent.
-    let top = records(&app, "/api/records?collection=message").await;
-    assert_eq!(ids(&top), [chat]);
+    assert_eq!(ids(&page(&app, None, None).await), [chat]);
 }
 
 #[tokio::test]
 async fn no_user_can_reach_anothers_data() {
     let (_inn, one, two) = two_users().await;
     let id = Uuid::new_v4();
-    let blob = format!("/api/blobs/{id}");
+    let blob = async |app, method, body| picture(app, method, "/api/blobs", id, id, body).await;
     batch(&one, vec![write(id, 0, 1)]).await.unwrap();
-    assert_eq!(send(&one, "PUT", &blob, sealed(1)).await.status(), 204);
+    assert_eq!(blob(&one, "PUT", sealed(1)).await.status(), 204);
     let before = records(&one, "/api/records/changes").await;
 
     assert!(
@@ -250,8 +277,7 @@ async fn no_user_can_reach_anothers_data() {
             .records
             .is_empty()
     );
-    let page = records(&two, "/api/records?collection=message").await;
-    assert!(page.records.is_empty());
+    assert!(page(&two, None, None).await.records.is_empty());
     assert_eq!(
         batch(&two, vec![write(id, 1, 9)]).await,
         Err(ErrorCode::Conflict)
@@ -260,15 +286,18 @@ async fn no_user_can_reach_anothers_data() {
         batch(&two, vec![delete(id, 1)]).await,
         Err(ErrorCode::Conflict)
     );
-    assert_eq!(send(&two, "GET", &blob, vec![]).await.status(), 404);
-    send(&two, "DELETE", &blob, vec![]).await;
+    assert_eq!(blob(&two, "GET", vec![]).await.status(), 404);
+    blob(&two, "DELETE", vec![]).await;
 
     // The same ids are free for the second user, so nothing reveals their use.
+    // Deleting there touches nothing here.
     batch(&two, vec![write(id, 0, 2)]).await.unwrap();
-    assert_eq!(send(&two, "PUT", &blob, sealed(2)).await.status(), 204);
+    assert_eq!(blob(&two, "PUT", sealed(2)).await.status(), 204);
+    batch(&two, vec![delete(id, 1)]).await.unwrap();
+    assert_eq!(blob(&two, "GET", vec![]).await.status(), 404);
 
     assert_eq!(records(&one, "/api/records/changes").await, before);
-    let mine = send(&one, "GET", &blob, vec![]).await;
+    let mine = blob(&one, "GET", vec![]).await;
     let mine = mine.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(mine, sealed(1));
 }
@@ -276,7 +305,7 @@ async fn no_user_can_reach_anothers_data() {
 #[tokio::test]
 async fn pictures_can_be_retried_and_deleted_but_not_changed() {
     let (_inn, app, _) = two_users().await;
-    let path = format!("/api/blobs/{}", Uuid::new_v4());
+    let (id, record) = (Uuid::new_v4(), Uuid::new_v4());
     for (method, body, status) in [
         ("GET", vec![], 404),
         ("PUT", sealed(1), 204),
@@ -285,11 +314,64 @@ async fn pictures_can_be_retried_and_deleted_but_not_changed() {
         ("GET", vec![], 200),
         ("DELETE", vec![], 204),
         ("GET", vec![], 404),
-        ("PUT", vec![0; 105 + (17 << 20)], 413),
+        ("PUT", sealed_of(17 << 20, 1), 413),
+        ("PUT", vec![b't'; 105 + 256], 400),
     ] {
-        let response = send(&app, method, &path, body).await;
+        let response = picture(&app, method, "/api/blobs", id, record, body).await;
         assert_eq!(response.status(), status, "{method}");
     }
+}
+
+#[tokio::test]
+async fn deleting_reaches_every_level_and_the_pictures() {
+    let (inn, app, _) = two_users().await;
+    let [character, chat, message, stays] = [(); 4].map(|()| Uuid::new_v4());
+    batch(
+        &app,
+        vec![
+            write(character, 0, 1),
+            below(character, write(chat, 0, 2)),
+            below(chat, write(message, 0, 3)),
+            write(stays, 0, 4),
+        ],
+    )
+    .await
+    .unwrap();
+    // Each picture has the id of its record, to keep this short.
+    for id in [character, chat, message, stays] {
+        let put = picture(&app, "PUT", "/api/blobs", id, id, sealed(1)).await;
+        assert_eq!(put.status(), 204);
+    }
+
+    batch(&app, vec![delete(character, 1)]).await.unwrap();
+
+    let changes = records(&app, "/api/records/changes?since=4").await;
+    assert_eq!(ids(&changes), [character, chat, message]);
+    assert!(changes.records.iter().all(|record| record.blob.is_none()));
+    let pictures: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM blobs")
+        .fetch_all(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(pictures, [stays]);
+    // An upload that was still under way must not leave a picture behind.
+    let late = picture(&app, "PUT", "/api/blobs", Uuid::new_v4(), chat, sealed(1)).await;
+    assert_eq!(late.status(), 409);
+}
+
+#[tokio::test]
+async fn records_that_point_at_each_other_can_be_deleted() {
+    let (_inn, app, _) = two_users().await;
+    let [a, b] = [(); 2].map(|()| Uuid::new_v4());
+    batch(
+        &app,
+        vec![below(b, write(a, 0, 1)), below(a, write(b, 0, 2))],
+    )
+    .await
+    .unwrap();
+    batch(&app, vec![below(b, delete(a, 1))]).await.unwrap();
+    let left = records(&app, "/api/records/changes").await;
+    assert_eq!(ids(&left), [a, b]);
+    assert!(left.records.iter().all(|record| record.blob.is_none()));
 }
 
 #[tokio::test]
@@ -309,7 +391,7 @@ async fn bad_batches_are_refused() {
     let many = (0..201).map(|_| write(Uuid::new_v4(), 0, 1)).collect();
     assert_eq!(refused(many).await, ErrorCode::TooLarge);
     let big = RecordWrite {
-        blob: Some(BASE64_STANDARD.encode(vec![0; 105 + (2 << 20)])),
+        blob: Some(BASE64_STANDARD.encode(sealed_of(2 << 20, 0))),
         ..write(id, 0, 0)
     };
     assert_eq!(refused(vec![big]).await, ErrorCode::TooLarge);
@@ -337,7 +419,7 @@ async fn a_large_history_is_sent_in_several_pages() {
     let (_inn, app, _) = two_users().await;
     for _ in 0..6 {
         let big = RecordWrite {
-            blob: Some(BASE64_STANDARD.encode(vec![0; 105 + (1 << 20)])),
+            blob: Some(BASE64_STANDARD.encode(sealed_of(1 << 20, 0))),
             ..write(Uuid::new_v4(), 0, 0)
         };
         batch(&app, vec![big]).await.unwrap();
@@ -354,7 +436,7 @@ async fn removing_a_user_removes_everything_they_stored() {
     let (inn, app, _) = two_users().await;
     let id = Uuid::new_v4();
     batch(&app, vec![write(id, 0, 1)]).await.unwrap();
-    send(&app, "PUT", &format!("/api/blobs/{id}"), sealed(1)).await;
+    picture(&app, "PUT", "/api/blobs", id, id, sealed(1)).await;
     sqlx::query("DELETE FROM users")
         .execute(&inn.db)
         .await
@@ -370,23 +452,22 @@ async fn removing_a_user_removes_everything_they_stored() {
 #[tokio::test]
 async fn a_full_store_refuses_more_but_still_deletes() {
     let (inn, app, other) = two_users().await;
-    let picture = |n: u8| format!("/api/blobs/{}", Uuid::from_bytes([n; 16]));
-    let big = vec![1; 105 + (4 << 20)];
+    let status = async |app, method, n: u8, body| {
+        let id = Uuid::from_bytes([n; 16]);
+        picture(app, method, "/api/blobs", id, id, body)
+            .await
+            .status()
+    };
+    let big = sealed_of(4 << 20, 1);
     for n in 0..4 {
-        assert_eq!(
-            send(&app, "PUT", &picture(n), big.clone()).await.status(),
-            204
-        );
+        assert_eq!(status(&app, "PUT", n, big.clone()).await, 204);
     }
-    assert_eq!(
-        send(&app, "PUT", &picture(4), big.clone()).await.status(),
-        507
-    );
-    assert_eq!(send(&app, "GET", &picture(4), vec![]).await.status(), 404);
+    assert_eq!(status(&app, "PUT", 4, big.clone()).await, 507);
+    assert_eq!(status(&app, "GET", 4, vec![]).await, 404);
 
     // Records count towards the same limit.
     let record = |id| RecordWrite {
-        blob: Some(BASE64_STANDARD.encode(vec![0; 105 + (1 << 20)])),
+        blob: Some(BASE64_STANDARD.encode(sealed_of(1 << 20, 0))),
         ..write(id, 0, 0)
     };
     let ids = [(); 4].map(|()| Uuid::new_v4());
@@ -405,15 +486,9 @@ async fn a_full_store_refuses_more_but_still_deletes() {
     assert!(used as u64 <= USER_STORAGE);
 
     // Another user has their own allowance, and deleting makes room again.
-    assert_eq!(
-        send(&other, "PUT", &picture(4), big.clone()).await.status(),
-        204
-    );
+    assert_eq!(status(&other, "PUT", 4, big.clone()).await, 204);
     batch(&app, vec![delete(ids[0], 1)]).await.unwrap();
     batch(&app, vec![record(ids[3])]).await.unwrap();
-    assert_eq!(
-        send(&app, "DELETE", &picture(0), vec![]).await.status(),
-        204
-    );
-    assert_eq!(send(&app, "PUT", &picture(4), big).await.status(), 204);
+    assert_eq!(status(&app, "DELETE", 0, vec![]).await, 204);
+    assert_eq!(status(&app, "PUT", 4, big).await, 204);
 }

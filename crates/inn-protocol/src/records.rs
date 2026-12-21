@@ -57,6 +57,20 @@ pub struct RecordBatch {
     pub writes: Vec<RecordWrite>,
 }
 
+/// Asks for the records in one place, newest first. Sent as a body, because
+/// proxies write addresses into their logs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RecordQuery {
+    pub collection: Collection,
+    /// None asks for records that have no parent.
+    pub parent: Option<Uuid>,
+    /// Continue from the `next` of an earlier page.
+    #[ts(type = "number | null")]
+    pub before: Option<u64>,
+    pub limit: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct RecordPage {

@@ -23,13 +23,17 @@ CREATE UNIQUE INDEX records_by_change ON records (user_id, seq);
 CREATE INDEX records_by_place ON records (user_id, collection, parent_id, position);
 CREATE INDEX records_by_parent ON records (user_id, parent_id);
 
--- Encrypted pictures. Never changed in place.
+-- Encrypted pictures. Never changed in place, and deleted with their record.
 CREATE TABLE blobs (
-    user_id BLOB NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    id      BLOB NOT NULL CHECK (length(id) = 16),
-    data    BLOB NOT NULL,
+    user_id   BLOB NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    id        BLOB NOT NULL CHECK (length(id) = 16),
+    -- Not a foreign key: a picture may arrive before its record.
+    record_id BLOB NOT NULL CHECK (length(record_id) = 16),
+    data      BLOB NOT NULL,
     PRIMARY KEY (user_id, id)
 ) STRICT;
+
+CREATE INDEX blobs_by_record ON blobs (user_id, record_id);
 
 -- How much each user stores, kept current by the triggers below. Each row counts
 -- 200 bytes on top of its contents, so that empty ones are not free.
