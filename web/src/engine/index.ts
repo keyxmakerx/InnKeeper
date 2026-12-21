@@ -23,6 +23,7 @@ import type { Speaker } from "./types/Speaker";
 import type { NextTurn } from "./types/NextTurn";
 import type { ReplyEnd } from "./types/ReplyEnd";
 import type { Stretch } from "./types/Stretch";
+import type { Window } from "./types/Window";
 import type { Turns } from "../protocol/Turns";
 
 export type EngineProblem = ImportError | PromptError | "bad_input" | "bad_output";
@@ -91,6 +92,13 @@ export interface Turn {
   aim: Aim;
   room: Room;
 }
+
+/**
+ * How much of the chat fits, and how much room is left for memories and
+ * passages. Call it first, choose those, and then build the prompt.
+ */
+export const promptWindow = (scene: Roleplay, turn: Turn) =>
+  answer<Window>(() => core.window(json(scene), json(turn)));
 
 export const buildPrompt = (scene: Roleplay, turn: Turn) =>
   answer<Prompt>(() => core.buildPrompt(json(scene), json(turn)));

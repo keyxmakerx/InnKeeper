@@ -36,6 +36,12 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub memories: Vec<String>,
+    /// Parts of old messages chosen for this turn, word for word. The oldest are
+    /// left out if they do not fit. Any that the speaker may not know, or that
+    /// the prompt holds anyway, is left out too.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub passages: Vec<Passage>,
     /// The user's own main instructions, in place of the built-in ones.
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -158,6 +164,17 @@ pub enum Present {
     Unknown,
 }
 
+/// Something said earlier in the story.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Passage {
+    /// The message's position in the branch.
+    pub at: usize,
+    /// All or part of its text, without the name of who said it.
+    pub text: String,
+}
+
 /// Whether the prompt keeps track of where and when the story is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -260,7 +277,7 @@ pub struct Room {
     pub reply: usize,
 }
 
-private_debug!(Roleplay, Member, Persona, Line);
+private_debug!(Roleplay, Member, Persona, Line, Passage);
 
 impl Roleplay {
     pub(crate) fn macros(&self, char: &str) -> Macros {

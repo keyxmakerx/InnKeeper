@@ -32,11 +32,13 @@ test("a card becomes a prompt in the browser build", () => {
   expect(
     engine.nextTurn(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }),
   ).toEqual({ speak: { speaker: { character: id }, more: true } });
-  const prompt = engine.buildPrompt(scene, {
+  const turn: engine.Turn = {
     speaker: { character: id },
     aim: "reply",
     room: { context: 8000, reply: 500 },
-  });
+  };
+  const prompt = engine.buildPrompt(scene, turn);
+  expect(engine.promptWindow(scene, turn)).toEqual(prompt.window);
   expect(prompt.messages.map((message) => message.role)).toEqual(["system", "user"]);
   expect(prompt.lore).toHaveLength(1);
   expect(prompt.repeats).toBe(1);

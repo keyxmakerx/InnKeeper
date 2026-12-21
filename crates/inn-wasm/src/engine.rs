@@ -93,6 +93,13 @@ struct Turn {
     room: Room,
 }
 
+#[wasm_bindgen]
+pub fn window(scene: &str, turn: &str) -> Answer {
+    let turn: Turn = read(turn)?;
+    let scene: Roleplay = read(scene)?;
+    write(&inn_engine::window(&scene, turn.speaker, turn.aim, turn.room).map_err(failed)?)
+}
+
 #[wasm_bindgen(js_name = buildPrompt)]
 pub fn build_prompt(scene: &str, turn: &str) -> Answer {
     let turn: Turn = read(turn)?;

@@ -38,11 +38,11 @@ pub use macros::Macros;
 pub use model::{
     ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
 };
-pub use prompt::{Prompt, PromptError, build_prompt, tidy_reply};
+pub use prompt::{Prompt, PromptError, Window, build_prompt, tidy_reply, window};
 pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{
-    Aim, Audience, Line, Member, MessageReader, OutOfCharacter, Persona, Presence, Present,
-    Roleplay, Room, Speaker, Stamps, Style, typed_out_of_character,
+    Aim, Audience, Line, Member, MessageReader, OutOfCharacter, Passage, Persona, Presence,
+    Present, Roleplay, Room, Speaker, Stamps, Style, typed_out_of_character,
 };
 pub use text::estimate_tokens;
 pub use turns::{Arrival, ArrivalReason, NextTurn, StopReason, Stretch, arrivals, next_turn};

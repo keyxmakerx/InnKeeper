@@ -2,6 +2,7 @@
 import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { ActiveEntry } from "./ActiveEntry";
 import type { OutOfCharacter } from "./OutOfCharacter";
+import type { Window } from "./Window";
 
 export type Prompt = { messages: Array<ChatMessage>, 
 /**
@@ -26,6 +27,14 @@ first_line: number | null, lore: Array<ActiveEntry>,
  * How many memories fitted, counted from the first.
  */
 memories: number, 
+/**
+ * How many passages were used.
+ */
+passages: number, 
+/**
+ * What the lists of memories and passages were allowed.
+ */
+window: Window, 
 /**
  * How to store the reply. Only the voice that wrote it can read it, because
  * it may know secrets, until the user opens it to everyone.

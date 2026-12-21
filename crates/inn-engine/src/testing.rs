@@ -36,6 +36,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         branch: Vec::new(),
         greeting: None,
         memories: Vec::new(),
+        passages: Vec::new(),
         instructions: None,
         closing: None,
         note: None,

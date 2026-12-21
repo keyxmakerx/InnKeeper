@@ -3,6 +3,7 @@ import type { DepthNote } from "./DepthNote";
 import type { Line } from "./Line";
 import type { Lorebook } from "./Lorebook";
 import type { Member } from "./Member";
+import type { Passage } from "./Passage";
 import type { Persona } from "./Persona";
 import type { Stamps } from "./Stamps";
 import type { Style } from "./Style";
@@ -36,6 +37,12 @@ greeting?: number | null,
  * the speaker knows.
  */
 memories?: Array<string>, 
+/**
+ * Parts of old messages chosen for this turn, word for word. The oldest are
+ * left out if they do not fit. Any that the speaker may not know, or that
+ * the prompt holds anyway, is left out too.
+ */
+passages?: Array<Passage>, 
 /**
  * The user's own main instructions, in place of the built-in ones.
  */

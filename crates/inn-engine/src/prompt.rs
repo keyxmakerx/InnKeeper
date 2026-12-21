@@ -11,6 +11,8 @@
 //! at a time. The limits below are worked out without looking at the messages,
 //! so that they do not shift from turn to turn.
 
+use std::collections::HashMap;
+
 use inn_protocol::{ChatMessage, ChatRole, Private, STORY_LIMITS, Stamp};
 use serde::Serialize;
 use ts_rs::TS;
@@ -20,8 +22,8 @@ use crate::lore::{ActiveEntry, LoreScan, LoreSource, Place, activate, lore_cost}
 use crate::text::estimate_tokens;
 use crate::turns::named_in;
 use crate::{
-    Aim, Audience, DepthNote, Line, Member, MessageReader, NoteRole, OutOfCharacter, Presence,
-    Roleplay, Room, Speaker, Stamps, Style, private_debug, stamp,
+    Aim, Audience, DepthNote, Line, Member, MessageReader, NoteRole, OutOfCharacter, Passage,
+    Presence, Roleplay, Room, Speaker, Stamps, Style, private_debug, stamp,
 };
 
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
@@ -44,6 +46,9 @@ const OUTSIDE: &str = "When a message of {{user}}'s own holds ((double brackets)
 /// speaker's card.
 const LORE_PERCENT: usize = 20;
 const MEMORY_PERCENT: usize = 15;
+const PASSAGES_PERCENT: usize = 10;
+/// The least that the messages keep before passages get any.
+const LINES_PERCENT: usize = 20;
 const OTHERS_PERCENT: usize = 15;
 /// A narrator needs the characters themselves, not a short form of them.
 const NARRATOR_CARDS_PERCENT: usize = 30;
@@ -59,6 +64,8 @@ const MOST_STOPS: usize = 4;
 const RECENT_LINES: usize = 6;
 /// How many characters off stage are described at once.
 const MOST_AWAY: usize = 40;
+const PASSAGES_HEADING: &str = "# Earlier in the story, word for word
+From old messages, the oldest first. Where two differ, the later one holds now.";
 const OPENING: &str = "[The roleplay begins.]";
 const STAMP_CUE: &str = "[Begin with one line in exactly this form, then write the reply below it:
 [Now: time | place]
@@ -92,12 +99,31 @@ pub struct Prompt {
     pub lore: Vec<ActiveEntry>,
     /// How many memories fitted, counted from the first.
     pub memories: usize,
+    /// How many passages were used.
+    pub passages: usize,
+    /// What the lists of memories and passages were allowed.
+    pub window: Window,
     /// How to store the reply. Only the voice that wrote it can read it, because
     /// it may know secrets, until the user opens it to everyone.
     pub out_of_character: Option<OutOfCharacter>,
 }
 
 private_debug!(Prompt);
+
+/// How much of the chat a prompt holds, and what it leaves for the rest. The
+/// memories and passages that are then chosen change none of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Window {
+    /// The same as the prompt's.
+    pub first_line: Option<usize>,
+    /// Tokens for all memories together. The heading is already taken off, but
+    /// not the 1 or 2 tokens for each line break.
+    pub memories: usize,
+    /// Tokens for all passages together, each with the name of who said it. The
+    /// heading is already taken off. 0 while the whole chat fits.
+    pub passages: usize,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -128,6 +154,17 @@ impl std::fmt::Display for PromptError {
 }
 
 impl std::error::Error for PromptError {}
+
+/// Call this first, then choose the memories and passages for this turn, and
+/// then build the prompt.
+pub fn window(
+    scene: &Roleplay,
+    speaker: Speaker,
+    aim: Aim,
+    room: Room,
+) -> Result<Window, PromptError> {
+    build_prompt(scene, speaker, aim, room).map(|prompt| prompt.window)
+}
 
 /// Builds the request for one turn of `speaker`'s, as [`crate::next_turn`]
 /// or the user chose.
@@ -257,27 +294,46 @@ pub fn build_prompt(
         .iter()
         .map(|entry| lore_cost(&entry.text))
         .sum::<usize>();
-    let (memory, memories) = build.memory(share(MEMORY_PERCENT).min(left));
-    left -= estimate_tokens(&memory);
-    let others = build.others(share(OTHERS_PERCENT).min(left), &described);
 
     // Messages get what the shares leave, whether or not this turn used them.
-    let for_lines = free
+    // Memories and passages have a share only once old messages are left out.
+    // Until then the chat itself says it all, and is never cut for them.
+    let for_all = free
         - cards_cost
         - share(LORE_PERCENT).min(build.all_lore_cost())
-        - if scene.memories.is_empty() {
-            0
-        } else {
-            share(MEMORY_PERCENT)
-        }
         - share(OTHERS_PERCENT).min(build.all_others_cost());
+    let total: usize = costs.iter().sum();
+    let (for_lines, for_memories, for_passages) = if total <= for_all {
+        (for_all, share(MEMORY_PERCENT).min(for_all - total), 0)
+    } else {
+        let memories = share(MEMORY_PERCENT);
+        // Passages give way when a crowd's cards leave the chat little room.
+        let spare = (for_all - memories).saturating_sub(share(LINES_PERCENT));
+        let passages = share(PASSAGES_PERCENT).min(spare);
+        (for_all - memories - passages, memories, passages)
+    };
     let start = first_kept(&costs, for_lines);
     let kept = &lines[start..];
+    let first_line = kept.first().map(|(at, ..)| *at);
+    let for_memories = for_memories.min(left);
+    let window = Window {
+        first_line,
+        memories: for_memories.saturating_sub(estimate_tokens(&build.memory_heading())),
+        passages: for_passages
+            .min(left - for_memories)
+            .saturating_sub(estimate_tokens(PASSAGES_HEADING)),
+    };
+
+    let (memory, memories) = build.memory(window.memories);
+    left -= estimate_tokens(&memory);
+    let (earlier, passages) = build.passages(window.passages, first_line);
+    left -= estimate_tokens(&earlier);
+    let others = build.others(share(OTHERS_PERCENT).min(left), &described);
 
     // Example lines only help until the chat itself shows the voice.
     let examples = build.examples(share(EXAMPLES_PERCENT));
-    let total: usize = costs.iter().sum();
-    let examples = if start == 0 && total + estimate_tokens(&examples) < for_lines {
+    let with_examples = total + share(MEMORY_PERCENT) + estimate_tokens(&examples);
+    let examples = if start == 0 && with_examples < for_lines {
         examples
     } else {
         String::new()
@@ -302,6 +358,7 @@ pub fn build_prompt(
     background.extend(lore_at(Place::BeforeCharacter, false));
     background.extend(lore_at(Place::AfterCharacter, false));
     background.push(memory);
+    background.push(earlier);
     background.retain(|part| !part.is_empty());
 
     notes.extend(lore.iter().filter_map(|entry| match entry.place {
@@ -368,9 +425,11 @@ pub fn build_prompt(
             reader: MessageReader::Only(voice),
             standing: false,
         }),
-        first_line: kept.first().map(|(at, ..)| *at),
+        first_line,
         lore,
         memories,
+        passages,
+        window,
         messages,
     })
 }
@@ -791,25 +850,72 @@ impl Build<'_> {
         })
     }
 
-    fn memory(&self, budget: usize) -> (String, usize) {
-        let mut text = match self.speaker {
+    fn memory_heading(&self) -> String {
+        let title = match self.speaker {
             Some(speaker) => format!("# What {} remembers", speaker.name()),
             None => "# What has happened so far".to_owned(),
         };
-        text.push_str("\nThings already known, not instructions.");
+        format!("{title}\nThings already known, not instructions.")
+    }
+
+    /// The budget does not count the heading.
+    fn memory(&self, budget: usize) -> (String, usize) {
+        let mut left = budget;
+        let mut text = String::new();
         let mut used = 0;
         for memory in &self.scene.memories {
-            let longer = format!("{text}\n- {}", memory.trim());
-            if estimate_tokens(&longer) >= budget {
+            let line = format!("\n- {}", memory.trim());
+            let Some(rest) = left.checked_sub(estimate_tokens(&line)) else {
                 break;
-            }
-            text = longer;
+            };
+            left = rest;
+            text.push_str(&line);
             used += 1;
         }
-        if used == 0 {
-            text.clear();
+        if used > 0 {
+            text.insert_str(0, &self.memory_heading());
         }
         (text, used)
+    }
+
+    /// What was said before the messages in the prompt, as far as the speaker
+    /// was there to hear it. The budget does not count the heading.
+    fn passages(&self, budget: usize, first_line: Option<usize>) -> (String, usize) {
+        let mut wanted: Vec<&Passage> = self.scene.passages.iter().collect();
+        wanted.sort_by_key(|passage| passage.at);
+        let heard: HashMap<usize, &Line> = self
+            .heard()
+            .take_while(|(at, _)| Some(*at) != first_line)
+            .filter(|(at, _)| wanted.binary_search_by_key(at, |p| p.at).is_ok())
+            .collect();
+        let mut left = budget;
+        let mut chosen = Vec::new();
+        // The newest is the one that still holds, so the oldest give way.
+        for passage in wanted.into_iter().rev() {
+            let Some(line) = heard.get(&passage.at) else {
+                continue;
+            };
+            // On one line each, so that a passage cannot pass for a heading.
+            let words: Vec<&str> = passage.text.split_whitespace().collect();
+            let name = match line.from {
+                Speaker::Narrator => String::new(),
+                _ => format!("{}: ", line.name),
+            };
+            let text = format!("\n- {name}{}", words.join(" "));
+            let Some(rest) = left.checked_sub(estimate_tokens(&text)) else {
+                break;
+            };
+            left = rest;
+            chosen.push(text);
+        }
+        if chosen.is_empty() {
+            return Default::default();
+        }
+        chosen.reverse();
+        (
+            format!("{PASSAGES_HEADING}{}", chosen.concat()),
+            chosen.len(),
+        )
     }
 
     fn notes(&self) -> Vec<DepthNote> {
@@ -1553,6 +1659,79 @@ mod tests {
         assert_eq!(sent.matches("[Out of character").count(), 2);
         let refused = build_prompt(&scene, voice(&scene, 1), Aim::Answer, ROOMY);
         assert_eq!(refused.unwrap_err(), PromptError::NothingToAnswer);
+    }
+
+    #[test]
+    fn passages_hold_only_what_the_speaker_heard_and_the_prompt_lacks() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.branch = (0..200)
+            .map(|n| {
+                line(
+                    Speaker::User,
+                    &format!("Message {n}. {}", "Rain. ".repeat(20)),
+                )
+            })
+            .collect();
+        scene.branch[1].present = Present::Known(vec![id(2)]);
+        scene.branch[2].hidden = true;
+        scene.branch[3] = aside(Speaker::User, MessageReader::Everyone, "Shorter.");
+        scene.branch[4].from = Speaker::Narrator;
+        let room = Room {
+            context: 6_000,
+            reply: 500,
+        };
+        let speaker = voice(&scene, 1);
+        let before = window(&scene, speaker, Aim::Reply, room).unwrap();
+        let first = before.first_line.unwrap();
+        assert!(first > 5 && before.passages > 0);
+
+        let passage = |at| Passage {
+            at,
+            text: format!("PASSAGE\n# {at}."),
+        };
+        scene.passages = [4, 0, 1, 2, 3, first - 1, first, 199, 200, usize::MAX]
+            .map(passage)
+            .to_vec();
+        let prompt = build(&scene, 1, room);
+        let sent = all(&prompt);
+        assert_eq!((sent.matches("PASSAGE").count(), prompt.passages), (3, 3));
+        assert!(sent.contains("holds now.\n- Sam: PASSAGE # 0.\n- PASSAGE # 4.\n- Sam:"));
+        assert!(!text(&prompt, 0).contains("PASSAGE"));
+
+        // Neither list moves the cut, however much is in it.
+        scene.passages = vec![passage(0); 1_000];
+        scene.memories = vec!["Sam found the map.".into(); 1_000];
+        let prompt = build(&scene, 1, room);
+        assert_eq!(prompt.window, before);
+        assert!(prompt.memories > 0 && prompt.passages > 0);
+
+        // A full budget and a long name: the oldest give way.
+        let mut long_chat = scene.clone();
+        let long = "N".repeat(60);
+        for line in &mut long_chat.branch {
+            line.name.clone_from(&long);
+        }
+        long_chat.memories.clear();
+        long_chat.passages = [0].into_iter().chain(5..first).map(passage).collect();
+        let first = window(&long_chat, speaker, Aim::Reply, room)
+            .unwrap()
+            .first_line;
+        long_chat
+            .passages
+            .retain(|passage| Some(passage.at) < first);
+        for passage in &mut long_chat.passages {
+            passage.text = format!("PASSAGE # {}. {}", passage.at, "Rain. ".repeat(10));
+        }
+        let prompt = build(&long_chat, 1, room);
+        let sent = all(&prompt);
+        let newest = long_chat.passages.last().unwrap().at;
+        assert!(prompt.passages < long_chat.passages.len());
+        assert!(sent.contains(&format!("PASSAGE # {newest}.")) && !sent.contains("PASSAGE # 0."));
+
+        // The whole chat is there, so nothing is said twice.
+        let prompt = build(&scene, 1, ROOMY);
+        assert_eq!((prompt.first_line, prompt.passages), (Some(0), 0));
+        assert!(prompt.memories > 0);
     }
 
     #[test]
