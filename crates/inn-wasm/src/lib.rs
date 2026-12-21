@@ -1,5 +1,7 @@
 //! Browser bindings. Keep these thin: logic belongs in the crates they wrap.
 
+mod vault;
+
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Version of the shared core, so the page can tell it loaded.

@@ -53,6 +53,7 @@ dependencies = [
  "blake2",
  "cpufeatures",
  "password-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -830,12 +831,25 @@ dependencies = [
 [[package]]
 name = "inn-vault"
 version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "hkdf",
+ "serde_json",
+ "sha2",
+ "uuid",
+ "zeroize",
+]
 
 [[package]]
 name = "inn-wasm"
 version = "0.1.0"
 dependencies = [
+ "inn-vault",
+ "js-sys",
+ "uuid",
  "wasm-bindgen",
+ "zeroize",
 ]
 
 [[package]]
