@@ -10,6 +10,13 @@
 
 const MAX_SIDE: u32 = 4096;
 const MAX_PIXELS: u32 = 16 << 20;
+/// A browser goes over the whole JPEG once for each scan. Progressive ones
+/// commonly have about ten.
+const MAX_SCANS: u32 = 20;
+/// A scan needs one new table for its colours, and the first needs two.
+const MAX_CODE_TABLES: usize = 24;
+/// JPEG has room for this many at once.
+const MAX_COLOUR_TABLES: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -168,7 +175,7 @@ fn png(data: &[u8]) -> Option<(u32, u32)> {
         return None;
     }
     let mut size = None;
-    let mut palette = false;
+    let mut seen = Vec::new();
     let mut pixels = false;
     let mut pixels_ended = false;
     loop {
@@ -179,6 +186,13 @@ fn png(data: &[u8]) -> Option<(u32, u32)> {
 
         if (size.is_none()) != (&kind == b"IHDR") {
             return None;
+        }
+        // Parts without a use must not add up to something.
+        if &kind != b"IDAT" {
+            if seen.contains(&kind) {
+                return None;
+            }
+            seen.push(kind);
         }
         pixels_ended |= pixels && &kind != b"IDAT";
         match &kind {
@@ -195,9 +209,7 @@ fn png(data: &[u8]) -> Option<(u32, u32)> {
                 }
                 size = Some((be32(&head[0..4])?, be32(&head[4..8])?));
             }
-            b"PLTE" if !palette && !pixels && length <= 768 && length.is_multiple_of(3) => {
-                palette = true;
-            }
+            b"PLTE" if !pixels && length <= 768 && length.is_multiple_of(3) => {}
             // Transparency and colour hints, too small to hold a message.
             b"tRNS" if !pixels && length <= 256 => {}
             b"sRGB" if !pixels && length == 1 => {}
@@ -218,19 +230,24 @@ fn jpeg(data: &[u8]) -> Option<(u32, u32)> {
     let mut file = Reader(data);
     file.take(2)?;
     let mut size = None;
-    let mut scanned = false;
+    let mut scans = 0;
+    let mut code_tables = 0;
+    let mut colour_tables = 0;
+    let mut seen = Vec::new();
     loop {
         let [mark, kind] = file.array()?;
         if mark != 0xff {
             return None;
         }
         if kind == 0xd9 {
-            return (scanned && file.0.is_empty()).then_some(size?);
+            return (scans > 0 && file.0.is_empty()).then_some(size?);
         }
         let length = u16::from_be_bytes(file.array()?) as usize;
         let body = file.take(length.checked_sub(2)?)?;
         match kind {
-            0xe0..=0xef if is_plain_app_part(kind, body) => {}
+            0xe0..=0xef if is_plain_app_part(kind, body) && !seen.contains(&kind) => {
+                seen.push(kind);
+            }
             // Baseline, extended and progressive.
             0xc0..=0xc2 if size.is_none() && body.len() >= 6 => {
                 let parts = body[5];
@@ -240,19 +257,30 @@ fn jpeg(data: &[u8]) -> Option<(u32, u32)> {
                 let side = |at: usize| u32::from(u16::from_be_bytes([body[at], body[at + 1]]));
                 size = Some((side(3), side(1)));
             }
-            0xc4 if tables_fit(body, |table| {
-                Some(17 + table.get(1..17)?.iter().map(|&n| n as usize).sum::<usize>())
-            }) => {}
-            0xdb if tables_fit(body, |table| {
-                Some(if table[0] >> 4 == 0 { 65 } else { 129 })
-            }) => {}
-            0xdd if body.len() == 2 => {}
+            0xc4 => {
+                code_tables += count_tables(body, |table| {
+                    Some(17 + table.get(1..17)?.iter().map(|&n| n as usize).sum::<usize>())
+                })?;
+                if code_tables > MAX_CODE_TABLES {
+                    return None;
+                }
+            }
+            0xdb => {
+                colour_tables += count_tables(body, |table| {
+                    Some(if table[0] >> 4 == 0 { 65 } else { 129 })
+                })?;
+                if colour_tables > MAX_COLOUR_TABLES {
+                    return None;
+                }
+            }
+            0xdd if body.len() == 2 && !seen.contains(&kind) => seen.push(kind),
             0xda if size.is_some()
+                && scans < MAX_SCANS
                 && body.first().is_some_and(|&parts| {
                     (1..=3).contains(&parts) && body.len() == 4 + 2 * parts as usize
                 }) =>
             {
-                scanned = true;
+                scans += 1;
                 skip_scan(&mut file)?;
             }
             _ => return None,
@@ -271,18 +299,14 @@ fn is_plain_app_part(kind: u8, body: &[u8]) -> bool {
     }
 }
 
-/// Whether a segment is filled exactly by its tables.
-fn tables_fit(mut body: &[u8], length: impl Fn(&[u8]) -> Option<usize>) -> bool {
-    if body.is_empty() {
-        return false;
-    }
+/// How many tables a segment holds. None unless they fill it exactly.
+fn count_tables(mut body: &[u8], length: impl Fn(&[u8]) -> Option<usize>) -> Option<usize> {
+    let mut count = 0;
     while !body.is_empty() {
-        let Some(rest) = length(body).and_then(|length| body.get(length..)) else {
-            return false;
-        };
-        body = rest;
+        body = body.get(length(body)?..)?;
+        count += 1;
     }
-    true
+    (count > 0).then_some(count)
 }
 
 /// Moves to the next marker after the compressed pixels.
@@ -477,6 +501,57 @@ mod tests {
         let mut preview = jpeg.clone();
         (preview[5], preview[18], preview[19]) = (19, 1, 1);
         assert_eq!(check(&insert(&preview, 20, &[1, 2, 3])), None);
+    }
+
+    /// The first segment of a kind, whole. Fails on the scan, which goes on after it.
+    fn segment(jpeg: &[u8], kind: u8) -> Vec<u8> {
+        let at = jpeg.windows(2).position(|two| two == [0xff, kind]).unwrap();
+        let length = u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]) as usize;
+        jpeg[at..at + 2 + length].to_vec()
+    }
+
+    #[test]
+    fn a_jpeg_has_few_scans_and_tables() {
+        for picture in [JPEG, PROGRESSIVE] {
+            let jpeg = bytes(picture);
+            let end = jpeg.len() - 2;
+            // Another pass over the picture, with a little data behind it.
+            let scan = [segment(&jpeg, 0xda), vec![1, 2, 3]].concat();
+            let own = jpeg.windows(2).filter(|two| two == &[0xff, 0xda]).count();
+            let with = |count: usize| insert(&jpeg, end, &scan.repeat(count - own));
+            assert!(check(&with(20)).is_some());
+            assert_eq!(check(&with(21)), None);
+            assert_eq!(clean(&with(21)), None);
+
+            for kind in [0xc4, 0xdb] {
+                let table = segment(&jpeg, kind);
+                assert!(check(&insert(&jpeg, end, &table)).is_some(), "{kind:x}");
+                let many = insert(&jpeg, end, &table.repeat(24));
+                assert_eq!(check(&many), None, "{kind:x}");
+                assert_eq!(clean(&many), None, "{kind:x}");
+            }
+            let restart = [0xff, 0xdd, 0, 4, 0, 0];
+            assert!(check(&insert(&jpeg, end, &restart)).is_some());
+            assert_eq!(check(&insert(&jpeg, end, &restart.repeat(2))), None);
+            let twice = segment(&jpeg, 0xe0);
+            assert_eq!(check(&insert(&jpeg, end, &twice)), None);
+        }
+    }
+
+    #[test]
+    fn a_png_has_each_part_once() {
+        let png = bytes(PNG);
+        for (kind, body) in [
+            (b"PLTE", &[0; 3][..]),
+            (b"tRNS", &[0; 2]),
+            (b"sRGB", &[0]),
+            (b"gAMA", &[0; 4]),
+            (b"sBIT", &[8; 4]),
+        ] {
+            let part = png_part(kind, body);
+            assert!(check(&insert(&png, 33, &part)).is_some(), "{kind:?}");
+            assert_eq!(check(&insert(&png, 33, &part.repeat(2))), None, "{kind:?}");
+        }
     }
 
     #[test]

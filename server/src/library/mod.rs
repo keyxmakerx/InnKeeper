@@ -15,11 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{
     Json, Router,
-    body::Bytes,
-    extract::{
-        DefaultBodyLimit, FromRequestParts, Query, State,
-        rejection::{BytesRejection, QueryRejection},
-    },
+    extract::{DefaultBodyLimit, FromRequestParts, Query, State, rejection::QueryRejection},
     http::{HeaderName, StatusCode, header, request::Parts},
     routing::{get, post, put},
 };
@@ -33,7 +29,7 @@ use sha2::Sha256;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input};
+use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input, upload::Upload};
 use store::Publisher;
 
 /// Largest item, as JSON. Its text may be about half of this, because JSON
@@ -154,10 +150,8 @@ async fn delete_creator(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn publish(
-    publisher: Publisher,
-    Input(item): Input<Publish>,
-) -> Result<Json<Published>, ApiError> {
+async fn publish(publisher: Publisher, upload: Upload) -> Result<Json<Published>, ApiError> {
+    let item: Publish = upload.json()?;
     let listing = item.check().ok_or(ApiError(ErrorCode::BadRequest))?;
     Ok(Json(publisher.publish(&item, &listing).await?))
 }
@@ -172,17 +166,13 @@ async fn withdraw(
 
 async fn add_picture(
     publisher: Publisher,
-    body: Result<Bytes, BytesRejection>,
+    upload: Upload,
 ) -> Result<Json<LibraryPicture>, ApiError> {
-    let data = body.map_err(|error| {
-        ApiError(match error.status() {
-            StatusCode::PAYLOAD_TOO_LARGE => ErrorCode::TooLarge,
-            _ => ErrorCode::BadRequest,
-        })
-    })?;
-    let checked = inn_picture::check(&data).ok_or(ApiError(ErrorCode::BadRequest))?;
+    let checked = inn_picture::check(&upload.body).ok_or(ApiError(ErrorCode::BadRequest))?;
     let id = Uuid::new_v4();
-    publisher.add_picture(id, checked.format, &data).await?;
+    publisher
+        .add_picture(id, checked.format, &upload.body)
+        .await?;
     Ok(Json(LibraryPicture {
         id,
         width: checked.width,

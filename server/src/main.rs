@@ -10,7 +10,7 @@ use std::{
 use axum::Router;
 use innkeeper_server::{
     AppState, auth::Auth, config::Config, db, files, library, logging, routers,
-    secret::ServerSecret,
+    secret::ServerSecret, upload::Uploads,
 };
 use tokio::net::TcpListener;
 use tracing::Level;
@@ -58,6 +58,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     let state = AppState {
         db: db::open(&config.data_dir).await?,
         auth: Auth::new(&config, &secret),
+        uploads: Uploads::default(),
         secret,
     };
     let pool = state.db.clone();

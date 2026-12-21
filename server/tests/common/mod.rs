@@ -12,7 +12,9 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
-use innkeeper_server::{AppState, auth::Auth, config::Config, db, routers, secret::ServerSecret};
+use innkeeper_server::{
+    AppState, auth::Auth, config::Config, db, routers, secret::ServerSecret, upload::Uploads,
+};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
@@ -55,6 +57,7 @@ pub async fn inn(separate_admin: bool) -> Inn {
     let state = AppState {
         db: db::open(&data_dir).await.unwrap(),
         auth: Auth::new(&config, &secret),
+        uploads: Uploads::default(),
         secret,
     };
     let db = state.db.clone();

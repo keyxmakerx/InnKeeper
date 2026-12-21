@@ -10,7 +10,8 @@ use std::{collections::HashSet, hash::Hash};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use unicode_normalization::is_nfkc;
+use unicode_normalization::{char::is_combining_mark, is_nfkc};
+use unicode_script::{Script, ScriptExtension, UnicodeScript};
 use uuid::Uuid;
 
 use crate::text::{is_line, is_tag, is_text};
@@ -369,16 +370,16 @@ fn no_repeats<T: Eq + Hash>(list: &[T]) -> bool {
 /// What makes two pen names the same: letters and digits, whatever their case.
 /// None if the name is not acceptable.
 ///
-/// It refuses letters in unusual forms, such as full width, and Latin, Greek and
-/// Cyrillic letters in one name, because those are ways to copy a name without
-/// anyone seeing it. Names within one script can still look alike, and so can a
+/// It refuses letters in unusual forms, such as full width, and letters of two
+/// scripts in one name, because those are ways to copy a name without anyone
+/// seeing it. Names within one script can still look alike, and so can a
 /// name written wholly in another script.
 pub fn pen_name_key(name: &str) -> Option<String> {
     let allowed = |c: char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '\'');
     if !is_line(name, 2, MAX_PEN_NAME)
         || !name.chars().all(allowed)
         || !is_nfkc(name)
-        || mixes_scripts(name)
+        || !is_one_script(name)
     {
         return None;
     }
@@ -390,21 +391,47 @@ pub fn pen_name_key(name: &str) -> Option<String> {
     (key.chars().count() >= 2).then_some(key)
 }
 
-fn mixes_scripts(name: &str) -> bool {
-    let mut scripts = name.chars().filter_map(|c| match c {
-        'a'..='z'
-        | 'A'..='Z'
-        | '\u{c0}'..='\u{2af}'
-        | '\u{1e00}'..='\u{1eff}'
-        | '\u{2c60}'..='\u{2c7f}'
-        | '\u{a722}'..='\u{a7ff}'
-        | '\u{ab30}'..='\u{ab64}' => Some('L'),
-        '\u{370}'..='\u{3ff}' | '\u{1f00}'..='\u{1fff}' => Some('G'),
-        '\u{400}'..='\u{52f}' | '\u{1c80}'..='\u{1c8f}' | '\u{a640}'..='\u{a69f}' => Some('C'),
-        _ => None,
-    });
-    let first = scripts.next();
-    scripts.any(|script| Some(script) != first)
+/// Scripts that one language writes together.
+const TOGETHER: [&[Script]; 3] = [
+    &[Script::Han, Script::Hiragana, Script::Katakana],
+    &[Script::Han, Script::Bopomofo],
+    &[Script::Han, Script::Hangul],
+];
+
+/// Whether the letters, digits and marks belong to one script, or to scripts
+/// written together. The digits 0 to 9 and the separators go with all.
+fn is_one_script(name: &str) -> bool {
+    let mut scripts = Vec::new();
+    let mut after_letter = false;
+    for c in name.chars() {
+        if c.is_ascii_digit() || !c.is_alphanumeric() {
+            after_letter = false;
+            continue;
+        }
+        let found = c.script_extension();
+        // Marks and letters shared between scripts would let a copy differ by
+        // little. And a mark behind a digit or a space has no letter to show
+        // that it belongs there.
+        let shared = matches!(c.script(), Script::Common | Script::Inherited);
+        if shared && found.contains_script(Script::Latin)
+            || is_combining_mark(c) && !after_letter
+            // Latin letters that look like a line, an exclamation mark, an
+            // apostrophe or a dot.
+            || matches!(c, '\u{1c0}'..='\u{1c3}' | '\u{a78b}' | '\u{a78c}' | '\u{a78f}')
+        {
+            return false;
+        }
+        after_letter = true;
+        scripts.push(found);
+    }
+    let all_in = |group: &[Script]| {
+        let fits = |found: &ScriptExtension| group.iter().any(|&one| found.contains_script(one));
+        scripts.iter().all(fits)
+    };
+    let Some(first) = scripts.first() else {
+        return true;
+    };
+    first.iter().any(|script| all_in(&[script])) || TOGETHER.into_iter().any(all_in)
 }
 
 #[cfg(test)]
@@ -583,6 +610,12 @@ mod tests {
             "Тихие чернила",
             "Ήσυχο μελάνι",
             "静かなインク",
+            "コーヒー 9",
+            "조용한 墨",
+            "安靜ㄇㄛ",
+            "नीली ९",
+            "הדיו השקט",
+            "Թանաք",
             "Ink 9",
         ] {
             assert!(pen_name_key(good).is_some(), "{good:?}");
@@ -599,6 +632,24 @@ mod tests {
             ("\u{1d410}uiet Ink", "mathematical letter"),
             ("Qu\u{456}et Ink", "Cyrillic letter"),
             ("Quiet \u{399}nk", "Greek letter"),
+            ("C\u{585}pper Ink", "Armenian letter"),
+            ("C\u{2c9f}pper Ink", "Coptic letter"),
+            ("\u{13df}opper Ink", "Cherokee letter"),
+            ("\u{a4da}opper Ink", "Lisu letter"),
+            ("Copper \u{a4f2}nk", "Lisu letter"),
+            ("C\u{3007}pper Ink", "Chinese zero"),
+            ("C\u{966}pper Ink", "Devanagari digit"),
+            ("C\u{ed0}pper Ink", "Lao digit"),
+            ("Copper \u{1c0}nk", "click"),
+            ("Copper Ink\u{1c3}", "click"),
+            ("Copper Ink\u{a78c}", "letter like an apostrophe"),
+            ("Copper Ink\u{2bc}", "letter like an apostrophe"),
+            ("Copper Ink\u{369}", "small letter above"),
+            ("Copper Ink\u{345}", "Greek mark"),
+            ("Copper Ink\u{5b4}", "Hebrew mark"),
+            ("Copper Ink\u{610}", "Arabic mark"),
+            ("Copper Ink\u{e31}", "Thai mark"),
+            ("1984\u{5b4}", "mark behind a digit"),
         ] {
             assert_eq!(pen_name_key(copy), None, "{how}");
         }

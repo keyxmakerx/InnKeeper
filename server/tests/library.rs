@@ -3,14 +3,25 @@
 #[allow(dead_code)]
 mod common;
 
-use std::time::Duration;
+use std::{
+    convert::Infallible,
+    pin::Pin,
+    task::{Context, Poll},
+    time::Duration,
+};
 
-use axum::http::Method;
+use axum::{
+    body::{Body, Bytes, HttpBody},
+    http::{Method, Request, header},
+};
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, Inn, inn, sign_up_body};
+use common::{Browser, Inn, ORIGIN, inn, sign_up_body};
+use http_body::Frame;
 use inn_protocol::{Correction, ErrorCode, LibraryLevel, ReportReason};
 use innkeeper_server::{auth::invites, error::ApiError, library, library::moderation};
 use serde_json::{Value, json};
+use tokio::{sync::mpsc, task::JoinHandle, time};
+use tower::ServiceExt;
 use uuid::Uuid;
 
 /// Three by two pixels.
@@ -678,6 +689,96 @@ async fn the_library_accepts_nothing_above_its_highest_level() {
     };
     let answer = moderation::correct(&inn.db, &raise).await;
     assert_eq!(answer, Err(ApiError(ErrorCode::Forbidden)));
+
+    // What counts is the level that readers see, not the one the creator chose.
+    moderation::set_highest_level(&inn.db, LibraryLevel::Nsfw)
+        .await
+        .unwrap();
+    moderation::correct(&inn.db, &raise).await.unwrap();
+    let changed = update(draft(&pen, "Soren"), &tame["id"], 1);
+    assert_eq!(call(&mut wren, "publish", changed.clone()).await.0, 200);
+    moderation::set_highest_level(&inn.db, LibraryLevel::Sfw)
+        .await
+        .unwrap();
+    let again = update(changed, &tame["id"], 2);
+    assert_eq!(call(&mut wren, "publish", again).await.0, 403);
+}
+
+/// A body of which nothing ever arrives. Tells when the server waits for it.
+struct Silent(mpsc::UnboundedSender<()>);
+
+impl HttpBody for Silent {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        let _ = self.0.send(());
+        Poll::Pending
+    }
+}
+
+/// Starts an upload that never ends, and returns once the server waits for it.
+async fn hanging_upload(
+    inn: &Inn,
+    browser: &Browser,
+    method: Method,
+    path: &str,
+) -> JoinHandle<u16> {
+    let (sender, mut waiting) = mpsc::unbounded_channel();
+    let cookies: Vec<_> = browser
+        .cookies
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    let request = Request::builder()
+        .method(method)
+        .uri(format!("/api/library/{path}"))
+        .header(header::ORIGIN, ORIGIN)
+        .header(header::COOKIE, cookies.join("; "))
+        .body(Body::new(Silent(sender)))
+        .unwrap();
+    let app = inn.app.clone();
+    let answer = tokio::spawn(async move { app.oneshot(request).await.unwrap().status().as_u16() });
+    waiting.recv().await.unwrap();
+    answer
+}
+
+#[tokio::test]
+async fn a_user_has_two_uploads_at_once_and_a_minute_for_each() {
+    let inn = inn(false).await;
+    let (mut wren, _, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
+    let (mut osric, _, other) = creator(&inn, "osric@inn.example", "Loud Ink").await;
+    let first = hanging_upload(&inn, &wren, Method::POST, "publish").await;
+    let second = hanging_upload(&inn, &wren, Method::PUT, "pictures").await;
+
+    let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
+    let answer = wren
+        .send_bytes(Method::PUT, "/api/library/pictures", picture)
+        .await;
+    assert_eq!(answer.0, 429);
+    let mirelle = draft(&pen, "Mirelle");
+    assert_eq!(call(&mut wren, "publish", mirelle.clone()).await.0, 429);
+    let soren = draft(&other, "Soren");
+    assert_eq!(call(&mut osric, "publish", soren).await.0, 200);
+
+    // Someone who gives up makes room at once.
+    second.abort();
+    assert!(second.await.unwrap_err().is_cancelled());
+    assert_eq!(call(&mut wren, "publish", mirelle.clone()).await.0, 200);
+
+    let second = hanging_upload(&inn, &wren, Method::PUT, "pictures").await;
+    time::pause();
+    time::advance(Duration::from_secs(59)).await;
+    assert!(!first.is_finished() && !second.is_finished());
+    time::advance(Duration::from_secs(2)).await;
+    assert_eq!((first.await.unwrap(), second.await.unwrap()), (400, 400));
+    time::resume();
+    for _ in 0..3 {
+        upload(&mut wren).await;
+    }
 }
 
 #[tokio::test]

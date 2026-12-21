@@ -11,6 +11,7 @@ pub mod library;
 pub mod logging;
 pub mod secret;
 pub mod security;
+pub mod upload;
 
 use std::path::Path;
 
@@ -34,6 +35,7 @@ use crate::{
     error::ApiError,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
+    upload::Uploads,
 };
 
 #[derive(Debug, Clone)]
@@ -41,6 +43,7 @@ pub struct AppState {
     pub db: SqlitePool,
     pub secret: ServerSecret,
     pub auth: Auth,
+    pub uploads: Uploads,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.
