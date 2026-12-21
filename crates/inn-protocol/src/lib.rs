@@ -9,6 +9,8 @@ mod private;
 mod records;
 mod relay;
 mod server;
+mod story;
+pub mod text;
 
 pub use accounts::*;
 pub use error::*;
@@ -16,3 +18,4 @@ pub use private::*;
 pub use records::*;
 pub use relay::*;
 pub use server::*;
+pub use story::*;
