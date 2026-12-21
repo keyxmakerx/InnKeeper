@@ -3,7 +3,11 @@ use std::mem;
 use inn_protocol::{ChatEvent, FinishReason, ProviderKind, RelayErrorCode};
 use serde_json::Value;
 
-use crate::failure::from_json;
+use crate::{
+    Service,
+    failure::from_json,
+    tools::{Pending, keeps_reasoning, pack_state},
+};
 
 /// No service comes near this for one event. It keeps a broken or hostile one
 /// from filling the memory.
@@ -16,6 +20,7 @@ const MAX_EVENT_BYTES: usize = 1024 * 1024;
 /// `Done` or `Error` comes out, always last.
 pub struct ReplyParser {
     kind: ProviderKind,
+    model: String,
     /// The line still arriving. Bytes, because a cut can split a character.
     line: Vec<u8>,
     /// The data lines of the event still arriving.
@@ -23,18 +28,27 @@ pub struct ReplyParser {
     input_tokens: Option<u32>,
     output_tokens: Option<u32>,
     reason: Option<FinishReason>,
+    calls: Pending,
+    /// OpenRouter's reasoning notes, kept in case tool calls follow.
+    notes: Option<Vec<Value>>,
+    notes_bytes: usize,
     ended: bool,
 }
 
 impl ReplyParser {
-    pub fn new(kind: ProviderKind) -> Self {
+    /// `service` must be the one that was asked.
+    pub fn new(service: &Service) -> Self {
         Self {
-            kind,
+            kind: service.kind,
+            model: service.model.expose().clone(),
             line: Vec::new(),
             data: Vec::new(),
             input_tokens: None,
             output_tokens: None,
             reason: None,
+            calls: Pending::default(),
+            notes: keeps_reasoning(service).then(Vec::new),
+            notes_bytes: 0,
             ended: false,
         }
     }
@@ -113,13 +127,16 @@ impl ReplyParser {
             return;
         }
         match self.kind {
-            ProviderKind::OpenaiCompatible => self.openai(&value, events),
+            ProviderKind::OpenaiCompatible => self.openai(&value, data.len(), events),
             ProviderKind::Anthropic => self.anthropic(&value, events),
             ProviderKind::Gemini => self.gemini(&value, events),
         }
+        if !self.ended && self.calls.bytes() + self.notes_bytes > MAX_EVENT_BYTES {
+            self.fail(events);
+        }
     }
 
-    fn openai(&mut self, value: &Value, events: &mut Vec<ChatEvent>) {
+    fn openai(&mut self, value: &Value, data_bytes: usize, events: &mut Vec<ChatEvent>) {
         // Usage can come in a last piece that has no choices.
         let usage = &value["usage"];
         self.count(&usage["prompt_tokens"], &usage["completion_tokens"]);
@@ -139,7 +156,21 @@ impl ReplyParser {
                 reasoning(events, text.unwrap_or_default());
             }
         }
+        if let (Some(notes), Some(more)) = (&mut self.notes, delta["reasoning_details"].as_array())
+        {
+            self.notes_bytes += data_bytes;
+            notes.extend_from_slice(more);
+        }
         say(events, delta["content"].as_str());
+        for call in delta["tool_calls"].as_array().into_iter().flatten() {
+            let function = &call["function"];
+            self.calls.add(
+                call["index"].as_u64().unwrap_or_default(),
+                call["id"].as_str().unwrap_or_default(),
+                function["name"].as_str().unwrap_or_default(),
+                function["arguments"].as_str().unwrap_or_default(),
+            );
+        }
         if let Some(refusal) = delta["refusal"].as_str() {
             say(events, Some(refusal));
             self.reason = Some(FinishReason::Refused);
@@ -149,6 +180,7 @@ impl ReplyParser {
                 "stop" => FinishReason::Stop,
                 "length" => FinishReason::Length,
                 "content_filter" => FinishReason::Refused,
+                "tool_calls" => FinishReason::ToolCalls,
                 _ => FinishReason::Other,
             };
             // A refusal ends with an ordinary "stop".
@@ -171,11 +203,26 @@ impl ReplyParser {
                 .sum();
                 self.count(&read.into(), &usage["output_tokens"]);
             }
-            "content_block_start" => say(events, value["content_block"]["text"].as_str()),
+            "content_block_start" => {
+                let block = &value["content_block"];
+                say(events, block["text"].as_str());
+                if block["type"] == "tool_use" {
+                    self.calls.add(
+                        value["index"].as_u64().unwrap_or_default(),
+                        block["id"].as_str().unwrap_or_default(),
+                        block["name"].as_str().unwrap_or_default(),
+                        "",
+                    );
+                }
+            }
             "content_block_delta" => {
                 let delta = &value["delta"];
                 say(events, delta["text"].as_str());
                 reasoning(events, delta["thinking"].as_str().unwrap_or_default());
+                if let Some(piece) = delta["partial_json"].as_str() {
+                    let index = value["index"].as_u64().unwrap_or_default();
+                    self.calls.add(index, "", "", piece);
+                }
             }
             "message_delta" => {
                 // A running total, not an addition.
@@ -185,6 +232,7 @@ impl ReplyParser {
                         "end_turn" | "stop_sequence" => FinishReason::Stop,
                         "max_tokens" | "model_context_window_exceeded" => FinishReason::Length,
                         "refusal" => FinishReason::Refused,
+                        "tool_use" => FinishReason::ToolCalls,
                         _ => FinishReason::Other,
                     });
                 }
@@ -209,7 +257,16 @@ impl ReplyParser {
             .into_iter()
             .flatten()
         {
-            if part["thought"] == true {
+            if let Some(call) = part.get("functionCall") {
+                self.calls.add_whole(
+                    call["id"].as_str().unwrap_or_default(),
+                    call["name"].as_str().unwrap_or_default(),
+                    &call["args"],
+                );
+                if let Some(signature) = part.get("thoughtSignature") {
+                    self.calls.note(pack_state(&self.model, signature.clone()));
+                }
+            } else if part["thought"] == true {
                 reasoning(events, part["text"].as_str().unwrap_or_default());
             } else {
                 say(events, part["text"].as_str());
@@ -245,6 +302,21 @@ impl ReplyParser {
     }
 
     fn done(&mut self, events: &mut Vec<ChatEvent>) {
+        if !self.calls.is_empty() {
+            match (self.reason, self.calls.finish()) {
+                // Cut short or refused: the calls were not meant to happen.
+                (Some(FinishReason::Length | FinishReason::Refused), _) => {}
+                (_, Some(mut calls)) => {
+                    if let Some(notes) = self.notes.take().filter(|notes| !notes.is_empty()) {
+                        calls[0].state = Some(pack_state(&self.model, notes.into()));
+                    }
+                    events.extend(calls.into_iter().map(ChatEvent::ToolCall));
+                    // Gemini and some local servers end this with "stop".
+                    self.reason = Some(FinishReason::ToolCalls);
+                }
+                (_, None) => return self.fail(events),
+            }
+        }
         if self.input_tokens.is_some() || self.output_tokens.is_some() {
             events.push(ChatEvent::Usage {
                 input_tokens: self.input_tokens.unwrap_or_default(),
@@ -288,7 +360,10 @@ fn clamp(tokens: u64) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use inn_protocol::ToolCall;
+
     use super::*;
+    use crate::service::service;
 
     const OPENROUTER: &str = include_str!("../tests/replies/openrouter.txt");
     const OLLAMA: &str = include_str!("../tests/replies/ollama.txt");
@@ -318,8 +393,13 @@ mod tests {
         }
     }
 
+    /// OpenRouter's address, because it takes one more path through the parser.
+    fn parser(kind: ProviderKind) -> ReplyParser {
+        ReplyParser::new(&service(kind, "https://openrouter.ai/api/v1", "m"))
+    }
+
     fn read(kind: ProviderKind, reply: &str) -> Vec<ChatEvent> {
-        let mut parser = ReplyParser::new(kind);
+        let mut parser = parser(kind);
         let mut events = parser.push(reply.as_bytes());
         events.extend(parser.finish());
         assert!(parser.ended());
@@ -381,7 +461,7 @@ mod tests {
         ] {
             assert_eq!(read(kind, reply), expected, "{name}");
             assert_eq!(read(kind, &reply.replace('\n', "\r\n")), expected, "{name}");
-            let mut parser = ReplyParser::new(kind);
+            let mut parser = parser(kind);
             let mut events = Vec::new();
             for byte in reply.as_bytes() {
                 events.extend(parser.push(&[*byte]));
@@ -428,7 +508,7 @@ mod tests {
                 RelayErrorCode::TimedOut,
             ),
         ] {
-            let mut parser = ReplyParser::new(kind);
+            let mut parser = parser(kind);
             let events = parser.push(format!("{reply}\n\ndata: [DONE]\n\n").as_bytes());
             assert!(
                 matches!(&events[..], [ChatEvent::Error { code, detail: Some(_) }] if *code == expected),
@@ -471,7 +551,7 @@ mod tests {
 
     #[test]
     fn an_endless_line_is_cut_off() {
-        let mut parser = ReplyParser::new(ProviderKind::OpenaiCompatible);
+        let mut parser = parser(ProviderKind::OpenaiCompatible);
         let piece = vec![b'x'; 64 * 1024];
         let mut events = Vec::new();
         for _ in 0..64 {
@@ -479,5 +559,86 @@ mod tests {
         }
         assert_eq!(events.len(), 1);
         assert!(parser.line.len() <= MAX_EVENT_BYTES + piece.len());
+    }
+
+    fn asks(id: &str, arguments: &str, state: Option<&str>) -> ChatEvent {
+        ChatEvent::ToolCall(ToolCall {
+            id: id.into(),
+            name: "search".into(),
+            arguments: arguments.to_owned().into(),
+            state: state.map(|state| state.to_owned().into()),
+        })
+    }
+
+    #[test]
+    fn tool_calls_come_out_whole() {
+        let (tea, rain) = (r#"{"text":"tea"}"#, r#"{"text":"rain"}"#);
+        let notes = r#"{"model":"m","value":[{"data":"xyz","type":"reasoning.encrypted"}]}"#;
+        let signed = r#"{"model":"m","value":"SigA"}"#;
+        for (name, kind, reply, expected) in [
+            (
+                "pieces, with notes",
+                ProviderKind::OpenaiCompatible,
+                include_str!("../tests/replies/openrouter-tools.txt"),
+                vec![asks("call_1", tea, Some(notes)), asks("call_2", rain, None)],
+            ),
+            (
+                "whole, all counted as the first, ended by stop",
+                ProviderKind::OpenaiCompatible,
+                include_str!("../tests/replies/ollama-tools.txt"),
+                vec![asks("call_1", tea, None), asks("call_2", rain, None)],
+            ),
+            (
+                "anthropic",
+                ProviderKind::Anthropic,
+                include_str!("../tests/replies/anthropic-tools.txt"),
+                vec![
+                    delta("Looking."),
+                    asks("toolu_1", tea, None),
+                    asks("toolu_2", "{}", None),
+                ],
+            ),
+            (
+                "gemini",
+                ProviderKind::Gemini,
+                include_str!("../tests/replies/gemini-tools.txt"),
+                vec![asks("fc_1", tea, Some(signed)), asks("call_1", rain, None)],
+            ),
+        ] {
+            let mut events = read(kind, reply);
+            assert_eq!(events.pop(), Some(done(FinishReason::ToolCalls)), "{name}");
+            assert!(
+                matches!(events.pop(), Some(ChatEvent::Usage { .. })),
+                "{name}"
+            );
+            assert_eq!(events, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn half_a_tool_call_is_never_passed_on() {
+        let reply = |arguments: &str, reason: &str| {
+            format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"tool_calls\":[{{\"index\":0,\"id\":\"1\",\
+                 \"function\":{{\"name\":\"search\",\"arguments\":\"{arguments}\"}}}}]}},\
+                 \"finish_reason\":\"{reason}\"}}]}}\n\ndata: [DONE]\n\n"
+            )
+        };
+        let events =
+            |arguments, reason| read(ProviderKind::OpenaiCompatible, &reply(arguments, reason));
+        for arguments in ["{", "{}"] {
+            assert_eq!(events(arguments, "length"), [done(FinishReason::Length)]);
+        }
+        assert_eq!(
+            events("{}", "content_filter"),
+            [done(FinishReason::Refused)]
+        );
+        for arguments in ["{", "[]", "3"] {
+            let events = events(arguments, "tool_calls");
+            assert!(
+                matches!(events[..], [ChatEvent::Error { .. }]),
+                "{arguments}"
+            );
+        }
     }
 }

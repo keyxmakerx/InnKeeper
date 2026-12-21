@@ -12,7 +12,7 @@ documentation and are not recordings.
 | Ollama | [OpenAI format](https://docs.ollama.com/api/openai-compatibility.md), [allowed web addresses](https://docs.ollama.com/faq.md) |
 | llama.cpp | [Server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) |
 | Anthropic | [Streaming](https://platform.claude.com/docs/en/api/messages-streaming), [stop reasons](https://platform.claude.com/docs/en/api/handling-stop-reasons.md) |
-| Gemini | [Generate content](https://ai.google.dev/api/generate-content), [errors](https://aistudio.google.com/docs/api-errors?generate-content=true) |
+| Gemini | [Generate content](https://ai.google.dev/api/generate-content), [errors](https://aistudio.google.com/docs/api-errors?generate-content=true), [tools](https://ai.google.dev/gemini-api/docs/generate-content/function-calling.md.txt), [signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures) |
 
 ## Choices that are easy to undo by accident
 
@@ -35,6 +35,23 @@ documentation and are not recordings.
 - **A refusal is shown as one.** Anthropic can retry on another model, but that
   would send the text to a model the user did not pick.
 - **The key is never in the address.** Gemini's examples put it there.
+
+## Tool calls
+
+Nothing here or on the server runs a tool. A finished call comes out as one
+event, and the browser decides what to do with it.
+
+- **Calls come out only when they are complete.** Those of a reply that was cut
+  short or refused are dropped. Arguments that are not a JSON object are an error.
+- **`ToolCall::state` must be sent back unchanged.** Gemini 3 refuses to go on
+  without its signature, and OpenRouter wants its reasoning notes back. The state
+  names its model, so switching models in between is safe: Gemini then gets the
+  placeholder its documentation allows.
+- **Anthropic's thinking blocks are not kept.** They are optional, and sending
+  them back after any change to the chat is refused.
+- **Every call needs an answer** right after it, or Anthropic and OpenAI refuse
+  the request. Whoever shortens a chat must cut before the call, not after it.
+- Some local servers number every call 0 or end with `stop`. Both are handled.
 
 ## Privacy switches
 

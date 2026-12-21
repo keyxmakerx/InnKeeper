@@ -12,6 +12,7 @@ mod models;
 mod reply;
 mod request;
 mod service;
+mod tools;
 
 pub use failure::failure;
 pub use models::{ModelInfo, models_call, parse_models};

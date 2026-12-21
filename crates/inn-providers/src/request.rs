@@ -1,7 +1,9 @@
-use inn_protocol::{ChatMessage, ChatParams, ChatRole, Private, ProviderKind};
+use inn_protocol::{
+    ChatMessage, ChatParams, ChatRole, Private, ProviderKind, ToolCall, ToolDefinition,
+};
 use serde_json::{Value, json};
 
-use crate::{Caller, HttpCall, Method, Service};
+use crate::{Caller, HttpCall, Method, Service, tools};
 
 /// Anthropic requires a limit. This one leaves room for hidden thinking, which
 /// counts towards it.
@@ -18,23 +20,24 @@ pub fn chat_call(
     service: &Service,
     messages: &[ChatMessage],
     params: &ChatParams,
+    tools: &[ToolDefinition],
     caller: Caller,
 ) -> HttpCall {
     let (path, body) = match service.kind {
         ProviderKind::OpenaiCompatible => (
             "/chat/completions".to_owned(),
-            openai(service, messages, params),
+            openai(service, messages, params, tools),
         ),
         ProviderKind::Anthropic => (
             "/v1/messages".to_owned(),
-            anthropic(service, messages, params),
+            anthropic(service, messages, params, tools),
         ),
         ProviderKind::Gemini => (
             format!(
                 "/models/{}:streamGenerateContent?alt=sse",
                 path_segment(service.model.expose())
             ),
-            gemini(messages, params),
+            gemini(service, messages, params, tools),
         ),
     };
     let mut headers = service.headers(caller);
@@ -47,15 +50,28 @@ pub fn chat_call(
     }
 }
 
-fn openai(service: &Service, messages: &[ChatMessage], params: &ChatParams) -> Value {
+fn openai(
+    service: &Service,
+    messages: &[ChatMessage],
+    params: &ChatParams,
+    tools: &[ToolDefinition],
+) -> Value {
     let openai = service.is_at("api.openai.com");
     let openrouter = service.is_at("openrouter.ai");
     let messages: Vec<Value> = spoken(messages)
-        .map(|(role, text)| {
-            let role = match role {
+        .map(|message| {
+            let text = message.content.expose();
+            let role = match message.role {
                 ChatRole::System => "system",
                 ChatRole::User => "user",
+                ChatRole::Assistant if !message.tool_calls.is_empty() => {
+                    return tools::openai_calls(service, text, &message.tool_calls);
+                }
                 ChatRole::Assistant => "assistant",
+                ChatRole::Tool => {
+                    let id = &message.tool_call_id;
+                    return json!({ "role": "tool", "tool_call_id": id, "content": text });
+                }
             };
             json!({ "role": role, "content": text })
         })
@@ -66,6 +82,19 @@ fn openai(service: &Service, messages: &[ChatMessage], params: &ChatParams) -> V
         "stream": true,
         "stream_options": { "include_usage": true },
     });
+    if !tools.is_empty() {
+        let list = tools.iter().map(|tool| {
+            json!({
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.parameters,
+                },
+            })
+        });
+        body["tools"] = list.collect();
+    }
     if openai {
         body["store"] = json!(false);
     }
@@ -93,13 +122,27 @@ fn openai(service: &Service, messages: &[ChatMessage], params: &ChatParams) -> V
     body
 }
 
-fn anthropic(service: &Service, messages: &[ChatMessage], params: &ChatParams) -> Value {
+fn anthropic(
+    service: &Service,
+    messages: &[ChatMessage],
+    params: &ChatParams,
+    tools: &[ToolDefinition],
+) -> Value {
     let (system, turns) = alternate(messages);
     let messages: Vec<Value> = turns
         .into_iter()
-        .map(|(user, text)| {
-            let role = if user { "user" } else { "assistant" };
-            json!({ "role": role, "content": text })
+        .map(|turn| {
+            let role = if turn.user { "user" } else { "assistant" };
+            // Plain text is most of a chat, and needs no list around it.
+            if let [Block::Text(text)] = &turn.blocks[..] {
+                return json!({ "role": role, "content": text });
+            }
+            let blocks = turn.blocks.iter().map(|block| match block {
+                Block::Text(text) => json!({ "type": "text", "text": text }),
+                Block::Call(call) => tools::anthropic_call(call),
+                Block::Result(call, text) => tools::anthropic_result(call, text),
+            });
+            json!({ "role": role, "content": blocks.collect::<Value>() })
         })
         .collect();
     let mut body = json!({
@@ -110,6 +153,16 @@ fn anthropic(service: &Service, messages: &[ChatMessage], params: &ChatParams) -
     });
     if !system.is_empty() {
         body["system"] = json!(system);
+    }
+    if !tools.is_empty() {
+        let list = tools.iter().map(|tool| {
+            json!({
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": tool.parameters,
+            })
+        });
+        body["tools"] = list.collect();
     }
     if service.accepts().sampling {
         // The range stops at 1, and Claude 4.5 refuses both settings together.
@@ -124,13 +177,24 @@ fn anthropic(service: &Service, messages: &[ChatMessage], params: &ChatParams) -
     body
 }
 
-fn gemini(messages: &[ChatMessage], params: &ChatParams) -> Value {
+fn gemini(
+    service: &Service,
+    messages: &[ChatMessage],
+    params: &ChatParams,
+    tools: &[ToolDefinition],
+) -> Value {
     let (system, turns) = alternate(messages);
     let contents: Vec<Value> = turns
         .into_iter()
-        .map(|(user, text)| {
-            let role = if user { "user" } else { "model" };
-            json!({ "role": role, "parts": [{ "text": text }] })
+        .map(|turn| {
+            let role = if turn.user { "user" } else { "model" };
+            let mut first = true;
+            let parts = turn.blocks.iter().map(|block| match block {
+                Block::Text(text) => json!({ "text": text }),
+                Block::Call(call) => tools::gemini_call(service, call, std::mem::take(&mut first)),
+                Block::Result(call, text) => tools::gemini_result(call, text),
+            });
+            json!({ "role": role, "parts": parts.collect::<Value>() })
         })
         .collect();
     let mut config = json!({});
@@ -149,42 +213,103 @@ fn gemini(messages: &[ChatMessage], params: &ChatParams) -> Value {
     if !system.is_empty() {
         body["systemInstruction"] = json!({ "parts": [{ "text": system }] });
     }
+    if !tools.is_empty() {
+        let list = tools.iter().map(|tool| {
+            json!({
+                "name": tool.name,
+                "description": tool.description,
+                "parametersJsonSchema": tool.parameters,
+            })
+        });
+        body["tools"] = json!([{ "functionDeclarations": list.collect::<Value>() }]);
+    }
     body
 }
 
-/// Services refuse empty messages.
-fn spoken(messages: &[ChatMessage]) -> impl Iterator<Item = (ChatRole, &str)> {
-    messages
-        .iter()
-        .map(|message| (message.role, message.content.expose().as_str()))
-        .filter(|(_, text)| !text.trim().is_empty())
+/// Services refuse empty messages. A tool may well answer nothing, though.
+fn spoken(messages: &[ChatMessage]) -> impl Iterator<Item = &ChatMessage> {
+    messages.iter().filter(|message| {
+        message.role == ChatRole::Tool
+            || !message.tool_calls.is_empty()
+            || !message.content.expose().trim().is_empty()
+    })
+}
+
+struct Turn<'a> {
+    user: bool,
+    blocks: Vec<Block<'a>>,
+}
+
+enum Block<'a> {
+    Text(String),
+    Call(&'a ToolCall),
+    /// What a tool answered, with the call that asked.
+    Result(&'a ToolCall, &'a str),
 }
 
 /// Splits off the opening instructions and merges the rest into turns that
-/// alternate, starting and ending with the user (`true`). Instructions further
-/// down have no place of their own in these formats, so they join the user's
-/// side where they stand.
-fn alternate(messages: &[ChatMessage]) -> (String, Vec<(bool, String)>) {
+/// alternate, starting and ending with the user. Instructions further down have
+/// no place of their own in these formats, so they join the user's side where
+/// they stand. So do the answers of tools, which come first in their turn.
+fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
     let mut system = String::new();
-    let mut turns: Vec<(bool, String)> = Vec::new();
-    for (role, text) in spoken(messages) {
-        if role == ChatRole::System && turns.is_empty() {
+    let mut turns: Vec<Turn> = Vec::new();
+    let mut calls: Vec<&ToolCall> = Vec::new();
+    for message in spoken(messages) {
+        let text = message.content.expose();
+        if message.role == ChatRole::System && turns.is_empty() {
             append(&mut system, text);
             continue;
         }
-        let user = role != ChatRole::Assistant;
+        let user = message.role != ChatRole::Assistant;
         if turns.is_empty() && !user {
-            turns.push((true, OPENING.to_owned()));
+            turns.push(Turn {
+                user: true,
+                blocks: vec![Block::Text(OPENING.to_owned())],
+            });
         }
-        match turns.last_mut() {
-            Some((last, so_far)) if *last == user => append(so_far, text),
-            _ => turns.push((user, text.to_owned())),
+        if turns.last().is_none_or(|turn| turn.user != user) {
+            turns.push(Turn {
+                user,
+                blocks: Vec::new(),
+            });
+        }
+        let Some(Turn { blocks, .. }) = turns.last_mut() else {
+            continue;
+        };
+        if message.role == ChatRole::Tool {
+            // An id may come back in a later step, so the newest call counts.
+            let id = message.tool_call_id.as_deref();
+            if let Some(call) = calls.iter().rfind(|call| Some(call.id.as_str()) == id) {
+                let results = |block: &Block| matches!(block, Block::Result(..));
+                let place = blocks.iter().take_while(|block| results(block)).count();
+                blocks.insert(place, Block::Result(call, text));
+            }
+            continue;
+        }
+        if !text.trim().is_empty() {
+            match blocks.last_mut() {
+                Some(Block::Text(so_far)) => append(so_far, text),
+                _ => blocks.push(Block::Text(text.to_owned())),
+            }
+        }
+        if message.role == ChatRole::Assistant {
+            blocks.extend(message.tool_calls.iter().map(Block::Call));
+            calls.extend(&message.tool_calls);
         }
     }
-    match turns.last() {
-        None => turns.push((true, OPENING.to_owned())),
-        Some((false, _)) => turns.push((true, CONTINUE.to_owned())),
-        Some(_) => {}
+    // An answer without its call leaves nothing behind.
+    turns.retain(|turn| !turn.blocks.is_empty());
+    let closing = match turns.last() {
+        None => Some(OPENING),
+        Some(turn) if !turn.user => Some(CONTINUE),
+        Some(_) => None,
+    };
+    if let Some(text) = closing {
+        turns.push(Turn {
+            user: true,
+            blocks: vec![Block::Text(text.to_owned())],
+        });
     }
     (system, turns)
 }
@@ -243,10 +368,7 @@ mod tests {
     const GOOGLE: &str = "https://generativelanguage.googleapis.com/v1beta";
 
     fn say(role: ChatRole, text: &str) -> ChatMessage {
-        ChatMessage {
-            role,
-            content: text.to_owned().into(),
-        }
+        ChatMessage::new(role, text)
     }
 
     fn scene() -> Vec<ChatMessage> {
@@ -283,7 +405,7 @@ mod tests {
     #[test]
     fn openai_compatible_requests_keep_every_message_in_place() {
         let local = service(ProviderKind::OpenaiCompatible, LOCAL, "llama");
-        let call = chat_call(&local, &scene(), &params(), Caller::Browser);
+        let call = chat_call(&local, &scene(), &params(), &[], Caller::Browser);
         assert_eq!(
             call.url.expose(),
             "http://localhost:11434/v1/chat/completions"
@@ -313,7 +435,13 @@ mod tests {
     #[test]
     fn privacy_switches_are_on_where_they_exist() {
         let openai = service(ProviderKind::OpenaiCompatible, OPENAI, "gpt-6-luna");
-        let sent = body(&chat_call(&openai, &scene(), &params(), Caller::Server));
+        let sent = body(&chat_call(
+            &openai,
+            &scene(),
+            &params(),
+            &[],
+            Caller::Server,
+        ));
         assert_eq!(sent["store"], false);
         assert_eq!(sent["max_completion_tokens"], 300);
         for refused in ["max_tokens", "temperature", "top_p", "stop", "provider"] {
@@ -321,7 +449,7 @@ mod tests {
         }
 
         let mut router = service(ProviderKind::OpenaiCompatible, OPENROUTER, "a/b");
-        let call = chat_call(&router, &scene(), &params(), Caller::Server);
+        let call = chat_call(&router, &scene(), &params(), &[], Caller::Server);
         assert_eq!(
             call.url.expose(),
             "https://openrouter.ai/api/v1/chat/completions"
@@ -333,18 +461,30 @@ mod tests {
         );
         assert_eq!(sent["stop"], json!(["a", "b", "c", "d"]));
         router.no_retention = false;
-        let sent = body(&chat_call(&router, &scene(), &params(), Caller::Browser));
+        let sent = body(&chat_call(
+            &router,
+            &scene(),
+            &params(),
+            &[],
+            Caller::Browser,
+        ));
         assert_eq!(sent.get("provider"), None);
 
         let gemini = service(ProviderKind::Gemini, GOOGLE, "gemini-3.8-flash");
-        let sent = body(&chat_call(&gemini, &scene(), &params(), Caller::Server));
+        let sent = body(&chat_call(
+            &gemini,
+            &scene(),
+            &params(),
+            &[],
+            Caller::Server,
+        ));
         assert_eq!(sent["store"], false);
     }
 
     #[test]
     fn anthropic_requests_alternate_and_start_with_the_user() {
         let claude = service(ProviderKind::Anthropic, CLAUDE, "claude-haiku-4-5");
-        let call = chat_call(&claude, &scene(), &params(), Caller::Browser);
+        let call = chat_call(&claude, &scene(), &params(), &[], Caller::Browser);
         assert_eq!(call.url.expose(), "https://api.anthropic.com/v1/messages");
         assert_eq!(header(&call, "x-api-key"), Some("sk-test"));
         assert_eq!(header(&call, "anthropic-version"), Some("2023-06-01"));
@@ -368,10 +508,16 @@ mod tests {
         );
 
         let newer = service(ProviderKind::Anthropic, CLAUDE, "claude-opus-5-6");
-        let call = chat_call(&newer, &scene(), &ChatParams::default(), Caller::Server);
+        let call = chat_call(
+            &newer,
+            &scene(),
+            &ChatParams::default(),
+            &[],
+            Caller::Server,
+        );
         assert_eq!(header(&call, direct), None);
         assert_eq!(body(&call)["max_tokens"], 16_000);
-        let sent = body(&chat_call(&newer, &scene(), &params(), Caller::Server));
+        let sent = body(&chat_call(&newer, &scene(), &params(), &[], Caller::Server));
         assert_eq!(sent.get("temperature"), None);
         assert_eq!(sent.get("top_p"), None);
     }
@@ -385,6 +531,7 @@ mod tests {
             &claude,
             &messages,
             &ChatParams::default(),
+            &[],
             Caller::Server,
         ));
         let last = sent["messages"].as_array().unwrap().last().unwrap();
@@ -395,6 +542,7 @@ mod tests {
             &claude,
             &messages[..1],
             &ChatParams::default(),
+            &[],
             Caller::Server,
         ));
         assert_eq!(sent["messages"][0]["content"], OPENING);
@@ -403,7 +551,7 @@ mod tests {
     #[test]
     fn gemini_requests_keep_the_key_out_of_the_address() {
         let gemini = service(ProviderKind::Gemini, GOOGLE, "models/gemini-3.8-flash");
-        let call = chat_call(&gemini, &scene(), &params(), Caller::Browser);
+        let call = chat_call(&gemini, &scene(), &params(), &[], Caller::Browser);
         assert_eq!(
             call.url.expose(),
             &format!("{GOOGLE}/models/gemini-3.8-flash:streamGenerateContent?alt=sse")
@@ -437,7 +585,7 @@ mod tests {
     #[test]
     fn a_model_name_cannot_change_the_address() {
         let odd = service(ProviderKind::Gemini, GOOGLE, "../x?key=1#é");
-        let call = chat_call(&odd, &scene(), &params(), Caller::Server);
+        let call = chat_call(&odd, &scene(), &params(), &[], Caller::Server);
         assert_eq!(
             call.url.expose(),
             &format!("{GOOGLE}/models/..%2Fx%3Fkey%3D1%23%C3%A9:streamGenerateContent?alt=sse")
@@ -449,8 +597,163 @@ mod tests {
         let mut local = service(ProviderKind::OpenaiCompatible, LOCAL, "llama");
         for key in [None, Some(" ".to_owned().into())] {
             local.key = key;
-            let call = chat_call(&local, &scene(), &params(), Caller::Browser);
+            let call = chat_call(&local, &scene(), &params(), &[], Caller::Browser);
             assert_eq!(header(&call, "authorization"), None);
+        }
+    }
+
+    fn call(id: &str, state: Option<Private<String>>) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: "search".into(),
+            arguments: r#"{"text":"tea"}"#.to_owned().into(),
+            state,
+        }
+    }
+
+    fn answer(id: &str, text: &str) -> ChatMessage {
+        ChatMessage {
+            tool_call_id: Some(id.into()),
+            ..say(ChatRole::Tool, text)
+        }
+    }
+
+    /// One step with two calls, answered.
+    fn errand(state: Option<Private<String>>) -> Vec<ChatMessage> {
+        vec![
+            say(ChatRole::User, "Find the tea."),
+            ChatMessage {
+                tool_calls: vec![call("a:1", state), call("b", None)],
+                ..say(ChatRole::Assistant, "")
+            },
+            say(ChatRole::System, "Be brief."),
+            answer("a:1", "Two cards."),
+            answer("b", ""),
+            answer("lost", "Nobody asked."),
+        ]
+    }
+
+    fn search() -> ToolDefinition {
+        ToolDefinition {
+            name: "search".into(),
+            description: "Finds cards.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": { "text": { "type": "string" } },
+                "required": ["text"],
+            }),
+        }
+    }
+
+    fn errand_body(service: &Service, state: Option<Private<String>>) -> Value {
+        body(&chat_call(
+            service,
+            &errand(state),
+            &ChatParams::default(),
+            &[search()],
+            Caller::Browser,
+        ))
+    }
+
+    #[test]
+    fn tools_in_the_openai_format() {
+        let details = json!([{ "type": "reasoning.encrypted", "data": "xyz" }]);
+        let state = tools::pack_state("a/b", details.clone());
+        let router = service(ProviderKind::OpenaiCompatible, OPENROUTER, "a/b");
+        let sent = errand_body(&router, Some(state.clone()));
+        let function = json!({ "name": "search", "arguments": r#"{"text":"tea"}"# });
+        assert_eq!(
+            sent["messages"][1],
+            json!({
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                    { "id": "a:1", "type": "function", "function": function },
+                    { "id": "b", "type": "function", "function": function },
+                ],
+                "reasoning_details": details,
+            })
+        );
+        assert_eq!(
+            sent["messages"][3],
+            json!({ "role": "tool", "tool_call_id": "a:1", "content": "Two cards." })
+        );
+        assert_eq!(
+            sent["tools"],
+            json!([{
+                "type": "function",
+                "function": {
+                    "name": "search",
+                    "description": "Finds cards.",
+                    "parameters": search().parameters,
+                },
+            }])
+        );
+        // Another model, or another service, gets no foreign notes.
+        for (url, model) in [(OPENROUTER, "c/d"), (LOCAL, "a/b")] {
+            let other = service(ProviderKind::OpenaiCompatible, url, model);
+            let sent = errand_body(&other, Some(state.clone()));
+            assert_eq!(sent["messages"][1].get("reasoning_details"), None);
+        }
+    }
+
+    #[test]
+    fn tools_in_the_anthropic_format() {
+        let claude = service(ProviderKind::Anthropic, CLAUDE, "claude-opus-5-6");
+        let sent = errand_body(&claude, None);
+        let input = json!({ "text": "tea" });
+        assert_eq!(
+            sent["messages"],
+            json!([
+                { "role": "user", "content": "Find the tea." },
+                { "role": "assistant", "content": [
+                    { "type": "tool_use", "id": "a_1", "name": "search", "input": input },
+                    { "type": "tool_use", "id": "b", "name": "search", "input": input },
+                ]},
+                { "role": "user", "content": [
+                    { "type": "tool_result", "tool_use_id": "a_1", "content": "Two cards." },
+                    { "type": "tool_result", "tool_use_id": "b", "content": "" },
+                    { "type": "text", "text": "Be brief." },
+                ]},
+            ])
+        );
+        assert_eq!(sent["tools"][0]["input_schema"], search().parameters);
+    }
+
+    #[test]
+    fn tools_in_the_gemini_format() {
+        let gemini = service(ProviderKind::Gemini, GOOGLE, "gemini-3.8-flash");
+        let own = tools::pack_state("gemini-3.8-flash", json!("signed"));
+        let foreign = tools::pack_state("gemini-2.5-pro", json!("signed"));
+        for (state, signature) in [
+            (Some(own), "signed"),
+            (Some(foreign), "skip_thought_signature_validator"),
+            (None, "skip_thought_signature_validator"),
+        ] {
+            let sent = errand_body(&gemini, state);
+            let args = json!({ "text": "tea" });
+            assert_eq!(
+                sent["contents"][1]["parts"],
+                json!([
+                    {
+                        "functionCall": { "id": "a:1", "name": "search", "args": args },
+                        "thoughtSignature": signature,
+                    },
+                    { "functionCall": { "id": "b", "name": "search", "args": args } },
+                ])
+            );
+            assert_eq!(
+                sent["contents"][2]["parts"][0],
+                json!({ "functionResponse": {
+                    "id": "a:1",
+                    "name": "search",
+                    "response": { "output": "Two cards." },
+                }})
+            );
+            assert_eq!(
+                sent["tools"][0]["functionDeclarations"][0]["parametersJsonSchema"],
+                search().parameters
+            );
         }
     }
 }
