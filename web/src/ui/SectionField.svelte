@@ -75,12 +75,13 @@
     running = undefined;
   }
 
-  function lock() {
+  // Also when Undo or another device locks it.
+  $effect(() => {
+    if (!section.locked) return;
     stop();
     asking = false;
     draft = undefined;
-    change({ locked: !section.locked });
-  }
+  });
 </script>
 
 <section class={{ locked: section.locked }} aria-label={named}>
@@ -99,11 +100,11 @@
       </button>
     {/if}
     {#if section.locked}
-      <button type="button" class="lock" aria-label="Locked. Unlock {named}" onclick={lock}>
+      <button type="button" class="lock" aria-label="Locked. Unlock {named}" onclick={() => change({ locked: !section.locked })}>
         <Icon name="lock" size={16} />Locked
       </button>
     {:else}
-      <IconButton icon="unlock" label="Lock {named}, so the assistant can’t change it" onclick={lock} />
+      <IconButton icon="unlock" label="Lock {named}, so the assistant can’t change it" onclick={() => change({ locked: !section.locked })} />
       <IconButton icon="close" label="Remove {named}" onclick={onremove} />
     {/if}
   </div>

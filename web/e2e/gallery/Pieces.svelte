@@ -57,8 +57,10 @@
     },
   ]);
 
-  const adjust: Adjust = async (section, wish) => {
+  const adjust: Adjust = async (section, wish, signal) => {
     if (wish === "fail") throw new Error("No answer");
+    // Answers only once it is stopped, as a service that ignores Stop would.
+    if (wish === "late") await new Promise((done) => signal.addEventListener("abort", done));
     return `${section.text} (${wish.toLowerCase()})`;
   };
 

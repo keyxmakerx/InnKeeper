@@ -64,6 +64,32 @@ test("a locked section cannot be changed, by hand or by the assistant", async ({
   await expect(section.getByRole("button", { name: "Remove What she hides" })).toHaveCount(0);
 });
 
+for (const [what, wish] of [["new wording", "Darker"], ["a running request", "late"]] as const) {
+  test(`${what} is dropped when Undo locks the section again`, async ({ page }) => {
+    await open(page, "/#library");
+    const section = page.getByRole("region", { name: "What she hides" });
+    const text = section.getByRole("textbox", { name: "What she hides, text" });
+    const before = await text.inputValue();
+    await section.getByRole("button", { name: "Locked. Unlock What she hides" }).click();
+    await section.getByRole("button", { name: "Adjust with AI" }).click();
+    await section.getByRole("textbox", { name: "What should change" }).fill(wish);
+    await page.keyboard.press("Enter");
+    if (wish === "late") await expect(section.getByText("Writing…")).toBeVisible();
+    else await expect(section.getByRole("button", { name: "Keep" })).toBeVisible();
+
+    await section.getByRole("button", { name: "Undo" }).click();
+    await expect(text).not.toBeEditable();
+    await expect(section.getByRole("group", { name: "New wording for What she hides" })).toHaveCount(0);
+    await expect(section.getByText("Writing…")).toHaveCount(0);
+
+    // Nor is it waiting there once the section is unlocked.
+    await section.getByRole("button", { name: "Locked. Unlock What she hides" }).click();
+    await expect(section.getByRole("button", { name: "Adjust with AI" })).toHaveAttribute("aria-expanded", "false");
+    await expect(section.getByRole("button", { name: "Keep" })).toHaveCount(0);
+    await expect(text).toHaveValue(before);
+  });
+}
+
 test("the assistant's text replaces nothing until it is kept", async ({ page }) => {
   await open(page, "/#library");
   const section = page.getByRole("region", { name: "How they talk" });
