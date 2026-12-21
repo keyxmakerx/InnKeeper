@@ -9,7 +9,6 @@
 //! do both themselves. Ids travel in bodies, because proxies log addresses.
 
 pub mod moderation;
-mod picture;
 mod store;
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -181,7 +180,7 @@ async fn add_picture(
             _ => ErrorCode::BadRequest,
         })
     })?;
-    let checked = picture::check(&data).ok_or(ApiError(ErrorCode::BadRequest))?;
+    let checked = inn_picture::check(&data).ok_or(ApiError(ErrorCode::BadRequest))?;
     let id = Uuid::new_v4();
     publisher.add_picture(id, checked.format, &data).await?;
     Ok(Json(LibraryPicture {

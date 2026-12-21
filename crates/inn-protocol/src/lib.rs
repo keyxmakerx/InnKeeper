@@ -10,6 +10,7 @@ mod private;
 mod records;
 mod relay;
 mod server;
+pub mod text;
 
 pub use accounts::*;
 pub use error::*;

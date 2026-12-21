@@ -1,3 +1,4 @@
+use inn_picture::Format;
 use inn_protocol::{
     CatalogueEntry, CataloguePage, Creator, ErrorCode, LibraryItem, MyLibrary, Publish, Published,
     Report, Revision, TakenDown,
@@ -7,7 +8,7 @@ use serde_json::Value;
 use sqlx::{Row, Sqlite, SqliteConnection, SqlitePool, Transaction, sqlite::SqliteRow};
 use uuid::Uuid;
 
-use super::{DAY, now, picture::Format, today};
+use super::{DAY, now, today};
 use crate::{auth::CurrentUser, error::ApiError};
 
 const MAX_CREATORS: i64 = 5;

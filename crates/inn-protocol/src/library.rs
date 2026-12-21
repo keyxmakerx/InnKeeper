@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::text::{is_line, is_tag, is_text};
+
 pub const MAX_NAME: usize = 100;
 pub const MAX_SUMMARY: usize = 300;
 pub const MAX_NOTE: usize = 500;
@@ -214,7 +216,7 @@ impl Publish {
             && is_line(&self.summary, 0, MAX_SUMMARY)
             && is_text(&self.note, MAX_NOTE)
             && self.tags.len() <= MAX_TAGS
-            && self.tags.iter().all(|tag| is_tag(tag))
+            && self.tags.iter().all(|tag| is_tag(tag, MAX_TAG))
             && no_repeats(&self.tags)
             && self.pictures.len() <= MAX_PICTURES
             && no_repeats(&self.pictures)
@@ -318,39 +320,6 @@ pub struct ReportedItem {
 fn no_repeats<T: Eq + Hash>(list: &[T]) -> bool {
     let mut seen = HashSet::new();
     list.iter().all(|one| seen.insert(one))
-}
-
-/// One line of text of `min` to `max` characters, without spaces at its ends.
-fn is_line(text: &str, min: usize, max: usize) -> bool {
-    let length = text.chars().count();
-    (min..=max).contains(&length)
-        && text.trim() == text
-        && !text.chars().any(|c| c.is_control() || is_hidden(c))
-}
-
-fn is_text(text: &str, max: usize) -> bool {
-    text.chars().count() <= max
-        && !text
-            .chars()
-            .any(|c| (c.is_control() && c != '\n' && c != '\t') || is_hidden(c))
-}
-
-/// Letters and digits, with single spaces or dashes between them.
-fn is_tag(tag: &str) -> bool {
-    is_line(tag, 1, MAX_TAG)
-        && tag.to_lowercase() == tag
-        && tag
-            .split([' ', '-'])
-            .all(|word| !word.is_empty() && word.chars().all(char::is_alphanumeric))
-}
-
-/// Characters that show nothing or reorder what is shown. They can hide
-/// instructions to an AI from the person who copies an item. The joiners that
-/// emoji and some scripts need are not among them.
-fn is_hidden(c: char) -> bool {
-    matches!(c,
-        '\u{200b}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-        | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}' | '\u{e0100}'..='\u{e01ef}')
 }
 
 /// What makes two pen names the same: letters and digits, whatever their case.

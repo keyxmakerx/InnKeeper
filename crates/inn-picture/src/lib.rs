@@ -1,10 +1,12 @@
-//! Checks that a published picture holds a picture and nothing else.
+//! Pictures that will be published hold a picture and nothing else.
 //!
 //! Photos can carry the place they were taken, and character cards carry their
-//! whole text inside a PNG. Browsers redraw every picture before sending it.
-//! This is the check for a browser that did not. It walks the parts of the file,
-//! accepts only those that are needed to show it, and never decodes pixels.
-//! It cannot find something hidden on purpose inside the pixel data.
+//! whole text inside a PNG. The browser redraws every picture so that only
+//! pixels remain, then calls [`clean`], because some browsers add a colour
+//! profile. The server calls [`check`], for a browser that did neither.
+//!
+//! Both walk the parts of the file and never decode pixels. They cannot find
+//! something hidden on purpose inside the pixel data.
 
 const MAX_SIDE: u32 = 4096;
 const MAX_PIXELS: u32 = 16 << 20;
@@ -55,6 +57,94 @@ pub fn check(data: &[u8]) -> Option<Checked> {
         width,
         height,
     })
+}
+
+/// Drops the parts that [`check`] refuses, without touching the pixels. None if
+/// what remains is still refused.
+///
+/// Only for pictures that were just redrawn. In any other, a dropped part may
+/// say which way up the picture is or what its colours mean.
+pub fn clean(data: &[u8]) -> Option<Vec<u8>> {
+    let cleaned = if data.starts_with(b"\x89PNG") {
+        clean_png(data)?
+    } else if data.starts_with(&[0xff, 0xd8]) {
+        clean_jpeg(data)?
+    } else {
+        clean_webp(data)?
+    };
+    check(&cleaned).map(|_| cleaned)
+}
+
+fn clean_png(data: &[u8]) -> Option<Vec<u8>> {
+    let mut file = Reader(data);
+    let mut kept = file.take(8)?.to_vec();
+    loop {
+        let whole = file.0;
+        let length = u32::from_be_bytes(file.array()?) as usize;
+        let kind: [u8; 4] = file.array()?;
+        file.take(length)?;
+        file.take(4)?;
+        if matches!(
+            &kind,
+            b"IHDR" | b"PLTE" | b"tRNS" | b"sRGB" | b"gAMA" | b"sBIT" | b"IDAT" | b"IEND"
+        ) {
+            kept.extend(&whole[..whole.len() - file.0.len()]);
+        }
+        if &kind == b"IEND" {
+            return Some(kept);
+        }
+    }
+}
+
+fn clean_jpeg(data: &[u8]) -> Option<Vec<u8>> {
+    let mut file = Reader(data);
+    let mut kept = file.take(2)?.to_vec();
+    loop {
+        let whole = file.0;
+        let [_, kind] = file.array()?;
+        if kind == 0xd9 {
+            kept.extend([0xff, 0xd9]);
+            return Some(kept);
+        }
+        let length = u16::from_be_bytes(file.array()?) as usize;
+        let body = file.take(length.checked_sub(2)?)?;
+        if kind == 0xda {
+            skip_scan(&mut file)?;
+        }
+        let keep = match kind {
+            0xe0..=0xef => is_plain_app_part(kind, body),
+            // A comment.
+            0xfe => false,
+            _ => true,
+        };
+        if keep {
+            kept.extend(&whole[..whole.len() - file.0.len()]);
+        }
+    }
+}
+
+fn clean_webp(data: &[u8]) -> Option<Vec<u8>> {
+    let mut file = Reader(data);
+    if file.take(4)? != b"RIFF" {
+        return None;
+    }
+    let length = u32::from_le_bytes(file.array()?) as usize;
+    file = Reader(file.take(length)?);
+    let mut kept = file.take(4)?.to_vec();
+    while !file.0.is_empty() {
+        let whole = file.0;
+        let (kind, _) = webp_part(&mut file)?;
+        if matches!(&kind, b"VP8X" | b"ALPH" | b"VP8 " | b"VP8L") {
+            let start = kept.len();
+            kept.extend(&whole[..whole.len() - file.0.len()]);
+            if &kind == b"VP8X" {
+                // Keep only the mark for transparency.
+                *kept.get_mut(start + 8)? &= 0x10;
+            }
+        }
+    }
+    let length = u32::try_from(kept.len()).ok()?.to_le_bytes();
+    Some([b"RIFF", &length[..], &kept].concat())
 }
 
 /// Takes pieces off the front of a file. Every step fails at the end of it.
@@ -140,10 +230,7 @@ fn jpeg(data: &[u8]) -> Option<(u32, u32)> {
         let length = u16::from_be_bytes(file.array()?) as usize;
         let body = file.take(length.checked_sub(2)?)?;
         match kind {
-            // JFIF, without the small preview it may hold.
-            0xe0 if body.len() == 14 && body.starts_with(b"JFIF\0") && body[12..] == [0, 0] => {}
-            // How the colours are stored.
-            0xee if body.len() == 12 && body.starts_with(b"Adobe") => {}
+            0xe0..=0xef if is_plain_app_part(kind, body) => {}
             // Baseline, extended and progressive.
             0xc0..=0xc2 if size.is_none() && body.len() >= 6 => {
                 let parts = body[5];
@@ -170,6 +257,17 @@ fn jpeg(data: &[u8]) -> Option<(u32, u32)> {
             }
             _ => return None,
         }
+    }
+}
+
+/// The two parts by other programs that hold nothing but technical details.
+fn is_plain_app_part(kind: u8, body: &[u8]) -> bool {
+    match kind {
+        // JFIF, without the small preview it may hold.
+        0xe0 => body.len() == 14 && body.starts_with(b"JFIF\0") && body[12..] == [0, 0],
+        // How the colours are stored.
+        0xee => body.len() == 12 && body.starts_with(b"Adobe"),
+        _ => false,
     }
 }
 
@@ -289,6 +387,10 @@ mod tests {
     const JPEG_EXIF: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/4QAoRXhpZgAATU0AKgAAAAgAAQEOAAIAAAAFAAAAGgAAAABoZXJlAAD/2wBDAKBueIx4ZKCMgoy0qqC+8P//8Nzc8P//////////////////////////////////////////////////////////2wBDAaq0tPDS8P//////////////////////////////////////////////////////////////////////////////wAARCAACAAMDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwBKKKKks//Z";
     const WEBP_EXIF: &str = "UklGRnQAAABXRUJQVlA4WAoAAAAIAAAAAgAAAQAAVlA4IC4AAADQAQCdASoDAAIAAUAmJaACdLoB+AADsAD+6Di/+YJX5Bu1D/7B384D84D+igAARVhJRiAAAABNTQAqAAAACAABAQ4AAgAAAAUAAAAaAAAAAGhlcmUAAA==";
 
+    // The same size, as Chromium writes a canvas. Both carry a colour profile.
+    const CANVAS_JPEG: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAACAAMDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdgAql/9k=";
+    const CANVAS_WEBP: &str = "UklGRiwCAABXRUJQVlA4WAoAAAAwAAAAAgAAAQAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZBTFBIBwAAAACAgICAgIAAVlA4IC4AAACQAQCdASoDAAIAAkA4JaACdLoAA5gA/u8pR/wG6+LaZf/dk//s4H/c4H84AAAA";
+
     const GOOD: [(&str, Format); 6] = [
         (PNG, Format::Png),
         (JPEG, Format::Jpeg),
@@ -403,5 +505,48 @@ mod tests {
             png[20..24].copy_from_slice(&height.to_be_bytes());
             assert_eq!(check(&png).is_some(), accepted, "{width} by {height}");
         }
+    }
+
+    #[test]
+    fn cleaning_leaves_a_plain_picture_as_it_is() {
+        for (picture, _) in GOOD {
+            assert_eq!(clean(&bytes(picture)), Some(bytes(picture)), "{picture}");
+        }
+    }
+
+    #[test]
+    fn cleaning_removes_all_that_is_refused() {
+        for (picture, plain) in [(JPEG_EXIF, Some(JPEG)), (CANVAS_JPEG, None)] {
+            let cleaned = clean(&bytes(picture)).unwrap();
+            assert!(check(&cleaned).is_some() && check(&bytes(picture)).is_none());
+            assert!(plain.is_none_or(|plain| cleaned == bytes(plain)));
+        }
+        for picture in [WEBP_EXIF, CANVAS_WEBP] {
+            let cleaned = clean(&bytes(picture)).unwrap();
+            assert!(check(&cleaned).is_some() && check(&bytes(picture)).is_none());
+            for name in [b"EXIF", b"ICCP"] {
+                assert!(!cleaned.windows(4).any(|part| part == name));
+            }
+        }
+        let png = bytes(PNG);
+        let card = insert(&png, 33, &png_part(b"tEXt", b"chara\0e30="));
+        assert_eq!(clean(&card), Some(png.clone()));
+        assert_eq!(clean(&[&png[..], b"more"].concat()), Some(png));
+    }
+
+    #[test]
+    fn a_damaged_file_is_never_cleaned_into_something_refused() {
+        for (picture, _) in GOOD {
+            let whole = bytes(picture);
+            for at in 0..whole.len() {
+                assert_eq!(clean(&whole[..at]), None, "{picture} cut to {at}");
+                let mut damaged = whole.clone();
+                damaged[at] ^= 0xff;
+                if let Some(cleaned) = clean(&damaged) {
+                    assert!(check(&cleaned).is_some(), "{picture} damaged at {at}");
+                }
+            }
+        }
+        assert_eq!(clean(b"<svg/>"), None);
     }
 }
