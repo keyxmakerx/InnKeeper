@@ -1,0 +1,481 @@
+// @vitest-environment node
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import type { Item } from "./index";
+import type { Record as WireRecord } from "../../protocol/Record";
+import { createVault, newRecoveryCode } from "../vault";
+import { lockAllTabs } from "../vault/lock";
+import { Device, type Person, rows, TestServer } from "./testing";
+
+let server: TestServer;
+let person: Person;
+let phone: Device;
+let laptop: Device;
+
+beforeAll(async () => {
+  server = await TestServer.start();
+}, 300_000);
+afterAll(() => server.stop());
+
+beforeEach(async () => {
+  person = await server.signUp();
+  phone = await Device.open(person);
+  laptop = await Device.open(person);
+});
+afterEach(() => {
+  phone.data.close();
+  laptop.data.close();
+});
+
+const offline = () => Promise.reject(new TypeError("no network"));
+const content = (item: Item | undefined) => (item?.state === "open" ? item.content : item?.state);
+
+async function bothSync(): Promise<void> {
+  await phone.data.sync();
+  await laptop.data.sync();
+  await phone.data.sync();
+}
+
+/** A record both devices have, then changed on each without the other knowing. */
+async function disagree(): Promise<string> {
+  const id = await phone.data.save({ collection: "character", content: "first" });
+  await bothSync();
+  await laptop.data.save({ id, collection: "character", content: "laptop" });
+  await laptop.data.sync();
+  await phone.data.save({ id, collection: "character", content: "phone" });
+  await phone.data.sync();
+  return id;
+}
+
+test("two browsers stay in step", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: { title: "The ferry" } });
+  const one = await phone.data.save({ collection: "message", parent: chat, content: "Hello" });
+  await bothSync();
+  expect(content(await laptop.data.get(chat))).toEqual({ title: "The ferry" });
+
+  await laptop.data.save({ id: one, collection: "message", parent: chat, content: "Hello there" });
+  await laptop.data.save({ collection: "message", parent: chat, content: "Good evening" });
+  await laptop.data.sync();
+  await phone.data.sync();
+  for (const { data } of [phone, laptop]) {
+    const messages = await data.list("message", chat);
+    expect(messages.map(content).sort()).toEqual(["Good evening", "Hello there"]);
+    expect(messages.every((message) => message.synced)).toBe(true);
+    expect(await data.unsent()).toBe(0);
+  }
+
+  await phone.data.remove(chat);
+  await bothSync();
+  expect(await laptop.data.list("chat")).toEqual([]);
+  expect(await laptop.data.list("message", chat)).toEqual([]);
+});
+
+test("changes made offline are kept across a reload and sent later", async () => {
+  phone.network = offline;
+  const id = await phone.data.save({ collection: "persona", content: "draft" });
+  await expect(phone.data.sync()).rejects.toMatchObject({ code: "offline" });
+  expect(phone.data.problem).toBe("offline");
+  phone.data.close();
+
+  phone = await Device.open(person, phone.storage);
+  expect(await phone.data.get(id)).toMatchObject({ content: "draft", synced: false });
+  await phone.data.save({ id, collection: "persona", content: "final" });
+  await bothSync();
+  expect(content(await laptop.data.get(id))).toBe("final");
+});
+
+test("a lost answer is not mistaken for another device's change", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "one" });
+  phone.network = async (send, init) => {
+    const response = await send();
+    return init?.method === "POST" ? offline() : response;
+  };
+  await expect(phone.data.sync()).rejects.toThrow();
+  await phone.data.save({ id, collection: "chat", content: "two" });
+  await expect(phone.data.sync()).rejects.toThrow();
+  await phone.data.save({ id, collection: "chat", content: "three" });
+  phone.network = (send) => send();
+  await bothSync();
+  expect(await phone.data.conflicts()).toEqual([]);
+  expect(content(await laptop.data.get(id))).toBe("three");
+});
+
+test("a change made while its earlier version is being sent is not lost", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "one" });
+  phone.network = async (send, init) => {
+    if (init?.method === "POST") {
+      phone.network = (send) => send();
+      await phone.data.save({ id, collection: "chat", content: "two" });
+    }
+    return send();
+  };
+  await phone.data.sync();
+  await laptop.data.sync();
+  expect(content(await laptop.data.get(id))).toBe("two");
+  expect(await phone.data.unsent()).toBe(0);
+});
+
+test("a record created and deleted while the answer was lost is deleted everywhere", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "oops" });
+  phone.network = async (send, init) => {
+    const response = await send();
+    return init?.method === "POST" ? offline() : response;
+  };
+  await expect(phone.data.sync()).rejects.toThrow();
+  await phone.data.remove(id);
+  phone.network = (send) => send();
+  await bothSync();
+  expect(await laptop.data.get(id)).toBeUndefined();
+  expect(await phone.data.unsent()).toBe(0);
+});
+
+test("a conflict is reported with both sides, and the one not picked is kept as a copy", async () => {
+  for (const [side, picked, other] of [
+    ["mine", "phone", "laptop"],
+    ["theirs", "laptop", "phone"],
+  ] as const) {
+    const id = await disagree();
+    const [conflict] = await phone.data.conflicts();
+    expect(conflict?.id).toBe(id);
+    expect(content(conflict?.mine)).toBe("phone");
+    expect(content(conflict?.theirs)).toBe("laptop");
+
+    const copy = await phone.data.pick(id, side);
+    await bothSync();
+    for (const { data } of [phone, laptop]) {
+      expect(content(await data.get(id))).toBe(picked);
+      expect(content(await data.get(copy!))).toBe(other);
+      expect(await data.conflicts()).toEqual([]);
+    }
+  }
+});
+
+test("a conflict does not hold up other changes", async () => {
+  await disagree();
+  const other = await phone.data.save({ collection: "chat", content: "later" });
+  await bothSync();
+  expect(content(await laptop.data.get(other))).toBe("later");
+});
+
+test("writing in a chat that was deleted elsewhere is a conflict", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "chat" });
+  await bothSync();
+  await laptop.data.remove(chat);
+  await laptop.data.sync();
+  const late = await phone.data.save({ collection: "message", parent: chat, content: "late" });
+  await phone.data.sync();
+  const [conflict] = await phone.data.conflicts();
+  expect(conflict?.id).toBe(late);
+  expect(content(conflict?.mine)).toBe("late");
+
+  // The chat is gone for good, but what was written in it need not be.
+  await phone.data.pick(late, "mine");
+  await bothSync();
+  expect((await laptop.data.list("message")).map(content)).toEqual(["late"]);
+  expect(await phone.data.unsent()).toBe(0);
+});
+
+test("lore edited while its book was deleted waits, and can move to another book", async () => {
+  const [book, other] = await phone.data.saveAll([
+    { collection: "lorebook", content: "old book" },
+    { collection: "lorebook", content: "other book" },
+  ]);
+  const [kept, dropped] = await phone.data.saveAll([
+    { collection: "lore", parent: book!, content: "a" },
+    { collection: "lore", parent: book!, content: "b" },
+  ]);
+  await bothSync();
+  await laptop.data.remove(book!);
+  await laptop.data.sync();
+  await phone.data.save({ id: kept!, collection: "lore", content: "the harbour bell" });
+  await phone.data.save({ id: dropped!, collection: "lore", content: "never mind" });
+  const added = await phone.data.save({ collection: "lore", parent: book!, content: "new" });
+  await phone.data.sync();
+
+  // It is listed, counted before a sign-out, and still there after a reload.
+  phone.data.close();
+  phone = await Device.open(person, phone.storage);
+  await phone.data.sync();
+  const conflicts = await phone.data.conflicts();
+  expect(conflicts.map((conflict) => conflict.id).sort()).toEqual([kept, dropped, added].sort());
+  expect(conflicts.every((conflict) => conflict.orphaned && !conflict.theirs)).toBe(true);
+  expect(await phone.data.unsent()).toBe(3);
+
+  await expect(phone.data.pick(kept!, "mine")).rejects.toThrow(TypeError);
+  expect(await phone.data.unsent()).toBe(3);
+  await phone.data.pick(kept!, "mine", other!);
+  await phone.data.pick(added, "mine", other!);
+  await phone.data.pick(dropped!, "theirs");
+  await bothSync();
+  expect(await phone.data.unsent()).toBe(0);
+  const moved = await laptop.data.list("lore", other!);
+  expect(moved.map(content).sort()).toEqual(["new", "the harbour bell"]);
+});
+
+test("many changes go out in several batches", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "long" });
+  const drafts = Array.from({ length: 430 }, (_, content) => ({ content, parent: chat }));
+  await phone.data.saveAll(drafts.map((draft) => ({ ...draft, collection: "message" })));
+  await bothSync();
+  expect(await laptop.data.list("message", chat)).toHaveLength(430);
+});
+
+test("a chat can be read page by page before the first sync", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "chat" });
+  await phone.data.save({ collection: "message", parent: chat, content: "hello" });
+  await phone.data.sync();
+  expect(await laptop.data.fetchPage("message", chat)).toBeNull();
+  expect((await laptop.data.list("message", chat)).map(content)).toEqual(["hello"]);
+  await laptop.data.sync();
+  expect(content(await laptop.data.get(chat))).toBe("chat");
+});
+
+test("records that do not open are shown as locked or damaged, not as errors", async () => {
+  const id = await phone.data.save({ collection: "character", content: "old" });
+  await phone.data.sync();
+  const { vault } = await createVault([(await newRecoveryCode()).unlocker]);
+  const fresh = await Device.open({ ...person, vault });
+  await fresh.data.sync();
+  expect(await fresh.data.list("character")).toMatchObject([{ id, state: "locked" }]);
+  fresh.data.close();
+
+  // A server that swaps two records gets caught.
+  const other = await phone.data.save({ collection: "character", content: "other" });
+  await phone.data.sync();
+  laptop.network = async (send) => {
+    const response = await send();
+    const page = await response.json();
+    const [a, b] = page.records;
+    [a.blob, b.blob] = [b.blob, a.blob];
+    return Response.json(page);
+  };
+  await laptop.data.sync();
+  for (const swapped of [id, other]) {
+    expect(await laptop.data.get(swapped)).toMatchObject({ state: "damaged" });
+  }
+});
+
+/** Lets the server change what it answers to a sync. */
+function tamper(device: Device, change: (records: WireRecord[]) => void): void {
+  device.network = async (send) => {
+    const response = await send();
+    if (response.status !== 200) return response;
+    const page = await response.json();
+    change(page.records);
+    return Response.json(page);
+  };
+}
+
+test("one broken record does not hide the others", async () => {
+  const broken: Partial<Record<keyof WireRecord, unknown>>[] = [
+    { blob: "not base64!" },
+    { blob: "" },
+    { blob: 7 },
+    ...[0, -1, 1.5, "9", null, 2 ** 32].map((version) => ({ version })),
+    { parent: 7, blob: "" },
+  ];
+  const drafts = broken.map((_, content) => ({ collection: "chat" as const, content }));
+  const ids = await phone.data.saveAll(drafts);
+  const good = await phone.data.save({ collection: "chat", content: "fine" });
+  await phone.data.sync();
+  tamper(laptop, (records) => {
+    for (const record of records) Object.assign(record, broken[ids.indexOf(record.id)]);
+  });
+  await laptop.data.sync();
+  laptop.data.close();
+
+  laptop = await Device.open(person, laptop.storage);
+  const items = await laptop.data.list("chat");
+  expect(items).toHaveLength(ids.length + 1);
+  for (const { id, state } of items) expect(state).toBe(id === good ? "open" : "damaged");
+  // It is not taken for a restored backup either.
+  await laptop.data.sync();
+});
+
+test("a version that does not open leaves the last good one readable", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "good" });
+  await bothSync();
+  for (const text of ["second", "third"]) {
+    await phone.data.save({ id, collection: "chat", content: text });
+    await phone.data.sync();
+    tamper(laptop, (records) => {
+      for (const record of records) record.blob = "not base64!";
+    });
+    await laptop.data.sync();
+    expect(await laptop.data.get(id)).toMatchObject({ state: "damaged", last: "good" });
+  }
+
+  // Saving it again repairs it everywhere.
+  laptop.network = (send) => send();
+  await laptop.data.save({ id, collection: "chat", content: "repaired" });
+  await laptop.data.sync();
+  await phone.data.sync();
+  for (const { data } of [phone, laptop]) {
+    const item = await data.get(id);
+    expect(item).toMatchObject({ state: "open", content: "repaired", synced: true });
+    expect(item).not.toHaveProperty("last");
+  }
+});
+
+test("our own version can be kept when the other one does not open", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "first" });
+  await bothSync();
+  await phone.data.save({ id, collection: "chat", content: "elsewhere" });
+  await phone.data.sync();
+  await laptop.data.save({ id, collection: "chat", content: "mine" });
+  tamper(laptop, (records) => {
+    for (const record of records) record.blob = "not base64!";
+  });
+  await laptop.data.sync();
+  const [conflict] = await laptop.data.conflicts();
+  expect(content(conflict?.mine)).toBe("mine");
+  expect(conflict?.theirs).toMatchObject({ state: "damaged", last: "first" });
+
+  expect(await laptop.data.pick(id, "mine")).toBeUndefined();
+  laptop.network = (send) => send();
+  await laptop.data.sync();
+  await phone.data.sync();
+  expect(await laptop.data.unsent()).toBe(0);
+  expect((await phone.data.list("chat")).map(content)).toEqual(["mine"]);
+});
+
+test("pictures travel encrypted and go when their record goes", async () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(60_000));
+  const record = await phone.data.save({ collection: "character", content: "with a portrait" });
+  const [first, second] = [
+    await phone.data.savePicture(record, bytes),
+    await phone.data.savePicture(record, bytes),
+  ];
+  await bothSync();
+  expect(await laptop.data.loadPicture(first)).toEqual(bytes);
+  await laptop.data.removePicture(first);
+  await expect(phone.data.loadPicture(first)).rejects.toMatchObject({ code: "not_found" });
+
+  await laptop.data.remove(record);
+  await laptop.data.sync();
+  await expect(phone.data.loadPicture(second)).rejects.toMatchObject({ code: "not_found" });
+});
+
+test("a picture needs a record that still exists", async () => {
+  const unsaved = phone.data.savePicture(crypto.randomUUID(), new Uint8Array(10));
+  await expect(unsaved).rejects.toMatchObject({ code: "not_found" });
+
+  const record = await phone.data.save({ collection: "character", content: "short-lived" });
+  await bothSync();
+  await laptop.data.remove(record);
+  await laptop.data.sync();
+  const late = phone.data.savePicture(record, new Uint8Array(10));
+  await expect(late).rejects.toMatchObject({ code: "conflict" });
+});
+
+test("a parent the server would refuse is refused at once", async () => {
+  const character = await phone.data.save({ collection: "character", content: "a" });
+  for (const collection of ["message", "chat"] as const) {
+    const save = phone.data.save({ collection, parent: character, content: "b" });
+    await expect(save).rejects.toThrow(TypeError);
+  }
+});
+
+test("only syncs that the page starts by itself are marked as background", async () => {
+  const marks: unknown[] = [];
+  phone.network = (send, init) => {
+    marks.push(new Headers(init?.headers).get("x-innkeeper-background"));
+    return send();
+  };
+  const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("addEventListener", () => undefined);
+  const idle = async () => {
+    await vi.waitFor(() => expect(marks).not.toEqual([]));
+    await new Promise((wake) => setTimeout(wake, 50));
+    return new Set(marks.splice(0));
+  };
+  phone.data.start();
+  expect(await idle()).toEqual(new Set(["1"]));
+  await phone.data.save({ collection: "chat", content: "a" });
+  expect(await idle()).toEqual(new Set([null]));
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(await idle()).toEqual(new Set(["1"]));
+  vi.unstubAllGlobals();
+});
+
+test("a record that is too large is refused at once", async () => {
+  const save = phone.data.save({ collection: "lorebook", content: "x".repeat(2 << 20) });
+  await expect(save).rejects.toMatchObject({ code: "too_large" });
+  expect(await phone.data.unsent()).toBe(0);
+});
+
+test("signing out deletes the local copy", async () => {
+  await phone.data.save({ collection: "chat", content: "chat" });
+  await phone.data.forget();
+  expect(await phone.storage.databases()).toEqual([]);
+});
+
+test("signing out in one tab closes the others", async () => {
+  await phone.data.save({ collection: "chat", content: "chat" });
+  const { data } = await Device.open(person, phone.storage);
+  const told = new Promise((tell) => data.subscribe(tell));
+  await phone.data.forget();
+  await told;
+  expect(data.problem).toBe("closed");
+  await expect(data.list("chat")).rejects.toMatchObject({ code: "closed" });
+  await expect(data.sync()).rejects.toMatchObject({ code: "closed" });
+  expect(data.problem).toBe("closed");
+});
+
+test("locking the vault closes the data, also during a sync", async () => {
+  await phone.data.save({ collection: "chat", content: "chat" });
+  let answer = () => {};
+  const held = new Promise<void>((wake) => (answer = wake));
+  const asked = new Promise<void>((wake) => {
+    phone.network = async (send) => {
+      wake();
+      await held;
+      return send();
+    };
+  });
+  const problems: unknown[] = [];
+  phone.data.subscribe(() => problems.push(phone.data.problem));
+  const sync = phone.data.sync();
+  await asked;
+  lockAllTabs([person.vault.id]);
+  expect(problems).toEqual(["closed"]);
+  answer();
+  await expect(sync).rejects.toMatchObject({ code: "closed" });
+  await expect(phone.data.get("any")).rejects.toMatchObject({ code: "closed" });
+  expect(phone.data.problem).toBe("closed");
+  await expect(Device.open(person, phone.storage)).rejects.toMatchObject({ code: "locked" });
+});
+
+test("subscribers learn which record changed", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "chat" });
+  await phone.data.sync();
+  const heard: unknown[] = [];
+  laptop.data.subscribe((changes) => heard.push(...changes));
+  await laptop.data.sync();
+  expect(heard).toEqual([{ id, collection: "chat", parent: null }]);
+});
+
+test("a record stays where it is unless it is moved", async () => {
+  const [one, two] = await phone.data.saveAll([
+    { collection: "chat", content: 1 },
+    { collection: "chat", content: 2 },
+  ]);
+  const id = await phone.data.save({ collection: "message", parent: one!, content: "a" });
+  await phone.data.sync();
+  await phone.data.save({ id, collection: "message", content: "b" });
+  expect((await phone.data.list("message", one)).map(content)).toEqual(["b"]);
+  await phone.data.save({ id, collection: "message", parent: two!, content: "c" });
+  expect(await phone.data.list("message", one)).toEqual([]);
+  await bothSync();
+  expect(await laptop.data.list("message", one)).toEqual([]);
+  expect((await laptop.data.list("message", two)).map(content)).toEqual(["c"]);
+});
+
+test("waiting offline does not pile up copies of a change", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "x" });
+  phone.network = (send, init) => (init?.method === "POST" ? offline() : send());
+  for (let n = 0; n < 5; n++) await expect(phone.data.sync()).rejects.toThrow();
+  const [row] = (await rows(phone.storage, "pending")) as { id: string; sent: unknown[] }[];
+  expect(row?.id).toBe(id);
+  expect(row?.sent).toHaveLength(1);
+});
