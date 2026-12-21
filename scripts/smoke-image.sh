@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Starts a built image the way compose.yaml does and checks that it is healthy,
-# that /admin answers only on its own port, and that data survives a restart.
+# that /admin answers only on its own port, and that data survives a a new container.
 set -euo pipefail
 image=${1:?usage: smoke-image.sh IMAGE}
 name=innkeeper-smoke-$$
-trap 'docker rm -f "$name" >/dev/null 2>&1; docker volume rm "$name" >/dev/null 2>&1' EXIT
+trap 'docker rm -f "$name" >/dev/null 2>&1; docker volume rm "$name" "$name-secret" >/dev/null 2>&1' EXIT
 
+start() {
 docker run -d --name "$name" --read-only --cap-drop ALL \
   --security-opt no-new-privileges:true --ulimit core=0 \
-  -v "$name:/data" -p 127.0.0.1:18080:8080 -p 127.0.0.1:18081:8081 "$image" >/dev/null
+  -v "$name:/data" -v "$name-secret:/secret" -p 127.0.0.1:18080:8080 -p 127.0.0.1:18081:8081 "$image" >/dev/null
+}
+start
 
 expect() { # URL STATUS
   local found
@@ -35,6 +38,7 @@ check() {
 }
 
 check
-docker restart "$name" >/dev/null
+docker rm -f "$name" >/dev/null
+start
 check
 echo "The image works."

@@ -1,5 +1,7 @@
 //! A whole server on a temporary folder.
 
+pub mod leaks;
+
 use std::fs;
 
 use axum::Router;

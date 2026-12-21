@@ -722,6 +722,7 @@ name = "innkeeper-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "getrandom",
  "hkdf",
  "http-body-util",
@@ -1571,6 +1572,7 @@ dependencies = [
  "tokio-util",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]

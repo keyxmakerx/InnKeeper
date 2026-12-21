@@ -1,6 +1,7 @@
 # InnKeeper architecture
 
-Status: draft 2, 2026-12-21, with the privacy and feature research folded in.
+Status: draft 3, 2026-12-21. Adds the public library, large casts, automatic
+memory and the assistant, as the owner asked.
 Points marked **[default]** are recommendations the owner has not confirmed yet.
 Everything else is settled unless someone finds a reason it cannot work.
 
@@ -11,6 +12,9 @@ that helps write characters. It connects to local and external AI services.
 ## 1. The rule everything else follows
 
 **The server never stores, logs or can later recover what a user writes.**
+
+The one exception is something a user deliberately publishes to the library
+(section 13).
 
 Private content is encrypted in the user's browser with a key the server never
 receives. This covers messages, characters, personas, lorebooks, prompts,
@@ -25,7 +29,9 @@ What this design does not hide, stated plainly so that nobody promises more:
 | Text of a request to a **global** AI service | The server adds the admin's key, so the request passes through its memory | Never written to disk or logs. Requests to a user's own service go straight from their browser and never touch the server |
 | The AI provider sees the prompt | It has to answer it | The user picks the provider. The app shows where each model runs |
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
-| Counts, sizes and times | The server needs them to store and sync records | Only coarse fields are kept, no names or titles |
+| Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
+| Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters and chats someone has, how many messages each chat holds, rough sizes, the day of the last change, and which global model was used with how many tokens. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -108,6 +114,9 @@ vault key     -> wraps a random key per record
 - Records use AES-256-GCM with a fresh random nonce. User, record id,
   collection, version and format are bound in, so records cannot be swapped or
   relabelled. Every blob starts with a format byte.
+- Passkeys always require a fingerprint, face or PIN. The input to the PRF is one
+  fixed value for the whole app. The recovery code holds at least 128 random
+  bits.
 - Records are padded to size steps: 256 bytes, then powers of two to 64 KB, then
   64 KB steps.
 - The server stores HMAC-SHA-256 of the sign-in half under its own secret. It
@@ -138,22 +147,44 @@ The server offers one generic encrypted store, not a table per feature. New
 features normally need no server change, which is what lets screens be built in
 parallel.
 
-`records(user_id, id, collection, parent_id, version, seq, deleted, blob, updated_at)`
+`records(user_id, id, collection, parent_id, version, seq, blob, updated_at)`
 
 - `id` is a random UUID made in the browser. `collection` is a fixed name from
   `inn-protocol` (`character`, `chat`, `message`, `persona`, `lorebook`,
   `preset`, `provider`, `settings`, `memory`). `parent_id` groups messages under
   a chat so they can be paged.
 - `seq` rises with each change by that user and drives sync between devices.
+- Deleting a record empties it and its direct children, so a deleted chat leaves
+  no messages behind. `updated_at` is rounded to the day.
+- Paging follows the order of creation, so editing an old message does not move
+  it.
+- Each user has a storage limit, `INNKEEPER_USER_STORAGE_MB`, for records and
+  pictures together. Deleting always works.
+- Answers carry the user's highest `seq`. If it is lower than what a browser has
+  seen, the server was restored from an older backup. The browser then stops
+  syncing, keeps everything, and offers to send it again.
 - Writes name the version they replace. A mismatch returns 409 and the browser
   merges.
 
 | Call | Use |
 |---|---|
 | `GET /api/records/changes?since=&limit=` | Sync |
-| `GET /api/records?collection=&parent=&before=&limit=` | Page through a chat |
+| `POST /api/records/list` | Page through a chat |
 | `POST /api/records/batch` | Create, update and delete together |
-| `PUT` and `GET /api/blobs/{id}` | Encrypted images |
+| `/api/blobs`: store, fetch and delete | Encrypted pictures |
+
+Ids of private things never appear in an address, because a proxy in front of
+InnKeeper normally logs addresses. They travel in request bodies or headers, so
+some reads are `POST`. A `GET` never changes anything, since the origin check
+skips it.
+
+The server cannot tell which pictures belong to a chat. When something is
+deleted, the browser must delete its pictures too, and finish the job later if it
+is closed halfway.
+
+Requests the page makes by itself, such as sync, carry
+`x-innkeeper-background: 1`. They do not count as use, so an open tab still locks
+after 12 idle hours.
 
 Every query is scoped by the signed-in user in one shared function. Handlers do
 not write their own `WHERE user_id`.
@@ -193,7 +224,8 @@ Anthropic, OpenAI, Google, OpenRouter, xAI, and any port on `localhost`. The
 admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. There is no relay for
 other services in version one, so users cannot make the server contact anything.
 
-Only the Anthropic and Google preflights were checked first hand. The provider
+Only the Google and Anthropic preflights were checked first hand, and Anthropic's
+needs its opt-in header, `anthropic-dangerous-direct-browser-access`. The provider
 work must test the rest, and the screens must explain a refusal in plain words.
 
 Adapters live in `inn-providers`, which both the relay and the browser use:
@@ -217,9 +249,12 @@ Anthropic and Gemini.
 - Admins can invite, disable and delete users, clear a user's second factor, set
   allowances, and manage global services and email. They cannot unlock content,
   impersonate anyone, or attach a new unlock method.
-- Global API keys are encrypted at rest with the server secret, which is a file
-  outside the database, and are never shown again after saving.
-- The first admin is created with a one-time code printed at first start.
+- Global API keys are encrypted at rest with the server secret, and are never
+  shown again after saving. The secret is a file on its own volume, to be backed
+  up apart from the database.
+- The first admin is created with a one-time code printed at first start. It is
+  the only secret ever logged. `innkeeper admin-code`, run on the machine itself,
+  makes another for an admin who is locked out.
 - Users see a notice for each admin action on their account.
 
 ## 9. Logs
@@ -229,10 +264,16 @@ duration, a random request id, byte counts, and security events such as sign-in
 failures. Errors are logged by code.
 
 Logs never hold bodies, headers, query strings, record ids, email addresses,
-provider error text or model output. This is enforced in three ways: private
-values use wrapper types whose `Debug` prints `[private]`; clippy bans `dbg!`
-and print macros; and a test sends marked text through every route and fails if
-the marker appears in the logs or the database.
+provider error text or model output. This is enforced in five ways:
+
+- Private values use wrapper types whose `Debug` prints `[private]`.
+- Handlers read bodies through `Input<T>`, because axum's own `Json` quotes the
+  body in its errors.
+- Clippy bans `dbg!` and print macros.
+- A crash is reported by file and line only, without its message.
+- A test sends marked text through every route and looks for it, in several
+  encodings, in the logs and data files. Another test fails if a route is missing
+  from it.
 
 ## 10. Adults only
 
@@ -255,22 +296,157 @@ optional scenario, and one of two styles:
 
 The model for a turn is the first one set of: this character in this roleplay,
 the roleplay, the character's own default, the user's default. If it is not
-available, the next is used and the screen says so. Each character's private
-notes go only to its own model.
+available, the next is used and the screen says so. Each character's full card
+goes only to its own model. Other characters' models see a separate short
+**brief**, written by the user or the assistant, because a card often holds
+secrets. A character without a brief appears by name only.
 
-Imported cards, lorebooks and AI replies are untrusted. They are shown as text
-with limited formatting, never as HTML, and remote pictures are never loaded.
-Regular expressions from imports run on an engine that cannot hang.
+Imported cards, lorebooks, library items and AI replies are untrusted:
 
-## 12. Decisions still open
+- They are shown as text with limited formatting, never as HTML. Remote pictures
+  are never loaded. Links are shown as plain text with a copy button, because a
+  link can carry private words out in its address.
+- Any model, service, address or sampling setting in them is ignored. Only the
+  user decides where text goes.
+- Regular expressions run on an engine that cannot hang.
+
+**Where a roleplay's text may go.** Each roleplay remembers which AI services
+have been allowed to read it: the ones chosen for its characters, and any the
+user approved. The assistant and automatic memory must check this before sending
+its text anywhere else, and ask once per roleplay **[default]**. This is enforced
+in the code that sends requests, not left to the model.
+
+### Large casts
+
+A roleplay may hold 100 or more characters, and a library many more.
+
+- A cast has everyone in it, and a **stage** of those present in the scene,
+  usually two to six. Only characters on stage take turns. Someone who is named,
+  or whose lore is triggered, can be brought on. The user can always do it by
+  hand.
+- The prompt budget is shared out: the speaker's full card, the briefs of the
+  others on stage, one line for those nearby, and nothing for the rest.
+- Nobody sets 100 models by hand. Cast members can be put in **groups** (such as
+  leads, townsfolk), and a group has a model. The order in this section becomes:
+  character in this roleplay, its group, the roleplay, the character's default,
+  the user's default.
+- Lists load small summaries first and pictures only when they scroll into view.
+  The browser keeps the encrypted records in local storage, so opening the app
+  fetches only what changed. Targets to test against: 2,000 characters, and a
+  roleplay with 150 characters and 10,000 messages.
+
+## 12. Automatic memory
+
+Memory is part of the first version. It runs in the browser while the app is
+open. It uses the roleplay's own model unless the user picks another for
+background work, and the screen says which one.
+
+- Every 30 messages by default, or when the conversation outgrows the budget, the
+  engine writes a request asking for a scene summary and for changes to known
+  facts about people, relationships, places, items and events.
+- A change updates the fact it is about, so the same thing is not remembered
+  twice.
+- Each memory records the messages it came from. Only memories whose source is on
+  the current branch are used, so rewinding, regenerating and branching never
+  leave false memories behind.
+- Each memory records who knows it. In Cast style a character is only told what
+  they witnessed or learned.
+- Users can read, edit, pin, lock and delete memories. Automatic changes never
+  touch an edited or locked one, and every automatic change can be undone.
+- What goes in a prompt is picked by people and places present, keywords, pins
+  and recency. Matching by meaning comes later.
+
+The engine writes the request and reads the answer. It never calls a model.
+
+## 13. Public library
+
+Users can publish characters, scenarios ("scenes") and lorebooks for others on
+the same server to browse and copy. Subscribing to a creator comes later, and
+the data is shaped for it now.
+
+**Publishing is the only way content becomes readable by the server.** It is
+therefore kept apart from private content in every way:
+
+- Its own tables, picture store, module and routes (`/api/library`). No code path
+  leads from a private record to the library except the browser sending a
+  readable copy after the user confirms.
+- The public copy is its own type in `inn-protocol`, built from a **fixed list of
+  allowed fields**. The server refuses unknown fields. Chats, memories, personas,
+  private notes, unknown card fields, and model and service settings are not on
+  the list.
+- The confirmation screen is drawn from the exact data about to be sent, with
+  every field open. An update shows what changed. An attached lorebook is off
+  until chosen. The browser looks for the user's email, persona names and
+  passages from their own chats, and points them out.
+- Pictures are redrawn in the browser so that only pixels remain. The server
+  accepts only PNG, JPEG and WebP within set dimensions, and refuses files that
+  carry any other data. It serves them with a fixed type.
+- Creators publish under a pen name. Other users never see the account behind it.
+  The admin can.
+- The published copy does not carry the id of the private record. The link
+  between them is kept in the user's encrypted data.
+- Each publish adds a numbered revision with a short note on what changed. A copy
+  someone took stays theirs. They choose whether to take an update, and an
+  update never changes a roleplay in progress.
+- Withdrawing removes the item from the library at once. The screen says that
+  copies already taken cannot be recalled and that backups may still hold it.
+
+**The browser downloads the catalogue and searches it there.** The catalogue is a
+compact list of names, tags, creators, short descriptions and revision numbers,
+fetched as changes since last time. This has three effects:
+
+- Search words never reach the server.
+- Nothing is asked about particular creators, so the server does not know who
+  follows whom. Subscribing later is a comparison made in the browser.
+- Item ids travel in request bodies, so no proxy logs them.
+
+The server could still guess that someone copied an item, because a new private
+record appears just after a download. The app must not promise otherwise.
+
+**Rules.** Browsing needs an account on the server **[default]**. Items carry
+tags and an explicit-content flag, hidden until the reader opts in. Characters in
+explicit items must have a stated age of 18 or over, and sexual content involving
+minors is refused and removed. Users can report an item, and the admin can remove
+items and stop a creator from publishing. Everything from the library is
+untrusted content (section 11).
+
+## 14. The assistant
+
+One assistant, opened from a floating button on a computer or pulled up from the
+bottom on a phone. It finds things, explains the app, opens screens, and helps
+write characters, scenes and lore. The helper in the character editor is this
+same assistant with the open card in view.
+
+- It runs in the browser with a model the user picks, by calling a fixed list of
+  tools: search my things, search the downloaded catalogue, open, read, and
+  propose a change. "Open" takes a screen from a fixed list and an item id,
+  never an address.
+- **It proposes and the user applies.** Changes arrive as drafts to accept, edit
+  or reject. Publishing, deleting, spending settings, security settings and
+  unlock methods are not among its tools.
+- It never sees API keys, passwords or recovery codes.
+- Text it reads may contain instructions meant to trick it. Proposing alone does
+  not make that safe, because sending text to a model is itself a way out. So:
+  - it may read a roleplay only where section 11 allows that roleplay's text to
+    go;
+  - once a conversation holds library or imported text, each further private
+    item it reads needs a tap;
+  - a draft shows every changed field in full, with invisible characters
+    revealed, and there is no "accept all" after reading library text;
+  - a draft made after reading private content is marked, and the publishing
+    screen repeats the warning.
+  These rules live in the tool code and are tested with trick cards.
+- Steps and tokens per request are limited.
+- It works with models that cannot call tools, with fewer abilities.
+
+## 15. Decisions still open
 
 | Question | Waits on |
 |---|---|
 | The points marked **[default]** | The owner |
-| Visual direction | The owner |
-| Public character library and share links (second version) | The owner. Publishing makes a readable copy, so it must be a separate, clearly labelled action |
+| Visual direction (leaning to Hearthlight, with a richer layout) | The owner |
 | Closing the tab mid-reply: the server could finish a global reply in memory and lock it to the user's public key | After the first version |
 | Licence. SillyTavern is AGPL, so its code is not copied | The owner |
 
-Left out on purpose: replies while the user is away, credits, subscriptions and
-leaderboards.
+Left out on purpose: replies while the user is away, credits, subscriptions paid
+for with money, and leaderboards.

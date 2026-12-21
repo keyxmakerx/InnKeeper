@@ -1,6 +1,6 @@
 # Work split
 
-Status: draft 2, 2026-12-21. Read `architecture.md` and `SIGNOFF.md` first.
+Status: draft 3, 2026-12-21. Read `architecture.md` and `SIGNOFF.md` first.
 
 Each piece owns its paths. Changing a path another piece owns, or anything in
 `inn-protocol`, goes through the director. One piece is one branch at a time and
@@ -20,6 +20,8 @@ wasm build, Docker image and CI.
 | C. Record store and sync | `server/src/records`, `web/src/app/data` | Two browsers stay in step, conflicts are reported, encrypted pictures work, and no user can reach another's records |
 | D. AI connections | `server/src/relay`, `crates/inn-providers`, `web/src/app/ai` | Replies stream from a global service through the server, and from a user's own service and local Ollama without it, in all three formats |
 | E. Engine | `crates/inn-engine` | Reads V1, V2 and V3 cards, lorebooks and SillyTavern chats from real sample files. Builds a prompt within a token budget. Picks the next speaker and the model for the turn. Cast and Narrator both work |
+| K. Library, server side | `server/src/library`, its migrations | Publish with revisions, pen names, tags, a catalogue the browser downloads and searches, public pictures, withdraw, report and take down. Unknown fields and extra picture data are refused |
+| M. Memory | `crates/inn-engine/src/memory` | Requests, answers, branches, who knows what, locks and undo all work on made-up long roleplays. Agrees its place in the prompt with E |
 | F. Look and feel | `web/src/ui` | The owner has signed a direction. Shared parts exist for phone and desktop, light and dark |
 
 A and B agree on the wrapped-key format first. A leads. C, D and E do not depend
@@ -30,8 +32,11 @@ on them: tests put a `CurrentUser` on the request directly.
 | Piece | Owns | Needs |
 |---|---|---|
 | G. Chat: cast and narrator, stream, stop, edit, regenerate and flip, continue, branch, rewind, model per character or roleplay | `web/src/app/chat` | A, C, D, E, F |
-| H. Characters: library, editor, assistant, personas, lorebooks, import, export | `web/src/app/characters` | A, C, D, E, F |
-| I. Admin: users, invites, global services, allowances, email | `server/src/admin`, `web/src/admin` | B, D, F |
+| H. Characters: collection, editor, personas, lorebooks, import, export | `web/src/app/characters` | A, C, D, E, F |
+| L. Assistant: floating button and pull-up sheet, tools, drafts | `web/src/app/assistant` | C, D, E, F |
+| N. Library screens: browse, search, publish, creator page, copy and update | `web/src/app/library` | C, F, K |
+| O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
+| I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
 | J. Account: sign-up, unlock, recovery, security settings, encrypted backup | `web/src/app/account` | A, B, F |
 
 ## Stage 3: before anyone else is invited
@@ -42,9 +47,8 @@ images.
 
 ## Later
 
-Second version: automatic memory, director buttons, suggested replies, chat
-search, image generation, read aloud, public library and share links, full
-themes. Third: semantic recall, several people in one chat, changing
+Second version: subscribing to creators, director buttons, suggested replies,
+chat search, image generation, read aloud, private share links, full themes. Third: semantic recall, several people in one chat, changing
 backgrounds, visual novel mode, expressions, translation.
 
 ## Rules for every piece
