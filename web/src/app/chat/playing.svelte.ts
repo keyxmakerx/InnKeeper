@@ -21,8 +21,10 @@ import type { StopReason } from "../../engine/types/StopReason";
 import type { Audience } from "../../protocol/Audience";
 import type { MessageReader } from "../../protocol/MessageReader";
 import type { ModelRef } from "../../protocol/ModelRef";
+import type { Present } from "../../protocol/Present";
 import type { ReplyEnd } from "../../protocol/ReplyEnd";
 import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Turns } from "../../protocol/Turns";
 import { AiError, explain, type Problem, stream } from "../ai";
@@ -30,8 +32,9 @@ import type { Choice } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import { StoryLedger } from "./ledger.svelte";
 import { mayRead, modelFor, SMALL_CONTEXT, withModel } from "./models";
-import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
-import { isPerson, saveProblem, speakerId, Story } from "./story.svelte";
+import { type Length, type Moment, newSeed, NoPersona, sceneOf, withLength } from "./scene";
+import { seam } from "./seam";
+import { isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
 
 /** After this long without a word, the screen says that the AI is still busy. */
 const SLOW_MS = 15_000;
@@ -54,6 +57,8 @@ export interface PlayingOptions {
 /** A reply that is being written. Not stored until it ends. */
 export interface Writing {
   id: string;
+  /** The message before it. */
+  after: string | null;
   from: Audience;
   model: Choice;
   text: string;
@@ -72,6 +77,11 @@ interface Task {
   chosen?: Audience;
   more: boolean;
   left: Left | null;
+  /** The reply that this one is another version of. */
+  again?: SavedMessage;
+  length?: Length;
+  /** The reply that this one finishes. */
+  finishes?: string;
 }
 
 interface Reply {
@@ -96,6 +106,8 @@ interface Ask {
   turn: { speaker: Audience; aim: Aim; room: ReturnType<typeof roomForModel> };
   signal: AbortSignal;
   writing: Writing;
+  /** What is there already, when a reply is being finished. */
+  begun: string;
 }
 
 /** What came of it. */
@@ -229,12 +241,24 @@ export class Playing {
 
   /** The last message, if a person wrote it and nobody has answered. */
   get unanswered(): boolean {
-    const last = this.story.branch.at(-1);
+    const last = this.last;
     return (
       last !== undefined &&
       isPerson(last.from) &&
       !(this.stretch || this.ended || this.failure || this.asking || this.modelless)
     );
+  }
+
+  /** The last message, without those that no AI is sent. */
+  private get last(): SavedMessage | undefined {
+    return this.story.branch.findLast(({ hidden }) => !hidden);
+  }
+
+  /** The last message, if it is a reply that broke off. */
+  get unfinished(): SavedMessage | undefined {
+    const { last } = this;
+    if (!last || this.stretch || isPerson(last.from) || last.out_of_character) return undefined;
+    return last.ended === "complete" ? undefined : last;
   }
 
   // What the user does
@@ -269,11 +293,11 @@ export class Playing {
 
   /** Has the last message answered. */
   answer(): void {
-    const last = this.story.branch.at(-1);
+    const { last } = this;
     const aside = last?.out_of_character
       ? this.task({ speaker: "outside", aim: "answer" })
       : undefined;
-    this.begin(new Stretch(null, last?.id ?? null), aside);
+    this.begin(new Stretch(null, this.newest), aside);
   }
 
   /** Lets the characters talk among themselves until the scene comes to rest. */
@@ -320,11 +344,57 @@ export class Playing {
     await this.story.rewind(ended.from);
   }
 
+  // Changing the past. What was written after the place that changes stays, as
+  // another version. Whatever is being written ends first.
+
   /** Shows another version of a message. */
   async flip(message: SavedMessage, at: number): Promise<void> {
-    if (this.stretch) return;
-    this.clear();
+    await this.leave();
     await this.story.flip(message, at);
+  }
+
+  /** Has a reply written again, as another version of it. */
+  async rewrite(message: SavedMessage, length?: Length): Promise<void> {
+    const { from, after, out_of_character } = message;
+    if (isPerson(from)) return;
+    await this.leave();
+    const again = this.story.find(message.id);
+    if (!again) return;
+    const aim = out_of_character ? "answer" : "reply";
+    this.begin(new Stretch(1, after), this.task({ speaker: from, aim, after, again, length }));
+  }
+
+  /** Has the last reply go on from where it broke off. */
+  finishReply(): void {
+    const { unfinished } = this;
+    if (!unfinished) return;
+    const { from, id } = unfinished;
+    const what = { speaker: from as Audience, aim: "continue" as const, finishes: id };
+    this.begin(new Stretch(1, this.newest), this.task(what));
+  }
+
+  /** Goes back to a message, to go on from there in another way. */
+  async goBack(message: SavedMessage): Promise<boolean> {
+    await this.leave();
+    return this.story.goTo(message.id);
+  }
+
+  /** Goes on to where the story was before the user went back. */
+  async goOn(): Promise<void> {
+    await this.leave();
+    await this.story.goOn();
+  }
+
+  /** Deletes what a message says, for good. */
+  async delete(message: SavedMessage): Promise<boolean> {
+    await this.leave();
+    return this.story.delete(message);
+  }
+
+  private async leave(): Promise<void> {
+    await this.halt();
+    this.clear();
+    this.chosen = undefined;
   }
 
   /** Asks the same speaker again after a failure, and keeps the count. What came
@@ -523,7 +593,7 @@ export class Playing {
     const chat = { messages, params: { max_tokens: MOST_PICKED } };
     try {
       let answer = "";
-      for await (const event of this.stream(model.target, chat, moment.roleplay.readers, signal)) {
+      for await (const event of this.stream(model.target, chat, this.readers, signal)) {
         if (event.type === "delta") answer += event.text;
       }
       stretch.said = readWhoIsNext(question, answer);
@@ -559,8 +629,8 @@ export class Playing {
 
   // One reply
 
-  private moment(newest: string | null): Moment {
-    const moment = this.story.moment(newest);
+  private moment(newest: string | null, present?: Present): Moment {
+    const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
     return moment;
   }
@@ -570,8 +640,12 @@ export class Playing {
     stretch: Stretch,
     { task, stopping }: Reply,
   ): Promise<"saved" | "empty" | "stop"> {
-    const { speaker, after, aim, seed } = task;
-    const moment = this.moment(after);
+    const { speaker, after, aim, seed, again, finishes } = task;
+    // Another version of the last reply is for whoever is here now, and one of
+    // an earlier reply for those who were there.
+    const isLast = again?.id === this.newest;
+    const then = again && !isLast ? again.present : undefined;
+    const moment = this.moment(after, then);
     const found = modelFor(moment.roleplay, speaker, this.options.models(), this.options.fallback());
     if (!found) {
       this.waiting = stretch;
@@ -589,17 +663,20 @@ export class Playing {
 
     const room = roomForModel(model.context_tokens ?? SMALL_CONTEXT);
     const { chosen, more, left } = task;
-    const scene = { ...sceneOf(moment, speaker, seed), chosen, more_to_come: more, left };
+    const told = sceneOf(moment, speaker, seed);
+    const scene = { ...withLength(told, task.length), chosen, more_to_come: more, left };
     const turn = { speaker, aim, room };
     if (scene.ledger) {
       const { ledger } = promptWindow(scene, turn);
       scene.ledger = this.ledger.tell(speaker, ledger, moment.branch);
     }
     // Whoever comes in while it is being written has not heard how it began.
-    const present = this.story.present;
-    const id = crypto.randomUUID();
-    this.writing = { id, from: speaker, model, text: "", aside: null, slow: false };
-    const ask = { moment, scene, turn, signal, writing: this.writing };
+    const present = then ?? this.story.present;
+    const id = finishes ?? crypto.randomUUID();
+    const begun = (finishes && this.story.find(finishes)?.text) || "";
+    const what = { id, from: speaker, model, text: begun, aside: null, slow: false };
+    this.writing = { ...what, after: finishes ? (this.story.find(finishes)?.after ?? null) : after };
+    const ask = { moment, scene, turn, signal, writing: this.writing, begun };
     try {
       let got = await this.attempt(ask);
       const { talk } = stretch;
@@ -612,7 +689,13 @@ export class Playing {
       // The service marked it as a refusal, so these are nobody's words.
       if (problem instanceof AiError && problem.problem === "refused") throw problem;
       const spoken = hasWords(text);
-      if (spoken) {
+      if (spoken && finishes) {
+        await this.story.save(() =>
+          [this.story.find(finishes)].flatMap((now) =>
+            now ? [{ ...reworded(now, seam(now.text, text)), model: model.ref, ended }] : [],
+          ),
+        );
+      } else if (spoken) {
         const message = this.story.message(
           {
             id,
@@ -624,11 +707,12 @@ export class Playing {
             model: model.ref,
             ended,
             present,
-            begins_stretch: talk !== null && stretch.ids.length === 0,
+            begins_stretch:
+              again?.begins_stretch ?? (talk !== null && stretch.ids.length === 0),
           },
           after,
         );
-        await this.story.save([message], (now) => ({ ...now, newest: id }));
+        await this.story.save([message], (now) => ({ ...onStage(now, then), newest: id }));
       }
       if (problem) throw problem;
       if (stopping.signal.aborted) return "stop";
@@ -669,7 +753,7 @@ export class Playing {
   }
 
   /** One request, and what came of it. The words are on screen as they come. */
-  private async attempt({ moment, scene, turn, signal, writing }: Ask): Promise<Got> {
+  private async attempt({ moment, scene, turn, signal, writing, begun }: Ask): Promise<Got> {
     const { speaker, room } = turn;
     const prompt = this.prompt(scene, turn);
     if ((prompt.first_line ?? 0) > 0) this.overflows = true;
@@ -680,11 +764,10 @@ export class Playing {
     const chat = { messages, repeats, params: { max_tokens: room.reply, stop } };
 
     // The words of a try before this one stay until there are new ones.
-    let isEmpty = true;
+    let all = "";
     const show = (words: string) => {
-      if (isEmpty && !words.trim()) return;
-      writing.text = isEmpty ? words : writing.text + words;
-      isEmpty = false;
+      all += words;
+      if (all.trim()) writing.text = seam(begun, all);
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const listen = () => {
@@ -696,7 +779,7 @@ export class Playing {
     let ended: ReplyEnd = "complete";
     let problem: unknown;
     try {
-      const { readers } = moment.roleplay;
+      const { readers } = this;
       for await (const event of this.stream(writing.model.target, chat, readers, signal)) {
         if (event.type === "delta") {
           listen();
@@ -713,8 +796,14 @@ export class Playing {
     }
     const { rest, stamp, next } = reader.finish();
     show(rest);
-    const text = isEmpty ? "" : this.tidy(writing.text, moment, speaker).trim();
+    const text = this.tidy(all, moment, speaker).trim();
     return { text, stamp, next, ended, problem, aside };
+  }
+
+  /** Who may read the story at this very moment. Look for every request: the user
+   * can take a permission back while one is being prepared. */
+  private get readers(): readonly ServiceRef[] {
+    return this.story.saved?.readers ?? [];
   }
 
   private prompt(...from: Parameters<typeof buildPrompt>): ReturnType<typeof buildPrompt> {

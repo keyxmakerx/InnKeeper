@@ -42,5 +42,15 @@ export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay
   return scene;
 }
 
+export type Length = "shorter" | "longer";
+
+/** The scene for a reply that is to be shorter or longer than the last try. */
+export function withLength(scene: Roleplay, wish: Length | undefined): Roleplay {
+  if (!wish) return scene;
+  const length = wish === "shorter" ? "short" : "long";
+  const cast = scene.cast.map((member) => ({ ...member, length }) as const);
+  return { ...scene, cast, length, narrator_length: length };
+}
+
 /** Whom the user plays here has been deleted. */
 export class NoPersona extends Error {}

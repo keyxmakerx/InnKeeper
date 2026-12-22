@@ -1,4 +1,5 @@
 import {
+  emptyMessage,
   openMessage,
   openRoleplay,
   SavedError,
@@ -7,14 +8,17 @@ import {
 } from "../../engine/saved";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Book } from "../../protocol/Book";
+import type { MemoryMark } from "../../protocol/MemoryMark";
 import type { MessageReader } from "../../protocol/MessageReader";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { Piece } from "../../protocol/Piece";
 import type { Present } from "../../protocol/Present";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Speaker } from "../../protocol/Speaker";
 import type { Stamp } from "../../protocol/Stamp";
+import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { mayRead } from "./models";
 import type { Moment } from "./scene";
@@ -48,6 +52,9 @@ const EMPTY: Partial<SavedMessage> = {
 
 export const isPerson = (from: Speaker): from is { persona: string } =>
   typeof from === "object" && "persona" in from;
+
+/** Deleted by the user. Only its place in the tree is left. */
+export const isDeleted = ({ hidden, text }: SavedMessage): boolean => hidden && text === "";
 
 /** The id a speaker has on screen. */
 export const speakerId = (from: Speaker): string =>
@@ -250,9 +257,13 @@ export class Story {
     return result;
   }
 
-  /** Stores messages and a changed roleplay together, or nothing. */
+  /**
+   * Stores messages and a changed roleplay together, or nothing. Pass a function
+   * to change messages that are there already: something else may be changing
+   * them too, and it is called when it is this one's turn.
+   */
   save(
-    messages: SavedMessage[],
+    given: SavedMessage[] | (() => SavedMessage[]),
     change: (now: SavedRoleplay) => SavedRoleplay = (now) => now,
   ): Promise<void> {
     return this.inTurn(async () => {
@@ -262,6 +273,7 @@ export class Story {
       if (this.isClosed() || item?.state !== "open") throw new ApiError("closed");
       const before = openRoleplay(JSON.stringify(item.content));
       const after = change(before);
+      const messages = typeof given === "function" ? given() : given;
       const drafts: Draft[] = messages.map((message) => ({
         id: message.id,
         collection: "message",
@@ -275,6 +287,7 @@ export class Story {
           content: JSON.parse(saveRoleplay(after)) as unknown,
         });
       }
+      if (drafts.length === 0) return;
       await data.saveAll(drafts);
       if (this.isClosed()) return;
       for (const message of messages) this.tree.put(message);
@@ -333,8 +346,36 @@ export class Story {
   async flip(message: SavedMessage, at: number): Promise<void> {
     const version = this.versions(message)[at - 1];
     if (!version) return;
-    const newest = this.tree.end(version.id);
-    await this.trySave([], (now) => ({ ...now, newest }));
+    await this.goTo(this.tree.end(version.id));
+  }
+
+  /** Whether more was written after the last message, before the user went back. */
+  get goesOn(): boolean {
+    const last = this.branch.at(-1);
+    return last !== undefined && this.versions({ after: last.id }).length > 0;
+  }
+
+  /** Goes on to where the story was before the user went back. */
+  async goOn(): Promise<void> {
+    const last = this.branch.at(-1);
+    if (last) await this.goTo(this.tree.end(last.id));
+  }
+
+  /** Who was there when this message was written. Undefined if nobody knows. */
+  presentAt(newest: string | null): Present | undefined {
+    const { messages } = this.tree.branch(newest);
+    return messages.findLast((message) => !isDeleted(message))?.present;
+  }
+
+  /** Makes `newest` the last message, with whoever was there on stage. What
+   * came after it stays. */
+  async goTo(newest: string): Promise<boolean> {
+    const ahead = this.branch.at(-1)?.after;
+    const target = this.tree.get(newest);
+    // Between versions of the last message nobody comes or goes.
+    const beside = target !== undefined && target.after === ahead;
+    const present = beside ? undefined : this.presentAt(newest);
+    return this.trySave([], (now) => ({ ...onStage(now, present), newest }));
   }
 
   versions(message: Pick<SavedMessage, "after">): readonly SavedMessage[] {
@@ -347,7 +388,55 @@ export class Story {
    * message on. */
   async correctStamp(stamp: Stamp): Promise<void> {
     const last = this.branch.findLast((message) => !message.out_of_character);
-    if (last) await this.trySave([{ ...last, stamp: { stamp, by_hand: true } }]);
+    if (last) await this.alter(last.id, (now) => ({ ...now, stamp: { stamp, by_hand: true } }));
+  }
+
+  // Changing the past
+
+  /** Changes a message that is there already. */
+  alter(id: string, change: (now: SavedMessage) => SavedMessage): Promise<boolean> {
+    return this.trySave(() => this.tree.some([id]).map(change));
+  }
+
+  /** Puts other words in place of a message. What was made from the old ones,
+   * such as what the Ledger noted, no longer counts. */
+  edit(id: string, text: string): Promise<boolean> {
+    return this.alter(id, (now) => reworded(now, text));
+  }
+
+  /** Keeps a message out of everything an AI is sent, or lets it back in. */
+  hide(id: string, hidden: boolean): Promise<boolean> {
+    return this.alter(id, (now) => (isDeleted(now) ? now : { ...now, hidden }));
+  }
+
+  /** Marks a message as worth remembering. */
+  mark(id: string, mark: MemoryMark | null): Promise<boolean> {
+    return this.alter(id, (now) => ({ ...now, mark }));
+  }
+
+  /** What was written after the other versions of a message. It goes with them. */
+  besides(message: SavedMessage): readonly SavedMessage[] {
+    const others = this.versions(message).filter(({ id }) => id !== message.id);
+    return others.flatMap(({ id }) => this.tree.after(id));
+  }
+
+  /**
+   * Deletes what a message says, in all its versions. Its place stays, so that
+   * what follows still hangs together. What followed the other versions could not
+   * be reached any more, so it is deleted too.
+   */
+  async delete(message: SavedMessage): Promise<boolean> {
+    const lost = this.besides(message).map(({ id }) => id);
+    const versions = this.versions(message).map(({ id }) => id);
+    try {
+      // First, and the last ones before those they follow. If it breaks off, what
+      // is left can still be reached and deleted again.
+      for (const id of lost.reverse()) await this.data.remove(id);
+    } catch {
+      if (!this.isClosed()) this.unsaved = "Not everything could be deleted. Try again.";
+      return false;
+    }
+    return this.trySave(() => this.tree.some(versions).map(emptyMessage));
   }
 
   /** The name of a character or persona today. */
@@ -369,9 +458,19 @@ export class Story {
     );
   }
 
-  /** Everything the engine needs, as of the message `newest`. */
-  moment(newest: string | null): Moment | undefined {
-    const { saved: roleplay, pieces, books } = this;
+  /** Asks again before this AI service reads any more of the story. */
+  disallow(service: ServiceRef): Promise<boolean> {
+    return this.trySave([], (now) => ({
+      ...now,
+      readers: now.readers.filter((one) => !sameService(one, service)),
+    }));
+  }
+
+  /** Everything the engine needs, as of the message `newest`, with those on
+   * stage who were `present`, or who are there now. */
+  moment(newest: string | null, present?: Present): Moment | undefined {
+    const { saved, pieces, books } = this;
+    const roleplay = saved && onStage(saved, present);
     return roleplay && { roleplay, branch: this.tree.branch(newest).messages, pieces, books };
   }
 
@@ -398,6 +497,26 @@ export class Story {
     };
   }
 }
+
+/** The roleplay with only those on stage who were `present`. Undefined leaves
+ * everyone where they are. */
+export function onStage(saved: SavedRoleplay, present: Present | undefined): SavedRoleplay {
+  if (present === undefined || present === "unknown") return saved;
+  const here = new Set(present.known);
+  const cast = saved.cast.map((one): typeof one => {
+    if (here.has(one.piece)) return { ...one, place: "stage" };
+    return one.place === "stage" ? { ...one, place: "away" } : one;
+  });
+  return { ...saved, cast };
+}
+
+/** A message with other words. The mark was for the old ones. */
+export const reworded = (now: SavedMessage, text: string): SavedMessage => ({
+  ...now,
+  text,
+  revision: now.revision + 1,
+  mark: null,
+});
 
 const peopleOf = (saved: SavedRoleplay): string[] => [
   ...saved.cast.map(({ piece }) => piece),

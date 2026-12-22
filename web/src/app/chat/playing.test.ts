@@ -393,3 +393,40 @@ test("another try is told nothing of the Ledger that came from the try before", 
   expect(inn.asked).toHaveLength(2);
   expect(inn.asked[1]).not.toContain("mopping up");
 });
+
+test("a service that lost its permission is asked about before it reads more", async () => {
+  const inn = await playInn();
+  const { story, playing, asked } = inn;
+  playing.call(inn.who.Marta);
+  await later();
+  expect(asked).toHaveLength(1);
+  await story.disallow(story.saved!.readers[0]!);
+  playing.call(inn.who.Marta);
+  await later();
+  expect(asked).toHaveLength(1);
+  expect(playing.asking?.model.name).toBe("small");
+  // Nor does the Ledger read on by itself.
+  const read = inn.read.length;
+  await playing.ledger.read();
+  expect(inn.read).toHaveLength(read);
+});
+
+test("a second try that waits is not sent once the permission is taken back", async () => {
+  const inn = await playInn([NIGHT]);
+  const { playing, asked, story } = inn;
+  inn.answers.push(() => {
+    // The settings open while it is being written.
+    playing.covered = true;
+    return NIGHT;
+  });
+  playing.talk();
+  await later(20_000);
+  expect(asked).toHaveLength(2);
+  const questions = inn.questions.length;
+  await story.disallow(story.saved!.readers[0]!);
+  playing.covered = false;
+  await later(20_000);
+  expect(asked).toHaveLength(2);
+  // Nor is it asked who is next.
+  expect(inn.questions).toHaveLength(questions);
+});

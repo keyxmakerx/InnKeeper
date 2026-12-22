@@ -6,11 +6,18 @@
   import Switch from "../../ui/Switch.svelte";
   import TalkSettings from "../../ui/TalkSettings.svelte";
   import TurnOrder from "../../ui/TurnOrder.svelte";
+  import type { Choice } from "../ai/mine.svelte";
   import type { Story } from "./story.svelte";
+  import StoryReaders from "./StoryReaders.svelte";
   import { inOrder, orders, turnsOf } from "./turns";
 
-  type Props = { story: Story; saved: SavedRoleplay; cast: readonly Speaker[] };
-  let { story, saved, cast }: Props = $props();
+  type Props = {
+    story: Story;
+    saved: SavedRoleplay;
+    cast: readonly Speaker[];
+    models: readonly Choice[];
+  };
+  let { story, saved, cast, models }: Props = $props();
 
   let { most } = $state(untrack(() => saved.turns));
   let { limit, pause } = $state(untrack(() => saved.talk));
@@ -59,3 +66,4 @@
   (shown) =>
     void story.trySave([], (now) => ({ ...now, stamps: shown ? "shown" : "background" }))}
 />
+<StoryReaders {story} {models} />

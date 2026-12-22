@@ -4,6 +4,7 @@ import { newPersona } from "../characters/personas";
 import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
 import type { ReplyEvent, stream } from "../ai";
+import { checkAgreed } from "../ai/stream";
 import type { Choice } from "../ai/mine.svelte";
 import type { Change, Data, Draft, Item } from "../data";
 import { beginFrom, draftsOf } from "./begin";
@@ -37,6 +38,12 @@ export function pretendData() {
       tell(saved);
       return saved.map(({ id }) => id);
     },
+    remove: async (id: string) => {
+      const item = items.get(id);
+      items.delete(id);
+      if (item) tell([item]);
+    },
+    save: async (draft: Draft) => (await store.saveAll([draft]))[0]!,
     subscribe: (listener: (changes: readonly Change[]) => void) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -85,7 +92,8 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   /** The questions who is next, and what is said to them. */
   const questions: string[] = [];
   const picks: Answer[] = [];
-  const pretend: typeof stream = async function* (_target, chat, _readers, signal) {
+  const pretend: typeof stream = async function* (_target, chat, readers, signal) {
+    checkAgreed(readers, service);
     const text = chat.messages.map(({ content }) => content).join("\n");
     if (chat.params?.max_tokens === MOST_ANSWERED) {
       read.push(text);

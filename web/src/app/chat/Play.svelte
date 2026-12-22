@@ -13,6 +13,7 @@
   import IconButton from "../../ui/IconButton.svelte";
   import NextUp from "../../ui/NextUp.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import Rewrite from "../../ui/Rewrite.svelte";
   import ReadBack from "../../ui/ReadBack.svelte";
   import Said from "../../ui/Said.svelte";
   import Stage from "../../ui/Stage.svelte";
@@ -28,11 +29,14 @@
   import SyncNotice from "../shell/SyncNotice.svelte";
   import AllowReader from "./AllowReader.svelte";
   import ChooseModel from "./ChooseModel.svelte";
+  import DeleteMessage from "./DeleteMessage.svelte";
   import { YOU } from "./ledger.svelte";
+  import { markText } from "./marks";
+  import MessageTools from "./MessageTools.svelte";
   import { modelFor } from "./models";
   import { Pictures } from "./pictures.svelte";
   import { Playing } from "./playing.svelte";
-  import { isPerson, speakerId } from "./story.svelte";
+  import { isDeleted, isPerson, speakerId } from "./story.svelte";
   import StorySettings from "./StorySettings.svelte";
   import { turnsOf, whyEnded } from "./turns";
 
@@ -71,11 +75,13 @@
   let everybody = $state(false);
   let settings = $state(false);
   let keeping = $state(false);
+  let deleting = $state.raw<SavedMessage>();
   /** Whose page of the Ledger is open. */
   let whose = $state<string>();
   // Nobody can cut in on what they cannot see.
   $effect(() => {
-    playing.covered = bringing || everybody || settings || keeping || choosing !== undefined;
+    playing.covered =
+      bringing || everybody || settings || keeping || choosing !== undefined || deleting !== undefined;
   });
   let toldOverflow = $state(false);
 
@@ -135,11 +141,16 @@
 
   // The reply being written stands at the end until it is saved under its id.
   const lines = $derived.by(() => {
-    const kept = story.branch.filter((message) => !message.hidden);
     const now = playing.writing;
-    if (!now || kept.at(-1)?.id === now.id) return kept;
-    const { id, from, aside, model } = now;
-    const line = { id, from, name: "", text: "", out_of_character: aside, model: model.ref };
+    // Another version takes the place of the reply and of what came after it.
+    const from = now ? story.branch.findIndex((message) => message.after === now.after) : -1;
+    const isThere = story.branch[from]?.id === now?.id;
+    const stays = from < 0 || isThere ? story.branch : story.branch.slice(0, from);
+    // What no AI is sent is not part of what is played, but can be found again.
+    const kept = stays.filter((message) => !(reading ? isDeleted(message) : message.hidden));
+    if (!now || isThere) return kept;
+    const { id, aside, model } = now;
+    const line = { id, from: now.from, name: "", text: "", out_of_character: aside, model: model.ref };
     return [...kept, line as SavedMessage];
   });
   const textOf = (line: SavedMessage) =>
@@ -211,6 +222,14 @@
     where = undefined;
     playing.call(voiceOf(id));
   }
+  function rewrite(line: SavedMessage, length?: "shorter" | "longer") {
+    where = undefined;
+    void playing.rewrite(line, length);
+  }
+  function edit(line: SavedMessage, text: string) {
+    if (text.trim()) void story.edit(line.id, text.trim());
+    else deleting = line;
+  }
   async function copy(words: string) {
     await navigator.clipboard.writeText(words);
     toast("Copied");
@@ -234,7 +253,6 @@
 {/snippet}
 
 {#snippet after()}
-  {const last = $derived(story.branch.at(-1))}
   {#if ledger.news.length > 0}
     <LedgerNews
       news={ledger.news.map(({ text }) => text)}
@@ -282,8 +300,20 @@
       text="Nobody has answered yet."
       action={{ label: "Ask for a reply", onclick: () => playing.answer() }}
     />
-  {:else if last?.ended === "too_long" && !playing.writing}
-    <StoryNote text="This reply reached the length limit." />
+  {/if}
+  {#if playing.unfinished}
+    <StoryNote
+      text={playing.unfinished.ended === "too_long"
+        ? "This reply reached the length limit."
+        : "This reply broke off."}
+      action={{ label: "Finish this reply", onclick: () => playing.finishReply() }}
+    />
+  {/if}
+  {#if story.goesOn && !playing.stretch}
+    <StoryNote
+      text="The story went on from here before."
+      action={{ label: "Show how", onclick: () => playing.goOn() }}
+    />
   {/if}
   {#if playing.standIn}
     <StoryNote
@@ -298,6 +328,10 @@
   {/if}
   <SyncNotice {data} {problem} />
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
+{/snippet}
+
+{#snippet again()}
+  <Rewrite onwrite={(length) => rewrite(beat!, length === "same" ? undefined : length)} />
 {/snippet}
 
 {#snippet write()}
@@ -354,14 +388,26 @@
             {who}
             text={textOf(line)}
             aside={line.out_of_character ? { readers: reads(line.out_of_character.reader) } : undefined}
+            mark={markText(line.mark)}
+            event={line.hidden ? "Hidden. No AI is sent this." : undefined}
             writing={line.id === playing.writing?.id}
             active={line.id === (active ?? lines.at(-1)?.id)}
             onpick={() => (active = line.id)}
             onmodel={who && (() => (choosing = voiceOf(who.id)))}
             versions={{ at: versions.findIndex(({ id }) => id === line.id) + 1, count: versions.length }}
             onversion={(to) => playing.flip(line, to)}
+            onedit={(text) => edit(line, text)}
             oncopy={copy}
-          />
+          >
+            {#snippet tools()}
+              <MessageTools
+                {playing}
+                message={line}
+                newest={line.id === story.branch.at(-1)?.id}
+                ondelete={() => (deleting = line)}
+              />
+            {/snippet}
+          </Message>
         {/snippet}
         {#snippet end()}<div role="status">{@render after()}</div>{/snippet}
       </StoryLog>
@@ -396,6 +442,7 @@
           onmodel={who && (() => (choosing = voiceOf(who.id)))}
           oncopy={copy}
           after={at === beats.length - 1 ? after : undefined}
+          tools={who && beat.id !== playing.writing?.id ? again : undefined}
         />
       {:else}
         <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
@@ -446,8 +493,9 @@
     if (playing.modelless) playing.decline();
   }}
 />
+<DeleteMessage {playing} bind:message={deleting} />
 <Dialog title="Turns and settings" side bind:open={settings}>
-  {#if saved}<StorySettings {story} {saved} {cast} />{/if}
+  {#if saved}<StorySettings {story} {saved} {cast} models={models.choices} />{/if}
 </Dialog>
 <Dialog title="Ledger" wide bind:open={keeping} onclose={() => ledger.looked()}>
   {#if keeping}

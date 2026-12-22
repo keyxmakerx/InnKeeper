@@ -26,6 +26,11 @@ export class Tree {
     return this.all.get(id);
   }
 
+  /** The messages with these ids that are there. */
+  some(ids: readonly string[]): SavedMessage[] {
+    return ids.flatMap((id) => this.all.get(id) ?? []);
+  }
+
   /** Adds a message, or puts a changed one in place of the old. */
   put(message: SavedMessage): void {
     this.remove(message.id);
@@ -74,6 +79,22 @@ export class Tree {
       at = next.id;
     }
     return at;
+  }
+
+  /** Everything that was written after this message, on every branch. */
+  after(id: string): SavedMessage[] {
+    const found: SavedMessage[] = [];
+    const seen = new Set([id]);
+    const open = [id];
+    for (let at = open.pop(); at !== undefined; at = open.pop()) {
+      for (const message of this.below.get(at) ?? []) {
+        if (seen.has(message.id)) continue;
+        seen.add(message.id);
+        found.push(message);
+        open.push(message.id);
+      }
+    }
+    return found;
   }
 
   /** The end of the branch that was written to last. */

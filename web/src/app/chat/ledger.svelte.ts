@@ -231,11 +231,17 @@ export class StoryLedger {
   private store(noted: readonly Noted[]): Promise<boolean> {
     this.version += 1;
     const { story } = this.options;
-    const messages = noted.flatMap(({ message, notes }) => {
-      const known = story.find(message);
-      return known ? [{ ...known, ledger: notes }] : [];
-    });
-    return messages.length > 0 ? story.trySave(messages) : Promise.resolve(true);
+    const revisions = new Map(noted.map(({ message }) => [message, story.find(message)?.revision]));
+    // When it is saved, the user can have edited or deleted the message. Then
+    // the notes are about words that are gone.
+    const messages = () =>
+      noted.flatMap(({ message, notes }) => {
+        const known = story.find(message);
+        return known && known.revision === revisions.get(message)
+          ? [{ ...known, ledger: notes }]
+          : [];
+      });
+    return noted.length > 0 ? story.trySave(messages) : Promise.resolve(true);
   }
 
   private tellNews(noted: readonly Noted[]): void {
