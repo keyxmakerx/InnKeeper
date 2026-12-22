@@ -1,8 +1,12 @@
 import type { Component } from "svelte";
 import type { Account } from "../account";
 import Services from "../ai/Services.svelte";
+import Begin from "../chat/Begin.svelte";
+import Play from "../chat/Play.svelte";
+import Stories from "../chat/Stories.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
+import Examples from "./Examples.svelte";
 
 /** What every screen gets. It is on the page only while the vault is open. */
 export interface Inside {
@@ -19,7 +23,7 @@ export interface Inside {
 interface Screens {
   /** Own stories, on the start page. Shows nothing while there are none. */
   stories?: Component<Inside>;
-  /** Stories to try, on the start page. */
+  /** Stories to try, on the start page. Left out until there is a `begin`. */
   examples?: Component<Inside>;
   /** Before the first message: who the person plays, and which opening. */
   begin?: Component<Inside & { scene: string }>;
@@ -31,4 +35,10 @@ interface Screens {
   services?: Component<Inside>;
 }
 
-export const screens: Screens = { services: Services };
+export const screens: Screens = {
+  stories: Stories,
+  examples: Examples,
+  begin: Begin,
+  play: Play,
+  services: Services,
+};

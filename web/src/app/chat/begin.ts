@@ -1,0 +1,94 @@
+import { fillPlaceholders, tidyReply } from "../../engine";
+import { openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
+import type { SceneOpening } from "../../protocol/SceneOpening";
+import type { Draft } from "../data";
+import { newSeed } from "./scene";
+
+/** How many are on stage when nothing says who. */
+const USUAL_STAGE = 4;
+
+const nobodySet = () => ({ model: null, length: null, settings: {} });
+
+/**
+ * A new roleplay from a scene. Takes over a copy of what the scene says, so that
+ * the scene can change or go later. No model is chosen here, and nobody is
+ * allowed to read it yet.
+ */
+export function beginFrom(
+  scene: Scene,
+  persona: Piece,
+  opening: SceneOpening | undefined,
+  cast: ReadonlyMap<string, Piece>,
+): { roleplay: SavedRoleplay; first: SavedMessage | undefined } {
+  const members = scene.cast.map(({ piece }) => piece);
+  const named = opening?.stage.filter((id) => members.includes(id)) ?? [];
+  const stage = new Set(named.length > 0 ? named : members.slice(0, USUAL_STAGE));
+  // What is left out here gets the usual value.
+  const settled: Partial<SavedRoleplay> = {
+    id: crypto.randomUUID(),
+    name: scene.name,
+    summary: scene.summary,
+    scene: scene.id,
+    sections: scene.sections,
+    openings: scene.openings,
+    cast: scene.cast.map(({ piece, group }) => ({
+      piece,
+      place: stage.has(piece) ? "stage" : "nearby",
+      muted: false,
+      group,
+      voice: nobodySet(),
+    })),
+    groups: scene.groups.map((group) => ({ ...group, voice: nobodySet() })),
+    books: scene.books,
+    adjusted: scene.cast.flatMap(({ piece, importance }) =>
+      importance ? [{ piece, importance, usage: null }] : [],
+    ),
+    personas: [{ id: persona.id, kind: "persona" }],
+    playing: persona.id,
+    narrator: scene.narrator,
+    turns: scene.turns,
+    seed: newSeed(),
+  };
+  const roleplay = openRoleplay(JSON.stringify(settled));
+  if (!opening?.text.trim()) return { roleplay, first: undefined };
+
+  // Whoever has left the cast says nothing, and the narrator does instead.
+  const saidBy = members.find((id) => id === opening.speaker);
+  const speaker = saidBy === undefined ? undefined : cast.get(saidBy);
+  const name = speaker ? speaker.voice?.called || speaker.name : "";
+  const others = [...cast.values()].filter(({ id }) => id !== speaker?.id).map((one) => one.name);
+  const filled = fillPlaceholders(opening.text, name, persona.name, roleplay.seed);
+  const said: Partial<SavedMessage> = {
+    id: crypto.randomUUID(),
+    after: null,
+    written: Date.now(),
+    from: speaker ? { character: speaker.id } : "narrator",
+    name,
+    text: speaker ? tidyReply(filled, name, [persona.name, ...others]) : filled,
+    hidden: false,
+    present: { known: [persona.id, ...stage] },
+    stamp: opening.stamp && { stamp: opening.stamp, by_hand: false },
+    out_of_character: null,
+    opening: opening.id,
+  };
+  const first = openMessage(JSON.stringify(said));
+  return { roleplay: { ...roleplay, newest: first.id }, first };
+}
+
+/** What to save, in one go. */
+export function draftsOf({ roleplay, first }: ReturnType<typeof beginFrom>): Draft[] {
+  const { id } = roleplay;
+  const chat: Draft = {
+    id,
+    collection: "chat",
+    parent: null,
+    content: JSON.parse(saveRoleplay(roleplay)) as unknown,
+  };
+  if (!first) return [chat];
+  const content = JSON.parse(saveMessage(first)) as unknown;
+  return [chat, { id: first.id, collection: "message", parent: id, content }];
+}
