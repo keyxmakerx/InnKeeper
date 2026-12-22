@@ -82,3 +82,119 @@ for (const size of ["computer", "phone"] as const) {
       lookAt(browser, size, colorScheme));
   }
 }
+
+/** No screen writes anything yet, so a change is put straight into the store. */
+async function addUnsent(page: Page) {
+  await page.evaluate(async () => {
+    const name = (await indexedDB.databases()).find((one) => one.name?.startsWith("innkeeper-records-"));
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open(name!.name!);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const change = database.transaction("pending", "readwrite");
+    change.objectStore("pending").put({
+      id: "aaaaaaaa-0000-4000-8000-000000000001",
+      collection: "chat",
+      parent: "",
+      base: 0,
+      blob: "",
+      sent: [],
+      conflict: 0,
+      order: 1,
+    });
+    await new Promise((resolve) => (change.oncomplete = resolve));
+    database.close();
+  });
+}
+
+/** How many encrypted copies this browser keeps. */
+const copies = (page: Page) =>
+  page.evaluate(
+    async () =>
+      (await indexedDB.databases()).filter((one) => one.name?.startsWith("innkeeper-records-")).length,
+  );
+
+test("changes that have not been sent are not lost by signing out", async ({ context, page }) => {
+  await join(page);
+  await context.route("**/api/records/**", (route) => route.abort());
+  await link(page, "Settings").click();
+  await addUnsent(page);
+  await button(page, "Sign out").click();
+  const dialog = page.getByRole("dialog", { name: "Some changes are only on this device" });
+  await expect(dialog.getByText("One change has not reached the server yet.")).toBeVisible();
+  await expectAccessible(page);
+  await button(page, "Stay signed in").click();
+  await expect(page.getByText("No connection. Your changes stay on this device")).toBeVisible();
+
+  await button(page, "Sign out").click();
+  await button(page, "Sign out and delete").click();
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await expect.poll(() => copies(page)).toBe(0);
+});
+
+test("signing out that fails deletes nothing", async ({ context, page }) => {
+  await join(page);
+  await context.route(/\/api\/(records\/|auth\/sign-out$)/, (route) => route.abort());
+  await link(page, "Settings").click();
+  await addUnsent(page);
+  await button(page, "Sign out").click();
+  await button(page, "Sign out and delete").click();
+  await expect(page.getByText("You are still signed in")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await copies(page)).toBe(1);
+});
+
+test("a store that never opens can be left", async ({ page }) => {
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, version) {
+      // A request that gets no answer.
+      if (name.startsWith("innkeeper-records-")) return {} as IDBOpenDBRequest;
+      return open.call(this, name, version);
+    };
+  });
+  await join(page);
+  await button(page, "Sign out").click();
+  await expect(heading(page, "Sign in")).toBeVisible();
+});
+
+test("a session that ended elsewhere closes the app", async ({ context, page }) => {
+  await join(page);
+  await context.clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(heading(page, "Sign in")).toBeVisible();
+});
+
+test("a browser without storage says what to do", async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+  });
+  await join(page);
+  await expect(heading(page, "No room to work")).toBeVisible();
+});
+
+test("signing out does not wait for a server that never answers", async ({ context, page }) => {
+  await join(page);
+  await link(page, "Settings").click();
+  await context.route("**/api/records/**", () => {});
+  await button(page, "Sign out").click();
+  await expect(heading(page, "Sign in")).toBeVisible({ timeout: 9000 });
+});
+
+test("signing out asks when unsent changes cannot be counted", async ({ page }) => {
+  await join(page);
+  await link(page, "Settings").click();
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.count = () => {
+      throw new DOMException("broken", "UnknownError");
+    };
+  });
+  await button(page, "Sign out").click();
+  await expect(
+    page.getByRole("dialog", { name: "There may be changes that are only on this device" }),
+  ).toBeVisible();
+  await button(page, "Stay signed in").click();
+  await expect(heading(page, "Settings")).toBeVisible();
+});

@@ -1,0 +1,246 @@
+import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { ServiceRef } from "../../protocol/ServiceRef";
+import type { Data } from "../data";
+import { listGlobalModels } from "./global";
+import type { Target } from "./index";
+import type { ModelInfo } from "./own";
+import { AiError, type Problem } from "./problem";
+import type { OwnService } from "./service";
+import { sameService } from "./stream";
+
+/** As stored: the engine's type of this name, once that uses `ServiceRef` too. */
+export interface ModelRef {
+  service: ServiceRef;
+  model: string;
+}
+
+/** What a `provider` record holds: a service with the models the user picked. */
+export interface SavedService extends Omit<OwnService, "id" | "model"> {
+  name: string;
+  models: ModelInfo[];
+}
+
+/** `id` is the record's own. See `OwnService`. */
+export type MyService = SavedService & Pick<OwnService, "id">;
+
+/** What the `settings` record about AI holds. Other settings have their own records. */
+interface Defaults {
+  about: "ai";
+  default_model: ModelRef | null;
+}
+
+/** The parts of `Data` needed here. */
+export type Records = Pick<Data, "list" | "save" | "remove" | "subscribe" | "problem">;
+
+/** A model to pick, wherever one can be picked. */
+export interface Choice {
+  /** What to store. `service` is the target's `readerOf`. */
+  ref: ModelRef;
+  target: Target;
+  name: string;
+  /** The user's or the admin's name for who runs it. */
+  service: string;
+  /** How much it reads at once, if the service or the admin said so. */
+  context_tokens: number | null;
+}
+
+/**
+ * Every model the user can use: those of their own services and those the admin
+ * offers. Stays in step with other tabs and devices until `close`.
+ */
+export class Models {
+  services: readonly MyService[] = $state.raw([]);
+  offered: readonly OfferedModel[] = $state.raw([]);
+  /** Services saved here that this browser cannot open. */
+  unreadable = $state(0);
+  /** Why the models of the admin are missing. */
+  offerProblem: Problem | null = $state(null);
+  /** The last change is not kept. */
+  unsaved = $state(false);
+  /** What is saved has been read. Change nothing before that. */
+  ready = $state(false);
+
+  /** The vault locked, or another tab signed out. Everything is gone from here. */
+  closed = $state(false);
+
+  private chosen: ModelRef | null = $state.raw(null);
+  private defaultsId: string | undefined;
+  private changes = 0;
+  /** One after the other, or an earlier state could replace a later one. */
+  private queue: Promise<void> = Promise.resolve();
+  private readonly unsubscribe: () => void;
+
+  readonly choices: readonly Choice[] = $derived([
+    ...this.services.flatMap((service) =>
+      service.models.map((model) => ({
+        ref: { service: { own: service.id }, model: model.id },
+        target: { own: ownTarget(service, model.id) },
+        context_tokens: model.context_tokens,
+        name: model.name,
+        service: service.name,
+      })),
+    ),
+    ...this.offered.map((model) => ({
+      ref: { service: { global: model.reader }, model: model.id },
+      target: { global: model },
+      context_tokens: model.context_tokens,
+      name: model.name,
+      service: model.service_name,
+    })),
+  ]);
+
+  /**
+   * The model for everything without a choice of its own. A model that was
+   * chosen and is gone is not replaced: that is for the user to do.
+   */
+  readonly default: ModelRef | null = $derived.by(() => {
+    if (!this.chosen) return this.choices[0]?.ref ?? null;
+    return this.find(this.chosen)?.ref ?? null;
+  });
+
+  constructor(private readonly records: Records) {
+    this.unsubscribe = records.subscribe((changes) => {
+      if (records.problem === "closed") return this.forget();
+      const ours = ({ collection }: { collection: string }) =>
+        collection === "provider" || collection === "settings";
+      if (changes.some(ours)) this.inTurn(() => this.read());
+    });
+    this.inTurn(() => this.read());
+    listGlobalModels().then(
+      (models) => {
+        this.offered = models;
+      },
+      (thrown: unknown) => {
+        this.offerProblem = thrown instanceof AiError ? thrown.problem : "service_failed";
+      },
+    );
+  }
+
+  close(): void {
+    this.unsubscribe();
+  }
+
+  private forget(): void {
+    this.close();
+    this.closed = true;
+    this.services = [];
+    this.chosen = null;
+  }
+
+  /** The model that was stored, unless it is gone or its service has moved. */
+  find(ref: ModelRef): Choice | undefined {
+    return this.choices.find((choice) => sameModel(choice.ref, ref));
+  }
+
+  /**
+   * Adds a service, or replaces the one with the same id. Anything that brings
+   * services in goes through here. Another address or format needs `move`, because
+   * roleplays allow an id and never see the address.
+   */
+  put(service: MyService): void {
+    const before = this.default;
+    this.show(service);
+    this.change(() => this.write(service));
+    // Otherwise the next service could become the default by its name alone.
+    const first = before ?? this.default;
+    if (this.ready && !this.chosen && first) this.setDefault(first);
+  }
+
+  private show(service: MyService): void {
+    const known = this.services.find(({ id }) => id === service.id);
+    if (known && (known.base_url !== service.base_url || known.kind !== service.kind)) {
+      throw new TypeError("A service with another address needs another id");
+    }
+    this.services = known
+      ? this.services.map((other) => (other.id === service.id ? service : other))
+      : [...this.services, service].sort(byName);
+  }
+
+  private write({ id, ...content }: MyService): Promise<string> {
+    return this.records.save({ id, collection: "provider", content });
+  }
+
+  /**
+   * Replaces a service by one at another address. That one has a new id, so every
+   * roleplay asks before it may read there, and asks for a model again.
+   */
+  move(from: string, to: MyService): void {
+    const chosen = this.chosen;
+    this.show(to);
+    this.services = this.services.filter(({ id }) => id !== from);
+    const follows = chosen !== null && sameService(chosen.service, { own: from });
+    if (follows) this.chosen = { service: { own: to.id }, model: chosen.model };
+    const next = this.chosen;
+    this.change(async () => {
+      // In this order, so that a failure never leaves the user with neither.
+      await this.write(to);
+      if (follows && next) await this.writeDefault(next);
+      await this.records.remove(from);
+    });
+  }
+
+  remove(id: string): void {
+    this.services = this.services.filter((service) => service.id !== id);
+    this.change(() => this.records.remove(id));
+  }
+
+  setDefault(ref: ModelRef): void {
+    this.chosen = ref;
+    this.change(() => this.writeDefault(ref));
+  }
+
+  private writeDefault(ref: ModelRef): Promise<string> {
+    this.defaultsId ??= crypto.randomUUID();
+    const content: Defaults = { about: "ai", default_model: ref };
+    return this.records.save({ id: this.defaultsId, collection: "settings", content });
+  }
+
+  private change(work: () => Promise<unknown>): void {
+    this.changes += 1;
+    this.unsaved = false;
+    this.inTurn(work);
+  }
+
+  private inTurn(work: () => Promise<unknown>): void {
+    this.queue = this.queue.then(work).then(
+      () => {},
+      () => {
+        this.unsaved = true;
+      },
+    );
+  }
+
+  private async read(): Promise<void> {
+    const before = this.changes;
+    const [providers, settings] = await Promise.all([
+      this.records.list<SavedService>("provider"),
+      this.records.list<Partial<Defaults>>("settings"),
+    ]);
+    if (this.closed) return;
+    this.ready = true;
+    // Something changed here since. Saving that leads to the next look.
+    if (before !== this.changes) return;
+    const open = providers.filter((item) => item.state === "open");
+    this.services = open.map(({ id, content }) => ({ ...content, id })).sort(byName);
+    this.unreadable = providers.length - open.length;
+    // Two devices can each have made one. Both then use the same of the two.
+    const defaults = settings
+      .filter((item) => item.state === "open")
+      .filter((item) => item.content.about === "ai")
+      .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+    this.defaultsId = defaults?.id ?? this.defaultsId;
+    this.chosen = defaults?.content.default_model ?? null;
+  }
+}
+
+/** One model of a service, as `stream` and the rest take it. */
+export function ownTarget(service: MyService, model: string): OwnService {
+  const { id, kind, base_url, key, no_retention } = service;
+  return { id, kind, base_url, key, no_retention, model };
+}
+
+export const sameModel = (a: ModelRef, b: ModelRef) =>
+  sameService(a.service, b.service) && a.model === b.model;
+
+const byName = (a: MyService, b: MyService) =>
+  a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1);
