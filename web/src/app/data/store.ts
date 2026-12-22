@@ -42,6 +42,10 @@ export interface Conflict {
   /** Undefined if it was deleted on that side. */
   mine: Item | undefined;
   theirs: Item | undefined;
+  /** The last version that both had, if it is known. It shows which side changed what. */
+  common: Item | undefined;
+  /** Stands for exactly these two versions. See `Data.join`. */
+  versions: string;
   /** What `mine` belongs to was deleted elsewhere. Lore needs another lorebook:
    * offer to pick one, or to discard the piece. */
   orphaned: boolean;
@@ -225,6 +229,7 @@ export class Data {
             base,
             sent: before?.sent ?? [],
             conflict: before?.conflict ?? 0,
+            ...(before?.common && { common: before.common }),
             order: before?.order ?? ++order,
             blob: await this.seal(collection, id, above, base + 1, encode(content)),
           };
@@ -279,6 +284,8 @@ export class Data {
           id: change.id,
           mine: await this.item(change),
           theirs: theirs && (await this.item(theirs)),
+          common: change.common && (await this.item(asOwn(change.common))),
+          versions: versions(change, theirs),
           orphaned: isDeleted(found.get(change.parent)),
         };
       }),
@@ -286,7 +293,26 @@ export class Data {
   }
 
   /**
-   * Settles a conflict. To merge, `save` the result first and pick "mine".
+   * Settles a conflict with one version made of both, and keeps no copy. False,
+   * and nothing changed, if either side is not what `conflict` showed any more.
+   */
+  async join({ id, versions: seen }: Conflict, content: unknown): Promise<boolean> {
+    const joined = await this.locally(async () => {
+      const { pending: mine, confirmed: theirs } = await this.local.find(id);
+      if (!mine?.conflict || !theirs || versions(mine, theirs) !== seen) return undefined;
+      const { collection, parent, order } = mine;
+      const base = theirs.version;
+      const blob = await this.seal(collection, id, parent, base + 1, encode(content));
+      const joined: Pending = { id, collection, parent, base, blob, sent: [], order, conflict: 0 };
+      await this.local.edit({ pending: [joined] });
+      return joined;
+    });
+    if (joined) this.changed([joined]);
+    return joined !== undefined;
+  }
+
+  /**
+   * Settles a conflict by taking one side. To put both together, use `join`.
    *
    * The version not picked is kept as a new record in the same place, whose id
    * is returned, because a wrong choice could not be undone otherwise. If the
@@ -297,10 +323,17 @@ export class Data {
    * If "theirs" is refused because your own version does not open, `remove` the
    * record first, which discards yours. Do not offer that for `newer`.
    *
+   * Without `keep`, the other version is gone, so ask before.
+   *
    * Orphaned lore cannot stand alone. Pick "mine" with another lorebook as
    * `parent` to keep it. Picking "theirs" discards it for good.
    */
-  async pick(id: string, side: "mine" | "theirs", parent?: string): Promise<string | undefined> {
+  async pick(
+    id: string,
+    side: "mine" | "theirs",
+    parent?: string,
+    keep = true,
+  ): Promise<string | undefined> {
     const { rows, copy } = await this.locally(async () => {
       const { pending: mine, confirmed: theirs } = await this.local.find(id);
       if (!mine?.conflict) return { rows: [] };
@@ -317,7 +350,11 @@ export class Data {
       const other = side === "mine" ? theirs : mine;
       let copy: string | undefined;
       let order = (await this.local.meta("order")) ?? 0;
-      const content = other && other.blob !== null && !homeless && (await this.contentFor(side, other));
+      const wanted = keep && !homeless;
+      if (!keep && other && (await this.problemWith(other)) === "unsupported") {
+        throw new VaultError("unsupported");
+      }
+      const content = wanted && other && other.blob !== null && (await this.contentFor(side, other));
       if (content) {
         copy = crypto.randomUUID();
         const blob = await this.seal(collection, copy, home, 1, content);
@@ -947,7 +984,10 @@ export class Data {
         const next =
           (onOurs || (await this.isOnlyMoved(theirs, known, change))) &&
           (await this.tryRebase(change, record.version));
-        pending.set(change.id, next || { ...change, conflict: 1 });
+        // The first one stays while more arrive from the other side.
+        const last = known?.version === change.base ? lastOpened(known) : undefined;
+        const common = change.common ?? last;
+        pending.set(change.id, next || { ...change, conflict: 1, ...(common && { common }) });
       }
       await this.local.edit({ confirmed, pending: [...pending.values()], settled, cursor });
       return [...confirmed.filter(({ id }) => !quiet.has(id)), ...pending.values()];
@@ -965,7 +1005,7 @@ export class Data {
     const before = change.sent.map((blob) => ({ ...change, blob }));
     // Read as our own, because the list for an older key may be gone by now. It
     // is only compared, and never shown.
-    if (known) before.push({ ...asPending(known, 0), copied: undefined });
+    if (known) before.push(asOwn(known));
     for (const row of before) {
       if (await this.same(row, theirs)) return true;
     }
@@ -986,7 +1026,7 @@ export class Data {
     return { ...news, collection, parent, opened };
   }
 
-  private async problemWith(row: Confirmed): Promise<keyof typeof STATES | undefined> {
+  private async problemWith(row: Confirmed | Pending): Promise<keyof typeof STATES | undefined> {
     try {
       await this.unseal(row);
       return undefined;
@@ -1080,7 +1120,7 @@ export class Data {
 
   /** The same change on top of another version, which needs a new seal. */
   private async rebase(
-    { moved: _, copied, ...change }: Pending,
+    { moved: _, common: __, copied, ...change }: Pending,
     base: number,
     parent = change.parent,
   ): Promise<Pending> {
@@ -1248,6 +1288,15 @@ function local({ id, collection, parent, version, blob }: Omit<WireRecord, "seq"
 /** Turns a confirmed record back into the change that made it. */
 function asPending({ version, ...record }: Confirmed, order: number): Pending {
   return { ...record, base: version - 1, sent: [], order, conflict: 0, copied: true };
+}
+
+/** To open it also where the list for an older key is gone. Only for comparing. */
+function asOwn(row: Confirmed): Pending {
+  return { ...asPending(row, 0), copied: undefined };
+}
+
+function versions(mine: Pending, theirs: Confirmed | undefined): string {
+  return JSON.stringify([mine.blob, theirs?.version, theirs?.blob]);
 }
 
 /** The same record with a new seal, or without one that has served its time. */

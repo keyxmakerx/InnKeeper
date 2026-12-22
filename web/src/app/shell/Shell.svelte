@@ -8,6 +8,8 @@
   import { AccountNews, nameThisDevice, Security, sessionEnded, signOut } from "../account";
   import { Data, type Problem } from "../data";
   import { address, screenAt } from "./address";
+  import Changed from "./clash/Changed.svelte";
+  import { Conflicts } from "./clash/conflicts.svelte";
   import { type Inside, screens } from "./screens";
   import Settings from "./Settings.svelte";
   import Start from "./Start.svelte";
@@ -15,6 +17,7 @@
 
   let { account, vault }: Omit<Inside, "data"> = $props();
   let data = $state.raw<Data>();
+  let conflicts = $state.raw<Conflicts>();
   let problem = $state.raw<Problem | null>(null);
   let failed = $state(false);
   let slow = $state(false);
@@ -31,6 +34,7 @@
         });
         opened.start();
         data = opened;
+        conflicts = new Conflicts(opened);
         // Only a name in a list, so a failure can wait for the next time.
         nameThisDevice(opened).catch(() => {});
       },
@@ -40,6 +44,7 @@
     return () => {
       gone = true;
       clearTimeout(wait);
+      conflicts?.close();
       data?.close();
     };
   });
@@ -65,6 +70,7 @@
     begin: "Begin a story",
     play: "Story",
     write: "Story",
+    changed: "Changed in two places",
     services: "AI services",
     settings: "Settings",
     security: "Security",
@@ -74,7 +80,7 @@
   const playing = $derived(Play !== undefined && screen.name === "play");
   const writing = $derived(Write !== undefined && screen.name === "write");
   const current = $derived.by(() => {
-    if (playing || writing || screen.name === "begin") return "start";
+    if (playing || writing || screen.name === "begin" || screen.name === "changed") return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
@@ -95,7 +101,11 @@
   <!-- A screen that fills the window says it in its own way. -->
   {#if data && !playing && !writing}
     <div class="notices">
-      <SyncNotice {data} {problem} />
+      <SyncNotice
+        {data}
+        {problem}
+        clashes={screen.name === "changed" ? 0 : (conflicts?.list.length ?? 0)}
+      />
       <AccountNews {account} security={address.security} />
     </div>
   {/if}
@@ -115,6 +125,7 @@
     </div>
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
+  {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
   {:else if screen.name === "security"}<Security {account} data={inside.data} back={address.settings} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "begin" && Begin}

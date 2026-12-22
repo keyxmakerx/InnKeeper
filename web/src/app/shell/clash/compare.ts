@@ -1,0 +1,225 @@
+/** A field of an object, or the entry of a list with this key. */
+export type Step = string | { entry: string };
+
+/** One thing that both sides changed, each in its own way. */
+export interface Clash {
+  /** The same as long as it is about the same thing. */
+  id: string;
+  path: readonly Step[];
+  here: unknown;
+  there: unknown;
+}
+
+export interface Compared {
+  /** Both together. Where they clash, it holds what is here until `settle`. */
+  joined: unknown;
+  clashes: Clash[];
+  /** How many changes of only one side are in it. */
+  fitted: number;
+}
+
+type Fields = Record<string, unknown>;
+
+export const same = (one: unknown, two: unknown): boolean =>
+  JSON.stringify(one) === JSON.stringify(two);
+
+export const isFields = (value: unknown): value is Fields =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Widest first. Each of them reads all that the ones after it do. */
+const READERS: readonly unknown[] = ["everyone", "character", "narrator", "nobody"];
+
+/** Nobody sees them, so nobody is asked. What is here stays. */
+const UNSEEN = new Set(["kept", "seed", "written"]);
+
+/**
+ * What belongs together and must never be put together from two sides. With the
+ * address of one AI service and the key of another, the key would go to the
+ * wrong one.
+ */
+const WHOLE: readonly (readonly string[])[] = [
+  ["service", "model"],
+  ["base_url", "key", "kind", "id"],
+];
+
+/**
+ * Puts two versions together, field by field and entry by entry. `was` is the
+ * last version that both had. Without it nobody can say who changed what, so
+ * every difference clashes.
+ *
+ * A section that both changed keeps the narrower reader, so that nothing opens
+ * up to an AI that one side had kept it from.
+ */
+export function compare(was: unknown, here: unknown, there: unknown): Compared {
+  const found: Compared = { joined: undefined, clashes: [], fitted: 0 };
+  found.joined = both(found, [], was, here, there);
+  return found;
+}
+
+function both(
+  found: Compared,
+  path: readonly Step[],
+  was: unknown,
+  here: unknown,
+  there: unknown,
+): unknown {
+  if (same(here, there)) return here;
+  if (was !== undefined) {
+    if (same(here, was) || same(there, was)) {
+      found.fitted += 1;
+      return same(here, was) ? there : here;
+    }
+  }
+  const last = path.at(-1);
+  if (last === "reader" && READERS.includes(here) && READERS.includes(there)) {
+    found.fitted += 1;
+    return READERS[Math.max(READERS.indexOf(here), READERS.indexOf(there))];
+  }
+  if (last === "drafted_from_private") return Boolean(here || there);
+  if (typeof last === "string" && UNSEEN.has(last)) return here;
+  if (Array.isArray(here) && Array.isArray(there)) {
+    const list = lists(found, path, Array.isArray(was) ? was : undefined, here, there);
+    if (list) return list;
+  }
+  if (isFields(here) && isFields(there) && sameShape(here, there)) {
+    return fields(found, path, isFields(was) ? was : undefined, here, there);
+  }
+  found.clashes.push({ id: JSON.stringify(path), path, here, there });
+  return here;
+}
+
+/** A choice such as `{ own: id }` or `{ built_in: "person" }` is one thing. */
+function sameShape(here: Fields, there: Fields): boolean {
+  const [one, two] = [Object.keys(here), Object.keys(there)];
+  return one.length > 1 || two.length > 1 || same(one, two);
+}
+
+function fields(
+  found: Compared,
+  path: readonly Step[],
+  was: Fields | undefined,
+  here: Fields,
+  there: Fields,
+): Fields {
+  const names = new Set([...Object.keys(here), ...Object.keys(there)]);
+  const joined: Fields = {};
+  const group = WHOLE.find((all) => all.every((name) => names.has(name)));
+  if (group) {
+    const part = (side: Fields | undefined) =>
+      side && Object.fromEntries(group.map((name) => [name, side[name]]));
+    const [before, mine, theirs] = [part(was), part(here), part(there)];
+    let chosen = mine;
+    if (!same(mine, theirs)) {
+      if (before && (same(mine, before) || same(theirs, before))) {
+        found.fitted += 1;
+        chosen = same(mine, before) ? theirs : mine;
+      } else {
+        const at = [...path, group.join("+")];
+        found.clashes.push({ id: JSON.stringify(at), path: at, here: mine, there: theirs });
+      }
+    }
+    Object.assign(joined, chosen);
+  }
+  for (const name of names) {
+    if (group?.includes(name)) continue;
+    const [mine, theirs] = [here[name], there[name]];
+    if (was && was[name] === undefined && (mine === undefined || theirs === undefined)) {
+      // Only one side has it, and it is new there.
+      found.fitted += 1;
+      joined[name] = mine ?? theirs;
+      continue;
+    }
+    const value = both(found, [...path, name], was?.[name], mine, theirs);
+    if (value !== undefined) joined[name] = value;
+  }
+  // In the order that the record had.
+  return Object.fromEntries([...names].flatMap((name) => (name in joined ? [[name, joined[name]]] : [])));
+}
+
+/** What tells the entries of a list apart. Undefined if nothing does. */
+export function keyOf(entry: unknown): string | undefined {
+  if (typeof entry === "string") return entry;
+  if (!isFields(entry)) return undefined;
+  const key = entry.id ?? entry.piece;
+  if (typeof key === "string") return key;
+  const [[kind, id] = [], ...more] = Object.entries(entry);
+  return typeof id === "string" && more.length === 0 ? `${kind}:${id}` : undefined;
+}
+
+function byKey(list: readonly unknown[]): Map<string, unknown> | undefined {
+  const entries = new Map<string, unknown>();
+  for (const entry of list) {
+    const key = keyOf(entry);
+    if (key === undefined || entries.has(key)) return undefined;
+    entries.set(key, entry);
+  }
+  return entries;
+}
+
+function lists(
+  found: Compared,
+  path: readonly Step[],
+  before: readonly unknown[] | undefined,
+  here: readonly unknown[],
+  there: readonly unknown[],
+): unknown[] | undefined {
+  const [was, ours, others] = [byKey(before ?? []), byKey(here), byKey(there)];
+  if (!was || !ours || !others) return undefined;
+  const joined = new Map<string, unknown>();
+  for (const key of new Set([...ours.keys(), ...others.keys()])) {
+    const [mine, theirs] = [ours.get(key), others.get(key)];
+    if (mine !== undefined && theirs !== undefined) {
+      joined.set(key, both(found, [...path, { entry: key }], was.get(key), mine, theirs));
+      continue;
+    }
+    found.fitted += 1;
+    // Taken out on one side. It stays only if the other changed it.
+    const left = mine ?? theirs;
+    if (!was.has(key) || !same(left, was.get(key))) joined.set(key, left);
+  }
+  const kept = (keys: Iterable<string>, among: ReadonlyMap<string, unknown>) =>
+    [...keys].filter((key) => among.has(key));
+  const moved = !same(kept(ours.keys(), was), kept(was.keys(), ours));
+  const [first, second] = moved || !before ? [ours, others] : [others, ours];
+  const order = kept(first.keys(), joined);
+  // What only the second has goes behind the one it follows there.
+  let last: string | undefined;
+  for (const key of kept(second.keys(), joined)) {
+    if (!first.has(key)) order.splice(last === undefined ? 0 : order.indexOf(last) + 1, 0, key);
+    last = key;
+  }
+  return order.map((key) => joined.get(key));
+}
+
+export type Picked = "here" | "there" | "both";
+
+/** The joined version with what was picked. */
+export function settle(
+  { joined, clashes }: Compared,
+  picks: Readonly<Record<string, Picked | undefined>>,
+): unknown {
+  let whole = joined;
+  for (const { id, path, here, there } of clashes) {
+    const pick = picks[id];
+    if (!pick || pick === "here") continue;
+    const value = pick === "both" ? `${here}\n\n${there}` : there;
+    whole = put(whole, path, value);
+  }
+  return whole;
+}
+
+function put(inside: unknown, [step, ...rest]: readonly Step[], value: unknown): unknown {
+  if (step === undefined) return value;
+  if (typeof step !== "string") {
+    const list = inside as unknown[];
+    return list.map((entry) => (keyOf(entry) === step.entry ? put(entry, rest, value) : entry));
+  }
+  const fields = inside as Fields;
+  // Several fields that belong together.
+  if (step.includes("+")) return { ...fields, ...(value as Fields) };
+  if (value === undefined && rest.length === 0) {
+    const { [step]: _, ...others } = fields;
+    return others;
+  }
+  return { ...fields, [step]: put(fields[step], rest, value) };
+}

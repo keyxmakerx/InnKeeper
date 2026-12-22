@@ -29,6 +29,8 @@ export interface Pending {
   order: number;
   /** 1 while it waits for someone to choose. A number, so it can be indexed. */
   conflict: 0 | 1;
+  /** In a conflict: the last version that both sides had. */
+  common?: Confirmed;
   /** Only the seal is new, after a change of the vault key. It never becomes a
    * conflict, and nothing is lost without it. */
   moved?: 1;

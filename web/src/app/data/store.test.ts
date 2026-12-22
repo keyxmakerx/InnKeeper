@@ -149,6 +149,47 @@ test("a conflict is reported with both sides, and the one not picked is kept as 
   }
 });
 
+test("a conflict brings the last version that both sides knew, also after a reload", async () => {
+  const id = await disagree();
+  phone.data.close();
+  phone = await Device.open(person, phone.storage);
+  // Changed once more here before it is settled.
+  await phone.data.save({ id, collection: "character", content: "phone again" });
+  const [conflict] = await phone.data.conflicts();
+  expect(content(conflict?.common)).toBe("first");
+  expect(content(conflict?.mine)).toBe("phone again");
+});
+
+test("both sides put together settle a conflict, unless something changed meanwhile", async () => {
+  const id = await disagree();
+  const [old] = await phone.data.conflicts();
+  await phone.data.save({ id, collection: "character", content: "phone again" });
+  expect(await phone.data.join(old!, "joined")).toBe(false);
+  const [mine] = await phone.data.conflicts();
+  await laptop.data.save({ id, collection: "character", content: "laptop again" });
+  await bothSync();
+  expect(await phone.data.join(mine!, "joined")).toBe(false);
+
+  const [now] = await phone.data.conflicts();
+  expect(content(now?.common)).toBe("first");
+  expect(await phone.data.join(now!, "joined")).toBe(true);
+  expect(await phone.data.join(now!, "twice")).toBe(false);
+  expect(await phone.data.conflicts()).toEqual([]);
+  await bothSync();
+  for (const { data } of [phone, laptop]) {
+    expect((await data.list("character")).map(content)).toEqual(["joined"]);
+  }
+});
+
+test("a side is picked without a copy of the other when told so", async () => {
+  const id = await disagree();
+  expect(await phone.data.pick(id, "mine", undefined, false)).toBeUndefined();
+  await bothSync();
+  for (const { data } of [phone, laptop]) {
+    expect((await data.list("character")).map(content)).toEqual(["phone"]);
+  }
+});
+
 test("a conflict does not hold up other changes", async () => {
   await disagree();
   const other = await phone.data.save({ collection: "chat", content: "later" });
