@@ -68,6 +68,7 @@
   // svelte-ignore state_referenced_locally
   const sender = new Sender(library.api);
   onDestroy(() => {
+    unsubscribe();
     owned.close();
     letGo();
     void sender.discard();
@@ -231,11 +232,19 @@
   let urls = $state.raw<ReadonlyMap<string, string>>(new Map());
   let runs = 0;
   let mineToFind: Promise<Mine> | undefined;
+  /** Goes up when a persona or a chat changes, because their words are looked for. */
+  let mineChanged = $state(0);
+  // svelte-ignore state_referenced_locally
+  const unsubscribe = library.data.subscribe((changes) => {
+    if (!changes.some(({ collection }) => ["persona", "chat", "message"].includes(collection))) return;
+    mineToFind = undefined;
+    mineChanged += 1;
+  });
 
   $effect(() => {
     if (!own) return;
     // Everything that the readable copy is made from.
-    void [owned.all, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
+    void [mineChanged, owned.all, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
     current = false;
     const run = ++runs;
     const wait = setTimeout(() => void untrack(() => make(run)), untrack(() => made) ? 350 : 0);
@@ -248,7 +257,8 @@
     try {
       const next = draft(own, owned.all, books, changedWords(), link?.numbers);
       // Whoever said that they looked, saw something else.
-      if (JSON.stringify(next.story) !== JSON.stringify(made?.story)) sure = false;
+      const seen = (one?: Draft) => JSON.stringify([one?.story, one?.pictures]);
+      if (seen(next) !== seen(made)) sure = false;
       made = next;
       found = undefined;
       couldNotLook = false;
