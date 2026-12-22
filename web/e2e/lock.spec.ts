@@ -277,6 +277,8 @@ test("what a fresh start locked away opens with the old code or password", async
   await button(page, "Next: your new recovery code").click();
   await page.getByLabel("I have saved this code").check();
   await button(page, "Lock everything and begin again").click();
+  // The page from before still has the same links.
+  await expect(page.getByLabel("I have saved this code")).toHaveCount(0);
   await inside(page);
   await openServices(page);
   await expect(service(page)).toHaveCount(0);
