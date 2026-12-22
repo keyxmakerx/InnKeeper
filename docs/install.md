@@ -333,10 +333,10 @@ docker compose run --rm -T innkeeper restore - --replace < ~/innkeeper-backup.db
 docker compose up -d
 ```
 
-Everybody has to sign in again, and open invites and emailed links stop working.
-Browsers that have newer things than the backup notice it and offer to send them
-again. A backup from an older version works in a newer one, but not the other way
-round.
+Everybody has to sign in again. Open invites, emailed links and links to shared
+stories stop working. Browsers that have newer things than the backup notice it
+and offer to send them again. A backup from an older version works in a newer
+one, but not the other way round.
 
 Everything else is again as it was on the day of the backup. So before you let
 others in:

@@ -47,8 +47,8 @@ fn refuses(output: Output, why: &str) {
     assert!(!output.status.success() && said.contains(why), "{said}");
 }
 
-/// A server with one person, one record, one admin, an open setup code and an
-/// open link to reset a password.
+/// A server with one person, one record, one admin, an open setup code, an open
+/// link to reset a password and an open share.
 async fn used() -> Inn {
     let inn = inn(true).await;
     let person = user(&inn).await;
@@ -67,6 +67,17 @@ async fn used() -> Inn {
     )
     .bind(vec![7; 32])
     .bind(person.id)
+    .execute(&inn.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO shares (id, user_id, find_hash, copy_hash, last_day, data)
+         VALUES (?, ?, ?, ?, 0, x'31')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(person.id)
+    .bind(vec![8; 32])
+    .bind(vec![9; 32])
     .execute(&inn.db)
     .await
     .unwrap();
@@ -282,6 +293,9 @@ async fn every_table_is_either_kept_or_forgotten() {
         "records",
         "service_models",
         "services",
+        "share_receipts",
+        "share_reports",
+        "share_stopped",
         "storage",
         "token_allowances",
         "token_usage",

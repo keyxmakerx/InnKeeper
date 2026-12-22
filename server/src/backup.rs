@@ -28,14 +28,15 @@ const UNFINISHED: &str = ".unfinished";
 const BESIDE: [&str; 3] = ["-wal", "-shm", "-journal"];
 
 /// Emptied when a copy is brought back. Otherwise it would let someone in who
-/// was signed out since, or make a used invite or emailed link work again. A
-/// test asks for a decision on every new table.
-pub const FORGOTTEN: [&str; 5] = [
+/// was signed out since, or make a used invite, emailed link or shared story
+/// work again. A test asks for a decision on every new table.
+pub const FORGOTTEN: [&str; 6] = [
     "sessions",
     "admin_sessions",
     "invites",
     "admin_setup",
     "email_links",
+    "shares",
 ];
 
 /// Held by everything that uses the database, so that nobody replaces it
