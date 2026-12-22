@@ -12,20 +12,27 @@ use std::{
 use axum::Router;
 use innkeeper_server::{
     AppState,
-    auth::{self, Auth, admin},
+    auth::{
+        self, Auth, admin,
+        setup::{self, Setup},
+    },
     backup::{self, InUse},
     config::Config,
+    copies::Copies,
     db,
     error::ApiError,
     files, library, logging,
     mail::Mail,
     relay::Relay,
+    restart::Restart,
+    restore::{Restore, bring_in},
     routers,
     secret::ServerSecret,
     shares,
     uploads::Uploads,
 };
-use tokio::net::TcpListener;
+use sqlx::SqlitePool;
+use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 
 #[tokio::main]
 #[expect(clippy::disallowed_methods, reason = "chooses where the log goes")]
@@ -68,41 +75,88 @@ async fn main() -> ExitCode {
 }
 
 async fn serve() -> Result<(), Box<dyn Error>> {
-    let config = Config::from_env()?;
-    files::private_dir(&config.data_dir)?;
-    let _in_use = InUse::mark(&config.data_dir)?;
-    backup::clear_unfinished(&config.data_dir)?;
-    let state = open(&config).await?;
-    admin::announce_setup(&state, &config.admin_origin)
-        .await
-        .map_err(failed)?;
-    let pool = state.db.clone();
-    tokio::spawn(db::keep_clean(pool.clone()));
-    tokio::spawn(library::keep_clean(pool.clone()));
-    let routers = routers(&config, state);
-    let cleaned = pool.clone();
+    // One listener for the whole run, so that no signal falls between two rounds.
+    let (stop, stopped) = watch::channel(false);
     tokio::spawn(async move {
-        let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
-        loop {
-            hourly.tick().await;
-            // A failure is logged where it happens. The next round tries again.
-            let _ = auth::purge(&cleaned).await;
-            let _ = shares::purge(&cleaned).await;
-        }
+        stop_signal().await;
+        let _ = stop.send(true);
     });
-
-    let app = listen(config.bind, routers.app);
-    match (config.admin_bind, routers.admin) {
-        (Some(address), Some(admin)) => {
-            tokio::try_join!(app, listen(address, admin))?;
-        }
-        _ => app.await?,
+    while !*stopped.borrow() {
+        serve_once(stopped.clone()).await?;
     }
-    pool.close().await;
     Ok(())
 }
 
-async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
+/// Runs the service until the program is told to stop or something asks for a
+/// restart. Everything is read anew each time.
+async fn serve_once(stopped: watch::Receiver<bool>) -> Result<(), Box<dyn Error>> {
+    let mut config = Config::from_env()?;
+    files::private_dir(&config.data_dir)?;
+    bring_in(&config.data_dir, &config.secret_file).await?;
+    let _in_use = InUse::mark(&config.data_dir)?;
+    backup::clear_unfinished(&config.data_dir)?;
+    let state = open(&mut config).await?;
+    let pool = state.db.clone();
+    let restart = state.restart.clone();
+
+    // Ends with this round, when it is dropped.
+    let mut chores = JoinSet::new();
+    let routers = if setup::is_done(&pool).await.map_err(failed)? {
+        chores.spawn(db::keep_clean(pool.clone()));
+        chores.spawn(library::keep_clean(pool.clone()));
+        chores.spawn(state.copies.clone().keep_nightly(pool.clone()));
+        chores.spawn(purge_hourly(pool.clone()));
+        routers(&config, state)
+    } else {
+        setup::routers(Setup::new(state, config.clone())?)
+    };
+
+    let (end, ended) = watch::channel(false);
+    let app = listen(config.bind, routers.app, ended.clone());
+    let admin = async {
+        match (config.admin_bind, routers.admin) {
+            (Some(address), Some(admin)) => listen(address, admin, ended).await,
+            _ => Ok(()),
+        }
+    };
+    let ending = async {
+        let mut told = stopped;
+        let why = tokio::select! {
+            _ = told.wait_for(|stop| *stop) => None,
+            () = restart.asked() => Some(LAST_ANSWERS),
+        };
+        let _ = end.send(true);
+        // Docker sets the limit when it stops the server.
+        match why {
+            Some(limit) => tokio::time::sleep(limit).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        done = async { tokio::try_join!(app, admin) } => { done?; }
+        () = ending => {}
+    }
+    drop(chores);
+    // A request that is still at work must not hold up a restart for good.
+    let _ = tokio::time::timeout(LAST_ANSWERS, pool.close()).await;
+    Ok(())
+}
+
+/// How long a restart waits for answers that are under way.
+const LAST_ANSWERS: Duration = Duration::from_secs(5);
+
+async fn purge_hourly(pool: SqlitePool) {
+    let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
+    loop {
+        hourly.tick().await;
+        // A failure is logged where it happens. The next round tries again.
+        let _ = auth::purge(&pool).await;
+        let _ = shares::purge(&pool).await;
+    }
+}
+
+/// Opens the database, and takes from it the address the server was set up at.
+async fn open(config: &mut Config) -> Result<AppState, Box<dyn Error>> {
     files::private_dir(&config.data_dir)?;
     if db::exists(&config.data_dir) && !config.secret_file.exists() {
         return Err(format!(
@@ -123,26 +177,41 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
     let secret = ServerSecret::load_or_create(&config.secret_file)?;
     let db = db::open(&config.data_dir).await?;
     backup::fits(&db, &secret).await?;
+    if let Some(origin) = setup::origin(&db).await.map_err(failed)? {
+        config.found_at(&origin);
+        if config.origin != origin {
+            tracing::warn!(
+                "INNKEEPER_ORIGIN is not the address this server was set up at. Passkeys work \
+                 only at the address they were made at"
+            );
+        }
+    }
     Ok(AppState {
         db,
         auth: Auth::new(config, &secret),
         mail: Mail::new(config, &secret),
+        copies: Copies::new(config, &secret),
+        restore: Restore::new(config),
         uploads: Uploads::default(),
         secret,
         relay: Relay::new()?,
         user_storage: config.user_storage,
+        restart: Restart::default(),
     })
 }
 
 /// Makes a code for adding an admin while the server keeps running. For an
 /// admin who lost their authenticator, and only for whoever runs the server.
 async fn admin_code() -> Result<(), Box<dyn Error>> {
-    let config = Config::from_env()?;
+    let mut config = Config::from_env()?;
     // With the wrong folder this would make a new database, and a link that
     // leads nowhere.
     needs_database(&config.data_dir)?;
     let _in_use = InUse::mark(&config.data_dir)?;
-    let state = open(&config).await?;
+    let state = open(&mut config).await?;
+    if !setup::is_done(&state.db).await.map_err(failed)? {
+        return Err("this server is not set up yet. Open its address in a browser".into());
+    }
     let link = admin::new_setup_link(&state, &config.admin_origin)
         .await
         .map_err(failed)?;
@@ -222,12 +291,18 @@ fn failed(error: ApiError) -> Box<dyn Error> {
     format!("the database did not answer: {:?}", error.0).into()
 }
 
-async fn listen(address: SocketAddr, router: Router) -> std::io::Result<()> {
+async fn listen(
+    address: SocketAddr,
+    router: Router,
+    mut ended: watch::Receiver<bool>,
+) -> io::Result<()> {
     let listener = TcpListener::bind(address).await?;
     tracing::info!(%address, "listening");
     let router = router.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, router)
-        .with_graceful_shutdown(stop_signal())
+        .with_graceful_shutdown(async move {
+            let _ = ended.wait_for(|end| *end).await;
+        })
         .await
 }
 
