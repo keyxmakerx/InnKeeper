@@ -1,0 +1,44 @@
+import { expect, test } from "vitest";
+import { readSpeech } from "./speech";
+
+/** Shorthand: speech in <>, strong in [], emphasis in {}, addresses in ||. */
+function look(message: string): string[] {
+  return readSpeech(message).map((runs) =>
+    runs
+      .map((run) => {
+        let text = run.address ? `|${run.text}|` : run.text;
+        if (run.em) text = `{${text}}`;
+        if (run.strong) text = `[${text}]`;
+        return run.speech ? `<${text}>` : text;
+      })
+      .join(""),
+  );
+}
+
+test.each([
+  ["speech in either kind of quote", "“Late,” she says. \"Again.\"", ["<“Late,”> she says. <\"Again.\">"]],
+  ["speech still being written", "She looks up. “You are", ["She looks up. <“You are>"]],
+  ["marks for emphasis", "*Slowly*, then **all at once**.", ["{Slowly}, then [all at once]."]],
+  ["emphasis inside speech", "“Not *that* one.”", ["<“Not ><{that}>< one.”>"]],
+  ["stars and lines that mean nothing", "2 * 3 and snake_case and *", ["2 * 3 and snake_case and *"]],
+  ["an inch mark", 'A 5" nail', ['A 5" nail']],
+  ["paragraphs", "One.\n\n \nTwo.\nStill two.", ["One.", "Two.\nStill two."]],
+  ["markup as plain text", "<img src=x onerror=alert(1)>", ["<img src=x onerror=alert(1)>"]],
+  ["an address without its full stop", "See https://a.example/x.", ["See |https://a.example/x|."]],
+  ["nothing at all", " \n\n ", []],
+])("%s", (_, message, expected) => {
+  expect(look(message)).toEqual(expected);
+});
+
+test("no letter is lost, except the marks", () => {
+  const message = "h*a*h “ho” http nothttp https:// \"x_y_z\" ” “";
+  expect(readSpeech(message)[0]!.map((run) => run.text).join("")).toBe(message.replaceAll("*", ""));
+});
+
+test("hostile text is read quickly", () => {
+  for (const piece of ["*a", "**", "_ ", "“\"", "h", "https://", "\n \n", "\n ", "https://a" + "!".repeat(20)]) {
+    const start = performance.now();
+    readSpeech(piece.repeat(50_000));
+    expect(performance.now() - start, piece).toBeLessThan(1500);
+  }
+});

@@ -6,13 +6,16 @@
   import SkipLink from "./SkipLink.svelte";
 
   type Props = {
-    /** Five at most: on a phone they share one row. */
+    /** Four at most: on a phone they share one row, with the assistant in the
+        middle. */
     items: readonly NavItem[];
     current: string;
     /** Icons only, to give a story the room. */
     slim?: boolean;
     /** The page fills the space itself: no padding, no scrolling here. */
     bare?: boolean;
+    /** On a phone, no navigation either: the page has its own way back. */
+    alone?: boolean;
     /** Under the navigation on a computer, such as open stories. Hidden on a
         phone and when slim, so nothing may be reachable only from here. */
     aside?: Snippet;
@@ -21,11 +24,11 @@
     children: Snippet;
   };
 
-  let { items, current, slim = false, bare = false, aside, helper, children }: Props = $props();
+  let { items, current, slim = false, bare = false, alone = false, aside, helper, children }: Props = $props();
   let main: HTMLElement;
 </script>
 
-<div class={["frame", { slim }]}>
+<div class={["frame", { slim, alone, helped: helper }]}>
   <SkipLink to={() => main} />
   <header class="side">
     <div class="brand"><Brand /></div>
@@ -134,13 +137,13 @@
     .frame,
     .slim {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) auto auto;
+      grid-template-rows: minmax(0, 1fr) auto;
     }
     main {
       grid-row: 1;
     }
     .side {
-      grid-row: 3;
+      grid-row: 2;
       padding: 0 0 env(safe-area-inset-bottom);
       overflow: visible;
     }
@@ -172,8 +175,21 @@
     a[aria-current]:focus-visible {
       outline-color: var(--lamplight);
     }
+    /* The assistant's own button stands in the gap. */
+    .helped ul {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .helped li:nth-child(3) {
+      grid-column: 4;
+    }
+    .helped li:nth-child(4) {
+      grid-column: 5;
+    }
+    .alone .side {
+      display: none;
+    }
     main {
-      padding: 18px 16px 26px;
+      padding: 18px 16px 46px;
     }
   }
 </style>

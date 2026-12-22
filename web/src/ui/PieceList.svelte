@@ -23,6 +23,7 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { Attachment } from "svelte/attachments";
   import ImportanceMarks from "./ImportanceMarks.svelte";
   import KindBadge from "./KindBadge.svelte";
   import ModelTag from "./ModelTag.svelte";
@@ -39,11 +40,34 @@
     /** The id of the one that is unfolded. One on the whole page. */
     open: string | undefined;
     onswitch?: (id: string, on: boolean) => void;
+    /** Called once for each row, just before it comes on screen. Get its `src` then. */
+    onnear?: (id: string) => void;
     /** Draws the unfolded one, usually as an `OpenPiece`. */
     opened: Snippet<[PieceLine]>;
   };
 
-  let { label, items, open = $bindable(), onswitch, opened }: Props = $props();
+  let { label, items, open = $bindable(), onswitch, onnear, opened }: Props = $props();
+
+  // Not state: nothing on the page depends on it.
+  const told = new Set<string>();
+
+  const near =
+    (id: string): Attachment =>
+    (row) => {
+      if (!onnear || told.has(id)) return;
+      const watch = new IntersectionObserver(
+        (seen) => {
+          if (!seen.some((one) => one.isIntersecting)) return;
+          watch.disconnect();
+          told.add(id);
+          onnear(id);
+        },
+        // The page scrolls inside its frame, which only `scrollMargin` counts.
+        { rootMargin: "600px", scrollMargin: "600px" },
+      );
+      watch.observe(row);
+      return () => watch.disconnect();
+    };
 
   let list: HTMLElement;
   const follow = followUnfolding(() => list);
@@ -53,11 +77,20 @@
 <ul bind:this={list} aria-label={label}>
   {#each items as item (item.id)}
     {#if item.id === open}
-      <li class={["open", voiceClass(item.accent)]} data-open tabindex="-1" aria-label={item.name}>
+      <li
+        class={["open", voiceClass(item.accent)]}
+        data-open
+        tabindex="-1"
+        aria-label={item.name}
+        {@attach near(item.id)}
+      >
         {@render opened(item)}
       </li>
     {:else}
-      <li class={["row", voiceClass(item.accent), { off: item.on === false }]}>
+      <li
+        class={["row", voiceClass(item.accent), { off: item.on === false }]}
+        {@attach near(item.id)}
+      >
         <button type="button" data-row={item.id} aria-expanded="false" onclick={() => (open = item.id)}>
           {#if item.person}
             <Portrait name={item.name} src={item.src} accent={item.accent} size="small" />

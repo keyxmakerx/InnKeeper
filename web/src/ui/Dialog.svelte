@@ -6,6 +6,8 @@
     open?: boolean;
     title: string;
     wide?: boolean;
+    /** Along the right edge of the screen, as tall as it. */
+    side?: boolean;
     /** False when the person has to answer, such as after a recovery code is
         shown. There is then no close button, so the actions must close it. */
     dismissable?: boolean;
@@ -19,6 +21,7 @@
     open = $bindable(false),
     title,
     wide = false,
+    side = false,
     dismissable = true,
     onclose,
     children,
@@ -68,7 +71,7 @@
 
 <dialog
   bind:this={dialog}
-  class={{ wide }}
+  class={{ wide, side }}
   aria-labelledby="{id}-title"
   oncancel={(event) => {
     if (event.target !== dialog) return;
@@ -187,6 +190,26 @@
     }
     .actions > :global(*) {
       flex: 1 1 auto;
+    }
+  }
+  dialog.side {
+    width: min(372px, 90%);
+    height: 100dvh;
+    max-height: none;
+    margin: 0 0 0 auto;
+    border-radius: 0;
+  }
+  dialog.side[open] {
+    animation-name: slide;
+  }
+  .side .body {
+    flex: 1;
+    align-content: start;
+  }
+  @keyframes slide {
+    from {
+      opacity: 0;
+      translate: 40px 0;
     }
   }
 </style>
