@@ -125,5 +125,9 @@
     button {
       min-height: 44px;
     }
+    /* Where the story is says more than when. */
+    .two .stamp:first-child {
+      flex-shrink: 4;
+    }
   }
 </style>
