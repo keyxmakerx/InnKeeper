@@ -54,7 +54,11 @@
     <div class="actions"><Button look="main" onclick={start}>Try again</Button></div>
   </Doorstep>
 {:else if place.at === "locked"}
-  <Unlock account={place.account} signOutFailed={place.signOutFailed} />
+  <Unlock
+    account={place.account}
+    unopened={place.copies !== undefined}
+    signOutFailed={place.signOutFailed}
+  />
 {:else if place.at === "recovery"}
   <UseCode signOutFailed={place.signOutFailed} />
 {:else if place.at === "changed"}

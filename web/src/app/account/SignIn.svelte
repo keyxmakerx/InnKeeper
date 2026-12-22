@@ -1,40 +1,112 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
-  import { signIn } from "./account.svelte";
+  import { type CodeStep, signIn, signInWithPasskey } from "./account.svelte";
+  import { ApiFailure } from "./api";
+  import CodeField from "./CodeField.svelte";
   import Doorstep from "./Doorstep.svelte";
   import { Sending } from "./form.svelte";
-  import { FORGOT, STAY_HINT, STAY_LABEL } from "./words";
+  import { passkeysWork } from "./passkeys";
+  import { FORGOT, NO_PASSKEYS_HERE, STAY_HINT, STAY_LABEL } from "./words";
 
   let email = $state("");
   let password = $state("");
   let trusted = $state(false);
+  let code = $state("");
+  let step = $state.raw<CodeStep>();
+  let late = $state(false);
   const sending = new Sending();
+  const sendingCode = new Sending({ unauthorized: "That code isn't right. Try the next one." });
+  const byPasskey = new Sending({
+    unauthorized: "This passkey does not belong to an account here.",
+    not_found: NO_PASSKEYS_HERE,
+  });
+  const problem = $derived(sending.problem ?? byPasskey.problem);
+
+  function back() {
+    step?.drop();
+    step = undefined;
+    code = "";
+  }
+
+  async function withPassword() {
+    byPasskey.problem = undefined;
+    late = false;
+    step = await signIn(email, password, trusted);
+    if (step) password = "";
+  }
+
+  async function withCode() {
+    try {
+      await step?.finish(code);
+    } catch (error) {
+      code = "";
+      if (!(error instanceof ApiFailure) || error.code !== "not_found") throw error;
+      late = true;
+      back();
+    }
+  }
+
+  function withPasskey() {
+    sending.problem = undefined;
+    late = false;
+    return signInWithPasskey(trusted);
+  }
+
+  onDestroy(() => step?.drop());
 </script>
 
-<Doorstep title="Sign in">
-  <form onsubmit={(event) => sending.run(event, () => signIn(email, password, trusted))}>
-    {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
-    <TextField label="Email" type="email" autocomplete="username" required bind:value={email} />
-    <TextField
-      label="Password"
-      type="password"
-      autocomplete="current-password"
-      required
-      bind:value={password}
-    />
-    <Switch look="box" label={STAY_LABEL} hint={STAY_HINT} bind:checked={trusted} />
-    <div class="actions">
-      <Button look="main" type="submit" busy={sending.busy}>
-        {sending.busy ? "Signing in…" : "Sign in"}
-      </Button>
-    </div>
-  </form>
-  <p>{FORGOT}</p>
-  <p>New here? You need an invite from whoever runs this server. Open its link to begin.</p>
-</Doorstep>
+{#if step}
+  <Doorstep title="Enter your code">
+    <p>Your password is right. Your account also asks for a code.</p>
+    <form onsubmit={(event) => sendingCode.run(event, withCode)}>
+      {#if sendingCode.problem}<Notice look="problem">{sendingCode.problem}</Notice>{/if}
+      <CodeField bind:value={code} />
+      <div class="actions">
+        <Button look="main" type="submit" busy={sendingCode.busy}>
+          {sendingCode.busy ? "Signing in…" : "Sign in"}
+        </Button>
+        <Button disabled={sendingCode.busy} onclick={back}>Back</Button>
+      </div>
+    </form>
+  </Doorstep>
+{:else}
+  <Doorstep title="Sign in">
+    <form onsubmit={(event) => sending.run(event, withPassword)}>
+      {#if late}<Notice look="problem">That took too long. Enter your password again.</Notice>{/if}
+      {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+      <TextField label="Email" type="email" autocomplete="username" required bind:value={email} />
+      <TextField
+        label="Password"
+        type="password"
+        autocomplete="current-password"
+        required
+        bind:value={password}
+      />
+      <Switch look="box" label={STAY_LABEL} hint={STAY_HINT} bind:checked={trusted} />
+      <div class="actions">
+        <Button look="main" type="submit" busy={sending.busy} disabled={byPasskey.busy}>
+          {sending.busy ? "Signing in…" : "Sign in"}
+        </Button>
+        {#if passkeysWork()}
+          <Button
+            icon="key"
+            busy={byPasskey.busy}
+            disabled={sending.busy}
+            onclick={(event) => byPasskey.run(event, withPasskey)}
+          >
+            Use a passkey
+          </Button>
+        {/if}
+      </div>
+    </form>
+    <p>{FORGOT}</p>
+    <p>New here? You need an invite from whoever runs this server. Open its link to begin.</p>
+  </Doorstep>
+{/if}
 
 <style>
   p {

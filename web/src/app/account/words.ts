@@ -5,6 +5,7 @@ const SERVER: Partial<Record<FailureCode, string>> = {
   offline: "The server did not answer. Check your connection and try again.",
   unauthorized: "That email and password don't match. Check both and try again.",
   forbidden: "This account is switched off. Ask whoever runs this server.",
+  confirm_needed: "That took too long. Show again that it is you.",
   bad_request: "The server did not accept that. Check the email address.",
 };
 
@@ -17,8 +18,18 @@ const VAULT: Partial<Record<VaultErrorCode, string>> = {
   worker: "Your browser stopped halfway. Close some tabs and try again.",
 };
 
+/** What the browser says when a passkey was not used. */
+const BROWSER: Record<string, string> = {
+  NotAllowedError: "No passkey was used. Try again, or use another way.",
+  AbortError: "No passkey was used. Try again, or use another way.",
+  InvalidStateError: "This device already has a passkey for your account.",
+};
+
 /** What went wrong, in words. `own` replaces some of them for one screen. */
-export function words(error: unknown, own: Partial<Record<FailureCode, string>> = {}): string {
+export function words(
+  error: unknown,
+  own: Partial<Record<FailureCode | VaultErrorCode, string>> = {},
+): string {
   if (error instanceof ApiFailure) {
     if (error.code === "rate_limited") {
       const wait = error.wait ?? 60;
@@ -29,7 +40,11 @@ export function words(error: unknown, own: Partial<Record<FailureCode, string>> 
     if (said) return said;
   }
   if (error instanceof VaultError) {
-    const said = VAULT[error.code];
+    const said = own[error.code] ?? VAULT[error.code];
+    if (said) return said;
+  }
+  if (error instanceof DOMException) {
+    const said = BROWSER[error.name];
     if (said) return said;
   }
   return "Something went wrong. Try again in a moment.";
@@ -37,6 +52,9 @@ export function words(error: unknown, own: Partial<Record<FailureCode, string>> 
 
 export const FORGOT =
   "Forgot your password? It cannot be reset yet. Keep your recovery code, because you will need it to open your stories after a reset.";
+
+export const NO_PASSKEYS_HERE =
+  "Passkeys don't work at this address. They need a name such as inn.example, not a number.";
 
 export const STAY_LABEL = "Keep me signed in on this device";
 export const STAY_HINT =

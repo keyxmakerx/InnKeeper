@@ -5,7 +5,7 @@
   import type { NavItem } from "../../ui/nav";
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
-  import { sessionEnded, signOut } from "../account";
+  import { nameThisDevice, Security, sessionEnded, signOut } from "../account";
   import { Data, type Problem } from "../data";
   import { address, screenAt } from "./address";
   import { type Inside, screens } from "./screens";
@@ -31,6 +31,8 @@
         });
         opened.start();
         data = opened;
+        // Only a name in a list, so a failure can wait for the next time.
+        nameThisDevice(opened).catch(() => {});
       },
       // Locked in the meantime, or the browser allows no storage.
       () => (failed = !vault.locked),
@@ -54,9 +56,6 @@
 
   const items: NavItem[] = [
     { id: "start", label: "Stories", icon: "stories", href: address.start },
-    ...(Services
-      ? [{ id: "services", label: "AI services", icon: "key", href: address.services } as const]
-      : []),
     { id: "settings", label: "Settings", icon: "settings", href: address.settings },
   ];
 
@@ -68,12 +67,16 @@
     write: "Story",
     services: "AI services",
     settings: "Settings",
+    security: "Security",
     missing: "Not found",
   } satisfies Record<typeof screen.name, string>;
 
   const playing = $derived(Play !== undefined && screen.name === "play");
   const writing = $derived(Write !== undefined && screen.name === "write");
-  const current = $derived(playing || writing || screen.name === "begin" ? "start" : screen.name);
+  const current = $derived.by(() => {
+    if (playing || writing || screen.name === "begin") return "start";
+    return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
+  });
 
   async function moved() {
     screen = screenAt(location.hash);
@@ -109,6 +112,7 @@
     </div>
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
+  {:else if screen.name === "security"}<Security {account} data={inside.data} back={address.settings} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "begin" && Begin}
     {#key screen.scene}<Begin {...inside} scene={screen.scene} />{/key}

@@ -15,8 +15,8 @@
 
 <Doorstep title="Use your recovery code">
   <p>
-    Your password signs you in, but it does not open your stories. The recovery code you saved
-    when you joined does.
+    You are signed in, but your stories are still locked. The recovery code you saved opens
+    them.
   </p>
   {#if signOutFailed}<SignOutFailed />{/if}
   <form onsubmit={(event) => sending.run(event, () => unlockWithCode(code))}>

@@ -1,15 +1,19 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, type Page } from "@playwright/test";
 
 export const PASSWORD = "seven lanterns under the willow bridge";
 
+export const openDatabase = (data = "e2e-data") =>
+  new DatabaseSync(resolve(import.meta.dirname, "../../../target", data, "innkeeper.db"), {
+    timeout: 5000,
+  });
+
 /** Admins make these. Until they have a page for it, the test asks the database. */
 export function invite(data = "e2e-data"): string {
   const token = randomBytes(32);
-  const file = resolve(import.meta.dirname, "../../../target", data, "innkeeper.db");
-  const database = new DatabaseSync(file, { timeout: 5000 });
+  const database = openDatabase(data);
   database
     .prepare("INSERT INTO invites (token_hash, expires_at) VALUES (?, ?)")
     .run(createHash("sha256").update(token).digest(), Math.floor(Date.now() / 1000) + 3600);
@@ -49,9 +53,12 @@ export async function join(page: Page, email = someone()) {
   return { email, code };
 }
 
+const settings = (page: Page) =>
+  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" });
+
 /** Lock and sign out are in the settings. */
 export async function leave(page: Page, how: "Lock" | "Sign out") {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settings(page).click();
   await button(page, how).click();
 }
 
@@ -61,3 +68,51 @@ export async function signIn(page: Page, email: string, secret = PASSWORD) {
   await password(page).fill(secret);
   await button(page, "Sign in").click();
 }
+
+/** The code of an authenticator app, now or some 30 seconds `later`. */
+export function totp(secret: string, later = 0): string {
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [...secret.replaceAll(" ", "")]
+    .map((c) => letters.indexOf(c).toString(2).padStart(5, "0"))
+    .join("");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + later));
+  const mac = createHmac("sha1", key).update(step).digest();
+  const at = mac.readUInt8(19) & 15;
+  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** A device whose passkeys Chromium keeps and answers for. */
+export async function pretendDevice(page: Page, { opens = true } = {}) {
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("WebAuthn.enable");
+  const { authenticatorId } = await browser.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      ctap2Version: "ctap2_1",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      hasPrf: opens,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  return { throwAway: () => browser.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId }) };
+}
+
+export async function openSecurity(page: Page) {
+  await settings(page).click();
+  await page.getByRole("link", { name: "Security settings" }).click();
+  await expect(heading(page, "Security")).toBeVisible();
+  await expect(page.getByText("your stories.", { exact: false }).first()).toBeVisible();
+}
+
+/** Unfolds a line on the security page, or folds it. Goes by how it begins. */
+export const press = (page: Page, title: string | RegExp) =>
+  page
+    .locator(".row > button", {
+      hasText: typeof title === "string" ? new RegExp(`^\\s*${title}`) : title,
+    })
+    .click();
