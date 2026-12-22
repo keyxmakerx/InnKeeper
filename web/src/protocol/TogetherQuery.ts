@@ -3,4 +3,9 @@
 /**
  * Asks for what changed after `since`, oldest change first.
  */
-export type TogetherQuery = { story: string, since: number, };
+export type TogetherQuery = { story: string, 
+/**
+ * False: what everybody gets. True: the records for one player, which count
+ * on their own. The host gets those of all players.
+ */
+private: boolean, since: number, };

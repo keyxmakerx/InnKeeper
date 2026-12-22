@@ -3,7 +3,8 @@
 //!
 //! Everything people write is locked before it leaves their browser. The server
 //! knows who is in a story, who wrote what kind of record, and when. It never
-//! knows a key. Days are seconds since 1970, rounded down to the day.
+//! gets a key, not even a public one. Days are seconds since 1970, rounded down
+//! to the day.
 //!
 //! A player goes by an id made for this one story. Players never learn each
 //! other's account, or that they have met in another story.
@@ -17,6 +18,17 @@ use crate::Private;
 /// The most people in one story, the host included.
 pub const MAX_PLAYERS: usize = 6;
 
+/// The first byte of what an invite link opens, which is the format.
+pub const INVITE_FORMAT: u8 = 0x42;
+/// How many bytes that format adds to the padded content.
+pub const INVITE_OVERHEAD: usize = 61;
+/// The first byte of what is locked for one person. The second says for what.
+pub const BOX_FORMAT: u8 = 0x43;
+pub const BOX_OVERHEAD: usize = 95;
+pub const BOX_ASK: u8 = 1;
+pub const BOX_KEYS: u8 = 2;
+pub const BOX_RECORD: u8 = 3;
+
 /// What a record of a shared story is. The server needs it to decide who may
 /// write it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -25,23 +37,21 @@ pub const MAX_PLAYERS: usize = 6;
 pub enum TogetherKind {
     /// Everybody writes their own, and the host those of the characters.
     Message,
-    /// What everybody may know of a player's persona. Written by that player.
+    /// A player's persona, for the host alone. Written by that player.
     Persona,
     /// A player asks the host's browser for something, such as another reply.
     Wish,
+    /// A player's signed yes to the AI services that read the story and to what it
+    /// holds, for the host alone.
+    Yes,
     /// The story itself, its scene and its settings. This and all that follow
     /// are the host's to write.
     Story,
     /// One of the cast, as everybody may see it.
     Cast,
-    /// An open line of the Ledger.
+    /// What the host adds to a message, such as lines of the Ledger.
     Ledger,
-    /// What the host's browser worked out about a message: who was there, when it
-    /// was and what it changed.
-    Notes,
-    /// A player's yes to the AI services that read the story, for the host alone.
-    Yes,
-    /// What a vault held when the host made a new key. Nothing else counts there.
+    /// Says what counts of all that was locked with the key before.
     Closing,
 }
 
@@ -51,22 +61,14 @@ pub enum TogetherKind {
 #[ts(export)]
 pub enum TogetherState {
     Open,
-    /// Somebody left, or a backup came back. Nothing new is taken until the host
-    /// has made a new key.
+    /// Somebody left, a backup came back, or the host's account is switched off.
+    /// Nothing new is taken until the host has made a new key.
     WaitsForHost,
     /// It can only be read, and only until `last_day`.
     Ended,
 }
 
-/// The public halves of a player's keys, for this story only. Base64.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct PlayerKeys {
-    pub signing: String,
-    pub receiving: String,
-}
-
-/// The story's key, locked for one player and signed by the host.
+/// A key of the story, locked for one player and signed by the host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct HandedKey {
@@ -77,12 +79,14 @@ pub struct HandedKey {
     pub blob: String,
 }
 
-/// Who plays, signed by the host. The server cannot add anybody to it.
+/// Who plays, locked with the story's key and signed by the host. The server
+/// cannot add anybody to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct PlayerList {
-    /// Only ever rises.
-    pub number: u32,
+    /// The time in milliseconds, and always higher than the last one.
+    #[ts(type = "number")]
+    pub number: u64,
     /// Base64.
     pub blob: String,
 }
@@ -96,7 +100,6 @@ pub struct StartTogether {
     pub vault: Uuid,
     /// The host as a player.
     pub player: Uuid,
-    pub keys: PlayerKeys,
     pub players: PlayerList,
 }
 
@@ -112,11 +115,35 @@ pub struct TogetherInfo {
     /// The vault that new records have to name.
     pub vault: Uuid,
     pub players: PlayerList,
-    /// Every key that was handed to this player, so that older messages open too.
+    /// Who is still in it. Somebody can have left since the list was made.
+    pub still_in: Vec<Uuid>,
+    /// All that was handed to this player, oldest first. They get no record that was
+    /// locked with another key.
     pub handed: Vec<HandedKey>,
     /// Once it has ended: the last day on which it can be read.
     #[ts(type = "number | null")]
     pub last_day: Option<i64>,
+}
+
+/// A story that somebody is no longer in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LeftStory {
+    pub story: Uuid,
+    pub player: Uuid,
+    /// The last day on which they can delete what they wrote.
+    #[ts(type = "number")]
+    pub last_day: i64,
+}
+
+/// Everything about shared stories that belongs to the person asking.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TogetherList {
+    pub stories: Vec<TogetherInfo>,
+    /// The ids under which they still wait to be let in.
+    pub asked: Vec<Uuid>,
+    pub left: Vec<LeftStory>,
 }
 
 /// Names a shared story.
@@ -126,12 +153,21 @@ pub struct TogetherId {
     pub story: Uuid,
 }
 
-/// Names a player of a shared story.
+/// Names a player of a shared story, or somebody who asks to be one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TogetherPlayer {
     pub story: Uuid,
     pub player: Uuid,
+}
+
+/// Leaves a shared story.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LeaveTogether {
+    pub story: Uuid,
+    /// Also deletes what they wrote in it.
+    pub erase: bool,
 }
 
 /// Invites one person.
@@ -147,7 +183,8 @@ pub struct NewJoinLink {
     pub blob: String,
 }
 
-/// A link as the host sees it. It leaves the list after its last day.
+/// A link as the host sees it. It leaves the list after its last day, or once
+/// somebody was let in with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct JoinLinkInfo {
@@ -157,6 +194,14 @@ pub struct JoinLinkInfo {
     pub last_day: i64,
     /// Somebody has asked to join with it, so nobody else can.
     pub used: bool,
+}
+
+/// Stops a link, and refuses whoever has asked with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct StopJoinLink {
+    pub story: Uuid,
+    pub id: Uuid,
 }
 
 /// Looks at what a link opens, before asking to join.
@@ -180,7 +225,7 @@ pub struct JoinLinkContent {
 pub struct AskToJoin {
     #[ts(as = "String")]
     pub find: Private<String>,
-    /// Random, made in the browser.
+    /// Random, made in the browser for this story only.
     pub player: Uuid,
     /// The name, the public keys and what they agreed to, locked with a value from
     /// the link. Base64.
@@ -197,49 +242,74 @@ pub struct JoinAsk {
     pub blob: String,
 }
 
-/// Lets somebody in who has asked.
+/// Lets somebody in who has asked, with keys that the story has already. For "from
+/// here on" use [`NewTogetherKey`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct LetIn {
     pub story: Uuid,
     pub player: Uuid,
-    pub keys: PlayerKeys,
+    /// The number of the list that `players` follows. If another one came between
+    /// them, it is a `conflict`.
+    #[ts(type = "number")]
+    pub replaces: u64,
     pub players: PlayerList,
-    /// Every key of the story that they may have.
+    /// The present key, and those before it that they may have. For this player.
     pub handed: Vec<HandedKey>,
 }
 
-/// Opens the story again after somebody left, with a new key for everybody who
-/// is still there.
+/// Gives the story a new key, and opens it again if it waited for that. Can let
+/// somebody in at the same moment, who then gets nothing from before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct NewTogetherKey {
     pub story: Uuid,
     pub vault: Uuid,
+    #[ts(type = "number")]
+    pub replaces: u64,
     pub players: PlayerList,
+    /// Somebody who has asked to join.
+    pub lets_in: Option<Uuid>,
+    /// The new key, once for everybody who is in it from now on, except the host. A
+    /// `conflict` if somebody has left meanwhile.
     pub handed: Vec<HandedKey>,
+    /// As in [`TogetherBatch`]: the closing has to know the newest message.
+    #[ts(type = "number")]
+    pub seen: u64,
+    /// New records of the kind `closing`, locked with the key before this one, so
+    /// that whoever comes in now gets nothing of them.
+    pub closing: Vec<TogetherWrite>,
 }
 
-/// One locked and signed record of a shared story.
+/// One locked record of a shared story. The signature is inside the lock.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TogetherRecord {
     pub id: Uuid,
     pub kind: TogetherKind,
-    /// The player who wrote it. The signature inside has to say the same.
+    /// The player who wrote it, as the server says. The signature has to agree.
     pub author: Uuid,
-    /// Only this player and the host get it. It is locked for them alone, too.
+    /// Only this player and the host get it, and nobody else learns that it exists.
     pub only: Option<Uuid>,
     /// Starts at 1 and rises by one with each write to this record.
     pub version: u32,
-    /// Rises with every change in the story.
+    /// The `seq` it was created with, which is the order of messages.
+    #[ts(type = "number")]
+    pub place: u64,
+    /// Rises with every change. Records for one player have a count of their own.
     #[ts(type = "number")]
     pub seq: u64,
-    /// Base64. Absent once the record is deleted.
+    /// Its content is gone for good, and `blob` says who took it away.
+    pub removed: bool,
+    /// Base64 of the SHA-256 of `blob`, or of the last one there was.
+    pub hash: String,
+    /// Base64. Absent if its author has deleted all that they wrote. The host's
+    /// browser then has to sign that by removing it.
     pub blob: Option<String>,
 }
 
-/// Create, replace or delete one record.
+/// Create, replace or remove one record. Only its author can replace it. The host
+/// can remove anybody's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TogetherWrite {
@@ -248,8 +318,13 @@ pub struct TogetherWrite {
     pub only: Option<Uuid>,
     /// The version being replaced, or 0 to create. A mismatch is a conflict.
     pub base_version: u32,
-    /// Base64, or none to delete.
-    pub blob: Option<String>,
+    /// `blob` is a signed removal. Takes the record's pictures along, and nothing
+    /// can be written in its place.
+    pub removes: bool,
+    /// Base64. For a record for one player: locked for that player.
+    pub blob: String,
+    /// The same, locked for the host. For a record for one player, and only then.
+    pub for_host: Option<String>,
 }
 
 /// Applied together or not at all.
@@ -257,10 +332,13 @@ pub struct TogetherWrite {
 #[ts(export)]
 pub struct TogetherBatch {
     pub story: Uuid,
-    /// The `seq` of the newest message that the browser has. If the batch has a
-    /// new message and there is a newer one, it is a `conflict`: fetch, put the
-    /// message after that one and send again. Other changes do not count, so that
-    /// nobody has to write again because of a line in the Ledger.
+    /// The vault that everything here is locked for. If the story has another one
+    /// by now or waits for it, the answer is `story_closed`.
+    pub vault: Uuid,
+    /// The `place` of the newest message that the browser has, or 0. If the batch
+    /// has a new message and there is a newer one, it is a `conflict`: fetch, put
+    /// the message after that one and send it again under the same id. After three
+    /// times the next place is kept free for a moment. Other changes do not count.
     #[ts(type = "number")]
     pub seen: u64,
     pub writes: Vec<TogetherWrite>,
@@ -271,6 +349,9 @@ pub struct TogetherBatch {
 #[ts(export)]
 pub struct TogetherQuery {
     pub story: Uuid,
+    /// False: what everybody gets. True: the records for one player, which count
+    /// on their own. The host gets those of all players.
+    pub private: bool,
     #[ts(type = "number")]
     pub since: u64,
 }
@@ -282,31 +363,79 @@ pub struct TogetherPage {
     /// Pass it as `since` to go on. None on the last page.
     #[ts(type = "number | null")]
     pub next: Option<u64>,
-    /// The highest `seq` in the story.
+    /// The highest `seq` of what was asked for. Some may be missing before it: they
+    /// were locked with a key that this player never got.
     #[ts(type = "number")]
     pub latest: u64,
 }
 
-/// What comes over the open request, whenever any of it changes. Kept in memory
-/// only.
+/// Names a picture in a shared story.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TogetherPicture {
+    pub story: Uuid,
+    pub id: Uuid,
+}
+
+/// Opens the request over which news arrives. Send it as made by the page itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ListenTogether {
+    pub story: Uuid,
+    /// Random, for this one tab.
+    pub tab: Uuid,
+}
+
+/// What comes over the open request, one JSON object in each line, whenever any
+/// of it changes. Empty lines keep it open. Kept in memory only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TogetherNews {
+    /// The highest `seq` that everybody gets.
     #[ts(type = "number")]
     pub latest: u64,
+    /// The highest `seq` among the records for one player.
+    #[ts(type = "number")]
+    pub private: u64,
     pub state: TogetherState,
     /// The number of the list of players.
-    pub players: u32,
+    #[ts(type = "number")]
+    pub players: u64,
     /// How many ask to be let in. Always 0 for everybody but the host.
     pub asks: u32,
     pub here: Vec<Uuid>,
     pub writing: Vec<Uuid>,
+    /// The host's side is at work. Never says on what.
+    pub goes_on: bool,
+    /// For the host: the tab that plays. None for everybody else.
+    pub plays: Option<Uuid>,
 }
 
-/// Says that one is writing, or no longer. Runs out by itself.
+/// Says what somebody is doing, or that they stopped. Runs out by itself after 10
+/// seconds, so say it again in between.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
-pub struct NowWriting {
+pub struct NowDoing {
     pub story: Uuid,
-    pub writing: bool,
+    pub what: Doing,
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Doing {
+    Writing,
+    /// The host's browser lets the story go on.
+    Playing,
+}
+
+/// Makes this tab the one of the host's that plays, for as long as its request
+/// for news is open. A `conflict` if another one does and `take` is false.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PlayHere {
+    pub story: Uuid,
+    pub tab: Uuid,
+    pub take: bool,
 }

@@ -16,7 +16,12 @@ player: string, host: string, state: TogetherState,
  */
 vault: string, players: PlayerList, 
 /**
- * Every key that was handed to this player, so that older messages open too.
+ * Who is still in it. Somebody can have left since the list was made.
+ */
+still_in: Array<string>, 
+/**
+ * All that was handed to this player, oldest first. They get no record that was
+ * locked with another key.
  */
 handed: Array<HandedKey>, 
 /**

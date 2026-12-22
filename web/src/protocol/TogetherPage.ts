@@ -7,6 +7,7 @@ export type TogetherPage = { records: Array<TogetherRecord>,
  */
 next: number | null, 
 /**
- * The highest `seq` in the story.
+ * The highest `seq` of what was asked for. Some may be missing before it: they
+ * were locked with a key that this player never got.
  */
 latest: number, };

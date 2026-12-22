@@ -23,6 +23,7 @@ use innkeeper_server::{
     routers,
     secret::ServerSecret,
     shares,
+    together::{self, Rooms},
     uploads::Uploads,
 };
 use tokio::net::TcpListener;
@@ -79,6 +80,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     let pool = state.db.clone();
     tokio::spawn(db::keep_clean(pool.clone()));
     tokio::spawn(library::keep_clean(pool.clone()));
+    let rooms = state.rooms.clone();
     let routers = routers(&config, state);
     let cleaned = pool.clone();
     tokio::spawn(async move {
@@ -88,13 +90,14 @@ async fn serve() -> Result<(), Box<dyn Error>> {
             // A failure is logged where it happens. The next round tries again.
             let _ = auth::purge(&cleaned).await;
             let _ = shares::purge(&cleaned).await;
+            let _ = together::purge(&cleaned).await;
         }
     });
 
-    let app = listen(config.bind, routers.app);
+    let app = listen(config.bind, routers.app, rooms.clone());
     match (config.admin_bind, routers.admin) {
         (Some(address), Some(admin)) => {
-            tokio::try_join!(app, listen(address, admin))?;
+            tokio::try_join!(app, listen(address, admin, rooms))?;
         }
         _ => app.await?,
     }
@@ -131,6 +134,7 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
         secret,
         relay: Relay::new()?,
         user_storage: config.user_storage,
+        rooms: Rooms::default(),
     })
 }
 
@@ -222,12 +226,16 @@ fn failed(error: ApiError) -> Box<dyn Error> {
     format!("the database did not answer: {:?}", error.0).into()
 }
 
-async fn listen(address: SocketAddr, router: Router) -> std::io::Result<()> {
+async fn listen(address: SocketAddr, router: Router, rooms: Rooms) -> std::io::Result<()> {
     let listener = TcpListener::bind(address).await?;
     tracing::info!(%address, "listening");
     let router = router.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, router)
-        .with_graceful_shutdown(stop_signal())
+        .with_graceful_shutdown(async move {
+            stop_signal().await;
+            // The server waits for open requests, and these would never end.
+            rooms.close();
+        })
         .await
 }
 
