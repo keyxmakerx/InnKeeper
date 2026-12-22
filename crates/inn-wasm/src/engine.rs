@@ -265,6 +265,12 @@ pub fn read_the_watched(watched: &str, answers: &str) -> Answer {
     write(&inn_engine::read_the_watched(&read(watched)?, &answers))
 }
 
+/// Advice on how long each text of a piece should be.
+#[wasm_bindgen(js_name = textLengths)]
+pub fn text_lengths(piece: &str) -> Answer {
+    write(&inn_engine::story::text_lengths(&read::<Piece>(piece)?))
+}
+
 #[wasm_bindgen(js_name = mainInstructions)]
 pub fn main_instructions(style: &str) -> Answer {
     write(&inn_engine::main_instructions(read(style)?))

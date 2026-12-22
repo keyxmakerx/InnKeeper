@@ -16,6 +16,7 @@ mod headings;
 mod ids;
 mod kept;
 mod kinds;
+mod lengths;
 mod names;
 mod near;
 mod publish;
@@ -40,6 +41,7 @@ pub use events::{EventTurn, Reached, advance_events, event_states, remembered};
 pub use happens::{Watched, read_the_watched, watch_for, what_events_do, where_events_stand};
 pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind, new_piece};
+pub use lengths::{TextLength, WhichText, text_lengths};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
 pub use scene::{
