@@ -8,9 +8,9 @@
   import TextField from "../../ui/TextField.svelte";
   import { type MyService, ownTarget } from "./mine.svelte";
   import { listOwnModels, type ModelInfo } from "./own";
-  import { AiError } from "./problem";
+  import { AiError, explain } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
-  import { isLocal, originOf, PRESETS, tidyAddress } from "./service";
+  import { isLocal, isOurs, originOf, PRESETS, tidyAddress } from "./service";
 
   type Props = {
     /** The service to change. Leave out to add one. */
@@ -74,6 +74,7 @@
     if (origin === null) {
       missing.address = "This is not a complete address. It should start with https:// or http://.";
     }
+    if (isOurs(url)) missing.address = explain("own_server");
     if (!key.trim() && before?.key && !keeps) {
       missing.key = "The address is a different one now, so enter its key again.";
     } else if (!key.trim() && preset && !preset.local) {
@@ -134,6 +135,7 @@
       spellcheck={false}
     />
   {/if}
+  <!-- With "off", browsers fill in the password saved for this site. -->
   <TextField
     label="Key"
     type="password"
@@ -144,7 +146,7 @@
       : local
         ? "Leave this empty unless you set one in the program."
         : "From your account there. Saved so only you can open it."}
-    autocomplete="off"
+    autocomplete="new-password"
     spellcheck={false}
   />
   {#if local && URL.parse(url)?.port === "11434"}

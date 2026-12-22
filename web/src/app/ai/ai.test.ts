@@ -6,6 +6,7 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { OfferedModel } from "../../protocol/OfferedModel";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 import { initSync } from "../../wasm/inn_wasm";
+import { isOurs } from "./service";
 import {
   AiError,
   accepts,
@@ -277,6 +278,24 @@ test.each([
   const [url, options] = sent.mock.calls[0]!;
   expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
   expect(JSON.parse(String(options.body)).provider).toMatchObject({ zdr: true });
+});
+
+test("InnKeeper's own address is not an AI service", async () => {
+  const sent = vi.fn();
+  vi.stubGlobal("fetch", sent);
+  for (const [page, address] of [
+    ["https://inn.example/#/services", "https://inn.example/v1"],
+    ["https://inn.example/", "http://inn.example:443/v1"],
+    ["http://localhost:8080/", "http://127.0.0.1:8080/v1"],
+  ] as const) {
+    vi.stubGlobal("location", { href: page });
+    expect(await problem(listOwnModels(own(address)))).toEqual(["own_server", null]);
+    expect(await problem(collect(ask({ own: own(address) })))).toEqual(["own_server", null]);
+  }
+  expect(sent).not.toHaveBeenCalled();
+  vi.stubGlobal("location", { href: "http://localhost:8080/" });
+  expect(isOurs("http://localhost:11434/v1")).toBe(false);
+  expect(isOurs("https://openrouter.ai/api/v1")).toBe(false);
 });
 
 test("only this computer counts as local", () => {

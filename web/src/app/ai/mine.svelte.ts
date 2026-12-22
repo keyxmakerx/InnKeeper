@@ -139,6 +139,14 @@ export class Models {
    */
   put(service: MyService): void {
     const before = this.default;
+    this.show(service);
+    this.change(() => this.write(service));
+    // Otherwise the next service could become the default by its name alone.
+    const first = before ?? this.default;
+    if (this.ready && !this.chosen && first) this.setDefault(first);
+  }
+
+  private show(service: MyService): void {
     const known = this.services.find(({ id }) => id === service.id);
     if (known && (known.base_url !== service.base_url || known.kind !== service.kind)) {
       throw new TypeError("A service with another address needs another id");
@@ -146,11 +154,10 @@ export class Models {
     this.services = known
       ? this.services.map((other) => (other.id === service.id ? service : other))
       : [...this.services, service].sort(byName);
-    const { id, ...content } = service;
-    this.change(() => this.records.save({ id, collection: "provider", content }));
-    // Otherwise the next service could become the default by its name alone.
-    const first = before ?? this.default;
-    if (this.ready && !this.chosen && first) this.setDefault(first);
+  }
+
+  private write({ id, ...content }: MyService): Promise<string> {
+    return this.records.save({ id, collection: "provider", content });
   }
 
   /**
@@ -159,11 +166,17 @@ export class Models {
    */
   move(from: string, to: MyService): void {
     const chosen = this.chosen;
-    this.put(to);
-    if (chosen && sameService(chosen.service, { own: from })) {
-      this.setDefault({ service: { own: to.id }, model: chosen.model });
-    }
-    this.remove(from);
+    this.show(to);
+    this.services = this.services.filter(({ id }) => id !== from);
+    const follows = chosen !== null && sameService(chosen.service, { own: from });
+    if (follows) this.chosen = { service: { own: to.id }, model: chosen.model };
+    const next = this.chosen;
+    this.change(async () => {
+      // In this order, so that a failure never leaves the user with neither.
+      await this.write(to);
+      if (follows && next) await this.writeDefault(next);
+      await this.records.remove(from);
+    });
   }
 
   remove(id: string): void {
@@ -173,10 +186,13 @@ export class Models {
 
   setDefault(ref: ModelRef): void {
     this.chosen = ref;
+    this.change(() => this.writeDefault(ref));
+  }
+
+  private writeDefault(ref: ModelRef): Promise<string> {
     this.defaultsId ??= crypto.randomUUID();
-    const id = this.defaultsId;
     const content: Defaults = { about: "ai", default_model: ref };
-    this.change(() => this.records.save({ id, collection: "settings", content }));
+    return this.records.save({ id: this.defaultsId, collection: "settings", content });
   }
 
   private change(work: () => Promise<unknown>): void {

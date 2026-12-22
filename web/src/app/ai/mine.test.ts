@@ -101,6 +101,25 @@ test("the default stays what it was, and is never replaced by itself", async () 
   models.close();
 });
 
+test("a move that cannot be saved keeps the old service", async () => {
+  const { records, all } = memory();
+  const models = new Models(records);
+  await settled();
+  models.put({ ...service(S1, "Attic"), key: "sk-old" });
+  await settled();
+  const { save } = records;
+  records.save = async () => {
+    throw new Error("full");
+  };
+  models.move(S1, { ...service(S2, "Attic"), base_url: "http://localhost:2/v1" });
+  await settled();
+  expect(models.unsaved).toBe(true);
+  expect(all.get(S1)).toMatchObject({ content: { key: "sk-old" } });
+  expect(all.has(S2)).toBe(false);
+  records.save = save;
+  models.close();
+});
+
 test("nothing is left once the store has closed", async () => {
   const { records, close } = memory();
   const models = new Models(records);

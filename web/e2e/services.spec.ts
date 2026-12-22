@@ -23,6 +23,16 @@ test("an own service is kept, and our server never gets its key or address", asy
   await open(page);
   await expect(heading(page, "AI services")).toBeVisible();
   await add(page, "sk-walrus");
+  // Anything else lets a browser put the password for InnKeeper here.
+  await expect(page.getByRole("textbox", { name: "Key" })).toHaveAttribute(
+    "autocomplete",
+    "new-password",
+  );
+  // The usual address of llama.cpp is ours too in this test.
+  await page.getByLabel("Address").fill("http://127.0.0.1:8080/v1");
+  await button(page, "Connect").click();
+  await expect(page.getByText("This is the address of InnKeeper itself.")).toBeVisible();
+  await page.getByLabel("Address").fill("http://127.0.0.1:9/v1");
   await button(page, "Connect").click();
   await button(page, "Save anyway").click();
   const service = page.getByRole("article", { name: "Ollama" });

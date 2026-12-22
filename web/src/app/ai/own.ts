@@ -2,7 +2,7 @@ import type { Accepts } from "../../protocol/Accepts";
 import type { ChatEvent } from "../../protocol/ChatEvent";
 import { core } from "./core";
 import { AiError } from "./problem";
-import { isLocal, type OwnService, originOf, tidyAddress } from "./service";
+import { isLocal, isOurs, type OwnService, originOf, tidyAddress } from "./service";
 import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
 
 interface Call {
@@ -142,6 +142,7 @@ async function call(json: string, signal: AbortSignal): Promise<Response> {
   const { method, url, headers, body } = JSON.parse(json) as Call;
   const origin = originOf(url);
   if (origin === null) throw new AiError("bad_address");
+  if (isOurs(url)) throw new AiError("own_server");
   const local = isLocal(url);
   const options: RequestInit & { targetAddressSpace?: "loopback" } = {
     method,
