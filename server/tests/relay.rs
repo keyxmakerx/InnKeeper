@@ -275,7 +275,7 @@ async fn a_refusal_shows_nothing_of_the_admin_s_account() {
             429,
             "Organization org-9 has $0.13 left",
             "insufficient_quota",
-            RelayErrorCode::ServiceFailed,
+            RelayErrorCode::OutOfCredit,
         ),
         (
             502,

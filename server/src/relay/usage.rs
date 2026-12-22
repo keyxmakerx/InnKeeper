@@ -425,7 +425,7 @@ fn week_of(day: i64) -> i64 {
     (day + 3) / 7
 }
 
-fn today() -> i64 {
+pub(super) fn today() -> i64 {
     let since = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();

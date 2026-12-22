@@ -32,10 +32,11 @@ const SHAPES: [&str; 14] = [
 
 /// Without `Refused`: that a chat broke somebody's content rules is a fact about
 /// its content.
-const FAILURES: [&str; 6] = [
+const FAILURES: [&str; 7] = [
     "Unreachable",
     "TimedOut",
     "BadCredentials",
+    "OutOfCredit",
     "RateLimited",
     "ContextTooLong",
     "ServiceFailed",

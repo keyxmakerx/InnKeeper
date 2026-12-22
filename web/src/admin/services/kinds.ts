@@ -1,7 +1,9 @@
+import { dayAndMonth } from "../../app/ai/meter";
 import type { AvailableModels } from "../../protocol/AvailableModels";
 import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
+import type { ServiceTrouble } from "../../protocol/ServiceTrouble";
 
 /** From the terms of the Gemini API of 23 March 2026. */
 export const GOOGLE_READS =
@@ -171,7 +173,8 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   timed_out: "It took too long to answer.",
   silent: "It stopped in the middle of its answer.",
   bad_credentials: "It did not accept the key.",
-  rate_limited: "It is too busy, or your account there is out of credit.",
+  out_of_credit: "Your account there is out of credit, or its plan has ended.",
+  rate_limited: "It is too busy, or your plan there is used up for now.",
   context_too_long: "It answered with an error.",
   refused: "It answered with an error.",
   no_tools: "It answered with an error.",
@@ -180,6 +183,14 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   too_old: "It is too old to delete its jobs again. Update ComfyUI to 0.3.57 or newer, then ask again.",
   service_failed: "It answered with something else than a list of models. Check the address.",
 };
+
+/** What people cannot get past until the admin does something about it. */
+export function troubleOf({ code, day }: ServiceTrouble): string {
+  const since = dayAndMonth(new Date(day * 24 * 60 * 60 * 1000), "UTC");
+  return code === "out_of_credit"
+    ? `Out of credit, or its plan has ended, since ${since}. Look at your account there.`
+    : `It has not accepted the key, or not for this model, since ${since}. Look at your account there, or enter a new key.`;
+}
 
 /** Where the helper of `compose.yaml` answers. Only there does the server name Maple as the reader. */
 export const isMapleHelper = (address: string) => URL.parse(address)?.hostname === "maple-proxy";

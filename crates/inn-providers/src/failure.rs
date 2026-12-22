@@ -31,6 +31,29 @@ pub(crate) fn from_json(status: u16, body: Option<&Value>) -> ChatEvent {
     }
 }
 
+/// What services call it when they do not answer with 402. See "Errors" in
+/// `docs/ai-services.md`.
+const OUT_OF_CREDIT: [&str; 13] = [
+    // OpenAI, with 429. RedPill and Lebrel use the first one too.
+    "insufficient_quota",
+    "credit_balance_exhausted",
+    "organization_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "api_key_spend_limit_exceeded",
+    "organization_usage_limit_exceeded",
+    // Anthropic, with 429.
+    "enforced_spend_limit_reached",
+    // OpenRouter, with 403.
+    "openrouter_key_limit",
+    "openrouter_workspace_budget",
+    "openrouter_guardrail_budget",
+    // NanoGPT, with 429.
+    "api_key_usd_limit",
+    "api_account_monthly_usd_limit",
+    // Hemmingway, with 403: the membership has ended.
+    "not_in_wise",
+];
+
 fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
     // Each service names its errors in a different field.
     let google = error["details"].as_array().into_iter().flatten();
@@ -39,6 +62,8 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
         &error["type"],
         &error["status"],
         &error["metadata"]["error_type"],
+        &error["metadata"]["limit_source"],
+        &error["details"]["error_code"],
     ]
     .into_iter()
     .chain(google.map(|detail| &detail["reason"]))
@@ -70,10 +95,15 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
         return RelayErrorCode::Refused;
     }
     // Waiting does not help an empty account.
-    if named(&["insufficient_quota", "credit_balance_exhausted"]) {
-        return RelayErrorCode::ServiceFailed;
+    if named(&OUT_OF_CREDIT) {
+        return RelayErrorCode::OutOfCredit;
     }
-    if named(&["rate_limit_error", "rate_limit_exceeded"]) {
+    if named(&[
+        "rate_limit_error",
+        "rate_limit_exceeded",
+        // OpenRouter, with 402: other requests of the moment hold the credit.
+        "openrouter_in_flight_budget",
+    ]) {
         return RelayErrorCode::RateLimited;
     }
     if named(&["timeout_error", "timeout", "DEADLINE_EXCEEDED"]) {
@@ -85,6 +115,7 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
         _ => status.into(),
     };
     match status {
+        402 => RelayErrorCode::OutOfCredit,
         401 | 403 => RelayErrorCode::BadCredentials,
         408 | 504 => RelayErrorCode::TimedOut,
         429 => RelayErrorCode::RateLimited,
@@ -158,7 +189,7 @@ mod tests {
             (
                 429,
                 r#"{"error":{"message":"No credit","type":"insufficient_quota","code":"credit_balance_exhausted"}}"#,
-                ServiceFailed,
+                OutOfCredit,
             ),
             (
                 401,
@@ -213,7 +244,37 @@ mod tests {
             (
                 402,
                 r#"{"error":{"code":402,"message":"Insufficient credits"}}"#,
-                ServiceFailed,
+                OutOfCredit,
+            ),
+            (
+                402,
+                r#"{"error":{"code":402,"message":"Busy","metadata":{"error_type":"payment_required","limit_source":"openrouter_in_flight_budget"}}}"#,
+                RateLimited,
+            ),
+            (
+                403,
+                r#"{"error":{"code":403,"message":"Limit","metadata":{"limit_source":"openrouter_key_limit"}}}"#,
+                OutOfCredit,
+            ),
+            (
+                429,
+                r#"{"type":"error","error":{"type":"rate_limit_error","message":"Limit","details":{"error_code":"enforced_spend_limit_reached"}}}"#,
+                OutOfCredit,
+            ),
+            (
+                402,
+                r#"[{"error":{"code":402,"message":"Prepaid credit","status":"RESOURCE_EXHAUSTED"}}]"#,
+                OutOfCredit,
+            ),
+            (
+                403,
+                r#"{"error":{"message":"Membership","code":"not_in_wise"}}"#,
+                OutOfCredit,
+            ),
+            (
+                429,
+                r#"{"error":{"message":"Used up for now","code":"allowance"}}"#,
+                RateLimited,
             ),
             (
                 400,

@@ -185,6 +185,27 @@ People see a service's own words only for their own services. For a global one
 they get the code alone, because the words can name the admin's organisation,
 credit, email address, network or part of the key.
 
+**`out_of_credit`** means that waiting does not help: no credit, a limit on money
+is reached, or the plan has ended. Read on 22 December 2026, never tried for real:
+
+| Service | How it says so |
+|---|---|
+| Any | 402 |
+| [OpenAI](https://developers.openai.com/api/docs/guides/error-codes.md) | 429 with `credit_balance_exhausted`, `insufficient_quota` or one of four codes for spending limits |
+| [Anthropic](https://platform.claude.com/docs/en/api/errors) | 402 `billing_error`, or 429 with `enforced_spend_limit_reached`. A limit that people set for themselves is a plain 400 |
+| [OpenRouter](https://openrouter.ai/docs/api/reference/errors-and-debugging.md) | 402, or 403 with a `limit_source`. With `openrouter_in_flight_budget` it is only busy |
+| [Gemini](https://aistudio.google.com/docs/api-errors?generate-content=true) | 402 with `RESOURCE_EXHAUSTED`. The same with 429 is a rate limit |
+| NanoGPT | 402, or 429 with a code for a limit in dollars |
+| Hemmingway | 402, or 403 `not_in_wise` once the membership has ended. 429 `allowance` passes by itself |
+| Lebrel, RedPill | 402. Lebrel also holds back credit for a moment |
+| xAI, Featherless | Their pages do not say, so the general error can come |
+
+People with a shared model read that they did nothing wrong and can pick another
+one. The admin sees a line at the service, also for a key that is not accepted: which
+of the two, and since which day. The server keeps that in memory only, without the
+time, the person or the model, until an answer works, the service is changed or the
+server restarts.
+
 Two errors come from watching the reply itself, the same way on the server and in
 the browser:
 

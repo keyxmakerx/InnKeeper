@@ -11,6 +11,7 @@ mod pictures;
 mod seal;
 pub mod services;
 mod stream;
+mod troubles;
 pub mod usage;
 
 use std::{fmt, time::Duration};
@@ -39,6 +40,7 @@ use uuid::Uuid;
 
 use crate::{AppState, auth::CurrentUser, error::ApiError, uploads::Upload};
 pub use decide::time_director;
+use troubles::Troubles;
 use usage::{Limits, Turn};
 
 /// More than any model can read as plain text today.
@@ -59,6 +61,7 @@ pub struct Relay {
     limits: Limits,
     picture_limits: Limits,
     places: pictures::Places,
+    pub troubles: Troubles,
 }
 
 impl Relay {
@@ -76,6 +79,7 @@ impl Relay {
             limits: Limits::new(4, 60),
             picture_limits: Limits::new(1, 10),
             places: pictures::Places::default(),
+            troubles: Troubles::default(),
         })
     }
 

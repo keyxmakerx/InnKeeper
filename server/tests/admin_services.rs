@@ -3,8 +3,17 @@
 #[allow(dead_code)]
 mod common;
 
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use axum::{Router, http::StatusCode};
 use common::{Browser, inn, service, set_up_admin, sign_up_body};
+use http_body_util::BodyExt;
+use inn_protocol::{ModelPurpose, ProviderKind};
 use serde_json::{Value, json};
+use tower::ServiceExt;
 
 const SERVICES: &str = "/admin/api/services";
 const CHANGE: &str = "/admin/api/services/change";
@@ -120,6 +129,81 @@ async fn a_service_that_fails_says_only_why() {
     let answer = desk.post(AVAILABLE, json!({ "id": id })).await;
     let expected = json!({ "type": "failed", "code": "bad_credentials" });
     assert_eq!(answer, (200, expected));
+}
+
+#[tokio::test]
+async fn an_admin_sees_what_only_they_can_mend_and_not_whom_it_stopped() {
+    const TEA: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"Tea.\"},\
+        \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    let user = &common::user(&inn).await;
+    let decided = json!({ "answers": {
+        "q1": { "type": "choice", "choice": "Ash", "probabilities": { "Ash": 1 } },
+        "q2": { "type": "noul", "noul": 0.1 },
+    } });
+    let painted = json!({ "data": [{ "b64_json": "iVBORw0KGgo=" }] });
+
+    for (purpose, path, works) in [
+        (ModelPurpose::Chat, "chat", TEA.to_owned()),
+        (ModelPurpose::Decisions, "decide", decided.to_string()),
+        (ModelPurpose::Pictures, "picture", painted.to_string()),
+    ] {
+        let answer = Arc::new(Mutex::new((402, String::new())));
+        let now = answer.clone();
+        let router = Router::new().fallback(async move || {
+            let (status, body) = now.lock().unwrap().clone();
+            (StatusCode::from_u16(status).unwrap(), body)
+        });
+        let address = service::serve(router).await;
+        let kind = ProviderKind::OpenaiCompatible;
+        let model = service::offer_for(&inn, purpose, kind, &address).await;
+        let body = match purpose {
+            ModelPurpose::Chat => service::chat_body(&model, "tea"),
+            ModelPurpose::Decisions => service::decide_body(&model, "tea"),
+            ModelPurpose::Pictures => service::picture_body(&model, "tea"),
+        };
+        let path = format!("/api/relay/{path}");
+        let ask = async |status: u16, said: &str| {
+            *answer.lock().unwrap() = (status, said.to_owned());
+            let asked = service::request_to(&path, user, body.clone());
+            let response = inn.app.clone().oneshot(asked).await.unwrap();
+            assert_eq!(response.status(), 200);
+            response.into_body().collect().await.unwrap();
+        };
+        let shown = async |desk: &mut Browser| desk.get(SERVICES).await.1[0].clone();
+
+        assert_eq!(shown(&mut desk).await["trouble"], Value::Null);
+        for (status, said, code) in [
+            (402, "", "out_of_credit"),
+            // Says nothing about the account, for better or worse.
+            (500, "", "out_of_credit"),
+            (401, "", "bad_credentials"),
+            (429, "", "bad_credentials"),
+        ] {
+            ask(status, said).await;
+            let trouble = shown(&mut desk).await["trouble"].clone();
+            assert_eq!(trouble["code"], code, "{path} {status}");
+            assert_eq!(trouble.as_object().unwrap().len(), 2);
+            let seconds = trouble["day"].as_u64().unwrap() * 86_400;
+            let day = UNIX_EPOCH + Duration::from_secs(seconds);
+            let ago = SystemTime::now().duration_since(day).unwrap();
+            assert!(ago < Duration::from_secs(86_400 + 60));
+        }
+        ask(200, &works).await;
+        assert_eq!(shown(&mut desk).await["trouble"], Value::Null, "{path}");
+
+        ask(402, "").await;
+        let service = shown(&mut desk).await;
+        assert_ne!(service["trouble"], Value::Null);
+        let keep = json!({ "type": "keep" });
+        let same = json!({ "id": service["id"], "settings": service["settings"], "key": keep });
+        assert_eq!(desk.post(CHANGE, same).await.0, 204);
+        assert_eq!(shown(&mut desk).await["trouble"], Value::Null);
+        let gone = json!({ "id": service["id"] });
+        assert_eq!(desk.post(REMOVE, gone).await.0, 204);
+    }
 }
 
 #[tokio::test]

@@ -69,6 +69,18 @@ pub struct ServiceInfo {
     /// oldest first and at most four. They begin on Mondays, UTC. Rounded up to tens.
     /// Nothing while there are too few people for that.
     pub weeks: Option<Vec<u32>>,
+    /// Gone with the next request that works, and when the server restarts.
+    pub trouble: Option<ServiceTrouble>,
+}
+
+/// Why requests to a service fail until the admin does something about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ServiceTrouble {
+    /// Only `out_of_credit` or `bad_credentials`.
+    pub code: RelayErrorCode,
+    /// When it began, in days since 1970, UTC.
+    pub day: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

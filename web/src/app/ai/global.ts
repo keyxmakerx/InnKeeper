@@ -7,9 +7,10 @@ import type { OwnUse } from "../../protocol/OwnUse";
 import type { Picture } from "../../protocol/Picture";
 import type { PictureFailed } from "../../protocol/PictureFailed";
 import type { Question } from "../../protocol/Question";
+import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
 import { core } from "./core";
 import { AiError, type Problem } from "./problem";
-import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
+import { type Chat, checkAgreed, pieces, type Readers, type ReplyEvent } from "./stream";
 
 const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
   unauthorized: "signed_out",
@@ -18,6 +19,12 @@ const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
   rate_limited: "slow_down",
   allowance_spent: "allowance_spent",
   too_large: "context_too_long",
+};
+
+/** With a shared model, only the admin can do something about these. */
+const forUsers = (code: RelayErrorCode): Problem => {
+  if (code === "out_of_credit") return "shared_out_of_credit";
+  return code === "bad_credentials" ? "shared_bad_credentials" : code;
 };
 
 /** The models the admin offers to everyone. */
@@ -53,7 +60,8 @@ export async function* streamGlobal(
       // The rest are comments that keep the connection open.
       if (!event.startsWith("data: ")) continue;
       const parsed = read(event.slice("data: ".length));
-      yield* checked([parsed]);
+      if (parsed.type === "error") throw new AiError(forUsers(parsed.code), parsed.detail);
+      yield parsed;
       if (parsed.type === "done") return;
     }
   }
@@ -70,12 +78,15 @@ export async function decideGlobal(
 ): Promise<Decided> {
   checkAgreed(readers, { global: model.reader });
   const response = await post("/api/relay/decide", model, { state, questions }, signal);
+  let decided: Decided;
   try {
-    return (await response.json()) as Decided;
+    decided = (await response.json()) as Decided;
   } catch {
     signal?.throwIfAborted();
     throw new AiError("interrupted");
   }
+  if (decided.type === "failed") throw new AiError(forUsers(decided.code));
+  return decided;
 }
 
 const MAX_PICTURE_BYTES = 24 * 1024 * 1024;
@@ -113,7 +124,7 @@ export async function pictureGlobal(
 
 function readFailed(json: Uint8Array): Problem {
   try {
-    return (JSON.parse(new TextDecoder().decode(json)) as PictureFailed).code;
+    return forUsers((JSON.parse(new TextDecoder().decode(json)) as PictureFailed).code);
   } catch {
     return "interrupted";
   }

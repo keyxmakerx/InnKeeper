@@ -14,6 +14,10 @@ export type Problem =
   /** Too many requests to our own server. */
   | "slow_down"
   | "allowance_spent"
+  /** The admin's account at the service has no credit, or its plan has ended. */
+  | "shared_out_of_credit"
+  /** The service no longer accepts the admin's key. */
+  | "shared_bad_credentials"
   /** The page may not contact this address. Only the admin can allow it. */
   | "address_not_allowed"
   /** The browser was told not to let this page reach the user's computer. */
@@ -57,7 +61,10 @@ const WORDS: Record<Problem, string> = {
   timed_out: "The AI service took too long. Try again.",
   silent: "The AI service stopped sending. Try again.",
   bad_credentials: "The AI service did not accept the key.",
-  rate_limited: "The AI service is getting too many requests. Wait a moment and try again.",
+  out_of_credit:
+    "Your account at this AI service is out of credit, has reached a spending limit, or its plan has ended. Look there to go on, or pick a model of another service.",
+  rate_limited:
+    "The AI service is getting too many requests, or the plan there is used up for now. Wait a moment and try again, or pick another model.",
   context_too_long: "This chat is too long for the model. Pick one that reads more, or shorten it.",
   refused: "The AI service declined under its own content rules. Another model may answer.",
   no_tools: "This model cannot run the assistant. Pick another one for it.",
@@ -73,6 +80,10 @@ const WORDS: Record<Problem, string> = {
   model_gone: "This model is no longer offered. Pick another one.",
   slow_down: "That was a lot at once. Wait a minute and try again.",
   allowance_spent: "You have used up today's allowance for shared models. It starts again at midnight UTC.",
+  shared_out_of_credit:
+    "This shared model has run out of credit, or its plan has ended. You did nothing wrong. Whoever runs this InnKeeper needs to look at it. Until then, pick another model.",
+  shared_bad_credentials:
+    "The AI service no longer lets this shared model answer. You did nothing wrong. Whoever runs this InnKeeper needs to look at it. Until then, pick another model.",
   address_not_allowed:
     "This site may not contact that address. Whoever runs it can allow it, or offer the model to everyone.",
   local_blocked:

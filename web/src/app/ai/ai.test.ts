@@ -742,6 +742,17 @@ test("explains what went wrong with a global model", async () => {
       'data: {"type":"error","code":"rate_limited","detail":"slow down"}\n\n',
       ["rate_limited", "slow down"],
     ],
+    // The person who writes can do nothing about these.
+    [
+      200,
+      'data: {"type":"error","code":"out_of_credit","detail":null}\n\n',
+      ["shared_out_of_credit", null],
+    ],
+    [
+      200,
+      'data: {"type":"error","code":"bad_credentials","detail":null}\n\n',
+      ["shared_bad_credentials", null],
+    ],
   ] as const) {
     answer = [status, body];
     expect(await problem(collect(ask({ global: offered })))).toEqual(expected);

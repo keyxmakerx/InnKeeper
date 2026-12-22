@@ -54,6 +54,7 @@ async fn list(
             id: service.id,
             has_key: service.has_key,
             weeks: totals.take(service.id),
+            trouble: state.relay.troubles.of(service.id),
             models: on_it
                 .map(|model| ServiceModel {
                     id: model.id,
@@ -98,6 +99,8 @@ async fn change(
     let mut db = admin.write(&state.db).await?;
     services::update(&mut db, &state.secret, input.id, settings, key).await?;
     db.commit().await?;
+    // Whether it works now is for the next request to find out.
+    state.relay.troubles.over(input.id);
     tracing::info!("AI service changed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -110,6 +113,7 @@ async fn remove(
     let mut db = admin.write(&state.db).await?;
     services::remove(&mut db, input.id).await?;
     db.commit().await?;
+    state.relay.troubles.over(input.id);
     tracing::info!("AI service removed");
     Ok(StatusCode::NO_CONTENT)
 }

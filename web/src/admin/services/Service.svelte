@@ -5,11 +5,12 @@
   import type { ServiceMeter } from "../../protocol/ServiceMeter";
   import type { ServiceModel } from "../../protocol/ServiceModel";
   import Button from "../../ui/Button.svelte";
+  import Notice from "../../ui/Notice.svelte";
   import Usage from "../../ui/Usage.svelte";
   import * as api from "../api";
   import { desk } from "../desk.svelte";
   import Rows from "../Rows.svelte";
-  import { GOOGLE_READS, KINDS } from "./kinds";
+  import { GOOGLE_READS, KINDS, troubleOf } from "./kinds";
 
   type Props = {
     service: ServiceInfo;
@@ -83,6 +84,11 @@
     failed={silent}
     bind:open
   />
+  {#if service.trouble}
+    <Notice look="warning">
+      {troubleOf(service.trouble)} This goes away with the next answer that works.
+    </Notice>
+  {/if}
   {#if open}
     <div class="more">
       <header>

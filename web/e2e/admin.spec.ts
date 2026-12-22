@@ -353,11 +353,13 @@ test("an admin adds an AI service, corrects its key and offers a model", async (
     for (const service of services) {
       service.settings.base_url = "https://api.redpill.ai/v1";
       service.weeks = [640, 910, 720, 1180];
+      service.trouble = { code: "out_of_credit", day: 20809 };
     }
     await route.fulfill({ response, json: services });
   });
   await page.reload();
   await expect(list).toHaveCount(0);
+  await expect(region).toContainText("Out of credit, or its plan has ended, since 22 December.");
   await region.getByRole("button", { name: `${name} 3,450 replies` }).click();
   // Nobody is asked before that.
   await region.getByRole("button", { name: "Check how much is left" }).click();
