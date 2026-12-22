@@ -1,3 +1,4 @@
+import type { Accent } from "../../protocol/Accent";
 import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { FinishReason } from "../../protocol/FinishReason";
 import type { ToolCall } from "../../protocol/ToolCall";
@@ -8,8 +9,9 @@ import type { Screen } from "../shell/address";
 import { Desk, type Found, type Link, type Question, TOOLS } from "./desk";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions } from "./instructions";
+import { placeOf } from "./links";
 import { NAME } from "./name";
-import { Things } from "./things";
+import { type Thing, Things } from "./things";
 
 /** One bubble on the screen. */
 export interface Said {
@@ -79,6 +81,16 @@ export class Talk {
       sameModel(this.withoutTools, this.choice.ref),
   );
 
+  /** The saved AI services have been read. */
+  get isReady(): boolean {
+    return this.options.models.ready;
+  }
+
+  // For the screen, which shows more than the AI is told.
+  placeOf = (thing: Thing): string => placeOf(thing, this.options.has);
+  kindOf = (thing: Thing): string => this.things.kindOf(thing);
+  accentOf = (thing: Thing): Accent | undefined => this.things.accentOf(thing);
+
   constructor(private readonly options: TalkOptions) {
     const { data } = options;
     this.things = new Things(data);
@@ -145,7 +157,7 @@ export class Talk {
   }
 
   /** The person lets the assistant read something that a search kept back. */
-  async handOver({ thing }: Found): Promise<void> {
+  async handOver(thing: Thing): Promise<void> {
     const { choice, desk } = this;
     if (!choice || this.busy || this.closed) return;
     this.busy = true;

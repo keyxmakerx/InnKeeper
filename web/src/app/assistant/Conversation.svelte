@@ -1,0 +1,116 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import Button from "../../ui/Button.svelte";
+  import type { Pictures } from "../characters/pictures.svelte";
+  import Shown from "../characters/Shown.svelte";
+  import type { Screen } from "../shell/address";
+  import { address } from "../shell/address";
+  import Asking from "./Asking.svelte";
+  import FoundList from "./FoundList.svelte";
+  import { ideasFor } from "./links";
+  import { NAME } from "./name";
+  import { opener } from "./opener.svelte";
+  import type { Talk } from "./talk.svelte";
+
+  type Props = { talk: Talk; pictures: Pictures; screen: Screen };
+  let { talk, pictures, screen }: Props = $props();
+
+  /** On a phone it covers the page that a link leads to. */
+  const visited = () => {
+    if (matchMedia("(max-width: 640px)").matches) opener.open = false;
+  };
+
+  let page: HTMLElement;
+  // A question comes into view as it is asked. Otherwise the answer is read from
+  // its beginning, so what the person wrote last stays at the top.
+  $effect(() => {
+    const asked = talk.question !== null;
+    void [talk.said.length, talk.busy];
+    void tick().then(() => {
+      if (asked) page?.querySelector("[data-asking]")?.scrollIntoView({ block: "nearest" });
+      else [...(page?.querySelectorAll(".mine") ?? [])].at(-1)?.scrollIntoView({ block: "start" });
+    });
+  });
+</script>
+
+<div class="talk" bind:this={page}>
+  {#if !talk.said.length}
+    <p>
+      I find your characters, lore and stories, and explain the app. I change nothing by myself, and
+      this conversation is not saved.
+    </p>
+    {#if talk.choice}
+      <div class="ideas">
+        {#each ideasFor(screen) as idea (idea)}
+          <Button small onclick={() => talk.send(idea)}>{idea}</Button>
+        {/each}
+      </div>
+    {/if}
+  {/if}
+  {#if !talk.choice && talk.isReady}
+    <p>
+      I need an AI to answer. <a href={address.services} onclick={visited}>Choose one in AI services</a>.
+    </p>
+  {/if}
+  {#each talk.said as one (one.id)}
+    {#if one.from === "person"}
+      <p class="mine"><span class="unseen">You: </span>{one.text}</p>
+    {:else if one.text || one.found.length || one.links.length}
+      <div class="answer">
+        {#if one.text}<p><span class="unseen">{NAME}: </span><Shown text={one.text} /></p>{/if}
+        {#if one.found.length}
+          <FoundList {talk} {pictures} found={one.found} onvisit={visited} />
+        {/if}
+        {#if one.links.length}
+          <div class="ideas">
+            {#each one.links as { label, href } (href)}
+              <Button small {href} onclick={visited}>{label}</Button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  {/each}
+  <Asking {talk} />
+  <p class="state" role="status">
+    {#if talk.busy && !talk.question}{NAME} is at it…{:else}{talk.problem}{/if}
+  </p>
+  {#if talk.said.length && !talk.busy}
+    <div><Button small icon="retry" onclick={() => talk.startOver()}>Start over</Button></div>
+  {/if}
+</div>
+
+<style>
+  .talk,
+  .answer {
+    display: grid;
+    gap: 14px;
+  }
+  .talk p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .talk > p:not(.mine, .state) {
+    white-space: normal;
+  }
+  .mine {
+    scroll-margin-top: 8px;
+    justify-self: end;
+    max-width: 88%;
+    padding: 9px 13px;
+    border-radius: 10px 10px 2px 10px;
+    background: var(--soft);
+  }
+  .ideas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .state {
+    color: var(--mut);
+    font-size: 14px;
+  }
+  .state:empty {
+    display: none;
+  }
+</style>

@@ -127,13 +127,11 @@ export class Things {
     );
   }
 
-  /** What sort of thing it is, in a word for people and AIs. */
+  /** What sort of thing it is, in a word for the person. See `kindForAi`. */
   kindOf(thing: Thing): string {
-    if (thing.collection === "chat") return "story";
-    if (thing.collection !== "lore") return thing.collection;
-    const { kind } = thing.content;
-    if ("built_in" in kind) return kind.built_in;
-    return this.kinds.find(({ id }) => id === kind.own)?.name || "lore";
+    const own =
+      thing.collection === "lore" && "own" in thing.content.kind ? thing.content.kind.own : undefined;
+    return this.kinds.find(({ id }) => id === own)?.name || kindForAi(thing);
   }
 
   accentOf(thing: Thing): Accent | undefined {
@@ -235,6 +233,14 @@ export function sectionsForAi(thing: Thing): readonly Section[] {
 /** The line that sums it up. A story's own is only for its page and for no AI. */
 export const lineForAi = (thing: Thing): string =>
   thing.collection === "chat" ? "" : thing.content.summary.trim();
+
+/** Without the name of a kind that the person or somebody else made: it can come
+ * along with a copied item, and carries no mark of that. */
+export function kindForAi(thing: Thing): string {
+  if (thing.collection === "chat") return "story";
+  if (thing.collection !== "lore") return thing.collection;
+  return "built_in" in thing.content.kind ? thing.content.kind.built_in : "lore";
+}
 
 const isPiece = (thing: Thing) =>
   thing.collection === "character" || thing.collection === "persona" || thing.collection === "lore";

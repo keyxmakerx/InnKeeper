@@ -7,6 +7,7 @@ import { isTopic, TOPICS } from "./help";
 import { find } from "./search";
 import {
   isSpoiler,
+  kindForAi,
   lineForAi,
   sectionsForAi,
   type Thing,
@@ -279,7 +280,7 @@ export class Desk {
     const line = lineForAi(thing);
     return {
       ref: this.refOf(thing),
-      kind: this.options.things.kindOf(thing),
+      kind: kindForAi(thing),
       name: thing.name,
       ...(line ? { line } : {}),
     };

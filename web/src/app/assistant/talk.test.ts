@@ -10,8 +10,9 @@ import type { Screen } from "../shell/address";
 import { TOOLS } from "./desk";
 import { TOPICS } from "./help";
 import { NAME } from "./name";
+import { PretendAi } from "./pretendAi";
 import { Talk } from "./talk.svelte";
-import { modelsOf, person, PretendAi, section, Store } from "./testing";
+import { modelsOf, person, section, Store } from "./testing";
 
 loadVault();
 
@@ -96,6 +97,10 @@ function story(name: string, readers: ServiceRef[] = []) {
   return { saved, marta };
 }
 
+const newKindStart = () => {
+  const { importance, usage, place } = person("");
+  return { sections: [], importance, usage, place, voice: false, plan: false };
+};
 const readersOf = async (id: string) => {
   const item = await store.get(id);
   return item?.state === "open" ? (item.content as SavedRoleplay).readers : undefined;
@@ -157,7 +162,7 @@ test("a story goes only to a service that may read it, and what is kept back is 
 
   // Only the person's own press hands it over.
   ai.moves = [{ read: { ref: "story-1" } }, "It snows."];
-  await talk.handOver(talk.said[1]!.found.find(({ thing }) => thing.id === saved.id)!);
+  await talk.handOver(talk.said[1]!.found.find(({ thing }) => thing.id === saved.id)!.thing);
   expect(await readersOf(saved.id)).toEqual([{ own: AWAY }, { own: HOME }]);
   expect(ai.results[0]).toMatchObject({ name: "The Lantern" });
   expect(ai.sent).toContain("The stew is hot.");
@@ -246,6 +251,26 @@ test("a story counts as a stranger's text, because an AI wrote in it", async () 
   talk.reply(false);
   await sending;
   expect(ai.sent).not.toContain("SECRET LINE");
+});
+
+test("the name of a kind of one's own is not told, because it can come with somebody's item", async () => {
+  const id = crypto.randomUUID();
+  store.put("kind", {
+    id,
+    name: "Ghost ship",
+    accent: "teal",
+    icon: "skull",
+    people: false,
+    starts_with: newKindStart(),
+  } as { id: string });
+  const book = crypto.randomUUID();
+  store.put("lorebook", { id: book, name: "Sea", summary: "", picture: null, tags: [], creator: "", look_back: null, kept: {} } as { id: string });
+  store.put("lore", person("Pale Gull", { kind: { own: id }, voice: null }), book);
+  const talk = begin();
+  ai.moves = [{ search: { words: "ghost" } }];
+  await talk.send("Ships?");
+  expect(ai.results[0]).toEqual({ found: [{ ref: "lore-1", kind: "lore", name: "Pale Gull" }] });
+  expect(talk.kindOf(talk.said[1]!.found[0]!.thing)).toBe("Ghost ship");
 });
 
 test("it cannot guess at things it was not told of", async () => {
