@@ -6,12 +6,13 @@ import type { TogetherWrite } from "./TogetherWrite";
  */
 export type TogetherBatch = { story: string, 
 /**
- * The vault that everything here is locked for. If the story has another one
- * by now or waits for it, the answer is `story_closed`.
+ * The vault that everything here is locked for, except removals. If the story
+ * has another one by now or waits for it, the answer is `story_closed`. A batch
+ * that only removes is taken until the story ends.
  */
 vault: string, 
 /**
- * The `place` of the newest message that the browser has, or 0. If the batch
+ * The `place` of the newest message in this vault that the browser has, or 0. If the batch
  * has a new message and there is a newer one, it is a `conflict`: fetch, put
  * the message after that one and send it again under the same id. After three
  * times the next place is kept free for a moment. Other changes do not count.

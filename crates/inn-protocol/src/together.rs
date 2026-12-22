@@ -25,9 +25,9 @@ pub const INVITE_OVERHEAD: usize = 61;
 /// The first byte of what is locked for one person. The second says for what.
 pub const BOX_FORMAT: u8 = 0x43;
 pub const BOX_OVERHEAD: usize = 95;
-pub const BOX_ASK: u8 = 1;
-pub const BOX_KEYS: u8 = 2;
-pub const BOX_RECORD: u8 = 3;
+pub const BOX_ASK: u8 = 6;
+pub const BOX_KEY: u8 = 7;
+pub const BOX_RECORD: u8 = 1;
 
 /// What a record of a shared story is. The server needs it to decide who may
 /// write it.
@@ -41,15 +41,18 @@ pub enum TogetherKind {
     Persona,
     /// A player asks the host's browser for something, such as another reply.
     Wish,
-    /// A player's signed yes to an AI service, or to what the story holds.
+    /// A player's signed yes to an AI service and to what the story holds, for the
+    /// host alone.
     Yes,
     /// The story itself, its scene and its settings. This and all that follow
     /// are the host's to write.
     Story,
     /// One of the cast, as everybody may see it.
     Cast,
-    /// What the host adds to a message, such as lines of the Ledger.
+    /// Lines of the Ledger.
     Ledger,
+    /// What the host adds to a message, such as who was there.
+    Notes,
     /// Says what counts of all that was locked with the key before.
     Closing,
 }
@@ -67,13 +70,13 @@ pub enum TogetherState {
     Ended,
 }
 
-/// Keys of the story, locked for one player and signed by the host.
+/// A key of the story, locked for one player and signed by the host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
-pub struct HandedKeys {
+pub struct HandedKey {
     pub player: Uuid,
-    /// The vaults that the keys belong to. Each new key has a new one.
-    pub vaults: Vec<Uuid>,
+    /// The vault that the key belongs to. Each new key has a new one.
+    pub vault: Uuid,
     /// Base64.
     pub blob: String,
 }
@@ -116,9 +119,9 @@ pub struct TogetherInfo {
     pub players: PlayerList,
     /// Who is still in it. Somebody can have left since the list was made.
     pub still_in: Vec<Uuid>,
-    /// All that was handed to this player, oldest first. They get no record that was
-    /// locked with another key.
-    pub handed: Vec<HandedKeys>,
+    /// Every key that was handed to this player. They get no record that was locked
+    /// with another one.
+    pub handed: Vec<HandedKey>,
     /// Once it has ended: the last day on which it can be read.
     #[ts(type = "number | null")]
     pub last_day: Option<i64>,
@@ -254,7 +257,7 @@ pub struct LetIn {
     pub replaces: u64,
     pub players: PlayerList,
     /// The present key, and those before it that they may have. For this player.
-    pub handed: HandedKeys,
+    pub handed: Vec<HandedKey>,
 }
 
 /// Gives the story a new key, and opens it again if it waited for that. Can let
@@ -271,7 +274,7 @@ pub struct NewTogetherKey {
     pub lets_in: Option<Uuid>,
     /// The new key, once for everybody who is in it from now on, except the host. A
     /// `conflict` if somebody has left meanwhile.
-    pub handed: Vec<HandedKeys>,
+    pub handed: Vec<HandedKey>,
     /// As in [`TogetherBatch`]: the closing has to know the newest message.
     #[ts(type = "number")]
     pub seen: u64,
@@ -292,10 +295,13 @@ pub struct TogetherRecord {
     pub only: Option<Uuid>,
     /// Starts at 1 and rises by one with each write to this record.
     pub version: u32,
-    /// The `seq` it was created with, which is the order of messages.
+    /// For a message: the first of its vault has 1, the next one 2, and so on. It
+    /// never changes. 0 for everything else.
     #[ts(type = "number")]
     pub place: u64,
     /// Rises with every change. Records for one player have a count of their own.
+    /// Somebody who came in later has lower numbers, so that they do not see how
+    /// much there was before.
     #[ts(type = "number")]
     pub seq: u64,
     /// Its content is gone for good, and `blob` says who took it away.
@@ -317,8 +323,8 @@ pub struct TogetherWrite {
     pub only: Option<Uuid>,
     /// The version being replaced, or 0 to create. A mismatch is a conflict.
     pub base_version: u32,
-    /// `blob` is a signed removal. Takes the record's pictures along, and nothing
-    /// can be written in its place.
+    /// `blob` is a signed removal, locked with the key that the record had. Takes the
+    /// record's pictures along, and nothing can be written in its place.
     pub removes: bool,
     /// Base64. For a record for one player: locked for that player.
     pub blob: String,
@@ -331,10 +337,11 @@ pub struct TogetherWrite {
 #[ts(export)]
 pub struct TogetherBatch {
     pub story: Uuid,
-    /// The vault that everything here is locked for. If the story has another one
-    /// by now or waits for it, the answer is `story_closed`.
+    /// The vault that everything here is locked for, except removals. If the story
+    /// has another one by now or waits for it, the answer is `story_closed`. A batch
+    /// that only removes is taken until the story ends.
     pub vault: Uuid,
-    /// The `place` of the newest message that the browser has, or 0. If the batch
+    /// The `place` of the newest message in this vault that the browser has, or 0. If the batch
     /// has a new message and there is a newer one, it is a `conflict`: fetch, put
     /// the message after that one and send it again under the same id. After three
     /// times the next place is kept free for a moment. Other changes do not count.

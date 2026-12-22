@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use inn_protocol::{
-    AskToJoin, BOX_ASK, BOX_KEYS, ErrorCode, HandedKeys, JoinAsk, JoinLinkContent, JoinLinkInfo,
+    AskToJoin, BOX_ASK, BOX_KEY, ErrorCode, HandedKey, JoinAsk, JoinLinkContent, JoinLinkInfo,
     LeaveTogether, LeftStory, LetIn, MAX_PLAYERS, NewJoinLink, NewTogetherKey, OpenJoinLink,
     PlayerList, SEALED_OVERHEAD, StartTogether, StopJoinLink, TogetherInfo, TogetherList,
     TogetherPlayer, TogetherState,
@@ -12,7 +12,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use super::{
-    DAY, MAX_ASK, MAX_KEYS, Visitor, boxed, invite, number, sealed_for, sha256,
+    DAY, MAX_ASK, MAX_KEY, Visitor, boxed, invite, number, sealed_for, sha256,
     store::{Member, member, next_numbers},
     today,
 };
@@ -298,13 +298,15 @@ impl Visitor {
         let (mut db, me) = self.enter(ask.story).await?;
         me.require_host()?;
         me.require_open()?;
-        if ask.handed.player != ask.player || !ask.handed.vaults.contains(&me.vault) {
+        let theirs = ask.handed.iter().all(|key| key.player == ask.player);
+        if !theirs || !ask.handed.iter().any(|key| key.vault == me.vault) {
             return Err(ApiError(ErrorCode::BadRequest));
         }
         self.replace_list(&mut db, &me, me.vault, ask.replaces, &ask.players)
             .await?;
         admit(&mut db, me.story, ask.player).await?;
         hand_over(&mut db, me.story, &ask.handed).await?;
+        count_from(&mut db, me.story, ask.player).await?;
         self.finish(db, &me).await
     }
 
@@ -315,7 +317,7 @@ impl Visitor {
         if me.state() == TogetherState::Ended {
             return Err(ApiError(ErrorCode::StoryClosed));
         }
-        if seen != me.last_message {
+        if seen != me.messages {
             return Err(ApiError(ErrorCode::Conflict));
         }
         self.close_vault(&mut db, &me, &ask.closing).await?;
@@ -328,21 +330,24 @@ impl Visitor {
         // Otherwise somebody would sit in the story without its key.
         let still_in = still_in(&mut db, me.story).await?;
         let expected: BTreeSet<Uuid> = still_in.into_iter().filter(|id| *id != me.id).collect();
-        let given: BTreeSet<Uuid> = ask.handed.iter().map(|keys| keys.player).collect();
+        let given: BTreeSet<Uuid> = ask.handed.iter().map(|key| key.player).collect();
         if expected != given || given.len() != ask.handed.len() {
             return Err(ApiError(ErrorCode::Conflict));
         }
-        for keys in &ask.handed {
-            if keys.vaults != [ask.vault] {
-                return Err(ApiError(ErrorCode::BadRequest));
-            }
-            hand_over(&mut db, me.story, keys).await?;
+        if ask.handed.iter().any(|key| key.vault != ask.vault) {
+            return Err(ApiError(ErrorCode::BadRequest));
         }
-        sqlx::query("UPDATE together_stories SET vault = ?, waiting = 0 WHERE id = ?")
-            .bind(ask.vault)
-            .bind(me.story)
-            .execute(&mut *db)
-            .await?;
+        hand_over(&mut db, me.story, &ask.handed).await?;
+        if let Some(player) = ask.lets_in {
+            count_from(&mut db, me.story, player).await?;
+        }
+        sqlx::query(
+            "UPDATE together_stories SET vault = ?, waiting = 0, messages = 0 WHERE id = ?",
+        )
+        .bind(ask.vault)
+        .bind(me.story)
+        .execute(&mut *db)
+        .await?;
         self.finish(db, &me).await
     }
 
@@ -450,25 +455,18 @@ impl Visitor {
 }
 
 async fn info(db: &mut SqliteConnection, me: &Member) -> Result<TogetherInfo, ApiError> {
-    let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT number, blob FROM together_keys WHERE story = ? AND player = ? ORDER BY number",
+    let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
+        "SELECT vault, blob FROM together_keys WHERE story = ? AND player = ? ORDER BY rowid",
     )
     .bind(me.story)
     .bind(me.id)
     .fetch_all(&mut *db)
     .await?;
-    let mut handed = Vec::new();
-    for (keys, blob) in rows {
-        let vaults = sqlx::query_scalar("SELECT vault FROM together_opens WHERE keys = ?")
-            .bind(keys)
-            .fetch_all(&mut *db)
-            .await?;
-        handed.push(HandedKeys {
-            player: me.id,
-            vaults,
-            blob: to_base64(&blob),
-        });
-    }
+    let handed = rows.into_iter().map(|(vault, blob)| HandedKey {
+        player: me.id,
+        vault,
+        blob: to_base64(&blob),
+    });
     Ok(TogetherInfo {
         story: me.story,
         player: me.id,
@@ -480,7 +478,7 @@ async fn info(db: &mut SqliteConnection, me: &Member) -> Result<TogetherInfo, Ap
             blob: to_base64(&me.list),
         },
         still_in: still_in(db, me.story).await?,
-        handed,
+        handed: handed.collect(),
         last_day: me.last_day,
     })
 }
@@ -619,7 +617,8 @@ async fn add_vault(db: &mut SqliteConnection, story: Uuid, vault: Uuid) -> Resul
         return Err(ApiError(ErrorCode::TooLarge));
     }
     let made = sqlx::query(
-        "INSERT INTO together_vaults (story, vault) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        "INSERT INTO together_vaults (story, vault, begins) \
+         SELECT id, ?2, latest FROM together_stories WHERE id = ?1 ON CONFLICT DO NOTHING",
     )
     .bind(story)
     .bind(vault)
@@ -635,33 +634,40 @@ async fn add_vault(db: &mut SqliteConnection, story: Uuid, vault: Uuid) -> Resul
 async fn hand_over(
     db: &mut SqliteConnection,
     story: Uuid,
-    keys: &HandedKeys,
+    keys: &[HandedKey],
 ) -> Result<(), ApiError> {
-    let blob = boxed(BOX_KEYS, &keys.blob, MAX_KEYS)?;
-    let number: i64 = sqlx::query_scalar(
-        "INSERT INTO together_keys (story, player, blob) VALUES (?, ?, ?) RETURNING number",
-    )
-    .bind(story)
-    .bind(keys.player)
-    .bind(blob)
-    .fetch_one(&mut *db)
-    .await?;
-    for vault in &keys.vaults {
+    for key in keys {
+        let blob = boxed(BOX_KEY, &key.blob, MAX_KEY)?;
         let made = sqlx::query(
-            "INSERT INTO together_opens (story, player, vault, keys) \
+            "INSERT INTO together_keys (story, player, vault, blob) \
              SELECT story, ?2, vault, ?4 FROM together_vaults WHERE story = ?1 AND vault = ?3 \
              ON CONFLICT DO NOTHING",
         )
         .bind(story)
-        .bind(keys.player)
-        .bind(vault)
-        .bind(number)
+        .bind(key.player)
+        .bind(key.vault)
+        .bind(blob)
         .execute(&mut *db)
         .await?;
         if made.rows_affected() == 0 {
             return Err(ApiError(ErrorCode::BadRequest));
         }
     }
+    Ok(())
+}
+
+/// Has somebody new count from the first vault whose key they got.
+async fn count_from(db: &mut SqliteConnection, story: Uuid, player: Uuid) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE together_players SET begins = (SELECT min(v.begins) FROM together_vaults AS v \
+             JOIN together_keys AS k ON k.story = v.story AND k.vault = v.vault \
+             WHERE k.story = ?1 AND k.player = ?2) \
+         WHERE story = ?1 AND id = ?2",
+    )
+    .bind(story)
+    .bind(player)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -698,7 +704,7 @@ async fn empty_all_by(
         .await?;
     let written: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
         "SELECT id, only_for FROM together_records \
-         WHERE story = ? AND author = ? AND removed = 0 AND blob IS NOT NULL ORDER BY place",
+         WHERE story = ? AND author = ? AND removed = 0 AND blob IS NOT NULL ORDER BY rowid",
     )
     .bind(story)
     .bind(player)

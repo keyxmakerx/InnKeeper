@@ -21,8 +21,8 @@ CREATE TABLE together_stories (
     -- records for one player.
     latest         INTEGER NOT NULL DEFAULT 0,
     latest_private INTEGER NOT NULL DEFAULT 0,
-    -- The place of the newest message.
-    last_message   INTEGER NOT NULL DEFAULT 0,
+    -- How many messages the present vault has had.
+    messages       INTEGER NOT NULL DEFAULT 0,
     -- What it takes up, kept current by the triggers below.
     bytes          INTEGER NOT NULL DEFAULT 200
 ) STRICT;
@@ -40,6 +40,9 @@ CREATE TABLE together_players (
     own_vault      BLOB    NOT NULL CHECK (length(own_vault) = 16),
     -- Their own count of the records that only they and the host get.
     latest_private INTEGER NOT NULL DEFAULT 0,
+    -- Taken off every number that this player sees. Otherwise the first one would
+    -- tell somebody who came later how much there was before.
+    begins         INTEGER NOT NULL DEFAULT 0,
     bytes          INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (story, id)
 ) STRICT;
@@ -49,31 +52,25 @@ CREATE INDEX together_players_account ON together_players (user_id);
 
 -- Every vault the story has had. A new key never takes an old one's place.
 CREATE TABLE together_vaults (
-    story BLOB NOT NULL REFERENCES together_stories (id) ON DELETE CASCADE,
-    vault BLOB NOT NULL CHECK (length(vault) = 16),
+    story  BLOB    NOT NULL REFERENCES together_stories (id) ON DELETE CASCADE,
+    vault  BLOB    NOT NULL CHECK (length(vault) = 16),
+    -- The last number before it.
+    begins INTEGER NOT NULL,
     PRIMARY KEY (story, vault)
 ) STRICT, WITHOUT ROWID;
 
--- Keys that the host handed to a player, locked for that player.
+-- Keys that the host handed to a player, locked for that player. Nobody gets what
+-- is locked with any other.
 CREATE TABLE together_keys (
-    number INTEGER PRIMARY KEY,
     story  BLOB NOT NULL,
     player BLOB NOT NULL,
+    vault  BLOB NOT NULL,
     blob   BLOB NOT NULL,
-    FOREIGN KEY (story, player) REFERENCES together_players (story, id) ON DELETE CASCADE
+    PRIMARY KEY (story, player, vault),
+    FOREIGN KEY (story, player) REFERENCES together_players (story, id) ON DELETE CASCADE,
+    FOREIGN KEY (story, vault) REFERENCES together_vaults (story, vault) ON DELETE CASCADE
 ) STRICT;
-CREATE INDEX together_keys_player ON together_keys (story, player);
-
--- Which of the story's vaults those keys open. Nobody gets what is locked for any
--- other.
-CREATE TABLE together_opens (
-    story  BLOB    NOT NULL,
-    player BLOB    NOT NULL,
-    vault  BLOB    NOT NULL CHECK (length(vault) = 16),
-    keys   INTEGER NOT NULL REFERENCES together_keys (number) ON DELETE CASCADE,
-    PRIMARY KEY (story, player, vault, keys)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX together_opens_keys ON together_opens (keys);
+CREATE INDEX together_keys_vault ON together_keys (story, vault);
 
 CREATE TABLE together_records (
     story      BLOB    NOT NULL REFERENCES together_stories (id) ON DELETE CASCADE,
@@ -84,14 +81,14 @@ CREATE TABLE together_records (
     -- NULL: everybody gets it. Otherwise only this player and the host.
     only_for   BLOB    CHECK (length(only_for) = 16),
     version    INTEGER NOT NULL CHECK (version > 0),
-    -- The `seq` it was created with.
+    -- Which message of its vault it is. 0 for everything else.
     place      INTEGER NOT NULL,
     -- Rises with each change of the story. A record for one player takes it from
     -- that player's own count, so that nobody else notices.
     seq        INTEGER NOT NULL,
     -- The host's count of the records for one player.
     host_seq   INTEGER,
-    -- NULL for a record for one player.
+    -- The one it was first written for. NULL for a record for one player.
     vault      BLOB    CHECK (length(vault) = 16),
     removed    INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1)),
     hash       BLOB    NOT NULL CHECK (length(hash) = 32),

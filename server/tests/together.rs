@@ -155,7 +155,7 @@ impl Table {
         json!({
             "story": self.story, "player": player, "replaces": self.number,
             "players": { "number": self.number + 1, "blob": sealed(self.vault, 2) },
-            "handed": { "player": player, "vaults": [self.vault], "blob": boxed(2, 4) },
+            "handed": [{ "player": player, "vault": self.vault, "blob": boxed(7, 4) }],
         })
     }
 
@@ -168,7 +168,7 @@ impl Table {
     fn new_key(&self, vault: Uuid, lets_in: Option<Uuid>, players: &[&Person]) -> Value {
         let handed = players
             .iter()
-            .map(|one| json!({ "player": one.player, "vaults": [vault], "blob": boxed(2, 5) }));
+            .map(|one| json!({ "player": one.player, "vault": vault, "blob": boxed(7, 5) }));
         json!({
             "story": self.story, "vault": vault, "replaces": self.number,
             "players": { "number": self.number + 1, "blob": sealed(vault, 2) },
@@ -185,6 +185,7 @@ impl Table {
         host.ok("key", self.new_key(vault, joins, players)).await;
         self.vault = vault;
         self.number += 1;
+        self.last = 0;
     }
 
     fn batch<const N: usize>(&self, writes: [&Value; N]) -> Value {
@@ -202,8 +203,7 @@ impl Table {
     async fn say(&mut self, who: &mut Person, fill: u8) -> Value {
         let message = self.record("message", fill);
         who.ok("write", self.batch([&message])).await;
-        let ask = json!({ "story": self.story, "private": false, "since": 0 });
-        self.last = who.ok("changes", ask).await["latest"].as_u64().unwrap();
+        self.last += 1;
         message
     }
 }
@@ -211,7 +211,7 @@ impl Table {
 fn private(kind: &str, only: Uuid) -> Value {
     json!({
         "id": Uuid::new_v4(), "kind": kind, "only": only, "base_version": 0,
-        "removes": false, "blob": boxed(3, 7), "for_host": boxed(3, 8),
+        "removes": false, "blob": boxed(1, 7), "for_host": boxed(1, 8),
     })
 }
 
@@ -228,7 +228,7 @@ fn find(guest: &Person) -> String {
 }
 
 fn ask(guest: &Person, fill: u8) -> Value {
-    json!({ "find": find(guest), "player": guest.player, "blob": boxed(1, fill) })
+    json!({ "find": find(guest), "player": guest.player, "blob": boxed(6, fill) })
 }
 
 /// A host and two players, at one table.
@@ -299,7 +299,7 @@ async fn somebody_joins_by_a_link_that_works_once() {
     let asks = host.ok("asks", table.id()).await;
     assert_eq!(asks[0]["player"], json!(wren.player));
     assert_eq!(asks[0]["link"], links[0]["id"]);
-    assert_eq!(asks[0]["blob"], boxed(1, 1));
+    assert_eq!(asks[0]["blob"], boxed(6, 1));
     let waiting = wren.stories().await;
     assert_eq!(waiting["asked"], json!([wren.player]));
     assert_eq!(waiting["stories"], json!([]));
@@ -316,7 +316,7 @@ async fn somebody_joins_by_a_link_that_works_once() {
     assert_eq!(story["player"], json!(wren.player));
     assert_eq!(story["host"], json!(host.player));
     assert_eq!(story["state"], "open");
-    assert_eq!(story["handed"][0]["vaults"], json!([table.vault]));
+    assert_eq!(story["handed"][0]["vault"], json!(table.vault));
     assert_eq!(host.ok("links", table.id()).await, json!([]));
 }
 
@@ -507,7 +507,7 @@ async fn only_a_newer_message_sends_one_back() {
     let found = finch.changes(&table, false).await;
     let edited = found.iter().find(|one| one["id"] == message["id"]).unwrap();
     assert_eq!(edited["place"], place, "its place never changes");
-    assert!(edited["seq"].as_u64().unwrap() > place);
+    assert_eq!(edited["seq"], 3);
     assert_eq!(edited["version"], 2);
     let hash = base64(&Sha256::digest(sealed_in(table.vault, 256, 3)));
     assert_eq!(edited["hash"], hash);
@@ -611,8 +611,8 @@ async fn what_cannot_be_locked_is_refused() {
     for (field, value) in [
         ("blob", json!(text)),
         ("blob", json!(sealed(Uuid::new_v4(), 1))),
-        ("blob", json!(boxed(3, 1))),
-        ("for_host", json!(boxed(3, 1))),
+        ("blob", json!(boxed(1, 1))),
+        ("for_host", json!(boxed(1, 1))),
         ("only", json!(wren.player)),
         ("removes", json!(true)),
     ] {
@@ -622,7 +622,7 @@ async fn what_cannot_be_locked_is_refused() {
         assert_eq!(answer, (400, code("bad_request")), "{field}");
     }
     let mut wrong_box = private("ledger", wren.player);
-    wrong_box["for_host"] = boxed(2, 1).into();
+    wrong_box["for_host"] = boxed(7, 1).into();
     let answer = host.post("write", table.batch([&wrong_box])).await;
     assert_eq!(answer.0, 400);
     let twice = table.batch([&good, &good]);
@@ -660,9 +660,9 @@ async fn a_record_for_one_player_is_noticed_by_nobody_else() {
     let his = host.changes(&table, true).await;
     assert_eq!((hers.len(), his.len()), (3, 3));
     assert_eq!(ids(&hers), ids(&his));
-    assert_eq!(hers[0]["blob"], boxed(3, 7));
-    assert_eq!(his[0]["blob"], boxed(3, 8));
-    let edit = again(&secret, 1, false, boxed(3, 9));
+    assert_eq!(hers[0]["blob"], boxed(1, 7));
+    assert_eq!(his[0]["blob"], boxed(1, 8));
+    let edit = again(&secret, 1, false, boxed(1, 9));
     let batch = table.batch([&edit]);
     assert_eq!(finch.post("write", batch.clone()).await.0, 403);
     host.ok("write", batch).await;
@@ -681,7 +681,7 @@ async fn whoever_is_taken_out_reads_and_writes_nothing_more() {
     host.ok("take-out", table.of(wren.player)).await;
     assert_eq!(wren.stories().await["stories"], json!([]));
 
-    // Nobody writes before there is a new key.
+    // Nobody writes before there is a new key, but something can be taken away.
     let closed = (409, code("story_closed"));
     let batch = table.batch([&table.record("message", 2)]);
     assert_eq!(host.post("write", batch.clone()).await, closed);
@@ -716,12 +716,19 @@ async fn whoever_is_taken_out_reads_and_writes_nothing_more() {
     );
     let query = json!({ "story": table.story, "private": false, "since": 0 });
     assert_eq!(wren.post("changes", query).await.0, 404);
-    // An old message can be removed under the new key, and no longer rewritten.
-    let mut mine = again(&old, 1, false, sealed(table.vault, 4));
-    assert_eq!(host.post("write", table.batch([&mine])).await.0, 403);
-    mine["removes"] = true.into();
-    host.ok("write", table.batch([&mine])).await;
-    assert_ne!(before, table.vault);
+    // An old message can be removed with the key it had, and no longer rewritten.
+    for (vault, removes, status) in [
+        (table.vault, false, 403),
+        (before, false, 409),
+        // Somebody new would otherwise learn of it.
+        (table.vault, true, 400),
+        (before, true, 204),
+    ] {
+        let mut batch = table.batch([&again(&old, 1, removes, sealed(vault, 4))]);
+        batch["vault"] = json!(vault);
+        assert_eq!(host.post("write", batch).await.0, status);
+    }
+    assert_eq!(finch.changes(&table, false).await[2]["removed"], true);
 }
 
 #[tokio::test]
@@ -735,9 +742,10 @@ async fn nobody_rewrites_what_an_old_key_locked() {
     let edit = again(&old, 1, false, sealed(table.vault, 2));
     let answer = wren.post("write", table.batch([&edit])).await;
     assert_eq!(answer, (403, code("forbidden")));
-    // The cast goes on under the new key.
+    // The same for everything else: it is written anew.
     let edit = again(&cast, 1, false, sealed(table.vault, 2));
-    host.ok("write", table.batch([&edit])).await;
+    let answer = host.post("write", table.batch([&edit])).await;
+    assert_eq!(answer, (403, code("forbidden")));
 }
 
 #[tokio::test]
@@ -760,7 +768,17 @@ async fn somebody_let_in_from_here_on_gets_nothing_from_before() {
     table.change_key(&mut host, joins, &[&wren, &finch]).await;
     let second = table.say(&mut host, 2).await;
 
-    assert_eq!(ids(&finch.changes(&table, false).await), [&second["id"]]);
+    let found = finch.changes(&table, false).await;
+    assert_eq!(ids(&found), [&second["id"]]);
+    // Nor do the numbers tell how much there was.
+    assert_eq!(
+        (&found[0]["place"], &found[0]["seq"]),
+        (&json!(1), &json!(1))
+    );
+    let query = json!({ "story": table.story, "private": false, "since": 1 });
+    let rest = finch.ok("changes", query).await;
+    assert_eq!(rest, json!({ "records": [], "next": null, "latest": 1 }));
+    assert_eq!(first_line(&inn, &finch, &table).await["latest"], 1);
     let ask = json!({ "story": table.story, "id": picture });
     assert_eq!(finch.post("pictures/get", ask.clone()).await.0, 404);
     assert_eq!(wren.changes(&table, false).await.len(), 3);
@@ -788,9 +806,16 @@ async fn a_list_is_taken_only_after_the_one_it_replaces() {
     huge["players"]["number"] = (1_u64 << 53).into();
     assert_eq!(host.post("let-in", huge).await.0, 400);
     // Keys the story never had, and a hand-over without the one in use.
-    for vaults in [json!([table.vault, Uuid::new_v4()]), json!([])] {
+    for vaults in [
+        vec![table.vault, Uuid::new_v4()],
+        vec![Uuid::new_v4()],
+        vec![],
+    ] {
         let mut bad = good.clone();
-        bad["handed"]["vaults"] = vaults;
+        let handed = vaults
+            .into_iter()
+            .map(|vault| json!({ "player": wren.player, "vault": vault, "blob": boxed(7, 4) }));
+        bad["handed"] = handed.collect();
         assert_eq!(host.post("let-in", bad).await.0, 400);
     }
     for (path, body) in [
@@ -865,6 +890,20 @@ async fn a_change_needs_the_key_from_when_one_came_in() {
     assert_eq!(answer, unproven);
     thief.ok("end", table.id()).await;
     assert_eq!(wren.stories().await["stories"][0]["state"], "ended");
+}
+
+/// The host may be away for long, and nobody has to wait with that.
+#[tokio::test]
+async fn a_message_can_be_removed_while_the_story_waits() {
+    let inn = inn(false).await;
+    let (mut table, mut host, mut wren, finch) = three(&inn).await;
+    let message = table.say(&mut wren, 1).await;
+    host.ok("take-out", table.of(finch.player)).await;
+    let gone = again(&message, 1, true, sealed(table.vault, 2));
+    let both = table.batch([&gone, &table.record("message", 1)]);
+    assert_eq!(wren.post("write", both).await, (409, code("story_closed")));
+    wren.ok("write", table.batch([&gone])).await;
+    assert_eq!(host.changes(&table, false).await[0]["removed"], true);
 }
 
 #[tokio::test]
@@ -976,9 +1015,10 @@ async fn whoever_leaves_can_delete_what_they_wrote() {
     assert_eq!(host.changes(&table, true).await[0]["blob"], Value::Null);
     let get = json!({ "story": table.story, "id": picture });
     assert_eq!(host.post("pictures/get", get).await.0, 404);
-    // The host's browser signs it later.
+    let before = table.vault;
+    // The host's browser signs it later, with the key it had.
     table.change_key(&mut host, None, &[&finch]).await;
-    let signed = again(&hers, 2, true, sealed(table.vault, 4));
+    let signed = again(&hers, 2, true, sealed(before, 4));
     host.ok("write", table.batch([&signed])).await;
 
     // Somebody who was taken out has 30 days for it.

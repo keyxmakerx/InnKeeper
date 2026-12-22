@@ -327,7 +327,6 @@ async fn every_table_is_either_kept_or_forgotten() {
         "share_stopped",
         "storage",
         "together_keys",
-        "together_opens",
         "together_pictures",
         "together_players",
         "together_receipts",

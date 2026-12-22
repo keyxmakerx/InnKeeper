@@ -4,4 +4,4 @@
  * What a record of a shared story is. The server needs it to decide who may
  * write it.
  */
-export type TogetherKind = "message" | "persona" | "wish" | "yes" | "story" | "cast" | "ledger" | "closing";
+export type TogetherKind = "message" | "persona" | "wish" | "yes" | "story" | "cast" | "ledger" | "notes" | "closing";

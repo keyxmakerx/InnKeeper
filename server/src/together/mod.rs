@@ -47,7 +47,7 @@ pub use rooms::Rooms;
 /// The largest invite, ask and hand-over, before base64.
 const MAX_INVITE: usize = INVITE_OVERHEAD + (8 << 10);
 const MAX_ASK: usize = BOX_OVERHEAD + (8 << 10);
-const MAX_KEYS: usize = BOX_OVERHEAD + (128 << 10);
+const MAX_KEY: usize = BOX_OVERHEAD + 1024;
 /// The largest body with several locked parts, as JSON.
 const MAX_BODY: usize = 8 << 20;
 const MAX_WRITES: usize = 100;
