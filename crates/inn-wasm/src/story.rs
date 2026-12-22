@@ -1,12 +1,18 @@
 //! Characters, lore, events and scenes. Values cross as in `engine`.
 
 use inn_engine::story;
-use inn_protocol::{Kind, PublicStory};
+use inn_protocol::{Kind, Piece, PublicStory};
 use uuid::Uuid;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::engine::{Answer, failed, read, write};
+
+/// Whether a character, a piece of lore or a persona may be saved.
+#[wasm_bindgen(js_name = checkPiece)]
+pub fn check_piece(piece: &str) -> Result<(), String> {
+    read::<Piece>(piece)?.check().map_err(failed)
+}
 
 /// Whether a published item keeps to the rules. `pictures` is how many come
 /// with it.

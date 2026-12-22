@@ -29,6 +29,7 @@ import type { Stretch } from "./types/Stretch";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
 import type { Kind } from "../protocol/Kind";
+import type { Piece } from "../protocol/Piece";
 import type { PublicStory } from "../protocol/PublicStory";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
@@ -228,6 +229,9 @@ export const fillPlaceholders = (text: string, char: string, user: string, chatS
   core.fillPlaceholders(text, char, user, chatSeed);
 
 export const estimateTokens = (text: string) => core.estimateTokens(text);
+
+/** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
+export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));
 
 /** Throws if a published item breaks a rule. `pictures` is how many come with it. */
 export const checkStory = (story: PublicStory, explicit: boolean, pictures: number) =>
