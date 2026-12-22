@@ -1,9 +1,11 @@
 import { copyExample, examples } from "../characters/examples";
 import { recordsOf } from "../characters/records";
 import { newPersona } from "../characters/personas";
+import type { ChatParams } from "../../protocol/ChatParams";
 import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
 import type { SceneDirector } from "../../protocol/SceneDirector";
+import type { Tuning } from "../../protocol/Tuning";
 import type { decide, ReplyEvent, stream } from "../ai";
 import { checkAgreed } from "../ai/stream";
 import type { Choice } from "../ai/mine.svelte";
@@ -91,6 +93,9 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     context_tokens: 8000,
   };
   const asked: string[] = [];
+  /** The settings of each reply that was asked for, and what the user has set. */
+  const params: ChatParams[] = [];
+  const tuning: { own: Tuning | null } = { own: null };
   /** What the Ledger asks goes by itself, and is answered from `changes`. */
   const read: string[] = [];
   const changes: (object[] | Error)[] = [];
@@ -120,6 +125,7 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     }
     const isQuestion = chat.params?.max_tokens === MOST_PICKED;
     (isQuestion ? questions : asked).push(text);
+    if (!isQuestion) params.push(chat.params ?? {});
     const answer = isQuestion ? (picks.shift() ?? "Who knows?") : (answers.shift() ?? "Hm.");
     const begins = typeof answer === "object" && "begins" in answer;
     if (begins) yield { type: "delta", text: answer.begins } as ReplyEvent;
@@ -159,6 +165,7 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     id: roleplay.id,
     models: () => [model],
     fallback: () => model.ref,
+    tuningOf: () => tuning.own,
     deciders: () => [decider],
     stream: pretend,
     decide: pretendToDecide,
@@ -174,5 +181,5 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       director: { ...now.director, model: decider.ref, ...what },
       readers: [...now.readers, decider.ref.service],
     }));
-  return { model, direct, decider, directing, directions, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
+  return { model, params, tuning, direct, decider, directing, directions, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
 }

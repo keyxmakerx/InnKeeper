@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import type { Audience } from "../../protocol/Audience";
+import { asTuned } from "./models";
 import { explainRequest, wholeText } from "./sent";
 import { playInn } from "./testing";
 
@@ -36,6 +37,34 @@ test("what is shown is what is then sent, and looking sends nothing", async () =
   const words = (all: string) => all.replaceAll(/\s+/g, " ").trim();
   // The seed only decides between lore that comes up now and then.
   expect(words(inn.asked.at(-1)!)).toBe(words(text));
+});
+
+test("what the user has set for a model holds for its replies", async () => {
+  const inn = await playInn(["Evening."]);
+  await inn.story.trySave([], (now) => ({ ...now, turns: { ...now.turns, most: 1 } }));
+  inn.tuning.own = { temperature: 0.4, max_tokens: 300, stop: ["THE END"] };
+  inn.playing.call(inn.who.Marta);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(inn.params[0]).toMatchObject({ temperature: 0.4, max_tokens: 300 });
+  // A service may take only the first few.
+  expect(inn.params[0]?.stop?.[0]).toBe("THE END");
+  expect(inn.params[0]?.stop?.length).toBeGreaterThan(1);
+});
+
+test("a model reads as much as the user allows, and never more than it can", async () => {
+  const inn = await playInn();
+  const room = (set: number | null, known: number | null) => {
+    inn.model.context_tokens = known;
+    inn.tuning.own = { context_tokens: set };
+    const preview = inn.playing.preview(inn.who.Marta);
+    return preview === "no_model" ? undefined : preview.room;
+  };
+  expect(room(null, null)).toBe(8192);
+  expect(room(32_000, null)).toBe(32_000);
+  expect(room(4096, 16_000)).toBe(4096);
+  expect(room(32_000, 16_000)).toBe(16_000);
+  expect(asTuned({ ...inn.model, context_tokens: null }, { context_tokens: 4096 }).context_tokens).toBe(4096);
+  expect(asTuned({ ...inn.model, context_tokens: 2048 }, { context_tokens: 4096 }).context_tokens).toBe(2048);
 });
 
 test("it names what stays out and why, for each voice", async () => {

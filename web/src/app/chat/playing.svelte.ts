@@ -31,6 +31,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Turns } from "../../protocol/Turns";
+import type { Tuning } from "../../protocol/Tuning";
 import { AiError, decide, explain, type Problem, stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import type { Data } from "../data";
@@ -38,7 +39,7 @@ import { StoryMemory } from "../memory/memory.svelte";
 import { isAtHome, quiet } from "./athome";
 import { type Look, StoryDirector } from "./director.svelte";
 import { StoryLedger } from "./ledger.svelte";
-import { backgroundModel, mayRead, modelFor, SMALL_CONTEXT, withModel } from "./models";
+import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
@@ -60,6 +61,8 @@ export interface PlayingOptions {
   models: () => readonly Choice[];
   /** The model the user set for everything. */
   fallback: () => ModelRef | null;
+  /** What the user has set for a model. */
+  tuningOf?: (model: ModelRef) => Tuning | null;
   /** The models that may direct a scene. */
   deciders?: () => readonly Choice[];
   stream?: typeof stream;
@@ -248,7 +251,8 @@ export class Playing {
   constructor(private readonly options: PlayingOptions) {
     this.stream = options.stream ?? stream;
     this.story = new Story(options.data, options.id, () => this.letGo());
-    const { models, fallback } = options;
+    const { fallback } = options;
+    const models = () => options.models().map((model) => asTuned(model, this.tuningOf(model)));
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
     const background = { story: this.story, models, fallback, stream: this.stream, busy };
     this.ledger = new StoryLedger(background);
@@ -836,11 +840,15 @@ export class Playing {
     return moment;
   }
 
+  private tuningOf({ ref }: Choice): Tuning | null {
+    return this.options.tuningOf?.(ref) ?? null;
+  }
+
   /** What the engine makes the request for this reply from. */
   private ready(task: Task, moment: Moment, model: Choice): Pick<Ask, "scene" | "turn" | "params"> {
     const { speaker, aim, seed, chosen, more, left, again, length, push, directed } = task;
-    const context = model.context_tokens ?? SMALL_CONTEXT;
-    const { params, room } = settingsFor(moment.roleplay, speaker, null, context);
+    const own = this.tuningOf(model);
+    const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);
     const rewrite = again && length ? { text: again.text, length } : undefined;
     const told = sceneOf(moment, speaker, seed);
     const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;

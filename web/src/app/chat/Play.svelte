@@ -56,7 +56,15 @@
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
   const playing = untrack(
-    () => new Playing({ data, id, models: () => models.choices, deciders: () => models.deciders, fallback: () => models.default }),
+    () =>
+      new Playing({
+        data,
+        id,
+        models: () => models.choices,
+        deciders: () => models.deciders,
+        fallback: () => models.default,
+        tuningOf: (model) => models.tuningOf(model),
+      }),
   );
   const { story, ledger, memory } = playing;
 
