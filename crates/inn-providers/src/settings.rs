@@ -1,0 +1,345 @@
+//! Which model uses which setting.
+//!
+//! Every "no" was read in the documentation of the service on the day beside it.
+//! Look there again when a new model comes out. Where a service ignores a
+//! setting, or its documentation contradicts itself, the answer is "no" too, so
+//! that nobody turns a knob that does nothing.
+
+use inn_protocol::{Accepts, ProviderKind, SETTINGS, SettingAnswer, SettingKey, SettingUse};
+
+use crate::Service;
+use SettingKey::*;
+use SettingUse::*;
+
+const DECIDES_ITSELF: &str = "This model decides this by itself.";
+const UNKNOWN_HERE: &str = "This service has no such setting.";
+const NOT_ADJUSTABLE: &str = "How long this model thinks cannot be set.";
+const NOT_ALLOWED: &str = "This model does not take stop words.";
+const IF_IT_CAN: &str = "The service skips this for models that cannot use it.";
+const MAY_IGNORE: &str = "The program that runs this model may ignore this.";
+const SET_IT_THERE_TOO: &str = "This decides how much is sent. A program such as Ollama cuts off \
+    what does not fit its own context size, without saying so. Set that one in the program itself, \
+    at least as high.";
+
+const NO_TOOLS: &str = "This model cannot run the assistant when its maker is asked directly.";
+
+/// Who made the rules for this model.
+enum Family {
+    OpenAi {
+        older: bool,
+    },
+    OpenRouter,
+    Grok {
+        model: String,
+    },
+    /// Ollama, llama.cpp, LM Studio, vLLM and anything else.
+    AnyOpenAiCompatible,
+    Claude {
+        older: bool,
+        effort: bool,
+    },
+    AnyAnthropic,
+    Gemini {
+        version: Option<(u32, u32)>,
+    },
+}
+
+impl Service {
+    pub fn accepts(&self) -> Accepts {
+        let tools = self.takes_tools();
+        Accepts {
+            settings: SETTINGS.iter().map(|row| self.answer(row.key)).collect(),
+            tools,
+            tools_note: (!tools).then(|| NO_TOOLS.into()),
+        }
+    }
+
+    /// OpenAI offers tools for these only in its Responses format, which we do
+    /// not speak (<https://developers.openai.com/api/docs/guides/reasoning>, 21
+    /// December 2026). There are reports of the same for GPT-5.6.
+    fn takes_tools(&self) -> bool {
+        let model = self.model.expose().trim();
+        let refused = ["gpt-6-astra", "gpt-6.1-sol"];
+        !(self.is_at("api.openai.com") && refused.iter().any(|name| model.starts_with(name)))
+    }
+
+    /// A setting the model does not use is left out of the request.
+    pub(crate) fn uses(&self, key: SettingKey) -> bool {
+        self.answer(key).used != No
+    }
+
+    fn answer(&self, key: SettingKey) -> SettingAnswer {
+        let (used, note) = answer(&self.family(), key);
+        SettingAnswer {
+            key,
+            used,
+            note: note.map(Into::into),
+        }
+    }
+
+    fn family(&self) -> Family {
+        let model = self.model.expose().trim();
+        match self.kind {
+            ProviderKind::OpenaiCompatible if self.is_at("api.openai.com") => {
+                // The older families are a closed list, so an unknown name
+                // counts as a new model.
+                let name = model.strip_prefix("ft:").unwrap_or(model);
+                let older = ["gpt-3.5", "gpt-4", "chatgpt-"]
+                    .iter()
+                    .any(|family| name.starts_with(family));
+                Family::OpenAi { older }
+            }
+            ProviderKind::OpenaiCompatible if self.is_at("openrouter.ai") => Family::OpenRouter,
+            ProviderKind::OpenaiCompatible if self.is_at("api.x.ai") => Family::Grok {
+                model: model.to_owned(),
+            },
+            ProviderKind::OpenaiCompatible => Family::AnyOpenAiCompatible,
+            ProviderKind::Anthropic if model.starts_with("claude-") => Family::Claude {
+                older: older_claude(model),
+                effort: claude_has_effort(model),
+            },
+            ProviderKind::Anthropic => Family::AnyAnthropic,
+            ProviderKind::Gemini => Family::Gemini {
+                version: gemini_version(model),
+            },
+        }
+    }
+}
+
+fn answer(family: &Family, key: SettingKey) -> (SettingUse, Option<&'static str>) {
+    let yes = (Yes, None);
+    let no = |why| (No, Some(why));
+    match (family, key) {
+        (Family::AnyOpenAiCompatible, ContextTokens) => (Yes, Some(SET_IT_THERE_TOO)),
+        (_, MaxTokens | ContextTokens) => yes,
+
+        // https://developers.openai.com/api/docs/guides/latest-model and
+        // https://learn.microsoft.com/azure/foundry/openai/how-to/reasoning
+        // (21 and 5 December 2026). Temperature and top P work only with
+        // thinking off, which some new models refuse.
+        (Family::OpenAi { .. }, TopK | MinP | RepetitionPenalty) => no(UNKNOWN_HERE),
+        (Family::OpenAi { older: true }, ReasoningEffort) => no(NOT_ADJUSTABLE),
+        (Family::OpenAi { older: true }, _) => yes,
+        (Family::OpenAi { older: false }, ReasoningEffort) => yes,
+        (Family::OpenAi { older: false }, Stop) => no(NOT_ALLOWED),
+        (Family::OpenAi { older: false }, _) => no(DECIDES_ITSELF),
+
+        // https://openrouter.ai/docs/guides/routing/provider-selection.md
+        // (21 December 2026): what a model does not know is ignored.
+        (Family::OpenRouter, _) => (Maybe, Some(IF_IT_CAN)),
+
+        // https://docs.grok.com/developers/model-capabilities/text/reasoning
+        // (21 December 2026). In 4.20 the effort sets a number of agents, and
+        // 4.3 has no "high".
+        (Family::Grok { .. }, Temperature | TopP) => yes,
+        (Family::Grok { .. }, Stop) => no(NOT_ALLOWED),
+        (Family::Grok { model }, ReasoningEffort) => {
+            let fixed = ["grok-2", "grok-3", "grok-4-", "grok-4.20", "grok-4.3"];
+            if model == "grok-4" || fixed.iter().any(|name| model.starts_with(name)) {
+                no(NOT_ADJUSTABLE)
+            } else {
+                yes
+            }
+        }
+        (Family::Grok { .. }, FrequencyPenalty | PresencePenalty) => no(DECIDES_ITSELF),
+        (Family::Grok { .. }, _) => no(UNKNOWN_HERE),
+
+        // https://docs.ollama.com/api/openai-compatibility.md names neither
+        // top K, min P nor the repetition penalty, LM Studio not min P
+        // (https://lmstudio.ai/docs/developer/openai-compat/chat-completions).
+        // llama.cpp and vLLM know them all (20 and 21 December 2026).
+        (Family::AnyOpenAiCompatible, TopK | MinP | RepetitionPenalty | ReasoningEffort) => {
+            (Maybe, Some(MAY_IGNORE))
+        }
+        (Family::AnyOpenAiCompatible, _) => yes,
+
+        // https://platform.claude.com/docs/en/build-with-claude/effort and
+        // docs/ai-services.md for the first three settings (21 December 2026).
+        (
+            Family::Claude { .. } | Family::AnyAnthropic,
+            MinP | RepetitionPenalty | FrequencyPenalty | PresencePenalty,
+        ) => no(UNKNOWN_HERE),
+        (Family::Claude { effort: false, .. }, ReasoningEffort) => no(NOT_ADJUSTABLE),
+        (Family::Claude { older: false, .. }, Temperature | TopP | TopK) => no(DECIDES_ITSELF),
+        (Family::Claude { .. }, _) => yes,
+        (Family::AnyAnthropic, ReasoningEffort) => no(NOT_ADJUSTABLE),
+        (Family::AnyAnthropic, _) => yes,
+
+        // https://docs.cloud.google.com/vertex-ai/generative-ai/docs/multimodal/content-generation-parameters
+        // (19 December 2026): 3.6 and later ignore the first three and refuse
+        // the penalties, and 3.5 Flash has a fixed top K.
+        (Family::Gemini { .. }, MinP | RepetitionPenalty) => no(UNKNOWN_HERE),
+        (Family::Gemini { .. }, Stop) => yes,
+        // https://ai.google.dev/gemini-api/docs/generate-content/gemini-3
+        // (1 November 2026): older ones count thinking in tokens instead.
+        (Family::Gemini { version }, ReasoningEffort) => match version {
+            Some((major, _)) if *major < 3 => no(NOT_ADJUSTABLE),
+            _ => yes,
+        },
+        (Family::Gemini { version: Some(v) }, TopK) if *v == (3, 5) => no(DECIDES_ITSELF),
+        (Family::Gemini { version: Some(v) }, _) if *v < (3, 6) => yes,
+        (Family::Gemini { .. }, _) => no(DECIDES_ITSELF),
+    }
+}
+
+/// Claude 4.6 and earlier take sampling settings. Everything since refuses
+/// them, so an unknown name counts as new.
+fn older_claude(model: &str) -> bool {
+    claude_4(model).is_some_and(|minor| minor <= 6)
+}
+
+/// Opus since 4.5, Sonnet since 4.6 and everything from 5 on.
+fn claude_has_effort(model: &str) -> bool {
+    match claude_4(model) {
+        None => true,
+        Some(5) => model.starts_with("claude-opus"),
+        Some(minor) => minor >= 6,
+    }
+}
+
+/// The minor version of a Claude 4, or 0 for anything older. `None` for later
+/// and unknown models.
+fn claude_4(model: &str) -> Option<u32> {
+    if model.starts_with("claude-3") {
+        return Some(0);
+    }
+    let rest = ["claude-haiku-4", "claude-sonnet-4", "claude-opus-4"]
+        .iter()
+        .find_map(|family| model.strip_prefix(family))?;
+    if rest.is_empty() {
+        return Some(0);
+    }
+    let minor = rest.strip_prefix('-')?.split('-').next()?;
+    // A date, as in claude-sonnet-4-20250514, is version 4.0.
+    if minor.len() == 8 {
+        return Some(0);
+    }
+    minor.parse().ok()
+}
+
+/// `None` for names without one, such as `gemini-flash-latest`.
+fn gemini_version(model: &str) -> Option<(u32, u32)> {
+    let model = model.strip_prefix("models/").unwrap_or(model);
+    let version = model.strip_prefix("gemini-")?.split('-').next()?;
+    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::service;
+
+    #[test]
+    fn each_model_gets_only_what_it_uses() {
+        use ProviderKind::{Anthropic, Gemini, OpenaiCompatible};
+        const OPENAI: &str = "https://api.openai.com/v1";
+        const GROK: &str = "https://api.x.ai/v1";
+        let sampling = [Temperature, TopP];
+        let penalties = [FrequencyPenalty, PresencePenalty];
+        let effort = [ReasoningEffort];
+        let list = |parts: &[&[SettingKey]]| parts.concat();
+        for (kind, url, model, used) in [
+            (
+                OpenaiCompatible,
+                OPENAI,
+                "gpt-4o",
+                list(&[&sampling, &penalties, &[Stop]]),
+            ),
+            (OpenaiCompatible, OPENAI, "gpt-6-luna", list(&[&effort])),
+            (
+                OpenaiCompatible,
+                GROK,
+                "grok-4.7",
+                list(&[&sampling, &effort]),
+            ),
+            (OpenaiCompatible, GROK, "grok-4.3", list(&[&sampling])),
+            (
+                Anthropic,
+                "",
+                "claude-haiku-4-5",
+                list(&[&sampling, &[TopK, Stop]]),
+            ),
+            (
+                Anthropic,
+                "",
+                "claude-sonnet-4-20250514",
+                list(&[&sampling, &[TopK, Stop]]),
+            ),
+            (
+                Anthropic,
+                "",
+                "claude-opus-4-5-20251101",
+                list(&[&sampling, &[TopK], &effort, &[Stop]]),
+            ),
+            (
+                Anthropic,
+                "",
+                "claude-opus-4-6",
+                list(&[&sampling, &[TopK], &effort, &[Stop]]),
+            ),
+            (Anthropic, "", "claude-opus-4-7", list(&[&effort, &[Stop]])),
+            (Anthropic, "", "claude-future-9", list(&[&effort, &[Stop]])),
+            (
+                Gemini,
+                "",
+                "gemini-2.5-pro",
+                list(&[&sampling, &[TopK], &penalties, &[Stop]]),
+            ),
+            (
+                Gemini,
+                "",
+                "models/gemini-3.5-flash",
+                list(&[&sampling, &penalties, &effort, &[Stop]]),
+            ),
+            (Gemini, "", "gemini-3.8-flash", list(&[&effort, &[Stop]])),
+            (Gemini, "", "gemini-flash-latest", list(&[&effort, &[Stop]])),
+        ] {
+            let answers = service(kind, url, model).accepts().settings;
+            let yes: Vec<SettingKey> = answers
+                .iter()
+                .filter(|answer| answer.used == Yes)
+                .map(|answer| answer.key)
+                .collect();
+            let expected = [vec![MaxTokens, ContextTokens], used].concat();
+            assert_eq!(yes, expected, "{model}");
+            for answer in answers {
+                assert_eq!(answer.used == Yes, answer.note.is_none(), "{model}");
+            }
+        }
+    }
+
+    #[test]
+    fn models_without_tools_in_our_format_are_known() {
+        let tools = |url, model| {
+            let accepts = service(ProviderKind::OpenaiCompatible, url, model).accepts();
+            assert_eq!(accepts.tools, accepts.tools_note.is_none());
+            accepts.tools
+        };
+        let openai = "https://api.openai.com/v1";
+        assert!(!tools(openai, "gpt-6-astra"));
+        assert!(!tools(openai, "gpt-6.1-sol-2026-10-01"));
+        assert!(tools(openai, "gpt-9"));
+        assert!(tools("https://openrouter.ai/api/v1", "openai/gpt-6-astra"));
+    }
+
+    #[test]
+    fn a_local_program_may_ignore_some_settings() {
+        let local = service(
+            ProviderKind::OpenaiCompatible,
+            "http://localhost:11434/v1",
+            "llama",
+        );
+        for answer in local.accepts().settings {
+            let unsure = [TopK, MinP, RepetitionPenalty, ReasoningEffort].contains(&answer.key);
+            assert_eq!(answer.used == Maybe, unsure, "{:?}", answer.key);
+            assert_ne!(answer.used, No);
+            assert_eq!(
+                answer.note.is_some(),
+                unsure || answer.key == ContextTokens,
+                "{:?}",
+                answer.key
+            );
+        }
+    }
+}

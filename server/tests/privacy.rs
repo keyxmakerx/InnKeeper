@@ -103,6 +103,15 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             format!("{{\"error\":{{\"message\":\"cannot answer: {MARK}\"}}}}"),
         ),
         (500, format!("<p>{MARK}</p>")),
+        // Refused for its content, at once and in the middle.
+        (
+            400,
+            "{\"error\":{\"code\":\"content_filter\",\"message\":\"no\"}}".into(),
+        ),
+        (
+            200,
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\n".into(),
+        ),
     ] {
         let fake = service::start(status, reply.clone()).await;
         let model = service::offer(&inn, &fake, SERVICE_KEY).await;
@@ -113,7 +122,9 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         let answer = String::from_utf8(answer.to_vec()).unwrap();
         // Proves the text really went out and came back.
         assert!(fake.last_body().contains(MARK));
-        if reply.contains("choices") {
+        if reply.contains("content_filter") {
+            assert!(answer.contains("\"refused\""));
+        } else if reply.contains("choices") {
             assert!(answer.contains(MARK));
         }
     }
@@ -258,6 +269,9 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
 
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
+    assert!(logged.contains("an AI service failed"));
+    // Not even that a service refused a chat for its content.
+    assert!(!logged.to_lowercase().contains("refused"));
     for mark in [
         MARK,
         EMAIL_MARK,

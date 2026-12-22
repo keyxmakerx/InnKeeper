@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use inn_protocol::{
-    ChatMessage, ChatParams, ChatRole, Private, ProviderKind, ToolCall, ToolDefinition,
+    ChatMessage, ChatParams, ChatRole, Private, ProviderKind, ReasoningEffort as Effort,
+    SettingKey::{self, *},
+    ToolCall, ToolDefinition,
 };
 use serde_json::{Value, json};
 
@@ -17,29 +19,27 @@ const OPENING: &str = "Begin.";
 const CONTINUE: &str =
     "Continue your last message from exactly where it stops. Do not repeat any of it.";
 
+/// What to ask, whoever is asked.
+#[derive(Debug, Clone, Copy)]
+pub struct Chat<'a> {
+    pub messages: &'a [ChatMessage],
+    pub params: &'a ChatParams,
+    pub tools: &'a [ToolDefinition],
+    /// See [`ChatRequest::repeats`](inn_protocol::ChatRequest::repeats).
+    pub repeats: u32,
+}
+
 /// The request for one streamed reply.
-pub fn chat_call(
-    service: &Service,
-    messages: &[ChatMessage],
-    params: &ChatParams,
-    tools: &[ToolDefinition],
-    caller: Caller,
-) -> HttpCall {
+pub fn chat_call(service: &Service, chat: &Chat, caller: Caller) -> HttpCall {
     let (path, body) = match service.kind {
-        ProviderKind::OpenaiCompatible => (
-            "/chat/completions".to_owned(),
-            openai(service, messages, params, tools),
-        ),
-        ProviderKind::Anthropic => (
-            "/v1/messages".to_owned(),
-            anthropic(service, messages, params, tools),
-        ),
+        ProviderKind::OpenaiCompatible => ("/chat/completions".to_owned(), openai(service, chat)),
+        ProviderKind::Anthropic => ("/v1/messages".to_owned(), anthropic(service, chat)),
         ProviderKind::Gemini => (
             format!(
                 "/models/{}:streamGenerateContent?alt=sse",
                 path_segment(service.model.expose())
             ),
-            gemini(service, messages, params, tools),
+            gemini(service, chat),
         ),
     };
     let mut headers = service.headers(caller);
@@ -52,16 +52,12 @@ pub fn chat_call(
     }
 }
 
-fn openai(
-    service: &Service,
-    messages: &[ChatMessage],
-    params: &ChatParams,
-    tools: &[ToolDefinition],
-) -> Value {
+fn openai(service: &Service, chat: &Chat) -> Value {
+    let Chat { params, tools, .. } = *chat;
     let openai = service.is_at("api.openai.com");
     let openrouter = service.is_at("openrouter.ai");
-    let messages: Vec<Value> = spoken(messages)
-        .map(|message| {
+    let messages: Vec<Value> = spoken(chat.messages)
+        .map(|(_, message)| {
             let text = message.content.expose();
             let role = match message.role {
                 ChatRole::System => "system",
@@ -112,37 +108,63 @@ fn openai(
         };
         body[name] = json!(limit);
     }
-    let accepts = service.accepts();
-    if accepts.sampling {
-        set(&mut body, "temperature", params.temperature);
-        set(&mut body, "top_p", params.top_p);
+    let mut set = Setter {
+        service,
+        params,
+        body: &mut body,
+    };
+    set.number(Temperature, "temperature", params.temperature);
+    set.number(TopP, "top_p", params.top_p);
+    set.count(TopK, "top_k", params.top_k);
+    set.number(MinP, "min_p", params.min_p);
+    set.number(
+        RepetitionPenalty,
+        "repetition_penalty",
+        params.repetition_penalty,
+    );
+    if !openrouter {
+        // The name that llama.cpp and LM Studio know it by.
+        set.number(
+            RepetitionPenalty,
+            "repeat_penalty",
+            params.repetition_penalty,
+        );
     }
-    if accepts.stop {
-        let most = if openai || openrouter { 4 } else { usize::MAX };
-        set_stop(&mut body, "stop", params, most);
+    set.number(
+        FrequencyPenalty,
+        "frequency_penalty",
+        params.frequency_penalty,
+    );
+    set.number(PresencePenalty, "presence_penalty", params.presence_penalty);
+    if let Some(effort) = set.effort() {
+        if openrouter {
+            set.body["reasoning"] = json!({ "effort": effort });
+        } else {
+            set.body["reasoning_effort"] = json!(effort);
+        }
     }
+    set.stop("stop", if openai || openrouter { 4 } else { usize::MAX });
     body
 }
 
-fn anthropic(
-    service: &Service,
-    messages: &[ChatMessage],
-    params: &ChatParams,
-    tools: &[ToolDefinition],
-) -> Value {
-    let (system, turns) = alternate(messages);
+fn anthropic(service: &Service, chat: &Chat) -> Value {
+    let Chat { params, tools, .. } = *chat;
+    let (system, turns) = alternate(chat.messages, chat.repeats);
     let messages: Vec<Value> = turns
         .into_iter()
         .map(|turn| {
             let role = if turn.user { "user" } else { "assistant" };
             // Plain text is most of a chat, and needs no list around it.
-            if let [Block::Text(text)] = &turn.blocks[..] {
+            if let ([Block::Text(text)], None) = (&turn.blocks[..], turn.repeats_to) {
                 return json!({ "role": role, "content": text });
             }
-            let blocks = turn.blocks.iter().map(|block| match block {
-                Block::Text(text) => json!({ "type": "text", "text": text }),
-                Block::Call(call) => tools::anthropic_call(call),
-                Block::Result(call, text) => tools::anthropic_result(call, text),
+            let blocks = turn.blocks.iter().enumerate().map(|(place, block)| {
+                let block = match block {
+                    Block::Text(text) => json!({ "type": "text", "text": text }),
+                    Block::Call(call) => tools::anthropic_call(call),
+                    Block::Result(call, text) => tools::anthropic_result(call, text),
+                };
+                keep_ready(block, turn.repeats_to == Some(place))
             });
             json!({ "role": role, "content": blocks.collect::<Value>() })
         })
@@ -153,8 +175,15 @@ fn anthropic(
         "messages": messages,
         "stream": true,
     });
-    if !system.is_empty() {
-        body["system"] = json!(system);
+    if let Some(place) = system.repeats_to {
+        let blocks = system.blocks.iter().enumerate();
+        let blocks = blocks.map(|(at, text)| {
+            let block = json!({ "type": "text", "text": text });
+            keep_ready(block, at == place)
+        });
+        body["system"] = blocks.collect();
+    } else if !system.blocks.is_empty() {
+        body["system"] = json!(system.blocks.concat());
     }
     if !tools.is_empty() {
         let list = tools.iter().map(|tool| {
@@ -166,26 +195,29 @@ fn anthropic(
         });
         body["tools"] = list.collect();
     }
-    if service.accepts().sampling {
-        // The range stops at 1, and Claude 4.5 refuses both settings together.
-        if params.temperature.is_some() {
-            let temperature = params.temperature.map(|t| t.clamp(0.0, 1.0));
-            set(&mut body, "temperature", temperature);
-        } else {
-            set(&mut body, "top_p", params.top_p);
-        }
+    let mut set = Setter {
+        service,
+        params,
+        body: &mut body,
+    };
+    // The range stops at 1, and Claude 4.5 refuses the first two together.
+    if params.temperature.is_some() {
+        let temperature = params.temperature.map(|t| t.min(1.0));
+        set.number(Temperature, "temperature", temperature);
+    } else {
+        set.number(TopP, "top_p", params.top_p);
     }
-    set_stop(&mut body, "stop_sequences", params, usize::MAX);
+    set.count(TopK, "top_k", params.top_k);
+    if let Some(effort) = set.effort() {
+        set.body["output_config"] = json!({ "effort": effort });
+    }
+    set.stop("stop_sequences", usize::MAX);
     body
 }
 
-fn gemini(
-    service: &Service,
-    messages: &[ChatMessage],
-    params: &ChatParams,
-    tools: &[ToolDefinition],
-) -> Value {
-    let (system, turns) = alternate(messages);
+fn gemini(service: &Service, chat: &Chat) -> Value {
+    let Chat { params, tools, .. } = *chat;
+    let (system, turns) = alternate(chat.messages, 0);
     let contents: Vec<Value> = turns
         .into_iter()
         .map(|turn| {
@@ -203,17 +235,32 @@ fn gemini(
     if let Some(limit) = params.max_tokens {
         config["maxOutputTokens"] = json!(limit);
     }
-    set(&mut config, "temperature", params.temperature);
-    set(&mut config, "topP", params.top_p);
-    set_stop(&mut config, "stopSequences", params, 5);
+    let mut set = Setter {
+        service,
+        params,
+        body: &mut config,
+    };
+    set.number(Temperature, "temperature", params.temperature);
+    set.number(TopP, "topP", params.top_p);
+    set.count(TopK, "topK", params.top_k);
+    set.number(
+        FrequencyPenalty,
+        "frequencyPenalty",
+        params.frequency_penalty,
+    );
+    set.number(PresencePenalty, "presencePenalty", params.presence_penalty);
+    if let Some(effort) = set.effort() {
+        set.body["thinkingConfig"] = json!({ "thinkingLevel": effort });
+    }
+    set.stop("stopSequences", 5);
     let mut body = json!({
         "contents": contents,
         "generationConfig": config,
         // Overrides a project that has request logging switched on.
         "store": false,
     });
-    if !system.is_empty() {
-        body["systemInstruction"] = json!({ "parts": [{ "text": system }] });
+    if !system.blocks.is_empty() {
+        body["systemInstruction"] = json!({ "parts": [{ "text": system.blocks.concat() }] });
     }
     if !tools.is_empty() {
         let list = tools.iter().map(|tool| {
@@ -228,9 +275,19 @@ fn gemini(
     body
 }
 
-/// Services refuse empty messages. A tool may well answer nothing, though.
-fn spoken(messages: &[ChatMessage]) -> impl Iterator<Item = &ChatMessage> {
-    messages.iter().filter(|message| {
+/// Asks Anthropic to keep everything up to this block ready for five minutes. It
+/// stores a hash of it, and no other time is ever asked for.
+fn keep_ready(mut block: Value, wanted: bool) -> Value {
+    if wanted {
+        block["cache_control"] = json!({ "type": "ephemeral" });
+    }
+    block
+}
+
+/// Messages with their place in the list. Services refuse empty ones. A tool may
+/// well answer nothing, though.
+fn spoken(messages: &[ChatMessage]) -> impl Iterator<Item = (usize, &ChatMessage)> {
+    messages.iter().enumerate().filter(|(_, message)| {
         message.role == ChatRole::Tool
             || !message.tool_calls.is_empty()
             || !message.content.expose().trim().is_empty()
@@ -242,6 +299,16 @@ struct Turn<'a> {
     /// How many of the first blocks are answers of tools.
     results: usize,
     blocks: Vec<Block<'a>>,
+    /// The block with which the repeated opening ends, if it ends in this turn.
+    repeats_to: Option<usize>,
+}
+
+#[derive(Default)]
+struct System {
+    /// To be read as one text.
+    blocks: Vec<String>,
+    /// The last block that belongs to the repeated opening.
+    repeats_to: Option<usize>,
 }
 
 enum Block<'a> {
@@ -255,14 +322,22 @@ enum Block<'a> {
 /// alternate, starting and ending with the user. Instructions further down have
 /// no place of their own in these formats, so they join the user's side where
 /// they stand. So do the answers of tools, which come first in their turn.
-fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
-    let mut system = String::new();
+///
+/// Every message keeps a block of its own. Joined, an old message would read
+/// differently once another follows it, and the opening would not repeat.
+fn alternate(messages: &[ChatMessage], repeats: u32) -> (System, Vec<Turn<'_>>) {
+    let mut system = System::default();
+    let mut repeats_to = None;
     let mut turns: Vec<Turn> = Vec::new();
     let mut calls: HashMap<&str, &ToolCall> = HashMap::new();
-    for message in spoken(messages) {
+    for (place, message) in spoken(messages) {
+        let repeated = place < repeats as usize;
         let text = message.content.expose();
         if message.role == ChatRole::System && turns.is_empty() {
-            append(&mut system, text);
+            system.blocks.push(after(!system.blocks.is_empty(), text));
+            if repeated {
+                system.repeats_to = Some(system.blocks.len() - 1);
+            }
             continue;
         }
         let user = message.role != ChatRole::Assistant;
@@ -270,6 +345,7 @@ fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
             turns.push(Turn {
                 user: true,
                 results: 0,
+                repeats_to: None,
                 blocks: vec![Block::Text(OPENING.to_owned())],
             });
         }
@@ -277,15 +353,14 @@ fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
             turns.push(Turn {
                 user,
                 results: 0,
+                repeats_to: None,
                 blocks: Vec::new(),
             });
         }
-        let Some(Turn {
+        let turn_place = turns.len() - 1;
+        let Turn {
             blocks, results, ..
-        }) = turns.last_mut()
-        else {
-            continue;
-        };
+        } = &mut turns[turn_place];
         if message.role == ChatRole::Tool {
             // An id may come back in a later step, so the newest call counts.
             let id = message.tool_call_id.as_deref().unwrap_or_default();
@@ -293,13 +368,9 @@ fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
                 blocks.insert(*results, Block::Result(call, text));
                 *results += 1;
             }
-            continue;
-        }
-        if !text.trim().is_empty() {
-            match blocks.last_mut() {
-                Some(Block::Text(so_far)) => append(so_far, text),
-                _ => blocks.push(Block::Text(text.to_owned())),
-            }
+        } else if !text.trim().is_empty() {
+            let follows = matches!(blocks.last(), Some(Block::Text(_)));
+            blocks.push(Block::Text(after(follows, text)));
         }
         if message.role == ChatRole::Assistant {
             blocks.extend(message.tool_calls.iter().map(Block::Call));
@@ -310,6 +381,12 @@ fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
                     .map(|call| (call.id.as_str(), call)),
             );
         }
+        if repeated && !blocks.is_empty() {
+            repeats_to = Some((turn_place, blocks.len() - 1));
+        }
+    }
+    if let Some((turn, block)) = repeats_to {
+        turns[turn].repeats_to = Some(block);
     }
     // An answer without its call leaves nothing behind.
     turns.retain(|turn| !turn.blocks.is_empty());
@@ -322,36 +399,61 @@ fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
         turns.push(Turn {
             user: true,
             results: 0,
+            repeats_to: None,
             blocks: vec![Block::Text(text.to_owned())],
         });
     }
     (system, turns)
 }
 
-fn append(so_far: &mut String, text: &str) {
-    if !so_far.is_empty() {
-        so_far.push_str("\n\n");
-    }
-    so_far.push_str(text);
+/// Blocks of text in a row are read as one, so the blank line goes in here.
+fn after(other_text: bool, text: &str) -> String {
+    let gap = if other_text { "\n\n" } else { "" };
+    format!("{gap}{text}")
 }
 
-fn set(body: &mut Value, name: &str, value: Option<f32>) {
-    if let Some(value) = value.filter(|value| value.is_finite()) {
-        // Straight to f64, 0.7 would be sent as 0.699999988079071.
-        body[name] = json!((f64::from(value) * 1000.0).round() / 1000.0);
-    }
+/// Writes settings into a request, except those the model does not use.
+struct Setter<'a> {
+    service: &'a Service,
+    params: &'a ChatParams,
+    body: &'a mut Value,
 }
 
-fn set_stop(body: &mut Value, name: &str, params: &ChatParams, most: usize) {
-    let stop: Vec<&String> = params
-        .stop
-        .iter()
-        .map(Private::expose)
-        .filter(|text| !text.trim().is_empty())
-        .take(most)
-        .collect();
-    if !stop.is_empty() {
-        body[name] = json!(stop);
+impl Setter<'_> {
+    fn number(&mut self, key: SettingKey, name: &str, value: Option<f32>) {
+        if let Some(value) = value.and_then(|value| key.clamp(value))
+            && self.service.uses(key)
+        {
+            // Straight to f64, 0.7 would be sent as 0.699999988079071.
+            self.body[name] = json!((f64::from(value) * 1000.0).round() / 1000.0);
+        }
+    }
+
+    fn count(&mut self, key: SettingKey, name: &str, value: Option<u32>) {
+        if let Some(value) = value
+            && self.service.uses(key)
+        {
+            self.body[name] = json!(value);
+        }
+    }
+
+    fn effort(&self) -> Option<Effort> {
+        let effort = self.params.reasoning_effort;
+        effort.filter(|_| self.service.uses(ReasoningEffort))
+    }
+
+    fn stop(&mut self, name: &str, most: usize) {
+        if !self.service.uses(Stop) {
+            return;
+        }
+        let words = self.params.stop.iter().map(Private::expose);
+        let words: Vec<&String> = words
+            .filter(|text| !text.trim().is_empty())
+            .take(most)
+            .collect();
+        if !words.is_empty() {
+            self.body[name] = json!(words);
+        }
     }
 }
 
@@ -373,6 +475,23 @@ fn path_segment(model: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The real one takes a `Chat`.
+    fn chat_call(
+        service: &Service,
+        messages: &[ChatMessage],
+        params: &ChatParams,
+        tools: &[ToolDefinition],
+        caller: Caller,
+    ) -> HttpCall {
+        let chat = Chat {
+            messages,
+            params,
+            tools,
+            repeats: 0,
+        };
+        super::chat_call(service, &chat, caller)
+    }
     use crate::service::service;
 
     const OPENAI: &str = "https://api.openai.com/v1";
@@ -404,6 +523,7 @@ mod tests {
             stop: ["\n", "a", "b", "c", "d", "e", "f"]
                 .map(|text| text.to_owned().into())
                 .into(),
+            ..ChatParams::default()
         }
     }
 
@@ -444,6 +564,169 @@ mod tests {
                 "stop": ["a", "b", "c", "d", "e", "f"],
             })
         );
+    }
+
+    #[test]
+    fn every_setting_goes_out_under_the_name_each_service_knows() {
+        let params = ChatParams {
+            max_tokens: Some(300),
+            temperature: Some(9.0),
+            top_p: Some(0.7),
+            top_k: Some(40),
+            min_p: Some(0.05),
+            repetition_penalty: Some(1.1),
+            frequency_penalty: Some(0.5),
+            presence_penalty: Some(0.25),
+            reasoning_effort: Some(Effort::Low),
+            stop: vec!["a".to_owned().into()],
+        };
+        let settings = |kind, url, model, noise: &[&str]| {
+            let service = service(kind, url, model);
+            let mut sent = body(&chat_call(&service, &scene(), &params, &[], Caller::Server));
+            for name in [&["model", "messages", "stream"], noise].concat() {
+                assert!(sent.as_object_mut().unwrap().remove(name).is_some());
+            }
+            sent
+        };
+        let usage = ["stream_options"];
+        let kind = ProviderKind::OpenaiCompatible;
+        assert_eq!(
+            settings(kind, LOCAL, "llama", &usage),
+            json!({
+                "max_tokens": 300, "temperature": 2.0, "top_p": 0.7, "top_k": 40, "min_p": 0.05,
+                "repetition_penalty": 1.1, "repeat_penalty": 1.1,
+                "frequency_penalty": 0.5, "presence_penalty": 0.25,
+                "reasoning_effort": "low", "stop": ["a"],
+            })
+        );
+        assert_eq!(
+            settings(kind, OPENROUTER, "a/b", &["stream_options", "provider"]),
+            json!({
+                "max_tokens": 300, "temperature": 2.0, "top_p": 0.7, "top_k": 40, "min_p": 0.05,
+                "repetition_penalty": 1.1, "frequency_penalty": 0.5, "presence_penalty": 0.25,
+                "reasoning": { "effort": "low" }, "stop": ["a"],
+            })
+        );
+        assert_eq!(
+            settings(kind, OPENAI, "gpt-6-luna", &["stream_options", "store"]),
+            json!({ "max_completion_tokens": 300, "reasoning_effort": "low" })
+        );
+        let kind = ProviderKind::Anthropic;
+        assert_eq!(
+            settings(kind, CLAUDE, "claude-opus-4-6", &["system"]),
+            json!({
+                "max_tokens": 300, "temperature": 1.0, "top_k": 40,
+                "output_config": { "effort": "low" }, "stop_sequences": ["a"],
+            })
+        );
+        let gemini = |model| {
+            let service = service(ProviderKind::Gemini, GOOGLE, model);
+            let call = chat_call(&service, &scene(), &params, &[], Caller::Server);
+            body(&call)["generationConfig"].take()
+        };
+        assert_eq!(
+            gemini("gemini-3.1-pro"),
+            json!({
+                "maxOutputTokens": 300, "temperature": 2.0, "topP": 0.7, "topK": 40,
+                "frequencyPenalty": 0.5, "presencePenalty": 0.25,
+                "thinkingConfig": { "thinkingLevel": "low" }, "stopSequences": ["a"],
+            })
+        );
+        assert_eq!(
+            gemini("gemini-3.8-flash"),
+            json!({
+                "maxOutputTokens": 300,
+                "thinkingConfig": { "thinkingLevel": "low" }, "stopSequences": ["a"],
+            })
+        );
+    }
+
+    /// The request to Claude for the first `count` messages.
+    fn repeating(messages: &[ChatMessage], repeats: u32) -> Value {
+        let claude = service(ProviderKind::Anthropic, CLAUDE, "claude-opus-5-6");
+        let chat = Chat {
+            messages,
+            params: &ChatParams::default(),
+            tools: &[],
+            repeats,
+        };
+        body(&super::chat_call(&claude, &chat, Caller::Server))
+    }
+
+    #[test]
+    fn the_repeated_opening_is_marked() {
+        let mark = json!({ "type": "ephemeral" });
+        // Two instructions, a greeting, a question, an empty reply, a remark.
+        let sent = repeating(&scene(), 4);
+        assert_eq!(
+            sent["system"],
+            json!([
+                { "type": "text", "text": "You are Wren." },
+                { "type": "text", "text": "\n\nThe inn is warm.", "cache_control": mark },
+            ])
+        );
+        assert_eq!(
+            sent["messages"],
+            json!([
+                { "role": "user", "content": "Begin." },
+                { "role": "assistant", "content": "Welcome in!" },
+                { "role": "user", "content": [
+                    { "type": "text", "text": "Any rooms?", "cache_control": mark },
+                    { "type": "text", "text": "\n\nIt starts to rain." },
+                ]},
+            ])
+        );
+        // Instructions that change every turn stay outside.
+        let sent = repeating(&scene(), 1);
+        assert_eq!(sent["system"][0]["cache_control"], mark);
+        assert_eq!(sent["system"][1].get("cache_control"), None);
+        assert!(!sent["messages"].to_string().contains("cache_control"));
+        // Nothing repeats, so nothing is kept, which would cost extra.
+        assert!(!repeating(&scene(), 0).to_string().contains("cache_control"));
+        // A number that is too large marks the end.
+        let sent = repeating(&scene(), u32::MAX);
+        assert_eq!(sent["messages"][2]["content"][1]["cache_control"], mark);
+        let errand = repeating(&errand(None), 2);
+        assert_eq!(errand["messages"][1]["content"][1]["cache_control"], mark);
+    }
+
+    /// The text of all blocks in order, up to and including the last mark.
+    fn opening(sent: &Value) -> Vec<String> {
+        let mut blocks = Vec::new();
+        let mut end = 0;
+        let mut add = |role: &str, content: &Value| {
+            let whole = json!([{ "type": "text", "text": content }]);
+            for block in content.as_array().or(whole.as_array()).unwrap() {
+                let mut block = block.clone();
+                let marked = block.as_object_mut().unwrap().remove("cache_control");
+                blocks.push(format!("{role} {block}"));
+                if marked.is_some() {
+                    end = blocks.len();
+                }
+            }
+        };
+        add("system", &sent["system"]);
+        for message in sent["messages"].as_array().unwrap() {
+            add(message["role"].as_str().unwrap(), &message["content"]);
+        }
+        blocks.truncate(end);
+        blocks
+    }
+
+    #[test]
+    fn the_opening_stays_the_same_as_the_chat_grows() {
+        let mut messages = scene();
+        let mut before: Vec<String> = Vec::new();
+        for turn in 0..4 {
+            let now = opening(&repeating(&messages, messages.len() as u32));
+            assert!(now.starts_with(&before), "turn {turn}: {now:#?}");
+            assert!(now.len() > before.len());
+            before = now;
+            messages.push(say(ChatRole::User, "And breakfast?"));
+            messages.push(say(ChatRole::System, "A cat walks in."));
+            messages.push(say(ChatRole::Assistant, "Bread and honey."));
+            messages.push(say(ChatRole::User, "Good."));
+        }
     }
 
     #[test]
@@ -513,7 +796,10 @@ mod tests {
                 "messages": [
                     { "role": "user", "content": "Begin." },
                     { "role": "assistant", "content": "Welcome in!" },
-                    { "role": "user", "content": "Any rooms?\n\nIt starts to rain." },
+                    { "role": "user", "content": [
+                        { "type": "text", "text": "Any rooms?" },
+                        { "type": "text", "text": "\n\nIt starts to rain." },
+                    ]},
                 ],
                 "stream": true,
                 "temperature": 1.0,
@@ -582,13 +868,11 @@ mod tests {
                     { "role": "model", "parts": [{ "text": "Welcome in!" }] },
                     {
                         "role": "user",
-                        "parts": [{ "text": "Any rooms?\n\nIt starts to rain." }]
+                        "parts": [{ "text": "Any rooms?" }, { "text": "\n\nIt starts to rain." }]
                     },
                 ],
                 "generationConfig": {
                     "maxOutputTokens": 300,
-                    "temperature": 1.3,
-                    "topP": 0.7,
                     "stopSequences": ["a", "b", "c", "d", "e"],
                 },
                 "store": false,
