@@ -13,8 +13,8 @@ beforeAll(() => {
 });
 
 const pieces = [
-  { id: "mara", name: "Mara" },
-  { id: "ilse", name: "Ilse" },
+  { id: "mara", name: "Mara", by_player: false },
+  { id: "ilse", name: "Ilse", by_player: false },
 ];
 const settings = { on: true, every: 10, leave: 0 };
 const chat: MemoryMessage[] = Array.from({ length: 10 }, (_, n) => ({

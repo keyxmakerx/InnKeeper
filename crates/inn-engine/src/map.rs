@@ -1,9 +1,50 @@
-//! The maps of a story, as one persona knows them.
+//! The map of a story: its places, the ways between them, and who stands or
+//! walks where, as far as one persona knows.
+//!
+//! Nothing of this is stored. It is worked out from the branch each time, so
+//! rewinding undoes it, and the same story always gives the same map. It asks no
+//! AI. The prompt takes who is on the way from here too, so that the map and the
+//! characters say the same.
+//!
+//! What the persona does not know is left out, and so is every trace that there
+//! is something to know: no empty name, no count, no way that leads nowhere.
+//!
+//! - A place piece is known from the start, unless it is a spoiler.
+//! - A spoiler is known once a message that the persona was there for says its
+//!   name, in the text or in the stamp. Its trigger words never count: that the
+//!   "old mill" is the smugglers' den would be the secret itself. Until the
+//!   persona has been there it has a name and nothing else.
+//! - A stamp that fits no piece makes a loose place.
+//! - Somebody stands where the persona last shared a message with them. Whoever
+//!   they never met is absent.
+//! - Somebody walks if the persona has read an open "Heading to", or knows a
+//!   memory such as "Mara left for the harbour". They set out when the two part.
+//!   Time is counted in messages of the story.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use inn_protocol::{
+    BuiltInKind, KindRef, LedgerSettings, MapPlace, MapSettings, Piece, Present, Reader,
+    SavedMessage, StoryMap, first_map,
+};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::ledger::{Ledger, LedgerMessage, LedgerPerson, LedgerReader};
+use crate::lore::calls;
+use crate::random::Random;
+use crate::text::find_word;
+use crate::turns::name_words;
+use crate::work::Work;
+use crate::{Macros, private_debug, stamp};
 
 mod ground;
 mod paint;
 mod room;
 mod steps;
+mod words;
 
 pub use ground::{
     Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,
@@ -12,3 +53,1435 @@ pub use steps::{
     Changed, MapApart, MapArea, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep,
     MapWhere, change,
 };
+use words::{bare, goes_to, main_part};
+
+/// How many messages somebody stays where they went: this many, and up to
+/// `STAY_MORE` more.
+const STAY: usize = 4;
+const STAY_MORE: usize = 8;
+/// Whoever was on the way has come this far when the story jumps to another time,
+/// as if so many messages had passed.
+const JUMP: u32 = 3;
+
+/// What a map is worked out from.
+#[derive(Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapQuestion {
+    /// The id of the roleplay.
+    pub story: Uuid,
+    /// Whose map it is.
+    pub persona: Uuid,
+    /// As stored. With `everyone` it also shows those whom the persona cannot
+    /// see.
+    pub settings: MapSettings,
+    /// All maps of the story, in any order.
+    pub maps: Vec<StoryMap>,
+    /// For the editor's "Show hidden places": every place of the story, also those
+    /// that the persona does not know. It moves none of the others.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub hidden: bool,
+    /// The cast and all personas.
+    pub people: Vec<MapName>,
+    /// All pieces of the story. Only places are used.
+    pub pieces: Vec<Piece>,
+    /// The branch, oldest first.
+    pub messages: Vec<SavedMessage>,
+    pub ledger: LedgerSettings,
+    /// What the persona knows by heart: `known_to` of the memory. None in the
+    /// browser of a player, who has none.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub memories: Vec<MapMemory>,
+    /// For a player in a shared story: what the host sent of where people really
+    /// are. It takes the place of what this browser could work out, because the
+    /// secret lines are not here.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub told: Option<Vec<Whereabouts>>,
+    /// For the host of a shared story: the shared ids of people, messages and places. How
+    /// long somebody stays is drawn from ids, and all browsers must draw the same.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub shared_ids: HashMap<Uuid, Uuid>,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapName {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// A memory that somebody knows.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapMemory {
+    pub id: String,
+    /// In the wording that they know.
+    pub text: String,
+    /// Ids of the messages it came from.
+    pub messages: Vec<String>,
+}
+
+/// Where somebody really is, for the other players while the host shows everyone.
+/// No name, no line and no text. If they do not know the place, or one end of the
+/// way, both `at` and `to` are None.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Whereabouts {
+    pub who: Uuid,
+    #[ts(as = "Option<String>")]
+    pub at: Option<MapPlace>,
+    /// On the way there.
+    pub to: Option<WayTo>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct WayTo {
+    pub place: MapPlace,
+    /// The message after which they set out.
+    pub since: Uuid,
+    /// How much of the way was done with that message. 0 if they set out then.
+    pub done: u32,
+    /// How many messages the way takes.
+    pub takes: u32,
+}
+
+/// What the players of a shared story have, by the host's ids.
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapSent {
+    /// All personas that play in it, the host's too.
+    pub personas: Vec<Uuid>,
+    /// The messages that the players have, their own too: each `of` in what
+    /// `shared_messages` gave.
+    pub messages: Vec<Uuid>,
+    /// Those whom the host has marked as not shown yet.
+    pub unseen: Vec<Uuid>,
+}
+
+/// The map as it is shown.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapView {
+    /// In the order in which the persona came to know them. Those that only
+    /// "Show everyone" adds come last.
+    pub places: Vec<ShownPlace>,
+    /// Pairs of places, each once.
+    pub ways: Vec<[MapPlace; 2]>,
+    /// The same places once more as [`draw`] takes them, for drawing again while
+    /// the user changes a map.
+    pub known: Vec<KnownPlace>,
+    /// Where all this lies.
+    pub atlas: Atlas,
+    /// In the order of [`MapQuestion::people`].
+    pub people: Vec<ShownPerson>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct ShownPlace {
+    pub id: MapPlace,
+    pub name: String,
+    pub known: MapKnown,
+    /// Empty for a spoiler.
+    pub summary: String,
+    /// The sections for everyone. Empty for a spoiler that was only named.
+    pub sections: Vec<MapText>,
+    /// When the persona was last there.
+    pub last_there: Option<MapMoment>,
+}
+
+/// How a place came onto the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum MapKnown {
+    /// Only because the user chose to see everybody, or hidden places.
+    Shown,
+    /// The user put it on the map. The persona has not heard of it in the story.
+    Own,
+    /// A piece that is no secret, and that the persona has not met yet. The host
+    /// of a shared story does not send it.
+    Open,
+    /// The persona has heard its name.
+    Named,
+    /// The persona was there.
+    Visited,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapText {
+    pub title: String,
+    pub text: String,
+}
+
+/// A message, and the time that the story gave then. Empty if it gave none.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapMoment {
+    pub message: Uuid,
+    pub time: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct ShownPerson {
+    pub id: Uuid,
+    /// Where they stand. None while they walk, and if no place is known.
+    pub at: Option<MapPlace>,
+    pub walk: Option<Walk>,
+    /// They are where the persona is, or was when it last was in a scene.
+    pub here: bool,
+    /// The persona did not see them get where they are now: say "said to be".
+    pub said: Option<Said>,
+    /// When the persona last saw them. None for somebody they only heard of, whom
+    /// "Show everyone" can show.
+    pub seen: Option<LastSeen>,
+    /// The persona does not know that they are there. Only with "Show everyone".
+    pub shown: bool,
+    /// They are "somewhere you don't know". Only with `shown`.
+    pub somewhere: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Walk {
+    pub from: Option<MapPlace>,
+    pub to: MapPlace,
+    /// The way on the maps. None if one of the two is on none.
+    pub route: Option<Route>,
+    /// How many messages of the way are behind them. At least one, and fewer than
+    /// `takes`.
+    pub begun: u32,
+    pub takes: u32,
+}
+
+/// Where somebody was when the persona last saw them.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct LastSeen {
+    pub place: Option<MapPlace>,
+    /// The place in the stamp's own words, as in "The inn, upstairs".
+    pub stamp: String,
+    pub moment: MapMoment,
+}
+
+/// How the persona knows that somebody left.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum Said {
+    /// From the Ledger's line in this message.
+    Message(Uuid),
+    /// From the memory with this id.
+    Memory(String),
+}
+
+private_debug!(
+    MapQuestion,
+    MapName,
+    MapMemory,
+    Whereabouts,
+    WayTo,
+    MapView,
+    ShownPlace,
+    MapText,
+    MapMoment,
+    ShownPerson,
+    Walk,
+    LastSeen,
+);
+
+/// A place on the map while it is being worked out.
+struct Found<'a> {
+    id: MapPlace,
+    name: String,
+    /// None for a loose one.
+    piece: Option<&'a Piece>,
+    known: MapKnown,
+    /// A stamp named it, not only a line of the Ledger.
+    stamped: bool,
+    /// The words it was first found by.
+    words: String,
+    /// A place known before it, which it lies near to.
+    near: Option<MapPlace>,
+    last_there: Option<MapMoment>,
+}
+
+/// The places that the user put on a map by hand, and what they are called.
+fn thought_of(maps: &[StoryMap]) -> Vec<(&MapPlace, &str)> {
+    let called = |place: &MapPlace| {
+        let mut called = maps.iter().flat_map(|map| &map.called);
+        let called = called.find(|one| one.place == *place);
+        called.map(|one| one.name.expose().as_str())
+    };
+    let places = maps.iter().flat_map(|map| &map.thought_of);
+    let named = places.filter_map(|place| match place {
+        MapPlace::Loose(name) => Some((place, called(place).unwrap_or(name.expose()))),
+        MapPlace::Piece(_) => None,
+    });
+    named.collect()
+}
+
+/// The places that one reader knows.
+struct Gazetteer<'a> {
+    /// By id. Without spoilers that the reader has not heard of there is still
+    /// every one here: only `found` is what they know.
+    pieces: Vec<&'a Piece>,
+    /// Their names, without articles.
+    names: Vec<String>,
+    found: Vec<Found<'a>>,
+    /// Which piece a place in words belongs to. The same stamp comes back often.
+    /// Of two places with the same name, the one nearer to the scene counts.
+    fits: HashMap<(String, Uuid), Option<usize>>,
+    /// For each map that is stored, the places on it.
+    maps: Nested,
+    /// Those that the user put on a map, by their words. The stored id has the
+    /// article too, and the story may leave it out.
+    own: HashMap<String, MapPlace>,
+    /// Where the reader is now.
+    scene: Option<MapPlace>,
+    macros: Macros,
+    work: Work,
+    knows_all: bool,
+}
+
+impl<'a> Gazetteer<'a> {
+    fn new(sources: &Sources<'a>, persona: &str, knows_all: bool) -> Self {
+        let is_place = |piece: &&Piece| {
+            piece.kind == KindRef::BuiltIn(BuiltInKind::Place) && piece.usage.enabled
+        };
+        let mut pieces: Vec<&Piece> = sources.pieces.iter().filter(is_place).collect();
+        // Whatever order the app loaded them in.
+        pieces.sort_unstable_by_key(|piece| piece.id);
+        pieces.dedup_by_key(|piece| piece.id);
+        let names = pieces.iter().map(|piece| bare(piece.name.expose()));
+        let mut places = Self {
+            names: names.collect(),
+            found: Vec::new(),
+            fits: HashMap::new(),
+            maps: Nested::new(sources.story, sources.maps),
+            own: thought_of(sources.maps)
+                .into_iter()
+                .map(|(id, name)| (bare(main_part(name)), id.clone()))
+                .collect(),
+            scene: None,
+            macros: Macros {
+                char: String::new(),
+                user: persona.to_owned(),
+                turn_seed: 0,
+                chat_seed: 0,
+            },
+            work: Work::new(),
+            pieces,
+            knows_all,
+        };
+        for at in 0..places.pieces.len() {
+            if knows_all || !places.pieces[at].spoiler {
+                places.add_piece(at, MapKnown::Open);
+            }
+        }
+        // Each near the first that it is linked with, of those before it.
+        let links = places.links();
+        for at in 0..places.found.len() {
+            let near = links
+                .iter()
+                .filter(|(_, to)| *to == at)
+                .map(|(from, _)| *from)
+                .min();
+            places.found[at].near = near.map(|near| places.found[near].id.clone());
+        }
+        places
+    }
+
+    fn macros(&self, piece: &Piece) -> Macros {
+        Macros {
+            char: piece.name.expose().clone(),
+            ..self.macros.clone()
+        }
+    }
+
+    fn position(&self, id: &MapPlace) -> Option<usize> {
+        self.found.iter().position(|found| found.id == *id)
+    }
+
+    fn add(&mut self, place: Found<'a>) -> usize {
+        if let Some(at) = self.position(&place.id) {
+            let found = &mut self.found[at];
+            found.known = found.known.max(place.known);
+            return at;
+        }
+        self.found.push(Found {
+            near: self.scene.clone(),
+            ..place
+        });
+        self.found.len() - 1
+    }
+
+    fn add_piece(&mut self, at: usize, known: MapKnown) -> usize {
+        let piece = self.pieces[at];
+        self.add(Found {
+            id: MapPlace::Piece(piece.id),
+            name: piece.name.expose().clone(),
+            piece: Some(piece),
+            known,
+            stamped: false,
+            words: String::new(),
+            near: None,
+            last_there: None,
+        })
+    }
+
+    /// The piece that a place in words belongs to: the one with the longest name
+    /// in it, or else the first that a trigger word calls.
+    fn fit(&mut self, place: &str) -> Option<usize> {
+        let map = self.maps.map_of(self.scene.as_ref());
+        let key = (place.to_owned(), map);
+        if let Some(fit) = self.fits.get(&key) {
+            return *fit;
+        }
+        let small = place.to_lowercase();
+        let named = (0..self.pieces.len())
+            .filter(|&at| find_word(&small, &self.names[at]).is_some())
+            .max_by_key(|&at| (self.names[at].chars().count(), Reverse((self.far(at), at))));
+        let fit = named.or_else(|| {
+            (0..self.pieces.len())
+                .filter(|&at| self.knows_all || !self.pieces[at].spoiler)
+                .find(|&at| {
+                    let piece = self.pieces[at];
+                    calls(&piece.usage.words, &self.macros(piece), place, &self.work)
+                })
+        });
+        self.fits.insert(key, fit);
+        fit
+    }
+
+    fn loose(&self, place: &str) -> Option<MapPlace> {
+        let small = bare(main_part(place));
+        if let Some(own) = self.own.get(&small) {
+            return Some(own.clone());
+        }
+        (!small.is_empty()).then(|| MapPlace::loose(&small))
+    }
+
+    /// Those that the user thought of. They are no secret, whoever goes there.
+    fn add_own(&mut self, maps: &'a [StoryMap]) {
+        for (id, name) in thought_of(maps) {
+            if self.position(id).is_none() {
+                self.found.push(Found {
+                    id: id.clone(),
+                    name: name.to_owned(),
+                    piece: None,
+                    known: MapKnown::Own,
+                    stamped: false,
+                    words: name.to_owned(),
+                    near: None,
+                    last_there: None,
+                });
+            }
+        }
+    }
+
+    /// The place that these words stand for. It is on the map from now on.
+    fn at(&mut self, place: &str, known: MapKnown) -> Option<usize> {
+        if let Some(piece) = self.fit(place) {
+            return Some(self.add_piece(piece, known));
+        }
+        Some(self.add(Found {
+            id: self.loose(place)?,
+            name: main_part(place).to_owned(),
+            piece: None,
+            known,
+            stamped: false,
+            words: place.to_owned(),
+            near: None,
+            last_there: None,
+        }))
+    }
+
+    /// How far a piece's map is from the one the reader is on.
+    fn far(&self, piece: usize) -> usize {
+        let own = MapPlace::Piece(self.pieces[piece].id);
+        let scene = self.maps.map_of(self.scene.as_ref());
+        self.maps.far(scene, self.maps.map_of(Some(&own)))
+    }
+
+    /// The reader reads or hears this. Of two places with the same name, it speaks
+    /// of the nearer one.
+    fn hear(&mut self, text: &str) {
+        let small = text.to_lowercase();
+        let mut named: HashMap<&str, usize> = HashMap::new();
+        for (at, name) in self.names.iter().enumerate() {
+            if find_word(&small, name).is_none() {
+                continue;
+            }
+            let nearest = named.entry(name).or_insert(at);
+            if self.far(at) < self.far(*nearest) {
+                *nearest = at;
+            }
+        }
+        let mut named: Vec<usize> = named.into_values().collect();
+        named.sort_unstable();
+        for at in named {
+            self.add_piece(at, MapKnown::Named);
+        }
+    }
+
+    /// The place on this map that a stamp means, without adding any.
+    fn look(&mut self, stamp: &str) -> Option<usize> {
+        match self.fit(stamp) {
+            Some(piece) => self.position(&MapPlace::Piece(self.pieces[piece].id)),
+            None => self.position(&self.loose(stamp)?),
+        }
+    }
+
+    /// Where on this map a place of the whole truth is. None if it is a spoiler
+    /// that this reader has not heard of. A loose one is added.
+    fn true_place(&mut self, truth: &Found<'a>) -> Option<usize> {
+        let same = self.position(&truth.id);
+        if same.is_some() || truth.piece.is_some() {
+            return same;
+        }
+        self.at(&truth.words, MapKnown::Shown)
+    }
+
+    fn pairs(&self, ways: &BTreeSet<(usize, usize)>) -> Vec<[MapPlace; 2]> {
+        let id = |at: usize| self.found[at].id.clone();
+        ways.iter().map(|&(a, b)| [id(a), id(b)]).collect()
+    }
+
+    fn known(&self) -> Vec<KnownPlace> {
+        self.found
+            .iter()
+            .map(|found| KnownPlace {
+                place: found.id.clone(),
+                near: found.near.clone().filter(|near| *near != found.id),
+                been: self.knows_all || found.known == MapKnown::Visited,
+            })
+            .collect()
+    }
+
+    fn draw(&self, sources: &Sources, ways: &BTreeSet<(usize, usize)>) -> Atlas {
+        ground::draw(
+            sources.story,
+            sources.settings.seed,
+            sources.maps,
+            &self.known(),
+            &self.pairs(ways),
+        )
+    }
+
+    /// Whether this place may say more than its name.
+    fn is_open(found: &Found) -> bool {
+        let is_spoiler = found.piece.is_some_and(|piece| piece.spoiler);
+        !is_spoiler || found.known == MapKnown::Visited
+    }
+
+    /// The ways that the pieces themselves tell of.
+    fn links(&self) -> Vec<(usize, usize)> {
+        let open = || {
+            let found = self.found.iter().enumerate();
+            found.filter(|(_, found)| self.knows_all || Self::is_open(found))
+        };
+        let pieces: HashMap<Uuid, usize> = open()
+            .filter_map(|(at, found)| Some((found.piece?.id, at)))
+            .collect();
+        let links = open().filter_map(|(at, found)| Some((at, &found.piece?.links)));
+        links
+            .flat_map(|(from, links)| links.iter().map(move |to| (from, to)))
+            .filter_map(|(from, to)| Some((from, *pieces.get(to)?)))
+            .filter(|(from, to)| from != to)
+            .map(|(from, to)| (from.min(to), from.max(to)))
+            .collect()
+    }
+
+    fn shown(&self, found: &Found) -> ShownPlace {
+        let mut place = ShownPlace {
+            id: found.id.clone(),
+            name: found.name.clone(),
+            known: found.known,
+            summary: String::new(),
+            sections: Vec::new(),
+            last_there: found.last_there.clone(),
+        };
+        let Some(piece) = found.piece.filter(|_| Self::is_open(found)) else {
+            return place;
+        };
+        let macros = self.macros(piece);
+        if !piece.spoiler {
+            place.summary = macros.expand(piece.summary.expose());
+        }
+        let sections = piece.sections.iter();
+        place.sections = sections
+            .filter(|section| section.reader == Reader::Everyone)
+            .map(|section| MapText {
+                title: macros.expand(section.title.expose()),
+                text: macros.expand(section.text.expose()),
+            })
+            .filter(|section| !section.text.trim().is_empty())
+            .collect();
+        place
+    }
+}
+
+/// Which stored map lies in which, whatever anybody knows of them. It only decides
+/// between places with the same name.
+struct Nested {
+    first: Uuid,
+    on: HashMap<MapPlace, Uuid>,
+    inside: HashMap<Uuid, MapPlace>,
+}
+
+impl Nested {
+    fn new(story: Uuid, maps: &[StoryMap]) -> Self {
+        let mut maps: Vec<&StoryMap> = maps.iter().collect();
+        maps.sort_unstable_by_key(|map| map.id);
+        let mut nested = Self {
+            first: first_map(story),
+            on: HashMap::new(),
+            inside: HashMap::new(),
+        };
+        for map in maps {
+            let spots = map.spots.iter().map(|spot| &spot.place);
+            for place in spots.chain(map.within.iter().map(|one| &one.place)) {
+                nested.on.entry(place.clone()).or_insert(map.id);
+            }
+            if let Some(place) = &map.inside {
+                nested.inside.insert(map.id, place.clone());
+            }
+        }
+        nested
+    }
+
+    fn map_of(&self, place: Option<&MapPlace>) -> Uuid {
+        let on = place.and_then(|place| self.on.get(place));
+        on.copied().unwrap_or(self.first)
+    }
+
+    /// A map and those that it lies in, outwards. A circle ends.
+    fn outwards(&self, map: Uuid) -> impl Iterator<Item = Uuid> {
+        let next = |map: &Uuid| self.inside.get(map).map(|place| self.map_of(Some(place)));
+        std::iter::successors(Some(map), next).take(self.inside.len() + 1)
+    }
+
+    /// How far another map is from this one: the same, then those it lies in, then
+    /// those inside it, then the others.
+    fn far(&self, map: Uuid, other: Uuid) -> usize {
+        let out = self.outwards(map).position(|one| one == other);
+        out.unwrap_or_else(|| {
+            let within = self.outwards(other).any(|one| one == map);
+            usize::MAX - usize::from(within)
+        })
+    }
+}
+
+/// When and where a reader last saw somebody.
+struct Seen {
+    place: Option<usize>,
+    stamp: String,
+    moment: MapMoment,
+    /// The position of the message.
+    at: usize,
+    /// Since this position the reader has not lost sight of them.
+    together: usize,
+}
+
+/// Somebody is said to go somewhere.
+struct Leaves {
+    /// The position after which they are on the way.
+    since: usize,
+    /// None if they do not go on.
+    to: Option<usize>,
+    /// What chance is drawn from.
+    message: Uuid,
+    said: Said,
+}
+
+/// Where somebody is by now.
+#[derive(Clone, PartialEq)]
+enum Stand {
+    At(Option<usize>),
+    Way {
+        from: Option<usize>,
+        to: usize,
+        /// The position after which they set out.
+        since: usize,
+        /// How much was done by then.
+        done: u32,
+        begun: u32,
+        takes: u32,
+    },
+}
+
+impl Stand {
+    /// The nearest place, for whoever stops.
+    fn place(&self) -> Option<usize> {
+        match *self {
+            Self::At(place) => place,
+            Self::Way {
+                from, begun, takes, ..
+            } if begun * 2 < takes => from,
+            Self::Way { to, .. } => Some(to),
+        }
+    }
+}
+
+struct Person {
+    seen: Seen,
+    stand: Stand,
+    said: Option<Said>,
+}
+
+impl Person {
+    /// The stamp's words, while they are still where they were last seen.
+    fn stamp_here(&self) -> Option<&str> {
+        let stays = self.stand == Stand::At(self.seen.place);
+        stays.then_some(self.seen.stamp.as_str())
+    }
+}
+
+/// What a map needs besides the Ledger, which holds the messages.
+struct Sources<'a> {
+    story: Uuid,
+    settings: &'a MapSettings,
+    maps: &'a [StoryMap],
+    shared_ids: &'a HashMap<Uuid, Uuid>,
+    pieces: &'a [Piece],
+    people: &'a [MapName],
+    memories: &'a [MapMemory],
+}
+
+/// The story as one reader knows it.
+struct Chart<'a> {
+    places: Gazetteer<'a>,
+    ways: BTreeSet<(usize, usize)>,
+    atlas: Atlas,
+    people: HashMap<Uuid, Person>,
+    /// Those whose name the reader has heard.
+    heard: HashSet<Uuid>,
+    /// The position of the last message that the reader was there for.
+    now: Option<usize>,
+}
+
+/// Who can be seen in a message. In an imported chat that is only known of
+/// whoever speaks: to name the others would tell of somebody not met yet.
+fn is_seen(message: &LedgerMessage, who: Uuid) -> bool {
+    message.speaker == Some(who)
+        || matches!(&message.present, Present::Known(ids) if ids.contains(&who))
+}
+
+/// Counts the messages of the story. One in which the story's time changes counts
+/// for more.
+struct Clock(Vec<u32>);
+
+impl Clock {
+    fn new(messages: &[LedgerMessage]) -> Self {
+        let mut count = 0;
+        let mut time = "";
+        let counts = messages.iter().map(|message| {
+            if message.is_story() {
+                let stamp = message.stamp.as_ref();
+                let new = stamp.filter(|stamp| stamp::is_valid(stamp));
+                let new = new.map_or("", |stamp| stamp.time.expose());
+                let jumps = !new.is_empty() && !time.is_empty() && new != time;
+                count += if jumps { JUMP } else { 1 };
+                if !new.is_empty() {
+                    time = new;
+                }
+            }
+            count
+        });
+        Self(counts.collect())
+    }
+
+    /// How much passes after `since`, up to and with `until`.
+    fn between(&self, since: usize, until: usize) -> u32 {
+        self.0[until].saturating_sub(self.0[since])
+    }
+
+    /// The first position by which so much has passed after `since`.
+    fn after(&self, since: usize, count: u32) -> usize {
+        self.0.partition_point(|n| *n < self.0[since] + count)
+    }
+}
+
+impl<'a> Chart<'a> {
+    fn new(ledger: &Ledger, sources: &Sources<'a>, reader: LedgerReader) -> Self {
+        let messages = ledger.messages();
+        let own = match reader {
+            LedgerReader::Character(id) => Some(id),
+            LedgerReader::Narrator => None,
+        };
+        let reads = |message: &LedgerMessage| own.is_none_or(|id| message.was_there(id));
+        let user = sources.people.iter().find(|person| Some(person.id) == own);
+        let user = user.map_or("", |person| person.name.as_str());
+        let mut places = Gazetteer::new(sources, user, own.is_none());
+        let names: Vec<(Uuid, Vec<String>)> = sources
+            .people
+            .iter()
+            .map(|person| {
+                let words = name_words(&person.name).map(str::to_lowercase);
+                let whole = std::iter::once(person.name.to_lowercase());
+                (person.id, whole.chain(words).collect())
+            })
+            .collect();
+
+        let mut ways = BTreeSet::new();
+        let mut seen: HashMap<Uuid, Seen> = HashMap::new();
+        let mut leaves: HashMap<Uuid, Vec<Leaves>> = HashMap::new();
+        let mut heard = HashSet::new();
+        let mut notes = ledger.headings(reader).into_iter().peekable();
+        // Where the reader was last. A way comes from going, not from hearing.
+        let mut last: Option<usize> = None;
+        let mut now = None;
+        let (mut place, mut time) = (String::new(), String::new());
+        for (at, message) in messages.iter().enumerate() {
+            let Some(text) = message.story() else {
+                continue;
+            };
+            let stamp = message.stamp.as_ref();
+            if let Some(stamp) = stamp.filter(|stamp| stamp::is_valid(stamp)) {
+                // A stamp that leaves one of the two out says nothing about it.
+                for (now, new) in [(&mut place, &stamp.place), (&mut time, &stamp.time)] {
+                    if !new.expose().is_empty() {
+                        now.clone_from(new.expose());
+                    }
+                }
+            }
+            if !reads(message) {
+                continue;
+            }
+            let moment = MapMoment {
+                message: message.id,
+                time: time.clone(),
+            };
+            if own.is_some() {
+                places.hear(&text);
+                places.hear(&place);
+                let small = text.to_lowercase();
+                let named = names.iter().filter(|(_, names)| {
+                    names.iter().any(|name| find_word(&small, name).is_some())
+                });
+                heard.extend(named.map(|(id, _)| *id));
+            }
+            places.scene = last.map(|at| places.found[at].id.clone());
+            // Whoever comes in sees where they are, also if the story went there
+            // without them.
+            let here = places.at(&place, MapKnown::Visited);
+            if let Some(here) = here {
+                places.found[here].stamped = true;
+                places.found[here].last_there = Some(moment.clone());
+                if let Some(from) = last.replace(here).filter(|from| *from != here) {
+                    ways.insert((from.min(here), from.max(here)));
+                }
+            }
+            for person in sources.people {
+                if !is_seen(message, person.id) && own != Some(person.id) {
+                    continue;
+                }
+                let before = seen.get(&person.id);
+                let before = before.filter(|before| Some(before.at) == now);
+                let together = before.map_or(at, |before| before.together);
+                seen.insert(
+                    person.id,
+                    Seen {
+                        place: here,
+                        stamp: place.clone(),
+                        moment: moment.clone(),
+                        at,
+                        together,
+                    },
+                );
+            }
+            now = Some(at);
+            places.scene = last.map(|at| places.found[at].id.clone());
+            while let Some(note) = notes.next_if(|note| note.at <= at) {
+                let to = note.to.and_then(|to| places.at(to, MapKnown::Named));
+                leaves.entry(note.whose).or_default().push(Leaves {
+                    since: note.at,
+                    to,
+                    message: message.id,
+                    said: Said::Message(message.id),
+                });
+            }
+        }
+        ways.extend(places.links());
+
+        let atlas = places.draw(sources, &ways);
+        let mut chart = Self {
+            atlas,
+            places,
+            ways,
+            people: HashMap::new(),
+            heard,
+            now,
+        };
+        if own.is_some() {
+            chart.remember(messages, sources, &seen, &mut leaves);
+        }
+        let clock = Clock::new(messages);
+        for (who, seen) in seen {
+            let leaves = leaves.remove(&who).unwrap_or_default();
+            let person = chart.follow(who, seen, leaves, sources, &clock);
+            chart.people.insert(who, person);
+        }
+        chart
+    }
+
+    /// Adds what memories say of somebody who left after the reader last saw them.
+    fn remember(
+        &self,
+        messages: &[LedgerMessage],
+        sources: &Sources,
+        seen: &HashMap<Uuid, Seen>,
+        leaves: &mut HashMap<Uuid, Vec<Leaves>>,
+    ) {
+        if sources.memories.is_empty() {
+            return;
+        }
+        let positions: HashMap<String, usize> = messages
+            .iter()
+            .enumerate()
+            .filter(|(_, message)| message.is_story())
+            .map(|(at, message)| (message.id.to_string(), at))
+            .collect();
+        for memory in sources.memories {
+            // One that no message carries has no time, so nobody knows whether it is
+            // newer than what the reader saw.
+            let from = memory.messages.iter();
+            let Some(since) = from.filter_map(|id| positions.get(id)).max() else {
+                continue;
+            };
+            for person in sources.people {
+                if !seen.get(&person.id).is_some_and(|seen| seen.at <= *since) {
+                    continue;
+                }
+                let is_other = |other: &&MapName| other.id != person.id;
+                let others = || sources.people.iter().filter(is_other);
+                // Two people with the same name cannot be told apart.
+                let is_own = |name: &&str| {
+                    let small = name.to_lowercase();
+                    !others().any(|other| find_word(&other.name.to_lowercase(), &small).is_some())
+                };
+                let name = std::iter::once(person.name.as_str());
+                let mut names = name.chain(name_words(&person.name)).filter(is_own);
+                let Some(to) = names.find_map(|name| self.goal(&memory.text, name)) else {
+                    continue;
+                };
+                let leaves = leaves.entry(person.id).or_default();
+                // Before a line of the same message, which is the plainer of the two.
+                let at = leaves.partition_point(|leaves| leaves.since < *since);
+                leaves.insert(
+                    at,
+                    Leaves {
+                        since: *since,
+                        to: Some(to),
+                        message: messages[*since].id,
+                        said: Said::Memory(memory.id.clone()),
+                    },
+                );
+            }
+        }
+    }
+
+    /// The known place that this memory says somebody went to.
+    fn goal(&self, text: &str, who: &str) -> Option<usize> {
+        let found = self.places.found.iter().enumerate();
+        let goals = found.filter(|(_, found)| goes_to(text, &found.name, who));
+        let goal = goals.max_by_key(|(at, found)| (found.name.chars().count(), Reverse(*at)));
+        goal.map(|(at, _)| at)
+    }
+
+    /// Follows somebody from where they were last seen to where they are now.
+    fn follow(
+        &self,
+        who: Uuid,
+        seen: Seen,
+        leaves: Vec<Leaves>,
+        sources: &Sources,
+        clock: &Clock,
+    ) -> Person {
+        // What was said before the two last met is settled. The rest begins when
+        // they part.
+        let mut leaves = leaves;
+        leaves.retain(|one| match one.said {
+            Said::Message(_) => one.since >= seen.together,
+            // Only newer ones were taken in.
+            Said::Memory(_) => true,
+        });
+        // The Ledger counts more than a memory.
+        let is_line = |one: &&Leaves| matches!(one.said, Said::Message(_));
+        let line = leaves.iter().rfind(is_line).map(|one| (one.since, one.to));
+        if let Some((since, to)) = line {
+            leaves.retain(|one| is_line(&one) || to.is_none() && one.since > since);
+        }
+        let (mut before, after): (Vec<Leaves>, Vec<Leaves>) =
+            leaves.into_iter().partition(|one| one.since <= seen.at);
+        let first = before.pop().map(|one| Leaves {
+            since: seen.at,
+            ..one
+        });
+        let mut stand = Stand::At(seen.place);
+        let mut now: Option<(Leaves, Option<usize>)> = None;
+        let mut said = None;
+        for one in first.into_iter().chain(after) {
+            if let Some((leaves, from)) = &now {
+                stand = self.stand(who, *from, leaves, sources, clock, one.since);
+                let to = match stand {
+                    Stand::At(at) => at,
+                    Stand::Way { to, .. } => Some(to),
+                };
+                // Said twice, it is still the same walk.
+                if one.to.is_some() && leaves.to == one.to && to == one.to {
+                    continue;
+                }
+            }
+            let from = stand.place();
+            if from != seen.place {
+                said = now.take().map(|(leaves, _)| leaves.said).or(said);
+            }
+            stand = Stand::At(from);
+            now = Some((one, from));
+        }
+        if let Some((leaves, from)) = now {
+            let end = clock.0.len() - 1;
+            stand = self.stand(who, from, &leaves, sources, clock, end);
+            if stand != Stand::At(from) {
+                said = Some(leaves.said);
+            }
+        }
+        let said = said.filter(|_| stand != Stand::At(seen.place));
+        Person { seen, stand, said }
+    }
+
+    /// How long the way is, in messages.
+    fn way(&self, from: Option<usize>, to: usize) -> u32 {
+        let id = |at: usize| &self.places.found[at].id;
+        let route = from.and_then(|from| self.atlas.route(id(from), id(to)));
+        route.map_or(1, |route| route.messages)
+    }
+
+    /// Where somebody is at the message `until` who set out from `from`.
+    fn stand(
+        &self,
+        who: Uuid,
+        from: Option<usize>,
+        leaves: &Leaves,
+        sources: &Sources,
+        clock: &Clock,
+        until: usize,
+    ) -> Stand {
+        let Some(to) = leaves.to.filter(|to| Some(*to) != from) else {
+            return Stand::At(from);
+        };
+        let gone = clock.between(leaves.since, until);
+        let step = |from, to, since, done, gone: u32, takes| match gone {
+            0 => Stand::At(from),
+            _ if gone >= takes => Stand::At(Some(to)),
+            begun => Stand::Way {
+                from,
+                to,
+                since,
+                done,
+                begun,
+                takes,
+            },
+        };
+        let takes = self.way(from, to);
+        let shared = |id: Uuid| sources.shared_ids.get(&id).copied().unwrap_or(id);
+        let lot = format!("{}:{}", shared(leaves.message), shared(who));
+        let settings = sources.settings;
+        let stay = STAY + Random::from_text(settings.seed, &lot).below(STAY_MORE + 1);
+        let away = takes + stay as u32;
+        let home = settings.homes.iter().find(|home| home.who == who);
+        // A home that the reader has not heard of is not given away.
+        let home = home.and_then(|home| self.places.position(&home.place));
+        match home.filter(|home| *home != to && gone > away) {
+            None => step(from, to, leaves.since, 0, gone, takes),
+            Some(home) => {
+                let takes = self.way(Some(to), home);
+                let since = clock.after(leaves.since, away);
+                let done = clock.between(leaves.since, since) - away;
+                step(Some(to), home, since, done, gone - away, takes)
+            }
+        }
+    }
+}
+
+/// Where somebody is, whatever the persona knows. With places of the persona's
+/// map: None is one that they do not know.
+struct Real {
+    who: Uuid,
+    at: Option<usize>,
+    /// The goal, how much of the way is done, and how much it is.
+    way: Option<(Option<usize>, u32, u32)>,
+}
+
+impl MapQuestion {
+    fn sources(&self) -> Sources<'_> {
+        Sources {
+            story: self.story,
+            settings: &self.settings,
+            maps: &self.maps,
+            shared_ids: &self.shared_ids,
+            pieces: &self.pieces,
+            people: &self.people,
+            memories: &self.memories,
+        }
+    }
+
+    fn open_ledger(&self) -> Ledger {
+        let mut ledger = Ledger::new(self.ledger.clone());
+        ledger.set_chat(0, self.messages.iter().map(Into::into).collect());
+        ledger
+    }
+
+    /// The map as this persona knows it, and with "Show everyone" also where the
+    /// others are.
+    pub fn view(&self) -> MapView {
+        let ledger = self.open_ledger();
+        let sources = self.sources();
+        let mut chart = Chart::new(&ledger, &sources, LedgerReader::Character(self.persona));
+        chart.places.add_own(&self.maps);
+        let real = match &self.told {
+            _ if !self.settings.everyone => Vec::new(),
+            Some(told) => read_told(&chart, told, ledger.messages()),
+            None => {
+                let truth = Chart::new(&ledger, &sources, LedgerReader::Narrator);
+                let mut real = Vec::new();
+                for person in &self.people {
+                    // Somebody whom the persona has not heard of is still a secret.
+                    let is_known =
+                        chart.people.contains_key(&person.id) || chart.heard.contains(&person.id);
+                    if let Some(there) = truth.people.get(&person.id).filter(|_| is_known) {
+                        let (at, way) = match there.stand {
+                            // The story has named no place yet.
+                            Stand::At(None) => continue,
+                            Stand::At(Some(at)) => {
+                                // A spoiler can stand on the persona's map under the words
+                                // of the stamp.
+                                let stamp = there.stamp_here();
+                                let same = stamp.and_then(|stamp| chart.places.look(stamp));
+                                let place = same
+                                    .or_else(|| chart.places.true_place(&truth.places.found[at]));
+                                (place, None)
+                            }
+                            Stand::Way {
+                                from,
+                                to,
+                                begun,
+                                takes,
+                                ..
+                            } => {
+                                let mut place =
+                                    |at: usize| chart.places.true_place(&truth.places.found[at]);
+                                (from.and_then(&mut place), Some((place(to), begun, takes)))
+                            }
+                        };
+                        let who = person.id;
+                        real.push(Real { who, at, way });
+                    }
+                }
+                real
+            }
+        };
+        let last = ledger.messages().iter().rposition(LedgerMessage::is_story);
+        if self.hidden {
+            // After all others, so that these stay where they are.
+            for at in 0..chart.places.pieces.len() {
+                chart.places.add_piece(at, MapKnown::Shown);
+            }
+            for found in &Chart::new(&ledger, &sources, LedgerReader::Narrator)
+                .places
+                .found
+            {
+                chart.places.true_place(found);
+            }
+            chart.places.knows_all = true;
+            chart.ways.extend(chart.places.links());
+        }
+        // Places may have come with it.
+        let id_of = |at: usize| chart.places.found[at].id.clone();
+        let atlas = chart.places.draw(&sources, &chart.ways);
+        let walk = |from: Option<usize>, to: usize, begun, takes| {
+            let from = from.map(id_of);
+            let to = id_of(to);
+            let route = from.as_ref().and_then(|from| atlas.route(from, &to));
+            Walk {
+                route,
+                from,
+                to,
+                begun,
+                takes,
+            }
+        };
+        let people = self.people.iter().filter_map(|person| {
+            let known = chart.people.get(&person.id);
+            let real = real.iter().find(|real| real.who == person.id);
+            let is_here = known.is_some_and(|known| {
+                Some(known.seen.at) == chart.now && known.stand == Stand::At(known.seen.place)
+            });
+            let known_way = |known: &Person| match known.stand {
+                Stand::At(at) => (at, None),
+                Stand::Way {
+                    from,
+                    to,
+                    begun,
+                    takes,
+                    ..
+                } => (from, Some((Some(to), begun, takes))),
+            };
+            // Only where it differs from what the persona knows, and not for somebody
+            // whom it sees: what the host sent can be older than that.
+            let is_in_scene = is_here && chart.now == last;
+            let real = real.filter(|real| {
+                !is_in_scene && known.is_none_or(|known| known_way(known) != (real.at, real.way))
+            });
+            let (at, way) = match (real, known) {
+                (Some(real), _) => (real.at, real.way),
+                (None, Some(known)) => known_way(known),
+                (None, None) => return None,
+            };
+            let (at, walk, somewhere) = match way {
+                None => (at.map(id_of), None, real.is_some() && at.is_none()),
+                // Half a way would tell where the rest of it leads.
+                Some((Some(to), begun, takes)) if at.is_some() || real.is_none() => {
+                    (None, Some(walk(at, to, begun, takes)), false)
+                }
+                Some(_) => (None, None, true),
+            };
+            Some(ShownPerson {
+                id: person.id,
+                at,
+                walk,
+                here: is_here && real.is_none(),
+                said: known
+                    .and_then(|known| known.said.clone())
+                    .filter(|_| real.is_none()),
+                seen: known.map(|known| LastSeen {
+                    place: known.seen.place.map(id_of),
+                    stamp: known.seen.stamp.clone(),
+                    moment: known.seen.moment.clone(),
+                }),
+                shown: real.is_some(),
+                somewhere,
+            })
+        });
+        MapView {
+            people: people.collect(),
+            places: chart
+                .places
+                .found
+                .iter()
+                .map(|found| chart.places.shown(found))
+                .collect(),
+            ways: chart.places.pairs(&chart.ways),
+            known: chart.places.known(),
+            atlas,
+        }
+    }
+
+    /// Where everybody really is, for the record that the host of a shared story
+    /// sends while everyone is shown. It needs `shared_ids`, and everything in it
+    /// has its shared id already.
+    ///
+    /// It holds only people whom a persona has met in what was sent, and only
+    /// places that a persona has heard of there. Whoever or whatever has no shared
+    /// id is left out.
+    pub fn whereabouts(&self, sent: &MapSent) -> Vec<Whereabouts> {
+        let ledger = self.open_ledger();
+        let sources = Sources {
+            memories: &[],
+            ..self.sources()
+        };
+        let truth = Chart::new(&ledger, &sources, LedgerReader::Narrator);
+        // What stayed with the host tells nobody of a place or of a person.
+        let is_sent = |id: &Uuid| self.shared_ids.contains_key(id) && sent.messages.contains(id);
+        let messages = self.messages.iter().filter(|one| is_sent(&one.id));
+        let mut open = Ledger::new(self.ledger.clone());
+        open.set_chat(0, messages.map(Into::into).collect());
+        let readers = sent.personas.iter().copied().map(LedgerReader::Character);
+        let mut charts: Vec<Chart> = readers
+            .map(|reader| Chart::new(&open, &sources, reader))
+            .collect();
+        let shared = |place: &MapPlace| match place {
+            MapPlace::Piece(id) => self.shared_ids.get(id).copied().map(MapPlace::Piece),
+            MapPlace::Loose(_) => Some(place.clone()),
+        };
+        // A spoiler can stand on their maps under the words of the stamp.
+        let stamped: HashMap<Uuid, MapPlace> = truth
+            .people
+            .iter()
+            .filter_map(|(who, there)| {
+                let stamp = there.stamp_here()?;
+                let place = charts.iter_mut().find_map(|chart| {
+                    let at = chart.places.look(stamp)?;
+                    let found = &chart.places.found[at];
+                    (found.known >= MapKnown::Named).then(|| found.id.clone())
+                });
+                Some((*who, shared(&place?)?))
+            })
+            .collect();
+        let place = |at: usize| {
+            let found = &truth.places.found[at];
+            let is_known = charts.iter().any(|chart| {
+                let known = chart.places.position(&found.id);
+                known.is_some_and(|at| chart.places.found[at].known >= MapKnown::Named)
+            });
+            is_known.then(|| shared(&found.id)).flatten()
+        };
+        let clock = Clock::new(ledger.messages());
+        let newest = ledger.messages().iter().rposition(|one| is_sent(&one.id));
+        let people = self.people.iter().map(|person| person.id).filter(|who| {
+            !sent.unseen.contains(who) && charts.iter().any(|chart| chart.people.contains_key(who))
+        });
+        let people = people.filter_map(|id| {
+            let who = *self.shared_ids.get(&id)?;
+            let (at, to) = match truth.people.get(&id)?.stand {
+                Stand::At(at) => (stamped.get(&id).cloned().or_else(|| place(at?)), None),
+                Stand::Way {
+                    from,
+                    to,
+                    since,
+                    done,
+                    takes,
+                    ..
+                } => {
+                    let way = || {
+                        let ends = (from.and_then(place)?, place(to)?);
+                        // If they set out in a message that stayed, it is told from the
+                        // newest one that was sent.
+                        let id = ledger.messages()[since].id;
+                        let (since, done) = match is_sent(&id) {
+                            true => (id, done),
+                            false => {
+                                let end = ledger.messages().len() - 1;
+                                let gone = clock.between(since, end);
+                                (ledger.messages()[newest?].id, done + gone)
+                            }
+                        };
+                        let since = *self.shared_ids.get(&since)?;
+                        let way = WayTo {
+                            place: ends.1,
+                            since,
+                            done,
+                            takes,
+                        };
+                        Some((ends.0, way))
+                    };
+                    // One end alone, or how far it is, would tell of the other.
+                    way().unzip()
+                }
+            };
+            Some(Whereabouts { who, at, to })
+        });
+        people.collect()
+    }
+}
+
+/// What the host sent, on this persona's map.
+fn read_told(chart: &Chart, told: &[Whereabouts], messages: &[LedgerMessage]) -> Vec<Real> {
+    let clock = Clock::new(messages);
+    let is_known = |who: &Uuid| chart.people.contains_key(who) || chart.heard.contains(who);
+    let place = |place: &Option<MapPlace>| chart.places.position(place.as_ref()?);
+    told.iter()
+        .filter(|one| is_known(&one.who))
+        .map(|one| {
+            let way = one.to.as_ref().and_then(|to| {
+                let since = messages.iter().position(|m| m.id == to.since)?;
+                let since = clock.between(since, messages.len() - 1);
+                Some((to, to.done + since))
+            });
+            let (at, way) = match way {
+                None => (place(&one.at), None),
+                Some((_, 0)) => (place(&one.at), None),
+                Some((to, gone)) if gone >= to.takes => (place(&Some(to.place.clone())), None),
+                Some((to, gone)) => {
+                    let goal = place(&Some(to.place.clone()));
+                    (place(&one.at), Some((goal, gone, to.takes)))
+                }
+            };
+            Real {
+                who: one.who,
+                at,
+                way,
+            }
+        })
+        .collect()
+}
+
+/// What the prompt needs so that a character knows of others on the way.
+#[derive(Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct LedgerMap {
+    /// The id of the roleplay.
+    pub story: Uuid,
+    pub settings: MapSettings,
+    pub maps: Vec<StoryMap>,
+    /// All pieces of the story. Only places are used.
+    pub pieces: Vec<Piece>,
+    /// As in [`MapQuestion::shared_ids`].
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub shared_ids: HashMap<Uuid, Uuid>,
+}
+
+private_debug!(LedgerMap);
+
+/// For each person on the way or already gone there, what a reader is told in
+/// place of the bare line: "on the way to the harbour". The same as on the map
+/// that is worked out for this reader, except that memories stand in the prompt
+/// themselves.
+///
+/// "Show everyone" changes nothing here.
+pub(crate) fn whereabouts_told(
+    ledger: &Ledger,
+    map: &LedgerMap,
+    people: &[LedgerPerson],
+    reader: LedgerReader,
+) -> HashMap<Uuid, String> {
+    if !map.settings.on {
+        return HashMap::new();
+    }
+    let names: Vec<MapName> = people
+        .iter()
+        .map(|person| MapName {
+            id: person.id,
+            name: person.name.clone(),
+        })
+        .collect();
+    let sources = Sources {
+        story: map.story,
+        settings: &map.settings,
+        maps: &map.maps,
+        shared_ids: &map.shared_ids,
+        pieces: &map.pieces,
+        people: &names,
+        memories: &[],
+    };
+    let chart = Chart::new(ledger, &sources, reader);
+    let name = |at: usize| chart.places.found[at].name.as_str();
+    let told = chart.people.iter().filter_map(|(who, person)| {
+        person.said.as_ref()?;
+        let told = match person.stand {
+            Stand::At(at) => format!("at {} by now", name(at?)),
+            Stand::Way { to, .. } => format!("on the way to {}", name(to)),
+        };
+        Some((*who, told))
+    });
+    told.collect()
+}
+
+#[cfg(test)]
+mod tests;

@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use inn_protocol::{
-    Kept, LEDGER_LIMITS, LedgerChange, LedgerLine, LedgerNotes, LedgerNumber, LedgerValue, Private,
-    Stamp, StoryPart, StoryProblem, Worn,
+    Kept, LEDGER_LIMITS, LedgerChange, LedgerLine, LedgerNotes, LedgerNumber, LedgerRuns,
+    LedgerValue, Private, Stamp, StoryPart, StoryProblem, Worn,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -31,7 +31,7 @@ pub enum LedgerReader {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct LedgerPage {
-    /// Doing first, then clothing, then the others by name, and the feeling last.
+    /// Doing first, then where they are heading, then clothing, then the others by name, and the feeling last.
     pub lines: Vec<PageLine>,
     /// The position of the last message at which the reader saw them. For the
     /// narrator, the last at which they were there.
@@ -74,6 +74,7 @@ private_debug!(LedgerPage, PageLine);
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Key {
     Doing,
+    Heading,
     /// Stands for every piece.
     Clothing,
     Piece(String),
@@ -93,6 +94,7 @@ impl From<&LedgerLine> for Key {
         };
         match line {
             LedgerLine::Doing => Self::Doing,
+            LedgerLine::Heading => Self::Heading,
             LedgerLine::Clothing => Self::Clothing,
             LedgerLine::Piece(piece) => Self::Piece(name(piece)),
             LedgerLine::Other(other) => Self::Other(name(other)),
@@ -103,7 +105,7 @@ impl From<&LedgerLine> for Key {
 
 impl Key {
     /// Whether a rule about `self` also goes for `other`.
-    fn covers(&self, other: &Self) -> bool {
+    pub fn covers(&self, other: &Self) -> bool {
         self == other || *self == Self::Clothing && matches!(other, Self::Piece(_))
     }
 }
@@ -169,8 +171,8 @@ impl Secrets {
     /// Whether this change is secret. Call it for each one in order.
     ///
     /// The name of a piece or of any other line can be the secret, so such a line
-    /// stays secret until the user writes it openly. The name "Doing" tells
-    /// nothing, so there each value counts for itself.
+    /// stays secret until the user writes it openly. The names "Doing" and
+    /// "Heading to" tell nothing, so there each value counts for itself.
     pub fn next(&mut self, change: &LedgerChange) -> bool {
         let key = Key::from(&change.line);
         let opens = change.by_hand && change.now.is_some() && !change.is_secret();
@@ -306,7 +308,48 @@ impl LedgerMessage {
     }
 }
 
+/// What somebody learned of where another is heading.
+pub(crate) struct HeadingNote<'a> {
+    /// The position of the message that says so.
+    pub at: usize,
+    pub whose: Uuid,
+    /// None if it ended.
+    pub to: Option<&'a str>,
+}
+
 impl Ledger {
+    pub(crate) fn messages(&self) -> &[LedgerMessage] {
+        &self.messages
+    }
+
+    /// All that this reader has learned of who is heading where, oldest first.
+    /// Empty while the Ledger is off.
+    pub(crate) fn headings(&self, reader: LedgerReader) -> Vec<HeadingNote<'_>> {
+        let mut notes: Vec<HeadingNote> = Vec::new();
+        if self.settings.runs == LedgerRuns::Off {
+            return notes;
+        }
+        for (at, message) in self.messages.iter().enumerate() {
+            let headings = message.changes();
+            let headings = headings.filter(|change| change.line == LedgerLine::Heading);
+            for change in headings.filter(|one| !self.is_removed(one.whose, &Key::Heading)) {
+                let whose = change.whose;
+                let is_secret = change.is_secret();
+                if learns(reader, message, whose, is_secret) {
+                    let to = match &change.now {
+                        Some(LedgerValue::Words(words)) => Some(words.expose().as_str()),
+                        _ => None,
+                    };
+                    notes.push(HeadingNote { at, whose, to });
+                } else if change.by_hand && is_secret {
+                    // The user takes it from everyone who had read it.
+                    notes.retain(|note| note.whose != whose);
+                }
+            }
+        }
+        notes
+    }
+
     /// What each reader knows of `whose` before the message at `end`, without the
     /// lines that the user removed.
     pub(super) fn known(

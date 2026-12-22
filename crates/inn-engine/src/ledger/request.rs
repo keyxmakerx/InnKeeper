@@ -9,15 +9,15 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::page::{Key, LedgerReader};
-use super::{Ledger, LedgerPerson};
-use crate::memory::text::{one_line, words};
+use super::{Ledger, LedgerPerson, told_apart};
+use crate::memory::text::words;
 use crate::memory::{Limits, shorten, when_and_where};
+use crate::players::plain_line;
 use crate::{private_debug, stamp};
 
 /// The newest messages that are read at all. What changed before that, in a
 /// roleplay that had no Ledger yet or whose requests all failed, hardly holds.
 const NEWEST: usize = 20;
-const LONGEST_NAME: usize = 80;
 
 const TASK: &str = "\
 You keep a ledger for a roleplay: what is true of each character right now. You \
@@ -34,6 +34,7 @@ messages changed:
 {\"message\": 2, \"who\": \"Ada\", \"line\": \"Clothing\", \"piece\": \"scarf\", \"now\": \"worn\"},
 {\"message\": 2, \"who\": \"Ada\", \"line\": \"Carries\", \"now\": \"a hidden letter\", \"secret\": true},
 {\"message\": 3, \"who\": \"Bo\", \"line\": \"Clothing\", \"piece\": \"mask\", \"now\": \"off\"},
+{\"message\": 3, \"who\": \"Bo\", \"line\": \"Heading to\", \"now\": \"the lighthouse\"},
 {\"message\": 3, \"who\": \"Bo\", \"line\": \"Wound\", \"now\": null}]}
 
 - message is the number of the message that shows the change. who is the name \
@@ -41,6 +42,9 @@ of the person it is true of, as the ledger writes it. That is often not the one 
 who speaks.
 - Doing: what they are doing now, in a few words. Change it when they begin \
 something else, not for each gesture.
+- Heading to: only when they set out for another place. now is the name of that \
+place and nothing more, as the messages or the ledger write it. When they \
+arrive, turn back or change their mind, now is null.
 - Clothing: one entry for each piece that is put on, taken off or changes. piece \
 is its short name. now is \"worn\", \"open\", \"torn\", \"off\" or another word. If a \
 piece is gone for good, now is null. Add pieces that the messages describe and \
@@ -58,16 +62,17 @@ there already.
 lines listed as not wanted.
 - If nothing changed, answer {\"changes\": []}.
 
-Write in the language of the messages, but keep the names Doing, Clothing and \
-Feeling.";
+Write in the language of the messages, but keep the names Doing, Heading to, \
+Clothing and Feeling.";
 
 /// What stands in the example: a piece or a value, and the word that has to be in
 /// the request for it to be more than a copy. Small models do copy it.
-pub(super) const EXAMPLES: [(&str, &str); 4] = [
+pub(super) const EXAMPLES: [(&str, &str); 5] = [
     ("mending a net", "net"),
     ("scarf", "scarf"),
     ("a hidden letter", "letter"),
     ("mask", "mask"),
+    ("the lighthouse", "lighthouse"),
 ];
 
 /// Added when there is a number in the ledger.
@@ -118,6 +123,7 @@ private_debug!(LedgerRequest, Pending);
 pub(super) fn line_name(line: &LedgerLine) -> &str {
     match line {
         LedgerLine::Doing => "Doing",
+        LedgerLine::Heading => "Heading to",
         LedgerLine::Feeling => "Feeling",
         LedgerLine::Clothing => "Clothing",
         LedgerLine::Piece(name) | LedgerLine::Other(name) => name.expose(),
@@ -129,7 +135,7 @@ pub(super) fn line_name(line: &LedgerLine) -> &str {
 fn own_names(people: &[LedgerPerson]) -> Vec<String> {
     let mut taken = HashSet::new();
     let names = people.iter().map(|person| {
-        let name = one_line(&person.name, LONGEST_NAME);
+        let name = person.label();
         let name = if words(&name).is_empty() {
             "Someone"
         } else {
@@ -209,13 +215,16 @@ impl Ledger {
         people: &[LedgerPerson],
         limits: Limits,
     ) -> Option<LedgerRequest> {
+        let people = told_apart(people);
+        let all = people.iter().flat_map(|person| {
+            let names = std::iter::once(&person.name).chain(&person.other_names);
+            names.cloned()
+        });
+        let all: Vec<String> = all.collect();
         let first = self.messages.get(due.from)?;
         let there = first.witnesses()?;
-        let mut people: Vec<LedgerPerson> = people
-            .iter()
-            .filter(|person| there.contains(&person.id))
-            .cloned()
-            .collect();
+        let mut people = people;
+        people.retain(|person| there.contains(&person.id));
         people.sort_by_key(|person| std::cmp::Reverse(person.importance));
         if people.is_empty() {
             return None;
@@ -243,6 +252,12 @@ impl Ledger {
                 let _ = writeln!(start, "(When and where: {now})");
             }
             let speaker = people.iter().position(|p| Some(p.id) == message.speaker);
+            // Without knowing who wrote it, it could be anybody.
+            let is_ours = message.by_ai || speaker.is_some_and(|at| !people[at].by_player);
+            let text = match is_ours {
+                true => text,
+                false => plain_line(&text, all.iter().map(String::as_str)),
+            };
             let speaker = speaker.map_or("Narration", |at| &names[at]);
             let _ = write!(start, "[{}] {speaker}: ", sent.len() + 1);
             let mut line = format!("{start}{text}\n");
@@ -305,6 +320,7 @@ impl Ledger {
             let mut removed: Vec<&str> = Vec::new();
             for (key, name) in [
                 (Key::Doing, "Doing"),
+                (Key::Heading, "Heading to"),
                 (Key::Clothing, "Clothing"),
                 (Key::Feeling, "Feeling"),
             ] {

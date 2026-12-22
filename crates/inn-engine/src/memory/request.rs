@@ -13,6 +13,7 @@ use super::choose::{Moment, told_text};
 use super::recall::terms;
 use super::text::{one_line, without_asides};
 use super::view::{Cue, View};
+use crate::players::{self, plain_line};
 use crate::private_debug;
 
 /// Tries for one round. Each asks about half as many messages as the one
@@ -100,6 +101,37 @@ pub struct PieceRef {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub importance: Importance,
+    /// Another person plays them. Then what they write, and their name, can pose
+    /// as nobody else in a request.
+    #[serde(default)]
+    pub by_player: bool,
+}
+
+impl PieceRef {
+    /// How a request and a prompt call them.
+    fn label(&self) -> String {
+        one_line(&self.name, LONGEST_NAME)
+    }
+}
+
+/// With names by which an AI can tell them apart, as in a prompt.
+pub(super) fn told_apart(people: &[PieceRef]) -> Vec<PieceRef> {
+    let named = |by_player: bool| {
+        let people = people.iter().filter(move |one| one.by_player == by_player);
+        people.map(|one| (one.id.as_str(), one.name.as_str()))
+    };
+    let names = players::told_apart(named(true), named(false).map(|(_, name)| name));
+    let own = people.iter().map(|one| {
+        let mut own = one.clone();
+        if let Some(name) = names.get(one.id.as_str()).filter(|_| one.by_player)
+            && *name != one.name
+        {
+            own.other_names
+                .push(std::mem::replace(&mut own.name, name.clone()));
+        }
+        own
+    });
+    own.collect()
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -298,10 +330,16 @@ fn reason(mark: MemoryMark) -> Option<&'static str> {
     })
 }
 
+fn all_names(pieces: &[PieceRef]) -> impl Iterator<Item = &str> {
+    let names = pieces.iter().map(|piece| &piece.name);
+    let others = pieces.iter().flat_map(|piece| &piece.other_names);
+    names.chain(others).map(String::as_str)
+}
+
 pub(super) fn names(ids: &[String], pieces: &[PieceRef]) -> Vec<String> {
     ids.iter()
         .filter_map(|id| pieces.iter().find(|piece| piece.id == *id))
-        .map(|piece| one_line(&piece.name, LONGEST_NAME))
+        .map(PieceRef::label)
         .collect()
 }
 
@@ -323,6 +361,7 @@ impl View<'_> {
             return None;
         }
 
+        let pieces = &told_apart(pieces);
         let count = limits.count;
         let room = limits.tokens.saturating_sub(count(TASK));
         let for_messages = room * 7 / 10;
@@ -337,7 +376,14 @@ impl View<'_> {
         let mut said = Vec::new();
         for (at, message) in messages.iter().take(most).enumerate() {
             let stamp = message.stamp.as_ref().and_then(clean);
-            let sent = message.story();
+            let speaker = message.speaker.as_deref();
+            let speaker = speaker.and_then(|id| pieces.iter().find(|piece| piece.id == id));
+            // Without knowing who wrote it, it could be anybody.
+            let is_ours = message.by_ai || speaker.is_some_and(|piece| !piece.by_player);
+            let sent = message.story().map(|text| match is_ours {
+                true => text,
+                false => plain_line(&text, all_names(pieces)),
+            });
             let told = stamp
                 .iter()
                 .flat_map(|s| [s.time.expose(), s.place.expose()]);
@@ -361,8 +407,7 @@ impl View<'_> {
                 if let Some(reason) = message.mark.and_then(reason) {
                     let _ = writeln!(lines, "(Marked: {reason})");
                 }
-                let speaker = message.speaker.as_slice();
-                let speaker = names(speaker, pieces).pop();
+                let speaker = speaker.map(PieceRef::label);
                 let speaker = speaker.as_deref().unwrap_or("Narration");
                 let _ = write!(lines, "[{}] {speaker}: ", at + 1);
                 let mut cost = count(&lines) + count(&text) + 1;
@@ -400,7 +445,7 @@ impl View<'_> {
         let people: Vec<String> = people
             .into_iter()
             .map(|piece| {
-                let name = one_line(&piece.name, LONGEST_NAME);
+                let name = piece.label();
                 match piece.importance {
                     Importance::Minor | Importance::Supporting => format!("{name} (minor)"),
                     Importance::Standard => name,
