@@ -377,7 +377,7 @@ pub async fn offered(
                 id: row.id,
                 reader: reader(secret, row.service_id, service.kind, &url),
                 service_name: row.service_name,
-                local: is_nearby(&url),
+                local: stays_nearby(&url),
                 name: row.name,
                 purpose: row.purpose.0,
                 context_tokens: row.context_tokens,
@@ -586,6 +586,14 @@ fn stored(base_url: &str) -> Result<Url, ApiError> {
     Url::parse(base_url).map_err(|_| ApiError(ErrorCode::Internal))
 }
 
+/// The helper of `compose.yaml` that hands the text on to Maple.
+const MAPLE_HELPER: &str = "maple-proxy";
+
+/// Whether the text is read there, and does not only pass through.
+fn stays_nearby(url: &Url) -> bool {
+    is_nearby(url) && url.domain() != Some(MAPLE_HELPER)
+}
+
 fn is_nearby(url: &Url) -> bool {
     match url.host() {
         Some(Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
@@ -664,6 +672,15 @@ mod tests {
             let url = stored(&address(given).unwrap()).unwrap();
             assert_eq!(is_nearby(&url), nearby, "{given}");
         }
+    }
+
+    #[test]
+    fn the_helper_of_maple_may_be_asked_without_https_but_is_not_the_reader() {
+        for given in ["http://maple-proxy:8080/v1", "http://Maple-Proxy.:8080/v1"] {
+            let url = stored(&address(given).unwrap()).unwrap();
+            assert!(!stays_nearby(&url), "{given}");
+        }
+        assert!(stays_nearby(&stored("http://ollama:11434/v1").unwrap()));
     }
 
     #[test]

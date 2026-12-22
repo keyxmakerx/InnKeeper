@@ -236,12 +236,14 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         let broken = service::request_to(path, user, body);
         inn.app.clone().oneshot(broken).await.unwrap();
     }
-    let models = Request::get(format!("/api/relay/models?q={MARK}"))
-        .header(header::COOKIE, &user.cookie)
-        .body(Body::from(MARK))
-        .unwrap();
-    let response = inn.app.clone().oneshot(models).await.unwrap();
-    assert_eq!(response.status(), 200);
+    for path in ["models", "usage"] {
+        let asked = Request::get(format!("/api/relay/{path}?q={MARK}"))
+            .header(header::COOKIE, &user.cookie)
+            .body(Body::from(MARK))
+            .unwrap();
+        let response = inn.app.clone().oneshot(asked).await.unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+    }
 
     for path in ["/api/health", "/admin/api/health"] {
         let request = Request::builder()
@@ -1270,6 +1272,7 @@ async fn use_services(desk: &mut Browser) {
     post("services/change", change).await;
     let found = post("services/available", json!({ "id": id })).await;
     assert_eq!(found["models"][0]["model"], EMAIL_MARK);
+    post("services/usage", json!({ "id": id })).await;
     let mut graph = comfy::workflow();
     graph["7"]["_meta"] = json!({ "title": EMAIL_MARK });
     let parts = post("services/workflow", json!({ "graph": graph.to_string() })).await;

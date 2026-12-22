@@ -16,6 +16,7 @@ mod pictures;
 mod reply;
 mod request;
 mod service;
+mod service_usage;
 mod settings;
 mod tools;
 
@@ -30,3 +31,4 @@ pub use pictures::{
 pub use reply::ReplyParser;
 pub use request::{Chat, chat_call};
 pub use service::{Caller, HttpCall, Method, Service};
+pub use service_usage::{read_usage, usage_call};
