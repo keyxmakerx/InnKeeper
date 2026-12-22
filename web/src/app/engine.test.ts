@@ -32,11 +32,14 @@ test("a card becomes a prompt in the browser build", () => {
   };
   expect(
     engine.nextTurn(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }),
-  ).toEqual({ speak: { speaker: { character: id }, more: true } });
+  ).toEqual({ speak: { speaker: { character: id }, more: true, left: null } });
+  expect(
+    engine.askWhoIsNext(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }),
+  ).toBeNull();
   const turn: engine.Turn = {
     speaker: { character: id },
     aim: "reply",
-    room: { context: 8000, reply: 500 },
+    room: engine.roomForModel(8000),
   };
   const prompt = engine.buildPrompt(scene, turn);
   expect(engine.promptWindow(scene, turn)).toEqual(prompt.window);
@@ -46,7 +49,16 @@ test("a card becomes a prompt in the browser build", () => {
 });
 
 test("our own lines come out of a streamed reply", () => {
-  const reader = engine.readReply("Ilse");
+  const id = "00000000-0000-0000-0000-000000000001";
+  const scene: Roleplay = {
+    style: "narrator",
+    cast: [],
+    persona: { id, name: "Sam" },
+    branch: [],
+    chat_seed: 1,
+    turn_seed: 2,
+  };
+  const reader = engine.readReply(scene, "narrator");
   const shown = ["[Now: Day 3 | The", " bakery]\n", "Hm.", "\n[Next: Sam]"].map(reader.push);
   expect(shown).toEqual(["", "", "Hm.", ""]);
   expect(reader.finish()).toEqual({
@@ -56,6 +68,12 @@ test("our own lines come out of a streamed reply", () => {
   });
   expect(engine.typedOutOfCharacter("((slower))")).toBe("slower");
   expect(engine.typedOutOfCharacter("Slower.")).toBeUndefined();
+});
+
+test("the small question about who is next is read back", () => {
+  const question = { instructions: "", question: "", choices: ["narrator", "user"] };
+  expect(engine.readWhoIsNext(question, " 2.")).toBe("user");
+  expect(engine.readWhoIsNext(question, "Two")).toBeNull();
 });
 
 test("failures arrive as codes", () => {

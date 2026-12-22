@@ -10,7 +10,8 @@ export type ReplyEnd = {
  */
 rest: string, 
 /**
- * None if the line was missing or broken: the last stamp stays.
+ * None if the line was missing, broken or not asked for: the last stamp
+ * stays.
  */
 stamp: Stamp | null, 
 /**

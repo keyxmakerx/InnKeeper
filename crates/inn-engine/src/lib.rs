@@ -31,7 +31,7 @@ mod work;
 pub use card::{Card, DepthNote, ImportedCard, NoteRole, SourceFormat};
 pub use chat::{ImportedChat, ImportedMessage, ImportedSpeaker};
 pub use error::ImportError;
-pub use inn_protocol::{TurnOrder, Turns};
+pub use inn_protocol::{TurnOrder, Turns, Wordiness};
 pub use lore::{ActiveEntry, LoreScan, LoreSource, Place, activate};
 pub use lorebook::{Entry, Lorebook};
 pub use macros::Macros;
@@ -41,11 +41,14 @@ pub use model::{
 pub use prompt::{Prompt, PromptError, Window, build_prompt, tidy_reply, window};
 pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{
-    Aim, Audience, Line, Member, MessageReader, OutOfCharacter, Passage, Persona, Presence,
-    Present, Roleplay, Room, Speaker, Stamps, Style, typed_out_of_character,
+    Aim, Line, Member, MessageReader, OutOfCharacter, Passage, Persona, Presence, Present,
+    ReplyLength, Roleplay, Room, Speaker, Stamps, Style, typed_out_of_character,
 };
 pub use text::estimate_tokens;
-pub use turns::{Arrival, ArrivalReason, NextTurn, StopReason, Stretch, arrivals, next_turn};
+pub use turns::{
+    Arrival, ArrivalReason, Left, NextQuestion, NextTurn, StopReason, Stretch, arrivals,
+    ask_who_is_next, next_turn, read_who_is_next,
+};
 
 /// Gives types that hold private text a `Debug` that shows only their name.
 macro_rules! private_debug {

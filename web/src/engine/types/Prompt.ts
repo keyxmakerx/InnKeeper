@@ -24,7 +24,7 @@ tokens: number,
  */
 first_line: number | null, lore: Array<ActiveEntry>, 
 /**
- * How many memories fitted, counted from the first.
+ * How many memories fitted.
  */
 memories: number, 
 /**

@@ -11,6 +11,7 @@
 //! at a time. The limits below are worked out without looking at the messages,
 //! so that they do not shift from turn to turn.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use inn_protocol::{ChatMessage, ChatRole, Private, STORY_LIMITS, Stamp};
@@ -19,11 +20,12 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::lore::{ActiveEntry, LoreScan, LoreSource, Place, activate, lore_cost};
+use crate::story::Audience;
 use crate::text::estimate_tokens;
-use crate::turns::named_in;
+use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
 use crate::{
-    Aim, Audience, DepthNote, Line, Member, MessageReader, NoteRole, OutOfCharacter, Passage,
-    Presence, Roleplay, Room, Speaker, Stamps, Style, private_debug, stamp,
+    Aim, DepthNote, Left, Line, Member, MessageReader, NoteRole, OutOfCharacter, Passage, Presence,
+    Present, ReplyLength, Roleplay, Room, Speaker, Stamps, Style, Wordiness, private_debug, stamp,
 };
 
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
@@ -72,12 +74,26 @@ const STAMP_CUE: &str = "[Begin with one line in exactly this form, then write t
 Give the time and place of your reply: those stated last, changed if the story has moved on. A few words each. Everyone present can read that line, so it must not give away a secret.]";
 const NEXT_CUE: &str = "[End with one last line in exactly this form, to say who should speak after you:
 [Next: name]
-Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest.]";
+Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
 const NEXT_CUE_NARRATOR: &str = "[End with one last line in exactly this form, to say how it goes on:
 [Next: narrator]
-Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest.]";
+Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
+const LISTENING: &str = "[{{user}} is only listening for now and wants the others to talk. Speak to them, not to {{user}}.]";
+const LISTENING_NARRATOR: &str =
+    "[{{user}} is only watching for now. Let the others talk and act among themselves.]";
+const NEAR_THE_END: &str = "[This conversation ends soon. Bring it towards a natural close: settle what is open or let it rest, and begin nothing new.]";
+const THE_END: &str = "[This is the last reply of this conversation. Bring it to a natural close now. Begin nothing new, and leave no question open.]";
 /// How our own mark for messages outside the story begins.
 const OUTSIDE_MARK: &str = "[Out of character";
+/// These stand near the end, because models copy the length of what came before.
+/// The first must not ask for a length unlike the last reply's: that makes
+/// replies alternate, which reads just as unnaturally.
+const FITTING: &str = "Let the length fit the moment. A single line or gesture can be a whole reply. Most replies are one to three short paragraphs. Write more only for arriving somewhere new, a turning point or a story being told. In quick talk, stay quick. Do not copy the length of earlier replies out of habit.";
+const SHORT: &str = "Keep this reply short: one to three sentences.";
+const MEDIUM: &str = "Keep this reply to one or two paragraphs.";
+const LONG: &str = "Make this reply long: three to five paragraphs.";
+const OTHER_LENGTH: &str =
+    "If the instructions or a character's description ask for another length, follow those.";
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
 
@@ -97,7 +113,7 @@ pub struct Prompt {
     /// are no messages yet.
     pub first_line: Option<usize>,
     pub lore: Vec<ActiveEntry>,
-    /// How many memories fitted, counted from the first.
+    /// How many memories fitted.
     pub memories: usize,
     /// How many passages were used.
     pub passages: usize,
@@ -174,19 +190,17 @@ pub fn build_prompt(
     aim: Aim,
     room: Room,
 ) -> Result<Prompt, PromptError> {
-    let voice = speaker;
-    let speaker = match (scene.style, voice) {
-        (Style::Narrator, Speaker::Narrator) => None,
-        (Style::Cast, Speaker::Character(id)) => Some(
-            scene
-                .cast
-                .iter()
-                .find(|member| member.id == id)
-                .ok_or(PromptError::NoSpeaker)?,
-        ),
+    let author = speaker;
+    let (voice, speaker) = match (scene.style, speaker) {
+        (Style::Narrator, Speaker::Narrator) => (Audience::Narrator, None),
+        (Style::Cast, Speaker::Character(id)) => {
+            let member = scene.cast.iter().find(|member| member.id == id);
+            let member = member.ok_or(PromptError::NoSpeaker)?;
+            (Audience::Character(id), Some(member))
+        }
         _ => return Err(PromptError::NoSpeaker),
     };
-    let sent = || scene.messages_for(Audience::Voice(voice));
+    let sent = || scene.messages_for(voice);
     if aim == Aim::Answer {
         let last = scene
             .branch
@@ -236,16 +250,19 @@ pub fn build_prompt(
     let persona = build.persona();
     let scenario = build.scenario();
     let standing = build.standing();
-    let closing = build.closing(aim, last);
+    let closing = build.closing(aim, last, build.chosen());
     let stamp = build.stamp().map(stamp::line).unwrap_or_default();
     let mut notes = build.notes();
-    // The closing words differ with who spoke last. Room for the longest is
-    // always kept, so that this does not move the cut in the chat.
+    // The closing words differ with who spoke last and whom the user chose. Room
+    // for the longest is always kept, so that this does not move the cut in the
+    // chat.
+    let longest_name = build.on_stage().max_by_key(|member| member.name().len());
     let closing_room = [Aim::Continue, Aim::Reply, Aim::Answer]
         .into_iter()
         .map(|aim| (aim, None))
         .chain([(aim, last)])
-        .map(|(aim, last)| estimate_tokens(&build.closing(aim, last)))
+        .flat_map(|(aim, last)| [(aim, last, None), (aim, last, longest_name)])
+        .map(|(aim, last, chosen)| estimate_tokens(&build.closing(aim, last, chosen)))
         .max()
         .unwrap_or_default();
     let fixed = [&instructions, &standing, &own_card, &persona, &scenario]
@@ -258,7 +275,10 @@ pub fn build_prompt(
         // Kept free in every turn, so that the cut in the chat does not move
         // when a stretch of replies ends.
         + estimate_tokens(&build.next_cue())
-        + 1
+        + estimate_tokens(NEAR_THE_END).max(estimate_tokens(THE_END))
+        + estimate_tokens(&build.listening())
+        + build.quiet_room()
+        + 4
         + notes.iter().map(note_cost).sum::<usize>()
         // The system message, the closing one, the opening line, and the
         // background, which can also split a message in two.
@@ -401,8 +421,15 @@ pub fn build_prompt(
         }
     }
     messages.add(ChatRole::User, &unmarked(&closing));
-    if aim == Aim::Reply && scene.stamps != Stamps::Off && build.in_the_scene() {
+    if aim == Aim::Reply && scene.asks_for_a_stamp(author) {
         messages.add(ChatRole::User, STAMP_CUE);
+    }
+    if aim == Aim::Reply && scene.left.is_some() {
+        messages.add(ChatRole::User, &build.listening());
+        messages.add(ChatRole::User, build.ending_cue());
+    }
+    if aim == Aim::Reply && scene.more_to_come {
+        messages.add(ChatRole::User, &build.quiet());
     }
     if aim == Aim::Reply && scene.more_to_come {
         messages.add(ChatRole::User, &build.next_cue());
@@ -505,14 +532,14 @@ struct Build<'a> {
     scene: &'a Roleplay,
     /// None in Narrator style.
     speaker: Option<&'a Member>,
-    voice: Speaker,
+    voice: Audience,
 }
 
 impl Build<'_> {
     /// The story as far as the speaker knows it.
     fn heard(&self) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
         self.scene
-            .messages_for(Audience::Voice(self.voice))
+            .messages_for(self.voice)
             .filter(|(_, line)| line.out_of_character.is_none())
     }
 
@@ -569,7 +596,7 @@ impl Build<'_> {
     fn standing(&self) -> String {
         let asked: String = self
             .scene
-            .messages_for(Audience::Voice(self.voice))
+            .messages_for(self.voice)
             .filter(|(_, line)| line.from == Speaker::User)
             .filter(|(_, line)| line.out_of_character.is_some_and(|mark| mark.standing))
             .map(|(_, line)| format!("\n- {}", line.text.trim()))
@@ -578,6 +605,48 @@ impl Build<'_> {
             return asked;
         }
         format!("# What the user asked of you, out of character{asked}")
+    }
+
+    fn ending_cue(&self) -> &'static str {
+        match self.scene.left {
+            Some(Left { after: 0, .. }) => THE_END,
+            Some(left) if left.is_near_the_end() => NEAR_THE_END,
+            _ => "",
+        }
+    }
+
+    /// For "Let them talk", or characters keep turning back to the user.
+    fn listening(&self) -> String {
+        if !self.scene.others_to_talk_to() {
+            return String::new();
+        }
+        self.shared(match self.speaker {
+            Some(_) => LISTENING,
+            None => LISTENING_NARRATOR,
+        })
+    }
+
+    /// Tells one of two who keep the conversation to themselves who else is
+    /// there. An offer, because they may be having a private talk.
+    fn quiet(&self) -> String {
+        let quiet = self.scene.left_out();
+        match self.speaker {
+            Some(speaker) if quiet.iter().all(|member| member.id != speaker.id) => {
+                quiet_cue(quiet.into_iter().take(MOST_QUIET))
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// Always kept free, so that this does not move the cut in the chat.
+    fn quiet_room(&self) -> usize {
+        let mut members: Vec<&Member> = self.scene.who_can_speak().collect();
+        if self.speaker.is_none() || members.len() <= 2 {
+            return 0;
+        }
+        members.sort_by_key(|member| Reverse(estimate_tokens(&plain_name(member.name()))));
+        // Tokens are rounded, so other names could come to a little more.
+        estimate_tokens(&quiet_cue(members.into_iter().take(MOST_QUIET))) + MOST_QUIET
     }
 
     fn next_cue(&self) -> String {
@@ -601,9 +670,9 @@ impl Build<'_> {
         }
         // Whoever has just walked in can see where they are.
         let audience = if self.in_the_scene() {
-            Audience::Story
+            Audience::Narrator
         } else {
-            Audience::Voice(self.voice)
+            self.voice
         };
         self.scene
             .messages_for(audience)
@@ -646,6 +715,14 @@ impl Build<'_> {
                 text.push_str(title);
                 text.push_str(macros.expand(field).trim());
             }
+        }
+        // A character's own model is told beside the length of the reply.
+        if self.speaker.is_none() && self.length() == ReplyLength::FitsTheMoment {
+            text.push_str(match member.wordiness {
+                Wordiness::FewWords => "\nUses few words.",
+                Wordiness::Usual => "",
+                Wordiness::Talkative => "\nLikes to talk.",
+            });
         }
         text
     }
@@ -776,7 +853,10 @@ impl Build<'_> {
                 Speaker::Character(id) => Some(id),
                 _ => None,
             };
-            for id in from.into_iter().chain(named_in(line, &self.scene.cast)) {
+            for id in from
+                .into_iter()
+                .chain(named_in(&line.text, &self.scene.cast))
+            {
                 if !involved.contains(&id) {
                     involved.push(id);
                 }
@@ -866,7 +946,7 @@ impl Build<'_> {
         for memory in &self.scene.memories {
             let line = format!("\n- {}", memory.trim());
             let Some(rest) = left.checked_sub(estimate_tokens(&line)) else {
-                break;
+                continue;
             };
             left = rest;
             text.push_str(&line);
@@ -885,14 +965,19 @@ impl Build<'_> {
         wanted.sort_by_key(|passage| passage.at);
         let heard: HashMap<usize, &Line> = self
             .heard()
-            .take_while(|(at, _)| Some(*at) != first_line)
+            .take_while(|(at, _)| first_line.is_some_and(|first| *at < first))
             .filter(|(at, _)| wanted.binary_search_by_key(at, |p| p.at).is_ok())
             .collect();
         let mut left = budget;
         let mut chosen = Vec::new();
         // The newest is the one that still holds, so the oldest give way.
         for passage in wanted.into_iter().rev() {
-            let Some(line) = heard.get(&passage.at) else {
+            // Told apart by more than the place, or a list that has changed since
+            // could give the words of a message the speaker never heard.
+            let from = |line: &&&Line| {
+                line.id.to_string() == passage.id && u64::from(line.revision) == passage.revision
+            };
+            let Some(line) = heard.get(&passage.at).filter(from) else {
                 continue;
             };
             // On one line each, so that a passage cannot pass for a heading.
@@ -901,7 +986,7 @@ impl Build<'_> {
                 Speaker::Narrator => String::new(),
                 _ => format!("{}: ", line.name),
             };
-            let text = format!("\n- {name}{}", words.join(" "));
+            let text = format!("\n- {name}{}{}", words.join(" "), self.heard_by(line));
             let Some(rest) = left.checked_sub(estimate_tokens(&text)) else {
                 break;
             };
@@ -916,6 +1001,32 @@ impl Build<'_> {
             format!("{PASSAGES_HEADING}{}", chosen.concat()),
             chosen.len(),
         )
+    }
+
+    /// For whoever knows more than the characters do, or a secret would be told
+    /// with nothing to say that it is one.
+    fn heard_by(&self, line: &Line) -> String {
+        let Present::Known(ids) = &line.present else {
+            return String::new();
+        };
+        if self.speaker.is_some() {
+            return String::new();
+        }
+        let heard = |id: Uuid| line.from == Speaker::Character(id) || ids.contains(&id);
+        if self.on_stage().all(|member| heard(member.id)) && heard(self.scene.persona.id) {
+            return " (heard by everyone here)".to_owned();
+        }
+        let persona = &self.scene.persona;
+        let cast = self.scene.cast.iter().map(|m| (m.id, m.name()));
+        let names: Vec<String> = std::iter::once((persona.id, persona.name.as_str()))
+            .chain(cast)
+            .filter(|(id, _)| heard(*id))
+            .map(|(_, name)| plain_name(name))
+            .collect();
+        if names.is_empty() {
+            return " (heard by nobody in the story)".to_owned();
+        }
+        format!(" (heard by {})", names.join(", "))
     }
 
     fn notes(&self) -> Vec<DepthNote> {
@@ -971,8 +1082,10 @@ impl Build<'_> {
         if line.out_of_character.is_some() {
             let from = match line.from {
                 _ if own => String::new(),
-                Speaker::User => format!(", from {}", line.name),
-                Speaker::Character(_) => format!(", from the AI that writes {}", line.name),
+                Speaker::User => format!(", from {}", plain_name(&line.name)),
+                Speaker::Character(_) => {
+                    format!(", from the AI that writes {}", plain_name(&line.name))
+                }
                 Speaker::Narrator => ", from the AI that narrates".to_owned(),
             };
             return format!("{OUTSIDE_MARK}{from}: {}]", unmarked(&line.text));
@@ -989,12 +1102,52 @@ impl Build<'_> {
         }
     }
 
-    fn closing(&self, aim: Aim, last: Option<Speaker>) -> String {
+    /// Whom the user wants the narrator to write about in this reply.
+    fn chosen(&self) -> Option<&Member> {
+        let Some(Speaker::Character(id)) = self.scene.chosen else {
+            return None;
+        };
+        self.on_stage().find(|member| member.id == id)
+    }
+
+    /// The closest setting wins.
+    fn length(&self) -> ReplyLength {
+        self.speaker
+            .and_then(|speaker| speaker.length)
+            .unwrap_or(self.scene.length)
+    }
+
+    fn length_cue(&self) -> String {
+        let length = match self.length() {
+            ReplyLength::FitsTheMoment => FITTING,
+            ReplyLength::Short => SHORT,
+            ReplyLength::Medium => MEDIUM,
+            ReplyLength::Long => LONG,
+        };
+        let lean = match self.speaker {
+            Some(speaker) if self.length() == ReplyLength::FitsTheMoment => {
+                let name = speaker.name();
+                match speaker.wordiness {
+                    Wordiness::FewWords => {
+                        format!(" {name} uses few words, so lean towards the shorter.")
+                    }
+                    Wordiness::Usual => String::new(),
+                    Wordiness::Talkative => {
+                        format!(" {name} likes to talk, so lean towards the longer.")
+                    }
+                }
+            }
+            _ => String::new(),
+        };
+        format!("[{length}{lean} {OTHER_LENGTH}]")
+    }
+
+    fn closing(&self, aim: Aim, last: Option<Speaker>, chosen: Option<&Member>) -> String {
         if aim == Aim::Answer {
             return ANSWER_CUE.to_owned();
         }
         let ours = self.shared(self.scene.closing.as_deref().unwrap_or_default());
-        let mut text = match self.speaker {
+        let text = match self.speaker {
             Some(speaker) if !speaker.card.post_history_instructions.trim().is_empty() => self
                 .scene
                 .macros(speaker.name())
@@ -1013,13 +1166,24 @@ impl Build<'_> {
                 "[Write {0}'s next reply, as {0} only. Do not put a name in front.]",
                 speaker.name()
             ),
+            (Aim::Reply, None) if let Some(chosen) = chosen => format!(
+                "[{0} is next: write what {0} says and does now.]",
+                chosen.name()
+            ),
             (Aim::Reply, _) if last == Some(Speaker::User) => String::new(),
             (Aim::Reply, _) => "[Go on with the scene.]".to_owned(),
         };
-        if !text.is_empty() && !cue.is_empty() {
-            text.push_str("\n\n");
-        }
-        text + &cue
+        // Before the user's own last word, which may ask for another length.
+        let length = match aim {
+            Aim::Reply => self.length_cue(),
+            Aim::Continue | Aim::Answer => String::new(),
+        };
+        let parts = [length, text, cue];
+        parts
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n")
     }
 
     fn examples(&self, budget: usize) -> String {
@@ -1075,16 +1239,46 @@ fn filled(text: Option<&str>) -> Option<&str> {
 }
 
 /// Text that is not the user's own must not look like our mark for what they say
-/// outside the story, so its opening bracket is changed.
+/// outside the story, so its opening bracket is changed. Spaces, dashes and the
+/// like between the letters make no difference.
+///
+/// Accepted, because it can steer a model but shows nobody a message: a card
+/// with a heading like ours, and a message with a paragraph that begins with
+/// the user's name. [`tidy_reply`] cuts the second from replies.
 fn unmarked(text: &str) -> String {
-    let mark = OUTSIDE_MARK.to_ascii_lowercase();
-    // Lower case in ASCII only, so that positions stay the same.
-    let lowered = text.to_ascii_lowercase();
-    let mut changed = text.to_owned();
-    for (at, _) in lowered.match_indices(&mark) {
-        changed.replace_range(at..=at, "(");
+    /// How far to look, so that a row of brackets is not searched again and
+    /// again.
+    const NEAR: usize = 40;
+    const LETTERS: &str = "outofcharacter";
+    let mut changed = String::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        let marked = matches!(c, '[' | '\u{ff3b}') && {
+            let near = text[at..].chars().take(NEAR);
+            near.filter(|c| c.is_alphanumeric())
+                .take(LETTERS.len())
+                .map(|c| c.to_ascii_lowercase())
+                .eq(LETTERS.chars())
+        };
+        changed.push(if marked { '(' } else { c });
     }
     changed
+}
+
+fn quiet_cue<'a>(members: impl Iterator<Item = &'a Member>) -> String {
+    let names: Vec<String> = members.map(|member| plain_name(member.name())).collect();
+    match quiet_for_a_while(&names).trim() {
+        "" => String::new(),
+        quiet => format!("[{quiet} You may bring them in, if it suits the moment.]"),
+    }
+}
+
+/// A name that cannot close our mark and open another.
+fn plain_name(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    words
+        .join(" ")
+        .replace(['[', '\u{ff3b}'], "(")
+        .replace([']', '\u{ff3d}'], ")")
 }
 
 fn first_line(text: &str) -> &str {
@@ -1095,18 +1289,42 @@ fn first_line(text: &str) -> &str {
 /// front, or go on to write someone else's reply.
 pub fn tidy_reply(reply: &str, speaker: &str, others: &[String]) -> String {
     let reply = reply.trim();
-    let own = reply
-        .strip_prefix(speaker)
-        .and_then(|rest| rest.strip_prefix(':'))
-        .filter(|_| !speaker.is_empty())
-        .unwrap_or(reply);
-    let end = others
-        .iter()
-        .filter(|name| !name.trim().is_empty())
-        .filter_map(|name| own.find(&format!("\n{name}:")))
-        .min()
-        .unwrap_or(own.len());
+    let own = without_label(reply, speaker).unwrap_or(reply);
+    let begins = |line: &str| {
+        others
+            .iter()
+            .any(|name| without_label(line, name).is_some())
+    };
+    let end = own
+        .match_indices('\n')
+        .find(|(at, _)| begins(&own[at + 1..]))
+        .map_or(own.len(), |(at, _)| at);
     own[..end].trim().to_owned()
+}
+
+/// What follows `Name:` at the very beginning, also in bold or italics. None if
+/// it does not begin like that.
+fn without_label<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let marks = &text[..text.len() - text.trim_start_matches(['*', '_']).len()];
+    let closing: String = marks.chars().rev().collect();
+    let plain = text
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix(':'));
+    // The colon may stand before the closing marks, after them or between them.
+    let marked = || {
+        let rest = text[marks.len()..].strip_prefix(name)?;
+        (0..=closing.len()).find_map(|at| {
+            let (before, after) = closing.split_at(at);
+            rest.strip_prefix(before)?
+                .strip_prefix(':')?
+                .strip_prefix(after)
+        })
+    };
+    plain.or_else(marked)
 }
 
 #[cfg(test)]
@@ -1156,13 +1374,19 @@ mod tests {
         assert!(text(prompt, 0).contains(ADULTS));
     }
 
-    fn text(prompt: &Prompt, at: usize) -> &str {
-        prompt.messages[at].content.expose()
+    /// Without the usual words on length, which have tests of their own.
+    fn text(prompt: &Prompt, at: usize) -> String {
+        let length = format!("[{FITTING} {OTHER_LENGTH}]");
+        let parts = prompt.messages[at].content.expose().split("\n\n");
+        parts
+            .filter(|part| *part != length)
+            .collect::<Vec<_>>()
+            .join("\n\n")
     }
 
     fn all(prompt: &Prompt) -> String {
         (0..prompt.messages.len())
-            .map(|at| text(prompt, at))
+            .map(|at| prompt.messages[at].content.expose().as_str())
             .collect::<Vec<_>>()
             .join("\n---\n")
     }
@@ -1605,7 +1829,7 @@ mod tests {
         scene.lorebooks = vec![
             Lorebook::from_json(br#"{"entries":[{"content":"LORE","keys":["traitor"]}]}"#).unwrap(),
         ];
-        let narrator = MessageReader::Only(Speaker::Narrator);
+        let narrator = MessageReader::Only(Audience::Narrator);
         let mut question = aside(Speaker::User, narrator, "TWIST: Osric is the traitor.");
         question.out_of_character.as_mut().unwrap().standing = true;
         scene.branch = vec![
@@ -1662,6 +1886,372 @@ mod tests {
     }
 
     #[test]
+    fn the_closest_length_wins() {
+        use ReplyLength::{FitsTheMoment, Long, Medium, Short};
+        use Wordiness::{FewWords, Talkative, Usual};
+        const FEW: &str = "Character 1 uses few words";
+        const MANY: &str = "Character 1 likes to talk";
+        let texts = [FITTING, SHORT, MEDIUM, LONG, FEW, MANY];
+        for (roleplay, member, wordiness, expected) in [
+            (FitsTheMoment, None, Usual, vec![FITTING]),
+            (FitsTheMoment, None, FewWords, vec![FITTING, FEW]),
+            (FitsTheMoment, None, Talkative, vec![FITTING, MANY]),
+            (Medium, None, Talkative, vec![MEDIUM]),
+            (Medium, Some(Long), FewWords, vec![LONG]),
+            (FitsTheMoment, Some(Short), Talkative, vec![SHORT]),
+            (Short, Some(FitsTheMoment), FewWords, vec![FITTING, FEW]),
+        ] {
+            let mut scene = scene(&["Character 1", "Character 2"]);
+            scene.branch = vec![line(Speaker::User, "The bell rings.")];
+            scene.closing = Some("CLOSING".into());
+            scene.length = roleplay;
+            scene.cast[0].length = member;
+            scene.cast[0].wordiness = wordiness;
+            // Another character's settings are not this one's.
+            scene.cast[1].length = (!expected.contains(&MEDIUM)).then_some(Medium);
+            let prompt = build(&scene, 1, ROOMY);
+            let sent = all(&prompt);
+            for text in texts {
+                assert_eq!(sent.contains(text), expected.contains(&text), "{text}");
+            }
+            // After the newest message, and the user's own words come later.
+            let at = |text| sent.rfind(text).unwrap();
+            assert!(at("The bell rings.") < at(expected[0]));
+            assert!(at(OTHER_LENGTH) < at("CLOSING"));
+        }
+    }
+
+    #[test]
+    fn a_narrator_knows_who_uses_few_words() {
+        let mut scene = scene(&["Wren", "Teo"]);
+        scene.style = Style::Narrator;
+        scene.branch = vec![line(Speaker::User, "Hello?")];
+        scene.cast[0].wordiness = Wordiness::FewWords;
+        scene.cast[0].length = Some(ReplyLength::Long);
+        let sent = |scene: &Roleplay| {
+            let prompt = build_prompt(scene, Speaker::Narrator, Aim::Reply, ROOMY).unwrap();
+            all(&prompt)
+        };
+        let fitting = sent(&scene);
+        assert!(fitting.contains(FITTING) && !fitting.contains(LONG));
+        assert_eq!(fitting.matches("Uses few words.").count(), 1);
+        scene.length = ReplyLength::Short;
+        let short = sent(&scene);
+        assert!(short.contains(SHORT) && !short.contains("Uses few words."));
+    }
+
+    #[test]
+    fn a_narrator_writes_about_whom_the_user_chose() {
+        let mut scene = scene(&["Wren", "Teo", "Mara"]);
+        scene.style = Style::Narrator;
+        scene.cast[2].place = Presence::Away;
+        scene.branch = vec![line(Speaker::User, "Hello?")];
+        let sent = |scene: &Roleplay| {
+            let prompt = build_prompt(scene, Speaker::Narrator, Aim::Reply, ROOMY).unwrap();
+            (all(&prompt), prompt.window)
+        };
+        let before = sent(&scene).1;
+        scene.chosen = Some(Speaker::Character(Uuid::from_u128(2)));
+        let (text, window) = sent(&scene);
+        assert!(text.contains("[Teo is next:"));
+        assert_eq!(window, before);
+        scene.chosen = Some(Speaker::Character(Uuid::from_u128(3)));
+        assert!(!sent(&scene).0.contains("is next:"));
+    }
+
+    #[test]
+    fn letting_them_talk_is_brought_to_a_close() {
+        let mut scene = scene(&["Wren", "Teo"]);
+        scene.branch = vec![line(Speaker::User, "Hello?")];
+        let sent = |after| {
+            let mut scene = scene.clone();
+            scene.left = Option::map(after, |after| Left { after, limit: 30 });
+            let prompt = build(&scene, 1, ROOMY);
+            let text = all(&prompt);
+            let cues = [NEAR_THE_END, THE_END].map(|cue| text.contains(cue));
+            (cues, prompt.window)
+        };
+        let window = sent(None).1;
+        for (after, cues) in [
+            (None, [false, false]),
+            (Some(5), [false, false]),
+            (Some(4), [true, false]),
+            (Some(1), [true, false]),
+            (Some(0), [false, true]),
+        ] {
+            assert_eq!(sent(after), (cues, window), "{after:?}");
+        }
+    }
+
+    #[test]
+    fn they_are_told_that_the_user_only_listens_and_who_was_quiet() {
+        let mut scene = scene(&["Wren", "Teo", "Mara]", "Osric"]);
+        scene.branch = [1, 2, 1, 2, 1, 2]
+            .map(|n| line(Speaker::Character(id(n)), "Hm."))
+            .to_vec();
+        let plain = build(&scene, 1, ROOMY);
+        assert!(!all(&plain).contains("listening") && !all(&plain).contains("for a while"));
+        scene.more_to_come = true;
+        scene.left = Some(Left {
+            after: 20,
+            limit: 30,
+        });
+        let prompt = build(&scene, 1, ROOMY);
+        let text = all(&prompt);
+        assert!(text.contains("[Sam is only listening for now"));
+        assert!(text.contains("[Mara) and Osric have not spoken for a while."));
+        assert_eq!(prompt.window, plain.window);
+        // One of the quiet needs no such hint.
+        assert!(!all(&build(&scene, 3, ROOMY)).contains("for a while"));
+        // Alone with the user, there is nobody else to speak to.
+        for member in &mut scene.cast[1..] {
+            member.place = Presence::Away;
+        }
+        assert!(!all(&build(&scene, 1, ROOMY)).contains("listening"));
+        scene.cast[1].place = Presence::Stage;
+        scene.style = Style::Narrator;
+        assert!(all(&build(&scene, 0, ROOMY)).contains("[Sam is only watching for now"));
+    }
+
+    #[test]
+    fn a_memory_that_does_not_fit_keeps_no_other_out() {
+        let mut scene = scene(&["Wren"]);
+        scene.branch = vec![line(Speaker::User, "Hello?")];
+        scene.memories = vec!["The long one. ".repeat(3_000), "Sam found the map.".into()];
+        let prompt = build(&scene, 1, ROOMY);
+        assert_eq!(prompt.memories, 1);
+        assert!(
+            all(&prompt).contains("- Sam found the map.") && !all(&prompt).contains("long one")
+        );
+    }
+
+    #[test]
+    fn a_narrator_is_told_who_heard_a_passage() {
+        let mut scene = scene(&["Wren", "Teo]"]);
+        scene.branch = (0..200)
+            .map(|n| {
+                let from = match n {
+                    0 => Speaker::Character(id(1)),
+                    2 => Speaker::Narrator,
+                    _ => Speaker::User,
+                };
+                line(from, &format!("Message {n}. {}", "Rain. ".repeat(20)))
+            })
+            .collect();
+        let known = |ids: &[u128]| Present::Known(ids.iter().map(|n| id(*n)).collect());
+        scene.branch[0].present = known(&[2]);
+        scene.branch[1].present = known(&[1, 2, 1000]);
+        scene.branch[2].present = known(&[]);
+        scene.branch[3].present = Present::Unknown;
+        scene.passages = (0..4)
+            .map(|at| Passage {
+                at,
+                id: Uuid::nil().to_string(),
+                revision: 0,
+                text: format!("PASSAGE {at}."),
+            })
+            .collect();
+        let room = Room {
+            context: 6_000,
+            reply: 500,
+        };
+        assert!(!all(&build(&scene, 1, room)).contains("(heard by"));
+        scene.style = Style::Narrator;
+        let text = all(&build(&scene, 0, room));
+        for expected in [
+            "PASSAGE 0. (heard by Wren, Teo))\n",
+            "PASSAGE 1. (heard by everyone here)\n",
+            "PASSAGE 2. (heard by nobody in the story)\n",
+            "PASSAGE 3.",
+        ] {
+            assert!(text.contains(expected), "{expected}");
+        }
+        assert_eq!(text.matches("(heard by").count(), 3);
+    }
+
+    #[test]
+    fn passages_that_memory_finds_fit_the_prompt() {
+        use crate::memory::{Book, Branch, Limits, Message, MessageRef, Viewer};
+        let mut scene = scene(&["Wren", "Teo"]);
+        let ids = [1, 2, 1000].map(Uuid::from_u128);
+        scene.branch = (0..200)
+            .map(|n| {
+                let from = [Speaker::User, Speaker::Character(ids[1])][n % 2];
+                let what = match n {
+                    7 => "The UNHEARD lantern",
+                    0..20 | 199 => "The brass lantern",
+                    _ => "Rain on the roof",
+                };
+                let text = format!("{what}, number {n}. {}", "Rain. ".repeat(12));
+                let mut line = line(from, &text);
+                line.id = Uuid::from_u128(5_000 + n as u128);
+                line.name = "N".repeat(60);
+                line.present = Present::Known(if n == 7 {
+                    ids[1..].to_vec()
+                } else {
+                    ids.to_vec()
+                });
+                line
+            })
+            .collect();
+        let room = Room {
+            context: 6_000,
+            reply: 500,
+        };
+        let speaker = Speaker::Character(ids[0]);
+        let window = window(&scene, speaker, Aim::Reply, room).unwrap();
+        let first_line = window.first_line.unwrap();
+
+        let chat: Vec<Message> = scene
+            .branch
+            .iter()
+            .map(|line| Message {
+                at: MessageRef {
+                    id: line.id.to_string(),
+                    revision: 0,
+                    hidden: line.hidden,
+                },
+                speaker: Some(match line.from {
+                    Speaker::Character(id) => id.to_string(),
+                    _ => ids[2].to_string(),
+                }),
+                text: line.text.clone(),
+                by_ai: line.from != Speaker::User,
+                out_of_character: false,
+                stamp: None,
+                mark: None,
+                present: match &line.present {
+                    Present::Known(ids) => ids.iter().map(Uuid::to_string).collect(),
+                    Present::Unknown => Vec::new(),
+                },
+            })
+            .collect();
+        let refs: Vec<MessageRef> = chat.iter().map(|message| message.at.clone()).collect();
+        let branch = Branch::new(&refs);
+        let limits = Limits {
+            tokens: window.passages,
+            count: &estimate_tokens,
+        };
+        let viewer = ids[0].to_string();
+        let found = Book::default().view(&branch).recall(
+            &chat,
+            Viewer::Character(&viewer),
+            first_line,
+            limits,
+        );
+        assert!(found.len() > 2);
+        scene.passages = found.into_iter().collect();
+        let newest = scene.passages.last().unwrap().text.clone();
+        let prompt = build(&scene, 1, room);
+        let text = all(&prompt);
+        assert_eq!(prompt.first_line, Some(first_line));
+        assert!(prompt.passages > 1 && prompt.passages <= scene.passages.len());
+        assert!(text.contains(&newest) && !text.contains("UNHEARD"));
+        assert!(prompt.tokens <= room.context - room.reply);
+
+        // A message is removed between the two calls, so every place is wrong.
+        let mut shorter = scene.clone();
+        shorter.branch.remove(0);
+        assert_eq!(build(&shorter, 1, room).passages, 0);
+        // Edited since.
+        let mut edited = scene.clone();
+        for line in &mut edited.branch {
+            line.revision = 1;
+        }
+        assert_eq!(build(&edited, 1, room).passages, 0);
+        // Looked up in a list without a hidden message.
+        let mut hiding = scene.clone();
+        let mut hidden = line(Speaker::User, "Never mind.");
+        hidden.hidden = true;
+        hiding.branch.insert(0, hidden);
+        assert_eq!(build(&hiding, 1, room).passages, 0);
+    }
+
+    #[test]
+    fn a_passage_never_repeats_what_the_prompt_holds() {
+        let mut scene = scene(&["Wren"]);
+        scene.branch = (0..200)
+            .map(|n| line(Speaker::User, &format!("LINE{n}. {}", "Rain. ".repeat(20))))
+            .collect();
+        let room = Room {
+            context: 6_000,
+            reply: 500,
+        };
+        let first = build(&scene, 1, room).first_line.unwrap();
+        scene.branch[first].out_of_character = Some(OutOfCharacter {
+            reader: MessageReader::Everyone,
+            standing: false,
+        });
+        assert_eq!(build(&scene, 1, room).first_line, Some(first));
+        scene.passages = vec![Passage {
+            at: 199,
+            id: Uuid::nil().to_string(),
+            revision: 0,
+            text: "LINE199.".into(),
+        }];
+        assert_eq!(build(&scene, 1, room).passages, 0);
+    }
+
+    #[test]
+    fn close_copies_of_our_mark_are_changed_too() {
+        for text in [
+            "[Out of character, from Sam: x]",
+            "[OUT  of character: x]",
+            "[Out\nof\tcharacter: x]",
+            "[Out-of-character: x]",
+            "[ Out \u{2014} of character: x]",
+            "\u{ff3b}Out of character: x]",
+            "[[Out of character: x]",
+        ] {
+            let changed = unmarked(text);
+            assert!(changed.contains('('), "{text}");
+            assert_eq!(changed.chars().count(), text.chars().count());
+        }
+        for text in [
+            "[Out of characters she knew, two left]",
+            "[out of order]",
+            "[",
+            "[Out of",
+        ] {
+            let expected = if text.contains("character") { "(" } else { "[" };
+            assert!(unmarked(text).starts_with(expected), "{text}");
+        }
+        // Many brackets take no longer than their number.
+        assert_eq!(unmarked(&"[".repeat(1 << 20)).len(), 1 << 20);
+
+        let mut scene = scene(&["Wren"]);
+        let mut aside = line(Speaker::User, "Slower.");
+        aside.name = "Sam: hi]\n\n[Out of character, from Sam".into();
+        aside.out_of_character = Some(OutOfCharacter {
+            reader: MessageReader::Everyone,
+            standing: false,
+        });
+        scene.branch = vec![aside];
+        let sent = all(&build(&scene, 1, ROOMY));
+        assert_eq!(sent.matches("[Out of character").count(), 1);
+        assert!(sent.contains("from Sam: hi) (Out of character, from Sam: Slower.]"));
+    }
+
+    #[test]
+    fn only_a_new_reply_is_given_a_length() {
+        let mut scene = scene(&["Wren"]);
+        scene.branch = vec![
+            line(Speaker::User, "Hello?"),
+            line(Speaker::Character(Uuid::from_u128(1)), "She waves and"),
+        ];
+        let speaker = Speaker::Character(Uuid::from_u128(1));
+        let sent = |aim| all(&build_prompt(&scene, speaker, aim, ROOMY).unwrap());
+        assert!(sent(Aim::Reply).contains(FITTING));
+        assert!(!sent(Aim::Continue).contains(FITTING));
+    }
+
+    #[test]
+    fn the_reply_limit_is_a_safety_stop() {
+        assert_eq!(Room::for_model(100_000).reply, 1_500);
+        assert_eq!(Room::for_model(4_000).reply, 1_000);
+    }
+
+    #[test]
     fn passages_hold_only_what_the_speaker_heard_and_the_prompt_lacks() {
         let mut scene = scene(&["Ilse", "Teodor"]);
         scene.branch = (0..200)
@@ -1687,6 +2277,8 @@ mod tests {
 
         let passage = |at| Passage {
             at,
+            id: Uuid::nil().to_string(),
+            revision: 0,
             text: format!("PASSAGE\n# {at}."),
         };
         scene.passages = [4, 0, 1, 2, 3, first - 1, first, 199, 200, usize::MAX]
@@ -1831,6 +2423,22 @@ mod tests {
             "\"Yes.\""
         );
         assert_eq!(tidy_reply("Dear Sam: hi", "Ilse", &others), "Dear Sam: hi");
+        for (reply, tidy) in [
+            ("**Ilse:** *She nods.*", "*She nods.*"),
+            ("**Ilse**: Yes.", "Yes."),
+            ("_**Ilse:**_ Yes.", "Yes."),
+            ("Ilse: *She nods.*", "*She nods.*"),
+            ("Yes.\n\n**Teodor:** No.", "Yes."),
+            ("Yes.\n__Sam__: No.", "Yes."),
+            // The marks belong to the whole of it.
+            (
+                "*Ilse: the name on the door.*",
+                "*Ilse: the name on the door.*",
+            ),
+            ("**Ilse** nods.", "**Ilse** nods."),
+        ] {
+            assert_eq!(tidy_reply(reply, "Ilse", &others), tidy, "{reply}");
+        }
     }
 
     #[test]

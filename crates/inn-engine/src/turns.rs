@@ -1,5 +1,6 @@
 //! Who speaks next, and who might walk in.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{STORY_LIMITS, TurnOrder, Turns};
@@ -13,10 +14,23 @@ use crate::text::find_word;
 use crate::work::Work;
 use crate::{Line, Member, Roleplay, Speaker, Style};
 
-/// The most replies in one go that "Let them talk" can ask for.
-const LONGEST_TALK: u32 = 30;
+mod ask;
+
+pub(crate) use ask::{MOST_QUIET, quiet_for_a_while};
+pub use ask::{NextQuestion, ask_who_is_next, read_who_is_next};
+
+/// The limits that a user can set for "Let them talk".
+const SHORTEST_TALK: u32 = 5;
+const LONGEST_TALK: u32 = 100;
+/// The most replies in a strict round.
+const LONGEST_ROUND: u32 = 30;
+/// Models like to end a scene that has just begun, or to turn back to the user, so
+/// in "Let them talk" their word that it is over counts from this reply on.
+const REST_COUNTS_FROM: u32 = 3;
 /// How many earlier replies a new one is compared with.
-const COMPARED: usize = 3;
+const COMPARED: usize = 6;
+/// So many replies in a row by the same two leave the others out.
+const HELD: usize = 6;
 
 /// The replies since the user last wrote, or since they said "Let them talk".
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -25,11 +39,30 @@ const COMPARED: usize = 3;
 pub struct Stretch {
     /// How many there are so far.
     pub replies: u32,
-    /// The number the user asked for with "Let them talk", up to 30. None after
-    /// a message of the user's, where `Turns.most` counts.
+    /// The safety limit for "Let them talk", from 5 to 100. 1 for the single
+    /// reply of someone the user tapped. None after a message of the user's,
+    /// where `Turns.most` counts.
     #[serde(default)]
     #[ts(optional = nullable)]
     pub talk: Option<u32>,
+}
+
+/// How close "Let them talk" is to its limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Left {
+    /// How many replies may follow this one.
+    pub after: u32,
+    pub limit: u32,
+}
+
+impl Left {
+    /// Whether this is one of the replies that should bring the scene to a
+    /// close: the last fifth, from 2 to 5 of them.
+    pub(crate) fn is_near_the_end(self) -> bool {
+        self.after < (self.limit / 5).clamp(2, 5)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -38,9 +71,11 @@ pub struct Stretch {
 pub enum NextTurn {
     Speak {
         speaker: Speaker,
-        /// Whether another reply may follow this one. Goes into the roleplay's
-        /// `more_to_come`.
+        /// Whether another reply may follow whose speaker the model can help to
+        /// choose. Goes into the roleplay's `more_to_come`.
         more: bool,
+        /// Only in "Let them talk". Goes into the roleplay's `left`.
+        left: Option<Left>,
     },
     Stop(StopReason),
 }
@@ -59,42 +94,77 @@ pub enum StopReason {
     Repeats,
     /// Everyone who should answer has.
     Everyone,
-    /// Nobody on stage can speak, or the user picks every speaker.
+    /// Nobody on stage can speak, whomever the user picked is not there, or the
+    /// user picks every speaker.
     NoSpeaker,
 }
 
 /// Who speaks now, or why nobody does. Call it again after every reply, with
-/// what [`crate::ReplyReader`] found at its end.
+/// what [`crate::ReplyReader`] found at its end, or what [`read_who_is_next`]
+/// made of the answer to [`ask_who_is_next`].
+///
+/// Whom the user chose goes before everything but the number. To give just the
+/// one reply they asked for, begin a stretch with `talk` at 1.
 pub fn next_turn(scene: &Roleplay, turns: Turns, stretch: Stretch, said: Option<&str>) -> NextTurn {
     let most = match stretch.talk {
-        Some(most) => most.clamp(1, LONGEST_TALK),
+        Some(0 | 1) => 1,
+        Some(most) => most.clamp(SHORTEST_TALK, LONGEST_TALK),
         None => turns.most.clamp(1, STORY_LIMITS.turns),
     };
+    let choice = Choice::new(scene, turns, stretch);
+    // Without "Let them talk", a strict round is as long as it takes.
+    let round = choice.strict && stretch.talk.is_none();
+    let most = if round { LONGEST_ROUND } else { most };
     let speak = |speaker| NextTurn::Speak {
         speaker,
-        more: stretch.replies + 1 < most,
+        more: stretch.replies + 1 < most && choice.asks_after(speaker),
+        left: stretch.talk.filter(|_| most > 1).map(|_| Left {
+            after: most.saturating_sub(stretch.replies + 1),
+            limit: most,
+        }),
     };
-    if turns.order == TurnOrder::Manual {
-        return NextTurn::Stop(StopReason::NoSpeaker);
+    if stretch.replies > 0 {
+        if round && choice.rounds() > 0 {
+            return NextTurn::Stop(StopReason::Everyone);
+        }
+        if stretch.replies >= most {
+            return NextTurn::Stop(StopReason::Number);
+        }
     }
-    let choice = Choice::new(scene, turns, stretch);
-    if choice.ready.is_empty() && scene.style == Style::Cast {
+    if let Some(chosen) = scene.chosen {
+        return match (scene.style, chosen) {
+            (_, Speaker::User) => NextTurn::Stop(StopReason::User),
+            // The prompt says whom it is about.
+            (Style::Narrator, _) => speak(Speaker::Narrator),
+            (Style::Cast, Speaker::Character(id)) if scene.is_on_stage(id) => speak(chosen),
+            (Style::Cast, _) => NextTurn::Stop(StopReason::NoSpeaker),
+        };
+    }
+    if turns.order == TurnOrder::Manual || (choice.ready.is_empty() && scene.style == Style::Cast) {
         return NextTurn::Stop(StopReason::NoSpeaker);
     }
 
     let mut called = None;
-    if stretch.replies > 0 {
-        if stretch.replies >= most {
-            return NextTurn::Stop(StopReason::Number);
-        }
-        if repeats(scene) {
-            return NextTurn::Stop(StopReason::Repeats);
-        }
+    // In a strict round, everyone speaks once whatever is said.
+    let first_round = choice.strict && choice.rounds() == 0;
+    if stretch.replies > 0 && !first_round && repeats(scene) {
+        return NextTurn::Stop(StopReason::Repeats);
+    }
+    if stretch.replies > 0 && choice.listens() {
+        let too_soon = stretch.talk.is_some() && stretch.replies < REST_COUNTS_FROM;
         match said.and_then(|name| choice.understand(name)) {
+            Some(Said::User) if too_soon && scene.others_to_talk_to() => {}
             Some(Said::User) => return NextTurn::Stop(StopReason::User),
+            Some(Said::Nobody) if too_soon => {}
             Some(Said::Nobody) => return NextTurn::Stop(StopReason::Rest),
+            Some(Said::Next(_)) if choice.strict => {}
             Some(Said::Next(speaker)) => called = Some(speaker),
+            // "Let them talk" has a better way to find out: `ask_who_is_next`.
+            None if stretch.talk.is_some() => {}
             None if asks_the_user(scene) => return NextTurn::Stop(StopReason::User),
+            None if choice.all_named_have_answered() => {
+                return NextTurn::Stop(StopReason::Everyone);
+            }
             None => {}
         }
     }
@@ -114,7 +184,10 @@ struct Choice<'a> {
     scene: &'a Roleplay,
     turns: Turns,
     stretch: Stretch,
-    /// Members on stage who are not muted.
+    /// Everyone speaks once in each round, in order.
+    strict: bool,
+    /// Members on stage who are not muted, in the order of the cast. A strict
+    /// round without a message of the user's goes on after whoever spoke last.
     ready: Vec<&'a Member>,
     last_speaker: Option<Uuid>,
     /// Who spoke in this stretch, the newest first.
@@ -127,13 +200,23 @@ impl<'a> Choice<'a> {
             Speaker::Character(id) => Some(id),
             _ => None,
         };
+        let strict = turns.order == TurnOrder::List && scene.style == Style::Cast;
+        let mut before = scene.story().rev().skip(stretch.replies as usize);
+        let begin = before
+            .next()
+            .filter(|_| strict)
+            .and_then(|(_, line)| character(line))
+            .and_then(|id| scene.cast.iter().position(|member| member.id == id))
+            .map_or(0, |at| at + 1);
+        let (earlier, later) = scene.cast.split_at(begin);
         Self {
             scene,
             turns,
             stretch,
-            ready: scene
-                .cast
+            strict,
+            ready: later
                 .iter()
+                .chain(earlier)
                 .filter(|member| member.on_stage() && !member.muted)
                 .collect(),
             last_speaker: scene
@@ -146,6 +229,45 @@ impl<'a> Choice<'a> {
                 .take(stretch.replies as usize)
                 .filter_map(|(_, line)| character(line))
                 .collect(),
+        }
+    }
+
+    fn times(&self, member: &Member) -> usize {
+        let spoken = self.spoken.iter();
+        spoken.filter(|id| **id == member.id).count()
+    }
+
+    /// How often everyone has spoken in this stretch.
+    fn rounds(&self) -> usize {
+        let times = self.ready.iter().map(|member| self.times(member));
+        times.min().unwrap_or_default()
+    }
+
+    /// Whether what the last reply says about going on counts now. In a strict
+    /// order it does only when it closes a round.
+    fn listens(&self) -> bool {
+        let closed_a_round = || {
+            let last = self.spoken.first();
+            let last = last.and_then(|id| self.ready.iter().find(|member| member.id == *id));
+            last.is_some_and(|last| self.times(last) == self.rounds())
+        };
+        !self.strict || closed_a_round()
+    }
+
+    /// Whether to ask the model of this speaker who comes next.
+    fn asks_after(&self, speaker: Speaker) -> bool {
+        let rounds = self.rounds();
+        let closes_a_round = || {
+            self.ready.iter().all(|member| {
+                let speaks = Speaker::Character(member.id) == speaker;
+                speaks == (self.times(member) == rounds)
+            })
+        };
+        match self.turns.order {
+            _ if self.scene.style == Style::Narrator => true,
+            TurnOrder::Manual => false,
+            TurnOrder::List => self.stretch.talk.is_some() && closes_a_round(),
+            TurnOrder::Natural | TurnOrder::Pooled => true,
         }
     }
 
@@ -175,10 +297,9 @@ impl<'a> Choice<'a> {
         if self.scene.style == Style::Narrator {
             return (name == "narrator").then_some(Said::Next(Speaker::Narrator));
         }
-        let mut named = self
-            .may_speak()
-            .into_iter()
-            .filter(|member| is(member.name()) || is(&member.card.name));
+        let mut named = self.may_speak().into_iter().filter(|member| {
+            is(member.name()) || is(&member.card.name) || is(&member.id.to_string())
+        });
         match (named.next(), named.next()) {
             (Some(member), None) => Some(Said::Next(Speaker::Character(member.id))),
             _ => None,
@@ -199,21 +320,16 @@ impl<'a> Choice<'a> {
             TurnOrder::Manual => None,
             TurnOrder::Natural => self
                 .called_for(&may_speak)
-                .or_else(|| by_talkativeness(&may_speak, &mut random)),
+                .or_else(|| self.by_talkativeness(&may_speak, &mut random)),
             TurnOrder::List | TurnOrder::Pooled => {
-                let times = |member: &Member| {
-                    let spoken = self.spoken.iter();
-                    spoken.filter(|id| **id == member.id).count()
-                };
                 // A new round begins only while the user lets them talk.
-                let round = self.ready.iter().map(|member| times(member)).min()?;
-                if round > 0 && self.stretch.talk.is_none() {
+                if self.rounds() > 0 && self.stretch.talk.is_none() {
                     return None;
                 }
-                let fewest = may_speak.iter().map(|member| times(member)).min()?;
+                let fewest = may_speak.iter().map(|member| self.times(member)).min()?;
                 let left: Vec<&Member> = may_speak
                     .into_iter()
-                    .filter(|member| times(member) == fewest)
+                    .filter(|member| self.times(member) == fewest)
                     .collect();
                 match self.turns.order {
                     TurnOrder::List => left.first().copied(),
@@ -225,12 +341,19 @@ impl<'a> Choice<'a> {
     }
 
     /// The first one named who has not spoken since. Looks at the replies of
-    /// this stretch and at the message that they answer.
+    /// this stretch and at the message that they answer. Two who have kept the
+    /// conversation to themselves do not bring in each other.
     fn called_for(&self, may_speak: &[&'a Member]) -> Option<&'a Member> {
+        let quiet = self.scene.left_out();
+        let may_speak: Vec<&Member> = may_speak
+            .iter()
+            .copied()
+            .filter(|member| quiet.is_empty() || quiet.iter().any(|other| other.id == member.id))
+            .collect();
         let mut since: Vec<Uuid> = Vec::new();
         let lines = self.stretch.replies as usize + 1;
         for (_, line) in self.scene.story().rev().take(lines) {
-            let named = named_in(line, &self.scene.cast)
+            let named = named_in(&line.text, &self.scene.cast)
                 .into_iter()
                 .filter(|id| !since.contains(id))
                 .find_map(|id| may_speak.iter().find(|member| member.id == id));
@@ -243,37 +366,112 @@ impl<'a> Choice<'a> {
         }
         None
     }
-}
 
-fn by_talkativeness<'a>(members: &[&'a Member], random: &mut Random) -> Option<&'a Member> {
-    let total: f64 = members.iter().map(|m| m.card.talkativeness()).sum();
-    let mut left = random.fraction() * total;
-    let drawn = members.iter().find(|member| {
-        left -= member.card.talkativeness();
-        left < 0.0
-    });
-    match drawn {
-        Some(member) => Some(member),
-        None if members.is_empty() => None,
-        None => Some(members[random.below(members.len())]),
+    /// Draws one. Whoever has been quiet for longer is likelier.
+    fn by_talkativeness(&self, members: &[&'a Member], random: &mut Random) -> Option<&'a Member> {
+        let weights: Vec<f64> = members
+            .iter()
+            .map(|member| {
+                let story = self.scene.story().rev();
+                let mut replies = story.filter(|(_, line)| line.from != Speaker::User);
+                let since = replies.position(|(_, line)| line.from == from(member));
+                let longest = self.ready.len();
+                let quiet = since.map_or(longest, |since| (since + 1).min(longest));
+                member.card.talkativeness() * quiet as f64
+            })
+            .collect();
+        let mut left = random.fraction() * weights.iter().sum::<f64>();
+        let drawn = weights.iter().position(|weight| {
+            left -= weight;
+            left < 0.0
+        });
+        match drawn {
+            Some(at) => Some(members[at]),
+            None if members.is_empty() => None,
+            None => Some(members[random.below(members.len())]),
+        }
+    }
+
+    /// Whether the user's message named someone who can speak, and all of those
+    /// have.
+    fn all_named_have_answered(&self) -> bool {
+        let mut story = self.scene.story().rev();
+        let message = story.nth(self.stretch.replies as usize);
+        let Some((_, message)) = message.filter(|(_, line)| line.from == Speaker::User) else {
+            return false;
+        };
+        let mut named = named_in(&message.text, &self.scene.cast);
+        named.retain(|id| self.ready.iter().any(|member| member.id == *id));
+        self.turns.order == TurnOrder::Natural
+            && !named.is_empty()
+            && named.iter().all(|id| self.spoken.contains(id))
     }
 }
 
-/// Whether the last paragraph names the persona and closes with a question.
+fn from(member: &Member) -> Speaker {
+    Speaker::Character(member.id)
+}
+
+impl Roleplay {
+    /// Members on stage who may take turns.
+    pub(crate) fn who_can_speak(&self) -> impl Iterator<Item = &Member> {
+        let stage = self.cast.iter().filter(|member| member.on_stage());
+        stage.filter(|member| !member.muted)
+    }
+
+    /// Whether the characters can talk without the user.
+    pub(crate) fn others_to_talk_to(&self) -> bool {
+        self.who_can_speak().nth(1).is_some()
+    }
+
+    /// Those who could speak but have not while two others kept the conversation
+    /// to themselves, the longest quiet first. Empty if nobody does that.
+    pub(crate) fn left_out(&self) -> Vec<&Member> {
+        let mut story = self.story().rev().map(|(_, line)| line.from);
+        let mut holding: Vec<Speaker> = Vec::new();
+        for from in story.by_ref().take(HELD) {
+            if !matches!(from, Speaker::Character(_)) {
+                return Vec::new();
+            }
+            if !holding.contains(&from) {
+                holding.push(from);
+            }
+        }
+        if holding.len() > 2 || self.story().nth(HELD - 1).is_none() {
+            return Vec::new();
+        }
+        let mut quiet: Vec<&Member> = self
+            .who_can_speak()
+            .filter(|member| !holding.contains(&from(member)))
+            .collect();
+        quiet.sort_by_key(|member| {
+            let mut story = self.story().rev();
+            let since = story.position(|(_, line)| line.from == from(member));
+            Reverse(since.unwrap_or(usize::MAX))
+        });
+        quiet
+    }
+}
+
+/// Whether the last question of the last paragraph is for the persona: they are
+/// named up to there, and nobody else on stage is.
 fn asks_the_user(scene: &Roleplay) -> bool {
     let Some((_, line)) = scene.story().next_back() else {
         return false;
     };
-    let text = line.text.trim().to_lowercase();
-    let last = text.lines().next_back().unwrap_or_default();
-    let closes = last
-        .trim_end_matches(|c: char| !c.is_alphanumeric() && !"?\u{ff1f}\u{61f}".contains(c))
-        .ends_with(['?', '\u{ff1f}', '\u{61f}']);
+    let last = line.text.trim().lines().next_back().unwrap_or_default();
+    let Some(end) = last.rfind(['?', '\u{ff1f}', '\u{61f}']) else {
+        return false;
+    };
+    let question = last[..end].to_lowercase();
     let name = scene.persona.name.trim().to_lowercase();
-    closes
+    let someone_else = named_in(last, &scene.cast)
+        .into_iter()
+        .any(|id| line.from != Speaker::Character(id) && scene.is_on_stage(id));
+    !someone_else
         && std::iter::once(name.as_str())
             .chain(name_words(&name))
-            .any(|name| find_word(last, name).is_some())
+            .any(|name| find_word(&question, name).is_some())
 }
 
 /// Whether the newest reply says almost the same as one just before it.
@@ -338,7 +536,7 @@ pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
     let Some((_, line)) = scene.story().next_back() else {
         return Vec::new();
     };
-    let named = named_in(line, &scene.cast);
+    let named = named_in(&line.text, &scene.cast);
     let away = |id: &Uuid| {
         scene
             .cast
@@ -377,8 +575,8 @@ pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
 /// A full name or nickname always counts. One word of a longer name counts if
 /// nobody else in the cast shares it, so "Captain" alone calls no one when
 /// there are two captains.
-pub(crate) fn named_in(line: &Line, cast: &[Member]) -> Vec<Uuid> {
-    let text = line.text.to_lowercase();
+pub(crate) fn named_in(text: &str, cast: &[Member]) -> Vec<Uuid> {
+    let text = text.to_lowercase();
     let names: Vec<[String; 2]> = cast
         .iter()
         .map(|member| [&member.card.name, member.name()].map(|name| name.trim().to_lowercase()))
@@ -464,13 +662,14 @@ mod tests {
             replies: 1,
             talk: None,
         };
-        next_turn(&scene, turns(TurnOrder::List, 9), stretch, said)
+        next_turn(&scene, turns(TurnOrder::Natural, 9), stretch, said)
     }
 
     fn speaks(n: u128) -> NextTurn {
         NextTurn::Speak {
             speaker: Speaker::Character(id(n)),
             more: true,
+            left: None,
         }
     }
 
@@ -480,9 +679,14 @@ mod tests {
         let text = "Teodor, ask Ilse. Mindful of the catilse, captain!";
         scene.branch = vec![line(Speaker::User, text)];
         let (spoken, reason) = run(&scene, turns(TurnOrder::Natural, 3), None);
-        assert_eq!((&spoken[..2], reason), (&[2, 1][..], StopReason::Number));
-        assert_eq!(spoken.len(), 3);
-        assert_eq!(run(&scene, turns(TurnOrder::Natural, 3), None).0, spoken);
+        // Everyone who was asked has answered, so nobody else joins in.
+        assert_eq!((spoken, reason), (vec![2, 1], StopReason::Everyone));
+        // Those who cannot speak are not waited for.
+        scene.cast[0].muted = true;
+        let (spoken, reason) = run(&scene, turns(TurnOrder::Natural, 3), None);
+        assert_eq!((spoken, reason), (vec![2], StopReason::Everyone));
+        let (spoken, _) = run(&scene, turns(TurnOrder::Natural, 3), Some(5));
+        assert_eq!(spoken.len(), 5);
     }
 
     #[test]
@@ -539,8 +743,8 @@ mod tests {
         pooled.sort_unstable();
         assert_eq!((pooled, reason), (vec![1, 2, 3], everyone));
         // Let them talk, and the rounds go on.
-        let talk = run(&scene, list, Some(7));
-        assert_eq!(talk, (vec![1, 2, 3, 1, 2, 3, 1], StopReason::Number));
+        let talk = run(&scene, list, Some(5));
+        assert_eq!(talk, (vec![1, 2, 3, 1, 2], StopReason::Number));
     }
 
     #[test]
@@ -548,14 +752,14 @@ mod tests {
         let mut scene = scene(&["Ilse", "Teodor"]);
         scene.branch = vec![line(Speaker::Character(id(1)), "Ilse is my name.")];
         let list = turns(TurnOrder::List, 9);
-        assert_eq!(run(&scene, list, Some(3)).0, [2, 1, 2]);
+        assert_eq!(run(&scene, list, Some(5)).0, [2, 1, 2, 1, 2]);
         let repeat = Turns {
             repeat: true,
             ..list
         };
-        assert_eq!(run(&scene, repeat, Some(3)).0, [1, 2, 1]);
+        assert_eq!(run(&scene, repeat, Some(5)).0, [2, 1, 2, 1, 2]);
         scene.cast.pop();
-        assert_eq!(run(&scene, list, Some(3)).0, [1, 1, 1]);
+        assert_eq!(run(&scene, list, Some(5)).0, [1; 5]);
         // One reply to the user, in every order.
         for order in [TurnOrder::Natural, TurnOrder::List, TurnOrder::Pooled] {
             let one = (vec![1], StopReason::Everyone);
@@ -574,7 +778,8 @@ mod tests {
             (u32::MAX, None, 10),
             (3, Some(10), 10),
             (3, Some(0), 1),
-            (3, Some(u32::MAX), 30),
+            (3, Some(3), 5),
+            (3, Some(u32::MAX), 100),
         ] {
             assert_eq!(run(&scene, natural(most), talk).0.len(), length);
         }
@@ -599,10 +804,11 @@ mod tests {
         scene.style = Style::Narrator;
         let list = turns(TurnOrder::List, 3);
         assert_eq!(run(&scene, list, None).0, [0]);
-        assert_eq!(run(&scene, list, Some(4)).0, [0; 4]);
+        assert_eq!(run(&scene, list, Some(5)).0, [0; 5]);
         let go_on = NextTurn::Speak {
             speaker: Speaker::Narrator,
             more: true,
+            left: None,
         };
         assert_eq!(after(&scene, "Hm.", Some("Narrator")), go_on);
         let stop = NextTurn::Stop(StopReason::Everyone);
@@ -623,10 +829,227 @@ mod tests {
         }
         // Away, unknown, or whoever just spoke: as if it had said nothing.
         for said in ["Wren", "Mara", "Ilse", ""] {
-            assert_eq!(after(&scene, "Hm.", Some(said)), speaks(2), "{said}");
+            let next = after(&scene, "Hm, Teodor.", Some(said));
+            assert_eq!(next, speaks(2), "{said}");
         }
         scene.cast[2].card.name = "Teodor".into();
-        assert_eq!(after(&scene, "Hm.", Some("Teodor")), speaks(2));
+        assert_eq!(after(&scene, "Hm.", Some(" osric ")), speaks(3));
+    }
+
+    #[test]
+    fn a_strict_round_gives_everyone_one_turn() {
+        let mut scene = scene(&["Ilse", "Teodor", "Osric", "Wren", "Mara"]);
+        scene.branch = vec![line(Speaker::User, "Mara? Wren?")];
+        let list = turns(TurnOrder::List, 2);
+        let everyone = (vec![1, 2, 3, 4, 5], StopReason::Everyone);
+        assert_eq!(run(&scene, list, None), everyone);
+        // Whatever a reply says, and the model is not asked who is next.
+        scene.branch.push(line(Speaker::Character(id(1)), "Sam?"));
+        for said in ["user", "nobody", "Mara"] {
+            let stretch = Stretch {
+                replies: 1,
+                talk: None,
+            };
+            let next = next_turn(&scene, list, stretch, Some(said));
+            let teodor = NextTurn::Speak {
+                speaker: Speaker::Character(id(2)),
+                more: false,
+                left: None,
+            };
+            assert_eq!(next, teodor);
+        }
+        // "Let them talk" goes on after whoever spoke last, up to its number.
+        let talk = run(&scene, list, Some(7));
+        assert_eq!(talk, (vec![2, 3, 4, 5, 1, 2, 3], StopReason::Number));
+    }
+
+    #[test]
+    fn letting_them_talk_ends_by_itself() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.branch = [1, 2, 1, 2]
+            .map(|n| line(Speaker::Character(id(n)), "Hm."))
+            .to_vec();
+        let next = |order, replies, said| {
+            let stretch = Stretch {
+                replies,
+                talk: Some(30),
+            };
+            next_turn(&scene, turns(order, 3), stretch, said)
+        };
+        let rest = NextTurn::Stop(StopReason::Rest);
+        for order in [TurnOrder::Natural, TurnOrder::Pooled] {
+            for replies in [1, 2] {
+                let next = next(order, replies, Some("nobody"));
+                assert!(matches!(next, NextTurn::Speak { more: true, .. }));
+            }
+            assert_eq!(next(order, 3, Some("nobody")), rest);
+            let user = |replies| next(order, replies, Some("user"));
+            assert!(matches!(user(2), NextTurn::Speak { .. }));
+            assert_eq!(user(3), NextTurn::Stop(StopReason::User));
+        }
+        // In a strict order, only at the end of a round. The model is asked in
+        // the reply that closes it.
+        let list = TurnOrder::List;
+        let asked = |next| match next {
+            NextTurn::Speak { more, .. } => Some(more),
+            NextTurn::Stop(_) => None,
+        };
+        assert_eq!(asked(next(list, 0, None)), Some(false));
+        assert_eq!(asked(next(list, 1, Some("user"))), Some(true));
+        assert_eq!(asked(next(list, 2, Some("Teodor"))), Some(false));
+        assert_eq!(asked(next(list, 3, Some("nobody"))), Some(true));
+        assert_eq!(next(list, 4, Some("nobody")), rest);
+        assert!(matches!(
+            next(list, 2, Some("user")),
+            NextTurn::Speak { .. }
+        ));
+        assert_eq!(
+            next(list, 4, Some("user")),
+            NextTurn::Stop(StopReason::User)
+        );
+        // Nobody else is there to talk to.
+        scene.cast[1].muted = true;
+        let stretch = Stretch {
+            replies: 1,
+            talk: Some(30),
+        };
+        let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, Some("user"));
+        assert_eq!(next, NextTurn::Stop(StopReason::User));
+    }
+
+    #[test]
+    fn two_cannot_keep_the_conversation_by_naming_each_other() {
+        let mut scene = scene(&["Ilse", "Teodor", "Osric", "Wren"]);
+        scene.cast[3].muted = true;
+        let hm = |n: u128| {
+            let other = ["Teodor", "Ilse"][n as usize - 1];
+            line(Speaker::Character(id(n)), &format!("Hm, {other}."))
+        };
+        scene.branch = [1, 2, 1, 2, 1].map(hm).to_vec();
+        let who = |scene: &Roleplay, seed, said| {
+            let mut scene = scene.clone();
+            scene.turn_seed = seed;
+            let stretch = Stretch {
+                replies: scene.branch.len() as u32,
+                talk: Some(30),
+            };
+            match next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, said) {
+                NextTurn::Speak { speaker, .. } => speaker,
+                stop => panic!("{stop:?}"),
+            }
+        };
+        let is = |n| Speaker::Character(id(n));
+        // Five replies are not enough for that.
+        assert!(scene.left_out().is_empty());
+        assert!((0..50).all(|seed| who(&scene, seed, None) == is(2)));
+        scene.branch.push(hm(2));
+        let left_out: Vec<Uuid> = scene.left_out().iter().map(|m| m.id).collect();
+        assert_eq!(left_out, [id(3)]);
+        let osric = (0..200).filter(|seed| who(&scene, *seed, None) == is(3));
+        assert!((100..190).contains(&osric.count()));
+        // The model's own line still counts, and so does the name of the third.
+        assert!((0..50).all(|seed| who(&scene, seed, Some("Ilse")) == is(1)));
+        scene.branch[5].text = "Hm, Ilse. Osric?".into();
+        assert!((0..50).all(|seed| who(&scene, seed, None) == is(3)));
+        // Not after a message of the user's.
+        scene.branch[2].from = Speaker::User;
+        assert!(scene.left_out().is_empty());
+    }
+
+    #[test]
+    fn the_last_fifth_is_near_the_end() {
+        let near = |limit| {
+            let all = (0..limit).map(|after| Left { after, limit });
+            all.filter(|left| left.is_near_the_end()).count()
+        };
+        assert_eq!([5, 12, 15, 30, 100].map(near), [2, 2, 3, 5, 5]);
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        scene.branch = vec![line(Speaker::Character(id(1)), "Hm.")];
+        for (talk, expected) in [
+            (None, None),
+            (Some(1), None),
+            (
+                Some(30),
+                Some(Left {
+                    after: 29,
+                    limit: 30,
+                }),
+            ),
+        ] {
+            let stretch = Stretch { replies: 0, talk };
+            let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
+            assert!(matches!(next, NextTurn::Speak { left, .. } if left == expected));
+        }
+    }
+
+    #[test]
+    fn a_strict_round_of_a_crowd_ends_at_the_limit() {
+        let names: Vec<String> = (0..40).map(|n| format!("Townsperson{n}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut scene = scene(&names);
+        scene.branch = vec![line(Speaker::User, "Good evening.")];
+        let (spoken, reason) = run(&scene, turns(TurnOrder::List, 3), None);
+        assert_eq!((spoken.len(), reason), (30, StopReason::Number));
+    }
+
+    #[test]
+    fn the_users_choice_goes_before_everything_but_the_number() {
+        let mut scene = scene(&["Ilse", "Teodor", "Osric", "Wren"]);
+        scene.cast[2].muted = true;
+        scene.cast[3].place = Presence::Away;
+        let said = "She sets the lamp on the sill. Coming, Sam?";
+        scene.branch = vec![
+            line(Speaker::Character(id(2)), said),
+            line(Speaker::Character(id(1)), said),
+        ];
+        let at = |replies, talk| Stretch { replies, talk };
+        for order in [
+            TurnOrder::Natural,
+            TurnOrder::List,
+            TurnOrder::Pooled,
+            TurnOrder::Manual,
+        ] {
+            // Whoever just spoke, and one who is muted.
+            for n in [1, 3] {
+                scene.chosen = Some(Speaker::Character(id(n)));
+                for said in [None, Some("user"), Some("nobody"), Some("Teodor")] {
+                    let next = next_turn(&scene, turns(order, 9), at(1, None), said);
+                    let NextTurn::Speak { speaker, .. } = next else {
+                        panic!("{next:?}");
+                    };
+                    assert_eq!(Some(speaker), scene.chosen);
+                }
+                let next = next_turn(&scene, turns(order, 9), at(1, Some(1)), None);
+                assert_eq!(next, NextTurn::Stop(StopReason::Number));
+            }
+            for (chosen, reason) in [
+                (Speaker::Character(id(4)), StopReason::NoSpeaker),
+                (Speaker::Character(id(9)), StopReason::NoSpeaker),
+                (Speaker::User, StopReason::User),
+            ] {
+                scene.chosen = Some(chosen);
+                let next = next_turn(&scene, turns(order, 9), at(0, None), None);
+                assert_eq!(next, NextTurn::Stop(reason));
+            }
+        }
+        // One extra turn costs nobody theirs in a strict round.
+        scene.cast[2].muted = false;
+        scene.chosen = None;
+        scene.branch = [0, 1, 1]
+            .map(|n| match n {
+                0 => line(Speaker::User, "Hello."),
+                n => line(Speaker::Character(id(n)), "Hm."),
+            })
+            .to_vec();
+        let list = turns(TurnOrder::List, 1);
+        for (replies, n) in [(2, 2), (3, 3)] {
+            let next = next_turn(&scene, list, at(replies, None), None);
+            assert!(matches!(next, NextTurn::Speak { speaker, .. }
+                if speaker == Speaker::Character(id(n))));
+            scene.branch.push(line(Speaker::Character(id(n)), "Hm."));
+        }
+        let next = next_turn(&scene, list, at(4, None), None);
+        assert_eq!(next, NextTurn::Stop(StopReason::Everyone));
     }
 
     #[test]
@@ -638,6 +1061,8 @@ mod tests {
             "Rain.\n\n\"And you, Sam?\"",
             "*She turns.* \"Sam Carter, are you coming?\"*",
             "Sam\u{ff1f}",
+            "\"What about you, Sam?\" She waits for the answer.",
+            "Ilse turns to Sam. \"Coming?\"",
         ] {
             assert_eq!(after(&scene, reply, None), stop, "{reply}");
         }
@@ -646,11 +1071,24 @@ mod tests {
             "\"Coming, Teodor?\"",
             "Sam nods.",
             "The same?",
+            "\"Teodor, did Sam pay for the room?\"",
+            "\"Why not?\" Sam nods.",
         ] {
             assert_eq!(after(&scene, reply, None), speaks(2), "{reply}");
         }
         // The model knows better.
         assert_eq!(after(&scene, "\"Sam?\"", Some("Teodor")), speaks(2));
+        // "Let them talk" asks the model instead of guessing.
+        scene.branch = [1, 2, 1]
+            .map(|n| line(Speaker::Character(id(n)), "\"Coming, Sam?\""))
+            .to_vec();
+        scene.branch[2].text = "\"And you, Sam?\"".into();
+        let stretch = Stretch {
+            replies: 3,
+            talk: Some(30),
+        };
+        let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
+        assert!(matches!(next, NextTurn::Speak { .. }));
     }
 
     #[test]
@@ -676,8 +1114,10 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut scene = scene(&names);
         scene.branch = vec![line(Speaker::User, "Good evening, Townsperson140!")];
-        let speakers = run(&scene, turns(TurnOrder::Natural, 3), None).0;
-        assert_eq!((speakers.len(), speakers[0]), (3, 141));
+        let natural = turns(TurnOrder::Natural, 3);
+        assert_eq!(run(&scene, natural, None).0, [141]);
+        scene.branch[0].text = "Good evening!".into();
+        assert_eq!(run(&scene, natural, None).0.len(), 3);
     }
 
     #[test]

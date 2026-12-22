@@ -1,8 +1,9 @@
 //! The roleplay engine. Values cross as JSON text, and `web/src/engine` gives
 //! them types. A failure throws the error as JSON text.
 
+use inn_engine::story::Audience;
 use inn_engine::{
-    Aim, Audience, Card, ImportedChat, Lorebook, Macros, ModelRef, Roleplay, Room, Speaker,
+    Aim, Card, ImportedChat, Lorebook, Macros, ModelRef, NextQuestion, Roleplay, Room, Speaker,
     Stretch, Turns,
 };
 use serde::de::DeserializeOwned;
@@ -64,6 +65,22 @@ pub fn next_turn(scene: &str, turns: &str, stretch: &str, said: Option<String>) 
     ))
 }
 
+/// Null if there is nothing to ask.
+#[wasm_bindgen(js_name = askWhoIsNext)]
+pub fn ask_who_is_next(scene: &str, turns: &str, stretch: &str) -> Answer {
+    write(&inn_engine::ask_who_is_next(
+        &read::<Roleplay>(scene)?,
+        read::<Turns>(turns)?,
+        read::<Stretch>(stretch)?,
+    ))
+}
+
+#[wasm_bindgen(js_name = readWhoIsNext)]
+pub fn read_who_is_next(question: &str, answer: &str) -> Result<Option<String>, String> {
+    let question: NextQuestion = read(question)?;
+    Ok(inn_engine::read_who_is_next(&question, answer).map(str::to_owned))
+}
+
 #[wasm_bindgen]
 pub fn arrivals(scene: &str) -> Answer {
     write(&inn_engine::arrivals(&read::<Roleplay>(scene)?))
@@ -100,6 +117,11 @@ pub fn window(scene: &str, turn: &str) -> Answer {
     write(&inn_engine::window(&scene, turn.speaker, turn.aim, turn.room).map_err(failed)?)
 }
 
+#[wasm_bindgen(js_name = roomForModel)]
+pub fn room_for_model(context: usize) -> Answer {
+    write(&Room::for_model(context))
+}
+
 #[wasm_bindgen(js_name = buildPrompt)]
 pub fn build_prompt(scene: &str, turn: &str) -> Answer {
     let turn: Turn = read(turn)?;
@@ -129,12 +151,20 @@ pub fn estimate_tokens(text: &str) -> usize {
     inn_engine::estimate_tokens(text)
 }
 
-/// Positions in the branch of the messages that may be sent to `audience`.
+/// Positions in the branch of the messages that may be sent to the model that
+/// writes as `audience`, or of the whole story for a request that is nobody's
+/// voice.
 #[wasm_bindgen(js_name = messagesFor)]
-pub fn messages_for(scene: &str, audience: &str) -> Answer {
+pub fn messages_for(scene: &str, audience: Option<String>) -> Answer {
     let scene: Roleplay = read(scene)?;
-    let messages = scene.messages_for(read::<Audience>(audience)?);
-    write(&messages.map(|(at, _)| at).collect::<Vec<_>>())
+    let messages: Vec<usize> = match audience {
+        Some(audience) => scene
+            .messages_for(read::<Audience>(&audience)?)
+            .map(|(at, _)| at)
+            .collect(),
+        None => scene.story().map(|(at, _)| at).collect(),
+    };
+    write(&messages)
 }
 
 #[wasm_bindgen(js_name = answersOutOfCharacter)]
@@ -154,8 +184,12 @@ pub struct ReplyReader(inn_engine::ReplyReader);
 #[wasm_bindgen]
 impl ReplyReader {
     #[wasm_bindgen(constructor)]
-    pub fn new(speaker: &str) -> Self {
-        Self(inn_engine::ReplyReader::new(speaker))
+    pub fn new(scene: &str, speaker: &str) -> Result<Self, String> {
+        let speaker = read::<Speaker>(speaker)?;
+        Ok(Self(inn_engine::ReplyReader::new(
+            &read::<Roleplay>(scene)?,
+            speaker,
+        )))
     }
 
     pub fn push(&mut self, piece: &str) -> String {
@@ -208,7 +242,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             next,
-            format!(r#"{{"speak":{{"speaker":{{"character":"{id}"}},"more":true}}}}"#)
+            format!(r#"{{"speak":{{"speaker":{{"character":"{id}"}},"more":true,"left":null}}}}"#)
         );
     }
 

@@ -2,7 +2,10 @@
 
 use uuid::Uuid;
 
-use crate::{Card, Line, Member, Persona, Presence, Present, Roleplay, Speaker, Stamps, Style};
+use crate::{
+    Card, Line, Member, Persona, Presence, Present, ReplyLength, Roleplay, Speaker, Stamps, Style,
+    Wordiness,
+};
 
 pub fn member(id: u128, name: &str) -> Member {
     Member {
@@ -15,6 +18,8 @@ pub fn member(id: u128, name: &str) -> Member {
         brief: Some(format!("BRIEF-{name} wears a grey coat.\nCarries a lamp.")),
         place: Presence::Stage,
         muted: false,
+        length: None,
+        wordiness: Wordiness::Usual,
     }
 }
 
@@ -43,7 +48,10 @@ pub fn scene(names: &[&str]) -> Roleplay {
         stamps: Stamps::Off,
         chat_seed: 1,
         turn_seed: 1,
+        length: ReplyLength::FitsTheMoment,
+        chosen: None,
         more_to_come: false,
+        left: None,
     }
 }
 

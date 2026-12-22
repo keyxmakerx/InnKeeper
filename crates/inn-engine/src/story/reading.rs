@@ -2,10 +2,14 @@
 //! sends from here.
 
 use inn_protocol::{Piece, Reader, Section};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 /// Whom a model writes as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
 pub enum Audience {
     /// One character, by the id of their piece.
     Character(Uuid),

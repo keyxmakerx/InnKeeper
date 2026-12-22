@@ -55,6 +55,5 @@ pub use book::{
     Book, Change, Edit, Fact, Kind, Knowers, MessageRef, Note, Record, Run, Touched, Wording,
 };
 pub use choose::{Chosen, Moment, Viewer};
-pub use recall::Passage;
 pub use request::{Limits, MAX_TRIES, Message, Pending, PieceRef, Request};
 pub use view::{Branch, Cue, Mark, Remembered, Settings, Version, View};

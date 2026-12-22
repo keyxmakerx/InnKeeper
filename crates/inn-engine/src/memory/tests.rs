@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::*;
+use crate::Passage;
 
 const PLENTY: Limits<'static> = Limits {
     tokens: 12_000,

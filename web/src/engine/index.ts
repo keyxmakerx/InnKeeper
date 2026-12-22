@@ -20,6 +20,7 @@ import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
 import type { Roleplay } from "./types/Roleplay";
 import type { Speaker } from "./types/Speaker";
+import type { NextQuestion } from "./types/NextQuestion";
 import type { NextTurn } from "./types/NextTurn";
 import type { ReplyEnd } from "./types/ReplyEnd";
 import type { Stretch } from "./types/Stretch";
@@ -77,6 +78,20 @@ export const nextTurn = (
   said: string | null = null,
 ) => answer<NextTurn>(() => core.nextTurn(json(scene), json(turns), json(stretch), said));
 
+/**
+ * A small question for the AI service that wrote the last reply, for when
+ * `readReply` found no `next` in "Let them talk". Null if there is nothing to
+ * ask.
+ */
+export const askWhoIsNext = (scene: Roleplay, turns: Turns, stretch: Stretch) =>
+  answer<NextQuestion | null>(() =>
+    core.askWhoIsNext(json(scene), json(turns), json(stretch)),
+  );
+
+/** What `nextTurn` takes as `said`. Null if the answer makes no sense. */
+export const readWhoIsNext = (question: NextQuestion, reply: string): string | null =>
+  run(() => core.readWhoIsNext(json(question), reply)) ?? null;
+
 /** Members off stage whom the last message calls for. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
 
@@ -93,6 +108,10 @@ export interface Turn {
   room: Room;
 }
 
+/** The room to use with a model until the user sets something else. */
+export const roomForModel = (context: number) =>
+  answer<Room>(() => core.roomForModel(context));
+
 /**
  * How much of the chat fits, and how much room is left for memories and
  * passages. Call it first, choose those, and then build the prompt.
@@ -104,11 +123,19 @@ export const buildPrompt = (scene: Roleplay, turn: Turn) =>
   answer<Prompt>(() => core.buildPrompt(json(scene), json(turn)));
 
 /**
- * Positions in the branch of the messages that may be sent to `audience`. Every
- * request that carries messages must choose them with this.
+ * Positions in the branch of the messages that may be sent to the model that
+ * writes as `audience`. Every request that carries messages must choose them
+ * with this or with `storyMessages`.
  */
 export const messagesFor = (scene: Roleplay, audience: Audience) =>
   answer<number[]>(() => core.messagesFor(json(scene), json(audience)));
+
+/**
+ * The same for a request that is nobody's voice, such as memory or the
+ * assistant: all of the story, and nothing said out of character.
+ */
+export const storyMessages = (scene: Roleplay) =>
+  answer<number[]>(() => core.messagesFor(json(scene)));
 
 /** Whose model answers a message outside the story, unless the user picks. */
 export const answersOutOfCharacter = (scene: Roleplay) =>
@@ -122,11 +149,12 @@ export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(te
 
 /**
  * Takes our own lines out of a story reply: the time and place, and who speaks
- * next. `push` returns the text to
- * show so far, and `finish` must be called when the reply ends or is stopped.
+ * next. Takes the scene and speaker that the prompt was built from. `push`
+ * returns the text to show so far, and `finish` must be called when the reply
+ * ends or is stopped.
  */
-export function readReply(speaker: string) {
-  const reader = new core.ReplyReader(speaker);
+export function readReply(scene: Roleplay, speaker: Speaker) {
+  const reader = run(() => new core.ReplyReader(json(scene), json(speaker)));
   return {
     push: (piece: string) => reader.push(piece),
     finish: () => answer<ReplyEnd>(() => reader.finish()),

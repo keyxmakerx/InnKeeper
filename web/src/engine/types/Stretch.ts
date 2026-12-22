@@ -9,7 +9,8 @@ export type Stretch = {
  */
 replies: number, 
 /**
- * The number the user asked for with "Let them talk", up to 30. None after
- * a message of the user's, where `Turns.most` counts.
+ * The safety limit for "Let them talk", from 5 to 100. 1 for the single
+ * reply of someone the user tapped. None after a message of the user's,
+ * where `Turns.most` counts.
  */
 talk?: number | null, };
