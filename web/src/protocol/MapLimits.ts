@@ -22,11 +22,44 @@ within: number, ways: number, stairs: number,
  */
 shapes: number, things: number, 
 /**
+ * Shapes with a [`MapMask`], among the others.
+ */
+masks: number, 
+/**
+ * How many cells a mask may have along one side of the map.
+ */
+cells: number, 
+/**
+ * Patches of things laid with a brush, how many things are in one of them,
+ * and in all of them.
+ */
+sown: number, laid: number, laid_in_all: number, 
+/**
+ * Kinds of things that a brush can hold.
+ */
+mix: number, 
+/**
+ * Brushes that the user kept, in one story.
+ */
+brushes: number, 
+/**
+ * How wide a line can be.
+ */
+wide: number, 
+/**
  * Kinds of things that the user made, in one story.
  */
 own: number, 
 /**
- * Corners of a piece of ground, or bends of a way.
+ * Solids that one of those is built from.
+ */
+solids: number, markers: number, 
+/**
+ * What the user wrote to a marker, in Unicode characters.
+ */
+note: number, 
+/**
+ * Corners of a piece of ground or of an outline, or bends of a way.
  */
 points: number, 
 /**
@@ -49,4 +82,12 @@ word: number,
 /**
  * What the user changed in a theme.
  */
-changes: number, };
+changes: number, 
+/**
+ * The largest number in a [`MapSolid`]. 100 is as wide as a usual thing.
+ */
+solid: number, 
+/**
+ * The size of a thing, in hundredths of the usual one.
+ */
+smallest: number, largest: number, };

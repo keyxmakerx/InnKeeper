@@ -41,9 +41,15 @@ use crate::work::Work;
 use crate::{Macros, private_debug, stamp};
 
 mod ground;
+mod paint;
+mod room;
+mod steps;
 mod words;
 
-pub use ground::{Atlas, Ground, GroundWay, KnownPlace, Leg, Route, Standing, draw};
+pub use ground::{Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw};
+pub use steps::{
+    Changed, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep, MapWhere, change,
+};
 use words::{bare, goes_to, main_part};
 
 /// How many messages somebody stays where they went: this many, and up to
@@ -55,8 +61,9 @@ const STAY_MORE: usize = 8;
 const JUMP: u32 = 3;
 
 /// What a map is worked out from.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct MapQuestion {
     /// The id of the roleplay.
     pub story: Uuid,
@@ -70,6 +77,7 @@ pub struct MapQuestion {
     /// For the editor's "Show hidden places": every place of the story, also those
     /// that the persona does not know. It moves none of the others.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub hidden: bool,
     /// The cast and all personas.
     pub people: Vec<MapName>,
@@ -81,15 +89,18 @@ pub struct MapQuestion {
     /// What the persona knows by heart: `known_to` of the memory. None in the
     /// browser of a player, who has none.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub memories: Vec<MapMemory>,
     /// For a player in a shared story: what the host sent of where people really
     /// are. It takes the place of what this browser could work out, because the
     /// secret lines are not here.
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub told: Option<Vec<Whereabouts>>,
     /// For the host of a shared story: the shared ids of people and messages. How
     /// long somebody stays is drawn from ids, and all browsers must draw the same.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub shared_ids: HashMap<Uuid, Uuid>,
 }
 
@@ -142,20 +153,25 @@ pub struct WayTo {
 }
 
 /// The map as it is shown.
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct MapView {
     /// In the order in which the persona came to know them. Those that only
     /// "Show everyone" adds come last.
     pub places: Vec<ShownPlace>,
     /// Pairs of places, each once.
     pub ways: Vec<[MapPlace; 2]>,
+    /// The same places once more as [`draw`] takes them, for drawing again while
+    /// the user changes a map.
+    pub known: Vec<KnownPlace>,
     /// Where all this lies.
     pub atlas: Atlas,
     /// In the order of [`MapQuestion::people`].
     pub people: Vec<ShownPerson>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ShownPlace {
     pub id: MapPlace,
     pub name: String,
@@ -199,7 +215,8 @@ pub struct MapMoment {
     pub time: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ShownPerson {
     pub id: Uuid,
     /// Where they stand. None while they walk, and if no place is known.
@@ -218,7 +235,8 @@ pub struct ShownPerson {
     pub somewhere: bool,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct Walk {
     pub from: Option<MapPlace>,
     pub to: MapPlace,
@@ -231,7 +249,8 @@ pub struct Walk {
 }
 
 /// Where somebody was when the persona last saw them.
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct LastSeen {
     pub place: Option<MapPlace>,
     /// The place in the stamp's own words, as in "The inn, upstairs".
@@ -480,21 +499,23 @@ impl<'a> Gazetteer<'a> {
         ways.iter().map(|&(a, b)| [id(a), id(b)]).collect()
     }
 
-    fn draw(&self, sources: &Sources, ways: &BTreeSet<(usize, usize)>) -> Atlas {
-        let places: Vec<KnownPlace> = self
-            .found
+    fn known(&self) -> Vec<KnownPlace> {
+        self.found
             .iter()
             .map(|found| KnownPlace {
                 place: found.id.clone(),
                 near: found.near.clone().filter(|near| *near != found.id),
                 been: self.knows_all || found.known == MapKnown::Visited,
             })
-            .collect();
+            .collect()
+    }
+
+    fn draw(&self, sources: &Sources, ways: &BTreeSet<(usize, usize)>) -> Atlas {
         ground::draw(
             sources.story,
             sources.settings.seed,
             sources.maps,
-            &places,
+            &self.known(),
             &self.pairs(ways),
         )
     }
@@ -1197,6 +1218,7 @@ impl MapQuestion {
                 .map(|found| chart.places.shown(found))
                 .collect(),
             ways: chart.places.pairs(&chart.ways),
+            known: chart.places.known(),
             atlas,
         }
     }
@@ -1298,8 +1320,9 @@ fn read_told(chart: &Chart, told: &[Whereabouts], messages: &[LedgerMessage]) ->
 }
 
 /// What the prompt needs so that a character knows of others on the way.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct LedgerMap {
     /// The id of the roleplay.
     pub story: Uuid,
@@ -1309,6 +1332,7 @@ pub struct LedgerMap {
     pub pieces: Vec<Piece>,
     /// As in [`MapQuestion::shared_ids`].
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub shared_ids: HashMap<Uuid, Uuid>,
 }
 

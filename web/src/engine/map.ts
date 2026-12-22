@@ -1,0 +1,75 @@
+/**
+ * The maps of a story: what may be drawn of them, how far a walk is, and changing
+ * them step by step. Load the WebAssembly module first. Nothing here stores
+ * anything: save what `changeMaps` returns.
+ */
+import type { MapPlace } from "../protocol/MapPlace";
+import type { MapSettings } from "../protocol/MapSettings";
+import type { StoryMap } from "../protocol/StoryMap";
+import * as core from "../wasm/inn_wasm";
+import { answer } from "./call";
+import type { Atlas } from "./types/Atlas";
+import type { Changed } from "./types/Changed";
+import type { KnownPlace } from "./types/KnownPlace";
+import type { MapQuestion } from "./types/MapQuestion";
+import type { MapStep } from "./types/MapStep";
+import type { MapView } from "./types/MapView";
+import type { Whereabouts } from "./types/Whereabouts";
+
+const json = JSON.stringify;
+
+/** What somebody knows of a story's places. The map never shows more than this. */
+export interface Knowing {
+  /** In the order in which they came to know them. */
+  places: KnownPlace[];
+  ways: [MapPlace, MapPlace][];
+}
+
+/**
+ * The map as this persona knows it: places, ways, and who stands or walks where.
+ * Take every name and text from here and never from the piece itself. `known` and
+ * `ways` are what `drawMaps` and `changeMaps` want. The question holds decrypted
+ * text: do not keep it.
+ */
+export const storyMap = (question: MapQuestion): MapView =>
+  answer(() => core.storyMap(json(question)));
+
+/** What `drawMaps` and `changeMaps` want of a map. */
+export const knowingOf = ({ known, ways }: MapView): Knowing => ({ places: known, ways });
+
+/**
+ * For the host of a shared story while everyone is shown: who is where, as far as
+ * the players may know. `personas` are all that play in it, by the host's ids. Put
+ * the shared ids in before it leaves, and leave out who has none.
+ */
+export const whereabouts = (question: MapQuestion, personas: string[]): Whereabouts[] =>
+  answer(() => core.whereabouts(json(question), json(personas)));
+
+/** The floor that a map begins with. */
+export const FIRST_FLOOR = "00000000-0000-0000-0000-000000000000";
+
+/** The id of the map that a story begins with, whether it is stored or not. */
+export const firstMap = (story: string): string => answer(() => core.firstMap(json(story)));
+
+const pair = ({ places, ways }: Knowing) => json([places, ways]);
+
+/** `maps` are all of the story's that are stored, in any order. */
+export const drawMaps = (story: string, seed: number, maps: StoryMap[], knowing: Knowing): Atlas =>
+  answer(() => core.drawMaps(json(story), seed, json(maps), pair(knowing)));
+
+/**
+ * Takes the steps on the map with this id, which need not be stored yet. `knowing`
+ * must be what the screen shows, because a step cannot touch anything else. A step
+ * that cannot be done is left out and listed in `refused`.
+ */
+export const changeMaps = (
+  story: string,
+  settings: MapSettings,
+  maps: StoryMap[],
+  knowing: Knowing,
+  map: string,
+  steps: MapStep[],
+): Changed =>
+  answer(() =>
+    core.changeMaps(json(story), json(settings), json(maps), pair(knowing), json(map), json(steps)),
+  );

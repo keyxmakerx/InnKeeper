@@ -5,6 +5,7 @@
 import type { Preset } from "../protocol/Preset";
 import type { SavedMessage } from "../protocol/SavedMessage";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
+import type { StoryMap } from "../protocol/StoryMap";
 import type { StoryProblem } from "../protocol/StoryProblem";
 import type { Tuning } from "../protocol/Tuning";
 import * as core from "../wasm/inn_wasm";
@@ -49,6 +50,12 @@ export const openPreset = (saved: string) =>
 /** The text to encrypt. Throws if a number is out of its range or it has no name. */
 export const savePreset = (preset: Preset) =>
   run(() => core.savePreset(JSON.stringify(preset)));
+
+/** One map of a story. Fills in what an older record leaves out. */
+export const openMap = (saved: string) => JSON.parse(run(() => core.openMap(saved))) as StoryMap;
+
+/** The text to encrypt. Throws if something is too long or there is too much of it. */
+export const saveMap = (map: StoryMap) => run(() => core.saveMap(JSON.stringify(map)));
 
 /** Throws if a number is out of its range. For the user's own settings of a model. */
 export const checkSettings = (settings: Tuning) =>

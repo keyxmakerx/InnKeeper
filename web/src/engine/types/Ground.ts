@@ -2,13 +2,15 @@
 import type { MapDistance } from "../../protocol/MapDistance";
 import type { MapFloor } from "../../protocol/MapFloor";
 import type { MapLook } from "../../protocol/MapLook";
+import type { MapMarker } from "../../protocol/MapMarker";
 import type { MapPlace } from "../../protocol/MapPlace";
-import type { MapShape } from "../../protocol/MapShape";
+import type { MapSown } from "../../protocol/MapSown";
 import type { MapSpot } from "../../protocol/MapSpot";
 import type { MapStairs } from "../../protocol/MapStairs";
 import type { MapTheme } from "../../protocol/MapTheme";
 import type { MapThing } from "../../protocol/MapThing";
 import type { MapWithin } from "../../protocol/MapWithin";
+import type { GroundShape } from "./GroundShape";
 import type { GroundWay } from "./GroundWay";
 
 /**
@@ -40,4 +42,16 @@ spots: Array<MapSpot>,
 /**
  * Places inside one that has a spot here.
  */
-within: Array<MapWithin>, ways: Array<GroundWay>, shapes: Array<MapShape>, things: Array<MapThing>, };
+within: Array<MapWithin>, ways: Array<GroundWay>, 
+/**
+ * The first lies lowest.
+ */
+shapes: Array<GroundShape>, things: Array<MapThing>, 
+/**
+ * Without the things that lie under something that is shown.
+ */
+sown: Array<MapSown>, 
+/**
+ * The user's own. Nothing of them may get to an AI.
+ */
+markers: Array<MapMarker>, };

@@ -76,6 +76,8 @@ export const WHOLE: readonly (readonly string[])[] = [
   ["base_url", "key", "kind", "id"],
   // A memory, and who knows it.
   ["text", "known_by"],
+  // Painted ground: which cells, and where they lie.
+  ["cells", "grid", "left", "top", "wide", "high"],
   // A line of the Ledger, and whether it is a secret.
   ["now", "secret"],
 ];
@@ -215,13 +217,14 @@ export function keyOf(entry: unknown): string | undefined {
   if (!isFields(entry)) return undefined;
   const key = entry.id ?? entry.piece;
   if (typeof key === "string") return key;
+  // Where somebody goes on a map. Comes first, because the place can change.
+  if (typeof entry.who === "string") return entry.who;
   // Things on a map.
   if (typeof entry.place === "string") return entry.place;
   if (typeof entry.from === "string" && typeof entry.to === "string") {
     return JSON.stringify([entry.from, entry.to].sort());
   }
   if (typeof entry.part === "string") return entry.part;
-  if (typeof entry.who === "string") return entry.who;
   // A line that the Ledger keeps as it is.
   if (typeof entry.whose === "string") return JSON.stringify([entry.whose, entry.line]);
   const [[kind, id] = [], ...more] = Object.entries(entry);
