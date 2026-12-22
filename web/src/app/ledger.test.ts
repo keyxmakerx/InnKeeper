@@ -61,7 +61,7 @@ test("a round of the Ledger, from stored messages and back", () => {
   expect(again.tell("narrator", [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: apron."]);
 
   const written = again.write(ilse, { other: "Carries" }, "a lamp", true);
-  expect(written?.message).toBe(reply.id);
+  expect(written.map((note) => note.message)).toEqual([reply.id]);
   expect(again.tell({ character: sam }, [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: apron."]);
   expect(() => again.write(ilse, "doing", "a".repeat(121), false)).toThrow("too_long");
   expect(() => again.answer("{}")).toThrow("outdated");

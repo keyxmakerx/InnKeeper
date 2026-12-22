@@ -3,7 +3,7 @@
 use inn_protocol::LedgerLine;
 use uuid::Uuid;
 
-use super::page::{LedgerPage, LedgerReader, PageLine};
+use super::page::{Key, LedgerPage, LedgerReader, PageLine};
 use super::request::line_name;
 use super::{Ledger, LedgerPerson};
 use crate::memory::text::{Haystack, one_line};
@@ -24,23 +24,27 @@ fn plain(text: &str) -> String {
     text.replace(';', ",").replace('|', "/")
 }
 
+/// A line with a note on who knows it, if not everybody does.
+type Told<'a> = (&'a PageLine, Option<String>);
+
 /// "Doing: kneading dough; Clothing: coat (torn), boots; Wound: a cut".
-fn written(lines: &[&PageLine]) -> String {
+fn written(lines: &[&Told]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut worn: Vec<String> = Vec::new();
-    for line in lines {
+    for (line, note) in lines {
         let (name, now) = (plain(line_name(&line.line)), plain(&line.now));
-        let is_worn = now.eq_ignore_ascii_case("worn");
-        match (&line.line, line.secret) {
-            (LedgerLine::Piece(_), false) if is_worn => worn.push(name),
-            (LedgerLine::Piece(_), false) => worn.push(format!("{name} ({now})")),
-            (LedgerLine::Piece(_), true) => worn.push(format!("{name} ({now}, {SECRET})")),
-            (_, false) => parts.push(format!("{name}: {now}")),
-            (_, true) => parts.push(format!("{name}: {now} ({SECRET})")),
+        let is_piece = matches!(line.line, LedgerLine::Piece(_));
+        match note {
+            None if is_piece && now.eq_ignore_ascii_case("worn") => worn.push(name),
+            None if is_piece => worn.push(format!("{name} ({now})")),
+            Some(note) if is_piece => worn.push(format!("{name} ({now}, {note})")),
+            None => parts.push(format!("{name}: {now}")),
+            Some(note) => parts.push(format!("{name}: {now} ({note})")),
         }
     }
     if !worn.is_empty() {
-        let after_doing = usize::from(lines.iter().any(|l| l.line == LedgerLine::Doing));
+        let is_doing = |(line, _): &&Told| line.line == LedgerLine::Doing;
+        let after_doing = usize::from(lines.iter().any(is_doing));
         parts.insert(after_doing, format!("Clothing: {}", worn.join(", ")));
     }
     parts.join("; ")
@@ -48,17 +52,23 @@ fn written(lines: &[&PageLine]) -> String {
 
 impl LedgerPage {
     /// One line about them, with as much as fits. None if nothing does.
-    fn told(&self, name: &str, is_here: bool, limits: Limits) -> Option<String> {
+    fn told(
+        &self,
+        name: &str,
+        is_here: bool,
+        limits: Limits,
+        note: impl Fn(&PageLine) -> Option<String>,
+    ) -> Option<String> {
         let name = plain(&one_line(name, LONGEST_NAME));
-        let mut lines: Vec<&PageLine> = self.lines.iter().collect();
+        let mut lines: Vec<Told> = self.lines.iter().map(|line| (line, note(line))).collect();
         let place = self.place.as_ref().filter(|stamp| stamp::is_valid(stamp));
         let place = place.filter(|_| !is_here).map_or(String::new(), |stamp| {
             let stamp = when_and_where(std::slice::from_ref(stamp));
             format!(" ({})", plain(&stamp))
         });
         while !lines.is_empty() {
-            let is_old = |line: &&PageLine| line.last_seen || !is_here;
-            let (old, new): (Vec<_>, Vec<_>) = lines.iter().copied().partition(is_old);
+            let is_old = |(line, _): &&Told| line.last_seen || !is_here;
+            let (old, new): (Vec<_>, Vec<_>) = lines.iter().partition(is_old);
             let mut told = name.clone();
             if !new.is_empty() {
                 told += &format!(". {}", written(&new));
@@ -115,7 +125,42 @@ impl Ledger {
         let mut lines = Vec::new();
         for person in told {
             let page = self.page(person.id, reader);
-            if let Some(line) = page.told(&person.name, is_here(person), limits) {
+            // The narrator knows everything, and must not tell it to everyone.
+            let others = people.iter().filter(|other| {
+                let is_narrator = reader == LedgerReader::Narrator;
+                is_narrator && is_here(other) && other.id != person.id
+            });
+            let others: Vec<&LedgerPerson> = others.collect();
+            let readers: Vec<LedgerReader> = others
+                .iter()
+                .map(|other| LedgerReader::Character(other.id))
+                .collect();
+            let (views, _) = self.known(person.id, &readers, self.messages.len());
+            let note = |line: &PageLine| {
+                if line.secret {
+                    return Some(SECRET.to_owned());
+                }
+                let key = Key::from(&line.line);
+                let known = others.iter().zip(&views).filter(|(_, view)| {
+                    let now = view.get(&key).and_then(|known| known.now.as_ref());
+                    now.is_some_and(|now| *now.expose() == line.now)
+                });
+                let known: Vec<String> = known
+                    .map(|(other, _)| plain(&one_line(&other.name, LONGEST_NAME)))
+                    .collect();
+                if known.len() == others.len() {
+                    None
+                } else if known.is_empty() {
+                    Some("nobody else here knows".to_owned())
+                } else {
+                    Some(format!(
+                        "of the others here, only known to {}",
+                        known.join(", ")
+                    ))
+                }
+            };
+            let told = page.told(&person.name, is_here(person), limits, note);
+            if let Some(line) = told {
                 limits.tokens -= (limits.count)(&line);
                 lines.push(line);
             }

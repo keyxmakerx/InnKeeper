@@ -341,11 +341,12 @@ impl Ledger {
     }
 
     /// The user writes, corrects or ends a line. Store the notes it returns in
-    /// the message they name. None if there is no message to hold it.
+    /// the messages they name. Empty if there is no message to hold it.
     ///
     /// It goes to the newest message that the character was there for. Those who
     /// were there too know of it. If it is `secret`, everyone else loses what they
-    /// knew of the line. Writing a secret line that
+    /// knew of the line, and it stays so when the newest message is written again.
+    /// Writing a secret line that
     /// is not `secret` opens it to them. A removed line stays off the page until
     /// the app takes it out of the settings.
     pub fn write(
@@ -354,7 +355,7 @@ impl Ledger {
         line: &LedgerLine,
         now: Option<&str>,
         secret: bool,
-    ) -> Result<Option<Noted>, StoryProblem> {
+    ) -> Result<Vec<Noted>, StoryProblem> {
         let clean = |text: &str| Private::new(one_line(text, usize::MAX));
         let line = match line {
             LedgerLine::Piece(name) => LedgerLine::Piece(clean(name.expose())),
@@ -362,7 +363,10 @@ impl Ledger {
             other => other.clone(),
         };
         let key = Key::from(&line);
-        let everything = self.now(whose);
+        let now = now.map(clean);
+        let narrator = [LedgerReader::Narrator];
+        let (views, secrets) = self.known(whose, &narrator, self.messages.len());
+        let everything = views.into_iter().next().unwrap_or_default();
         if now.is_some() && everything.is_full_for(&key) {
             let most = match key {
                 Key::Piece(_) if everything.has(&Key::Clothing) => LEDGER_LIMITS.pieces,
@@ -379,26 +383,57 @@ impl Ledger {
         let there = find(&|message| message.was_there(whose));
         let secret = secret || there.is_none() || line == LedgerLine::Feeling;
         let Some(at) = there.or_else(|| find(&|_| true)) else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
-        let message = &mut self.messages[at];
-        let mut notes: LedgerNotes = message.notes.clone();
-        let own = |change: &LedgerChange| change.by_hand && change.whose == whose;
-        notes
-            .changes
-            .retain(|change| !(own(change) && key.covers(&Key::from(&change.line))));
-        notes.changes.push(LedgerChange {
+        let change = LedgerChange {
             whose,
             line,
-            now: now.map(clean),
+            now,
             secret,
             by_hand: true,
-        });
-        notes.check()?;
-        message.notes = notes.clone();
-        Ok(Some(Noted {
-            message: message.id,
-            notes,
-        }))
+        };
+        let mut changes = Vec::new();
+        // An open line becomes secret where it was written, not only in the newest
+        // message, which the user may have written again.
+        let open = everything.0.get(&key).filter(|_| !secrets.has(&key));
+        let open = open.filter(|_| secret && change.now.is_some());
+        if let Some((from, old)) = open.filter(|(from, _)| *from != at) {
+            changes.push((
+                *from,
+                LedgerChange {
+                    secret,
+                    by_hand: true,
+                    ..(*old).clone()
+                },
+            ));
+        }
+        if changes.iter().all(|(_, old)| old.now != change.now) {
+            changes.push((at, change));
+        }
+        let mut noted = Vec::new();
+        for (at, change) in changes {
+            let message = &self.messages[at];
+            let mut notes: LedgerNotes = message.notes.clone();
+            notes.changes.retain(|old| {
+                let is_own = old.by_hand && old.whose == whose;
+                !(is_own && key.covers(&Key::from(&old.line)))
+            });
+            notes.changes.push(change);
+            notes.check()?;
+            noted.push((
+                at,
+                Noted {
+                    message: message.id,
+                    notes,
+                },
+            ));
+        }
+        Ok(noted
+            .into_iter()
+            .map(|(at, noted)| {
+                self.messages[at].notes = noted.notes.clone();
+                noted
+            })
+            .collect())
     }
 }

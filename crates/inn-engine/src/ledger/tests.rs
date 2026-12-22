@@ -273,7 +273,7 @@ fn a_secret_line_stays_secret_until_the_user_opens_it() {
     ledger.set_settings(settings);
 
     let felt = ledger.write(MARA, &LedgerLine::Feeling, Some("calm"), false);
-    assert!(felt.unwrap().unwrap().notes.changes[0].secret);
+    assert!(felt.unwrap()[0].notes.changes[0].secret);
     let line = other("Hidden dagger");
     ledger.write(MARA, &line, Some("in hand"), false).unwrap();
     assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Hidden dagger: in hand"]);
@@ -762,5 +762,58 @@ fn an_answer_never_holds_more_than_a_message_may() {
     assert_eq!(noted[0].notes.changes.len(), 100);
     assert_eq!(noted[0].notes.check(), Ok(()));
     let written = ledger.write(MARA, &LedgerLine::Doing, Some("resting"), false);
-    assert!(written.unwrap().is_some());
+    assert!(written.unwrap().len() == 1);
+}
+
+#[test]
+fn a_line_made_secret_stays_so_when_the_newest_message_is_written_again() {
+    for words in ["a stolen ring", "a ring"] {
+        let mut ledger = Ledger::default();
+        let open = vec![said(1, "p1", "Carries", json!("a stolen ring"))];
+        round(&mut ledger, &ALL, 1, open);
+        round(&mut ledger, &ALL, 1, Vec::new());
+        let noted = ledger.write(MARA, &other("Carries"), Some(words), true);
+        let noted: Vec<Uuid> = noted.unwrap().iter().map(|noted| noted.message).collect();
+        let (first, newest) = (ledger.messages[0].id, ledger.messages[1].id);
+        if words == "a ring" {
+            assert_eq!(noted, [first, newest]);
+        } else {
+            assert_eq!(noted, [first]);
+        }
+        assert_eq!(
+            shown(&ledger, MARA, NARRATOR),
+            [format!("Carries: {words}")]
+        );
+        assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+        ledger.set_chat(1, vec![message(7, &ALL)]);
+        assert_eq!(shown(&ledger, MARA, NARRATOR), ["Carries: a stolen ring"]);
+        assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+    }
+}
+
+#[test]
+fn the_narrator_is_told_who_knows() {
+    let mut ledger = Ledger::default();
+    round(
+        &mut ledger,
+        &ALL,
+        1,
+        vec![said(1, "p1", "Doing", json!("resting"))],
+    );
+    let bite = vec![said(1, "p1", "Wound", json!("a bite"))];
+    round(&mut ledger, &[ROBIN, MARA], 1, bite);
+    let alone = vec![wears(1, "p1", "ring", json!("worn"))];
+    round(&mut ledger, &[MARA], 1, alone);
+    let told = |stage: &[Uuid]| ledger.tell(NARRATOR, stage, &people(), PLENTY);
+    assert_eq!(
+        told(&ALL),
+        [
+            "Mara Venn. Doing: resting; Clothing: ring (worn, nobody else here knows); \
+          Wound: a bite (of the others here, only known to Robin)."
+        ]
+    );
+    assert_eq!(
+        told(&[MARA]),
+        ["Mara Venn. Doing: resting; Clothing: ring; Wound: a bite."]
+    );
 }

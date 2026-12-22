@@ -99,12 +99,12 @@ export class RoleplayLedger {
   }
 
   /**
-   * The user writes a line, or ends it with null. Store the notes in the message
-   * they name. Null if there is no message yet to hold them. Writing a secret line
+   * The user writes a line, or ends it with null. Store each of the notes in its
+   * message, in one batch. Empty if there is no message yet to hold them. Writing a secret line
    * with `secret` false opens it to those who are there. To remove or lock a line,
    * change the settings.
    */
-  write(whose: string, line: LedgerLine, now: string | null, secret: boolean): Noted | null {
+  write(whose: string, line: LedgerLine, now: string | null, secret: boolean): Noted[] {
     return answer(() => this.#core.write(json(whose), json(line), now, secret));
   }
 
