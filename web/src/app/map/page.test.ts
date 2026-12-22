@@ -212,7 +212,7 @@ test("a map that was changed keeps the look that was guessed", async () => {
   const { guessed } = page;
   expect(guessed).toBeTruthy();
   const from = () => page.maps.saved(page.ground.map)?.theme.from ?? "";
-  page.take([{ take_off: { item: { place: "piece:nobody" } } }]);
+  page.take([{ take_off: { item: { place: "loose:nowhere" } } }]);
   expect(from()).toBe("");
   page.addPlace();
   expect(from()).toBe(guessed);
