@@ -359,6 +359,19 @@ async fn one_user_cannot_fill_the_memory() {
     let response = first.expect("none was refused").unwrap().unwrap().unwrap();
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(waiting.len(), 4);
+
+    // A reply that runs holds none, or the third would wait for the first.
+    let cleo = &user(&inn).await;
+    let router = Router::new().fallback(std::future::pending::<Response>);
+    let silent = service::serve(router).await;
+    let silent = offer_at(&inn, ProviderKind::OpenaiCompatible, &silent, "sk-test").await;
+    let ask = || send(&inn, request(cleo, chat_body(&silent, "Any rooms?")));
+    let mut replies = Vec::new();
+    for _ in 0..4 {
+        let reply = timeout(Duration::from_secs(5), ask()).await;
+        replies.push(reply.expect("it waited for another"));
+        assert_eq!(replies.last().unwrap().status(), StatusCode::OK);
+    }
 }
 
 #[tokio::test]

@@ -18,8 +18,8 @@ use std::{fmt, time::Duration};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, FromRequest, Request, State},
-    http::{HeaderName, StatusCode, header},
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderName, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -30,10 +30,10 @@ use inn_providers::{
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use tokio::{sync::mpsc, task::spawn_blocking, time::timeout};
+use tokio::{sync::mpsc, task::spawn_blocking};
 use uuid::Uuid;
 
-use crate::{AppState, auth::CurrentUser, error::ApiError};
+use crate::{AppState, auth::CurrentUser, error::ApiError, uploads::Upload};
 use usage::{Limits, Turn};
 
 /// More than any model can read as plain text today.
@@ -44,8 +44,6 @@ const MAX_TOOL_BYTES: usize = 512 * 1024;
 /// The settings of a request, of which stop words are the only long ones.
 const MAX_PARAM_BYTES: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 20_000;
-/// A connection that sends nothing must not hold on to memory for long.
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_LIST_BYTES: usize = 8 * 1024 * 1024;
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -123,26 +121,16 @@ async fn models(
     Ok(Json(services::offered(&state.db, &state.secret).await?))
 }
 
-/// Holds a place for the user and reads what they send. In this order, so that
+/// Counts the request and reads what the user sends. In this order, so that
 /// waiting uploads and refused requests count too.
 async fn receive(
     limits: &Limits,
     user: Uuid,
     state: &AppState,
     request: Request,
-) -> Result<(Turn, Bytes), ApiError> {
+) -> Result<(Turn, Upload), ApiError> {
     let turn = limits.start(user)?;
-    let body = timeout(UPLOAD_TIMEOUT, Bytes::from_request(request, state))
-        .await
-        .map_err(|_| ApiError(ErrorCode::BadRequest))?
-        .map_err(|problem| {
-            // Anything else is a connection that broke.
-            ApiError(match problem.status() {
-                StatusCode::PAYLOAD_TOO_LARGE => ErrorCode::TooLarge,
-                _ => ErrorCode::BadRequest,
-            })
-        })?;
-    Ok((turn, body))
+    Ok((turn, Upload::of(user, request, state).await?))
 }
 
 async fn decide(
@@ -150,8 +138,8 @@ async fn decide(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<Decided>, ApiError> {
-    let (turn, body) = receive(&state.relay.limits, user.id, &state, request).await?;
-    Ok(Json(decide::run(state, user.id, turn, body).await?))
+    let (turn, upload) = receive(&state.relay.limits, user.id, &state, request).await?;
+    Ok(Json(decide::run(state, user.id, turn, upload).await?))
 }
 
 /// Answers with a stream of `ChatEvent`, one per server-sent event. Once the
@@ -161,7 +149,8 @@ async fn chat(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    let (turn, body) = receive(&state.relay.limits, user.id, &state, request).await?;
+    let (turn, upload) = receive(&state.relay.limits, user.id, &state, request).await?;
+    let body = upload.body.clone();
     let request = apart(move || read(&body)).await??;
     usage::check_allowance(&state.db, user.id).await?;
     let chosen = services::for_model(
@@ -185,6 +174,8 @@ async fn chat(
         (service, call)
     })
     .await?;
+    // The reply can take minutes, and the text is held only once from here.
+    drop(upload);
 
     // The task ends when the browser hangs up, which drops the receiver.
     let (sender, receiver) = mpsc::channel(4);
@@ -200,8 +191,8 @@ async fn picture(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    let (turn, body) = receive(&state.relay.picture_limits, user.id, &state, request).await?;
-    let frames = pictures::run(state, user.id, turn, body).await?;
+    let (turn, upload) = receive(&state.relay.picture_limits, user.id, &state, request).await?;
+    let frames = pictures::run(state, user.id, turn, upload).await?;
     // Whatever a service sent, no browser may open it as a page of ours.
     Ok(streamed("application/octet-stream", frames))
 }

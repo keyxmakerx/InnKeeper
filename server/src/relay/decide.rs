@@ -16,7 +16,7 @@ use super::{
     apart, services, stream,
     usage::{self, Tokens, Turn},
 };
-use crate::{AppState, error::ApiError};
+use crate::{AppState, error::ApiError, uploads::Upload};
 
 /// A model of this kind reads 64 KB at most. The rest is room for JSON.
 pub(super) const MAX_REQUEST_BYTES: usize = 512 * 1024;
@@ -28,9 +28,9 @@ pub(super) async fn run(
     state: AppState,
     user: Uuid,
     turn: Turn,
-    body: impl AsRef<[u8]> + Send + 'static,
+    upload: Upload,
 ) -> Result<Decided, ApiError> {
-    let request = apart(move || read(body.as_ref())).await??;
+    let request = apart(move || read(&upload.body)).await??;
     usage::check_allowance(&state.db, user).await?;
     let chosen = services::for_model(
         &state.db,

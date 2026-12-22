@@ -23,7 +23,7 @@ use super::{
     Relay, apart, comfy, services, stream,
     usage::{self, Turn},
 };
-use crate::{AppState, error::ApiError};
+use crate::{AppState, error::ApiError, uploads::Upload};
 
 pub(super) const MAX_REQUEST_BYTES: usize = 128 * 1024;
 /// As text, which is a third longer than the picture.
@@ -51,9 +51,10 @@ pub(super) async fn run(
     state: AppState,
     user: Uuid,
     turn: Turn,
-    body: Bytes,
+    upload: Upload,
 ) -> Result<mpsc::Receiver<Bytes>, ApiError> {
-    let request = read(&body)?;
+    let request = read(&upload.body)?;
+    drop(upload);
     usage::check_pictures(&state.db, user).await?;
     let chosen = services::for_model(
         &state.db,

@@ -236,8 +236,9 @@ not write their own `WHERE user_id`.
 **Large uploads.** Every route that takes more than 64 KB reads its body through
 `server/src/uploads.rs`. It finds out who the user is first, then waits up to 60
 seconds for a place, and gives the body 60 seconds to arrive. A user has two
-places. The server has 16 for raw bytes and 6 for JSON, which takes many times
-its size in memory while it is read.
+places. The server has 16 for raw bytes and what goes to an AI service, and 6 for
+other JSON, which takes many times its size in memory while it is read. A request to
+an AI service gives its place back before the reply begins.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
