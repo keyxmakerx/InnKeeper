@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { newPiece } from "../../engine";
 import type { Book } from "../../protocol/Book";
 import type { Data } from "../data";
 import { Device, TestServer } from "../data/testing";
@@ -144,6 +145,35 @@ test("a lorebook is read once, and what is new in it still arrives", async () =>
   list.mockRestore();
   page.close();
   other.close();
+});
+
+test("what is typed is saved before a long lorebook has been read again", async () => {
+  const data = await device();
+  const record = newThing("lorebook");
+  const entries = Array.from({ length: 150 }, (_, at) => {
+    const content = { ...newPiece({ built_in: "place" }, []), name: `Room ${at}` };
+    return { id: content.id, collection: "lore" as const, parent: record.id, content };
+  });
+  await data.saveAll([record, ...entries]);
+  const page = await openPage(data, record.id);
+  const get = data.get.bind(data);
+  const read = new Set<string>();
+  const spy = vi.spyOn(data, "get").mockImplementation(async (id) => {
+    if (id !== record.id) read.add(id);
+    return (await get(id)) as never;
+  });
+  // From another tab.
+  await data.saveAll(entries.map((one) => ({ ...one, content: { ...one.content, summary: "Dusty" } })));
+  await vi.waitFor(() => expect(read.size).toBeGreaterThan(0));
+  page.editBook("book", { name: "The long hall" });
+  await page.flush();
+  expect(read.size).toBeLessThan(entries.length);
+  expect(await stored(data, record.id)).toMatchObject({ name: "The long hall" });
+  // The rest still arrives.
+  await vi.waitFor(() => expect(page.lore.every(({ summary }) => summary === "Dusty")).toBe(true));
+  expect(page.lore).toHaveLength(entries.length);
+  spy.mockRestore();
+  page.close();
 });
 
 test("a new picture can be taken back at the character", async () => {
