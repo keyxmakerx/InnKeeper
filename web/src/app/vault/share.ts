@@ -107,7 +107,8 @@ export function readShareLink(link: string): string | undefined {
 export function takeShareFromAddress(): string | undefined {
   if (!location.hash.startsWith(START)) return undefined;
   const secret = readShareLink(location.hash);
-  history.replaceState(null, "", location.pathname + location.search);
+  // The whole address, because a path that starts with // would name another site.
+  history.replaceState(null, "", location.href.slice(0, -location.hash.length));
   return secret;
 }
 

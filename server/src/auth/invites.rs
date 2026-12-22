@@ -1,26 +1,66 @@
 //! Invites. There is no sign-up without one.
 
 use axum::{extract::State, http::StatusCode};
-use inn_protocol::{ErrorCode, InviteCheck, Private};
+use inn_protocol::{ErrorCode, InviteCheck, InviteInfo, Private};
 use sqlx::{SqliteConnection, SqlitePool};
+use uuid::Uuid;
 
-use super::{now, token};
+use super::{Auth, now, token};
 use crate::{AppState, error::ApiError, input::Input};
 
 /// How often sign-up may fail because the email is taken.
 const MAX_CONFLICTS: i64 = 5;
 const VALID_FOR: i64 = 7 * 24 * 60 * 60;
 
-/// Makes an invite that works once. The token goes after `#` in the link, so
-/// that no server or proxy sees it in an address.
-pub async fn create(db: &SqlitePool) -> Result<Private<String>, ApiError> {
+/// Makes an invite that works once.
+pub async fn create(db: &SqlitePool, note: &str) -> Result<Private<String>, ApiError> {
     let (token, hash) = token::create()?;
-    sqlx::query("INSERT INTO invites (token_hash, expires_at) VALUES (?, ?)")
+    sqlx::query("INSERT INTO invites (token_hash, expires_at, note) VALUES (?, ?, ?)")
         .bind(&hash[..])
         .bind(now() + VALID_FOR)
+        .bind(note)
         .execute(db)
         .await?;
     Ok(token)
+}
+
+/// Those that can still be used, the newest first.
+pub async fn list(db: &SqlitePool) -> Result<Vec<InviteInfo>, ApiError> {
+    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT id, note, expires_at FROM invites WHERE expires_at > ?
+         ORDER BY expires_at DESC, id",
+    )
+    .bind(now())
+    .fetch_all(db)
+    .await?;
+    let list = rows.into_iter().map(|(id, note, expires_at)| InviteInfo {
+        id,
+        note: note.into(),
+        expires_at,
+    });
+    Ok(list.collect())
+}
+
+/// Answers `NotFound` if somebody has used it in the meantime.
+pub async fn cancel(db: &SqlitePool, id: Uuid) -> Result<(), ApiError> {
+    let gone = sqlx::query("DELETE FROM invites WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if gone == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::NotFound))
+    }
+}
+
+impl Auth {
+    /// The token goes after `#`, which browsers do not send, so that no server
+    /// or proxy sees it in an address.
+    pub fn invite_link(&self, token: &Private<String>) -> Private<String> {
+        format!("{}/join#{}", self.0.app_origin, token.expose()).into()
+    }
 }
 
 pub(super) async fn purge(db: &SqlitePool) -> Result<(), ApiError> {

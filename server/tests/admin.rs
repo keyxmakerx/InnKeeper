@@ -177,7 +177,7 @@ async fn neither_kind_of_session_opens_the_other_side() {
     for separate in [false, true] {
         let inn = inn(separate).await;
         let mut guest = Browser::new(&inn);
-        let invite = invites::create(&inn.db).await.unwrap();
+        let invite = invites::create(&inn.db, "").await.unwrap();
         let body = sign_up_body(invite.expose(), "wren@inn.example");
         assert_eq!(guest.post("/api/auth/sign-up", body).await.0, 200);
         let mut desk = Browser::admin(&inn);
@@ -340,4 +340,82 @@ async fn an_open_page_does_not_keep_an_admin_signed_in() {
     assert_eq!(desk.get(SESSION).await.0, 200);
     run(&inn, later).await;
     assert_eq!(desk.get(SESSION).await.0, 401);
+}
+
+/// After a lost phone, `admin-code` makes a second admin, who closes the first.
+#[tokio::test]
+async fn a_new_admin_can_remove_the_lost_one() {
+    let inn = inn(true).await;
+    let mut lost = Browser::admin(&inn);
+    set_up_admin(&inn, &mut lost, KEEPER).await;
+    let mut desk = Browser::admin(&inn);
+    let second = "second@desk.example";
+    set_up_admin(&inn, &mut desk, second).await;
+    let list = desk.get("/admin/api/auth/admins").await.1;
+    let find = |email: &str| {
+        let list = list.as_array().unwrap();
+        list.iter().find(|a| a["email"] == email).unwrap().clone()
+    };
+    assert_eq!(find(KEEPER)["you"], false);
+    assert_eq!(find(second)["you"], true);
+
+    let remove = "/admin/api/auth/admins/remove";
+    let own = json!({ "id": find(second)["id"] });
+    assert_eq!(desk.post(remove, own.clone()).await.0, 409);
+    let old = json!({ "id": find(KEEPER)["id"] });
+    assert_eq!(desk.post(remove, old.clone()).await.0, 204);
+    assert_eq!(desk.post(remove, old).await.0, 404);
+    assert_eq!(lost.get(SESSION).await.0, 401);
+    assert_eq!(lost.post(remove, own).await.0, 401);
+
+    // The address is free again, and the others hear of a removal.
+    let mut third = Browser::admin(&inn);
+    assert_eq!(set_up_admin(&inn, &mut third, KEEPER).await.0, 200);
+    let fourth = "fourth@desk.example";
+    set_up_admin(&inn, &mut Browser::admin(&inn), fourth).await;
+    let list = desk.get("/admin/api/auth/admins").await.1;
+    let mut list = list.as_array().unwrap().iter();
+    let last = list.find(|a| a["email"] == fourth).unwrap();
+    assert_eq!(desk.post(remove, json!({ "id": last["id"] })).await.0, 204);
+    let account = third.get(SESSION).await.1;
+    let mut told = account["notices"].as_array().unwrap().iter();
+    assert!(told.any(|n| n["kind"] == "admin_removed"));
+}
+
+#[tokio::test]
+async fn a_new_admin_password_ends_other_sessions() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
+    let mut other = Browser::admin(&inn);
+    let sign_in = credentials(KEEPER, ADMIN_PASSWORD, totp(&secret, 30));
+    assert_eq!(other.post(SIGN_IN, sign_in.clone()).await.0, 200);
+    let end = "/admin/api/auth/sessions/end-others";
+    assert_eq!(desk.post(end, json!({})).await.0, 204);
+    assert_eq!(other.get(SESSION).await.0, 401);
+
+    let code_again = "UPDATE admins SET totp_step = 0";
+    run(&inn, code_again).await;
+    assert_eq!(other.post(SIGN_IN, sign_in.clone()).await.0, 200);
+    let change = "/admin/api/auth/password/change";
+    let new = "a kettle by the west door";
+    let short = json!({ "password": "thirteen char" });
+    assert_eq!(desk.post(change, short).await.0, 400);
+    assert_eq!(desk.post(change, json!({ "password": new })).await.0, 204);
+    assert_eq!(other.get(SESSION).await.0, 401);
+    assert_eq!(desk.get(SESSION).await.0, 200);
+    run(&inn, code_again).await;
+    assert_eq!(other.post(SIGN_IN, sign_in).await.0, 401);
+    let good = credentials(KEEPER, new, totp(&secret, 30));
+    assert_eq!(other.post(SIGN_IN, good).await.0, 200);
+
+    run(
+        &inn,
+        "UPDATE admin_sessions SET confirmed_at = confirmed_at - 600",
+    )
+    .await;
+    let needed = (403, json!({ "code": "confirm_needed" }));
+    for path in [end, change, "/admin/api/auth/admins/remove"] {
+        assert_eq!(desk.post(path, json!({})).await, needed, "{path}");
+    }
 }

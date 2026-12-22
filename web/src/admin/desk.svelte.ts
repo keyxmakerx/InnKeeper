@@ -1,0 +1,68 @@
+import type { AdminAccount } from "../protocol/AdminAccount";
+import * as api from "./api";
+
+type Place =
+  | { at: "opening" }
+  | { at: "unreachable" }
+  | { at: "door"; ended: boolean }
+  | { at: "desk"; account: AdminAccount };
+
+/** Who is signed in, and the question for proof before a risky change. */
+class Desk {
+  place = $state.raw<Place>({ at: "opening" });
+  /** Set while the page asks for the password and a code. */
+  asking = $state.raw<{ answer: (confirmed: boolean) => void }>();
+
+  async open(): Promise<void> {
+    this.place = { at: "opening" };
+    try {
+      this.enter(await api.account());
+    } catch (error) {
+      const out = error instanceof api.ApiFailure && error.code === "unauthorized";
+      this.place = out ? { at: "door", ended: false } : { at: "unreachable" };
+    }
+  }
+
+  enter(account: AdminAccount): void {
+    this.place = { at: "desk", account };
+  }
+
+  async leave(): Promise<void> {
+    await api.signOut();
+    this.place = { at: "door", ended: false };
+  }
+
+  /** Runs a call to the server for someone who is signed in. Goes back to the
+      door if the session has ended. Asks for proof if the change needs it, and
+      gives undefined if the person thinks better of it. */
+  async call<Answer>(work: () => Promise<Answer>): Promise<Answer | undefined> {
+    try {
+      return await work();
+    } catch (error) {
+      if (!(error instanceof api.ApiFailure)) throw error;
+      if (error.code === "unauthorized") this.#ended();
+      if (error.code !== "confirm_needed") throw error;
+    }
+    if (!(await this.#confirmed())) return undefined;
+    return this.call(work);
+  }
+
+  /** The session ran out, which only says so once someone does something. */
+  #ended(): void {
+    this.asking = undefined;
+    this.place = { at: "door", ended: true };
+  }
+
+  #confirmed(): Promise<boolean> {
+    return new Promise((answer) => {
+      this.asking = {
+        answer: (confirmed) => {
+          this.asking = undefined;
+          answer(confirmed);
+        },
+      };
+    });
+  }
+}
+
+export const desk = new Desk();
