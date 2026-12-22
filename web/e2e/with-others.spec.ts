@@ -1,7 +1,7 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
-import { button, heading, join, leave, someone } from "./account/people";
+import { button, heading, join, leave, openSecurity, PASSWORD, press, someone } from "./account/people";
 import { PretendService, say } from "./chat/service";
 import { expectAccessible } from "./gallery/checks";
 
@@ -444,4 +444,51 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
   await age.getByLabel("Age of Tam").fill("27");
   await age.getByRole("button", { name: "We are both 18 or older" }).click();
   await expect(part).toContainText("You said that this story is sexual.", { timeout: 15_000 });
+});
+
+/** Changes the lock, once `before` has been looked at. */
+async function changeLock(page: Page, before: (notice: Locator) => Promise<void>) {
+  await openSecurity(page);
+  await press(page, "Change your lock");
+  await before(main(page).locator(".notice", { hasText: "Your stories with others end" }));
+  await page.getByLabel("This is all mine").check();
+  await button(page, "Change my lock").click();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("New password", { exact: true }).fill("eleven copper kettles behind the orchard");
+  await button(page, "Next").click();
+  await page.getByLabel("I have saved this code").check();
+  await button(page, "Change my lock").click();
+  await expect(page.getByText("The lock on your stories was changed")).toBeVisible({ timeout: 30_000 });
+}
+
+test("a new lock ends what somebody shares, and says so first", async ({ browser }) => {
+  const [host, tom, una] = await Promise.all([person(browser), person(browser), person(browser)]);
+  await begin(host);
+  await toInvites(host);
+  await host.getByLabel("What the others call you").fill("Robin");
+  await host.getByRole("radio", { name: "No", exact: true }).check();
+  await letIn(host, "Tom", await knock(tom, await linkFrom(host, "Tom"), "Tom", "Tam"));
+  await letIn(host, "Una", await knock(una, await linkFrom(host, "Una"), "Una", "Ulla"));
+  await sit(tom);
+  await write(tom, "Tam puts the lamp out.");
+
+  await changeLock(tom, async (notice) => {
+    await expect(notice).toContainText("Snowed In at the Lantern, with Robin");
+    await notice.scrollIntoViewIfNeeded();
+    await picture(tom, "new-lock");
+    await expectAccessible(tom);
+  });
+  await expect(playedBy(host).filter({ hasText: "Tom" })).toHaveCount(0, { timeout: 15_000 });
+  await tom.evaluate(() => (location.hash = "#/"));
+  await expect(heading(tom, "Your stories")).toBeVisible();
+  await expect(tom.getByRole("link", { name: /Snowed In at the Lantern/ })).toHaveCount(0);
+
+  await changeLock(host, (notice) => expect(notice).toContainText("Snowed In at the Lantern, which you host"));
+  await una.reload();
+  await expect(main(una)).toContainText("Robin has ended this story.", { timeout: 15_000 });
+  await host.evaluate(() => (location.hash = "#/"));
+  await host.getByRole("link", { name: /Snowed In at the Lantern/ }).first().click();
+  await expect(main(host)).toContainText("Tam puts the lamp out.");
+  await toInvites(host);
+  await expect(host.getByLabel("What the others call you")).toBeVisible();
 });
