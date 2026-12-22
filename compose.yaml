@@ -5,8 +5,9 @@ services:
     environment:
       # The address people type to reach the app. Must be https, except localhost.
       INNKEEPER_ORIGIN: ${INNKEEPER_ORIGIN:-http://localhost:8080}
-      # Where you open /admin. Its own name keeps it furthest from the app.
-      INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-http://localhost:8081}
+      # Where you open /admin, if not at the same address as the app. A name of
+      # its own is safer: a flaw in the app then cannot reach your admin session.
+      INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-${INNKEEPER_ORIGIN:-http://localhost:8081}}
     ports:
       # Reachable from this machine only. Point your reverse proxy here.
       - "127.0.0.1:8080:8080" # the app
@@ -16,6 +17,8 @@ services:
       # Back this up too, but keep it apart from the data. A thief needs both to
       # read your global AI keys, and without it passwords stop working.
       - secret:/secret
+    # Lets the server reach an AI service on this same machine.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
