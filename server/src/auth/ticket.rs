@@ -29,6 +29,9 @@ pub enum Purpose {
     NewPasskey,
     PasskeySignIn,
     ConfirmPasskey,
+    NewAdminPasskey,
+    AdminPasskeySignIn,
+    ConfirmAdminPasskey,
 }
 
 impl Purpose {
@@ -39,6 +42,9 @@ impl Purpose {
             Self::NewPasskey => b"new-passkey",
             Self::PasskeySignIn => b"passkey-sign-in",
             Self::ConfirmPasskey => b"confirm-passkey",
+            Self::NewAdminPasskey => b"new-admin-passkey",
+            Self::AdminPasskeySignIn => b"admin-passkey-sign-in",
+            Self::ConfirmAdminPasskey => b"confirm-admin-passkey",
         }
     }
 }

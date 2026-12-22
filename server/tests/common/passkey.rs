@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::ORIGIN;
+use super::{ADMIN_ORIGIN, ORIGIN};
 
 #[derive(Clone)]
 pub struct SoftPasskey {
@@ -16,6 +16,7 @@ pub struct SoftPasskey {
     /// Whether it checks a finger, face or PIN.
     pub verifies: bool,
     pub origin: String,
+    site: &'static str,
 }
 
 const HERE: u8 = 0x01;
@@ -31,11 +32,21 @@ impl SoftPasskey {
             user: Uuid::nil(),
             verifies: true,
             origin: ORIGIN.into(),
+            site: ORIGIN,
+        }
+    }
+
+    /// One for the admin page.
+    pub fn admin(seed: u8) -> Self {
+        Self {
+            origin: ADMIN_ORIGIN.into(),
+            site: ADMIN_ORIGIN,
+            ..Self::new(seed)
         }
     }
 
     fn data(&self, options: &Value, kind: &str, more: u8) -> (Vec<u8>, Vec<u8>) {
-        let host = ORIGIN.strip_prefix("https://").unwrap();
+        let host = self.site.strip_prefix("https://").unwrap();
         let mut data = Sha256::digest(host).to_vec();
         data.push(HERE | more | if self.verifies { VERIFIED } else { 0 });
         data.extend([0; 4]);

@@ -2,7 +2,8 @@
 //!
 //! Nothing is shared with user accounts. Admins have their own tables, their
 //! own cookie and their own request types, so neither kind of session can
-//! stand in for the other. An admin always needs an authenticator code.
+//! stand in for the other. An admin signs in with a password and an
+//! authenticator code, or with a passkey.
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use axum::{
@@ -23,9 +24,9 @@ use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use super::{
-    Auth, Side, admin_care,
+    Auth, Side, admin_care, admin_passkeys,
     caller::Caller,
-    email, limits, now,
+    conflict_if_taken, email, limits, now,
     sessions::{build_cookie, cookie, in_background},
     token, totp,
 };
@@ -49,7 +50,7 @@ const MAX_PASSWORD: usize = 1024;
 #[derive(Debug, Clone, Copy)]
 pub struct CurrentAdmin {
     pub id: Uuid,
-    session: Uuid,
+    pub(super) session: Uuid,
     confirmed_at: i64,
 }
 
@@ -100,6 +101,7 @@ pub fn api() -> Router<AppState> {
         .route("/notices/read", post(notices_read))
         .route("/sign-out", post(sign_out))
         .merge(admin_care::api())
+        .merge(admin_passkeys::api())
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
@@ -313,10 +315,7 @@ async fn setup_finish(
     .bind(step)
     .execute(&mut *db)
     .await
-    .map_err(|error| match error.as_database_error() {
-        Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
-        _ => error.into(),
-    })?;
+    .map_err(conflict_if_taken)?;
     notify(&mut db, AdminNoticeKind::AdminAdded, id).await?;
     let token = start(&mut db, id).await?;
     db.commit().await?;
@@ -332,28 +331,65 @@ async fn sign_in(
     let email = email::parse(input.email.expose())?;
     match check(&state, &caller, &email, input.password, input.totp).await? {
         Checked::Right(admin, verifier) => {
-            let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
-            // The password may have changed since it was checked, which ended
-            // all sessions there were.
-            let still: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM admins WHERE id = ? AND verifier = ?)",
-            )
-            .bind(admin)
-            .bind(verifier)
-            .fetch_one(&mut *db)
-            .await?;
-            if !still {
-                return Err(ApiError(ErrorCode::Unauthorized));
-            }
-            // A browser that signs in again leaves no old session behind.
-            end(&mut db, &state.auth, &caller.headers).await?;
-            let token = start(&mut db, admin).await?;
-            db.commit().await?;
-            tracing::info!("admin signed in");
-            signed_in(&state, &email, admin, &token).await
+            let proof = Proof::Password(verifier);
+            open_session(&state, &caller, &email, admin, proof).await
         }
         Checked::Wrong => Err(ApiError(ErrorCode::Unauthorized)),
         Checked::TooSoon(answer) => Ok(answer),
+    }
+}
+
+/// How an admin has just proved who they are.
+pub(super) enum Proof {
+    /// The verifier that the password was compared with.
+    Password(Vec<u8>),
+    /// The passkey's id.
+    Passkey(Uuid),
+}
+
+pub(super) async fn open_session(
+    state: &AppState,
+    caller: &Caller,
+    email: &str,
+    admin: Uuid,
+    proof: Proof,
+) -> Result<Response, ApiError> {
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    // The password may have changed or the passkey gone since it was checked,
+    // which ended all other sessions there were.
+    let holds = match proof {
+        Proof::Password(verifier) => {
+            let sql = "SELECT EXISTS (SELECT 1 FROM admins WHERE id = ? AND verifier = ?)";
+            sqlx::query_scalar(sql).bind(admin).bind(verifier)
+        }
+        Proof::Passkey(id) => {
+            let sql = "SELECT EXISTS (SELECT 1 FROM admin_passkeys WHERE admin_id = ? AND id = ?)";
+            sqlx::query_scalar(sql).bind(admin).bind(id)
+        }
+    };
+    if !holds.fetch_one(&mut *db).await? {
+        return Err(ApiError(ErrorCode::Unauthorized));
+    }
+    // A browser that signs in again leaves no old session behind.
+    end(&mut db, &state.auth, &caller.headers).await?;
+    let token = start(&mut db, admin).await?;
+    db.commit().await?;
+    tracing::info!("admin signed in");
+    signed_in(state, email, admin, &token).await
+}
+
+/// Fails if the session has ended since.
+pub(super) async fn confirm_session(db: &SqlitePool, session: Uuid) -> Result<(), ApiError> {
+    let confirmed = sqlx::query("UPDATE admin_sessions SET confirmed_at = ? WHERE id = ?")
+        .bind(now())
+        .bind(session)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if confirmed == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::Unauthorized))
     }
 }
 
@@ -366,11 +402,7 @@ async fn confirm(
     let email = email_of(&state.db, admin.id).await?;
     match check(&state, &caller, &email, input.password, input.totp).await? {
         Checked::Right(id, _) if id == admin.id => {
-            sqlx::query("UPDATE admin_sessions SET confirmed_at = ? WHERE id = ?")
-                .bind(now())
-                .bind(admin.session)
-                .execute(&state.db)
-                .await?;
+            confirm_session(&state.db, admin.session).await?;
             Ok(StatusCode::NO_CONTENT.into_response())
         }
         // Not 401, which would tell the browser that the session has ended.
@@ -397,7 +429,7 @@ async fn sign_out(State(state): State<AppState>, headers: HeaderMap) -> Result<R
         .into_response())
 }
 
-async fn email_of(db: &SqlitePool, admin: Uuid) -> Result<String, ApiError> {
+pub(super) async fn email_of(db: &SqlitePool, admin: Uuid) -> Result<String, ApiError> {
     sqlx::query_scalar("SELECT email FROM admins WHERE id = ?")
         .bind(admin)
         .fetch_optional(db)

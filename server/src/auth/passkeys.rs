@@ -17,7 +17,9 @@ use webauthn_rs::prelude::{
 };
 
 use super::{
+    Side,
     caller::Caller,
+    conflict_if_taken,
     keys::{self, Proof},
     now, password,
     sessions::{self, ConfirmedSession, CurrentSession},
@@ -35,7 +37,7 @@ struct NewPasskey {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Challenge {
+pub(super) struct Challenge {
     /// The session that is confirming. None when signing in.
     session: Option<Uuid>,
     expected: DiscoverableAuthentication,
@@ -51,9 +53,13 @@ pub(super) fn build(origin: &str) -> Option<Webauthn> {
         .ok()
 }
 
-fn webauthn(state: &AppState) -> Result<&Webauthn, ApiError> {
-    let webauthn = state.auth.0.webauthn.as_ref();
-    webauthn.ok_or(ApiError(ErrorCode::NotFound))
+fn webauthn(state: &AppState, side: Side) -> Result<&Webauthn, ApiError> {
+    let auth = &state.auth.0;
+    let webauthn = match side {
+        Side::App => &auth.webauthn,
+        Side::Admin => &auth.admin_webauthn,
+    };
+    webauthn.as_ref().ok_or(ApiError(ErrorCode::NotFound))
 }
 
 fn internal<E>(_: E) -> ApiError {
@@ -86,30 +92,65 @@ pub(super) async fn add_start(
         .bind(session.user)
         .fetch_one(&state.db)
         .await?;
-    let rows: Vec<Vec<u8>> =
-        sqlx::query_scalar("SELECT credential_id FROM passkeys WHERE user_id = ?")
-            .bind(session.user)
-            .fetch_all(&state.db)
-            .await?;
-    if rows.len() >= MAX_PASSKEYS {
+    let known = sqlx::query_scalar("SELECT credential_id FROM passkeys WHERE user_id = ?")
+        .bind(session.user)
+        .fetch_all(&state.db)
+        .await?;
+    ask_for_new(&state, Side::App, session.user, session.id, &email, known)
+}
+
+/// Asks for a passkey that is not among the ones already `known`.
+pub(super) fn ask_for_new(
+    state: &AppState,
+    side: Side,
+    owner: Uuid,
+    session: Uuid,
+    name: &str,
+    known: Vec<Vec<u8>>,
+) -> Result<Json<PasskeyStart>, ApiError> {
+    if known.len() >= MAX_PASSKEYS {
         return Err(ApiError(ErrorCode::TooLarge));
     }
-    let (options, expected) = webauthn(&state)?
-        .start_passkey_registration(session.user, &email, &email, Some(rows))
+    let (options, expected) = webauthn(state, side)?
+        .start_passkey_registration(owner, name, name, Some(known))
         .map_err(internal)?;
     let mut options = serde_json::to_value(options).map_err(internal)?;
     // The passkey must be findable without an email, which is how sign-in asks.
     let choice = &mut options["publicKey"]["authenticatorSelection"];
     choice["residentKey"] = json!("required");
     choice["requireResidentKey"] = json!(true);
-    let note = NewPasskey {
-        session: session.id,
-        expected,
-    };
+    let note = NewPasskey { session, expected };
     Ok(Json(PasskeyStart {
-        ticket: state.auth.ticket(Purpose::NewPasskey, note)?,
+        ticket: state.auth.ticket(new_purpose(side), note)?,
         options: options.into(),
     }))
+}
+
+const fn new_purpose(side: Side) -> Purpose {
+    match side {
+        Side::App => Purpose::NewPasskey,
+        Side::Admin => Purpose::NewAdminPasskey,
+    }
+}
+
+/// Checks a new passkey. Returns its own id and what to store.
+pub(super) fn new_one(
+    state: &AppState,
+    side: Side,
+    session: Uuid,
+    input: AddPasskey,
+) -> Result<(Vec<u8>, Vec<u8>), ApiError> {
+    let ticket: Ticket<NewPasskey> = state.auth.read_ticket(new_purpose(side), &input.ticket)?;
+    if ticket.note.session != session {
+        return Err(ApiError(ErrorCode::NotFound));
+    }
+    let credential: RegisterPublicKeyCredential = answer(input.credential)?;
+    let passkey = webauthn(state, side)?
+        .finish_passkey_registration(&credential, &ticket.note.expected)
+        .map_err(|_| ApiError(ErrorCode::BadRequest))?;
+    state.auth.spend(&ticket)?;
+    let data = serde_json::to_vec(&passkey).map_err(internal)?;
+    Ok((passkey.cred_id().to_vec(), data))
 }
 
 pub(super) async fn add_finish(
@@ -117,33 +158,20 @@ pub(super) async fn add_finish(
     session: ConfirmedSession,
     Input(input): Input<AddPasskey>,
 ) -> Result<Json<PasskeyAdded>, ApiError> {
-    let ticket: Ticket<NewPasskey> = state.auth.read_ticket(Purpose::NewPasskey, &input.ticket)?;
-    if ticket.note.session != session.id {
-        return Err(ApiError(ErrorCode::NotFound));
-    }
-    let credential: RegisterPublicKeyCredential = answer(input.credential)?;
-    let passkey = webauthn(&state)?
-        .finish_passkey_registration(&credential, &ticket.note.expected)
-        .map_err(|_| ApiError(ErrorCode::BadRequest))?;
-    state.auth.spend(&ticket)?;
-
+    let (credential_id, data) = new_one(&state, Side::App, session.id, input)?;
     let id = Uuid::from_bytes(token::random()?);
-    let data = serde_json::to_vec(&passkey).map_err(internal)?;
     sqlx::query(
         "INSERT INTO passkeys (id, user_id, credential_id, data, created_at)
          VALUES (?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(session.user)
-    .bind(passkey.cred_id().as_slice())
+    .bind(credential_id)
     .bind(data)
     .bind(now())
     .execute(&state.db)
     .await
-    .map_err(|error| match error.as_database_error() {
-        Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
-        _ => error.into(),
-    })?;
+    .map_err(conflict_if_taken)?;
     tracing::info!("passkey added");
     Ok(Json(PasskeyAdded { id }))
 }
@@ -261,12 +289,13 @@ pub(super) async fn remove(
 
 /// Asks for any passkey of this site. It names no account and no passkey, so
 /// it says nothing about who has one.
-fn challenge(
+pub(super) fn challenge(
     state: &AppState,
+    side: Side,
     purpose: Purpose,
     session: Option<Uuid>,
 ) -> Result<Json<PasskeyStart>, ApiError> {
-    let (options, expected) = webauthn(state)?
+    let (options, expected) = webauthn(state, side)?
         .start_discoverable_authentication()
         .map_err(internal)?;
     let mut options = serde_json::to_value(options).map_err(internal)?;
@@ -282,14 +311,26 @@ fn challenge(
     }))
 }
 
-struct Used {
-    user: Uuid,
-    proof: Proof,
+pub(super) struct Used {
+    /// The user, or the admin.
+    pub owner: Uuid,
+    /// The passkey's id.
+    pub id: Uuid,
+    /// The wrapped key that this passkey opens. Never set for an admin.
+    key: Option<Uuid>,
+}
+
+impl Used {
+    const fn proof(&self) -> Proof {
+        let Self { id, key, .. } = *self;
+        Proof::Passkey { id, key }
+    }
 }
 
 /// Checks a passkey's answer and uses the ticket up. Every failure looks alike.
-async fn check(
+pub(super) async fn check(
     state: &AppState,
+    side: Side,
     ticket: Ticket<Challenge>,
     credential: Private<Value>,
 ) -> Result<Used, ApiError> {
@@ -298,15 +339,20 @@ async fn check(
         tracing::warn!("passkey refused");
         ApiError(ErrorCode::Unauthorized)
     };
-    let webauthn = webauthn(state)?;
-    let (user, credential_id) = webauthn
+    let webauthn = webauthn(state, side)?;
+    let (owner, credential_id) = webauthn
         .identify_discoverable_authentication(&credential)
         .map_err(|_| refused())?;
-    let row: Option<(Uuid, Vec<u8>, Option<Uuid>)> = sqlx::query_as(
-        "SELECT id, data, key_id FROM passkeys WHERE credential_id = ? AND user_id = ?",
-    )
+    let row: Option<(Uuid, Vec<u8>, Option<Uuid>)> = sqlx::query_as(match side {
+        Side::App => {
+            "SELECT id, data, key_id FROM passkeys WHERE credential_id = ? AND user_id = ?"
+        }
+        Side::Admin => {
+            "SELECT id, data, NULL FROM admin_passkeys WHERE credential_id = ? AND admin_id = ?"
+        }
+    })
     .bind(credential_id)
-    .bind(user)
+    .bind(owner)
     .fetch_optional(&state.db)
     .await?;
     let (id, data, key) = row.ok_or_else(refused)?;
@@ -326,20 +372,43 @@ async fn check(
     state.auth.spend(&ticket)?;
     passkey.update_credential(&result);
     let data = serde_json::to_vec(&passkey).map_err(internal)?;
-    sqlx::query("UPDATE passkeys SET data = ?, last_used_at = ? WHERE id = ?")
-        .bind(data)
-        .bind(now())
-        .bind(id)
-        .execute(&state.db)
-        .await?;
-    let proof = Proof::Passkey { id, key };
-    Ok(Used { user, proof })
+    sqlx::query(match side {
+        Side::App => "UPDATE passkeys SET data = ?, last_used_at = ? WHERE id = ?",
+        Side::Admin => "UPDATE admin_passkeys SET data = ?, last_used_at = ? WHERE id = ?",
+    })
+    .bind(data)
+    .bind(now())
+    .bind(id)
+    .execute(&state.db)
+    .await?;
+    Ok(Used { owner, id, key })
+}
+
+/// Like [`check`], for somebody who is signed in. The question must have been
+/// put to this session, and the passkey must be their own.
+pub(super) async fn confirm_with(
+    state: &AppState,
+    side: Side,
+    ticket: Ticket<Challenge>,
+    credential: Private<Value>,
+    session: Uuid,
+    owner: Uuid,
+) -> Result<Used, ApiError> {
+    if ticket.note.session != Some(session) {
+        return Err(ApiError(ErrorCode::NotFound));
+    }
+    match check(state, side, ticket, credential).await {
+        Ok(used) if used.owner == owner => Ok(used),
+        // Not 401, which would tell the browser that the session has ended.
+        Ok(_) | Err(ApiError(ErrorCode::Unauthorized)) => Err(ApiError(ErrorCode::Forbidden)),
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) async fn sign_in_start(
     State(state): State<AppState>,
 ) -> Result<Json<PasskeyStart>, ApiError> {
-    challenge(&state, Purpose::PasskeySignIn, None)
+    challenge(&state, Side::App, Purpose::PasskeySignIn, None)
 }
 
 /// A passkey with a finger, face or PIN is two factors already, so no code is
@@ -352,15 +421,16 @@ pub(super) async fn sign_in(
     let ticket = state
         .auth
         .read_ticket(Purpose::PasskeySignIn, &input.ticket)?;
-    let used = check(&state, ticket, input.credential).await?;
-    password::finish(&state, &caller, used.user, input.trust_device, used.proof).await
+    let used = check(&state, Side::App, ticket, input.credential).await?;
+    let proof = used.proof();
+    password::finish(&state, &caller, used.owner, input.trust_device, proof).await
 }
 
 pub(super) async fn confirm_start(
     State(state): State<AppState>,
     session: CurrentSession,
 ) -> Result<Json<PasskeyStart>, ApiError> {
-    challenge(&state, Purpose::ConfirmPasskey, Some(session.id))
+    challenge(&state, Side::App, Purpose::ConfirmPasskey, Some(session.id))
 }
 
 pub(super) async fn confirm(
@@ -371,18 +441,16 @@ pub(super) async fn confirm(
     let ticket: Ticket<Challenge> = state
         .auth
         .read_ticket(Purpose::ConfirmPasskey, &input.ticket)?;
-    if ticket.note.session != Some(session.id) {
-        return Err(ApiError(ErrorCode::NotFound));
-    }
-    // Not 401, which would tell the browser that the session has ended.
-    let used = match check(&state, ticket, input.credential).await {
-        Err(ApiError(ErrorCode::Unauthorized)) => return Err(ApiError(ErrorCode::Forbidden)),
-        other => other?,
-    };
-    if used.user != session.user {
-        return Err(ApiError(ErrorCode::Forbidden));
-    }
+    let used = confirm_with(
+        &state,
+        Side::App,
+        ticket,
+        input.credential,
+        session.id,
+        session.user,
+    )
+    .await?;
     sessions::confirm(&state.db, session.id).await?;
-    let keys = keys::list(&state.db, session.user, used.proof).await?;
+    let keys = keys::list(&state.db, session.user, used.proof()).await?;
     Ok(Json(UnlockKeys { keys }))
 }

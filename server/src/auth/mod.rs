@@ -8,6 +8,7 @@
 
 pub mod admin;
 mod admin_care;
+mod admin_passkeys;
 mod caller;
 mod email;
 mod familiar;
@@ -94,6 +95,7 @@ struct AuthInner {
     tickets: Seal,
     used_tickets: ticket::Used,
     webauthn: Option<Webauthn>,
+    admin_webauthn: Option<Webauthn>,
     /// Counted apart, so that guessing at one side does not slow the other.
     admin_limits: limits::Limits,
     /// Wrong codes after a right password, counted by admin.
@@ -106,7 +108,15 @@ struct AuthInner {
     stretch_queue: Semaphore,
 }
 
-/// Which of the two apps a cookie belongs to.
+/// For adding something that may exist only once, such as an email.
+fn conflict_if_taken(error: sqlx::Error) -> ApiError {
+    match error.as_database_error() {
+        Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
+        _ => error.into(),
+    }
+}
+
+/// The app or `/admin`.
 #[derive(Debug, Clone, Copy)]
 enum Side {
     App,
@@ -131,6 +141,7 @@ impl Auth {
             tickets: Seal::new(secret, "innkeeper/v1/ticket"),
             used_tickets: ticket::Used::default(),
             webauthn: passkeys::build(&config.origin),
+            admin_webauthn: passkeys::build(&config.admin_origin),
             admin_limits: limits::Limits::default(),
             admin_code_limits: limits::CodeLimits::default(),
             seal: Seal::new(secret, "innkeeper/v1/authenticator-secret"),

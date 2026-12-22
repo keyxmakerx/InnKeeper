@@ -434,12 +434,17 @@ async fn refused_admin_calls(desk: &mut Browser) {
         "confirm",
         "notices/read",
         "admins/remove",
+        "passkey/sign-in",
+        "passkeys/add/finish",
+        "passkeys/remove",
+        "confirm/passkey",
     ] {
         // The second email gets further before it is refused.
         for email in [MARK, "nobody@desk.example"] {
             let body = json!({
                 "code": MARK, "email": email, "password": format!("{MARK}-password"),
-                "totp": MARK, "up_to": MARK,
+                "totp": MARK, "up_to": MARK, "ticket": MARK, "credential": { "id": MARK },
+                "id": MARK,
             });
             let path = format!("/admin/api/auth/{route}");
             let status = desk.post(&path, body).await.0;
@@ -478,6 +483,19 @@ async fn real_admin_calls(inn: &Inn) {
     let confirm = json!({ "password": password, "totp": totp(secret, 30) });
     post(&mut desk, "confirm", confirm).await;
     post(&mut desk, "notices/read", json!({ "up_to": 0 })).await;
+    let mut passkey = SoftPasskey::admin(1);
+    let start = post(&mut desk, "passkeys/add/start", json!({})).await;
+    let credential = passkey.create(&start["options"]);
+    let add = json!({ "ticket": start["ticket"], "credential": credential });
+    let id = post(&mut desk, "passkeys/add/finish", add).await["id"].clone();
+    assert_eq!(desk.get("/admin/api/auth/passkeys").await.0, 200);
+    for route in ["passkey/sign-in", "confirm/passkey"] {
+        let start = post(&mut desk, &format!("{route}/start"), json!({})).await;
+        let credential = passkey.get(&start["options"]);
+        let answer = json!({ "ticket": start["ticket"], "credential": credential });
+        post(&mut desk, route, answer).await;
+    }
+    post(&mut desk, "passkeys/remove", json!({ "id": id })).await;
     post(&mut desk, "sign-out", json!({})).await;
 
     // Codes work once, so let the last one work again.

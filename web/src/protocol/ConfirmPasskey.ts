@@ -2,5 +2,6 @@
 
 /**
  * Counts as proof for the next 10 minutes, like confirming the password.
+ * Admins also sign in with this.
  */
 export type ConfirmPasskey = { ticket: string, credential: unknown, };

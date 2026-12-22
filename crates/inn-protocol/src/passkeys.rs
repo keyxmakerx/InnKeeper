@@ -43,6 +43,7 @@ pub struct PasskeySignIn {
 }
 
 /// Counts as proof for the next 10 minutes, like confirming the password.
+/// Admins also sign in with this.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ConfirmPasskey {

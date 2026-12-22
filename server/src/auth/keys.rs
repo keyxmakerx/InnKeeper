@@ -5,7 +5,7 @@ use inn_protocol::{ChangeRecovery, ErrorCode, UnlockKind, WrappedKey};
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-use super::{now, sessions::ConfirmedSession, token};
+use super::{conflict_if_taken, now, sessions::ConfirmedSession, token};
 use crate::{
     AppState,
     error::ApiError,
@@ -80,10 +80,7 @@ pub async fn add(db: &mut SqliteConnection, user: Uuid, key: &WrappedKey) -> Res
     .bind(now())
     .execute(db)
     .await
-    .map_err(|error| match error.as_database_error() {
-        Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
-        _ => error.into(),
-    })?;
+    .map_err(conflict_if_taken)?;
     Ok(())
 }
 

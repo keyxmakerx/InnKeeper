@@ -107,7 +107,10 @@ async fn end_others(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn end_all_but(db: &mut SqliteConnection, admin: ConfirmedAdmin) -> Result<(), ApiError> {
+pub(super) async fn end_all_but(
+    db: &mut SqliteConnection,
+    admin: ConfirmedAdmin,
+) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM admin_sessions WHERE admin_id = ? AND id <> ?")
         .bind(admin.id)
         .bind(admin.session)
