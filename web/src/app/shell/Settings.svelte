@@ -2,6 +2,7 @@
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Segments from "../../ui/Segments.svelte";
+  import SourceLink from "../../ui/SourceLink.svelte";
   import { here, lock, signOut } from "../account";
   import { address } from "./address";
   import { type Inside, screens } from "./screens";
@@ -85,6 +86,8 @@
     <p>What opens your stories, codes from your phone and where you are signed in.</p>
     <div><Button icon="shield" href={address.security}>Security settings</Button></div>
   </section>
+
+  <SourceLink />
 </div>
 
 <Dialog

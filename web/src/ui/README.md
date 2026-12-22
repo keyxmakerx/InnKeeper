@@ -118,6 +118,7 @@ gallery, or `/?screens#memory` for one of them.
 | `Settle` | Two devices changed the same thing: choose for each part |
 | `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Compose` opens it |
 | `AsksYou` | A character spoke to another one of yours |
+| `SourceLink` | Where the source code is. The licence asks for it: on the pages before signing in, in Settings and in the admin pages |
 | `WillBeSent` | What the AI gets with the next reply, what was left out and why |
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests

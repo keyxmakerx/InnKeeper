@@ -417,3 +417,25 @@ The container's log says what went wrong. It never holds anything people write.
 | "Bad gateway" from your proxy | The proxy cannot reach InnKeeper. In a container, it needs a [shared network](#a-proxy-in-a-container) |
 | Pictures or a backup cannot be uploaded | nginx needs `client_max_body_size 80m;` |
 | "The server secret and the database do not belong together" | The storage named `secret` or the one named `data` comes from another installation. Bring back a backup, or the secret that was saved with this database |
+
+## Licence
+
+InnKeeper is under the GNU Affero General Public License, version 3 only. The
+image has its text in `/usr/share/doc/innkeeper/LICENSE`, and beside it, in
+`licences.txt`, the licences of everything built into it.
+
+Running InnKeeper as it is asks nothing of you: the pages already link to its
+source code. If you change it and let others use it, the link must lead to the
+source of your version. Build your image with that address:
+
+```
+docker build --build-arg INNKEEPER_SOURCE=https://code.example/my-innkeeper .
+```
+
+Two optional parts are separate programs with licences of their own. Neither is in
+InnKeeper's image, and each is downloaded only if you switch it on:
+
+- The scene director runs llama.cpp (MIT) with the model d1-2B by Liquid AI. The
+  model's licence, the LFM Open License 1.0, is not open source. A company that
+  earns 10 million dollars or more a year may not use it commercially.
+- Maple's helper, Maple Proxy, is under the MIT licence.
