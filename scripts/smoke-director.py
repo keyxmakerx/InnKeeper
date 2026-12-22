@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Starts the scene director the way compose.yaml does and checks its promises:
+"""Starts the scene director the way compose.director.yaml does and checks its promises:
 it chooses, chats do not mix, nothing it reads reaches its log or a file, and
 only InnKeeper's network reaches it. Downloads the model (1 GB) the first time
 and keeps it in the volume innkeeper-director-smoke_director-model.
@@ -131,6 +131,7 @@ def check():
 
 
 os.chdir(Path(__file__).parent.parent)
+os.environ.setdefault("COMPOSE_FILE", "compose.yaml:compose.director.yaml")
 try:
     check()
 finally:
