@@ -236,3 +236,61 @@ test("closing lets go of the pages", async () => {
   expect(inn.playing.ledger.pages(() => ({ id: "", name: "" }))).toEqual([]);
   expect(inn.playing.ledger.news).toEqual([]);
 });
+
+test("a number is the user's, and after that the AI only says how much more or less", async () => {
+  const inn = await playInn(["A slate comes down on her.\n[Next: Sam]", "Ow.\n[Next: Sam]"]);
+  await say(inn, "Careful!");
+  const marta = inn.who.Marta.character;
+  const { ledger } = inn.playing;
+  await ledger.change(marta, { id: "new", name: "Health", now: 50, most: 50 });
+  expect(line(inn, marta, "Health")).toMatchObject({ id: "new", now: 50, most: 50 });
+  inn.changes.push([{ message: 2, who: "Marta Quill", line: "Health", now: -20 }]);
+  await say(inn, "Marta!");
+  expect(line(inn, marta, "Health")).toMatchObject({ now: 30, most: 50 });
+  expect(ledger.news).toEqual([{ whose: marta, text: "Marta Quill, health: 30 of 50" }]);
+  await ledger.change(marta, { ...line(inn, marta, "Health"), now: 45, most: 50 } as LedgerLine);
+  expect(line(inn, marta, "Health")).toMatchObject({ now: 45, most: 50 });
+  // A line with rules of its own stays words.
+  await ledger.change(marta, { id: "other", name: "Feeling", now: 5, most: 10 });
+  expect(ledger.problem).toContain("holds words");
+});
+
+test("an outfit is saved with the character, and put on again without what is secret", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  await say(inn, "Hello.");
+  const marta = inn.who.Marta.character;
+  const { ledger } = inn.playing;
+  const clothing = () => line(inn, marta, "Clothing") as LedgerLine & { pieces: { name: string }[] };
+  const wear = (pieces: object[]) =>
+    ledger.change(marta, { ...clothing(), pieces } as LedgerLine);
+  const worn = () => garments(inn, marta).map(({ name, state }) => `${name}, ${state}`);
+  await wear([
+    { id: "a", name: "Apron", state: "worn" },
+    { id: "b", name: "Boots", state: "open" },
+    { id: "c", name: "Knife", state: "worn", secret: true },
+  ]);
+  expect(worn()).toHaveLength(3);
+  await ledger.saveOutfit(marta, { id: crypto.randomUUID(), name: "Kitchen", pieces: garments(inn, marta) });
+  await vi.waitFor(() => expect(page(inn, marta).outfits).toHaveLength(1));
+  const [outfit] = page(inn, marta).outfits!;
+  expect(outfit!.pieces.map(({ name }) => name)).toEqual(["Apron", "Boots"]);
+  expect(JSON.stringify(inn.store.items.get(marta))).not.toContain("Knife");
+
+  // As the screen does it: everything from the outfit under new ids.
+  const before = garments(inn, marta);
+  const secret = before.filter((one) => one.secret);
+  await wear([{ id: "x", name: "Coat", state: "worn" }, { id: "y", name: "boots", state: "worn" }, ...secret]);
+  expect(worn().sort()).toEqual(["Coat, worn", "Knife, worn", "boots, worn"]);
+  expect(garments(inn, marta).find(({ name }) => name === "Knife")?.secret).toBe(true);
+  await wear(before);
+  expect(worn().sort()).toEqual(["Apron, worn", "Boots, open", "Knife, worn"]);
+  expect(ledger.problem).toBeUndefined();
+});
+
+test("a persona can have outfits too", async () => {
+  const inn = await playInn();
+  const { ledger } = inn.playing;
+  await ledger.saveOutfit(YOU, { id: crypto.randomUUID(), name: "Road", pieces: [{ id: "a", name: "Cloak", state: "worn" }] });
+  await vi.waitFor(() => expect(page(inn, YOU).outfits).toMatchObject([{ name: "Road" }]));
+  expect(inn.playing.failure).toBeUndefined();
+});

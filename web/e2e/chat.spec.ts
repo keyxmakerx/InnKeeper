@@ -277,6 +277,32 @@ test("the Ledger notes what changed, and takes a correction", async ({ page }) =
   expect(said.join("\n")).not.toMatch(/apron|nail/);
 });
 
+test("a number is added to the Ledger, and an outfit is saved and put on again", async ({ page }) => {
+  await play(page);
+  await button(page, "Ledger").click();
+  const ledger = page.getByRole("dialog", { name: "Ledger" });
+  const open = ledger.getByRole("button", { name: /Marta Quill/ });
+  await open.click();
+  await ledger.getByLabel("Add a line").fill("Health");
+  await ledger.getByRole("radio", { name: "A number" }).check();
+  await ledger.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(ledger.getByRole("button", { name: /Health.*50 of 50/s })).toBeVisible();
+
+  await ledger.getByRole("button", { name: "Add a piece" }).click();
+  await ledger.getByLabel("What it is").fill("Apron");
+  await ledger.getByLabel("What it is").press("Enter");
+  await ledger.getByRole("button", { name: "Outfits" }).click();
+  await ledger.getByLabel(/^Save what/).fill("Kitchen");
+  await ledger.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(ledger.getByText("Saved as “Kitchen”.")).toBeVisible();
+  await ledger.getByRole("button", { name: "Remove apron" }).click();
+  await ledger.getByRole("button", { name: "Put on Kitchen" }).click();
+  await expect(ledger.getByRole("button", { name: /Apron.*worn/s })).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/ledger-numbers.png` });
+  expect(said.join("\n")).not.toMatch(/Apron|Kitchen|Health/);
+});
+
 test("what is remembered is read, shown with who knows it, and corrected", async ({ page }) => {
   await play(page);
   service.answers = [say("Marta nods. “I will keep it safe.”", YOURS)];

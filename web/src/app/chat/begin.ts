@@ -7,6 +7,7 @@ import type { Scene } from "../../protocol/Scene";
 import type { SceneOpening } from "../../protocol/SceneOpening";
 import type { Draft } from "../data";
 import { newSeed } from "./scene";
+import { withStarts } from "./starts";
 
 /** How many are on stage when nothing says who. */
 const USUAL_STAGE = 4;
@@ -53,7 +54,8 @@ export function beginFrom(
     turns: scene.turns,
     seed: newSeed(),
   };
-  const roleplay = openRoleplay(JSON.stringify(settled));
+  const joining = members.flatMap((id) => cast.get(id) ?? []);
+  const roleplay = withStarts(openRoleplay(JSON.stringify(settled)), [persona, ...joining]);
   if (!opening?.text.trim()) return { roleplay, first: undefined };
 
   // Whoever has left the cast says nothing, and the narrator does instead.

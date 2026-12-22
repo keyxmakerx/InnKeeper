@@ -1,0 +1,45 @@
+import { startsOf } from "../../engine/ledger";
+import type { Outfit } from "../../protocol/Outfit";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Voice } from "../../protocol/Voice";
+
+/** `LEDGER_LIMITS.starts` in inn-protocol. */
+const MOST_STARTS = 2000;
+
+/**
+ * The roleplay with the page of the Ledger that each of these brings along. It is
+ * a copy, so changing the character later does not change the story. Somebody of
+ * whom something is there already brings nothing.
+ */
+export function withStarts(now: SavedRoleplay, joining: Iterable<Piece>): SavedRoleplay {
+  const known = new Set(now.ledger.starts.map(({ whose }) => whose));
+  const brought = [...joining].flatMap(({ id, voice }) =>
+    // A piece from before there were such pages has none.
+    voice?.ledger && !known.has(id) ? startsOf(id, voice.ledger) : [],
+  );
+  if (brought.length === 0) return now;
+  const starts = [...now.ledger.starts, ...brought].slice(0, MOST_STARTS);
+  return { ...now, ledger: { ...now.ledger, starts } };
+}
+
+/** What the engine takes for a piece without a voice, such as a new persona. */
+const usualVoice: Voice = {
+  called: "",
+  openings: [],
+  examples: "",
+  talkativeness: 50,
+  wordiness: "usual",
+  playable: false,
+  books: [],
+  ledger: { lines: [], outfits: [] },
+};
+
+/** The character with this outfit, in place of the one with the same id. */
+export function withOutfit(piece: Piece, outfit: Outfit): Piece {
+  const voice = piece.voice ?? usualVoice;
+  const ledger = voice.ledger ?? usualVoice.ledger;
+  const at = ledger.outfits.findIndex(({ id }) => id === outfit.id);
+  const outfits = at < 0 ? [...ledger.outfits, outfit] : ledger.outfits.with(at, outfit);
+  return { ...piece, voice: { ...voice, ledger: { ...ledger, outfits } } };
+}
