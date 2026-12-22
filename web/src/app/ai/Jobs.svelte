@@ -69,7 +69,7 @@
         {title}
         {about}
         note={isGone
-          ? "Pick another. Until then nothing goes to another service."
+          ? "The one you picked is not there. Nothing goes to another by itself."
           : value === BEGIN
             ? "Set by whoever runs this InnKeeper. You can change it."
             : undefined}
