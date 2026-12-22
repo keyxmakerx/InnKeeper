@@ -2,6 +2,7 @@
 import type { AdjustedPiece } from "./AdjustedPiece";
 import type { AuthorNote } from "./AuthorNote";
 import type { LedgerSettings } from "./LedgerSettings";
+import type { MemoryUse } from "./MemoryUse";
 import type { ModelRef } from "./ModelRef";
 import type { Narrator } from "./Narrator";
 import type { RoleplayGroup } from "./RoleplayGroup";
@@ -91,7 +92,7 @@ background_model: ModelRef | null,
  * any other gets a word of it. This holds only because a service with another
  * address has another id.
  */
-readers: Array<ServiceRef>, turns: Turns, talk: Talk, ledger: LedgerSettings, stamps: Stamps, 
+readers: Array<ServiceRef>, turns: Turns, talk: Talk, ledger: LedgerSettings, memory: MemoryUse, stamps: Stamps, 
 /**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.

@@ -105,6 +105,11 @@ fn roleplay() -> SavedRoleplay {
                 how: Kept::Locked,
             }],
         },
+        memory: MemoryUse {
+            on: false,
+            every: 20,
+            seen: Some(id(1)),
+        },
         stamps: Stamps::Background,
         instructions: text("MARKER"),
         closing: text("MARKER"),
@@ -210,6 +215,7 @@ fn what_a_record_leaves_out_has_a_usual_value() {
     roleplay.check().unwrap();
     assert_eq!((roleplay.talk.limit, roleplay.talk.pause), (30, 3));
     assert_eq!(roleplay.stamps, Stamps::Shown);
+    assert!(roleplay.memory.on && roleplay.memory.every == 30);
     let message: SavedMessage = serde_json::from_value(least_message()).unwrap();
     message.check().unwrap();
     assert!(message.by_a_person() && !message.hidden);
@@ -303,6 +309,11 @@ fn a_roleplay_that_cannot_work_is_refused() {
     assert_eq!(check(|r| r.talk.limit = 101), turns);
     assert_eq!(check(|r| r.talk.pause = 16), turns);
     assert_eq!(check(|r| r.turns.most = 0), turns);
+    let memory = StoryProblem::OutOfRange {
+        part: StoryPart::Memory,
+    };
+    assert_eq!(check(|r| r.memory.every = 9), memory);
+    assert_eq!(check(|r| r.memory.every = 101), memory);
     let twice = |part| StoryProblem::Repeated { part };
     assert_eq!(
         check(|r| r.cast.push(r.cast[0].clone())),

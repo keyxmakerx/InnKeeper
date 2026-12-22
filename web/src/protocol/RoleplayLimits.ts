@@ -13,6 +13,10 @@ least_talk: number, most_talk: number,
  */
 pause: number, 
 /**
+ * Messages that memory reads at once.
+ */
+least_read: number, most_read: number, 
+/**
  * Pieces whose settings differ in this roleplay.
  */
 adjusted: number, 

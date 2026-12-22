@@ -1,0 +1,143 @@
+/**
+ * Automatic memory of one open roleplay, with types. Load the WebAssembly
+ * module first. Nothing here sends or stores anything.
+ *
+ * A round: `due`, `ask`, send the request, `answer`, then store the records that
+ * changed. Check with `readers` that the service may read this roleplay before
+ * sending.
+ */
+import { MemoryKeeper } from "../wasm/inn_wasm";
+import { EngineError, answer, run } from "./call";
+import type { ChosenMemory } from "./types/ChosenMemory";
+import type { MemoryAction } from "./types/MemoryAction";
+import type { MemoryAsked } from "./types/MemoryAsked";
+import type { MemoryMessage } from "./types/MemoryMessage";
+import type { MemoryOutcome } from "./types/MemoryOutcome";
+import type { MemoryPiece } from "./types/MemoryPiece";
+import type { MemoryReader } from "./types/MemoryReader";
+import type { MemorySettings } from "./types/MemorySettings";
+import type { MemoryTouched } from "./types/MemoryTouched";
+import type { Passage } from "./types/Passage";
+import type { Remembering } from "./types/Remembering";
+import type { ShownMemory } from "./types/ShownMemory";
+import type { SkippedRound } from "./types/SkippedRound";
+
+const json = JSON.stringify;
+const newId = () => crypto.randomUUID();
+
+export class RoleplayMemory {
+  readonly #core = new MemoryKeeper();
+
+  /**
+   * Takes in stored records, at the start and when another device or tab saved
+   * one. The order does not matter. Gives the places of those that cannot be
+   * read. Tell the user, and do not store or delete those.
+   */
+  put(records: string[]): number[] {
+    const unreadable: number[] = [];
+    records.forEach((record, at) => {
+      try {
+        run(() => this.#core.put(record));
+      } catch (error) {
+        if (!(error instanceof EngineError)) throw error;
+        unreadable.push(at);
+      }
+    });
+    return unreadable;
+  }
+
+  /** Takes out records that another device or tab deleted. */
+  takeOut(ids: string[]): void {
+    for (const id of ids) this.#core.takeOut(id);
+  }
+
+  /** What to encrypt and store under this id. Do not read into it. */
+  record(id: string): string | undefined {
+    return run(() => this.#core.record(id));
+  }
+
+  /**
+   * Sets the messages of the current branch from place `from` on. After a new
+   * message, hand over only that one. After switching branch, all from the fork.
+   * Someone missing from `present` never learns what a message says.
+   */
+  setChat(from: number, messages: MemoryMessage[]): void {
+    run(() => this.#core.setChat(from, json(messages)));
+  }
+
+  /**
+   * The messages to read now, from the first place up to but without the
+   * second. `leftOut` is how many of the oldest no longer fit in the prompt.
+   */
+  due(settings: MemorySettings, leftOut: number): [from: number, to: number] | null {
+    return answer(() => this.#core.due(json(settings), leftOut));
+  }
+
+  /**
+   * Writes the request. `tries` is how many answers were unusable so far. Null
+   * when there were too many: `skip` the last request, and tell the user. If `request.send` is
+   * false there is nothing to send, so answer with "" at once.
+   */
+  ask(
+    id: string,
+    [from, to]: [from: number, to: number],
+    pieces: MemoryPiece[],
+    tokens: number,
+    tries: number,
+  ): MemoryAsked | null {
+    return answer(() => this.#core.ask(id, from, to, json(pieces), tokens, tries));
+  }
+
+  /** The same for joining the oldest summaries. Null when there are too few. */
+  askToCondense(id: string, tokens: number): MemoryAsked | null {
+    return answer(() => this.#core.askToCondense(id, tokens));
+  }
+
+  /**
+   * Reads the AI's answer to the request with this id. Store the record with the
+   * same id afterwards. Throws an `EngineError` if it is
+   * unusable. Then nothing has changed.
+   */
+  answer(id: string, text: string, pieces: MemoryPiece[]): MemoryOutcome {
+    return answer(() => this.#core.answer(id, text, json(pieces), newId));
+  }
+
+  /**
+   * Goes past messages that no model would read, so that later ones are read.
+   * It works only after the last try. Do not use it when the service could not
+   * be reached. Store the record it names.
+   */
+  skip(id: string): MemoryTouched {
+    return answer(() => this.#core.skip(id));
+  }
+
+  /** What was skipped on this branch. `read_again` has it read after all. */
+  skipped(): SkippedRound[] {
+    return answer(() => this.#core.skipped());
+  }
+
+  /** For `memories` of the prompt, most important first. */
+  choose(wanted: Remembering, tokens: number): ChosenMemory[] {
+    return answer(() => this.#core.choose(json(wanted), tokens));
+  }
+
+  /** Old messages that fit the moment, word for word, oldest first. */
+  recall(reader: MemoryReader, historyFrom: number, tokens: number): Passage[] {
+    return answer(() => this.#core.recall(json(reader), historyFrom, tokens));
+  }
+
+  /** Everything remembered on this branch, for the screen. */
+  shown(): ShownMemory[] {
+    return answer(() => this.#core.shown());
+  }
+
+  /** Does what the user asks. Store and delete the records it names. */
+  act(action: MemoryAction): MemoryTouched {
+    return answer(() => this.#core.act(json(action), newId));
+  }
+
+  /** Lets go of the decrypted text. Call it on locking and on leaving. */
+  close(): void {
+    this.#core.free();
+  }
+}

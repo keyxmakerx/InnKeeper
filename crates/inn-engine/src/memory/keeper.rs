@@ -1,0 +1,653 @@
+//! The memory of one open roleplay, as the app uses it: it holds the records and
+//! the messages, so that neither has to be handed over again for every step.
+
+use std::ops::Range;
+
+use inn_protocol::{Outcome as EventOutcome, Stamp};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::answer::{AnswerError, Outcome};
+use super::book::{Book, Fact, Kind, MessageRef, Record, Touched, Wording};
+use super::choose::{Chosen, Moment, Viewer};
+use super::recall::newest;
+use super::request::{Limits, Message, Pending, PieceRef, Request};
+use super::view::{Branch, Settings, Version, View};
+use crate::{Passage, estimate_tokens, private_debug};
+
+/// Who a prompt is for.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum MemoryReader {
+    /// By id. Told only what they know.
+    Character(String),
+    /// Told everything.
+    Narrator,
+}
+
+impl MemoryReader {
+    fn viewer(&self) -> Viewer<'_> {
+        match self {
+            Self::Character(id) => Viewer::Character(id),
+            Self::Narrator => Viewer::Narrator,
+        }
+    }
+}
+
+/// What the next speaker needs memories for.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Remembering {
+    pub reader: MemoryReader,
+    /// The cast, the persona and the lore of this roleplay.
+    pub pieces: Vec<PieceRef>,
+    /// Ids of the characters present, and of the place if it is a piece.
+    pub stage: Vec<String>,
+    /// Place on the branch of the oldest message that is still in the prompt
+    /// word for word.
+    pub history_from: usize,
+}
+
+/// A request to send. Give the answer to [`Keeper::answer`] with the same run.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, rename = "MemoryAsked", export_to = "../engine/types/")]
+pub struct Asked {
+    pub request: Request,
+    /// How many messages it covers. It can be fewer than were due.
+    pub covers: usize,
+}
+
+/// Something the user does to a memory.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, rename = "MemoryAction", export_to = "../engine/types/")]
+pub enum Action {
+    /// A new memory in the user's own words, on every branch.
+    Write {
+        kind: Kind,
+        wording: Wording,
+    },
+    /// `run` is the one of the version on screen, or null for a memory that the
+    /// user wrote. This locks the memory.
+    Edit {
+        memory: String,
+        run: Option<String>,
+        wording: Wording,
+    },
+    /// Goes back to the automatic wording.
+    DropEdit {
+        memory: String,
+        run: String,
+    },
+    Pin {
+        memory: String,
+        pinned: bool,
+    },
+    Lock {
+        memory: String,
+        locked: bool,
+    },
+    /// On all branches. The messages it came from stay, and can still be shown
+    /// to a character word for word. The screen must say so, and offer to hide
+    /// them.
+    Delete {
+        memory: String,
+    },
+    Undo {
+        memory: String,
+        run: String,
+        undone: bool,
+    },
+    /// Everything one round did.
+    UndoRun {
+        run: String,
+        undone: bool,
+    },
+    /// Has the messages of a round read afresh. This costs a request.
+    ReadAgain {
+        run: String,
+    },
+    /// Applies a change that was held back from a locked memory.
+    AcceptHeld {
+        memory: String,
+        run: String,
+    },
+    DismissHeld {
+        memory: String,
+        run: String,
+    },
+    /// Answers whether someone in `claimed` knows a memory.
+    Tell {
+        memory: String,
+        run: String,
+        who: String,
+        knows: bool,
+    },
+    /// What an event led to, at the place on the branch of the message where it
+    /// ended. `memory` is the one it changes if it happened before.
+    Event {
+        at: usize,
+        #[ts(as = "String")]
+        event: Uuid,
+        #[ts(as = "EventOutcome<String>")]
+        outcome: EventOutcome<Uuid>,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        memory: Option<String>,
+    },
+}
+
+/// A memory for the screen.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct ShownMemory {
+    pub id: String,
+    pub pinned: bool,
+    pub locked: bool,
+    /// A condensed summary stands in for it.
+    pub condensed: bool,
+    /// Oldest first, undone ones included. The last that is not undone counts.
+    pub versions: Vec<ShownVersion>,
+    /// Changes that wait for the user, because the memory is locked.
+    pub held: Vec<HeldChange>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct ShownVersion {
+    /// Null for one the user wrote.
+    pub run: Option<String>,
+    pub kind: Kind,
+    pub wording: Wording,
+    /// Ids of the messages it came from.
+    pub messages: Vec<String>,
+    /// When and where it begins, and where it ends if that differs.
+    pub stamps: Vec<Stamp>,
+    /// Ids of those the AI says know this, although they were not there. They
+    /// are not told until the user agrees. One can be a place or a thing: offer
+    /// only characters.
+    pub claimed: Vec<String>,
+    pub edited: bool,
+    pub undone: bool,
+    /// It adds to the version before it instead of replacing it.
+    pub adds: bool,
+    /// It may be out of date, because a message behind an older version was
+    /// changed. Offer [`Action::ReadAgain`] beside it.
+    pub doubtful: bool,
+    /// Nobody is told it, because a message behind an older version is hidden or
+    /// deleted now. Offer [`Action::ReadAgain`] beside it.
+    pub withheld: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct HeldChange {
+    pub run: String,
+    pub kind: Kind,
+    pub wording: Wording,
+}
+
+/// Messages that no model would read, so nothing is remembered from them.
+/// [`Action::ReadAgain`] has them read after all, for example by another model.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct SkippedRound {
+    pub run: String,
+    /// Ids of the messages.
+    pub messages: Vec<String>,
+}
+
+/// See the module.
+#[derive(Default)]
+pub struct Keeper {
+    book: Book,
+    chat: Vec<Message>,
+    refs: Vec<MessageRef>,
+    /// Requests that wait for an answer. They stay in here, because they name
+    /// times and places from the story.
+    waiting: Vec<Pending>,
+}
+
+private_debug!(
+    MemoryReader,
+    Remembering,
+    Asked,
+    Action,
+    ShownMemory,
+    ShownVersion,
+    HeldChange,
+    SkippedRound,
+    Keeper,
+);
+
+fn room(tokens: usize) -> Limits<'static> {
+    Limits {
+        tokens,
+        count: &estimate_tokens,
+    }
+}
+
+impl Keeper {
+    pub fn new(records: impl IntoIterator<Item = Record>) -> Self {
+        Self {
+            book: Book::from_records(records),
+            ..Self::default()
+        }
+    }
+
+    /// Takes in a record that another device or tab stored.
+    pub fn put(&mut self, record: Record) {
+        self.book.put(record);
+    }
+
+    /// Takes out a record that another device or tab deleted.
+    pub fn take_out(&mut self, id: &str) {
+        self.book.take_out(id);
+    }
+
+    /// The record to store after a change.
+    pub fn record(&self, id: &str) -> Option<Record> {
+        self.book.record(id)
+    }
+
+    /// Sets the messages of the current branch from place `from` on. Those
+    /// before it stay as they are. False, and nothing changes, if there are
+    /// fewer than that.
+    pub fn set_chat(&mut self, from: usize, messages: Vec<Message>) -> bool {
+        if from > self.chat.len() {
+            return false;
+        }
+        self.chat.truncate(from);
+        self.refs.truncate(from);
+        self.refs.extend(messages.iter().map(|m| m.at.clone()));
+        self.chat.extend(messages);
+        true
+    }
+
+    fn look<T>(&self, look: impl FnOnce(&View) -> T) -> T {
+        look(&self.book.view(&Branch::new(&self.refs)))
+    }
+
+    /// See [`View::due`].
+    pub fn due(&self, settings: &Settings, left_out: usize) -> Option<Range<usize>> {
+        self.look(|view| view.due(settings, left_out, |at| self.chat[at].cue()))
+    }
+
+    /// See [`View::ask`]. `due` is what [`Keeper::due`] gave. One request about
+    /// messages waits at a time, and one that condenses.
+    pub fn ask(
+        &mut self,
+        run: String,
+        due: Range<usize>,
+        pieces: &[PieceRef],
+        tokens: usize,
+        tries: usize,
+    ) -> Option<Asked> {
+        let messages = self.chat.get(due)?;
+        let asked = self.look(|view| view.ask(run, messages, pieces, room(tokens), tries));
+        self.wait_for(asked?)
+    }
+
+    /// Asks for one summary in place of the oldest ones, if there are enough.
+    pub fn ask_to_condense(&mut self, run: String, tokens: usize) -> Option<Asked> {
+        let asked = self.look(|view| {
+            let due = view.condense_due()?;
+            view.ask_to_condense(run, &due, room(tokens))
+        });
+        self.wait_for(asked?)
+    }
+
+    fn wait_for(&mut self, (request, pending): (Request, Pending)) -> Option<Asked> {
+        let covers = pending.len();
+        self.waiting
+            .retain(|other| other.condense.is_some() != pending.condense.is_some());
+        self.waiting.push(pending);
+        Some(Asked { request, covers })
+    }
+
+    /// See [`Book::read_answer`]. After an error, ask again with one more try.
+    /// An answer to a request that does not wait is [`AnswerError::AlreadyRead`].
+    pub fn answer(
+        &mut self,
+        run: &str,
+        answer: &str,
+        pieces: &[PieceRef],
+        new_id: impl FnMut() -> String,
+    ) -> Result<Outcome, AnswerError> {
+        let at = self.waiting.iter().position(|pending| pending.run == run);
+        let at = at.ok_or(AnswerError::AlreadyRead)?;
+        let read = self
+            .book
+            .read_answer(&self.waiting[at], answer, pieces, new_id);
+        if read.is_ok() {
+            self.waiting.remove(at);
+        }
+        read
+    }
+
+    /// Goes past messages that no model would read, after the last try failed.
+    /// See [`Book::skip`].
+    pub fn skip(&mut self, run: &str) -> Touched {
+        let at = self.waiting.iter().position(|pending| pending.run == run);
+        let Some(at) = at.filter(|at| self.waiting[*at].is_last_try()) else {
+            return Touched::default();
+        };
+        let pending = self.waiting.remove(at);
+        self.book.skip(&pending)
+    }
+
+    /// What was skipped on this branch, for the screen.
+    pub fn skipped(&self) -> Vec<SkippedRound> {
+        self.look(|view| {
+            let whole = view.runs.iter().filter(|(_, whole)| *whole);
+            let runs = whole.filter_map(|(id, _)| self.book.run(id));
+            runs.filter(|run| run.skipped)
+                .map(|run| SkippedRound {
+                    run: run.id.clone(),
+                    messages: run.messages.iter().map(|m| m.id.clone()).collect(),
+                })
+                .collect()
+        })
+    }
+
+    /// The memories for the next prompt, most important first.
+    pub fn choose(&self, wanted: &Remembering, tokens: usize) -> Vec<Chosen> {
+        let viewer = wanted.reader.viewer();
+        let moment = Moment {
+            pieces: &wanted.pieces,
+            stage: &wanted.stage,
+            recent: &newest(&self.chat, viewer),
+            history_from: Some(wanted.history_from),
+        };
+        self.look(|view| view.choose(viewer, &moment, room(tokens)))
+    }
+
+    /// See [`View::recall`].
+    pub fn recall(
+        &self,
+        reader: &MemoryReader,
+        history_from: usize,
+        tokens: usize,
+    ) -> Vec<Passage> {
+        self.look(|view| view.recall(&self.chat, reader.viewer(), history_from, room(tokens)))
+    }
+
+    /// Everything remembered on this branch, for the screen.
+    pub fn shown(&self) -> Vec<ShownMemory> {
+        self.look(|view| {
+            let condensed = view.replaced(|_| true);
+            let held = |memory: &str| {
+                let whole = view.runs.iter().filter(|(_, whole)| *whole);
+                let runs = whole.filter_map(|(id, _)| self.book.run(id));
+                runs.flat_map(|run| run.held.iter().map(move |change| (run, change)))
+                    .filter(|(_, change)| change.memory == memory)
+                    .map(|(run, change)| HeldChange {
+                        run: run.id.clone(),
+                        kind: change.kind,
+                        wording: change.wording.clone(),
+                    })
+                    .collect()
+            };
+            let memories = view.memories.iter();
+            memories
+                .map(|memory| ShownMemory {
+                    id: memory.id.to_owned(),
+                    pinned: memory.pinned,
+                    locked: memory.locked,
+                    condensed: condensed.contains(memory.id),
+                    versions: memory.versions.iter().map(show).collect(),
+                    held: held(memory.id),
+                })
+                .collect()
+        })
+    }
+
+    pub fn act(&mut self, action: Action, mut new_id: impl FnMut() -> String) -> Touched {
+        let book = &mut self.book;
+        match action {
+            Action::Write { kind, wording } => book.write(new_id(), kind, wording),
+            Action::Edit {
+                memory,
+                run,
+                wording,
+            } => book.edit(&memory, run.as_deref(), wording),
+            Action::DropEdit { memory, run } => book.drop_edit(&memory, &run),
+            Action::Pin { memory, pinned } => book.pin(&memory, pinned),
+            Action::Lock { memory, locked } => book.lock(&memory, locked),
+            Action::Delete { memory } => book.delete(&memory),
+            Action::Undo {
+                memory,
+                run,
+                undone,
+            } => book.undo(&memory, &run, undone),
+            Action::UndoRun { run, undone } => book.undo_run(&run, undone),
+            Action::ReadAgain { run } => book.read_again(&run),
+            Action::AcceptHeld { memory, run } => book.accept_held(&run, &memory),
+            Action::DismissHeld { memory, run } => book.dismiss_held(&run, &memory),
+            Action::Tell {
+                memory,
+                run,
+                who,
+                knows,
+            } => book.tell(&memory, &run, &who, knows),
+            Action::Event {
+                at,
+                event,
+                outcome,
+                memory,
+            } => {
+                let Some(message) = self.chat.get(at) else {
+                    return Touched::default();
+                };
+                let present: Vec<String> = message.witnesses().collect();
+                let fact = Fact::of_event(event, &outcome, &present, memory);
+                book.add_outcome(new_id(), message.at.clone(), vec![fact], new_id)
+            }
+        }
+    }
+}
+
+fn show(version: &Version) -> ShownVersion {
+    ShownVersion {
+        run: version.run.map(str::to_owned),
+        kind: version.kind,
+        wording: version.wording.clone(),
+        messages: version.sources().map(str::to_owned).collect(),
+        stamps: version.stamps.to_vec(),
+        claimed: version.claimed().map(str::to_owned).collect(),
+        edited: version.edited,
+        undone: version.undone,
+        adds: version.apart,
+        doubtful: version.doubtful,
+        withheld: version.withheld,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn message(id: &str, speaker: &str, text: &str, present: &[&str]) -> Message {
+        let message = json!({"id": id, "speaker": speaker, "text": text, "present": present});
+        serde_json::from_value(message).unwrap()
+    }
+
+    fn pieces() -> Vec<PieceRef> {
+        let piece = |id, name| json!({"id": id, "name": name});
+        let pieces = json!([piece("mara", "Mara"), piece("ilse", "Ilse")]);
+        serde_json::from_value(pieces).unwrap()
+    }
+
+    /// Ten messages with Mara alone, with one round read.
+    fn keeper() -> Keeper {
+        let mut keeper = Keeper::default();
+        let chat =
+            (0..10).map(|n| message(&format!("a{n}"), "mara", "The key is lost.", &["mara"]));
+        assert!(keeper.set_chat(0, chat.collect()));
+        let answer = json!({"scenes": [{"text": "Mara looked for the key."}], "memories": [
+            {"kind": "item", "title": "Key", "text": "It is lost.", "known_by": ["Mara", "Ilse"],
+             "messages": [2]},
+        ]});
+        let asked = keeper.ask("r1".into(), 0..10, &pieces(), 8_000, 0).unwrap();
+        assert!(asked.request.send && asked.covers == 10);
+        let outcome = keeper.answer("r1", &answer.to_string(), &pieces(), ids("r1"));
+        assert_eq!(outcome.unwrap().claimed, 1);
+        keeper
+    }
+
+    fn ids(prefix: &str) -> impl FnMut() -> String {
+        let mut n = 0;
+        move || {
+            n += 1;
+            format!("{prefix}-{n}")
+        }
+    }
+
+    fn act(keeper: &mut Keeper, action: Value) -> Touched {
+        keeper.act(serde_json::from_value(action).unwrap(), ids("new"))
+    }
+
+    fn told(keeper: &Keeper, reader: MemoryReader) -> Vec<String> {
+        let wanted = Remembering {
+            reader,
+            pieces: pieces(),
+            stage: vec!["mara".into(), "ilse".into()],
+            history_from: 10,
+        };
+        let chosen = keeper.choose(&wanted, 2_000);
+        chosen.into_iter().map(|chosen| chosen.text).collect()
+    }
+
+    fn key(keeper: &Keeper) -> ShownMemory {
+        let mut shown = keeper.shown().into_iter();
+        shown.find(|memory| memory.id == "r1-2").unwrap()
+    }
+
+    #[test]
+    fn a_round_from_the_messages_to_the_screen() {
+        let mut keeper = keeper();
+        // A request is answered once.
+        keeper.set_chat(
+            10,
+            vec![message("b", "ilse", "Where is the key?", &["ilse"])],
+        );
+        let again = keeper.answer("r1", "{}", &pieces(), ids("x"));
+        assert_eq!(again, Err(AnswerError::AlreadyRead));
+
+        let shown = key(&keeper);
+        let version = &shown.versions[0];
+        assert_eq!(version.messages, ["a1"]);
+        assert_eq!(version.claimed, ["ilse"]);
+        let ilse = || MemoryReader::Character("ilse".into());
+        assert!(told(&keeper, ilse()).is_empty());
+        let tell =
+            json!({"type": "tell", "memory": "r1-2", "run": "r1", "who": "ilse", "knows": true});
+        assert_eq!(act(&mut keeper, tell).saved, ["r1"]);
+        assert_eq!(told(&keeper, ilse()), ["Key: It is lost."]);
+
+        // Another device sees the same once it has the record.
+        let record = serde_json::to_string(&keeper.record("r1").unwrap()).unwrap();
+        let mut other = Keeper::default();
+        other.set_chat(0, keeper.chat.clone());
+        other.put(serde_json::from_str(&record).unwrap());
+        other.put(serde_json::from_str(&record).unwrap());
+        assert!(other.shown() == keeper.shown());
+        other.take_out("r1");
+        assert!(other.shown().is_empty());
+    }
+
+    #[test]
+    fn a_change_to_a_locked_memory_waits_on_the_screen() {
+        let mut keeper = keeper();
+        act(
+            &mut keeper,
+            json!({"type": "lock", "memory": "r1-2", "locked": true}),
+        );
+        assert!(!keeper.set_chat(11, Vec::new()));
+        let more = (10..14).map(|n| message(&format!("a{n}"), "mara", "Found it.", &["mara"]));
+        assert!(keeper.set_chat(10, more.collect()));
+        let settings = Settings {
+            every: 4,
+            leave: 0,
+            ..Settings::default()
+        };
+        let due = keeper.due(&settings, 0).unwrap();
+        assert_eq!(due, 10..14);
+        assert!(keeper.ask("r2".into(), due, &pieces(), 8_000, 0).is_some());
+        let answer = json!({"scenes": [{"text": "She found it."}], "memories": [
+            {"title": "Key", "text": "It is found."}]});
+        keeper
+            .answer("r2", &answer.to_string(), &pieces(), ids("r2"))
+            .unwrap();
+        let shown = key(&keeper);
+        assert_eq!((shown.versions.len(), shown.held.len()), (1, 1));
+        assert_eq!(shown.held[0].wording.text, "It is found.");
+        act(
+            &mut keeper,
+            json!({"type": "accept_held", "memory": "r1-2", "run": "r2"}),
+        );
+        let shown = key(&keeper);
+        assert_eq!((shown.versions.len(), shown.held.len()), (2, 0));
+        // Rewound, it is lost again.
+        keeper.set_chat(12, Vec::new());
+        assert_eq!(key(&keeper).versions.len(), 1);
+    }
+
+    #[test]
+    fn the_app_can_go_past_messages_that_are_refused() {
+        let mut keeper = Keeper::default();
+        let chat = (0..8).map(|n| message(&format!("a{n}"), "mara", "Hello.", &["mara"]));
+        keeper.set_chat(0, chat.collect());
+        for tries in 0..3 {
+            assert!(keeper.skip("r1").saved.is_empty());
+            keeper.ask("r1".into(), 0..8, &pieces(), 8_000, tries);
+            let refused = keeper.answer("r1", "I can't.", &pieces(), ids("x"));
+            assert_eq!(refused, Err(AnswerError::NotUsable));
+        }
+        assert!(keeper.ask("r1".into(), 0..8, &pieces(), 8_000, 3).is_none());
+        assert_eq!(keeper.skip("r1").saved, ["r1"]);
+        assert_eq!(keeper.skipped()[0].messages, ["a0", "a1"]);
+        act(&mut keeper, json!({"type": "read_again", "run": "r1"}));
+        assert!(keeper.skipped().is_empty());
+    }
+
+    #[test]
+    fn an_event_is_remembered_by_those_at_its_message() {
+        let mut keeper = keeper();
+        let id = Uuid::nil();
+        let event = |at: usize| {
+            json!({"type": "event", "at": at, "event": id,
+                "outcome": {"id": id, "point": "The dam breaks."}})
+        };
+        assert_eq!(act(&mut keeper, event(10)), Touched::default());
+        assert_eq!(act(&mut keeper, event(9)).saved, ["new-1"]);
+        let line = "The dam breaks.".to_owned();
+        assert!(told(&keeper, MemoryReader::Character("mara".into())).contains(&line));
+        assert!(!told(&keeper, MemoryReader::Character("ilse".into())).contains(&line));
+    }
+
+    #[test]
+    fn only_messages_a_character_may_read_decide_what_they_are_told() {
+        let mut keeper = keeper();
+        let tell =
+            json!({"type": "tell", "memory": "r1-2", "run": "r1", "who": "ilse", "knows": true});
+        act(&mut keeper, tell);
+        let texts = |keeper: &Keeper| newest(&keeper.chat, Viewer::Character("ilse"));
+        assert_eq!(texts(&keeper), "");
+        let mut aside = message("b0", "ilse", "Aside.", &["ilse"]);
+        aside.out_of_character = true;
+        keeper.set_chat(10, vec![message("b1", "ilse", "Hello.", &["ilse"]), aside]);
+        assert_eq!(texts(&keeper), "Hello.");
+    }
+
+    #[test]
+    fn debug_output_holds_nothing_private() {
+        let keeper = keeper();
+        let shown = format!("{keeper:?} {:?}", keeper.shown());
+        assert!(!shown.contains("lost") && !shown.contains("Key"), "{shown}");
+    }
+}

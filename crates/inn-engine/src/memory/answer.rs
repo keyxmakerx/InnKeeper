@@ -7,11 +7,13 @@ use std::fmt;
 use inn_protocol::Stamp;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use ts_rs::TS;
 
-use super::book::{Book, Change, Kind, Knowers, Run, Wording};
+use super::book::{Book, Change, Kind, Knowers, Run, Touched, Wording};
 use super::json;
+use super::recall::terms;
 use super::request::{Condense, Pending, PieceRef, ends, fingerprint};
-use super::text::{one_line, short_name, title_key, words};
+use super::text::{is_unspaced, one_line, short_name, title_key, words};
 use crate::lenient::{as_number, as_text, split_commas};
 
 /// Far more than a sensible answer holds.
@@ -21,11 +23,22 @@ const LONGEST_FACT: usize = 1_200;
 const LONGEST_SUMMARY: usize = 4_000;
 const MOST_WORDS: usize = 12;
 const MOST_ITEMS: usize = 200;
+/// How much a text may say of messages that somebody missed before it is kept
+/// from them: in all, and out of one such message. A word counts `WORD`. In a
+/// language without spaces a pair of letters counts half as much.
+///
+/// Set by 940 saved pairs of a text and someone who may know it, all from good
+/// answers: about 1 in 85 is kept back without need. Of 218 sentences added from
+/// a scene that somebody had missed, 198 were noticed.
+const WORD: usize = 2;
+const MOST_MISSED: usize = 2 * WORD;
+const MOST_MISSED_OF_ONE: usize = WORD;
 
 /// Why an answer was not used. The book is unchanged, so the same messages can
 /// be asked about again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export, rename = "AnswerError", export_to = "../engine/types/")]
 pub enum AnswerError {
     /// No JSON in it, or none that fits. A refusal looks like this too.
     NotUsable,
@@ -33,6 +46,8 @@ pub enum AnswerError {
     CutShort,
     /// It does not say what happened.
     NoSummary,
+    /// It says nothing about many of the messages.
+    LeavesOut,
     /// This request was answered before.
     AlreadyRead,
     /// What it condensed was changed or deleted in the meantime.
@@ -45,6 +60,7 @@ impl fmt::Display for AnswerError {
             Self::NotUsable => "the answer holds no memories",
             Self::CutShort => "the answer is cut short",
             Self::NoSummary => "the answer holds no summary",
+            Self::LeavesOut => "the answer leaves out many of the messages",
             Self::AlreadyRead => "already read",
             Self::Outdated => "the memories changed in the meantime",
         })
@@ -54,7 +70,8 @@ impl fmt::Display for AnswerError {
 impl std::error::Error for AnswerError {}
 
 /// What an answer did. Store the run's record, and nothing else changed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export, rename = "MemoryOutcome", export_to = "../engine/types/")]
 pub struct Outcome {
     pub run: String,
     pub added: usize,
@@ -125,14 +142,22 @@ impl Book {
             let answer = parse(answer).ok_or(AnswerError::NotUsable)?;
             let beyond = |items: usize| items.saturating_sub(MOST_ITEMS);
             outcome.skipped = beyond(answer.scenes.len()) + beyond(answer.memories.len());
+            // Messages at the end that it does not mention stay unread.
+            let pending = &pending.up_to(pending.read_to(&answer)?);
+            run.messages.clone_from(&pending.messages);
+            let known = self.known(pending);
+            let common = pending.common_ground(&known, pieces);
             for scene in answer.scenes.iter().take(MOST_ITEMS) {
                 let Some(text) = text_of(scene) else {
                     outcome.skipped += 1;
                     continue;
                 };
                 let sources = pending.scene_sources(scene);
-                let known_by = Knowers::Only(pending.saw_all(&sources));
                 let text = one_line(&text, LONGEST_SUMMARY);
+                let mut known_by = pending.saw_all(&sources);
+                let strays = pending.strays(&terms([text.as_str()]), &common, &sources);
+                known_by.retain(|id| !pending.gives_away(&strays, id));
+                let known_by = Knowers::Only(known_by);
                 let stamps = pending.stamps_at(&sources);
                 run.changes
                     .push(summary(new_id(), text, known_by, sources, stamps));
@@ -146,7 +171,6 @@ impl Book {
                     return Err(AnswerError::NoSummary);
                 }
             }
-            let known = self.known(pending);
             let mut unseen: Vec<(String, &str)> = known
                 .iter()
                 .filter(|(id, _)| !pending.listed.iter().any(|listed| listed == *id))
@@ -161,6 +185,7 @@ impl Book {
                 book: self,
                 pending,
                 pieces,
+                common,
                 known,
                 unseen,
                 run: &mut run,
@@ -181,6 +206,21 @@ impl Book {
         Ok(outcome)
     }
 
+    /// Lets a batch go that no model would read, so that the ones after it are
+    /// read. Its run can be read again later. Only after the last try, and never
+    /// because a service could not be reached.
+    pub fn skip(&mut self, pending: &Pending) -> Touched {
+        if !pending.last_try || self.runs.iter().any(|run| run.id == pending.run) {
+            return Touched::default();
+        }
+        self.runs.push(Run {
+            messages: pending.messages.clone(),
+            skipped: true,
+            ..Run::empty(pending.run.clone())
+        });
+        Touched::one(&pending.run)
+    }
+
     fn check_unchanged(&self, condense: &Condense) -> Result<(), AnswerError> {
         let same = condense
             .parts
@@ -197,6 +237,18 @@ impl Book {
                     })
             });
         same.then_some(()).ok_or(AnswerError::Outdated)
+    }
+
+    /// The run that worded a memory last, before the messages of this request.
+    fn last_run_with(&self, memory: &str, pending: &Pending) -> Option<String> {
+        let keeps = |id: &str| self.note(memory).is_some_and(|note| note.keeps(id));
+        let runs = pending.runs[..pending.earlier].iter().rev();
+        let mut runs = runs.filter(|(id, whole)| *whole || keeps(id));
+        let found = runs.find(|(id, _)| {
+            let changes = self.run(id).into_iter().flat_map(|run| &run.changes);
+            changes.into_iter().any(|c| c.memory == memory && !c.undone)
+        });
+        found.map(|(id, _)| id.clone())
     }
 
     /// The newest wording of each fact on the branch the request was about, which
@@ -246,6 +298,7 @@ fn summary(
         sources,
         apart: false,
         undone: false,
+        replaces: None,
         claimed: Vec::new(),
         stamps,
     }
@@ -271,21 +324,71 @@ impl Pending {
         places.filter(|at| self.is_sent(*at)).collect()
     }
 
+    /// The same request for the first messages only.
+    fn up_to(&self, end: usize) -> Self {
+        let mut short = self.clone();
+        short.messages.truncate(end);
+        short.present.truncate(end);
+        short.stamps.truncate(end);
+        // `said` stays whole: a text can also hold something from after the end.
+        short
+    }
+
+    /// How many of the messages the answer covers, from the first one on.
+    fn read_to(&self, answer: &Answer) -> Result<usize, AnswerError> {
+        let len = self.messages.len();
+        let mut covered = BTreeSet::new();
+        for scene in answer
+            .scenes
+            .iter()
+            .filter(|scene| text_of(scene).is_some())
+        {
+            match self.named_by_scene(scene) {
+                Some(places) => covered.extend(places),
+                None => return Ok(len),
+            }
+        }
+        let cited = answer.memories.iter().take(MOST_ITEMS);
+        let cited = cited.filter_map(|item| self.cited(item.get("messages")));
+        let last = cited.flatten().chain(covered.iter().copied()).max();
+        let Some(last) = last.filter(|_| !covered.is_empty()) else {
+            return Ok(len);
+        };
+        let unsent = (last + 1..len).take_while(|at| !self.is_sent(*at)).count();
+        let end = last + 1 + unsent;
+        let sent = self.all_sent();
+        let left_out = sent
+            .iter()
+            .filter(|at| **at < end && !covered.contains(*at));
+        let many = left_out.count() > (sent.len() / 5).max(2);
+        // So little at a time would take far too many requests.
+        let is_short = end * 2 < len;
+        if (many || is_short) && !self.last_try {
+            return Err(AnswerError::LeavesOut);
+        }
+        Ok(end)
+    }
+
     fn scene_sources(&self, scene: &Map<String, Value>) -> Vec<usize> {
+        self.named_by_scene(scene)
+            .unwrap_or_else(|| self.all_sent())
+    }
+
+    /// `None` if it does not say which messages it is about.
+    fn named_by_scene(&self, scene: &Map<String, Value>) -> Option<Vec<usize>> {
         let one = |key| self.cited(scene.get(key));
         let from = one("from").and_then(|places| places.first().copied());
         let to = one("to").and_then(|places| places.last().copied());
-        let places = match (from, to) {
+        match (from, to) {
             (Some(from), Some(to)) if from <= to => {
                 Some((from..=to).filter(|at| self.is_sent(*at)).collect())
             }
             _ => one("messages"),
-        };
-        places.unwrap_or_else(|| self.all_sent())
+        }
     }
 
     fn was_at(&self, id: &str, at: usize) -> bool {
-        let present = self.present[at].iter().flatten();
+        let present = self.present.get(at).into_iter().flatten().flatten();
         present.into_iter().any(|known| known == id)
     }
 
@@ -304,6 +407,66 @@ impl Pending {
         ends(stamps.collect())
     }
 
+    /// Words that everyone in these messages knows: the names of pieces, and the
+    /// memories the AI was shown, which all of them know. Not the other names,
+    /// because who somebody really is can be the secret.
+    fn common_ground(
+        &self,
+        known: &HashMap<&str, (Kind, &Wording)>,
+        pieces: &[PieceRef],
+    ) -> BTreeSet<String> {
+        let names = pieces.iter().map(|piece| piece.name.as_str());
+        let listed = self.listed.iter().filter_map(|id| known.get(id.as_str()));
+        let listed = listed.flat_map(|(_, wording)| [wording.title.as_str(), &wording.text]);
+        terms(names.chain(listed))
+    }
+
+    /// The words of a text that are in none of its own messages but in others of
+    /// this request, by the place of each of those. The AI is told to keep to the
+    /// messages it names, and a small one does not always.
+    fn strays(
+        &self,
+        text: &BTreeSet<String>,
+        common: &BTreeSet<String>,
+        sources: &[usize],
+    ) -> Vec<(BTreeSet<String>, usize)> {
+        let own = sources.iter().filter_map(|at| self.said.get(*at));
+        let own: BTreeSet<&String> = own.flatten().chain(common).collect();
+        let foreign: BTreeSet<&String> = text.iter().filter(|term| !own.contains(term)).collect();
+        let others = self.said.iter().enumerate();
+        let others = others.filter(|(at, _)| !sources.contains(at));
+        others
+            .map(|(at, said)| {
+                let found = foreign.iter().filter(|term| said.contains(**term));
+                (found.map(|term| (*term).clone()).collect(), at)
+            })
+            .filter(|(found, _): &(BTreeSet<String>, usize)| !found.is_empty())
+            .collect()
+    }
+
+    /// Whether these words tell someone what they were not there for.
+    fn gives_away(&self, strays: &[(BTreeSet<String>, usize)], id: &str) -> bool {
+        let (seen, missed): (Vec<_>, Vec<_>) =
+            strays.iter().partition(|(_, at)| self.was_at(id, *at));
+        let heard: BTreeSet<&String> = seen.iter().flat_map(|(words, _)| words).collect();
+        let weigh = |words: &BTreeSet<&String>| -> usize {
+            let new = words.difference(&heard);
+            new.map(|word| {
+                if word.chars().any(is_unspaced) {
+                    1
+                } else {
+                    WORD
+                }
+            })
+            .sum()
+        };
+        let all = missed.iter().flat_map(|(words, _)| words).collect();
+        let of_one = |(words, _): &&(BTreeSet<String>, usize)| {
+            weigh(&words.iter().collect()) > MOST_MISSED_OF_ONE
+        };
+        weigh(&all) > MOST_MISSED || missed.iter().copied().any(|one| of_one(&one))
+    }
+
     fn was_there(&self, id: &str) -> bool {
         (0..self.present.len()).any(|at| self.was_at(id, at))
     }
@@ -313,6 +476,8 @@ struct Reader<'a> {
     book: &'a Book,
     pending: &'a Pending,
     pieces: &'a [PieceRef],
+    /// See [`Pending::common_ground`].
+    common: BTreeSet<String>,
     known: HashMap<&'a str, (Kind, &'a Wording)>,
     /// Those the AI did not see, by title.
     unseen: HashMap<String, &'a str>,
@@ -338,17 +503,28 @@ impl Reader<'_> {
             // Deleted or undone while the AI was answering.
             return None;
         }
-        // A title that belongs to another memory outranks a mixed up ref.
-        let seen = self.titled(&title).or(named).map(str::to_owned);
+        let about = name_list(item.get("about"));
+        // A title that belongs to another memory outranks a mixed up ref. A ref
+        // with another title counts only if it can be the same thing renamed.
+        let by_title = self.titled(&title);
+        let renamed = |id: &&str| title.is_empty() || self.may_be_renamed(id, &title, &text);
+        let seen = by_title.or(named.filter(renamed)).map(str::to_owned);
         let unseen = || self.unseen.get(&title_key(&title)).copied();
-        let apart = seen.is_none();
+        // Two promises can both be called "A promise". Then the new one is added
+        // to the other, so that neither is lost.
+        let twins = by_title.is_some()
+            && by_title != named
+            && by_title.is_some_and(|id| !self.is_same_thing(id, &about, &text));
+        let apart = seen.is_none() || twins;
         let target = seen.or_else(|| unseen().map(str::to_owned));
         let before = target.as_deref().and_then(|id| self.known.get(id)).copied();
         let apart = apart && before.is_some();
 
         let cited = self.pending.cited(item.get("messages"));
         let sources = cited.unwrap_or_else(|| self.pending.all_sent());
-        let (mut known_by, claimed) = self.known_by(item.get("known_by"), &sources);
+        let strays = terms([title.as_str(), &text]);
+        let strays = self.pending.strays(&strays, &self.common, &sources);
+        let (mut known_by, claimed) = self.known_by(item.get("known_by"), &sources, &strays);
         if let Some((_, old)) = before
             && words(&old.text) == words(&text)
         {
@@ -364,7 +540,6 @@ impl Reader<'_> {
             };
         }
 
-        let about = name_list(item.get("about"));
         let title = match (before, title.is_empty()) {
             (Some((_, old)), true) => old.title.clone(),
             (None, true) => text.split(' ').take(6).collect::<Vec<_>>().join(" "),
@@ -390,6 +565,8 @@ impl Reader<'_> {
             sources,
             apart,
             undone: false,
+            // Set below, where the memory is settled.
+            replaces: None,
             claimed,
             stamps,
         };
@@ -437,6 +614,7 @@ impl Reader<'_> {
             self.outcome.added += 1;
             return Some(());
         };
+        change.replaces = self.book.last_run_with(&id, self.pending);
         change.memory = id;
         if (self.book.note(&change.memory)).is_some_and(|note| note.locked) {
             self.run.held.push(change);
@@ -446,6 +624,47 @@ impl Reader<'_> {
             self.outcome.updated += 1;
         }
         Some(())
+    }
+
+    /// Whether a memory can have become this one under a new title: apart from
+    /// names, they have words in common.
+    fn may_be_renamed(&self, memory: &str, title: &str, text: &str) -> bool {
+        let Some((_, old)) = self.known.get(memory) else {
+            return false;
+        };
+        let names = self.pieces.iter().flat_map(|piece| {
+            let others = piece.other_names.iter();
+            others.chain([&piece.name]).map(String::as_str)
+        });
+        let names = terms(names.chain(old.about.iter().map(String::as_str)));
+        let old = terms([old.title.as_str(), &old.text]);
+        overlaps(&(&old - &names), &(&terms([title, text]) - &names))
+    }
+
+    /// Whether two facts with the same title are about the same thing: the same
+    /// names, or words in common beside the title.
+    fn is_same_thing(&self, memory: &str, about: &[String], text: &str) -> bool {
+        let Some((_, old)) = self.known.get(memory) else {
+            return false;
+        };
+        let keys = |names: &[String]| -> BTreeSet<String> {
+            let keys = names.iter().filter_map(|name| {
+                let piece = self.piece(name);
+                piece.or_else(|| Some(title_key(name)))
+            });
+            keys.collect()
+        };
+        let title = terms([old.title.as_str()]);
+        let names = terms(old.about.iter().chain(about).map(String::as_str));
+        let known = &title | &names;
+        // Without names on both sides there is nothing to tell them apart by.
+        old.about.is_empty()
+            || about.is_empty()
+            || keys(&old.about) == keys(about)
+            || overlaps(
+                &(&terms([old.text.as_str()]) - &known),
+                &(&terms([text]) - &known),
+            )
     }
 
     /// The memory behind a ref such as "m3" or "[m3]".
@@ -468,13 +687,19 @@ impl Reader<'_> {
         })
     }
 
-    /// Those who know an item: whoever was there for all of its messages, cut
+    /// Those who know an item: whoever was there for all of its messages, and
+    /// for the others that its text gives away, cut
     /// down to the names the AI gives, if any. A claim about someone else does
     /// not count and is not replaced by others, so it can leave the narrator
     /// only. A mistake here forgets something. It does not give away a secret.
     ///
     /// Second are the ids of those others, so that the user can decide.
-    fn known_by(&self, given: Option<&Value>, sources: &[usize]) -> (Knowers, Vec<String>) {
+    fn known_by(
+        &self,
+        given: Option<&Value>,
+        sources: &[usize],
+        strays: &[(BTreeSet<String>, usize)],
+    ) -> (Knowers, Vec<String>) {
         const ALL: [&str; 5] = [
             "everyone",
             "everybody",
@@ -483,6 +708,7 @@ impl Reader<'_> {
             "everyone present",
         ];
         let mut ids = self.pending.saw_all(sources);
+        ids.retain(|id| !self.pending.gives_away(strays, id));
         let mut claimed = Vec::new();
         let names = name_list(given);
         if !names.is_empty() && !names.iter().any(|name| ALL.contains(&words(name).as_str())) {
@@ -519,6 +745,12 @@ impl Reader<'_> {
             _ => None,
         }
     }
+}
+
+/// Whether at least a fifth of the shorter one is in the other.
+fn overlaps(one: &BTreeSet<String>, other: &BTreeSet<String>) -> bool {
+    let shared = one.intersection(other).count();
+    shared > 0 && shared * 5 >= one.len().min(other.len())
 }
 
 /// The best JSON in the answer: the one with the most items, and the last of

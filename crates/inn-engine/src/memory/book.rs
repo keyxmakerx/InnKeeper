@@ -4,25 +4,30 @@ use std::collections::HashSet;
 
 use inn_protocol::Stamp;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::private_debug;
 
 /// A message as memory sees it. `revision` must change when the text of the
 /// message is edited in place.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "MessageRef", export_to = "../engine/types/")]
 pub struct MessageRef {
     pub id: String,
     #[serde(default)]
+    #[ts(as = "Option<u32>", optional)]
     pub revision: u64,
     /// Never sent to an AI. Hiding a message that was read already has the
     /// others around it read again, without it.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub hidden: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export, rename = "MemoryKind", export_to = "../engine/types/")]
 pub enum Kind {
     Person,
     Relationship,
@@ -34,8 +39,9 @@ pub enum Kind {
 }
 
 /// Which characters may be told a memory.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export, rename = "Knowers", export_to = "../engine/types/")]
 pub enum Knowers {
     Everyone,
     /// Ids of characters, and of the user's persona. The narrator knows
@@ -60,7 +66,8 @@ impl Knowers {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "Wording", export_to = "../engine/types/")]
 pub struct Wording {
     pub title: String,
     pub text: String,
@@ -90,6 +97,9 @@ pub struct Change {
     pub apart: bool,
     #[serde(default)]
     pub undone: bool,
+    /// The run with the wording that this one was made from.
+    #[serde(default)]
+    pub replaces: Option<String>,
     /// Ids of those the AI says know this although they were not there. It gives
     /// them nothing until the user agrees, with [`Book::tell`].
     #[serde(default)]
@@ -126,6 +136,10 @@ pub struct Run {
     /// not mean that the message was read.
     #[serde(default)]
     pub outcome: bool,
+    /// No model would read these messages, so nothing is remembered from them.
+    /// They count as read until the user asks for a fresh reading.
+    #[serde(default)]
+    pub skipped: bool,
     /// The user asked for these messages to be read again.
     #[serde(default)]
     pub retired: bool,
@@ -154,6 +168,7 @@ impl Run {
             parts: Vec::new(),
             built_on: Vec::new(),
             outcome: false,
+            skipped: false,
             retired: false,
         }
     }
@@ -181,6 +196,15 @@ pub struct Edit {
 pub enum Record {
     Run(Run),
     Note(Note),
+}
+
+impl Record {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Run(run) => &run.id,
+            Self::Note(note) => &note.memory,
+        }
+    }
 }
 
 /// What an event led to.
@@ -225,14 +249,15 @@ impl Fact {
 private_debug!(Fact, Knowers, Wording, Change, Run, Note, Edit, Record);
 
 /// Record ids the app has to store again or delete.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export, rename = "MemoryTouched", export_to = "../engine/types/")]
 pub struct Touched {
     pub saved: Vec<String>,
     pub deleted: Vec<String>,
 }
 
 impl Touched {
-    fn one(id: &str) -> Self {
+    pub(super) fn one(id: &str) -> Self {
         Self {
             saved: vec![id.to_owned()],
             deleted: Vec::new(),
@@ -262,6 +287,21 @@ impl Book {
         book
     }
 
+    /// Takes in a record that another device or tab stored.
+    pub fn put(&mut self, record: Record) {
+        self.take_out(record.id());
+        match record {
+            Record::Run(run) => self.runs.push(run),
+            Record::Note(note) => self.notes.push(note),
+        }
+    }
+
+    /// Takes out a record that another device or tab deleted.
+    pub fn take_out(&mut self, id: &str) {
+        self.runs.retain(|run| run.id != id);
+        self.notes.retain(|note| note.memory != id);
+    }
+
     /// The record with this id, to store after a change.
     pub fn record(&self, id: &str) -> Option<Record> {
         let run = self.runs.iter().find(|run| run.id == id);
@@ -269,6 +309,10 @@ impl Book {
             let note = self.note(id)?;
             Some(Record::Note(note.clone()))
         })
+    }
+
+    pub(super) fn run(&self, id: &str) -> Option<&Run> {
+        self.runs.iter().find(|run| run.id == id)
     }
 
     pub(super) fn note(&self, memory: &str) -> Option<&Note> {
@@ -338,6 +382,7 @@ impl Book {
                 sources: vec![0],
                 apart: false,
                 undone: false,
+                replaces: None,
                 claimed: Vec::new(),
                 stamps: Vec::new(),
             });
@@ -413,7 +458,10 @@ impl Book {
     /// condensed summaries that were made from it.
     ///
     /// The messages stay, and so do other memories and scene summaries that
-    /// mention the same thing. A screen must not promise more than that.
+    /// mention the same thing. A message can still be shown word for word to those
+    /// who were there, by [`View::recall`](super::View::recall), so deleting a
+    /// memory does not make a character forget. Hiding the messages it came from
+    /// does, and a screen should offer that and not promise more.
     pub fn delete(&mut self, memory: &str) -> Touched {
         let mut touched = self.drop_made_from(memory, false);
         self.remove(memory, &mut touched);
