@@ -19,8 +19,8 @@ use axum::{
     routing::{get, post, put},
 };
 use inn_protocol::{
-    ErrorCode, KeepPictures, PictureId, RecordBatch, RecordPage, RecordQuery, SEALED_FORMAT,
-    SEALED_OVERHEAD,
+    ErrorCode, KeepPictures, PictureId, PicturePage, PictureQuery, RecordBatch, RecordPage,
+    RecordQuery, SEALED_FORMAT, SEALED_OVERHEAD,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -55,6 +55,7 @@ pub fn api() -> Router<AppState> {
             "/blobs",
             put(put_blob).layer(DefaultBodyLimit::max(MAX_PICTURE)),
         )
+        .route("/blobs/list", post(list_blobs))
         .route("/blobs/get", post(get_blob))
         .route("/blobs/delete", post(delete_blob))
         .route("/blobs/keep", post(keep_blobs))
@@ -128,6 +129,13 @@ async fn put_blob(
     check_sealed(&data, MAX_PICTURE)?;
     store.put_blob(id, record, &data).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_blobs(
+    store: Store,
+    Input(query): Input<PictureQuery>,
+) -> Result<Json<PicturePage>, ApiError> {
+    Ok(Json(store.blobs(query.after, MAX_PAGE).await?))
 }
 
 async fn get_blob(

@@ -68,6 +68,26 @@ interface List {
   next: Set<string>;
 }
 
+/** Splits what is there now into lists that fit into a record. */
+export class Listing {
+  private readonly lists = new Map<string, OldRecords[]>();
+
+  async add(vault: string, id: string, blob: string): Promise<void> {
+    const lists = this.lists.get(vault) ?? [];
+    this.lists.set(vault, lists);
+    let list = lists.at(-1);
+    if (!list || list.records.length === LISTED_AT_ONCE) {
+      list = { about: "old key records", vault, records: [] };
+      lists.push(list);
+    }
+    list.records.push([id, await hashOf(blob)]);
+  }
+
+  all(): OldRecords[] {
+    return [...this.lists.values()].flat();
+  }
+}
+
 /** The older vaults of the one in use, and what each may still open. */
 export class OldVaults {
   /** More than one key can claim to be of the same vault. Each gets its try. */
@@ -144,6 +164,11 @@ export class OldVaults {
     } catch {
       return false;
     }
+  }
+
+  /** Whether the vault in use has a key for this one. */
+  knows(vault: string): boolean {
+    return this.open.has(vault);
   }
 
   /** The next records to look at, or none. */

@@ -5,7 +5,9 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use futures_util::{Stream, TryStreamExt};
-use inn_protocol::{Collection, ErrorCode, KeepPictures, Record, RecordPage, RecordWrite};
+use inn_protocol::{
+    Collection, ErrorCode, KeepPictures, PictureInfo, PicturePage, Record, RecordPage, RecordWrite,
+};
 use serde::{
     Deserialize,
     de::{IntoDeserializer, value::StrDeserializer},
@@ -297,6 +299,27 @@ impl Store {
         } else {
             Err(ApiError(ErrorCode::Conflict))
         }
+    }
+
+    /// Which pictures there are and what they belong to.
+    pub async fn blobs(&self, after: Option<Uuid>, limit: u32) -> Result<PicturePage, ApiError> {
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, record_id FROM blobs WHERE user_id = ?1 AND (?2 IS NULL OR id > ?2) \
+             ORDER BY id LIMIT ?3",
+        )
+        .bind(self.user)
+        .bind(after)
+        .bind(limit)
+        .fetch_all(&self.db)
+        .await?;
+        let next = (rows.len() == limit as usize).then(|| rows.last().map(|(id, _)| *id));
+        Ok(PicturePage {
+            next: next.flatten(),
+            pictures: rows
+                .into_iter()
+                .map(|(id, record)| PictureInfo { id, record })
+                .collect(),
+        })
     }
 
     pub async fn get_blob(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {

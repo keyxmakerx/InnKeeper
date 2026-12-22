@@ -3,6 +3,8 @@ import type { ErrorBody } from "../../protocol/ErrorBody";
 import type { ErrorCode } from "../../protocol/ErrorCode";
 import type { KeepPictures } from "../../protocol/KeepPictures";
 import type { PictureId } from "../../protocol/PictureId";
+import type { PicturePage } from "../../protocol/PicturePage";
+import type { PictureQuery } from "../../protocol/PictureQuery";
 import type { RecordBatch } from "../../protocol/RecordBatch";
 import type { RecordPage } from "../../protocol/RecordPage";
 import type { RecordQuery } from "../../protocol/RecordQuery";
@@ -52,6 +54,10 @@ export class RecordApi {
   async getPicture(id: string): Promise<Uint8Array<ArrayBuffer>> {
     const response = await this.call("/api/blobs/get", post({ id } satisfies PictureId));
     return new Uint8Array(await response.arrayBuffer());
+  }
+
+  async pictures(after: string | null): Promise<PicturePage> {
+    return (await this.call("/api/blobs/list", post({ after } satisfies PictureQuery))).json();
   }
 
   async deletePicture(id: string): Promise<void> {

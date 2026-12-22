@@ -149,6 +149,47 @@ test("a conflict is reported with both sides, and the one not picked is kept as 
   }
 });
 
+test("a conflict brings the last version that both sides knew, also after a reload", async () => {
+  const id = await disagree();
+  phone.data.close();
+  phone = await Device.open(person, phone.storage);
+  // Changed once more here before it is settled.
+  await phone.data.save({ id, collection: "character", content: "phone again" });
+  const [conflict] = await phone.data.conflicts();
+  expect(content(conflict?.common)).toBe("first");
+  expect(content(conflict?.mine)).toBe("phone again");
+});
+
+test("both sides put together settle a conflict, unless something changed meanwhile", async () => {
+  const id = await disagree();
+  const [old] = await phone.data.conflicts();
+  await phone.data.save({ id, collection: "character", content: "phone again" });
+  expect(await phone.data.join(old!, "joined")).toBe(false);
+  const [mine] = await phone.data.conflicts();
+  await laptop.data.save({ id, collection: "character", content: "laptop again" });
+  await bothSync();
+  expect(await phone.data.join(mine!, "joined")).toBe(false);
+
+  const [now] = await phone.data.conflicts();
+  expect(content(now?.common)).toBe("first");
+  expect(await phone.data.join(now!, "joined")).toBe(true);
+  expect(await phone.data.join(now!, "twice")).toBe(false);
+  expect(await phone.data.conflicts()).toEqual([]);
+  await bothSync();
+  for (const { data } of [phone, laptop]) {
+    expect((await data.list("character")).map(content)).toEqual(["joined"]);
+  }
+});
+
+test("a side is picked without a copy of the other when told so", async () => {
+  const id = await disagree();
+  expect(await phone.data.pick(id, "mine", undefined, false)).toBeUndefined();
+  await bothSync();
+  for (const { data } of [phone, laptop]) {
+    expect((await data.list("character")).map(content)).toEqual(["phone"]);
+  }
+});
+
 test("a conflict does not hold up other changes", async () => {
   await disagree();
   const other = await phone.data.save({ collection: "chat", content: "later" });
@@ -209,6 +250,53 @@ test("lore edited while its book was deleted waits, and can move to another book
   expect(await phone.data.unsent()).toBe(0);
   const moved = await laptop.data.list("lore", other!);
   expect(moved.map(content).sort()).toEqual(["new", "the harbour bell"]);
+});
+
+test("lore that the other device moved before deleting its book goes along", async () => {
+  const [book, other] = await phone.data.saveAll([
+    { collection: "lorebook", content: "old book" },
+    { collection: "lorebook", content: "new book" },
+  ]);
+  const ids = await phone.data.saveAll(
+    ["a", "b"].map((content) => ({ collection: "lore" as const, parent: book!, content })),
+  );
+  await bothSync();
+  for (const id of ids) {
+    await laptop.data.save({ id, collection: "lore", parent: other!, content: "theirs" });
+  }
+  await laptop.data.sync();
+  await laptop.data.remove(book!);
+  await laptop.data.sync();
+  for (const id of ids) await phone.data.save({ id, collection: "lore", content: "ours" });
+  await phone.data.sync();
+
+  const conflicts = await phone.data.conflicts();
+  expect(conflicts).toHaveLength(2);
+  for (const { orphaned, mine, theirs, common } of conflicts) {
+    expect([orphaned, mine?.parent, theirs?.parent, common?.parent]).toEqual([false, other, other, book]);
+  }
+  expect(await phone.data.join(conflicts[0]!, "both", other)).toBe(true);
+  await phone.data.pick(conflicts[1]!.id, "mine", undefined, false);
+  await bothSync();
+  expect((await laptop.data.list("lore", other!)).map(content).sort()).toEqual(["both", "ours"]);
+  expect(await phone.data.unsent()).toBe(0);
+});
+
+test("the same change to lore that was moved in time needs nobody", async () => {
+  const [book, other] = await phone.data.saveAll([
+    { collection: "lorebook", content: "old book" },
+    { collection: "lorebook", content: "new book" },
+  ]);
+  const id = await phone.data.save({ collection: "lore", parent: book!, content: "a" });
+  await bothSync();
+  await laptop.data.save({ id, collection: "lore", parent: other!, content: "the bell" });
+  await laptop.data.sync();
+  await laptop.data.remove(book!);
+  await laptop.data.sync();
+  await phone.data.save({ id, collection: "lore", parent: other!, content: "the bell" });
+  await phone.data.sync();
+  expect(await phone.data.conflicts()).toEqual([]);
+  expect(await phone.data.unsent()).toBe(0);
 });
 
 test("many changes go out in several batches", async () => {
@@ -595,4 +683,41 @@ test("waiting offline does not pile up copies of a change", async () => {
   const [row] = (await rows(phone.storage, "pending")) as { id: string; sent: unknown[] }[];
   expect(row?.id).toBe(id);
   expect(row?.sent).toHaveLength(1);
+});
+
+test("a record moved elsewhere and changed here", async () => {
+  const [one, two] = await phone.data.saveAll([
+    { collection: "lorebook", content: "one" },
+    { collection: "lorebook", content: "two" },
+  ]);
+  const id = await phone.data.save({ collection: "lore", parent: one!, content: "first" });
+  await bothSync();
+  await laptop.data.save({ id, collection: "lore", parent: two!, content: "first" });
+  await laptop.data.sync();
+  await phone.data.save({ id, collection: "lore", content: "edited" });
+  await phone.data.sync().catch(() => undefined);
+  const [conflict] = await phone.data.conflicts();
+  expect(conflict?.theirs?.parent).toBe(two);
+  await phone.data.join(conflict!, "edited", two);
+  expect((await phone.data.get(id))?.parent).toBe(two);
+});
+
+test("the common version is forgotten after a restored backup", async () => {
+  const id = await phone.data.save({ collection: "character", content: "old" });
+  await bothSync();
+  await server.backUp();
+  await phone.data.save({ id, collection: "character", content: "newer" });
+  await bothSync();
+  await laptop.data.save({ id, collection: "character", content: "laptop" });
+  await laptop.data.sync();
+  await phone.data.save({ id, collection: "character", content: "phone" });
+  await phone.data.sync();
+  expect(content((await phone.data.conflicts())[0]?.common)).toBe("newer");
+  await server.restore();
+  await phone.data.sync().catch(() => undefined);
+  await phone.data.resend();
+  const [conflict] = await phone.data.conflicts();
+  expect(content(conflict?.theirs)).toBe("old");
+  // Both do not know "newer" as their last common version: the server is older.
+  expect(conflict?.common).toBeUndefined();
 });

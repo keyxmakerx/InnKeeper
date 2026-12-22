@@ -12,8 +12,8 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Inn, ORIGIN, USER_STORAGE, inn};
 use http_body_util::BodyExt;
 use inn_protocol::{
-    Collection, ErrorBody, ErrorCode, KeepPictures, PictureId, RecordBatch, RecordPage,
-    RecordQuery, RecordWrite, SEALED_OVERHEAD,
+    Collection, ErrorBody, ErrorCode, KeepPictures, PictureId, PictureInfo, PicturePage,
+    PictureQuery, RecordBatch, RecordPage, RecordQuery, RecordWrite, SEALED_OVERHEAD,
 };
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -154,6 +154,7 @@ async fn nothing_works_without_signing_in() {
         ("POST", "/api/records/list"),
         ("POST", "/api/records/batch"),
         ("PUT", "/api/blobs"),
+        ("POST", "/api/blobs/list"),
         ("POST", "/api/blobs/get"),
         ("POST", "/api/blobs/delete"),
         ("POST", "/api/blobs/keep"),
@@ -357,6 +358,29 @@ async fn pictures_can_be_retried_and_deleted_but_not_changed() {
         let response = picture(&app, method, id, record, body).await;
         assert_eq!(response.status(), status, "{method}");
     }
+}
+
+#[tokio::test]
+async fn pictures_are_listed_for_their_owner_only() {
+    let (_inn, app, other) = two_users().await;
+    let list = async |app: &Router, after: Option<Uuid>| -> PicturePage {
+        let body = serde_json::to_vec(&PictureQuery { after }).unwrap();
+        json(send(app, "POST", "/api/blobs/list", body).await).await
+    };
+    let record = Uuid::new_v4();
+    batch(&app, vec![write(record, 0, 1)]).await.unwrap();
+    let mut ids = [(); 3].map(|()| Uuid::new_v4());
+    ids.sort();
+    for id in ids {
+        let put = picture(&app, "PUT", id, record, sealed(1)).await;
+        assert_eq!(put.status(), StatusCode::NO_CONTENT);
+    }
+    let info = |id| PictureInfo { id, record };
+    let all = list(&app, None).await;
+    assert_eq!(all.pictures, ids.map(info));
+    assert_eq!(all.next, None);
+    assert_eq!(list(&app, Some(ids[1])).await.pictures, [info(ids[2])]);
+    assert_eq!(list(&other, None).await.pictures, []);
 }
 
 #[tokio::test]

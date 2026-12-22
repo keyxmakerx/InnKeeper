@@ -1,10 +1,31 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import { address } from "./address";
   import { type Inside, screens } from "./screens";
 
   let inside: Inside = $props();
+  /** After a fresh start, until it is opened again. */
+  let locked = $state(false);
+  onMount(() => {
+    let last = 0;
+    const look = () => {
+      const now = ++last;
+      inside.data.lockedAway("chat").then(
+        (vaults) => {
+          if (now === last) locked = vaults.size > 0;
+        },
+        // It closed, and the page goes with it.
+        () => {},
+      );
+    };
+    look();
+    return inside.data.subscribe((changes) => {
+      if (changes.some(({ collection }) => collection === "chat")) look();
+    });
+  });
+
   const { stories: Stories, services } = screens;
   // An example leads to its beginning.
   const Examples = screens.begin && screens.examples;
@@ -16,6 +37,13 @@
     InnKeeper is still being built, and stories you make now may be lost in an update. Keep
     nothing here that you would miss.
   </Notice>
+
+  {#if locked}
+    <Notice title="Your stories from before are still here, locked">
+      <p>If you find your old recovery code, password or passkey, you can open them again.</p>
+      <Button small href={address.security}>Open what is locked</Button>
+    </Notice>
+  {/if}
 
   {#if Stories}<Stories {...inside} />{/if}
 
