@@ -558,16 +558,26 @@ test("a parent the server would refuse is refused at once", async () => {
 
 test("only syncs that the page starts by itself are marked as background", async () => {
   const marks: unknown[] = [];
-  phone.network = (send, init) => {
+  let open = 0;
+  phone.network = async (send, init) => {
     marks.push(new Headers(init?.headers).get("x-innkeeper-background"));
-    return send();
+    open += 1;
+    try {
+      return await send();
+    } finally {
+      open -= 1;
+    }
   };
   const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
   vi.stubGlobal("document", page);
   vi.stubGlobal("addEventListener", () => undefined);
   const idle = async () => {
     await vi.waitFor(() => expect(marks).not.toEqual([]));
-    await new Promise((wake) => setTimeout(wake, 50));
+    // A sync is several requests, with a while between them on a slow computer.
+    for (let sent = -1; open > 0 || sent !== marks.length; ) {
+      sent = marks.length;
+      await new Promise((wake) => setTimeout(wake, 500));
+    }
     return new Set(marks.splice(0));
   };
   phone.data.start();
