@@ -613,6 +613,24 @@ test("an admin makes a backup, and a new server brings it back", async ({ page }
   await copies.first().getByRole("button", { name: "Delete" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(copies).toHaveCount(before);
+
+  // On a slow connection, the second change comes while the first is being saved.
+  const settings = "**/admin/api/backups/settings";
+  await page.route(settings, async (route) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await route.continue();
+  });
+  const hour = page.getByLabel("At", { exact: true });
+  const other = (await hour.inputValue()) === "5" ? "6" : "5";
+  await hour.selectOption(other);
+  await days.fill("31");
+  await days.press("Tab");
+  await expect(hour).toBeDisabled();
+  await expect(hour).toBeEnabled();
+  await page.unrouteAll({ behavior: "wait" });
+  await page.reload();
+  await expect(days).toHaveValue("31");
+  await expect(hour).toHaveValue(other);
   await page.getByLabel("Make a copy every night").uncheck();
   await expect(page.getByLabel("Days to keep a copy")).toBeHidden();
 
@@ -798,6 +816,7 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
   await setUp(page);
   const [wren, ilse] = [await join(page), await join(page)];
   await reportShare(wren.cookie, ilse.cookie, HOSTILE);
+  await reportShare(wren.cookie, ilse.cookie, JSON.stringify({ story: "A second one" }));
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
   page.on("dialog", () => {
@@ -805,7 +824,11 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
   });
 
   await page.getByRole("link", { name: "Reports" }).click();
-  await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
+  // Both stand under their sender's name.
+  await expect(page.getByText(`From ${wren.email}, 2 reports`)).toBeVisible();
+  await expect(page.getByRole("button", { name: `Read share 2 from ${wren.email}` })).toBeVisible();
+  await looksRight(page, "reports-of-one");
+  await page.getByRole("button", { name: `Read share 1 from ${wren.email}` }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Read it" }).click();
   await expect(heading(page, "A private share")).toBeFocused();
   const lines = page.getByRole("list", { name: "What it says" });
@@ -842,6 +865,11 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
   await expect(page.getByText(`${wren.email} cannot share anything privately now.`)).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop them sharing" })).toHaveCount(0);
   await expect(as(wren.cookie, "shares", Buffer.alloc(8), { "x-find-hash": "" })).rejects.toThrow();
+  await page.getByRole("button", { name: "Close the report" }).click();
+  await page.getByRole("button", { name: "Close and delete" }).click();
+  await expect(heading(page, "Reports")).toBeVisible();
+  await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Read it" }).click();
   await page.getByRole("button", { name: "Close the report" }).click();
   await page.getByRole("button", { name: "Close and delete" }).click();
   await expect(heading(page, "Reports")).toBeVisible();

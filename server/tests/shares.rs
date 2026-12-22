@@ -504,40 +504,39 @@ async fn reports_cannot_fill_the_disk() {
     let receiver = Person::new(&inn).await;
     let (sender, other) = (Person::new(&inn).await, Person::new(&inn).await);
     let before = stored(&inn, sender.user.id).await;
-    for number in 1..=20 {
+    // As many as one account may report in a day.
+    for number in 1..=40 {
         let (secret, copy) = opened(&sender, &receiver, number).await;
         assert_eq!(receiver.report(&secret, &copy).await, 204);
         receiver.done(&secret, 1).await;
     }
     let held = stored(&inn, sender.user.id).await - before;
-    assert_eq!(held, 20 * 200, "the sender cannot tell from their storage");
+    assert_eq!(held, 40 * 200, "the sender cannot tell from their storage");
 
-    let (secret, copy) = opened(&sender, &receiver, 21).await;
+    let (secret, copy) = opened(&sender, &receiver, 41).await;
     assert_eq!(receiver.report(&secret, &copy).await, 429);
-    let again = reportable(20);
+    let again = reportable(40);
     assert_eq!(receiver.report(&again.0, &again.1).await, 204, "known");
-    // Others can still be reported, and a closed report makes room.
-    let theirs = opened(&other, &receiver, 22).await;
-    assert_eq!(receiver.report(&theirs.0, &theirs.1).await, 204);
-    let oldest = moderation::reported(&inn.db).await.unwrap()[0].id;
-    close(&inn, oldest).await.unwrap();
-    assert_eq!(receiver.report(&secret, &copy).await, 204);
+    // Nobody can use up the room for reports about themselves.
+    let honest = Person::new(&inn).await;
+    assert_eq!(honest.report(&secret, &copy).await, 204);
 
     // Two gigabytes for everyone together.
+    let theirs = moderation::reported(&inn.db).await.unwrap()[0].id;
     sqlx::query("UPDATE share_reports SET size = 0")
         .execute(&inn.db)
         .await
         .unwrap();
-    sqlx::query("UPDATE share_reports SET size = ? WHERE user_id = ?")
+    sqlx::query("UPDATE share_reports SET size = ? WHERE id = ?")
         .bind((2_i64 << 30) - 400)
-        .bind(other.user.id)
+        .bind(theirs)
         .execute(&inn.db)
         .await
         .unwrap();
-    let last = opened(&other, &receiver, 23).await;
-    assert_eq!(receiver.report(&last.0, &last.1).await, 204, "just fits");
-    let last = opened(&other, &receiver, 24).await;
-    assert_eq!(receiver.report(&last.0, &last.1).await, 429);
+    let last = opened(&other, &honest, 42).await;
+    assert_eq!(honest.report(&last.0, &last.1).await, 204, "just fits");
+    let last = opened(&other, &honest, 43).await;
+    assert_eq!(honest.report(&last.0, &last.1).await, 429);
 }
 
 #[tokio::test]
