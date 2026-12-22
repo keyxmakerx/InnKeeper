@@ -104,6 +104,20 @@ test("opening a story shares nothing of what was there before", async () => {
   expect(texts(inn.host).slice(-3)).toEqual(["Only between us.", "Come in, Tom.", "Thank you."]);
 });
 
+test("fewer characters answer to begin with, and the host can change it", async () => {
+  const more = async (own: Story) => {
+    await own.save([], (now) => ({ ...now, turns: { ...now.turns, most: 5 } }));
+    return {};
+  };
+  const inn = await openInn([], more);
+  await inn.own.open();
+  expect(inn.own.saved!.turns.most).toBe(2);
+  await inn.own.save([], (now) => ({ ...now, turns: { ...now.turns, most: 4 } }));
+  await inn.join("Tom");
+  await inn.own.open();
+  expect(inn.own.saved!.turns.most).toBe(4);
+});
+
 test("a link works once, and not after the host has stopped it", async () => {
   const inn = await openLate();
   const tom = await inn.knock("Tom");

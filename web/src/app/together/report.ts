@@ -22,9 +22,10 @@ export function reportable(shared: Shared): Reportable[] {
   // Not the name that a player's message says of itself.
   const names = new Map(
     shared.all("cast").flatMap(({ state, content }) => {
-      if (state !== "open") return [];
-      const { player, cast } = content as CastRecord;
-      return player === null || player === shared.host ? [] : [[player, cast.name] as const];
+      // Null once a character that was shown is gone, and never checked before.
+      const { player, cast } = (state === "open" && (content as Partial<CastRecord> | null)) || {};
+      if (typeof player !== "string" || player === shared.host || typeof cast?.name !== "string") return [];
+      return [[player, cast.name] as const];
     }),
   );
   return shared.messages().flatMap(({ id, state, signed, author, content }): Reportable[] => {
@@ -32,9 +33,11 @@ export function reportable(shared: Shared): Reportable[] {
     const isHosts = author === shared.host;
     // Nobody knows yet whom somebody plays who has just come in.
     const by = isHosts ? undefined : (names.get(author) ?? "Someone");
-    if (signed) return [{ id, name: by ?? "The host", text: undefined, picture: false }];
+    const unreadable = [{ id, name: by ?? "The host", text: undefined, picture: false }];
+    if (signed) return unreadable;
     if (state !== "open" || content === null) return [];
-    const { name, text, picture } = content as NonNullable<HostMessage> | OthersMessage;
+    const { name, text, picture } = content as Partial<NonNullable<HostMessage> | OthersMessage>;
+    if (typeof name !== "string" || typeof text !== "string") return unreadable;
     // The host can call a character like somebody's persona.
     const isPosing = isHosts && [...names.values()].some((one) => plain(one) === plain(name));
     return [{ id, name: by ?? (isPosing ? `${name}, written by the host` : name || "The narrator"), text, picture: !!picture }];

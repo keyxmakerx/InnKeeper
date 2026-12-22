@@ -4,6 +4,7 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
+import type { CastRecord } from "./parts";
 import { reportable } from "./report";
 import { finish, type HostRoom } from "./room.svelte";
 import { type Guest, type Inn, openInn, reads } from "./testing";
@@ -116,6 +117,29 @@ test("a message by somebody who is not known yet names nobody", async () => {
   await tom.shared.write([{ kind: "message", seed: "new", content: { text: "Hello.", out_of_character: null, picture: null, name: "Robin, the host" } }]);
   await una.shared.pull();
   expect(reportable(una.shared).at(-1)).toMatchObject({ name: "Someone", text: "Hello." });
+});
+
+test("no odd record of the host's keeps anybody from reporting", async () => {
+  const inn = await openInn();
+  const [tom, una] = [await inn.join("Tom"), await inn.join("Una")];
+  await meet(inn, tom, una);
+  await say(tom, "Tom listens.");
+  await meet(inn, tom, una);
+  const usual = reportable(una.shared);
+  expect(usual.at(-1)).toMatchObject({ name: "Tom", text: "Tom listens." });
+  const { id, content } = inn.shared.all("cast").find((one) => (one.content as CastRecord).player === null)!;
+  const { cast } = content as CastRecord;
+  for (const odd of [null, "x", [], {}, { player: "somebody" }, { player: "somebody", cast: null }, { player: "somebody", cast: { ...cast, name: 5 } }, { player: 5, cast }]) {
+    await inn.shared.write([{ kind: "cast", id, content: odd }]);
+    await una.shared.pull();
+    expect(reportable(una.shared)).toEqual(usual);
+  }
+  const words = inn.shared.messages().find(({ author }) => author === inn.shared.host)!.content as object;
+  for (const [at, odd] of [{ name: undefined }, { name: 5 }, { text: null }].entries()) {
+    const [last] = await inn.shared.write([{ kind: "message", seed: `odd ${at}`, content: { ...words, ...odd } }]);
+    await una.shared.pull();
+    expect(reportable(una.shared).at(-1)).toEqual({ id: last, name: "The host", text: undefined, picture: false });
+  }
 });
 
 test("a record about the story in another shape is said to be unreadable", async () => {

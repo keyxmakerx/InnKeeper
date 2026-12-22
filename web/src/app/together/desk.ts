@@ -1,3 +1,4 @@
+import { openRoleplay, saveRoleplay } from "../../engine/saved";
 import { ApiError, type Data } from "../data";
 import { fromBase64, type OpenVault, toBase64, together, VaultError } from "../vault";
 import { Bookmark, type HostBook, type OpenLink, type Person } from "./book";
@@ -80,7 +81,20 @@ export async function openTable(data: Data, server: Server, own: OpenVault, what
     await data.remove(book.id);
     throw error;
   }
+  await answerLess(data, what.chat);
   return book;
+}
+
+/** What anybody writes is answered by the host's AI. */
+export const MOST_REPLIES = 2;
+/** To begin with. The host can change it like any other setting of the story. */
+async function answerLess(data: Data, chat: string): Promise<void> {
+  const item = await data.get<unknown>(chat);
+  if (item?.state !== "open") return;
+  const story = openRoleplay(JSON.stringify(item.content));
+  if (story.turns.most <= MOST_REPLIES) return;
+  const next = { ...story, turns: { ...story.turns, most: MOST_REPLIES } };
+  await data.save({ id: chat, collection: "chat", parent: null, content: JSON.parse(saveRoleplay(next)) });
 }
 
 /** The host's door: links, letting in, taking out, new keys, and the end. */

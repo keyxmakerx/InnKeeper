@@ -25,7 +25,7 @@
   import Adults from "./Adults.svelte";
   import { togetherApi } from "./api";
   import type { HostBook, OpenLink } from "./book";
-  import { openTable } from "./desk";
+  import { MOST_REPLIES, openTable } from "./desk";
   import Door from "./Door.svelte";
   import { takeBack } from "./keep";
   import Links from "./Links.svelte";
@@ -280,6 +280,10 @@
                 </p>
               </details>
             {/if}
+            <p class="mut">
+              Your AI answers everybody, so at most {MOST_REPLIES} characters answer each message to begin with.
+              “Turns and settings” in the story changes that.
+            </p>
           </div>
         {/if}
         <Drafted {data} {unread} onread={read} />
