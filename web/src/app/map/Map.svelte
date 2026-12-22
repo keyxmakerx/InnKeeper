@@ -93,7 +93,7 @@
       const holds = ground.within.flatMap((one) =>
         one.inside === place ? [page.nameOf(one.place)] : [],
       );
-      const [text, src] = [page.textOf(place), pictures.get(piece?.picture ?? null)];
+      const [text, src] = [page.textOf(place), pictures.get(page.pictureOf(place))];
       return {
         id: place,
         name: page.nameOf(place),
@@ -109,7 +109,7 @@
   );
   $effect(() => {
     const shown = places.filter((one) => view === "list" || one.id === open);
-    for (const one of shown) pictures.want(page.piece(one.id as Place)?.picture ?? null);
+    for (const one of shown) pictures.want(page.pictureOf(one.id as Place));
   });
   const people = $derived.by((): MapPerson[] => {
     const { persona } = story;

@@ -108,12 +108,22 @@ export class MapPage {
     return own ?? this.told.names.get(place) ?? first.toUpperCase() + rest.join("");
   }
 
+  /** A hidden place that the persona has only heard of. */
+  private isOnlyName(place: MapPlace): boolean {
+    const isBeen = this.maps.knowing.places.some((one) => one.place === place && one.been);
+    return !!this.piece(place)?.spoiler && !isBeen && !this.showHidden;
+  }
+
+  pictureOf(place: MapPlace): string | null {
+    return this.isOnlyName(place) ? null : (this.piece(place)?.picture ?? null);
+  }
+
   /** What everybody may read about it. */
   textOf(place: MapPlace): string {
     const piece = this.piece(place);
-    if (!piece) return "";
+    if (!piece || this.isOnlyName(place)) return "";
     const open = piece.sections.find(({ reader, text }) => reader === "everyone" && text)?.text;
-    // Of a hidden place, the one line is only for the narrator.
+    // And the one line about it is only for the narrator.
     return (piece.spoiler ? open : piece.summary || open) ?? "";
   }
 

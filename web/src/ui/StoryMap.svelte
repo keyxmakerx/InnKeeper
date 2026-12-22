@@ -566,7 +566,8 @@
   {#if place.src}<img src={place.src} alt="" />{/if}
   {#if floors.length > 1}<p class="mut">{floors.find((one) => one.id === floorOf(place.id))?.name}</p>{/if}
   {#if place.text}<p>{place.text}</p>{/if}
-  {#if place.loose || !place.text}<p class="mut">Nothing is written about it yet.</p>{/if}
+  {#if place.loose}<p class="mut">Nothing is written about it yet.</p>
+  {:else if !place.text}<p class="mut">You know no more about it yet.</p>{/if}
   {#if place.holds?.length}<p class="mut">In it: {place.holds.join(", ")}</p>{/if}
   {#if at(place.id).length || coming(place.id).length}<ul class="who">{@render who(place)}</ul>{/if}
   {#if place.id !== self?.place}<p class="mut">{place.been === undefined ? "You have only heard of it." : place.been ? `You were last here on ${place.been}.` : "You were here before."}</p>{/if}

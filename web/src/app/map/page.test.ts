@@ -1,0 +1,116 @@
+import { readFileSync } from "node:fs";
+import { beforeAll, expect, test } from "vitest";
+import { newPiece } from "../../engine";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { StoryMap } from "../../protocol/StoryMap";
+import { initSync } from "../../wasm/inn_wasm";
+import { storyRecords } from "../characters/story/testing";
+import { pretendData } from "../chat/testing";
+import { MapPage } from "./page.svelte";
+
+beforeAll(() => {
+  initSync({ module: readFileSync("src/wasm/inn_wasm_bg.wasm") });
+});
+
+/** The map of the inn's story, with a hidden mine of which somebody spoke. */
+async function open(said = "Nothing much.") {
+  const { data, store } = pretendData();
+  const records = await storyRecords();
+  const book = records.find(({ collection }) => collection === "lorebook")!.id;
+  const mine: Piece = {
+    ...newPiece({ built_in: "place" }, []),
+    name: "Silver Mine",
+    summary: "The thief sleeps here.",
+    picture: crypto.randomUUID(),
+    spoiler: true,
+  };
+  const { id, content } = records.at(-1)!;
+  const story = content as SavedRoleplay;
+  const message = {
+    id: crypto.randomUUID(),
+    after: null,
+    written: 1,
+    from: "narrator",
+    name: "",
+    text: said,
+    revision: 0,
+    hidden: false,
+    present: { known: [story.playing] },
+    stamp: null,
+    out_of_character: null,
+  };
+  await store.saveAll([
+    ...records,
+    { id: mine.id, collection: "lore", parent: book, content: mine },
+    { id: message.id, collection: "message", parent: id, content: message },
+    { id, collection: "chat", content: { ...story, newest: message.id } },
+  ]);
+  const page = new MapPage(data, id);
+  await page.open();
+  const placeOf = (name: string) =>
+    page.ground.spots.find(({ place }) => page.nameOf(place) === name)?.place;
+  const placed = () => page.ground.spots.map(({ place }) => page.nameOf(place)).sort();
+  return { page, store, data, story: id, mine, placeOf, placed };
+}
+
+test("a hidden place shows once somebody spoke of it, and then only its name", async () => {
+  const quiet = await open();
+  expect(quiet.placed()).toEqual(["Greywether Pass", "The Lantern Inn"]);
+  quiet.page.showHidden = true;
+  expect(quiet.placed()).toContain("Silver Mine");
+
+  const { page, placeOf, mine } = await open("“Keep away from the Silver Mine,” says Marta.");
+  const place = placeOf("Silver Mine")!;
+  expect(page.textOf(place)).toBe("");
+  expect(page.pictureOf(place)).toBeNull();
+  page.showHidden = true;
+  expect(page.pictureOf(place)).toBe(mine.picture);
+  // The one line about a hidden place is for the narrator alone.
+  expect(page.textOf(place)).toBe("");
+});
+
+test("a new place gets a name that nothing else has, also nothing hidden", async () => {
+  const { page, placeOf, placed } = await open();
+  page.begin();
+  page.addPlace();
+  page.addPlace();
+  expect(placed()).toEqual(["Greywether Pass", "New place", "New place 2", "The Lantern Inn"]);
+  await page.rename(placeOf("New place")!, "The lantern inn");
+  expect(page.problem).toMatch(/has that name already/);
+  await page.rename(placeOf("New place")!, "Old  Mill");
+  expect(placed()).toContain("Old Mill");
+});
+
+test("a place on the map becomes a piece in the story's lorebook, and keeps its spot", async () => {
+  const { page, store, placeOf } = await open();
+  page.begin();
+  page.addPlace();
+  const place = placeOf("New place")!;
+  page.move({ place }, [1000, 1200]);
+  const id = await page.makePiece(place);
+  expect(store.items.get(id!)).toMatchObject({ collection: "lore", content: { name: "New place" } });
+  await expect.poll(() => placeOf("New place")).toBe(`piece:${id}`);
+  expect(page.ground.spots.find((one) => one.place === `piece:${id}`)?.at).toEqual([1000, 1200]);
+});
+
+test("a map around this one holds it in one place, and the way back leads through it", async () => {
+  const { page, data, story } = await open();
+  const inner = page.ground.map;
+  page.putAround("Valley of the Lamps");
+  expect(page.problem).toBeUndefined();
+  expect(page.ground.spots.map(({ place }) => page.nameOf(place))).toEqual(["Valley of the Lamps"]);
+  page.visit(inner);
+  expect(page.trail).toHaveLength(2);
+  page.finish();
+  await page.maps.flush();
+  expect(await data.list<StoryMap>("map", story)).toHaveLength(2);
+});
+
+test("without a map nothing is drawn, and turning it on again brings it back", async () => {
+  const { page } = await open();
+  await page.turn(false);
+  expect(page.maps.settings?.on).toBe(false);
+  await page.turn(true);
+  expect(page.ground.spots).toHaveLength(2);
+});
