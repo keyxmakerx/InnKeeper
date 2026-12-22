@@ -23,10 +23,10 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
     Browser, Inn, ORIGIN, blob,
     comfy::{self, Mood},
-    inn, key,
+    inn, key, lock,
     passkey::{self, SoftPasskey},
     post::Post,
-    service, set_up_admin, sign_up_body, totp, user,
+    service, set_up_admin, sign_up_body, signed, totp, user,
 };
 use hkdf::Hkdf;
 use http_body_util::BodyExt;
@@ -34,6 +34,7 @@ use inn_protocol::{
     BOX_FORMAT, BOX_OVERHEAD, INVITE_FORMAT, INVITE_OVERHEAD, ModelPurpose, ProviderKind,
     SEALED_FORMAT, SEALED_OVERHEAD, SHARE_FORMAT, SHARE_OVERHEAD,
 };
+use inn_vault::{MESSAGE_COLLECTION, Place};
 use innkeeper_server::{
     auth::{admin, invites},
     logging,
@@ -746,6 +747,7 @@ async fn together_calls(inn: &Inn) {
     let marked = json!({
         "story": MARK, "player": MARK, "vault": MARK, "find": MARK, "find_hash": MARK,
         "blob": MARK, "players": MARK, "handed": MARK, "writes": MARK, "id": MARK, "tab": MARK,
+        "report": MARK, "key": MARK,
     });
     for path in [
         "start",
@@ -769,6 +771,7 @@ async fn together_calls(inn: &Inn) {
         "news",
         "doing",
         "play",
+        "report",
     ] {
         let path = format!("/api/together/{path}");
         assert_eq!(host.post(&path, marked.clone()).await.0, 400, "{path}");
@@ -855,6 +858,45 @@ async fn together_calls(inn: &Inn) {
     let changes = json!({ "story": story, "private": false, "since": 0 });
     post(&mut host, "changes", changes).await;
 
+    // The one text of a story that the server ever opens. The same key opens the
+    // picture.
+    let (id, drawing, key) = (Uuid::new_v4(), Uuid::new_v4(), [5; 32]);
+    let place = |collection, id| Place {
+        vault,
+        collection,
+        id,
+        parent: None,
+        version: 1,
+    };
+    let picture_blob = lock(&key, &place("together/blob", drawing), MARK.as_bytes());
+    let content = json!({
+        "text": MARK, "name": MARK, "note": MARK,
+        "picture": { "id": drawing, "hash": BASE64_STANDARD.encode(Sha256::digest(&picture_blob)) },
+    });
+    let message_blob = lock(
+        &key,
+        &place(MESSAGE_COLLECTION, id),
+        &signed(you, 1, &content.to_string()),
+    );
+    let message_blob = BASE64_STANDARD.encode(message_blob);
+    let second = json!({
+        "story": story, "vault": vault, "seen": 1,
+        "writes": [write(id, "message", message_blob.clone())],
+    });
+    post(&mut guest, "write", second).await;
+    let mut report = json!({
+        "report": Uuid::new_v4(), "id": id, "version": 1, "key": BASE64_STANDARD.encode(key),
+        "blob": message_blob,
+        "picture": {
+            "key": BASE64_STANDARD.encode(key), "blob": BASE64_STANDARD.encode(picture_blob),
+        },
+    });
+    post(&mut host, "report", report.clone()).await;
+    // Refused with the text in hand.
+    report["picture"]["key"] = blob(6, 32).into();
+    let answer = host.post("/api/together/report", report).await;
+    assert_eq!(answer.0, 400);
+
     let put = async |browser: &Browser, id: &str, data: Vec<u8>| {
         let request = Request::builder()
             .method(Method::PUT)
@@ -901,7 +943,7 @@ async fn together_calls(inn: &Inn) {
     let next = Uuid::new_v4();
     let key = json!({
         "story": story, "vault": next, "replaces": 2, "players": list(3, next),
-        "lets_in": null, "handed": [], "seen": 1,
+        "lets_in": null, "handed": [], "seen": 2,
         "closing": [write(Uuid::new_v4(), "closing", sealed(vault, false))],
     });
     post(&mut host, "key", key).await;

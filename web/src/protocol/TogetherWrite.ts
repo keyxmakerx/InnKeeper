@@ -11,8 +11,9 @@ export type TogetherWrite = { id: string, kind: TogetherKind, only: string | nul
  */
 base_version: number, 
 /**
- * `blob` is a signed removal, locked with the key that the record had. Takes the
- * record's pictures along, and nothing can be written in its place.
+ * `blob` is a signed removal, locked with the key that the record had. It has
+ * no content, so it has the smallest size there is. Takes the record's pictures
+ * along, and nothing can be written in its place.
  */
 removes: boolean, 
 /**

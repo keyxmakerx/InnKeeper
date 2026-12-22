@@ -18,6 +18,10 @@ only: string | null,
  */
 version: number, 
 /**
+ * The vault it was first written for. None for a record for one player.
+ */
+vault: string | null, 
+/**
  * For a message: the first of its vault has 1, the next one 2, and so on. It
  * never changes. 0 for everything else.
  */
@@ -25,7 +29,7 @@ place: number,
 /**
  * Rises with every change. Records for one player have a count of their own.
  * Somebody who came in later has lower numbers, so that they do not see how
- * much there was before.
+ * much there was before. A gap says nothing: something may have changed again.
  */
 seq: number, 
 /**

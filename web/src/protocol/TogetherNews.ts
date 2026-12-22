@@ -7,7 +7,7 @@ import type { TogetherState } from "./TogetherState";
  */
 export type TogetherNews = { 
 /**
- * The highest `seq` that everybody gets.
+ * The highest `seq` of all that this player gets, except records for one player.
  */
 latest: number, 
 /**

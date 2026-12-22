@@ -450,3 +450,83 @@ pub struct PlayHere {
     pub tab: Uuid,
     pub take: bool,
 }
+
+/// Reports one message. From here on the server can read this one, until the admin
+/// closes the report. Whoever has left the story can still report what they have.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportMessage {
+    /// Made at random by the page, the same for all that are reported together.
+    pub report: Uuid,
+    pub id: Uuid,
+    pub version: u32,
+    /// The message's own key, 32 bytes in base64. It opens nothing else.
+    #[ts(as = "String")]
+    pub key: Private<String>,
+    /// Base64, exactly as the server gave it out.
+    pub blob: String,
+    /// The picture that the message names, if it is to be reported too.
+    pub picture: Option<ReportPicture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportPicture {
+    /// The picture's own key, 32 bytes in base64.
+    #[ts(as = "String")]
+    pub key: Private<String>,
+    /// Base64.
+    pub blob: String,
+}
+
+/// For the admin: messages that somebody reported together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportedMessages {
+    pub report: Uuid,
+    /// The day of the report.
+    #[ts(type = "number")]
+    pub day: i64,
+    /// In the order in which they were reported.
+    pub messages: Vec<ReportedMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportedMessage {
+    pub id: Uuid,
+    /// Whose session sent it. Null if they have deleted their account since.
+    pub account: Option<Uuid>,
+    /// The admin has stopped this account from sharing.
+    pub stopped: bool,
+    #[ts(type = "number")]
+    pub sent_day: i64,
+    pub picture: bool,
+}
+
+/// What stands in a reported message. All of it is what its sender said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportedContent {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// The name shown on it, such as the persona's.
+    #[ts(as = "Option<String>")]
+    pub name: Option<Private<String>>,
+    pub written_by: Option<WrittenBy>,
+    /// It names another player than the one whose session sent it. Trust the
+    /// account.
+    pub names_another: bool,
+}
+
+/// Who chose the words of a host's message, as the host's browser says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WrittenBy {
+    Person,
+    Ai,
+    /// An AI, and then the host changed it.
+    AiChanged,
+}

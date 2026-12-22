@@ -284,13 +284,28 @@ impl Visitor {
         Ok(asks.collect())
     }
 
-    /// The link is used up all the same.
+    /// The host says no, or whoever asked takes it back. The link is used up all
+    /// the same.
     pub async fn refuse(&self, ask: &TogetherPlayer) -> Result<(), ApiError> {
-        let (mut db, me) = self.enter(ask.story).await?;
-        me.require_host()?;
-        take_ask(&mut db, me.story, ask.player).await?;
+        let mut db = self.session.write(&self.db).await?;
+        let own: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM together_asks JOIN together_links ON id = link \
+             WHERE story = ? AND player = ? AND user_id = ?)",
+        )
+        .bind(ask.story)
+        .bind(ask.player)
+        .bind(self.session.user)
+        .fetch_one(&mut *db)
+        .await?;
+        if !own {
+            drop(db);
+            let (inside, me) = self.enter(ask.story).await?;
+            me.require_host()?;
+            db = inside;
+        }
+        take_ask(&mut db, ask.story, ask.player).await?;
         db.commit().await?;
-        self.rooms.changed(me.story);
+        self.rooms.changed(ask.story);
         Ok(())
     }
 

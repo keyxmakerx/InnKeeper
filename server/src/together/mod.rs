@@ -10,13 +10,14 @@
 
 mod news;
 mod people;
+pub mod reports;
 mod rooms;
 mod store;
 
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, FromRequestParts},
+    extract::{DefaultBodyLimit, FromRequestParts, State},
     http::{HeaderMap, HeaderName, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -25,9 +26,9 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use inn_protocol::{
     AskToJoin, BOX_FORMAT, BOX_OVERHEAD, ErrorCode, INVITE_FORMAT, INVITE_OVERHEAD, JoinAsk,
     JoinLinkContent, JoinLinkInfo, LeaveTogether, LetIn, ListenTogether, NewJoinLink,
-    NewTogetherKey, NowDoing, OpenJoinLink, PlayHere, StartTogether, StopJoinLink, TogetherBatch,
-    TogetherId, TogetherInfo, TogetherList, TogetherPage, TogetherPicture, TogetherPlayer,
-    TogetherQuery,
+    NewTogetherKey, NowDoing, OpenJoinLink, PlayHere, ReportMessage, StartTogether, StopJoinLink,
+    TogetherBatch, TogetherId, TogetherInfo, TogetherList, TogetherPage, TogetherPicture,
+    TogetherPlayer, TogetherQuery,
 };
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
@@ -38,7 +39,7 @@ use crate::{
     auth::sessions::{CurrentSession, in_background},
     error::ApiError,
     input::Input,
-    records::{MAX_PICTURE, check_sealed, id, is_padded_length},
+    records::{MAX_PICTURE, MAX_RECORD, check_sealed, id, is_padded_length},
     uploads::{JsonUpload, Upload},
 };
 pub use people::purge;
@@ -50,6 +51,8 @@ const MAX_ASK: usize = BOX_OVERHEAD + (8 << 10);
 const MAX_KEY: usize = BOX_OVERHEAD + 1024;
 /// The largest body with several locked parts, as JSON.
 const MAX_BODY: usize = 8 << 20;
+/// A message and its picture, as JSON.
+const MAX_REPORT: usize = (MAX_RECORD + MAX_PICTURE) / 3 * 4 + 1024;
 const MAX_WRITES: usize = 100;
 
 const STORY: &str = "x-story-id";
@@ -93,6 +96,10 @@ fn large() -> Router<AppState> {
         .route("/key", post(new_key))
         .route("/write", post(write))
         .layer(DefaultBodyLimit::max(MAX_BODY))
+        .route(
+            "/report",
+            post(report).layer(DefaultBodyLimit::max(MAX_REPORT)),
+        )
         .route(
             "/pictures",
             put(put_picture).layer(DefaultBodyLimit::max(MAX_PICTURE)),
@@ -238,6 +245,16 @@ async fn write(visitor: Visitor, body: JsonUpload<TogetherBatch>) -> Result<Stat
         return Err(ApiError(ErrorCode::TooLarge));
     }
     visitor.write(&body.value).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// From here on the server can read this one message.
+async fn report(
+    State(state): State<AppState>,
+    visitor: Visitor,
+    body: JsonUpload<ReportMessage>,
+) -> Result<StatusCode, ApiError> {
+    reports::report(&state, visitor, &body.value).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -154,11 +154,31 @@ CREATE TABLE together_receipts (
     -- Who they were in the story.
     player   BLOB    NOT NULL CHECK (length(player) = 16),
     day      INTEGER NOT NULL,
-    last_day INTEGER NOT NULL
+    last_day INTEGER NOT NULL,
+    -- The admin has dealt with a report, so another one changes nothing.
+    closed   INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1))
 ) STRICT;
 CREATE INDEX together_receipts_story ON together_receipts (story);
 CREATE INDEX together_receipts_user ON together_receipts (user_id);
 CREATE INDEX together_receipts_day ON together_receipts (last_day);
+
+-- Reported messages, until the admin closes the report. Nothing here says who
+-- reported, and the message's key is not kept.
+CREATE TABLE together_reports (
+    id       BLOB    PRIMARY KEY NOT NULL CHECK (length(id) = 16),
+    -- The same for all messages that somebody reported together.
+    report   BLOB    NOT NULL CHECK (length(report) = 16),
+    hash     BLOB    NOT NULL UNIQUE CHECK (length(hash) = 32),
+    -- Who sent it. NULL if they have deleted their account.
+    user_id  BLOB    REFERENCES users (id) ON DELETE SET NULL,
+    sent_day INTEGER NOT NULL,
+    day      INTEGER NOT NULL,
+    -- What the admin gets to see, encrypted with the server secret.
+    content  BLOB    NOT NULL,
+    picture  BLOB
+) STRICT;
+CREATE INDEX together_reports_user ON together_reports (user_id);
+CREATE INDEX together_reports_report ON together_reports (report);
 
 -- What records and pictures take up, for the story and for whoever wrote them.
 -- Each row counts 200 bytes on top, as in a user's own store.

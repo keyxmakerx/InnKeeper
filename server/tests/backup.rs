@@ -331,6 +331,7 @@ async fn every_table_is_either_kept_or_forgotten() {
         "together_players",
         "together_receipts",
         "together_records",
+        "together_reports",
         "together_stories",
         "together_vaults",
         "token_allowances",

@@ -10,10 +10,17 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, Inn, ORIGIN, USER_STORAGE, blob, inn, key, sealed_in, sign_up_body};
+use common::{
+    Browser, Inn, ORIGIN, USER_STORAGE, blob, inn, key, lock, sealed_in, sign_up_body, signed,
+};
 use http_body_util::BodyExt;
 use inn_protocol::{BOX_FORMAT, BOX_OVERHEAD, INVITE_FORMAT, INVITE_OVERHEAD, MAX_PLAYERS};
-use innkeeper_server::{auth::invites, shares::moderation, together};
+use inn_vault::{MESSAGE_COLLECTION, Place};
+use innkeeper_server::{
+    auth::invites,
+    shares::moderation,
+    together::{self, reports},
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -335,6 +342,15 @@ async fn links_can_be_stopped_refused_and_run_out() {
     host.ok("asks/refuse", table.of(wren.player)).await;
     assert_eq!(wren.stories().await["asked"], json!([]));
     assert_eq!(host.post("let-in", table.let_in(wren.player)).await.0, 404);
+
+    // Whoever asked can take it back, and nobody else.
+    table.invite(&mut host, &mut wren).await;
+    let mut finch = Person::new(&inn).await;
+    let answer = finch.post("asks/refuse", table.of(wren.player)).await;
+    assert_eq!(answer, (404, code("not_found")));
+    wren.ok("asks/refuse", table.of(wren.player)).await;
+    assert_eq!(wren.stories().await["asked"], json!([]));
+    assert_eq!(host.ok("links", table.id()).await, json!([]));
 
     table.invite(&mut host, &mut wren).await;
     let link = host.ok("links", table.id()).await[0]["id"].clone();
@@ -1295,6 +1311,211 @@ async fn removals_and_closings_have_little_room() {
     assert!(closing["blob"].is_string());
     let cast = records.iter().find(|one| one["kind"] == "cast").unwrap();
     assert!(cast["blob"].is_null());
+}
+
+impl Table {
+    /// Sends a message that can be opened, and returns what a report of it says.
+    async fn say_openly(&mut self, who: &mut Person, author: Uuid, content: &Value) -> Value {
+        let mut message = self.record("message", 0);
+        let id: Uuid = message["id"].as_str().unwrap().parse().unwrap();
+        let key = *id.as_bytes().repeat(2).first_chunk::<32>().unwrap();
+        let place = Place {
+            vault: self.vault,
+            collection: MESSAGE_COLLECTION,
+            id,
+            parent: None,
+            version: 1,
+        };
+        let blob = lock(&key, &place, &signed(author, 1, &content.to_string()));
+        message["blob"] = base64(&blob).into();
+        who.ok("write", self.batch([&message])).await;
+        self.last += 1;
+        json!({
+            "report": Uuid::new_v4(), "id": id, "version": 1, "key": base64(&key),
+            "blob": message["blob"], "picture": null,
+        })
+    }
+}
+
+async fn close_report(inn: &Inn, report: Uuid) -> bool {
+    let mut db = inn.db.begin().await.unwrap();
+    let done = reports::close(&mut db, report).await.is_ok();
+    db.commit().await.unwrap();
+    done
+}
+
+fn id_of(value: &Value) -> Uuid {
+    value.as_str().unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn a_reported_message_is_read_by_the_admin_until_it_is_closed() {
+    let inn = inn(false).await;
+    let (mut table, mut host, mut wren, mut finch) = three(&inn).await;
+    let player = wren.player;
+    let picture = Uuid::new_v4();
+    let place = Place {
+        vault: table.vault,
+        collection: "together/blob",
+        id: picture,
+        parent: None,
+        version: 1,
+    };
+    let locked = lock(&[8; 32], &place, b"a drawing of a lighthouse");
+    let content = json!({
+        "text": "The kettle is mine.", "name": "Wren", "out_of_character": null,
+        "picture": { "id": picture, "hash": base64(&Sha256::digest(&locked)) },
+    });
+    let mut first = table.say_openly(&mut wren, player, &content).await;
+    first["picture"] = json!({ "key": base64(&[8; 32]), "blob": base64(&locked) });
+    let content = json!({ "text": "Rain again.", "written_by": "ai_changed", "picture": null });
+    // The host's page says it was Wren.
+    let mut second = table.say_openly(&mut host, player, &content).await;
+    second["report"] = first["report"].clone();
+    // Removing it does not help, and whoever was taken out can still report.
+    let gone = json!({
+        "id": first["id"], "kind": "message", "only": null, "base_version": 1,
+        "removes": true, "blob": sealed(table.vault, 1), "for_host": null,
+    });
+    wren.ok("write", table.batch([&gone])).await;
+    host.ok("take-out", table.of(finch.player)).await;
+    finch.ok("report", first.clone()).await;
+    finch.ok("report", second.clone()).await;
+    // Once more, also from somebody else and as another report, changes nothing.
+    let mut again = first.clone();
+    again["report"] = json!(Uuid::new_v4());
+    host.ok("report", again.clone()).await;
+
+    let found = reports::reported(&inn.db).await.unwrap();
+    assert_eq!(found.len(), 1);
+    let report = found[0].report;
+    assert_eq!(json!(report), first["report"]);
+    let accounts: Vec<_> = found[0].messages.iter().map(|one| one.account).collect();
+    assert_eq!(accounts, [Some(wren.account), Some(host.account)]);
+    let read = json!(reports::read(&inn.state, report).await.unwrap());
+    let id = found[0].messages[0].id;
+    assert_eq!(
+        read,
+        json!([
+            {
+                "id": id, "text": "The kettle is mine.", "name": "Wren", "written_by": null,
+                "names_another": false,
+            },
+            {
+                "id": found[0].messages[1].id, "text": "Rain again.", "name": null,
+                "written_by": "ai_changed", "names_another": true,
+            },
+        ])
+    );
+    let drawing = reports::picture(&inn.state, id).await.unwrap();
+    assert_eq!(drawing.expose(), b"a drawing of a lighthouse");
+    let without = reports::picture(&inn.state, found[0].messages[1].id).await;
+    assert!(without.is_err());
+
+    // The database holds neither the text nor the message's key.
+    let kept: Vec<(Vec<u8>, Option<Vec<u8>>)> =
+        sqlx::query_as("SELECT content, picture FROM together_reports")
+            .fetch_all(&inn.db)
+            .await
+            .unwrap();
+    let kept = kept
+        .into_iter()
+        .flat_map(|(one, two)| [one, two.unwrap_or_default()]);
+    for bytes in kept {
+        for secret in [&b"kettle"[..], b"lighthouse"] {
+            assert!(!bytes.windows(secret.len()).any(|part| part == secret));
+        }
+    }
+
+    // It outlives the story, and shows no account once that is deleted.
+    wren.browser
+        .post("/api/auth/account/delete", json!({}))
+        .await;
+    let found = reports::reported(&inn.db).await.unwrap();
+    assert_eq!(found[0].messages[0].account, None);
+    assert!(close_report(&inn, report).await);
+    assert!(!close_report(&inn, report).await);
+    assert!(reports::read(&inn.state, report).await.is_err());
+    host.ok("report", again).await;
+    assert!(reports::reported(&inn.db).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn nobody_can_make_up_a_report() {
+    let inn = inn(false).await;
+    let (mut table, mut host, mut wren, _) = three(&inn).await;
+    let player = wren.player;
+    let hash = base64(&[1; 32]);
+    let picture = Uuid::new_v4();
+    let content = json!({ "text": "Hello.", "picture": { "id": picture, "hash": hash } });
+    let good = table.say_openly(&mut wren, player, &content).await;
+    let change = |field: &str, value: Value| {
+        let mut other = good.clone();
+        other[field] = value;
+        other
+    };
+    let place = Place {
+        vault: table.vault,
+        collection: MESSAGE_COLLECTION,
+        id: id_of(&good["id"]),
+        parent: None,
+        version: 1,
+    };
+    let own = |what, text| base64(&lock(&[4; 32], &place, &signed(player, what, text)));
+    // Everything opens here, but the server never took it from anybody.
+    let mut made_up = change("key", blob(4, 32).into());
+    made_up["blob"] = own(1, r#"{ "text": "Something else." }"#).into();
+    assert_eq!(host.post("report", made_up.clone()).await.0, 404);
+    // A removal, a version that was taken back, and nothing that can be read.
+    for (what, text) in [(2, ""), (1, "null"), (1, "Hello.")] {
+        made_up["blob"] = own(what, text).into();
+        assert_eq!(host.post("report", made_up.clone()).await.0, 400);
+    }
+    // It opens, and is not the one that the message shows.
+    let other = Place {
+        collection: "together/blob",
+        id: picture,
+        ..place
+    };
+    let other = base64(&lock(&[4; 32], &other, b"another drawing"));
+    let other = json!({ "key": blob(4, 32), "blob": other });
+    for bad in [
+        change("key", blob(4, 32).into()),
+        change("key", blob(4, 31).into()),
+        change("version", 2.into()),
+        change("id", json!(Uuid::new_v4())),
+        change("blob", "AAAA".into()),
+        change("picture", other),
+    ] {
+        assert_eq!(host.post("report", bad).await, (400, code("bad_request")));
+    }
+    let mut stranger = Browser::new(&inn);
+    let answer = stranger.post("/api/together/report", good.clone()).await;
+    assert_eq!(answer.0, 401);
+    assert!(reports::reported(&inn.db).await.unwrap().is_empty());
+
+    // Also before the timer has deleted what ran out.
+    sqlx::query("UPDATE together_receipts SET last_day = last_day - ?")
+        .bind(91 * DAY)
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(host.post("report", good).await, (404, code("not_found")));
+}
+
+#[tokio::test]
+async fn a_report_holds_so_many_messages_and_no_more() {
+    let inn = inn(false).await;
+    let (mut table, mut host, ..) = three(&inn).await;
+    let report = json!(Uuid::new_v4());
+    let author = host.player;
+    for number in 0..21 {
+        let content = json!({ "text": format!("Line {number}.") });
+        let mut message = table.say_openly(&mut host, author, &content).await;
+        message["report"] = report.clone();
+        let status = host.post("report", message).await.0;
+        assert_eq!(status, if number < 20 { 204 } else { 413 });
+    }
 }
 
 /// An open request for news.
