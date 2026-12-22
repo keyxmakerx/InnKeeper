@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Form, Tree } from "./map-themes";
   import type { Scenery } from "./map";
+  import { flat, recipes } from "./map-things";
 
   type Props = { kind: Scenery["kind"]; tree?: Tree; house?: Form };
   let { kind, tree = "leafy", house = "house" }: Props = $props();
@@ -44,6 +45,8 @@
   <path class="stone" d="M-13 2v10q13 7 26 0V2z" /><ellipse class="water" cy="2" rx="13" ry="5" /><path class="trunk" d="M-11 1V-13M11 1V-13" /><path class="roof" d="M-17 -12L0 -22L17 -12z" />
 {:else if kind === "boat"}
   <path class="hull" d="M-20 4H20Q14 14 0 14T-20 4z" /><path class="trunk" d="M0 4V-20" /><path class="wall" d="M3 0V-18L16 0z" />
+{:else if kind === "lamp"}
+  <g transform="translate(0 15) scale(1.2)">{#each flat(recipes.lamp) as { d, role }, index (index)}<path class="of" {d} style:fill="var(--m-{role})" />{/each}</g>
 {:else if house === "block"}
   <path class="wall" d="M-19 15V-20H-3V15z" /><path class="roof" d="M-1 15V-9H17V15z" />
   <path class="windows" d="M-15 -14h3M-9 -14h3M-15 -7h3M-9 -7h3M-15 0h3M-9 0h3M-15 7h3M-9 7h3M4 -3h3M10 -3h3M4 4h3M10 4h3" />
@@ -59,6 +62,12 @@
   path {
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  /* A fine edge, or a red roof would be lost on red ground. */
+  :is(.leaf, .wall, .roof, .hill, .water, .stone, .hull, .lamp, .of) {
+    stroke: light-dark(#fffc, #0009);
+    stroke-width: 1.6px;
+    paint-order: stroke;
   }
   .leaf {
     fill: var(--m-leaf);

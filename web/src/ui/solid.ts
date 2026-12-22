@@ -1,3 +1,4 @@
+import { type RecipeId, recipes, sides } from "./map-things";
 import { blend, type MapTheme, paintIn, themes } from "./map-themes";
 import { type Painted, type Room, type Scenery, type Spot, type Stairs, walls } from "./map";
 
@@ -83,7 +84,6 @@ export const rise = 0.05;
 export function shape({ places, ways, scenery, rooms, stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean): Float32Array<ArrayBuffer> {
   const paint = coloursOf(theme, dark);
   const out: number[] = [];
-  type P = readonly [number, number, number];
   /** Mixed into every colour while something of a draft is drawn. */
   let soft: Rgb | undefined;
   const drafts = (id: string) => (soft = proposed[id] === "gone" ? paint.back : proposed[id] ? paint.lamp : undefined);
@@ -190,7 +190,7 @@ export function shape({ places, ways, scenery, rooms, stairs = [], below = [], r
     face(Array.from({ length: sides }, (_, i): P => [x + wide * Math.cos((i * 2 * Math.PI) / sides), y + wide * Math.sin((i * 2 * Math.PI) / sides), 0]), paint.land);
   };
   for (const { x, y } of places) disc(x, y, 0.56, large ? 10 : 24);
-  for (const { x, y } of scenery) disc(x, y, 0.4, large ? 7 : 16);
+  for (const { x, y } of scenery.filter((one) => !one.sown)) disc(x, y, 0.4, large ? 7 : 16);
   for (const way of ways) {
     way.forEach((spot, index) => {
       if (index % (large ? 4 : 2) === 1) disc(spot.x, spot.y, 0.33, large ? 6 : 14);
@@ -219,6 +219,7 @@ export function shape({ places, ways, scenery, rooms, stairs = [], below = [], r
     if (one.building === "open" && !plain) for (let i = 0; i < 7; i++) solid(one.x + 0.36 * Math.cos((i * 2 * Math.PI) / 7 + 0.4), one.y + 0.32 * Math.sin((i * 2 * Math.PI) / 7 + 0.4), 0, 0.09, 0.05, 0.035, 5, paint.stone);
   }
   for (const { kind, x, y, id } of scenery) {
+    if (made(kind, theme)) continue;
     drafts(id);
     const luck = [...id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 997, 7) / 997;
     if (kind === "trees") {
@@ -279,21 +280,59 @@ export function shape({ places, ways, scenery, rooms, stairs = [], below = [], r
   return new Float32Array(out);
 }
 
+/** Which recipe a thing is drawn from. The others have a shape of their own above. */
+const made = (kind: Scenery["kind"], theme: MapTheme): RecipeId | undefined =>
+  kind === "lamp" ? "lamp" : kind === "trees" && theme.tree === "leafy" ? "leafy" : kind === "house" && theme.house === "house" ? "house" : undefined;
+
+export type Batch = { mesh: Float32Array<ArrayBuffer>; copies: Float32Array<ArrayBuffer>; count: number };
+/** Equal things once, with a list of where they stand: x, y, how large, turned by, and how much of a draft. */
+export function batches({ scenery, rich = false, proposed = {}, theme = themes.plain }: World, dark: boolean): Batch[] {
+  const paint = coloursOf(theme, dark);
+  const groups = new Map<RecipeId, number[]>();
+  for (const { kind, x, y, id, size = 1 } of scenery) {
+    const recipe = made(kind, theme);
+    if (!recipe) continue;
+    const luck = [...id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 997, 7) / 997;
+    const list = groups.get(recipe) ?? [];
+    const draft = proposed[id] ? 1 : 0;
+    if (recipe === "leafy") {
+      for (const [u, v, large] of [[-0.14, -0.06, 1], [0.13, -0.1, 0.8], [0.02, 0.13, 0.9]] as const) list.push(x + u, y + v, large * size * (0.85 + luck * 0.3), luck * 6, draft);
+    } else list.push(x, y, size * (recipe === "house" ? 0.95 : 1), recipe === "house" ? luck * 1.2 - 0.6 : 0, draft);
+    groups.set(recipe, list);
+  }
+  return [...groups].map(([id, list]) => {
+    const out: number[] = [];
+    for (const { corners, role } of sides(recipes[id], rich)) {
+      const [a, b, c] = corners as [P, P, P];
+      const [u, v] = [b.map((one, index) => one - a[index]!), c.map((one, index) => one - a[index]!)] as [number[], number[]];
+      const n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+      const long = Math.hypot(...n) || 1;
+      for (let at = 2; at < corners.length; at++) for (const p of [a, corners[at - 1]!, corners[at]!]) out.push(...p, n[0]! / long, n[1]! / long, n[2]! / long, ...paint[role]);
+    }
+    return { mesh: new Float32Array(out), copies: new Float32Array(list), count: list.length / 5 };
+  });
+}
+type P = readonly [number, number, number];
+
 const vertex = `#version 300 es
-in vec3 place; in vec3 side; in vec3 colour;
+in vec3 place; in vec3 side; in vec3 colour; in vec4 copy; in float draft;
 uniform vec4 turned; uniform vec4 seen; uniform vec2 middle; uniform vec3 lamp;
 out vec3 paint; out float fog;
 void main() {
-  vec2 d = place.xy - middle;
+  float c = cos(copy.w); float s = sin(copy.w);
+  vec3 at = vec3(copy.xy + copy.z * vec2(place.x * c - place.y * s, place.x * s + place.y * c), copy.z * place.z);
+  vec3 out_ = vec3(side.x * c - side.y * s, side.x * s + side.y * c, side.z);
+  vec3 tint = mix(colour, vec3(1.0, 0.85, 0.55), draft * 0.6);
+  vec2 d = at.xy - middle;
   float across = d.x * turned.x + d.y * turned.y;
   float toward = -d.x * turned.y + d.y * turned.x;
-  float depth = seen.y - toward * turned.w - place.z * turned.z;
-  float up = place.z * turned.w - toward * turned.z;
+  float depth = seen.y - toward * turned.w - at.z * turned.z;
+  float up = at.z * turned.w - toward * turned.z;
   float n = ${near.toFixed(1)}; float f = seen.y * 4.0;
   gl_Position = vec4(2.0 * seen.x * across / seen.z, 2.0 * seen.x * up / seen.w, (depth * (f + n) - 2.0 * f * n) / (f - n), depth);
-  float sun = 0.72 + 0.34 * max(0.0, dot(side, normalize(vec3(-0.5, 0.35, 0.8))));
-  float glow = lamp.z * exp(-dot(place.xy - lamp.xy, place.xy - lamp.xy) * 1.6);
-  paint = colour * sun + colour * vec3(1.0, 0.78, 0.45) * glow;
+  float sun = 0.72 + 0.34 * max(0.0, dot(out_, normalize(vec3(-0.5, 0.35, 0.8))));
+  float glow = lamp.z * exp(-dot(at.xy - lamp.xy, at.xy - lamp.xy) * 1.6);
+  paint = tint * sun + tint * vec3(1.0, 0.78, 0.45) * glow;
   fog = smoothstep(seen.y * 1.12, seen.y * 1.75, depth);
 }`;
 const fragment = `#version 300 es
@@ -301,45 +340,84 @@ precision mediump float;
 in vec3 paint; in float fog; uniform vec3 sky; out vec4 colour;
 void main() { colour = vec4(mix(paint, sky, fog), 1.0); }`;
 
-export type Solid = { build: (world: World, dark: boolean) => void; draw: (camera: Camera, lamp?: Spot) => void; free: () => void; corners: () => number };
+export type Solid = { build: (world: World, dark: boolean) => void; draw: (camera: Camera, lamp?: Spot) => void; free: () => void; triangles: () => number };
 
-/** Nothing where the browser has no WebGL. Show the flat map then. */
-export function solidOn(canvas: HTMLCanvasElement): Solid | undefined {
-  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "low-power" });
-  if (!gl) return undefined;
-  const program = gl.createProgram();
-  for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
-    const shader = gl.createShader(kind)!;
-    gl.shaderSource(shader, text);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return undefined;
-  gl.useProgram(program);
-  gl.enable(gl.DEPTH_TEST);
-  const buffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  ["place", "side", "colour"].forEach((name, index) => {
-    const at = gl.getAttribLocation(program, name);
-    gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 36, index * 12);
-  });
-  const at = (name: string) => gl.getUniformLocation(program, name);
-  const [turned, seen, middle, lampAt, skyAt] = [at("turned"), at("seen"), at("middle"), at("lamp"), at("sky")];
-  let corners = 0;
+/** Nothing where the browser has no WebGL. Show the flat map then. `onback`: the device took the drawing away and gave it back, draw it again. */
+export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | undefined {
+  const context = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "low-power" });
+  if (!context) return undefined;
+  const gl = context;
+  type Drawn = { array: WebGLVertexArrayObject; buffers: WebGLBuffer[]; corners: number; count: number };
+  let program: WebGLProgram | undefined;
+  let uniforms: Record<"turned" | "seen" | "middle" | "lamp" | "sky", WebGLUniformLocation | null>;
+  let drawn: Drawn[] = [];
+  let world: World | undefined;
   let isDark = false;
   let sky: Rgb = [0, 0, 0];
+
+  function begin(): boolean {
+    const fresh = gl.createProgram();
+    for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const shader = gl.createShader(kind)!;
+      gl.shaderSource(shader, text);
+      gl.compileShader(shader);
+      gl.attachShader(fresh, shader);
+    }
+    ["place", "side", "colour", "copy", "draft"].forEach((name, index) => gl.bindAttribLocation(fresh, index, name));
+    gl.linkProgram(fresh);
+    if (!gl.getProgramParameter(fresh, gl.LINK_STATUS)) return false;
+    gl.useProgram(fresh);
+    gl.enable(gl.DEPTH_TEST);
+    const at = (name: string) => gl.getUniformLocation(fresh, name);
+    uniforms = { turned: at("turned"), seen: at("seen"), middle: at("middle"), lamp: at("lamp"), sky: at("sky") };
+    program = fresh;
+    return true;
+  }
+  function load({ mesh, copies, count }: Batch): Drawn {
+    const array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    const buffers = [mesh, copies].map((data, which) => {
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      for (const [index, size, stride, from] of which ? [[3, 4, 20, 0], [4, 1, 20, 16]] as const : [[0, 3, 36, 0], [1, 3, 36, 12], [2, 3, 36, 24]] as const) {
+        gl.enableVertexAttribArray(index);
+        gl.vertexAttribPointer(index, size, gl.FLOAT, false, stride, from);
+        gl.vertexAttribDivisor(index, which);
+      }
+      return buffer;
+    });
+    return { array, buffers, corners: mesh.length / 9, count };
+  }
+  function build(next: World, dark: boolean) {
+    [world, isDark] = [next, dark];
+    const theme = next.theme ?? themes.plain;
+    sky = hex((dark ? theme.night : theme.day).back.slice(1));
+    if (!program) return;
+    for (const { array, buffers } of drawn) {
+      gl.deleteVertexArray(array);
+      for (const one of buffers) gl.deleteBuffer(one);
+    }
+    drawn = [{ mesh: shape(next, dark), copies: new Float32Array([0, 0, 1, 0, 0]), count: 1 }, ...batches(next, dark)].map(load);
+  }
+  if (!begin()) return undefined;
+
+  const lost = (event: Event) => {
+    event.preventDefault();
+    program = undefined;
+    drawn = [];
+  };
+  const back = () => {
+    if (!begin() || !world) return;
+    build(world, isDark);
+    onback();
+  };
+  canvas.addEventListener("webglcontextlost", lost);
+  canvas.addEventListener("webglcontextrestored", back);
   return {
-    build(world, dark) {
-      const all = shape(world, dark);
-      corners = all.length / 9;
-      isDark = dark;
-      const theme = world.theme ?? themes.plain;
-      sky = hex((dark ? theme.night : theme.day).back.slice(1));
-      gl.bufferData(gl.ARRAY_BUFFER, all, gl.STATIC_DRAW);
-    },
+    build,
     draw(camera, lamp) {
+      if (!program) return;
       const { focus, far, cos, sin } = measures(camera);
       // More than two dots for each point costs a phone a lot and shows nothing.
       const fine = Math.min(2, devicePixelRatio);
@@ -348,14 +426,32 @@ export function solidOn(canvas: HTMLCanvasElement): Solid | undefined {
       gl.viewport(0, 0, w, h);
       gl.clearColor(...(sky as [number, number, number]), 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.uniform4f(turned, cos, sin, down, flat);
-      gl.uniform4f(seen, focus, far, camera.width, camera.height);
-      gl.uniform2f(middle, camera.middle.x, camera.middle.y);
-      gl.uniform3f(lampAt, lamp?.x ?? 0, lamp?.y ?? 0, lamp ? (isDark ? 0.6 : 0.14) : 0);
-      gl.uniform3f(skyAt, ...(sky as [number, number, number]));
-      gl.drawArrays(gl.TRIANGLES, 0, corners);
+      gl.uniform4f(uniforms.turned, cos, sin, down, flat);
+      gl.uniform4f(uniforms.seen, focus, far, camera.width, camera.height);
+      gl.uniform2f(uniforms.middle, camera.middle.x, camera.middle.y);
+      gl.uniform3f(uniforms.lamp, lamp?.x ?? 0, lamp?.y ?? 0, lamp ? (isDark ? 0.6 : 0.14) : 0);
+      gl.uniform3f(uniforms.sky, ...(sky as [number, number, number]));
+      for (const { array, corners, count } of drawn) {
+        gl.bindVertexArray(array);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, corners, count);
+      }
     },
-    free: () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
-    corners: () => corners,
+    free() {
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", back);
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    },
+    triangles: () => drawn.reduce((sum, one) => sum + (one.corners / 3) * one.count, 0),
   };
+}
+
+/** The thing under a finger: the nearest one whose foot or body is no more than this many pixels away. */
+export function under<T extends Spot>(things: readonly T[], at: Spot, place: (thing: T) => Spot, reach = 24): T | undefined {
+  let [best, least]: [T | undefined, number] = [undefined, reach];
+  for (const one of things) {
+    const { x, y } = place(one);
+    const far = Math.hypot(x - at.x, y - at.y);
+    if (far <= least) [best, least] = [one, far];
+  }
+  return best;
 }

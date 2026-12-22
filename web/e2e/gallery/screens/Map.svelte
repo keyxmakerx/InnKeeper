@@ -21,16 +21,16 @@
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import painted from "./art/map.webp";
   import { faces } from "./data";
-  import { addRooms, big, holds, type Kept, maps, walkIn, withDoors } from "./land";
+  import { addRooms, big, holds, type Kept, laid as crowded, maps, walkIn, withDoors } from "./land";
   import { personas } from "./players";
 
   type Look = "picture" | "drawn" | "solid";
-  type Props = { look?: Look; on?: string; editing?: boolean; everyone?: boolean; large?: boolean; theme?: ThemeId; painting?: boolean };
-  let { look: begins = "drawn", on = "saltmarsh", editing: edits = false, everyone: shows = false, large = false, theme: dressed, painting: paints = false }: Props = $props();
+  type Props = { look?: Look; on?: string; editing?: boolean; everyone?: boolean; large?: "big" | "laid"; theme?: ThemeId; painting?: boolean };
+  let { look: begins = "drawn", on = "saltmarsh", editing: edits = false, everyone: shows = false, large, theme: dressed, painting: paints = false }: Props = $props();
 
   let all = $state.raw<Record<string, Kept>>(untrack(() => (dressed ? { ...maps, [on]: { ...maps[on]!, theme: dressed } } : maps)));
   let at = $state(untrack(() => on));
-  const kept = $derived(large ? big : all[at]!);
+  const kept = $derived(large ? { big, laid: crowded }[large] : all[at]!);
   let before = $state.raw<Kept[]>([]);
   function change(next: Partial<Kept>, again = false) {
     if (!again) before = [...before.slice(-60), kept];
@@ -175,7 +175,7 @@
       picked = made.first;
     } else if (what === "part") {
       const room = (picked && roomOf(picked)) || kept.rooms.find((one) => one.place && one.floor === home);
-      if (!room) return void toast("Add a room first. A stage lies in a room.");
+      if (!room) return void toast("Add a room first. A platform lies in a room.");
       change({ rooms: [...kept.rooms, { id, x: room.x + 0.1, y: room.y + 0.1, wide: Math.max(0.4, room.wide - 0.2), deep: Math.max(0.3, room.deep / 3), floor: home, high: 2 }] });
       picked = id;
     } else if (what === "stairs") {
@@ -223,7 +223,7 @@
       for (let tries = 0; tries < 1 + wide * 10; tries++) {
         const [turn, far] = [Math.random() * Math.PI * 2, (Math.sqrt(Math.random()) * wide) / 2];
         const at = { x: spot.x + far * Math.cos(turn), y: spot.y + far * Math.sin(turn) };
-        if ([...kept.scenery, ...fresh].every((one) => Math.hypot(one.x - at.x, one.y - at.y) > apart)) fresh.push({ id: crypto.randomUUID(), kind: often[Math.floor(Math.random() * often.length)]!, sown: true, ...at });
+        if ([...kept.scenery, ...fresh].every((one) => Math.hypot(one.x - at.x, one.y - at.y) > apart)) fresh.push({ id: crypto.randomUUID(), kind: often[Math.floor(Math.random() * often.length)]!, sown: true, size: 0.85 + Math.random() * 0.3, ...at });
       }
       return change({ scenery: [...kept.scenery, ...fresh] }, !begins);
     }
@@ -274,7 +274,7 @@
       const by = (high: number) => change({ rooms: kept.rooms.map((one) => (one === room ? { ...one, high } : one)) });
       return [{ icon: "up" as const, label: "Higher", off: room.high >= 8, onpick: () => by(room.high! + 1) }, { icon: "down" as const, label: "Lower", off: room.high <= -4, onpick: () => by(room.high! - 1) }, off];
     }
-    if (room) return [...(place ? [call, { icon: "box" as const, label: "Stage", onpick: () => add("part", 1) }] : []), off];
+    if (room) return [...(place ? [call, { icon: "box" as const, label: "Platform", onpick: () => add("part", 1) }] : []), off];
     if (place) return [call, { icon: "house" as const, label: "Look", onpick: () => (shaping = id) }, { icon: "way" as const, label: joining === id ? "Tap a place" : "Join", on: joining === id, onpick: () => (joining = joining === id ? undefined : id) }, off];
     if (kept.stairs.some((one) => one.id === id)) return [off];
     const thing = kept.scenery.find((one) => one.id === id);

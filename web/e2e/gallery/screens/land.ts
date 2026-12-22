@@ -182,3 +182,9 @@ export const big: Kept = {
   moved: Object.fromEntries(Array.from({ length: 200 }, (_, index) => [index ? `p${index}` : "lantern", { x: (index % 20) - 9.5 + (index % 3) * 0.15, y: (Math.floor(index / 20) - 4.5) * 1.3 + (index % 4) * 0.12 }])),
   scenery: Array.from({ length: 400 }, (_, index) => ({ id: `b${index}`, kind: (["trees", "hill", "trees", "house"] as const)[index % 4]!, x: (index % 25) * 0.8 - 9.6 + (index % 3) * 0.2, y: Math.floor(index / 25) * 0.9 - 6.7 + (index % 5) * 0.12 })),
 };
+
+/** The same, with 3,000 things that brushes laid. */
+export const laid: Kept = {
+  ...big, id: "laid",
+  scenery: [...big.scenery, ...Array.from({ length: 3000 }, (_, index) => ({ id: `s${index}`, kind: (["trees", "trees", "trees", "house", "lamp"] as const)[index % 5]!, sown: true, size: 0.85 + (index % 7) / 23, x: (index % 60) * 0.34 - 10 + ((index * 37) % 11) * 0.02, y: Math.floor(index / 60) * 0.28 - 7 + ((index * 53) % 13) * 0.015 }))],
+};

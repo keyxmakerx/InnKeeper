@@ -44,7 +44,7 @@ export type Room = Spot & {
 export type Stairs = Spot & { id: string; floors: readonly string[] };
 
 /** Something to look at, that no story knows about. */
-export type Scenery = Spot & { id: string; kind: "trees" | "hill" | "water" | "house" | "fire" | "well" | "boat"; /** Laid by a brush, with many others. */ sown?: boolean };
+export type Scenery = Spot & { id: string; kind: "trees" | "hill" | "water" | "house" | "fire" | "well" | "boat" | "lamp"; /** Laid by a brush, with many others. */ sown?: boolean; /** How large, 1 is usual. */ size?: number };
 /** What a finger lays down. It keeps what each of the three was, for going back to it. */
 export type Brush = {
   hold: "things" | "ground" | "colour";

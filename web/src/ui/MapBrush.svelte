@@ -21,7 +21,7 @@
   let choosing = $state(false);
   const things: { kind: Scenery["kind"]; label: string }[] = [
     { kind: "trees", label: "Trees" }, { kind: "hill", label: "Hills" }, { kind: "house", label: "Houses" },
-    { kind: "fire", label: "Fires" }, { kind: "well", label: "Wells" }, { kind: "boat", label: "Boats" },
+    { kind: "fire", label: "Fires" }, { kind: "well", label: "Wells" }, { kind: "lamp", label: "Lamps" },
   ];
   const colourNames: Record<(typeof paints)[number], string> = { back: "Around it", land: "Ground", shore: "Shore", way: "Ways", wall: "Walls", roof: "Roofs", leaf: "Leaves", dark: "Dark leaves", hill: "Hills", water: "Water", trunk: "Wood", stone: "Stone", lamp: "Lamp" };
   const widths = [["Thin", 0.25], ["Medium", 0.6], ["Wide", 1.1]] as const;

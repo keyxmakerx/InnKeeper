@@ -11,7 +11,7 @@
   import { type MapTheme, paintOf, styleOf, themes } from "./map-themes";
   import Portrait from "./Portrait.svelte";
   import Rooms from "./Rooms.svelte";
-  import { type Camera, rise, type Solid, solidOn, toGround, toScreen } from "./solid";
+  import { type Camera, rise, type Solid, solidOn, toGround, toScreen, under } from "./solid";
   import { bendOf, between, lengthOf, onPath, onTheWay, route } from "./walk";
 
   type Props = {
@@ -107,6 +107,15 @@
   const solid = $derived(look === "solid" && !flatOnly);
   const picture = $derived(look === "picture" ? src : undefined);
   const camera = $derived<Camera>({ middle, scale, turn, width, height });
+  /** Those in sight, the nearest last. Far out, only some of what brushes laid. */
+  const visible = $derived.by(() => {
+    if (solid) return [];
+    const beyond = 60;
+    const seen = things.filter((one) => { const { x, y } = px(one); return x > -beyond && x < width + beyond && y > -beyond && y < height + beyond; });
+    const laid = seen.filter((one) => one.sown).length;
+    const every = Math.ceil(laid / 260);
+    return seen.filter((one, index) => !one.sown || index % every === 0).sort((a, b) => a.y - b.y);
+  });
   const self = $derived(people.find((one) => one.self));
   const known = $derived(rooms.map((one): Room => {
     if (!held || (held.id !== one.id && held.id !== one.place)) return one;
@@ -243,6 +252,7 @@
 
   // Three dimensions. Drawn again only when something about it changes.
   let model = $state.raw<Solid>();
+  let again = $state(0);
   let dark = $state(false);
   let probe = $state<HTMLElement>();
   const seeTheme = () => probe && (dark = getComputedStyle(probe).getPropertyValue("--dark").trim() === "1");
@@ -259,7 +269,7 @@
   });
   $effect(() => {
     if (!canvas) return;
-    const made = solidOn(canvas);
+    const made = solidOn(canvas, () => (again += 1));
     if (made) model = made;
     else {
       flatOnly = true;
@@ -289,7 +299,7 @@
     );
   });
   $effect(() => {
-    void [things, spots, legs, dark, places, here, steps, rich, proposed, paint, painted];
+    void [things, spots, legs, dark, places, here, steps, rich, proposed, paint, painted, again];
     const now = camera;
     const lamp = self && lit ? spots.get(self.place) : undefined;
     if (!model || !width || !height) return;
@@ -380,7 +390,7 @@
   let from: Spot | undefined;
   let strewn: Spot | undefined;
   const neat = (value: number) => Math.round(value * 10) / 10;
-  const fingerAt = (event: PointerEvent): Spot => {
+  const fingerAt = (event: MouseEvent): Spot => {
     const rect = view!.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
@@ -443,6 +453,8 @@
     const rect = view!.getBoundingClientRect();
     const spot = ground({ x: event.clientX - rect.left, y: event.clientY - rect.top });
     if (brush) return colour(spot);
+    const laid = under(things.filter((one) => one.sown), fingerAt(event), (one) => px(one, 0.12));
+    if (laid) return void (picked = laid.id);
     const room = here.findLast((one) => inside(one, spot));
     picked = room?.place ?? room?.id;
   }
@@ -502,7 +514,7 @@
       ...at(place.id).map((one) => `${one.name}${one.self ? ", whom you play," : ""} is ${whereabouts(one)}`),
       ...coming(place.id).map((one) => `${one.name} is on the way here`),
     ].join(". ");
-  const kinds = { trees: "Trees", hill: "Hill", water: "Water", house: "House", fire: "Fire", well: "Well", boat: "Boat" };
+  const kinds = { trees: "Trees", hill: "Hill", water: "Water", house: "House", fire: "Fire", well: "Well", boat: "Boat", lamp: "Lamp" };
   const say = (one: MapPerson) => (one.revealed ? "Here. Your character doesn’t know" : one.self ? "You are here" : one.said ? "Said to be here" : one.seen ? `Last seen here, ${one.seen}` : "Here now");
 </script>
 
@@ -599,12 +611,12 @@
                   {#each painted.filter((one) => one.ground) as one (one.id)}<path d={lineOf(one.line)} style:stroke-width="{(one.wide + 0.16) * scale + (layer === 'land' ? 0 : 26)}px" />{/each}
                   {#each roads as road, index (index)}<path d={road} />{/each}
                   {#each land as { x, y }, index (index)}<ellipse cx={x} cy={y + 6} rx={Math.max(scale * 0.62, 66)} ry={Math.max(scale * 0.5, 56)} />{/each}
-                  {#each things as one (one.id)}<circle cx={px(one).x} cy={px(one).y} r={scale * 0.42} />{/each}
+                  {#each things.filter((one) => !one.sown) as one (one.id)}<circle cx={px(one).x} cy={px(one).y} r={scale * 0.42} />{/each}
                 </g>
               {/each}
               <g class="painted">{#each painted as one (one.id)}<path d={lineOf(one.line)} style:stroke={paintOf(one)} stroke-width={one.wide * scale} />{/each}</g>
-              {#each [...things].sort((a, b) => a.y - b.y) as one (one.id)}
-                <g class={["thing", proposed[one.id]]} transform="translate({px(one).x} {px(one).y}) scale({Math.max(0.6, scale / 118)})"><MapThing kind={one.kind} tree={paint.tree} house={paint.house} /></g>
+              {#each visible as one (one.id)}
+                <g class={["thing", proposed[one.id]]} transform="translate({px(one).x} {px(one).y}) scale({Math.max(0.6, scale / 118) * (one.size ?? 1)})"><MapThing kind={one.kind} tree={paint.tree} house={paint.house} /></g>
               {/each}
             {/if}
             <g class="ways">{#each roads as road, index (index)}<path d={road} />{/each}</g>
@@ -616,7 +628,7 @@
         {/if}
       </div>
       {#if editing && !brush}
-        {#each picture || indoors ? [] : things as one, index (one.id)}
+        {#each picture || indoors ? [] : things.filter((one) => !one.sown || one.id === picked) as one, index (one.id)}
           {const { x, y } = $derived(px(one))}
           <button type="button" class={["grip", { picked: picked === one.id }]} data-mark={one.id} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="{kinds[one.kind]} {index + 1}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)} onfocus={(event) => reached(event, one)}></button>
         {/each}
