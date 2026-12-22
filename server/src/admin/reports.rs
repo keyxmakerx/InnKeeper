@@ -11,8 +11,8 @@ use axum::{
     routing::{get, post},
 };
 use inn_protocol::{
-    AdminNoticeKind, Correction, ErrorCode, HighestLevel, LibraryDesk, LibraryId, LibraryItem,
-    Report, ReportId, ReportedShare, StopFrom, StopUser,
+    AdminNoticeKind, CorrectItem, ErrorCode, HighestLevel, ItemRead, LibraryDesk, LibraryId,
+    LibraryItem, ReportId, ReportedShare, StopFrom, StopUser, TakeItemDown,
 };
 
 use crate::{
@@ -72,9 +72,10 @@ async fn show_picture(
 async fn dismiss(
     State(state): State<AppState>,
     admin: CurrentAdmin,
-    Input(input): Input<LibraryId>,
+    Input(input): Input<ItemRead>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = admin.write(&state.db).await?;
+    library::require_revision(&mut db, input.id, input.revision).await?;
     library::dismiss(&mut db, input.id).await?;
     tell_others(&mut db, AdminNoticeKind::ReportClosed, admin.id).await?;
     db.commit().await?;
@@ -85,10 +86,16 @@ async fn dismiss(
 async fn correct(
     State(state): State<AppState>,
     admin: CurrentAdmin,
-    Input(correction): Input<Correction>,
+    Input(input): Input<CorrectItem>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = admin.write(&state.db).await?;
+    let CorrectItem {
+        revision,
+        correction,
+    } = input;
+    library::require_revision(&mut db, correction.id, revision).await?;
     library::correct(&mut db, &correction).await?;
+    tell_others(&mut db, AdminNoticeKind::ItemCorrected, admin.id).await?;
     db.commit().await?;
     tracing::info!("an item's level or themes were corrected");
     Ok(StatusCode::NO_CONTENT)
@@ -97,10 +104,12 @@ async fn correct(
 async fn take_down(
     State(state): State<AppState>,
     admin: ConfirmedAdmin,
-    Input(input): Input<Report>,
+    Input(input): Input<TakeItemDown>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = admin.write(&state.db).await?;
-    library::take_down(&mut db, input.id, input.reason).await?;
+    let TakeItemDown { revision, report } = input;
+    library::require_revision(&mut db, report.id, revision).await?;
+    library::take_down(&mut db, report.id, report.reason).await?;
     tell_others(&mut db, AdminNoticeKind::ItemTakenDown, admin.id).await?;
     db.commit().await?;
     tracing::warn!("an item was taken down");
@@ -114,6 +123,7 @@ async fn set_highest_level(
 ) -> Result<StatusCode, ApiError> {
     let mut db = admin.write(&state.db).await?;
     library::set_highest_level(&mut db, input.level).await?;
+    tell_others(&mut db, AdminNoticeKind::HighestLevelChanged, admin.id).await?;
     db.commit().await?;
     tracing::info!("the library's highest level was changed");
     Ok(StatusCode::NO_CONTENT)

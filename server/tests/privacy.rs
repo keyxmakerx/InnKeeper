@@ -793,6 +793,7 @@ async fn real_admin_calls(inn: &Inn) {
 async fn decide_reports(desk: &mut Browser) {
     let marked = json!({
         "id": MARK, "level": MARK, "themes": MARK, "reason": MARK, "from": MARK, "stopped": MARK,
+        "revision": MARK, "correction": { "id": MARK }, "report": { "id": MARK },
     });
     for path in [
         "library/item",
@@ -825,16 +826,21 @@ async fn decide_reports(desk: &mut Browser) {
         ("library/picture", json!({ "id": entry["picture"] })),
         (
             "library/correct",
-            json!({ "id": entry["id"], "level": "edge", "themes": ["badger marker 9917"] }),
+            json!({ "revision": 1, "note": MARK, "correction": {
+                "id": entry["id"], "level": "edge", "themes": ["badger marker 9917"],
+            } }),
         ),
         (
             "library/highest-level",
             json!({ "level": "nsfw", "note": MARK }),
         ),
-        ("library/dismiss", json!({ "id": entry["id"] })),
+        (
+            "library/dismiss",
+            json!({ "id": entry["id"], "revision": 1, "note": MARK }),
+        ),
         (
             "library/take-down",
-            json!({ "id": entry["id"], "reason": "other" }),
+            json!({ "revision": 1, "report": { "id": entry["id"], "reason": "other" } }),
         ),
         (
             "shares/close",

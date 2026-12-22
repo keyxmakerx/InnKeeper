@@ -40,6 +40,8 @@
   let title = $state<HTMLElement>();
   const loading = new Sending();
   const item = $derived(subject && "item" in subject ? subject.item : undefined);
+  /** The one on the page, which a newer one may have replaced. */
+  const revision = $derived(reading?.revision ?? 0);
   const share = $derived(subject && "share" in subject ? subject.share : undefined);
 
   const levels = [
@@ -77,18 +79,23 @@
   }
 
   async function run(work: () => Promise<void>, said: string, stay = false) {
+    let changed = false;
     asking = undefined;
     try {
       if (!(await desk.call(async () => (await work(), true)))) return;
       toast(said);
       if (!stay) leave();
     } catch (error) {
-      toast(words(error));
+      changed = !!item && error instanceof api.ApiFailure && error.code === "conflict";
+      toast(changed ? "Its creator has just changed it. This is the new version." : words(error));
     }
     await load();
     const id = item?.entry.id;
     const now = library?.reported.find(({ entry }) => entry.id === id);
-    if (item && now) subject = { item: now };
+    if (item && now) {
+      if (changed) return open({ item: now });
+      subject = { item: now };
+    }
     const same = shares.find((one) => one.id === share?.id);
     if (same) subject = { share: same };
   }
@@ -120,7 +127,7 @@
     event.preventDefault();
     const id = item?.entry.id;
     if (!id) return;
-    void run(() => api.takeDown({ id, reason: reason as ReportReason }), "It is taken down.");
+    void run(() => api.takeDown({ revision, report: { id, reason: reason as ReportReason } }), "It is taken down.");
   }
 
   async function setLevel() {
@@ -150,7 +157,10 @@
       <div class="both">
         <Button
           onclick={() =>
-            run(() => api.dismissReports(item.entry.id), "The reports are closed. It stays.")}
+            run(
+              () => api.dismissReports({ id: item.entry.id, revision }),
+              "The reports are closed. It stays.",
+            )}
           >It can stay</Button
         >
         <Button onclick={() => (asking = "correct")}>Change its level</Button>
@@ -173,7 +183,7 @@
       </div>
     {/if}
   </div>
-  <ReadingPage {reading} />
+  {#key reading}<ReadingPage {reading} />{/key}
 {:else}
   <h1>Reports</h1>
   {#if loading.problem}
@@ -316,6 +326,7 @@
 {#if asking === "correct" && item}
   <CorrectForm
     {item}
+    {revision}
     onclose={() => (asking = undefined)}
     saved={async () => {
       toast("Its level is changed. The report is still open.");

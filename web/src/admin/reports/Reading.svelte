@@ -2,6 +2,8 @@
   /** Something that was reported, ready to be shown as plain text. */
   export type Reading = {
     title: string;
+    /** Of an item in the library. Its creator can publish a newer one. */
+    revision?: number;
     lines: Line[];
     /** In the order of their numbers. Each gives an address for `<img>`. */
     pictures: (() => Promise<string>)[];
@@ -11,18 +13,23 @@
 <script lang="ts">
   import { SvelteMap } from "svelte/reactivity";
   import Button from "../../ui/Button.svelte";
-  import type { Line } from "./everything";
+  import { type Line, nextStep } from "./everything";
 
   let { reading }: { reading: Reading } = $props();
 
-  /** A share can hold 20,000 messages, which are too many to draw at once. */
-  const STEP = 400;
-  let shown = $state(STEP);
+  /** A share can hold far too much to draw at once, on purpose or not. */
+  const PICTURES = 24;
+  // The page is made anew for each thing that is read.
+  // svelte-ignore state_referenced_locally
+  let shown = $state(nextStep(reading.lines, 0));
+  let offered = $state(PICTURES);
   const left = $derived(reading.lines.length - shown);
   /** The address of each picture that was asked for, or null if it is none. */
   const opened = new SvelteMap<number, string | null>();
 
-  const addresses = $derived(reading.pictures.map((_, number) => opened.get(number)));
+  const addresses = $derived(
+    reading.pictures.slice(0, offered).map((_, number) => opened.get(number)),
+  );
 
   async function open(number: number) {
     const address = await reading.pictures[number]?.().catch(() => null);
@@ -42,7 +49,7 @@
 </ul>
 {#if left > 0}
   <div class="more">
-    <Button onclick={() => (shown += STEP)}>Show more</Button>
+    <Button onclick={() => (shown = nextStep(reading.lines, shown))}>Show more</Button>
     <span>{left.toLocaleString("en")} more lines</span>
   </div>
 {/if}
@@ -64,6 +71,12 @@
       </li>
     {/each}
   </ul>
+  {#if reading.pictures.length > offered}
+    <div class="more">
+      <Button onclick={() => (offered += PICTURES)}>More pictures</Button>
+      <span>{(reading.pictures.length - offered).toLocaleString("en")} more</span>
+    </div>
+  {/if}
 {/if}
 
 <style>

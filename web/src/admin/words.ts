@@ -46,6 +46,8 @@ export const NOTICES: Record<AdminNoticeKind, string> = {
   admin_removed: "An admin account was removed.",
   reported_share_opened: "Another admin opened a private share that someone reported.",
   report_closed: "Another admin closed a report.",
+  item_corrected: "Another admin changed the level or themes of something in the library.",
+  highest_level_changed: "Another admin changed what the library accepts.",
   item_taken_down: "Another admin took something out of the library.",
   user_stopped: "Another admin stopped someone from sharing or publishing.",
   user_allowed_again: "Another admin allowed someone to share or publish again.",

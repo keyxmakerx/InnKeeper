@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{LibraryLevel, ReportedItem, WithdrawnItem};
+use crate::{Correction, LibraryLevel, Report, ReportedItem, WithdrawnItem};
 
 /// What waits for an admin in the library, and its one setting.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -15,6 +15,30 @@ pub struct LibraryDesk {
     /// Newest first.
     pub withdrawn: Vec<WithdrawnItem>,
     pub highest_level: LibraryLevel,
+}
+
+/// A published item as the admin read it. Every decision about one names the
+/// revision, and is refused as a conflict if its creator has changed it since.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ItemRead {
+    pub id: Uuid,
+    pub revision: u32,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CorrectItem {
+    pub revision: u32,
+    pub correction: Correction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TakeItemDown {
+    pub revision: u32,
+    /// What it is, and why it goes.
+    pub report: Report,
 }
 
 /// The highest level that new and updated items may have.

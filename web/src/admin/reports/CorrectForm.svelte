@@ -11,9 +11,9 @@
   import { Sending } from "../form.svelte";
   import { LEVELS } from "../words";
 
-  type Props = { item: ReportedItem; onclose: () => void; saved: () => void };
+  type Props = { item: ReportedItem; revision: number; onclose: () => void; saved: () => void };
 
-  let { item, onclose, saved }: Props = $props();
+  let { item, revision, onclose, saved }: Props = $props();
   const id = $props.id();
   // The dialog is made anew each time it opens, so the first values are enough.
   // svelte-ignore state_referenced_locally
@@ -29,13 +29,13 @@
   const sending = new Sending({
     bad_request: "SFW items have no themes, and Edge needs at least one. Each theme is short.",
     conflict:
-      "Someone in it is under 18 or has no stated age, so it cannot be NSFW or Edge. If that is what it is, take it down.",
+      "Someone in it is under 18 or has no stated age, so it cannot be NSFW or Edge. If that is what it is, take it down. If not, its creator has just changed it: go back and look at it again.",
     forbidden: "That is above the highest level that your library accepts. Take it down instead.",
   });
 
   async function save() {
     const chosen = level === "own" ? null : (level as LibraryLevel);
-    const work = () => api.correctItem({ id: entry.id, level: chosen, themes });
+    const work = () => api.correctItem({ revision, correction: { id: entry.id, level: chosen, themes } });
     if (!(await desk.call(async () => (await work(), true)))) return;
     saved();
     open = false;

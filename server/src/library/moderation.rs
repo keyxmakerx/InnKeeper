@@ -98,6 +98,23 @@ pub async fn highest_level(db: &SqlitePool) -> Result<LibraryLevel, ApiError> {
     store::highest_level(&mut *db.acquire().await?).await
 }
 
+/// Refuses a decision about an item that has changed since the admin read it.
+pub async fn require_revision(
+    db: &mut SqliteConnection,
+    item: Uuid,
+    read: u32,
+) -> Result<(), ApiError> {
+    let now: Option<u32> = sqlx::query_scalar("SELECT revision FROM library_items WHERE id = ?")
+        .bind(item)
+        .fetch_optional(db)
+        .await?;
+    match now {
+        None => Err(ApiError(ErrorCode::NotFound)),
+        Some(now) if now != read => Err(ApiError(ErrorCode::Conflict)),
+        Some(_) => Ok(()),
+    }
+}
+
 /// Closes the reports of an item that may stay. People can report it again.
 pub async fn dismiss(db: &mut SqliteConnection, item: Uuid) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM library_reports WHERE item_id = ?")

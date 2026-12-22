@@ -950,13 +950,25 @@ async fn an_admin_decides_about_reported_items() {
     assert_eq!(read.1["story"]["body"]["character"]["name"], "Mirelle");
     assert_eq!(read.1["pictures"], json!([used]));
 
-    let raise = |level: &str| json!({ "id": kept["id"], "level": level, "themes": ["duel"] });
+    let raise = |level: &str| {
+        let correction = json!({ "id": kept["id"], "level": level, "themes": ["duel"] });
+        json!({ "revision": 1, "correction": correction })
+    };
+    // Its creator may have changed it since the admin read it.
+    let mut newer = raise("nsfw");
+    newer["revision"] = 2.into();
+    assert_eq!(decide("library/correct", newer).await.0, 409);
+    let as_read = |revision: u32| json!({ "id": kept["id"], "revision": revision });
+    assert_eq!(decide("library/dismiss", as_read(2)).await.0, 409);
     assert_eq!(decide("library/correct", raise("nsfw")).await.0, 204);
-    assert_eq!(decide("library/dismiss", id(&kept)).await.0, 204);
+    assert_eq!(decide("library/dismiss", as_read(1)).await.0, 204);
     let highest = json!({ "level": "nsfw" });
     assert_eq!(decide("library/highest-level", highest).await.0, 204);
     assert_eq!(decide("library/correct", raise("edge")).await.0, 403);
     let copied = json!({ "id": gone["id"], "reason": "copied" });
+    let mut copied = json!({ "revision": 2, "report": copied });
+    assert_eq!(decide("library/take-down", copied.clone()).await.0, 409);
+    copied["revision"] = 1.into();
     assert_eq!(decide("library/take-down", copied.clone()).await.0, 204);
     assert_eq!(decide("library/take-down", copied).await.0, 404);
     let stop = json!({ "id": wren_id, "from": "publishing", "stopped": true });
@@ -987,5 +999,12 @@ async fn an_admin_decides_about_reported_items() {
     let notices = account["notices"].as_array().unwrap().iter();
     let told = notices.map(|n| n["kind"].as_str().unwrap());
     let told: Vec<_> = told.filter(|kind| *kind != "setup_link_made").collect();
-    assert_eq!(told, ["report_closed", "item_taken_down", "user_stopped"]);
+    let expected = [
+        "item_corrected",
+        "report_closed",
+        "highest_level_changed",
+        "item_taken_down",
+        "user_stopped",
+    ];
+    assert_eq!(told, expected);
 }

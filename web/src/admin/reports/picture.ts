@@ -6,12 +6,22 @@ const MAX_PIXELS = 16 * 1024 * 1024;
 
 export class NoPicture extends Error {}
 
+export type Picture = {
+  type: string;
+  width: number;
+  height: number;
+  /** For `<img>`, which the page's policy allows only as `data:`. */
+  address: string;
+};
+
 /**
- * An address for `<img>`, which the page's policy allows only as `data:`. The
- * type comes from the first bytes, and the size from the header, so that a small
- * file that unfolds into an enormous picture is never handed to the browser.
+ * The type comes from the first bytes, and the size from the header, so that a
+ * small file that unfolds into an enormous picture is never handed to the
+ * browser. A file that is not laid out as usual is refused, because the browser
+ * might read another size in it than this does. So is a moving picture, because
+ * flashing ones can harm somebody.
  */
-export function pictureAddress(bytes: Uint8Array): string {
+export function readPicture(bytes: Uint8Array): Picture {
   const found = png(bytes) ?? jpeg(bytes) ?? webp(bytes);
   const fits =
     found &&
@@ -20,17 +30,32 @@ export function pictureAddress(bytes: Uint8Array): string {
     Math.max(found.width, found.height) <= MAX_SIDE &&
     found.width * found.height <= MAX_PIXELS;
   if (!fits) throw new NoPicture();
-  return `data:image/${found.type};base64,${toBase64(bytes)}`;
+  return { ...found, address: `data:image/${found.type};base64,${toBase64(bytes)}` };
 }
 
-export function pictureFromBase64(text: string): string {
+export function pictureFromBase64(text: string): Picture {
   let bytes: Uint8Array;
   try {
     bytes = fromBase64(text);
   } catch {
     throw new NoPicture();
   }
-  return pictureAddress(bytes);
+  return readPicture(bytes);
+}
+
+/** A second look: the browser must find the same size before anything is drawn. */
+export async function drawable({ address, width, height }: Picture): Promise<string> {
+  const image = new Image();
+  await new Promise((done, failed) => {
+    image.onload = done;
+    image.onerror = () => failed(new NoPicture());
+    image.src = address;
+  });
+  const { naturalWidth, naturalHeight } = image;
+  // A photo can say that it lies on its side.
+  const same = Math.max(naturalWidth, naturalHeight) === Math.max(width, height);
+  if (!same || naturalWidth * naturalHeight !== width * height) throw new NoPicture();
+  return address;
 }
 
 type Found = { type: string; width: number; height: number } | undefined;
@@ -40,9 +65,17 @@ const letters = (bytes: Uint8Array, at: number, length: number) =>
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 function png(bytes: Uint8Array): Found {
-  if (bytes.length < 24 || letters(bytes, 0, 8) !== "\x89PNG\r\n\x1a\n") return;
+  if (bytes.length < 33 || letters(bytes, 0, 8) !== "\x89PNG\r\n\x1a\n") return;
   if (letters(bytes, 12, 4) !== "IHDR") return;
-  return { type: "png", width: view(bytes).getUint32(16), height: view(bytes).getUint32(20) };
+  const data = view(bytes);
+  // Each part has a length, a name, its content and a checksum.
+  for (let at = 8; at + 12 <= bytes.length; at += 12 + data.getUint32(at)) {
+    const name = letters(bytes, at + 4, 4);
+    if (name === "IEND") return { type: "png", width: data.getUint32(16), height: data.getUint32(20) };
+    // The first two make it move, or a second header gives another size.
+    if (name === "acTL" || name === "fdAT" || (name === "IHDR" && at > 8)) return;
+  }
+  return;
 }
 
 function jpeg(bytes: Uint8Array): Found {
@@ -51,13 +84,16 @@ function jpeg(bytes: Uint8Array): Found {
   let at = 2;
   while (at + 9 <= bytes.length && bytes[at] === 0xff) {
     const kind = bytes[at + 1] ?? 0;
-    // The frame's header. C4, C8 and CC are something else.
-    if (kind >= 0xc0 && kind <= 0xcf && kind !== 0xc4 && kind !== 0xc8 && kind !== 0xcc) {
+    // The frame's header: plain, extended or progressive.
+    if (kind >= 0xc0 && kind <= 0xc2) {
       return { type: "jpeg", width: data.getUint16(at + 7), height: data.getUint16(at + 5) };
     }
-    // The pixels begin, and there was no size before them.
-    if (kind === 0xda) return;
-    at += 2 + data.getUint16(at + 2);
+    // Tables, notes of programs and comments. Nothing else comes before the
+    // frame, and `FF` is allowed as filling, which no usual file has.
+    const usual = [0xc4, 0xdb, 0xdd, 0xfe].includes(kind) || (kind >= 0xe0 && kind <= 0xef);
+    const length = data.getUint16(at + 2);
+    if (!usual || length < 2) return;
+    at += 2 + length;
   }
   return;
 }

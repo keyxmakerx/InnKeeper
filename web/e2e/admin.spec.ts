@@ -581,8 +581,9 @@ const HOSTILE = JSON.stringify({
     a_field_nobody_knows: { deeper: ["https://elsewhere.example/", "{{user}}"] },
   },
   play: { messages: Array.from({ length: 450 }, (_, at) => ({ text: `Line ${at}` })) },
-  pictures: [PICTURE, Buffer.from("<svg onload='alert(1)'/>").toString("base64")],
-});
+  deep: "DEEP",
+  pictures: [PICTURE, Buffer.from("<svg onload='alert(1)'/>").toString("base64"), ...Array(40).fill(PICTURE)],
+}).replace('"DEEP"', `${"[".repeat(3000)}"at the bottom"${"]".repeat(3000)}`);
 
 test("an admin reads a reported share as plain text and closes it", async ({ page }) => {
   await setUp(page);
@@ -608,13 +609,17 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
     await page.getByRole("button", { name: "Show more" }).click();
   }
   await expect(lines.getByText("Line 449")).toBeVisible();
+  await expect(lines.getByText("at the bottom")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open picture 41" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More pictures" }).click();
+  await expect(page.getByRole("button", { name: "Open picture 41" })).toBeVisible();
 
   await expect(page.getByRole("img", { name: "Number 0" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Open picture 0" }).click();
+  await page.getByRole("button", { name: "Open picture 0", exact: true }).click();
   const picture = page.getByRole("img", { name: "Number 0" });
   await expect(picture).toBeVisible();
   expect(await picture.evaluate((it: HTMLImageElement) => it.naturalWidth)).toBe(3);
-  await page.getByRole("button", { name: "Open picture 1" }).click();
+  await page.getByRole("button", { name: "Open picture 1", exact: true }).click();
   await expect(page.getByText("Picture 1 is not one that can be shown safely.")).toBeVisible();
   const elsewhere = asked.filter((url) => !/^(http:\/\/localhost:8080\/|data:)/.test(url));
   expect(elsewhere).toEqual([]);
