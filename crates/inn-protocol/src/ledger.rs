@@ -71,8 +71,8 @@ pub struct LedgerChange {
     #[ts(as = "Option<String>")]
     pub now: Option<Private<String>>,
     /// Only they themselves and the narrator know it, whoever else was there.
-    /// Always so for a feeling. Never left out of the data, or everyone who was
-    /// there would be told.
+    /// Never left out of the data, or everyone who was there would be told. Read
+    /// it with [`is_secret`](Self::is_secret).
     pub secret: bool,
     /// The user wrote it. It stays when the text of the message is edited.
     #[serde(default)]
@@ -159,6 +159,13 @@ fn text(text: &Private<String>, most: u32) -> Checked {
     Ok(())
 }
 
+impl LedgerChange {
+    /// A feeling always is.
+    pub fn is_secret(&self) -> bool {
+        self.secret || self.line == LedgerLine::Feeling
+    }
+}
+
 impl LedgerLine {
     fn check(&self) -> Checked {
         match self {
@@ -174,6 +181,9 @@ impl LedgerNotes {
         count(PART, self.changes.len(), LEDGER_LIMITS.changes)?;
         self.changes.iter().try_for_each(|change| {
             change.line.check()?;
+            if change.is_secret() != change.secret {
+                return Err(StoryProblem::OutOfRange { part: PART });
+            }
             match &change.now {
                 Some(_) if change.line == LedgerLine::Clothing => {
                     Err(StoryProblem::OutOfRange { part: PART })
@@ -260,6 +270,9 @@ mod tests {
             Ok(())
         );
         assert_eq!(check(LedgerLine::Clothing, None), Ok(()));
+        // A feeling that is not marked secret.
+        let open = check(LedgerLine::Feeling, Some("calm"));
+        assert_eq!(open, Err(StoryProblem::OutOfRange { part }));
         for (line, now, problem) in [
             (
                 other(&"é".repeat(31)),

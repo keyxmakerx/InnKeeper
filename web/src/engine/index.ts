@@ -3,11 +3,11 @@
  * here sends or stores anything.
  */
 import * as core from "../wasm/inn_wasm";
+import { answer, run } from "./call";
 import type { Aim } from "./types/Aim";
 import type { Audience } from "./types/Audience";
 import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
-import type { ImportError } from "./types/ImportError";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { Lorebook } from "./types/Lorebook";
@@ -15,7 +15,6 @@ import type { ModelChoice } from "./types/ModelChoice";
 import type { ModelRef } from "./types/ModelRef";
 import type { ModelSettings } from "./types/ModelSettings";
 import type { Prompt } from "./types/Prompt";
-import type { PromptError } from "./types/PromptError";
 import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
 import type { Roleplay } from "./types/Roleplay";
@@ -26,25 +25,8 @@ import type { Stretch } from "./types/Stretch";
 import type { Window } from "./types/Window";
 import type { Turns } from "../protocol/Turns";
 
-export type EngineProblem = ImportError | PromptError | "bad_input" | "bad_output";
+export { EngineError, type EngineProblem } from "./call";
 
-export class EngineError extends Error {
-  constructor(readonly problem: EngineProblem) {
-    super(typeof problem === "string" ? problem : "too_long");
-  }
-}
-
-function run<T>(call: () => T): T {
-  try {
-    return call();
-  } catch (error) {
-    // The core throws a code as JSON text. Anything else is a real fault.
-    if (typeof error !== "string") throw error;
-    throw new EngineError(JSON.parse(error) as EngineProblem);
-  }
-}
-
-const answer = <T>(call: () => string): T => JSON.parse(run(call)) as T;
 const json = JSON.stringify;
 
 /** Reads a card from a PNG or JSON file. */

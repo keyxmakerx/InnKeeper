@@ -1,0 +1,120 @@
+//! Writes what is true now into a prompt.
+
+use inn_protocol::LedgerLine;
+use uuid::Uuid;
+
+use super::page::{LedgerPage, LedgerReader, PageLine};
+use super::request::line_name;
+use super::{Ledger, LedgerPerson};
+use crate::memory::text::{Haystack, one_line};
+use crate::memory::{Limits, when_and_where};
+use crate::stamp;
+
+/// The newest messages in which somebody who is away counts as spoken of.
+const JUST_NOW: usize = 3;
+const LONGEST_NAME: usize = 80;
+
+/// The value is AI text, and none of it may look like a mark of ours or like
+/// another line.
+fn plain(text: &str) -> String {
+    let text = one_line(text, usize::MAX);
+    let text = text.replace('[', "(").replace(']', ")");
+    text.replace(';', ",").replace('|', "/")
+}
+
+/// "Doing: kneading dough; Clothing: coat (torn), boots; Wound: a cut".
+fn written(lines: &[&PageLine]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut worn: Vec<String> = Vec::new();
+    for line in lines {
+        let (name, now) = (plain(line_name(&line.line)), plain(&line.now));
+        match line.line {
+            LedgerLine::Piece(_) if now.eq_ignore_ascii_case("worn") => worn.push(name),
+            LedgerLine::Piece(_) => worn.push(format!("{name} ({now})")),
+            _ => parts.push(format!("{name}: {now}")),
+        }
+    }
+    if !worn.is_empty() {
+        let after_doing = usize::from(lines.iter().any(|l| l.line == LedgerLine::Doing));
+        parts.insert(after_doing, format!("Clothing: {}", worn.join(", ")));
+    }
+    parts.join("; ")
+}
+
+impl LedgerPage {
+    /// One line about them, with as much as fits. None if nothing does.
+    fn told(&self, name: &str, is_here: bool, limits: Limits) -> Option<String> {
+        let name = plain(&one_line(name, LONGEST_NAME));
+        let mut lines: Vec<&PageLine> = self.lines.iter().collect();
+        let place = self.place.as_ref().filter(|stamp| stamp::is_valid(stamp));
+        let place = place.filter(|_| !is_here).map_or(String::new(), |stamp| {
+            let stamp = when_and_where(std::slice::from_ref(stamp));
+            format!(" ({})", plain(&stamp))
+        });
+        while !lines.is_empty() {
+            let is_old = |line: &&PageLine| line.last_seen || !is_here;
+            let (old, new): (Vec<_>, Vec<_>) = lines.iter().copied().partition(is_old);
+            let mut told = name.clone();
+            if !new.is_empty() {
+                told += &format!(". {}", written(&new));
+            }
+            if !old.is_empty() {
+                told += &format!(". When last seen{place}: {}", written(&old));
+            }
+            told.push('.');
+            if (limits.count)(&told) <= limits.tokens {
+                return Some(told);
+            }
+            lines.pop();
+        }
+        None
+    }
+}
+
+impl Ledger {
+    /// What `reader` is told before a reply: a line about each person on stage,
+    /// and one about anybody away who was just spoken of. Put them just before the
+    /// newest message.
+    ///
+    /// `people` are all characters and personas of the roleplay. A tenth of the
+    /// prompt is enough room. Those who matter most come first.
+    pub fn tell(
+        &self,
+        reader: LedgerReader,
+        stage: &[Uuid],
+        people: &[LedgerPerson],
+        mut limits: Limits,
+    ) -> Vec<String> {
+        if self.settings.runs == inn_protocol::LedgerRuns::Off {
+            return Vec::new();
+        }
+        let heard = self.messages.iter().rev().filter(|message| match reader {
+            LedgerReader::Narrator => true,
+            LedgerReader::Character(id) => message.was_there(id),
+        });
+        let recent: Vec<String> = heard.filter_map(|m| m.story()).take(JUST_NOW).collect();
+        let recent = Haystack::new(&recent.join("\n"));
+        let is_here = |person: &LedgerPerson| stage.contains(&person.id);
+        let mut told: Vec<&LedgerPerson> = people
+            .iter()
+            .filter(|person| {
+                let mut names = std::iter::once(&person.name).chain(&person.other_names);
+                is_here(person) || names.any(|name| recent.has(name))
+            })
+            .collect();
+        told.sort_by_key(|person| {
+            let is_self = reader == LedgerReader::Character(person.id);
+            let first = (is_self, is_here(person), person.importance);
+            std::cmp::Reverse(first)
+        });
+        let mut lines = Vec::new();
+        for person in told {
+            let page = self.page(person.id, reader);
+            if let Some(line) = page.told(&person.name, is_here(person), limits) {
+                limits.tokens -= (limits.count)(&line);
+                lines.push(line);
+            }
+        }
+        lines
+    }
+}
