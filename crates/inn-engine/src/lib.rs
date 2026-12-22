@@ -19,6 +19,7 @@ mod png;
 mod prompt;
 mod random;
 mod roleplay;
+pub mod story;
 #[cfg(test)]
 mod testing;
 mod text;

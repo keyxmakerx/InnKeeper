@@ -9,7 +9,13 @@ use std::{
 
 use axum::Router;
 use innkeeper_server::{
-    AppState, auth::Auth, config::Config, db, files, logging, routers, secret::ServerSecret,
+    AppState,
+    auth::{Auth, admin},
+    config::Config,
+    db,
+    error::ApiError,
+    files, logging, routers,
+    secret::ServerSecret,
 };
 use tokio::net::TcpListener;
 use tracing::Level;
@@ -23,7 +29,8 @@ async fn main() -> ExitCode {
     let result = match env::args().nth(1).as_deref() {
         None => serve().await,
         Some("healthcheck") => healthcheck(),
-        Some(_) => Err("the only command is `healthcheck`".into()),
+        Some("admin-code") => admin_code().await,
+        Some(_) => Err("the commands are `healthcheck` and `admin-code`".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -36,6 +43,26 @@ async fn main() -> ExitCode {
 
 async fn serve() -> Result<(), Box<dyn Error>> {
     let config = Config::from_env()?;
+    let state = open(&config).await?;
+    admin::announce_setup(&state, &config.admin_origin)
+        .await
+        .map_err(failed)?;
+    let pool = state.db.clone();
+    tokio::spawn(db::keep_clean(pool.clone()));
+    let routers = routers(&config, state);
+
+    let app = listen(config.bind, routers.app);
+    match (config.admin_bind, routers.admin) {
+        (Some(address), Some(admin)) => {
+            tokio::try_join!(app, listen(address, admin))?;
+        }
+        _ => app.await?,
+    }
+    pool.close().await;
+    Ok(())
+}
+
+async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
     files::private_dir(&config.data_dir)?;
     if db::exists(&config.data_dir) && !config.secret_file.exists() {
         return Err(format!(
@@ -54,24 +81,29 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     // Before the database: a database left behind without a secret would make
     // every later start ask for a secret that never existed.
     let secret = ServerSecret::load_or_create(&config.secret_file)?;
-    let state = AppState {
+    Ok(AppState {
         db: db::open(&config.data_dir).await?,
-        auth: Auth::new(&config, &secret),
+        auth: Auth::new(config, &secret),
         secret,
-    };
-    let pool = state.db.clone();
-    tokio::spawn(db::keep_clean(pool.clone()));
-    let routers = routers(&config, state);
+    })
+}
 
-    let app = listen(config.bind, routers.app);
-    match (config.admin_bind, routers.admin) {
-        (Some(address), Some(admin)) => {
-            tokio::try_join!(app, listen(address, admin))?;
-        }
-        _ => app.await?,
-    }
-    pool.close().await;
+/// Makes a code for adding an admin while the server keeps running. For an
+/// admin who lost their authenticator, and only for whoever runs the server.
+async fn admin_code() -> Result<(), Box<dyn Error>> {
+    let config = Config::from_env()?;
+    let state = open(&config).await?;
+    let link = admin::new_setup_link(&state, &config.admin_origin)
+        .await
+        .map_err(failed)?;
+    // Goes to whoever ran the command, and not to the running server's log.
+    tracing::warn!("works once, for a day: {}", link.expose());
+    state.db.close().await;
     Ok(())
+}
+
+fn failed(error: ApiError) -> Box<dyn Error> {
+    format!("the database did not answer: {:?}", error.0).into()
 }
 
 async fn listen(address: SocketAddr, router: Router) -> std::io::Result<()> {

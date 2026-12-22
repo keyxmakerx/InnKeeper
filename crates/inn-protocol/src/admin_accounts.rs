@@ -1,0 +1,106 @@
+//! Signing in to `/admin`. Admin accounts are separate from user accounts and
+//! have nothing to unlock, so the password is stretched on the server.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::Private;
+
+/// The one-time code from the server's first start, or from
+/// `innkeeper admin-code`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminSetupCode {
+    #[ts(as = "String")]
+    pub code: Private<String>,
+}
+
+/// What to put into the authenticator app before finishing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminSetupStart {
+    /// For typing in by hand.
+    #[ts(as = "String")]
+    pub secret: Private<String>,
+    /// An `otpauth://` address, to show as a QR code.
+    #[ts(as = "String")]
+    pub address: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminSetup {
+    #[ts(as = "String")]
+    pub code: Private<String>,
+    #[ts(as = "String")]
+    pub email: Private<String>,
+    /// 14 characters or more.
+    #[ts(as = "String")]
+    pub password: Private<String>,
+    /// Six digits from the authenticator app, which prove it was set up.
+    #[ts(as = "String")]
+    pub totp: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminSignIn {
+    #[ts(as = "String")]
+    pub email: Private<String>,
+    #[ts(as = "String")]
+    pub password: Private<String>,
+    #[ts(as = "String")]
+    pub totp: Private<String>,
+}
+
+/// Needed within the 10 minutes before a risky change. Without it the answer
+/// is `confirm_needed`. Each authenticator code works once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminConfirm {
+    #[ts(as = "String")]
+    pub password: Private<String>,
+    #[ts(as = "String")]
+    pub totp: Private<String>,
+}
+
+/// Something an admin should know about that they may not have done themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminNotice {
+    /// Rises with each notice.
+    #[ts(type = "number")]
+    pub id: i64,
+    pub kind: AdminNoticeKind,
+    /// Seconds since 1970.
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AdminNoticeKind {
+    /// Somebody with access to the machine made a link for adding an admin.
+    SetupLinkMade,
+    /// Another admin account was created.
+    AdminAdded,
+}
+
+/// The admin has read their notices up to and including this one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminNoticesRead {
+    #[ts(type = "number")]
+    pub up_to: i64,
+}
+
+/// The signed-in admin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminAccount {
+    #[ts(as = "String")]
+    pub email: Private<String>,
+    /// Unread ones, oldest first.
+    pub notices: Vec<AdminNotice>,
+}
