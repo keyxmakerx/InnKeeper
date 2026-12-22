@@ -15,7 +15,7 @@
 {#if onclick}
   <button type="button" aria-label="{model}. Change the model for {who}" {onclick}>{@render tag()}</button>
 {:else}
-  <span class="still"><span class="unseen">{who} uses </span>{@render tag()}</span>
+  <span class="still"><span class="unseen">{who} uses{" "}</span>{@render tag()}</span>
 {/if}
 
 <style>

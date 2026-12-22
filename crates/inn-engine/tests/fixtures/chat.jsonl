@@ -1,0 +1,7 @@
+{"chat_metadata":{"note_prompt":"It is late.","note_depth":3,"note_role":1,"integrity":"0"},"user_name":"unused","character_name":"unused"}
+{"is_user":false,"is_system":false,"name":"Ilse","send_date":"2025-05-06T07:08:09.123Z","original_avatar":"Ilse.png","extra":{"gen_id":1},"mes":"\"Hold this end of the tape.\"","force_avatar":"/thumbnail?type=avatar&file=Ilse.png"}
+{"name":"Sam","is_user":true,"is_system":false,"send_date":"2025-05-06T07:09:00.000Z","mes":"Hello, both.","extra":{},"force_avatar":"User Avatars/user-default.png"}
+{"name":"Teodor","is_user":false,"is_system":false,"send_date":"2025-05-06T07:10:00.000Z","original_avatar":"Teodor.png","mes":"\"Rolls, anyone?\"","swipe_id":1,"swipes":["\"Rolls?\"","\"Rolls, any?\"",null],"swipe_info":[{},{},{}],"extra":{"reasoning":"He offers food.","api":"openai","model":"example"}}
+{"name":"System","is_user":false,"is_system":false,"send_date":"2025-05-06T07:11:00.000Z","mes":"The rain stops.","extra":{"type":"narrator","isSmallSys":false}}
+{"name":"Note","is_user":false,"is_system":true,"send_date":"2025-05-06T07:12:00.000Z","mes":"Remember the umbrella.","extra":{"type":"comment"}}
+{"name":"Sam","is_user":true,"is_system":true,"send_date":"2025-05-06T07:13:00.000Z","mes":"Hidden from the AI.","extra":{}}

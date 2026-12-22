@@ -2,7 +2,7 @@ import type { Collection } from "../../protocol/Collection";
 import { type Bytes, fromBase64, randomBytes, toBase64 } from "./bytes";
 import { checked, core, owned } from "./core";
 import { VaultError } from "./error";
-import { onLock } from "./lock";
+import { announceOpen, lockCount, onLock } from "./lock";
 import { requireAccepted } from "./strength";
 import { KIND_BYTE, type UnlockKind, type Unlocker, wrappingKey } from "./unlocker";
 
@@ -37,6 +37,7 @@ export interface Place {
  * browser key.
  */
 export interface VaultKeys {
+  /** For HMAC. Makes a key for each record and encrypts nothing itself. */
   browser: CryptoKey;
   session: CryptoKey;
 }
@@ -56,10 +57,12 @@ export class OpenVault {
     }
     this.id = id;
     this.#keys = keys;
-    const stop = onLock(() => {
+    const stop = onLock((vaults) => {
+      if (vaults && !vaults.includes(id)) return;
       this.#keys = undefined;
       stop();
     });
+    announceOpen(id);
   }
 
   get locked(): boolean {
@@ -89,7 +92,7 @@ export class OpenVault {
     );
     const sealedKey = await crypto.subtle.encrypt(
       await this.#aes(place, PART.outer, outerNonce),
-      keys.browser,
+      await this.#outerKey(keys, place, outerNonce, "encrypt"),
       inner,
     );
     const body = await this.#aes(place, PART.body, bodyNonce);
@@ -126,8 +129,9 @@ export class OpenVault {
       const body = await this.#aes(place, PART.body, owned(parts.bodyNonce));
       let padded: Bytes;
       try {
-        const once = await crypto.subtle.decrypt(outer, keys.browser, owned(parts.sealedKey));
-        const key = await crypto.subtle.unwrapKey("raw", once, keys.session, inner, AES, false, [
+        const once = await this.#outerKey(keys, place, owned(parts.outerNonce), "decrypt");
+        const wrapped = await crypto.subtle.decrypt(outer, once, owned(parts.sealedKey));
+        const key = await crypto.subtle.unwrapKey("raw", wrapped, keys.session, inner, AES, false, [
           "decrypt",
         ]);
         padded = new Uint8Array(await crypto.subtle.decrypt(body, key, owned(parts.sealedBody)));
@@ -149,6 +153,27 @@ export class OpenVault {
     return { name: AES, iv, additionalData: await this.#binding(place, part) };
   }
 
+  /**
+   * The key for one record's outer layer, tied to its nonce and its place.
+   * Script that has used the browser key knows only the answers it asked for,
+   * so it cannot forge a record for another place later.
+   */
+  async #outerKey(
+    keys: VaultKeys,
+    { collection, id, parent, version }: Place,
+    nonce: Bytes,
+    use: "encrypt" | "decrypt",
+  ): Promise<CryptoKey> {
+    const wasm = await core();
+    const input = owned(
+      checked(() => wasm.outerKeyInput(nonce, this.id, collection, id, parent, version)),
+    );
+    const raw = new Uint8Array(await crypto.subtle.sign("HMAC", keys.browser, input));
+    const key = await crypto.subtle.importKey("raw", raw, AES, false, [use]);
+    raw.fill(0);
+    return key;
+  }
+
   async #binding(place: Place, part: Part): Promise<Bytes> {
     const { collection, id, parent, version } = place;
     // The core takes 32 bits and would silently drop the rest.
@@ -167,19 +192,27 @@ export async function createVault(
   unlockers: readonly Unlocker[],
 ): Promise<{ vault: OpenVault; copies: WrappedCopy[] }> {
   if (unlockers.length === 0) throw new Error("A vault needs a way to unlock it");
+  const before = lockCount();
   const id = crypto.randomUUID();
   const root = await crypto.subtle.generateKey({ name: AES, length: 256 }, true, ["encrypt"]);
   const copies = await Promise.all(unlockers.map((one) => wrapFor(id, root, one)));
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", root));
   const source = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
   raw.fill(0);
-  return { vault: new OpenVault(id, await vaultKeys(id, source)), copies };
+  return { vault: openedSince(before, id, await vaultKeys(id, source)), copies };
 }
 
 /** Opens the vault. Throws `wrong_unlock` if this is not the right unlocker. */
 export async function openVault(copy: WrappedCopy, using: Unlocker): Promise<OpenVault> {
+  const before = lockCount();
   const { vault, source } = await openCopy(copy, using);
-  return new OpenVault(vault, await vaultKeys(vault, source));
+  return openedSince(before, vault, await vaultKeys(vault, source));
+}
+
+/** A lock that came while the vault was opening counts too. */
+function openedSince(before: number, id: string, keys: VaultKeys): OpenVault {
+  if (lockCount() !== before) throw new VaultError("locked");
+  return new OpenVault(id, keys);
 }
 
 /**
@@ -232,9 +265,11 @@ async function vaultKey(
   return crypto.subtle.deriveKey(
     { name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode(label) },
     source,
-    { name: AES, length: 256 },
+    which === "browser"
+      ? { name: "HMAC", hash: "SHA-256", length: 256 }
+      : { name: AES, length: 256 },
     readable,
-    which === "browser" ? ["encrypt", "decrypt"] : ["wrapKey", "unwrapKey"],
+    which === "browser" ? ["sign"] : ["wrapKey", "unwrapKey"],
   );
 }
 
@@ -364,6 +399,7 @@ export async function openWithDevice(
   blob: string,
   find: (vault: string) => Promise<DeviceKeys | undefined>,
 ): Promise<OpenVault | undefined> {
+  const before = lockCount();
   const parts = await readCopy(blob);
   if (parts.kind !== KIND_BYTE.device) throw new VaultError("wrong_unlock");
   const device = await find(parts.vault);
@@ -372,5 +408,5 @@ export async function openWithDevice(
     "wrapKey",
     "unwrapKey",
   ]);
-  return new OpenVault(parts.vault, { browser: device.browser, session });
+  return openedSince(before, parts.vault, { browser: device.browser, session });
 }

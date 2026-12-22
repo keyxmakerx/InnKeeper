@@ -501,7 +501,7 @@ mod tests {
                     "spoiler": false,
                     "voice": {
                         "called": "", "openings": [], "examples": "",
-                        "talkativeness": 50, "playable": true,
+                        "talkativeness": 50, "wordiness": "usual", "playable": true,
                     },
                     "plan": null,
                 } },

@@ -1,15 +1,27 @@
-//! Everything under `/admin`. Admin handlers never take a `CurrentUser`.
+//! Everything under `/admin`. Admin handlers take
+//! `auth::admin::CurrentAdmin`, or `ConfirmedAdmin` for risky actions, and never
+//! a `CurrentUser`.
+
+mod people;
+mod services;
 
 use axum::{
-    Router,
+    Router, middleware,
     routing::{any, get},
 };
 
-use crate::{AppState, api_not_found, health};
+use crate::{AppState, api_not_found, auth, health};
 
 /// Routes below `/admin/api`.
-pub fn api() -> Router<AppState> {
+pub fn api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
+        .nest("/auth", auth::admin::api())
+        .merge(people::api())
+        .merge(services::api())
         .route("/{*rest}", any(api_not_found))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::admin::identify,
+        ))
 }

@@ -11,7 +11,7 @@ use inn_protocol::{EndSession, ErrorCode, Private, SaveSessionKey, SessionInfo};
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-use super::{Auth, CurrentUser, keys::MAX_BLOB, now, token};
+use super::{Auth, CurrentUser, Side, keys::MAX_BLOB, now, token};
 use crate::{
     AppState,
     error::ApiError,
@@ -33,6 +33,14 @@ const LONGEST_TRUSTED: i64 = 180 * DAY;
 const CONFIRMED_FOR: i64 = 10 * 60;
 /// Use is written down at most this often, to spare the disk.
 const SEEN_STEP: i64 = 5 * 60;
+
+/// The page puts this header on requests it makes by itself, such as sync. They
+/// do not count as use, so an open tab does not keep a session alive.
+const BACKGROUND: &str = "x-innkeeper-background";
+
+pub(super) fn in_background(headers: &HeaderMap) -> bool {
+    headers.contains_key(BACKGROUND)
+}
 
 /// The session a request came with. The session layer puts it on the request
 /// together with [`CurrentUser`].
@@ -81,9 +89,10 @@ impl<S: Sync> FromRequestParts<S> for ConfirmedSession {
 
 /// The session layer. A request without a valid session goes on as nobody.
 pub async fn identify(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    let background = in_background(request.headers());
     let hash = cookie(request.headers(), state.auth.session_cookie()).and_then(token::hash);
     if let Some(hash) = hash {
-        match find(&state.db, hash).await {
+        match find(&state.db, hash, !background).await {
             Ok(Some(session)) => {
                 request
                     .extensions_mut()
@@ -97,7 +106,11 @@ pub async fn identify(State(state): State<AppState>, mut request: Request, next:
     next.run(request).await
 }
 
-async fn find(db: &SqlitePool, hash: token::Hash) -> Result<Option<CurrentSession>, ApiError> {
+async fn find(
+    db: &SqlitePool,
+    hash: token::Hash,
+    in_use: bool,
+) -> Result<Option<CurrentSession>, ApiError> {
     let now = now();
     let row: Option<(Uuid, Uuid, i64, i64)> = sqlx::query_as(
         "SELECT sessions.id, user_id, confirmed_at, last_seen_at
@@ -118,7 +131,7 @@ async fn find(db: &SqlitePool, hash: token::Hash) -> Result<Option<CurrentSessio
     let Some((id, user, confirmed_at, last_seen_at)) = row else {
         return Ok(None);
     };
-    if now - last_seen_at >= SEEN_STEP {
+    if in_use && now - last_seen_at >= SEEN_STEP {
         sqlx::query("UPDATE sessions SET last_seen_at = ? WHERE id = ?")
             .bind(now)
             .bind(id)
@@ -130,6 +143,25 @@ async fn find(db: &SqlitePool, hash: token::Hash) -> Result<Option<CurrentSessio
         user,
         confirmed_at,
     }))
+}
+
+/// Deletes sessions that have run out, and with them the wrapped keys they hold.
+pub(super) async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
+    let now = now();
+    sqlx::query(
+        "DELETE FROM sessions
+         WHERE last_seen_at <= ? - CASE trusted WHEN 1 THEN ? ELSE ? END
+            OR created_at <= ? - CASE trusted WHEN 1 THEN ? ELSE ? END",
+    )
+    .bind(now)
+    .bind(IDLE_TRUSTED)
+    .bind(IDLE)
+    .bind(now)
+    .bind(LONGEST_TRUSTED)
+    .bind(LONGEST)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// A session that was just made, and the token its browser must keep.
@@ -145,20 +177,6 @@ pub(super) async fn start(
     trusted: bool,
 ) -> Result<NewSession, ApiError> {
     let now = now();
-    sqlx::query(
-        "DELETE FROM sessions
-         WHERE last_seen_at <= ? - CASE trusted WHEN 1 THEN ? ELSE ? END
-            OR created_at <= ? - CASE trusted WHEN 1 THEN ? ELSE ? END",
-    )
-    .bind(now)
-    .bind(IDLE_TRUSTED)
-    .bind(IDLE)
-    .bind(now)
-    .bind(LONGEST_TRUSTED)
-    .bind(LONGEST)
-    .execute(&mut *db)
-    .await?;
-
     let (token, hash) = token::create()?;
     let id = Uuid::from_bytes(token::random()?);
     sqlx::query(
@@ -338,7 +356,7 @@ impl Auth {
     /// The `__Host-` prefix makes browsers refuse a copy set by another
     /// subdomain. It needs HTTPS.
     pub(super) fn session_cookie(&self) -> &'static str {
-        if self.0.secure {
+        if self.secure(Side::App) {
             "__Host-innkeeper"
         } else {
             "innkeeper"
@@ -346,7 +364,13 @@ impl Auth {
     }
 
     fn set_session_cookie(&self, value: &str, max_age: Option<i64>) -> HeaderValue {
-        build_cookie(self.session_cookie(), value, "/", max_age, self.0.secure)
+        build_cookie(
+            self.session_cookie(),
+            value,
+            "/",
+            max_age,
+            self.secure(Side::App),
+        )
     }
 
     /// Without trust the browser forgets the cookie when it closes.

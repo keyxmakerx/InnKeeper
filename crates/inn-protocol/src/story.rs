@@ -220,6 +220,18 @@ pub enum AlsoRule {
     None,
 }
 
+/// How much a character tends to say at a time. How long a reply is still
+/// depends on the moment, unless the user chose a fixed length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Wordiness {
+    FewWords,
+    #[default]
+    Usual,
+    Talkative,
+}
+
 /// What lets a piece speak and take turns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, deny_unknown_fields)]
@@ -234,6 +246,8 @@ pub struct Voice {
     pub examples: Private<String>,
     /// How often they speak up unasked, out of 100.
     pub talkativeness: u8,
+    /// How long they speak when they do.
+    pub wordiness: Wordiness,
     /// The user may play as them.
     pub playable: bool,
     /// Lorebooks that come along with them.
@@ -247,6 +261,7 @@ impl Default for Voice {
             openings: Vec::new(),
             examples: Private::default(),
             talkativeness: 50,
+            wordiness: Wordiness::default(),
             playable: false,
             books: Vec::new(),
         }
@@ -659,8 +674,9 @@ pub enum NarratorTurn {
 #[ts(export)]
 pub struct Turns {
     pub order: TurnOrder,
-    /// The most who speak before the user's next turn, from 1 to 10. It holds
-    /// for every order, because the user pays for each reply.
+    /// The most who speak before the user's next turn, from 1 to 10, because the
+    /// user pays for each reply. `List` has as many as there are speakers, up to
+    /// 30.
     pub most: u32,
     /// Whoever spoke last may speak again straight away.
     pub repeat: bool,
@@ -683,7 +699,7 @@ pub enum TurnOrder {
     /// Those named in the last message, then others by how talkative they are.
     #[default]
     Natural,
-    /// Everyone, in the order of the cast.
+    /// Everyone on stage once, in the order of the cast, and then the user.
     List,
     /// Everyone once for each message of the user's, in random order.
     Pooled,

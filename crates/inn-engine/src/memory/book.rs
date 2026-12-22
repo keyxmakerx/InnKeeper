@@ -1,6 +1,10 @@
 //! What is stored: runs of automatic memory, and the user's own notes on them.
 
+use std::collections::HashSet;
+
+use inn_protocol::Stamp;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::private_debug;
 
@@ -46,6 +50,14 @@ impl Knowers {
             Self::Only(ids) => ids.iter().any(|id| id == who),
         }
     }
+
+    fn add(&mut self, who: &str) {
+        if !self.include(who)
+            && let Self::Only(ids) = self
+        {
+            ids.push(who.to_owned());
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +90,14 @@ pub struct Change {
     pub apart: bool,
     #[serde(default)]
     pub undone: bool,
+    /// Ids of those the AI says know this although they were not there. It gives
+    /// them nothing until the user agrees, with [`Book::tell`].
+    #[serde(default)]
+    pub claimed: Vec<String>,
+    /// When and where it begins, and where it ends if that differs. This is how
+    /// the messages were stamped when they were read.
+    #[serde(default)]
+    pub stamps: Vec<Stamp>,
 }
 
 /// Everything one answer from the AI added. Stored as a single record, so a tab
@@ -171,6 +191,35 @@ pub struct Fact {
     pub memory: Option<String>,
     pub kind: Kind,
     pub wording: Wording,
+}
+
+impl Fact {
+    /// What an event led to. `present` holds the ids of everyone on stage at the
+    /// message where it ended. It has no title, because the name of an event
+    /// can give away the twist.
+    pub fn of_event(
+        event: Uuid,
+        outcome: &inn_protocol::Outcome<Uuid>,
+        present: &[String],
+        memory: Option<String>,
+    ) -> Self {
+        Self {
+            memory,
+            kind: Kind::Event,
+            wording: Wording {
+                title: String::new(),
+                text: crate::story::remembered(outcome).to_owned(),
+                about: Vec::new(),
+                pieces: vec![event.to_string()],
+                keywords: Vec::new(),
+                known_by: Knowers::Only(if outcome.unnoticed {
+                    Vec::new()
+                } else {
+                    present.to_vec()
+                }),
+            },
+        }
+    }
 }
 
 private_debug!(Fact, Knowers, Wording, Change, Run, Note, Edit, Record);
@@ -289,6 +338,8 @@ impl Book {
                 sources: vec![0],
                 apart: false,
                 undone: false,
+                claimed: Vec::new(),
+                stamps: Vec::new(),
             });
         }
         self.runs.push(Run {
@@ -380,11 +431,12 @@ impl Book {
     }
 
     /// Drops the condensed summaries made from a memory, and those made from
-    /// them in turn.
+    /// them in turn. One that is kept in the user's words takes over what the
+    /// dropped ones below it stood for.
     fn drop_made_from(&mut self, memory: &str, keep_edited: bool) -> Touched {
         let mut touched = Touched::default();
-        let mut sources = vec![memory.to_owned()];
-        while let Some(source) = sources.pop() {
+        let mut sources = vec![(memory.to_owned(), None)];
+        while let Some((source, dropped)) = sources.pop() {
             let made: Vec<Run> = self
                 .runs
                 .extract_if(.., |run| {
@@ -396,15 +448,37 @@ impl Book {
                     run.parts.contains(&source) && !(keep_edited && edited)
                 })
                 .collect();
+            if let Some(dropped) = &dropped {
+                self.take_over(&source, dropped, &mut touched);
+            }
             for run in made {
-                touched.deleted.push(run.id);
-                for change in run.changes {
+                touched.deleted.push(run.id.clone());
+                for change in &run.changes {
                     self.remove(&change.memory, &mut touched);
-                    sources.push(change.memory);
+                    sources.push((change.memory.clone(), Some(run.clone())));
                 }
             }
         }
         touched
+    }
+
+    /// Has the runs made from the summary `memory` of `dropped` stand for its
+    /// parts instead.
+    fn take_over(&mut self, memory: &str, dropped: &Run, touched: &mut Touched) {
+        let swap = |list: &mut Vec<String>, old: &str, new: &[String]| {
+            if let Some(at) = list.iter().position(|id| id == old) {
+                list.splice(at..=at, new.iter().cloned());
+                let mut seen = HashSet::new();
+                list.retain(|id| seen.insert(id.clone()));
+            }
+        };
+        for run in &mut self.runs {
+            if run.parts.iter().any(|part| part == memory) {
+                swap(&mut run.parts, memory, &dropped.parts);
+                swap(&mut run.built_on, &dropped.id, &dropped.built_on);
+                touched.saved.push(run.id.clone());
+            }
+        }
     }
 
     fn remove(&mut self, memory: &str, touched: &mut Touched) {
@@ -437,6 +511,33 @@ impl Book {
             }
             None => Touched::default(),
         }
+    }
+
+    /// Answers the question whether `who` knows a memory, which the AI claimed
+    /// and the messages do not show. Yes tells them this wording of it, and no
+    /// forgets the claim.
+    pub fn tell(&mut self, memory: &str, run: &str, who: &str, knows: bool) -> Touched {
+        let runs = self.runs.iter_mut().filter(|known| known.id == run);
+        let mut changes = runs.flat_map(|run| &mut run.changes);
+        let claim = changes.find(|change| {
+            change.memory == memory && change.claimed.iter().any(|claimed| claimed == who)
+        });
+        let Some(change) = claim else {
+            return Touched::default();
+        };
+        if knows {
+            let mut notes = self.notes.iter_mut().filter(|note| note.memory == memory);
+            let mut edits = notes.by_ref().flat_map(|note| &mut note.edits);
+            if let Some(edit) = edits.find(|edit| edit.run == run) {
+                // Not the wording under it, which the user did not agree to. The
+                // claim stays there, in case they go back to it.
+                edit.wording.known_by.add(who);
+                return Touched::one(memory);
+            }
+            change.wording.known_by.add(who);
+        }
+        change.claimed.retain(|claimed| claimed != who);
+        Touched::one(run)
     }
 
     /// Undoes one automatic change, or puts it back. The wording before it

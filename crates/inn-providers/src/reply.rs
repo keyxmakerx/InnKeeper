@@ -1,4 +1,4 @@
-use std::mem;
+use std::{mem, time::Duration};
 
 use inn_protocol::{ChatEvent, FinishReason, ProviderKind, RelayErrorCode};
 use serde_json::Value;
@@ -12,6 +12,10 @@ use crate::{
 /// No service comes near this for one event. It keeps a broken or hostile one
 /// from filling the memory.
 const MAX_EVENT_BYTES: usize = 1024 * 1024;
+
+/// A model on someone's own machine can take minutes to load.
+const FIRST_WORD: Duration = Duration::from_secs(5 * 60);
+const NEXT_WORD: Duration = Duration::from_secs(60);
 
 /// Turns the bytes of a streamed reply into events.
 ///
@@ -28,6 +32,10 @@ pub struct ReplyParser {
     input_tokens: Option<u32>,
     output_tokens: Option<u32>,
     reason: Option<FinishReason>,
+    /// The service marked its answer as a refusal, or blocked it.
+    refused: bool,
+    /// Text or thinking has come.
+    begun: bool,
     calls: Pending,
     /// OpenRouter's reasoning notes, kept in case tool calls follow.
     notes: Option<Vec<Value>>,
@@ -46,6 +54,8 @@ impl ReplyParser {
             input_tokens: None,
             output_tokens: None,
             reason: None,
+            refused: false,
+            begun: false,
             calls: Pending::default(),
             notes: keeps_reasoning(service).then(Vec::new),
             notes_bytes: 0,
@@ -56,6 +66,21 @@ impl ReplyParser {
     /// True once `Done` or `Error` has come out. The caller can hang up.
     pub fn ended(&self) -> bool {
         self.ended
+    }
+
+    /// How long the service may send nothing at all, not even a comment, before
+    /// it counts as failed. Whoever holds the connection keeps the time.
+    pub fn patience(&self) -> Duration {
+        if self.begun { NEXT_WORD } else { FIRST_WORD }
+    }
+
+    /// Tokens in and out as far as the service has said. The `Usage` event holds
+    /// the same, but comes only at the end.
+    pub fn counted(&self) -> (u32, u32) {
+        (
+            self.input_tokens.unwrap_or_default(),
+            self.output_tokens.unwrap_or_default(),
+        )
     }
 
     pub fn push(&mut self, bytes: &[u8]) -> Vec<ChatEvent> {
@@ -71,6 +96,7 @@ impl ReplyParser {
                 self.end_line(&mut events);
             }
         }
+        self.begun |= !events.is_empty();
         events
     }
 
@@ -85,9 +111,10 @@ impl ReplyParser {
         if !self.ended {
             // Without a reason the reply was cut off, and must not pass for a
             // whole one.
-            match self.reason {
-                Some(_) => self.done(&mut events),
-                None => self.fail(&mut events),
+            if self.refused || self.reason.is_some() {
+                self.done(&mut events);
+            } else {
+                self.fail(&mut events);
             }
         }
         events
@@ -171,20 +198,21 @@ impl ReplyParser {
                 function["arguments"].as_str().unwrap_or_default(),
             );
         }
-        if let Some(refusal) = delta["refusal"].as_str() {
-            say(events, Some(refusal));
-            self.reason = Some(FinishReason::Refused);
+        // Words the service itself keeps apart from the reply.
+        if delta["refusal"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+        {
+            self.refused = true;
         }
         if let Some(reason) = choice["finish_reason"].as_str() {
-            let reason = match reason {
+            self.refused |= reason == "content_filter";
+            self.reason.get_or_insert(match reason {
                 "stop" => FinishReason::Stop,
                 "length" => FinishReason::Length,
-                "content_filter" => FinishReason::Refused,
                 "tool_calls" => FinishReason::ToolCalls,
                 _ => FinishReason::Other,
-            };
-            // A refusal ends with an ordinary "stop".
-            self.reason.get_or_insert(reason);
+            });
         }
     }
 
@@ -228,10 +256,10 @@ impl ReplyParser {
                 // A running total, not an addition.
                 self.count(&Value::Null, &value["usage"]["output_tokens"]);
                 if let Some(reason) = value["delta"]["stop_reason"].as_str() {
+                    self.refused |= reason == "refusal";
                     self.reason = Some(match reason {
                         "end_turn" | "stop_sequence" => FinishReason::Stop,
                         "max_tokens" | "model_context_window_exceeded" => FinishReason::Length,
-                        "refusal" => FinishReason::Refused,
                         "tool_use" => FinishReason::ToolCalls,
                         _ => FinishReason::Other,
                     });
@@ -273,20 +301,23 @@ impl ReplyParser {
             }
         }
         if value["promptFeedback"]["blockReason"].is_string() {
-            self.reason = Some(FinishReason::Refused);
+            self.refused = true;
         }
         // The stream has no end marker: the connection closes after this.
         if let Some(reason) = candidate["finishReason"].as_str() {
+            self.refused |= matches!(
+                reason,
+                "SAFETY"
+                    | "RECITATION"
+                    | "BLOCKLIST"
+                    | "PROHIBITED_CONTENT"
+                    | "SPII"
+                    | "ESCALATION"
+                    | "PUP_LIMITED_DISABLED"
+            );
             self.reason = Some(match reason {
                 "STOP" => FinishReason::Stop,
                 "MAX_TOKENS" | "CONTINUATION" => FinishReason::Length,
-                "SAFETY"
-                | "RECITATION"
-                | "BLOCKLIST"
-                | "PROHIBITED_CONTENT"
-                | "SPII"
-                | "ESCALATION"
-                | "PUP_LIMITED_DISABLED" => FinishReason::Refused,
                 _ => FinishReason::Other,
             });
         }
@@ -302,10 +333,11 @@ impl ReplyParser {
     }
 
     fn done(&mut self, events: &mut Vec<ChatEvent>) {
-        if !self.calls.is_empty() {
+        // Refused: the calls were not meant to happen.
+        if !self.refused && !self.calls.is_empty() {
             match (self.reason, self.calls.finish()) {
-                // Cut short or refused: the calls were not meant to happen.
-                (Some(FinishReason::Length | FinishReason::Refused), _) => {}
+                // Nor were these: the reply was cut short.
+                (Some(FinishReason::Length), _) => {}
                 (_, Some(mut calls)) => {
                     if let Some(notes) = self.notes.take().filter(|notes| !notes.is_empty()) {
                         calls[0].state = Some(pack_state(&self.model, notes.into()));
@@ -323,8 +355,15 @@ impl ReplyParser {
                 output_tokens: self.output_tokens.unwrap_or_default(),
             });
         }
-        events.push(ChatEvent::Done {
-            reason: self.reason.unwrap_or(FinishReason::Other),
+        events.push(if self.refused {
+            ChatEvent::Error {
+                code: RelayErrorCode::Refused,
+                detail: None,
+            }
+        } else {
+            ChatEvent::Done {
+                reason: self.reason.unwrap_or(FinishReason::Other),
+            }
         });
         self.ended = true;
     }
@@ -384,6 +423,13 @@ mod tests {
 
     fn done(reason: FinishReason) -> ChatEvent {
         ChatEvent::Done { reason }
+    }
+
+    fn refused() -> ChatEvent {
+        ChatEvent::Error {
+            code: RelayErrorCode::Refused,
+            detail: None,
+        }
     }
 
     fn usage(input_tokens: u32, output_tokens: u32) -> ChatEvent {
@@ -544,8 +590,42 @@ mod tests {
                 "data: {\"candidates\":[{\"finishReason\":\"SAFETY\"}]}\n\n",
             ),
         ] {
-            let last = read(kind, reply).pop().unwrap();
-            assert_eq!(last, done(FinishReason::Refused), "{reply}");
+            // Not even the refusal's own words count as the reply.
+            assert_eq!(read(kind, reply), [refused()], "{reply}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_in_words_alone_is_a_reply() {
+        let reply = "data: {\"choices\":[{\"delta\":{\"content\":\"I can't help with that.\",\
+                     \"refusal\":null},\"finish_reason\":\"stop\"}]}\n\n";
+        assert_eq!(
+            read(ProviderKind::OpenaiCompatible, reply),
+            [delta("I can't help with that."), done(FinishReason::Stop)]
+        );
+    }
+
+    #[test]
+    fn a_blocked_reply_still_says_what_it_cost() {
+        let reply = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Come\"}]}}]}\n\n\
+                     data: {\"candidates\":[{\"finishReason\":\"SAFETY\"}],\
+                     \"usageMetadata\":{\"promptTokenCount\":30,\"candidatesTokenCount\":2}}\n\n";
+        assert_eq!(
+            read(ProviderKind::Gemini, reply),
+            [delta("Come"), usage(30, 2), refused()]
+        );
+    }
+
+    #[test]
+    fn a_service_has_less_time_once_it_has_begun() {
+        for (field, begun) in [("role", false), ("content", true), ("reasoning", true)] {
+            let mut parser = parser(ProviderKind::OpenaiCompatible);
+            parser.push(b": OPENROUTER PROCESSING\n\n");
+            assert_eq!(parser.patience(), FIRST_WORD);
+            let piece = format!("data: {{\"choices\":[{{\"delta\":{{\"{field}\":\"a\"}}}}]}}\n\n");
+            parser.push(piece.as_bytes());
+            let expected = if begun { NEXT_WORD } else { FIRST_WORD };
+            assert_eq!(parser.patience(), expected, "{field}");
         }
     }
 
@@ -629,10 +709,7 @@ mod tests {
         for arguments in ["{", "{}"] {
             assert_eq!(events(arguments, "length"), [done(FinishReason::Length)]);
         }
-        assert_eq!(
-            events("{}", "content_filter"),
-            [done(FinishReason::Refused)]
-        );
+        assert_eq!(events("{}", "content_filter"), [refused()]);
         for arguments in ["{", "[]", "3"] {
             let events = events(arguments, "tool_calls");
             assert!(

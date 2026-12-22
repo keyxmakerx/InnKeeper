@@ -8,4 +8,15 @@ export type ChatRequest = {
  * A model the admin offers. A user's own services never come through the
  * server: the browser calls them itself.
  */
-model: string, messages: Array<ChatMessage>, params: ChatParams, tools?: Array<ToolDefinition>, };
+model: string, 
+/**
+ * The [`OfferedModel::reader`] the user agreed to. If the model has moved
+ * to another service since, the answer is `conflict` and nothing is sent.
+ */
+reader: string, messages: Array<ChatMessage>, params: ChatParams, tools?: Array<ToolDefinition>, 
+/**
+ * How many messages, from the first, will likely come back unchanged next
+ * turn. A service that can keep a repeated opening ready for a few minutes
+ * is asked to, which makes long roleplays cheaper. 0 asks for nothing.
+ */
+repeats?: number, };

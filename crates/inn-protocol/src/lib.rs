@@ -4,20 +4,28 @@
 //! `web/src/protocol`. CI fails if the committed copy is out of date.
 
 mod accounts;
+mod admin_accounts;
+mod admin_people;
+mod admin_services;
 mod error;
 mod library;
 mod private;
 mod records;
 mod relay;
 mod server;
+mod settings;
 mod story;
 pub mod text;
 
 pub use accounts::*;
+pub use admin_accounts::*;
+pub use admin_people::*;
+pub use admin_services::*;
 pub use error::*;
 pub use library::*;
 pub use private::*;
 pub use records::*;
 pub use relay::*;
 pub use server::*;
+pub use settings::*;
 pub use story::*;

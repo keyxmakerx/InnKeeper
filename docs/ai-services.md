@@ -16,10 +16,13 @@ documentation and are not recordings.
 
 ## Choices that are easy to undo by accident
 
-- **Sampling settings are left out for models that refuse them.** Claude after
-  4.6 and OpenAI's reasoning models answer 400 to `temperature` and `top_p`.
-  `Service::accepts` tells the screens, so they can say so. Unknown names from
-  these two companies count as new models.
+- **Settings are left out for models that do not use them.**
+  `crates/inn-providers/src/settings.rs` has one answer for each setting and
+  model, with the page and day it was read. Unknown names from OpenAI, Anthropic
+  and Google count as new models, and those decide most things by themselves.
+- **Every message keeps a block of its own** in the Anthropic and Gemini formats.
+  Joined to the next one, it would read differently a turn later, and the opening
+  of the chat would no longer repeat.
 - **Anthropic and Gemini requests start and end with the user.** A greeting gets
   a short user turn before it. A request that ends on the character's reply gets
   one after it that asks to continue, because current Claude models refuse to
@@ -35,6 +38,34 @@ documentation and are not recordings.
 - **A refusal is shown as one.** Anthropic can retry on another model, but that
   would send the text to a model the user did not pick.
 - **The key is never in the address.** Gemini's examples put it there.
+
+## Calls straight from the browser
+
+OpenAI, OpenRouter, xAI, Anthropic and Gemini all let a web page call them: they
+answer the browser's question beforehand (the CORS preflight) with a yes for our
+headers. Checked on 21 December 2026 without an account. At OpenAI, OpenRouter
+and xAI we also checked that the page may read the answer to a wrong key. Local
+programs have to be told the address of this site first, such as with
+`OLLAMA_ORIGINS`.
+
+## Errors
+
+People see a service's own words only for their own services. For a global one
+they get the code alone, because the words can name the admin's organisation,
+credit, email address, network or part of the key.
+
+Two errors come from watching the reply itself, the same way on the server and in
+the browser:
+
+- **`silent`**: nothing came for 5 minutes before the first word, or for one
+  minute after it. Thinking counts as words. Any byte starts the time again, also
+  a comment such as OpenRouter's `: OPENROUTER PROCESSING`. The server also ends
+  every reply after 15 minutes, with `timed_out`.
+- **`refused`**: the service marked the answer as a refusal or blocked it. OpenAI
+  has the field `refusal` and the reason `content_filter`, Anthropic the reason
+  `refusal`, and Gemini a `blockReason` and several reasons to finish. The words
+  of a marked refusal are dropped. Part of a reply can come before the error. We
+  never judge the words: a model that declines in plain text has replied.
 
 ## Tool calls
 
@@ -53,6 +84,12 @@ event, and the browser decides what to do with it.
   the request. Whoever shortens a chat must cut before the call, not after it.
 - Some local servers number every call 0 or end with `stop`. Both are handled.
 
+**Some OpenAI models take tools only in the Responses format**, which we do not
+speak: GPT-6 Astra and GPT-6.1 Sol according to
+[OpenAI](https://developers.openai.com/api/docs/guides/reasoning), and there are
+reports about GPT-5.6. `Accepts::tools` says no for the first two. For any other
+model a refusal comes back as the error `no_tools`.
+
 ## Privacy switches
 
 | Service | Sent |
@@ -60,3 +97,55 @@ event, and the browser decides what to do with it.
 | OpenAI, Gemini | `store: false`, always |
 | OpenRouter | `provider.zdr: true` and `data_collection: "deny"`. Always for global services. Users can turn it off for their own, because it hides some models |
 | Others | No such switch in the request. What they keep is set by the account |
+
+Where a screen describes the switch, it says: "Not stored after the reply, apart
+from a short-lived cache in memory." More would not be true:
+
+- OpenRouter counts [caching in memory](https://openrouter.ai/docs/features/zdr)
+  as not keeping the text, so it happens with the switch on. It notes that Google
+  is stricter about that word.
+- With `zdr` on, OpenRouter still uses what it calls Safety Retention services if
+  the settings of the account allow them. So the owner of the account decides
+  this too, and the admin and account screens should say so.
+
+## Who may read a roleplay
+
+Every roleplay lists the services allowed to read it, and the app's one sending
+function refuses all others. The list holds random ids only, never an address. A
+user's own service gets a new id whenever its address changes. A global one is
+named by `OfferedModel.reader`, which changes with the service's address, path
+included, because some gateways pick the company by the path. Either way the user
+is asked again. A `ServiceRef` says which kind an id is, and the browser decides
+that from where the service came from, so the server cannot offer a model under
+the name of a user's own service. For a global one the server compares the id
+once more before it sends anything.
+
+This cannot catch an admin who runs a program at the same address that passes
+the text on to somebody else.
+
+## Prompt caching
+
+`ChatRequest::repeats` says how many messages, from the first, will likely come
+back unchanged. From the documentation of
+[Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+and [OpenRouter](https://openrouter.ai/docs/guides/best-practices/prompt-caching.md),
+not measured:
+
+- **Anthropic** caches only what is marked. We mark the end of the repeated
+  instructions and of the repeated messages, always for 5 minutes. Reading a
+  repeated opening costs 5% of the input price on Opus and Sonnet 5.5 and 5.6,
+  10% on most older models. Storing it costs 125%. Anthropic keeps a hash of the
+  opening for that time, apart for each organisation, and lists the feature as
+  eligible for zero retention. The one-hour kind costs 200% and is never used.
+- **OpenRouter**: OpenAI, Gemini 2.5 and later, DeepSeek and Grok cache by
+  themselves. Claude and Qwen need a mark, which we do not send yet: its page on
+  retention speaks only of the first kind, so a real request has to show first
+  that a mark works with `zdr` on. OpenRouter also remembers for 10 minutes which
+  provider served a chat, by a hash of its first messages.
+- With `repeats` at 0 nothing is marked, because storing without reading only
+  costs more.
+- The opening must stay the same to the letter. Lore placed near the top breaks
+  it, and then storing costs more than it saves.
+- Everyone who uses the admin's key shares its cache. Whoever sends exactly the same
+  opening as somebody else within 5 minutes could notice from the speed. We accept
+  that, because the whole opening has to match.

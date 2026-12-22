@@ -1,0 +1,544 @@
+//! The AI services an admin offers, and the models on them.
+//!
+//! The admin pages call these functions. None of them returns a key.
+
+use inn_protocol::{ErrorCode, OfferedModel, Private, ProviderKind};
+use inn_providers::Service;
+use sqlx::{FromRow, SqlitePool};
+use url::{Host, Url};
+use uuid::Uuid;
+
+use super::seal;
+use crate::{error::ApiError, secret::ServerSecret};
+
+/// What an admin sees of a service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceInfo {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: ProviderKind,
+    pub base_url: String,
+    pub has_key: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ServiceSettings {
+    /// Users see it when they decide whether this service may read a roleplay.
+    pub name: String,
+    pub kind: ProviderKind,
+    /// See [`Service::base_url`]. A private address is fine: only an admin can
+    /// enter one.
+    pub base_url: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum KeyChange {
+    /// Refused when the address or kind changes, or the key would go to
+    /// somebody it was not entered for.
+    Keep,
+    Set(Private<String>),
+    Remove,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ModelRow {
+    pub id: Uuid,
+    pub service_id: Uuid,
+    #[sqlx(flatten)]
+    pub settings: ModelSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ModelSettings {
+    /// The service's own name for it.
+    pub model: String,
+    /// The name users see.
+    pub name: String,
+    pub context_tokens: Option<u32>,
+    pub explicit_allowed: bool,
+    /// It can call tools, which the assistant needs.
+    pub tools: bool,
+    /// Users see and use only models that are switched on.
+    pub enabled: bool,
+}
+
+#[derive(FromRow)]
+struct ServiceRow {
+    id: Uuid,
+    name: String,
+    kind: String,
+    base_url: String,
+    sealed_key: Option<Vec<u8>>,
+}
+
+pub async fn list(db: &SqlitePool) -> Result<Vec<ServiceInfo>, ApiError> {
+    let rows: Vec<ServiceRow> =
+        sqlx::query_as("SELECT id, name, kind, base_url, sealed_key FROM services ORDER BY name")
+            .fetch_all(db)
+            .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(ServiceInfo {
+                id: row.id,
+                kind: kind_from(&row.kind)?,
+                name: row.name,
+                base_url: row.base_url,
+                has_key: row.sealed_key.is_some(),
+            })
+        })
+        .collect()
+}
+
+pub async fn add(
+    db: &SqlitePool,
+    secret: &ServerSecret,
+    settings: ServiceSettings,
+    key: Option<Private<String>>,
+) -> Result<Uuid, ApiError> {
+    let id = Uuid::new_v4();
+    let base_url = address(&settings.base_url)?;
+    let sealed = key
+        .map(|key| seal::seal(secret, &owner(id, settings.kind, &base_url), &key))
+        .transpose()?;
+    sqlx::query(
+        "INSERT INTO services (id, name, kind, base_url, sealed_key) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(settings.name)
+    .bind(kind_name(settings.kind))
+    .bind(base_url)
+    .bind(sealed)
+    .execute(db)
+    .await?;
+    Ok(id)
+}
+
+pub async fn update(
+    db: &SqlitePool,
+    secret: &ServerSecret,
+    id: Uuid,
+    settings: ServiceSettings,
+    key: KeyChange,
+) -> Result<(), ApiError> {
+    let base_url = address(&settings.base_url)?;
+    let kind = kind_name(settings.kind);
+    let sealed = match key {
+        KeyChange::Set(key) => Some(seal::seal(
+            secret,
+            &owner(id, settings.kind, &base_url),
+            &key,
+        )?),
+        KeyChange::Remove => None,
+        KeyChange::Keep => {
+            // One statement, so nothing can change between check and write.
+            let changed = sqlx::query(
+                "UPDATE services SET name = ?1, kind = ?2, base_url = ?3 \
+                 WHERE id = ?4 AND (sealed_key IS NULL OR (kind = ?2 AND base_url = ?3))",
+            )
+            .bind(settings.name)
+            .bind(kind)
+            .bind(base_url)
+            .bind(id)
+            .execute(db)
+            .await?;
+            if changed.rows_affected() == 1 {
+                return Ok(());
+            }
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM services WHERE id = ?)")
+                    .bind(id)
+                    .fetch_one(db)
+                    .await?;
+            return Err(ApiError(if exists {
+                ErrorCode::BadRequest
+            } else {
+                ErrorCode::NotFound
+            }));
+        }
+    };
+    let changed = sqlx::query(
+        "UPDATE services SET name = ?, kind = ?, base_url = ?, sealed_key = ? WHERE id = ?",
+    )
+    .bind(settings.name)
+    .bind(kind)
+    .bind(base_url)
+    .bind(sealed)
+    .bind(id)
+    .execute(db)
+    .await?;
+    found(changed.rows_affected())
+}
+
+/// Its models go with it.
+pub async fn remove(db: &SqlitePool, id: Uuid) -> Result<(), ApiError> {
+    let changed = sqlx::query("DELETE FROM services WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    found(changed.rows_affected())
+}
+
+pub async fn list_models(db: &SqlitePool) -> Result<Vec<ModelRow>, ApiError> {
+    Ok(sqlx::query_as(
+        "SELECT id, service_id, model, name, context_tokens, explicit_allowed, tools, enabled \
+         FROM service_models ORDER BY name",
+    )
+    .fetch_all(db)
+    .await?)
+}
+
+/// Answers `Conflict` if the service already has this model.
+pub async fn add_model(
+    db: &SqlitePool,
+    service_id: Uuid,
+    model: ModelSettings,
+) -> Result<Uuid, ApiError> {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO service_models \
+         (id, service_id, model, name, context_tokens, explicit_allowed, tools, enabled) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(service_id)
+    .bind(model.model)
+    .bind(model.name)
+    .bind(model.context_tokens)
+    .bind(model.explicit_allowed)
+    .bind(model.tools)
+    .bind(model.enabled)
+    .execute(db)
+    .await
+    .map_err(refused)?;
+    Ok(id)
+}
+
+pub async fn update_model(db: &SqlitePool, id: Uuid, model: ModelSettings) -> Result<(), ApiError> {
+    let changed = sqlx::query(
+        "UPDATE service_models SET model = ?, name = ?, context_tokens = ?, \
+         explicit_allowed = ?, tools = ?, enabled = ? WHERE id = ?",
+    )
+    .bind(model.model)
+    .bind(model.name)
+    .bind(model.context_tokens)
+    .bind(model.explicit_allowed)
+    .bind(model.tools)
+    .bind(model.enabled)
+    .bind(id)
+    .execute(db)
+    .await
+    .map_err(refused)?;
+    found(changed.rows_affected())
+}
+
+pub async fn remove_model(db: &SqlitePool, id: Uuid) -> Result<(), ApiError> {
+    let changed = sqlx::query("DELETE FROM service_models WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    found(changed.rows_affected())
+}
+
+/// The models users can pick.
+pub async fn offered(
+    db: &SqlitePool,
+    secret: &ServerSecret,
+) -> Result<Vec<OfferedModel>, ApiError> {
+    #[derive(FromRow)]
+    struct Row {
+        service_id: Uuid,
+        service_name: String,
+        kind: String,
+        base_url: String,
+        id: Uuid,
+        model: String,
+        name: String,
+        context_tokens: Option<u32>,
+        explicit_allowed: bool,
+        tools: bool,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT service_id, s.name AS service_name, kind, base_url, \
+         m.id, model, m.name, context_tokens, explicit_allowed, tools \
+         FROM service_models m JOIN services s ON s.id = service_id \
+         WHERE enabled = 1 ORDER BY m.name",
+    )
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let kind = kind_from(&row.kind)?;
+            let url = stored(&row.base_url)?;
+            let service = Service {
+                kind,
+                base_url: row.base_url.into(),
+                key: None,
+                model: row.model.into(),
+                no_retention: true,
+            };
+            let mut accepts = service.accepts();
+            if !row.tools && accepts.tools {
+                accepts.tools = false;
+                accepts.tools_note = Some("The admin says this model has no tools.".into());
+            }
+            Ok(OfferedModel {
+                id: row.id,
+                reader: reader(secret, row.service_id, kind, &url),
+                service_name: row.service_name,
+                local: is_nearby(&url),
+                name: row.name,
+                context_tokens: row.context_tokens,
+                explicit_allowed: row.explicit_allowed,
+                accepts,
+            })
+        })
+        .collect()
+}
+
+/// See [`OfferedModel::reader`]. The path is part of it, because some gateways
+/// pick the company by it. A new key asks nobody again, so it is not. Derived
+/// from the secret, so nobody can test a guess at the address against it.
+fn reader(secret: &ServerSecret, id: Uuid, kind: ProviderKind, url: &Url) -> Uuid {
+    let (kind, origin) = (kind_name(kind), url.origin().ascii_serialization());
+    let path = url.path();
+    let key = secret.derive(&format!("innkeeper/v1/reader/{id}/{kind}/{origin}{path}"));
+    let (bytes, _) = key.split_first_chunk().expect("32 bytes hold 16");
+    uuid::Builder::from_random_bytes(*bytes).into_uuid()
+}
+
+/// Everything needed to call the service behind an offered model, if it is
+/// still the one the user agreed to.
+pub(super) async fn for_model(
+    db: &SqlitePool,
+    secret: &ServerSecret,
+    model: Uuid,
+    agreed: Uuid,
+) -> Result<(Uuid, Service), ApiError> {
+    let found: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT service_id, model FROM service_models WHERE id = ? AND enabled = 1")
+            .bind(model)
+            .fetch_optional(db)
+            .await?;
+    let (id, model) = found.ok_or(ApiError(ErrorCode::NotFound))?;
+    let service = load(db, secret, id, model).await?;
+    let url = stored(service.base_url.expose())?;
+    if reader(secret, id, service.kind, &url) != agreed {
+        return Err(ApiError(ErrorCode::Conflict));
+    }
+    Ok((id, service))
+}
+
+pub(super) async fn load(
+    db: &SqlitePool,
+    secret: &ServerSecret,
+    id: Uuid,
+    model: String,
+) -> Result<Service, ApiError> {
+    let row: Option<ServiceRow> =
+        sqlx::query_as("SELECT id, name, kind, base_url, sealed_key FROM services WHERE id = ?")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    let row = row.ok_or(ApiError(ErrorCode::NotFound))?;
+    let kind = kind_from(&row.kind)?;
+    let key = match row.sealed_key {
+        None => None,
+        Some(sealed) => {
+            let key = seal::open(secret, &owner(id, kind, &row.base_url), &sealed);
+            if key.is_none() {
+                tracing::error!(service = %id, "the key of an AI service does not open: enter it again");
+                return Err(ApiError(ErrorCode::Internal));
+            }
+            key
+        }
+    };
+    Ok(Service {
+        kind,
+        base_url: row.base_url.into(),
+        key,
+        model: model.into(),
+        no_retention: true,
+    })
+}
+
+/// What a sealed key is bound to.
+fn owner(id: Uuid, kind: ProviderKind, base_url: &str) -> Vec<u8> {
+    [
+        id.as_bytes().as_slice(),
+        kind_name(kind).as_bytes(),
+        b"\0",
+        base_url.as_bytes(),
+    ]
+    .concat()
+}
+
+fn found(rows: u64) -> Result<(), ApiError> {
+    if rows == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::NotFound))
+    }
+}
+
+fn refused(error: sqlx::Error) -> ApiError {
+    match &error {
+        sqlx::Error::Database(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
+        sqlx::Error::Database(e) if e.is_foreign_key_violation() => ApiError(ErrorCode::NotFound),
+        _ => error.into(),
+    }
+}
+
+fn kind_name(kind: ProviderKind) -> &'static str {
+    match kind {
+        ProviderKind::OpenaiCompatible => "openai_compatible",
+        ProviderKind::Anthropic => "anthropic",
+        ProviderKind::Gemini => "gemini",
+    }
+}
+
+fn kind_from(name: &str) -> Result<ProviderKind, ApiError> {
+    match name {
+        "openai_compatible" => Ok(ProviderKind::OpenaiCompatible),
+        "anthropic" => Ok(ProviderKind::Anthropic),
+        "gemini" => Ok(ProviderKind::Gemini),
+        _ => Err(ApiError(ErrorCode::Internal)),
+    }
+}
+
+/// Checks an address and writes it one way. Plain http would show the text to
+/// everyone on the path, so it is accepted only inside the admin's own network.
+fn address(value: &str) -> Result<String, ApiError> {
+    let problem = ApiError(ErrorCode::BadRequest);
+    // The parser that `reqwest` uses, so both read the same host and port.
+    let mut url = Url::parse(value.trim()).map_err(|_| problem)?;
+    if let Some(host) = url.domain().and_then(|host| host.strip_suffix('.')) {
+        let host = host.to_owned();
+        url.set_host(Some(&host)).map_err(|_| problem)?;
+    }
+    let secure = url.scheme() == "https" || (url.scheme() == "http" && is_nearby(&url));
+    let plain = url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if !secure || !plain {
+        return Err(problem);
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+/// An address written by [`address`].
+fn stored(base_url: &str) -> Result<Url, ApiError> {
+    Url::parse(base_url).map_err(|_| ApiError(ErrorCode::Internal))
+}
+
+fn is_nearby(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unique_local(),
+        // A name without a dot is a container or a computer on the network.
+        Some(Host::Domain(name)) => {
+            !name.contains('.')
+                || [".internal", ".local", ".lan", ".home.arpa"]
+                    .iter()
+                    .any(|end| name.ends_with(end))
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use inn_protocol::{ChatMessage, ChatParams, ChatRole};
+    use inn_providers::{Caller, Chat, chat_call};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn openrouter_is_always_told_to_keep_nothing() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!().run(&db).await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let secret = ServerSecret::load_or_create(&dir.path().join("a")).unwrap();
+        for base_url in [
+            "https://openrouter.ai/api/v1",
+            "https://openrouter.ai./api/v1",
+        ] {
+            let settings = ServiceSettings {
+                name: "OpenRouter".into(),
+                kind: ProviderKind::OpenaiCompatible,
+                base_url: base_url.into(),
+            };
+            let id = add(&db, &secret, settings, None).await.unwrap();
+            let service = load(&db, &secret, id, "small".into()).await.unwrap();
+            let messages = [ChatMessage::new(ChatRole::User, "Any rooms?")];
+            let chat = Chat {
+                messages: &messages,
+                params: &ChatParams::default(),
+                tools: &[],
+                repeats: 0,
+            };
+            let call = chat_call(&service, &chat, Caller::Server);
+            let body: serde_json::Value =
+                serde_json::from_str(call.body.unwrap().expose()).unwrap();
+            assert_eq!(body["provider"]["zdr"], true, "{base_url}");
+            assert_eq!(body["provider"]["data_collection"], "deny");
+        }
+    }
+
+    #[test]
+    fn nearby_is_worked_out_from_where_an_address_leads() {
+        for (given, nearby) in [
+            ("https://openrouter.ai/api/v1", false),
+            ("http://ollama:11434/v1", true),
+            ("http://[::1]:8080/v1", true),
+            ("https://8.8.8.8", false),
+            // The same computer, written as one number.
+            ("https://134744072", false),
+            ("https://[::ffff:8.8.8.8]", false),
+        ] {
+            let url = stored(&address(given).unwrap()).unwrap();
+            assert_eq!(is_nearby(&url), nearby, "{given}");
+        }
+    }
+
+    #[test]
+    fn addresses_are_checked_and_written_one_way() {
+        for (given, kept) in [
+            (
+                "https://OpenRouter.ai/api/v1/",
+                "https://openrouter.ai/api/v1",
+            ),
+            ("https://api.anthropic.com", "https://api.anthropic.com"),
+            ("http://ollama:11434/v1", "http://ollama:11434/v1"),
+            ("http://192.168.1.20:8080", "http://192.168.1.20:8080"),
+            ("http://[::1]:8080/v1", "http://[::1]:8080/v1"),
+            ("http://2130706433:8080/v1", "http://127.0.0.1:8080/v1"),
+            (
+                "https://openrouter.ai./api/v1",
+                "https://openrouter.ai/api/v1",
+            ),
+            (
+                "http://host.docker.internal:1234/v1",
+                "http://host.docker.internal:1234/v1",
+            ),
+        ] {
+            assert_eq!(address(given), Ok(kept.to_owned()), "{given}");
+        }
+        for bad in [
+            "",
+            "openrouter.ai/api/v1",
+            "http://openrouter.ai/api/v1",
+            "http://8.8.8.8/v1",
+            "http://134744072/v1",
+            "http://0x08080808/v1",
+            "https://h.example:99999/v1",
+            "https://h.example/v1#part",
+            "http://169.254.169.254/latest",
+            "https://key@openrouter.ai",
+            "https://openrouter.ai/?key=1",
+            "ftp://ollama/v1",
+        ] {
+            assert!(address(bad).is_err(), "{bad}");
+        }
+    }
+}

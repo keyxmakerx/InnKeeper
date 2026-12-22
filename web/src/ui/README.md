@@ -10,6 +10,8 @@ part on one page at http://localhost:5176.
 - Give the part of a page that belongs to a scene a tint class (`tintClass`), and
   anything about one character a voice class (`voiceClass`). Then use `--acc` and
   `--voice`.
+- What stands on a picture stays dark in the light theme: give it the class
+  `darkroom`, not only `color-scheme`.
 - Below 640px wide is a phone.
 - Characters are shown in arches and scenes in rectangles. A character's model is
   always visible beside its name.
@@ -18,6 +20,7 @@ part on one page at http://localhost:5176.
 |---|---|
 | `Frame` | The app: navigation at the side, or along the bottom of a phone |
 | `TopFrame` | /admin, and pages before sign-in: a bar along the top |
+| `SceneShow` | Beside or above the form, before sign-in: painted scenes that move and take turns. `scenes.ts` says what moves in each |
 | `Button`, `IconButton` | Doing something. `href` makes a `Button` a link |
 | `TextField`, `TextArea`, `Select`, `Slider` | Fields, with label, hint and error |
 | `Field` | The label, hint and error around a control of your own |
@@ -39,7 +42,7 @@ Characters, lore, events and rules are all pieces:
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker` | Changing it |
-| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them |
+| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
 | `PlanEditor` | When an event starts and how it can end |
 | `SettingsForm` | Temperature and the like, from a table of rows |
 | `LongList` | Thousands of cards, drawing only those near the screen |
@@ -55,12 +58,41 @@ Everything is changed where it stands: no tabs, no second screen, no Save button
 - `PieceList` holds the rows, in a `Fold` when there are many. `open` is one id
   for the whole page, and that row unfolds as an `OpenPiece` with a `SideBlock`
   for each thing at the side. Rows out of sight stay on the page but are not
-  drawn, so that the browser's own search finds them.
+  drawn, so that the browser's own search finds them. `onnear` says when a row
+  is about to come on screen: decrypt its picture then, not all at once.
 - Keep one `History` for the page. Call `add` before each change, with a name for
   the place, and put an `UndoButton` with that name there. Only the one beside
   the last change shows.
 - `SavedNote` says when a change has not reached the server. `SharedNote` says
   that other stories use a piece too.
+
+## Playing a story
+
+`Stage` is for playing and `ReadBack` for reading the whole story, with the same
+people, stamp and message box. `e2e/gallery/Play.svelte` (`#play` in the gallery)
+puts them together, `#play-5`, `#play-8` and `#play-12` with more people, and
+`#play-cut` with a reply that reached the length limit, and `#play-fail` with an AI
+that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alone`, with a
+`Helper` that is `unseen`, because the message box opens it.
+
+| Part | For |
+|---|---|
+| `Said` | On the stage: one moment, with steps to earlier and later ones |
+| `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
+| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there |
+| `Message`, `StoryNote` | One message, and a quiet line that nobody says |
+| `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
+| `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it |
+| `TurnOrder` | Who speaks after whom, and the order for turn by turn. Give it to `Stage` as `order` and its name to `Compose` as `turns` |
+| `TalkSettings` | How many replies follow a message, the pause between them, and the limit when they talk by themselves |
+| `Rewrite` | On a reply: write it again, shorter or longer, as another version |
+| `Ledger` | What everyone is doing, wearing and feeling, in a wide `Dialog`. Give it `LedgerPage`s from `ledger.ts`, those who are here first. Whoever has `seen` is away. Every line can be corrected, locked, removed and allowed again. Clear `fresh` when it closes |
+| `LedgerNews` | After a round: what the Ledger took from it. Opens it |
+| `MarkPicker` | On a message: worth remembering, and why |
+| `Stamp` | Time and place, which people can correct |
+| `Ideas` | What the person could do next |
+| `Speech` | A message's words. Colours what is said aloud, and never makes a link or HTML |
+| `StoryShelf` | The newest stories, under the navigation on a computer |
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests
 check for contrast, labels and keyboard use in light and dark, on a computer and

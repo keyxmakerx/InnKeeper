@@ -1,0 +1,225 @@
+//! The roleplay engine. Values cross as JSON text, and `web/src/engine` gives
+//! them types. A failure throws the error as JSON text.
+
+use inn_engine::{
+    Aim, Audience, Card, ImportedChat, Lorebook, Macros, ModelRef, Roleplay, Room, Speaker,
+    Stretch, Turns,
+};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::wasm_bindgen;
+
+type Answer = Result<String, String>;
+
+fn read<T: DeserializeOwned>(json: &str) -> Result<T, String> {
+    // The parser's own message could quote the text.
+    serde_json::from_str(json).map_err(|_| "\"bad_input\"".to_owned())
+}
+
+fn write(value: &impl Serialize) -> Answer {
+    serde_json::to_string(value).map_err(|_| "\"bad_output\"".to_owned())
+}
+
+fn failed(error: impl Serialize) -> String {
+    write(&error).unwrap_or_else(|error| error)
+}
+
+#[wasm_bindgen(js_name = importCard)]
+pub fn import_card(file: &[u8]) -> Answer {
+    write(&Card::import(file).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = cardToJson)]
+pub fn card_to_json(card: &str) -> Result<Vec<u8>, String> {
+    Ok(read::<Card>(card)?.to_json())
+}
+
+#[wasm_bindgen(js_name = cardToPng)]
+pub fn card_to_png(card: &str, picture: &[u8]) -> Result<Vec<u8>, String> {
+    read::<Card>(card)?.to_png(picture).map_err(failed)
+}
+
+#[wasm_bindgen(js_name = importLorebook)]
+pub fn import_lorebook(file: &[u8]) -> Answer {
+    write(&Lorebook::from_json(file).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = lorebookToJson)]
+pub fn lorebook_to_json(book: &str) -> Result<Vec<u8>, String> {
+    Ok(read::<Lorebook>(book)?.to_json())
+}
+
+#[wasm_bindgen(js_name = importChat)]
+pub fn import_chat(file: &[u8]) -> Answer {
+    write(&ImportedChat::from_jsonl(file).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = nextTurn)]
+pub fn next_turn(scene: &str, turns: &str, stretch: &str, said: Option<String>) -> Answer {
+    write(&inn_engine::next_turn(
+        &read::<Roleplay>(scene)?,
+        read::<Turns>(turns)?,
+        read::<Stretch>(stretch)?,
+        said.as_deref(),
+    ))
+}
+
+#[wasm_bindgen]
+pub fn arrivals(scene: &str) -> Answer {
+    write(&inn_engine::arrivals(&read::<Roleplay>(scene)?))
+}
+
+/// `available` lists the models that can be used now.
+#[wasm_bindgen(js_name = chooseModel)]
+pub fn choose_model(settings: &str, available: &str) -> Answer {
+    let available: Vec<ModelRef> = read(available)?;
+    write(&inn_engine::choose_model(read(settings)?, &available))
+}
+
+/// Which services would read the text if `models` were used, and which of them
+/// the user has not allowed yet.
+#[wasm_bindgen]
+pub fn readers(models: &str, allowed: Vec<String>) -> Answer {
+    write(&inn_engine::readers(
+        &read::<Vec<ModelRef>>(models)?,
+        &allowed,
+    ))
+}
+
+#[derive(Deserialize)]
+struct Turn {
+    speaker: Speaker,
+    aim: Aim,
+    room: Room,
+}
+
+#[wasm_bindgen]
+pub fn window(scene: &str, turn: &str) -> Answer {
+    let turn: Turn = read(turn)?;
+    let scene: Roleplay = read(scene)?;
+    write(&inn_engine::window(&scene, turn.speaker, turn.aim, turn.room).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = buildPrompt)]
+pub fn build_prompt(scene: &str, turn: &str) -> Answer {
+    let turn: Turn = read(turn)?;
+    let scene: Roleplay = read(scene)?;
+    write(&inn_engine::build_prompt(&scene, turn.speaker, turn.aim, turn.room).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = tidyReply)]
+pub fn tidy_reply(reply: &str, speaker: &str, others: Vec<String>) -> String {
+    inn_engine::tidy_reply(reply, speaker, &others)
+}
+
+/// Fills in the placeholders of a greeting before it becomes a message.
+#[wasm_bindgen(js_name = fillPlaceholders)]
+pub fn fill_placeholders(text: &str, char: &str, user: &str, chat_seed: u32) -> String {
+    Macros {
+        char: char.to_owned(),
+        user: user.to_owned(),
+        turn_seed: chat_seed,
+        chat_seed,
+    }
+    .expand(text)
+}
+
+#[wasm_bindgen(js_name = estimateTokens)]
+pub fn estimate_tokens(text: &str) -> usize {
+    inn_engine::estimate_tokens(text)
+}
+
+/// Positions in the branch of the messages that may be sent to `audience`.
+#[wasm_bindgen(js_name = messagesFor)]
+pub fn messages_for(scene: &str, audience: &str) -> Answer {
+    let scene: Roleplay = read(scene)?;
+    let messages = scene.messages_for(read::<Audience>(audience)?);
+    write(&messages.map(|(at, _)| at).collect::<Vec<_>>())
+}
+
+#[wasm_bindgen(js_name = answersOutOfCharacter)]
+pub fn answers_out_of_character(scene: &str) -> Answer {
+    write(&read::<Roleplay>(scene)?.answers_out_of_character())
+}
+
+#[wasm_bindgen(js_name = typedOutOfCharacter)]
+pub fn typed_out_of_character(text: &str) -> Option<String> {
+    inn_engine::typed_out_of_character(text)
+}
+
+/// Takes the engine's own lines out of a story reply while it streams.
+#[wasm_bindgen]
+pub struct ReplyReader(inn_engine::ReplyReader);
+
+#[wasm_bindgen]
+impl ReplyReader {
+    #[wasm_bindgen(constructor)]
+    pub fn new(speaker: &str) -> Self {
+        Self(inn_engine::ReplyReader::new(speaker))
+    }
+
+    pub fn push(&mut self, piece: &str) -> String {
+        self.0.push(piece)
+    }
+
+    pub fn finish(self) -> Answer {
+        write(&self.0.finish())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_are_codes_and_never_quote_the_input() {
+        assert_eq!(import_card(b"MARKER"), Err("\"bad_json\"".into()));
+        assert_eq!(arrivals(r#"{"MARKER":1}"#), Err("\"bad_input\"".into()));
+        assert_eq!(card_to_png("MARKER", b""), Err("\"bad_input\"".into()));
+    }
+
+    #[test]
+    fn a_minimal_scene_from_the_page_is_enough() {
+        let id = "00000000-0000-0000-0000-000000000001";
+        let scene = format!(
+            r#"{{"style":"cast","persona":{{"id":"{id}","name":"Sam"}},"chat_seed":1,"turn_seed":2,
+                "cast":[{{"id":"{id}","card":{{"name":"Ilse"}},"place":"stage"}}],
+                "branch":[{{"id":"{id}","from":"user","name":"Sam","present":"unknown","text":"Hello."}},
+                    {{"id":"{id}","from":{{"character":"{id}"}},"name":"Ilse","present":{{"known":["{id}"]}},"text":"Hm."}}]}}"#
+        );
+        let turn = |context| {
+            format!(
+                r#"{{"speaker":{{"character":"{id}"}},"aim":"reply","room":{{"context":{context},"reply":100}}}}"#
+            )
+        };
+        let prompt: serde_json::Value =
+            serde_json::from_str(&build_prompt(&scene, &turn(4000)).unwrap()).unwrap();
+        assert_eq!(prompt["messages"][0]["role"], "system");
+        let error = build_prompt(&scene, &turn(150)).unwrap_err();
+        assert!(error.starts_with(r#"{"too_long":{"needed":"#), "{error}");
+        let forgotten = scene.replace(r#""present":"unknown","#, "");
+        assert_eq!(arrivals(&forgotten), Err("\"bad_input\"".into()));
+        let next = next_turn(
+            &scene,
+            r#"{"order":"natural","most":3}"#,
+            r#"{"replies":0}"#,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            next,
+            format!(r#"{{"speak":{{"speaker":{{"character":"{id}"}},"more":true}}}}"#)
+        );
+    }
+
+    #[test]
+    fn unset_models_may_be_left_out() {
+        let settings =
+            r#"{"group":{"service":"a","model":"x"},"user":{"service":"b","model":"y"}}"#;
+        assert_eq!(
+            choose_model(settings, r#"[{"service":"b","model":"y"}]"#).unwrap(),
+            r#"{"model":{"service":"b","model":"y"},"source":"user","passed_over":["group"]}"#
+        );
+        assert_eq!(choose_model(settings, "[]").unwrap(), "null");
+    }
+}

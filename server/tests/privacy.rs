@@ -18,16 +18,24 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, Inn, ORIGIN, blob, inn, key, sign_up_body};
-use innkeeper_server::auth::invites;
+use common::{
+    Browser, Inn, ORIGIN, blob, inn, key, service, set_up_admin, sign_up_body, totp, user,
+};
+use http_body_util::BodyExt;
+use inn_protocol::SEALED_OVERHEAD;
+use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 const MARK: &str = "zebra-marker-7731";
 const EMAIL_MARK: &str = "heron-marker-5502";
-/// Inside the sign-in half of a password.
+/// Inside the sign-in half of a password, and inside an admin's password.
 const PROOF_MARK: &str = "otter-marker-4410";
+/// The admin's key for an AI service.
+const SERVICE_KEY: &str = "sk-walrus-5520";
+
+const ADDRESS: &str = "203.0.113.77";
 
 /// In what someone publishes, which may be stored but not logged.
 const PUBLIC_MARK: &str = "badger-marker-2264";
@@ -85,6 +93,56 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         }
     }
 
+    // The relay: a reply, and a refusal, that both quote the prompt.
+    let user = &user(&inn).await;
+    for (status, reply) in [
+        (
+            200,
+            format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{MARK}\"}},\"finish_reason\":\"stop\"}}]}}\n\ndata: [DONE]\n\n"
+            ),
+        ),
+        (200, format!("data: {{\"broken {MARK}\n\n")),
+        (
+            400,
+            format!("{{\"error\":{{\"message\":\"cannot answer: {MARK}\"}}}}"),
+        ),
+        (500, format!("<p>{MARK}</p>")),
+        // Refused for its content, at once and in the middle.
+        (
+            400,
+            "{\"error\":{\"code\":\"content_filter\",\"message\":\"no\"}}".into(),
+        ),
+        (
+            200,
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\n".into(),
+        ),
+    ] {
+        let fake = service::start(status, reply.clone()).await;
+        let model = service::offer(&inn, &fake, SERVICE_KEY).await;
+        let body = service::chat_body(&model, MARK);
+        let request = service::request(user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        let answer = String::from_utf8(answer.to_vec()).unwrap();
+        // Proves the text really went out and came back.
+        assert!(fake.last_body().contains(MARK));
+        if reply.contains("content_filter") {
+            assert!(answer.contains("\"refused\""));
+        } else if reply.contains("choices") {
+            assert!(answer.contains(MARK));
+        }
+    }
+    let broken = service::request(user, format!("{{\"model\":\"{MARK}\"}}"));
+    inn.app.clone().oneshot(broken).await.unwrap();
+
+    let models = Request::get(format!("/api/relay/models?q={MARK}"))
+        .header(header::COOKIE, &user.cookie)
+        .body(Body::from(MARK))
+        .unwrap();
+    let response = inn.app.clone().oneshot(models).await.unwrap();
+    assert_eq!(response.status(), 200);
+
     for path in ["/api/health", "/admin/api/health"] {
         let request = Request::builder()
             .uri(format!("{path}?q={MARK}"))
@@ -95,27 +153,167 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         let response = inn.app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), 200, "{path}");
     }
-    refused_account_calls(&mut Browser::new(&inn)).await;
+    refused_account_calls(&mut from_afar(Browser::new(&inn))).await;
     real_account_calls(&inn).await;
     library_calls(&inn).await;
+    refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
+    real_admin_calls(&inn).await;
+
+    // The record store, as a signed-in user. Text that skipped the vault must be
+    // turned away, and ids must stay out of the log.
+    let app = inn.signed_in().await;
+    let id = Uuid::new_v4();
+    let write = |blob: &[u8]| {
+        json!({ "writes": [{
+            "id": id, "collection": "message", "parent": null, "base_version": 0,
+            "blob": BASE64_STANDARD.encode(blob),
+        }]})
+        .to_string()
+        .into_bytes()
+    };
+    let sealed = [0x21; SEALED_OVERHEAD + 256];
+    let long = MARK.repeat(5000);
+    let ids = id.to_string();
+    let query = json!({ "collection": "chat", "parent": id, "before": null, "limit": null });
+    for (method, path, picture, body, status) in [
+        ("GET", "/api/records/changes", MARK, vec![], 200),
+        (
+            "GET",
+            "/api/records/changes?since=zebra-marker-7731",
+            MARK,
+            vec![],
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/list",
+            MARK,
+            json!({ "parent": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/list",
+            MARK,
+            query.to_string().into(),
+            200,
+        ),
+        ("POST", "/api/records/batch", MARK, MARK.into(), 400),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            json!({ "writes": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(MARK.as_bytes()),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(long.as_bytes()),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(&long.as_bytes()[..SEALED_OVERHEAD + 256]),
+            400,
+        ),
+        ("POST", "/api/records/batch", MARK, write(&sealed), 204),
+        ("POST", "/api/records/batch", MARK, write(&sealed), 409),
+        ("PUT", "/api/blobs", MARK, sealed.to_vec(), 400),
+        ("PUT", "/api/blobs", &ids, long.clone().into(), 400),
+        ("PUT", "/api/blobs", &ids, sealed.to_vec(), 204),
+        (
+            "POST",
+            "/api/blobs/get",
+            MARK,
+            json!({ "id": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/blobs/get",
+            MARK,
+            json!({ "id": id }).to_string().into(),
+            200,
+        ),
+        (
+            "POST",
+            "/api/blobs/delete",
+            MARK,
+            json!({ "id": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/blobs/delete",
+            MARK,
+            json!({ "id": id }).to_string().into(),
+            204,
+        ),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::ORIGIN, ORIGIN)
+            .header("x-picture-id", picture)
+            .header("x-record-id", &ids)
+            .body(Body::from(body))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status, "{method} {path}");
+    }
 
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
-    for mark in [MARK, EMAIL_MARK, PROOF_MARK, PUBLIC_MARK] {
+    assert!(logged.contains("an AI service failed"));
+    // Not even that a service refused a chat for its content.
+    assert!(!logged.to_lowercase().contains("refused"));
+    for mark in [
+        MARK,
+        EMAIL_MARK,
+        PROOF_MARK,
+        SERVICE_KEY,
+        ADDRESS,
+        PUBLIC_MARK,
+        &ids,
+        &id.simple().to_string(),
+    ] {
         common::leaks::assert_absent("the log", logged.as_bytes(), mark);
     }
     common::routes::assert_all_answered(&logged);
+    // The one secret that may be logged, and only once.
+    let links: Vec<_> = logged.lines().filter(|l| l.contains("#setup=")).collect();
+    assert_eq!(links.len(), 1, "only the first start may log a setup link");
+    let code = links[0].split("#setup=").nth(1).unwrap().trim();
+    assert_eq!(code.len(), 43);
+    assert_eq!(logged.matches(code).count(), 1);
 
     let data: PathBuf = inn.dir.path().join("data");
     for entry in fs::read_dir(data).unwrap() {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap();
         // An email may be stored. What someone writes may not, and neither may
-        // the half of a password that signs in.
-        for mark in [MARK, PROOF_MARK] {
+        // the half of a password that signs in, or a visitor's address.
+        for mark in [MARK, PROOF_MARK, SERVICE_KEY, ADDRESS] {
             common::leaks::assert_absent(&path.display().to_string(), &bytes, mark);
         }
     }
+}
+
+/// A browser whose address the proxy reports, so that the server knows it.
+fn from_afar(mut browser: Browser) -> Browser {
+    browser.address = Some(ADDRESS.into());
+    browser
 }
 
 /// Every accounts route that reads a body, with the mark in each field.
@@ -158,19 +356,23 @@ async fn real_account_calls(inn: &Inn) {
         assert!((200..300).contains(&status), "{path} answered {status}");
         answer
     };
-    let mut browser = Browser::new(inn);
-    let invite = invites::create(&inn.db).await.unwrap();
+    let mut browser = from_afar(Browser::new(inn));
+    let invite = invites::create(&inn.db, "").await.unwrap();
     post(&mut browser, "invite", json!({ "invite": invite.expose() })).await;
     let mut sign_up = sign_up_body(invite.expose(), &email);
     sign_up["password"]["proof"] = proof.clone().into();
     let account = post(&mut browser, "sign-up", sign_up).await;
-    let vault: Uuid = account["vault"].as_str().unwrap().parse().unwrap();
+    let vault: Uuid = account["account"]["vault"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     // Again as a signed-in user, whose bodies are read further.
     refused_account_calls(&mut browser).await;
 
     post(&mut browser, "password/hint", json!({ "email": email })).await;
     let sign_in = json!({ "email": email, "proof": proof, "trust_device": true });
-    let mut other = Browser::new(inn);
+    let mut other = from_afar(Browser::new(inn));
     post(&mut other, "password/sign-in", sign_in.clone()).await;
     let answer = browser.get("/api/auth/sessions").await;
     assert_eq!(answer.0, 200);
@@ -206,7 +408,7 @@ async fn real_account_calls(inn: &Inn) {
         browser.post("/api/auth/password/sign-in", wrong).await.0,
         401
     );
-    let invite = invites::create(&inn.db).await.unwrap();
+    let invite = invites::create(&inn.db, "").await.unwrap();
     let taken = sign_up_body(invite.expose(), &email);
     assert_eq!(browser.post("/api/auth/sign-up", taken).await.0, 409);
 }
@@ -215,7 +417,7 @@ async fn real_account_calls(inn: &Inn) {
 /// with the mark for published text.
 async fn library_calls(inn: &Inn) {
     let mut reader = Browser::new(inn);
-    let invite = invites::create(&inn.db).await.unwrap();
+    let invite = invites::create(&inn.db, "").await.unwrap();
     let body = sign_up_body(invite.expose(), "reader@inn.example");
     assert_eq!(reader.post("/api/auth/sign-up", body).await.0, 200);
 
@@ -286,4 +488,161 @@ async fn library_calls(inn: &Inn) {
         let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
         assert!((200..300).contains(&status), "{path} answered {status}");
     }
+}
+
+/// Every admin route that reads a body, with the mark in each field.
+async fn refused_admin_calls(desk: &mut Browser) {
+    for route in [
+        "setup/start",
+        "setup/finish",
+        "sign-in",
+        "confirm",
+        "notices/read",
+        "admins/remove",
+    ] {
+        // The second email gets further before it is refused.
+        for email in [MARK, "nobody@desk.example"] {
+            let body = json!({
+                "code": MARK, "email": email, "password": format!("{MARK}-password"),
+                "totp": MARK, "up_to": MARK,
+            });
+            let path = format!("/admin/api/auth/{route}");
+            let status = desk.post(&path, body).await.0;
+            assert!((400..500).contains(&status), "{path}");
+        }
+    }
+}
+
+/// Every admin route used for real. The server does see an admin's password,
+/// so that is marked too.
+async fn real_admin_calls(inn: &Inn) {
+    let email = format!("{EMAIL_MARK}@desk.example");
+    let password = format!("{PROOF_MARK} in the window");
+    let post = async |desk: &mut Browser, path: &str, mut body: Value| {
+        body["note"] = MARK.into();
+        let (status, answer) = desk.post(&format!("/admin/api/auth/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+        answer
+    };
+    // This is the link that may be logged. The next code replaces it.
+    admin::announce_setup(&inn.state, "https://desk.example")
+        .await
+        .unwrap();
+    let code = admin::new_setup_code(&inn.state).await.unwrap();
+    let mut desk = from_afar(Browser::admin(inn));
+    let start = json!({ "code": code.expose() });
+    let start = post(&mut desk, "setup/start", start).await;
+    let secret = start["secret"].as_str().unwrap();
+    let finish = json!({
+        "code": code.expose(), "email": email, "password": password, "totp": totp(secret, 0),
+    });
+    post(&mut desk, "setup/finish", finish).await;
+    refused_admin_calls(&mut desk).await;
+
+    assert_eq!(desk.get("/admin/api/auth/session").await.0, 200);
+    let confirm = json!({ "password": password, "totp": totp(secret, 30) });
+    post(&mut desk, "confirm", confirm).await;
+    post(&mut desk, "notices/read", json!({ "up_to": 0 })).await;
+    post(&mut desk, "sign-out", json!({})).await;
+
+    // Codes work once, so let the last one work again.
+    sqlx::query("UPDATE admins SET totp_step = 0")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let mut sign_in = json!({ "email": email, "password": password, "totp": totp(secret, 0) });
+    post(&mut desk, "sign-in", sign_in.clone()).await;
+    let other = format!("other-{EMAIL_MARK}@desk.example");
+    set_up_admin(inn, &mut Browser::admin(inn), &other).await;
+    let (status, admins) = desk.get("/admin/api/auth/admins").await;
+    assert_eq!(status, 200);
+    let mut admins = admins.as_array().unwrap().iter();
+    let other = admins.find(|a| a["you"] == false).unwrap();
+    post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
+    use_people(&mut desk).await;
+    use_services(&mut desk).await;
+    let change = json!({ "password": format!("{PROOF_MARK} by the door") });
+    post(&mut desk, "password/change", change).await;
+    post(&mut desk, "sessions/end-others", json!({})).await;
+    sign_in["totp"] = "000000".into();
+    let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
+    assert_eq!(refused, 401);
+}
+
+/// AI services. An admin chose the names and the address, so they may be in the
+/// database, but like emails they stay out of the log. A key may be in neither.
+async fn use_services(desk: &mut Browser) {
+    let list = json!({ "data": [{ "id": EMAIL_MARK }], "note": MARK });
+    let fake = service::start(200, list.to_string()).await;
+    let settings = json!({
+        "name": EMAIL_MARK, "kind": "openai_compatible",
+        "base_url": format!("{}/{EMAIL_MARK}", fake.address),
+    });
+    let model = json!({
+        "model": EMAIL_MARK, "name": EMAIL_MARK, "context_tokens": null,
+        "explicit_allowed": true, "tools": true, "enabled": true,
+    });
+    let mut bad = settings.clone();
+    bad["base_url"] = format!("ftp://{MARK}").into();
+    for (path, body) in [
+        ("services", json!({ "settings": bad, "key": SERVICE_KEY })),
+        (
+            "services",
+            json!({ "settings": settings, "key": format!("{SERVICE_KEY} {MARK}") }),
+        ),
+        ("services/change", json!({ "id": MARK })),
+        ("models", json!({ "service": MARK })),
+    ] {
+        let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
+        assert_eq!(status, 400, "{path}");
+    }
+
+    let mut post = async |path: &str, mut body: Value| {
+        body["note"] = MARK.into();
+        let (status, answer) = desk.post(&format!("/admin/api/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+        answer
+    };
+    let id = post(
+        "services",
+        json!({ "settings": settings, "key": SERVICE_KEY }),
+    )
+    .await["id"]
+        .take();
+    let key = json!({ "type": "set", "key": SERVICE_KEY });
+    let change = json!({ "id": id, "settings": settings, "key": key });
+    post("services/change", change).await;
+    let found = post("services/available", json!({ "id": id })).await;
+    assert_eq!(found["models"][0]["model"], EMAIL_MARK);
+    let added = post("models", json!({ "service": id, "settings": model })).await;
+    let change = json!({ "id": added["id"], "settings": model });
+    post("models/change", change).await;
+    post("models/remove", json!({ "id": added["id"] })).await;
+    post("services/remove", json!({ "id": id })).await;
+    assert_eq!(desk.get("/admin/api/services").await.0, 200);
+}
+
+/// Invites and users, with marks in the note and in the user's email. The
+/// link's secret must not reach the log either.
+async fn use_people(desk: &mut Browser) {
+    let long = json!({ "note": MARK.repeat(4) });
+    for (path, body) in [
+        ("invites", long),
+        ("invites", json!({ "note": [MARK] })),
+        ("invites/cancel", json!({ "id": MARK })),
+    ] {
+        let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
+        assert_eq!(status, 400, "{path}");
+    }
+    // Admins read notes, so like emails they may be in the database.
+    let body = json!({ "note": EMAIL_MARK });
+    assert_eq!(desk.post("/admin/api/invites", body).await.0, 200);
+    let (status, open) = desk.get("/admin/api/invites").await;
+    assert_eq!(status, 200);
+    let cancel = json!({ "id": open[0]["id"], "note": MARK });
+    let status = desk.post("/admin/api/invites/cancel", cancel).await.0;
+    assert_eq!(status, 204);
+    let (status, users) = desk.get("/admin/api/users").await;
+    assert_eq!(status, 200);
+    assert!(users.to_string().contains(EMAIL_MARK));
 }

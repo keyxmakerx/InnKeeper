@@ -43,42 +43,7 @@ pub struct HttpCall {
     pub body: Option<Private<String>>,
 }
 
-/// Settings a model refuses outright are left out of its requests. Screens use
-/// this to say so instead of showing a control that does nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Accepts {
-    /// `temperature` and `top_p`.
-    pub sampling: bool,
-    pub stop: bool,
-}
-
 impl Service {
-    pub fn accepts(&self) -> Accepts {
-        let model = self.model.expose().as_str();
-        match self.kind {
-            ProviderKind::Anthropic => Accepts {
-                sampling: !model.starts_with("claude-") || older_claude(model),
-                stop: true,
-            },
-            // Reasoning models answer 400 to these. The older families are a
-            // closed list, so unknown names count as reasoning models.
-            ProviderKind::OpenaiCompatible if self.is_at("api.openai.com") => {
-                let name = model.strip_prefix("ft:").unwrap_or(model);
-                let older = ["gpt-3.5", "gpt-4", "chatgpt-"]
-                    .iter()
-                    .any(|family| name.starts_with(family));
-                Accepts {
-                    sampling: older,
-                    stop: older,
-                }
-            }
-            ProviderKind::OpenaiCompatible | ProviderKind::Gemini => Accepts {
-                sampling: true,
-                stop: true,
-            },
-        }
-    }
-
     pub(crate) fn url(&self, path: &str) -> Private<String> {
         let base = self.base_url.expose().trim().trim_end_matches('/');
         Private::new(format!("{base}{path}"))
@@ -116,28 +81,11 @@ impl Service {
         let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
         let name = authority.rsplit('@').next().unwrap_or_default();
         let name = name.split(':').next().unwrap_or_default();
+        // A dot at the end names the same computer.
+        let name = name.strip_suffix('.').unwrap_or(name);
         name.strip_suffix(host)
             .is_some_and(|before| before.is_empty() || before.ends_with('.'))
     }
-}
-
-/// Claude 4.6 and earlier take sampling settings. Everything since refuses
-/// them, so an unknown name counts as new.
-fn older_claude(model: &str) -> bool {
-    if model.starts_with("claude-3") {
-        return true;
-    }
-    ["claude-haiku-4", "claude-sonnet-4", "claude-opus-4"]
-        .iter()
-        .filter_map(|family| model.strip_prefix(family))
-        .any(|rest| {
-            let minor = rest.strip_prefix('-').and_then(|r| r.split('-').next());
-            match minor {
-                None => rest.is_empty(),
-                // A date, as in claude-sonnet-4-20250514, is version 4.0.
-                Some(minor) => minor.len() == 8 || matches!(minor, "0" | "1" | "5" | "6"),
-            }
-        })
 }
 
 #[cfg(test)]
@@ -164,6 +112,7 @@ mod tests {
             "https://OpenRouter.ai:443/api/v1",
             "https://www.openrouter.ai",
             "https://user@openrouter.ai/",
+            "https://openrouter.ai./api/v1",
         ] {
             assert!(at(yes), "{yes}");
         }
@@ -174,46 +123,6 @@ mod tests {
             "https://openrouter.ai@example.com/",
         ] {
             assert!(!at(no), "{no}");
-        }
-    }
-
-    #[test]
-    fn sampling_goes_only_to_models_that_take_it() {
-        for (kind, url, model, sampling) in [
-            (ProviderKind::Anthropic, "", "claude-haiku-4-5", true),
-            (
-                ProviderKind::Anthropic,
-                "",
-                "claude-sonnet-4-20250514",
-                true,
-            ),
-            (ProviderKind::Anthropic, "", "claude-opus-4-6", true),
-            (ProviderKind::Anthropic, "", "claude-opus-4-7", false),
-            (ProviderKind::Anthropic, "", "claude-opus-5-6", false),
-            (ProviderKind::Anthropic, "", "claude-haiku-5-5", false),
-            (ProviderKind::Anthropic, "", "claude-future-9", false),
-            (
-                ProviderKind::OpenaiCompatible,
-                "https://api.openai.com/v1",
-                "gpt-4o",
-                true,
-            ),
-            (
-                ProviderKind::OpenaiCompatible,
-                "https://api.openai.com/v1",
-                "gpt-6-luna",
-                false,
-            ),
-            (
-                ProviderKind::OpenaiCompatible,
-                "http://localhost:11434/v1",
-                "gpt-oss",
-                true,
-            ),
-            (ProviderKind::Gemini, "", "gemini-3.8-flash", true),
-        ] {
-            let accepts = service(kind, url, model).accepts();
-            assert_eq!(accepts.sampling, sampling, "{model}");
         }
     }
 

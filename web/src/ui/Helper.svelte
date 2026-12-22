@@ -7,12 +7,14 @@
     open?: boolean;
     /** What the assistant is called. */
     title: string;
+    /** No button of its own: the page has one, such as in the message box. */
+    unseen?: boolean;
     children: Snippet;
     /** Stays put at the bottom, such as the box to write in. */
     foot?: Snippet;
   };
 
-  let { open = $bindable(false), title, children, foot }: Props = $props();
+  let { open = $bindable(false), title, unseen = false, children, foot }: Props = $props();
 
   const id = $props.id();
   // Matches the width below which Frame puts its navigation at the bottom.
@@ -20,7 +22,7 @@
   const FAR = 60;
 
   let panel: HTMLDialogElement;
-  let opener: HTMLButtonElement;
+  let opener = $state<HTMLButtonElement>();
   let start: number | undefined;
   let dragged = false;
 
@@ -39,7 +41,7 @@
     open = false;
     panel.style.translate = "";
     await tick();
-    if (document.activeElement === document.body) opener.focus();
+    if (document.activeElement === document.body) opener?.focus();
   }
 
   function down(event: PointerEvent) {
@@ -68,27 +70,28 @@
   }
 </script>
 
-<button
-  bind:this={opener}
-  type="button"
-  class="opener"
-  aria-expanded={open}
-  aria-controls="{id}-panel"
-  aria-label="Ask {title}"
-  onpointerdown={down}
-  onpointermove={pull}
-  onpointerup={() => (start = undefined)}
-  onpointercancel={() => (start = undefined)}
-  onclick={() => {
-    // The end of a pull is also a click.
-    if (!dragged) open = !open;
-    dragged = false;
-  }}
->
-  <span class="grip"></span>
-  <span class="lamp"><Icon name="lamp" size={32} /></span>
-  <span class="word"><Icon name="lamp" />Ask {title}</span>
-</button>
+{#if !unseen}
+  <button
+    bind:this={opener}
+    type="button"
+    class="opener"
+    aria-expanded={open}
+    aria-controls="{id}-panel"
+    aria-label="Ask {title}"
+    onpointerdown={down}
+    onpointermove={pull}
+    onpointerup={() => (start = undefined)}
+    onpointercancel={() => (start = undefined)}
+    onclick={() => {
+      // The end of a pull is also a click.
+      if (!dragged) open = !open;
+      dragged = false;
+    }}
+  >
+    <span class="lamp"><Icon name="lamp" size={32} /></span>
+    <span class="word">Ask</span>
+  </button>
+{/if}
 
 <dialog
   bind:this={panel}
@@ -148,7 +151,6 @@
   .opener:hover {
     background: color-mix(in srgb, var(--brass) 85%, white);
   }
-  .opener .grip,
   .word,
   .handle {
     display: none;
@@ -228,41 +230,46 @@
   }
 
   @media (max-width: 640px) {
+    /* In the middle of the navigation, in the gap that Frame leaves. */
     .opener {
-      position: relative;
-      inset: auto;
-      display: block;
-      width: 100%;
-      height: 50px;
-      padding-top: 7px;
-      border-top: 1px solid var(--line);
-      border-radius: 0;
-      background: var(--drawer);
+      right: auto;
+      bottom: env(safe-area-inset-bottom);
+      left: 40%;
+      display: grid;
+      align-content: end;
+      justify-items: center;
+      width: 20%;
+      height: 70px;
+      padding-bottom: 7px;
+      background: none;
       box-shadow: none;
-      color: var(--acc);
+      color: var(--lamplight);
       touch-action: none;
     }
     .opener:hover {
-      background: var(--drawer);
+      background: none;
     }
     .opener:focus-visible {
+      outline-color: var(--lamplight);
       outline-offset: -3px;
     }
-    .opener .grip,
     .handle {
       display: block;
     }
     .lamp {
-      display: none;
+      place-items: center;
+      width: 50px;
+      height: 46px;
+      border-radius: 30px 30px 7px 7px;
+      background: var(--brass);
+      box-shadow: 0 0 0 4px var(--wine);
+      color: var(--onbrass);
     }
     .word {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      margin-top: 5px;
-      font-size: 15px;
+      display: block;
+      font-size: 13px;
       font-weight: 600;
+      line-height: 1.2;
     }
     .handle {
       padding: 12px 0 8px;

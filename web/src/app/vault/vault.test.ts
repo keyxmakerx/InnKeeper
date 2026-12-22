@@ -7,6 +7,7 @@ import { checked } from "./core";
 import {
   addUnlocker,
   createVault,
+  dropUnlocker,
   enterPassword,
   newPassword,
   newRecoveryCode,
@@ -295,6 +296,9 @@ test("an open vault never holds a key that can be read", async () => {
   expect(made).toHaveLength(4);
   expect(made.map((key) => key.extractable)).toEqual([false, false, false, false]);
 
+  // It cannot encrypt, because AES-GCM answers would help forge records later.
+  expect(made.map((key) => key.usages)).toContainEqual(["sign"]);
+
   const readable = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, [
     "encrypt",
   ]);
@@ -354,4 +358,29 @@ test("text and recovery codes do not linger in the core's memory", async () => {
   expect(lingers(words.slice(100, 300))).toBe(false);
   expect(text(await vault.open(PLACE, blob))).toBe(words);
   expect(lingers(words.slice(100, 300))).toBe(false);
+});
+
+test("a lock that comes while a vault is opening still counts", async () => {
+  const { unlocker } = await newRecoveryCode();
+  const { copies } = await createVault([unlocker]);
+  for (const open of [() => openVault(copies[0]!, unlocker), () => createVault([unlocker])]) {
+    const opening = open();
+    lockAllTabs();
+    await expect(opening).rejects.toMatchObject({ code: "locked" });
+  }
+});
+
+test("locking one person's vault leaves another's open", async () => {
+  const [ada, ben] = [await newRecoveryCode(), await newRecoveryCode()];
+  const { vault: hers } = await createVault([ada.unlocker]);
+  const { vault: his } = await createVault([ben.unlocker]);
+  lockAllTabs([hers.id]);
+  expect([hers.locked, his.locked]).toEqual([true, false]);
+});
+
+test("a dropped unlocker opens nothing", async () => {
+  const { unlocker } = await newRecoveryCode();
+  const { copies } = await createVault([unlocker]);
+  dropUnlocker(unlocker);
+  await expect(openVault(copies[0]!, unlocker)).rejects.toMatchObject({ code: "locked" });
 });

@@ -1,0 +1,191 @@
+<script lang="ts" module>
+  // Carried from one page to the next, so that the scene does not start over.
+  let latest = 0;
+</script>
+
+<script lang="ts">
+  import { onMount, type Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
+  import { playScenes, type Show } from "./scene-paint";
+  import { scenes } from "./scenes";
+
+  type Props = {
+    /** Stands at the top, such as the `Brand`. */
+    top?: Snippet;
+    /** Stands on the picture, above the choice of scene. */
+    children: Snippet;
+  };
+
+  let { top, children }: Props = $props();
+
+  let canvas = $state<HTMLCanvasElement>();
+  let number = $state(latest);
+  let moving = $state(false);
+  let show = $state.raw<Show>();
+  const scene = $derived(scenes[number]!);
+
+  onMount(() => {
+    let gone = false;
+    moving = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    playScenes(canvas!, scenes, { first: number, moving, onscene: seen, onlost: () => (show = undefined) }).then(
+      (found) => {
+        if (gone) found?.stop();
+        else show = found;
+      },
+      // The still picture is there without it.
+      () => {},
+    );
+    return () => {
+      gone = true;
+      show?.stop();
+    };
+  });
+
+  function seen(next: number) {
+    number = latest = next;
+  }
+
+  function pick(next: number) {
+    if (!show) return seen(next);
+    show.go(next).catch(() => {});
+  }
+
+  function pause() {
+    moving = !moving;
+    show?.move(moving);
+  }
+</script>
+
+<!-- Painted scenes that move and take turns. Always dark, because words stand on the picture. -->
+<div class="show darkroom">
+  <img src={scene.src} alt="" style:object-position="{scene.focus * 100}% 50%" />
+  <canvas bind:this={canvas} class={{ ready: show }} aria-hidden="true"></canvas>
+  <div class="shade">
+    <div class="top">{@render top?.()}</div>
+    <div class="words">
+      {@render children()}
+      <div class="pick" role="group" aria-label="Scene">
+        {#each scenes as one, index (one.src)}
+          <button
+            type="button"
+            class="door"
+            aria-label={one.name}
+            title={one.name}
+            aria-pressed={index === number}
+            onclick={() => pick(index)}><img src={one.small} alt="" /></button
+          >
+        {/each}
+        {#if show}
+          <button
+            type="button"
+            class="pause"
+            aria-label={moving ? "Pause the scenes" : "Play the scenes"}
+            onclick={pause}><Icon name={moving ? "pause" : "play"} /></button
+          >
+        {/if}
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .show {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+    background: #160b10;
+    color: var(--onwine);
+  }
+  .show > img,
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  canvas {
+    visibility: hidden;
+  }
+  .ready {
+    visibility: visible;
+  }
+  .shade {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: linear-gradient(#160b10b3, #160b1000 22%, #160b1000 44%, #160b10d9 74%, #160b10eb);
+  }
+  .top {
+    padding: 30px 40px;
+  }
+  .words {
+    margin-top: auto;
+    padding: 0 40px 32px;
+    text-shadow: 0 1px 8px #000;
+  }
+  .pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 10px;
+    margin-top: 20px;
+  }
+  .door {
+    overflow: hidden;
+    width: 46px;
+    height: 54px;
+    border: 2px solid #ffffff80;
+    border-radius: 30px 30px 4px 4px;
+  }
+  .door img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.75;
+  }
+  .door:hover img,
+  [aria-pressed="true"] img {
+    opacity: 1;
+  }
+  [aria-pressed="true"] {
+    border-color: var(--lamplight);
+    box-shadow: 0 0 0 2px var(--lamplight);
+  }
+  .pause {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: 4px;
+    border: 2px solid #ffffff80;
+    border-radius: var(--r);
+    background: #0009;
+    color: #fff;
+  }
+  .pause:hover {
+    background: #000c;
+  }
+  button:focus-visible {
+    outline-color: #fff;
+    outline-offset: 3px;
+  }
+  @media (max-width: 820px) {
+    .top {
+      padding: 14px 16px;
+    }
+    .words {
+      padding: 0 16px 16px;
+    }
+    .pick {
+      gap: 9px;
+      margin-top: 12px;
+    }
+    .door {
+      width: 44px;
+      height: 48px;
+    }
+  }
+</style>

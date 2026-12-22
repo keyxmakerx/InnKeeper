@@ -2,18 +2,34 @@
 
 pub mod leaks;
 pub mod routes;
+pub mod service;
 
-use std::{collections::BTreeMap, fs};
+use std::{
+    collections::BTreeMap,
+    fs,
+    net::SocketAddr,
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use axum::{
     Router,
     body::Body,
-    http::{HeaderMap, Method, Request, header},
+    extract::ConnectInfo,
+    http::{HeaderMap, HeaderValue, Method, Request, header},
+    middleware::map_request,
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
 use innkeeper_server::{
-    AppState, auth::Auth, config::Config, db, routers, secret::ServerSecret, uploads::Uploads,
+    AppState,
+    auth::{Auth, admin, invites},
+    config::{Config, Network},
+    db,
+    relay::Relay,
+    routers,
+    secret::ServerSecret,
+    uploads::Uploads,
 };
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -24,11 +40,37 @@ use uuid::Uuid;
 pub const ORIGIN: &str = "https://inn.example";
 pub const ADMIN_ORIGIN: &str = "https://desk.example";
 
+/// Small, so that a test can fill it.
+pub const USER_STORAGE: u64 = 20 << 20;
+
 pub struct Inn {
     pub app: Router,
     pub admin: Option<Router>,
+    pub state: AppState,
     pub db: SqlitePool,
     pub dir: TempDir,
+}
+
+impl Inn {
+    /// Signs up someone new and returns the app as their browser reaches it, with
+    /// their real session on every request.
+    pub async fn signed_in(&self) -> Router {
+        let invite = invites::create(&self.db, "").await.unwrap().into_inner();
+        let email = format!("{}@inn.example", Uuid::new_v4().simple());
+        let mut browser = Browser::new(self);
+        let body = sign_up_body(&invite, &email);
+        let (status, _) = browser.post("/api/auth/sign-up", body).await;
+        assert_eq!(status, 200);
+        let cookies = HeaderValue::from_str(&browser.cookies()).unwrap();
+        self.app
+            .clone()
+            .layer(map_request(move |mut request: Request<Body>| {
+                request
+                    .headers_mut()
+                    .insert(header::COOKIE, cookies.clone());
+                async { request }
+            }))
+    }
 }
 
 pub async fn inn(separate_admin: bool) -> Inn {
@@ -49,8 +91,10 @@ pub async fn inn(separate_admin: bool) -> Inn {
         origin: ORIGIN.into(),
         admin_origin: ADMIN_ORIGIN.into(),
         extra_ai_origins: vec!["https://llm.example".into()],
+        trusted_proxy: vec![Network::parse("172.16.0.0/12").unwrap()],
         secret_file: data_dir.join("server.secret"),
         data_dir: data_dir.clone(),
+        user_storage: USER_STORAGE,
         web_dir,
     };
     let secret = ServerSecret::load_or_create(&config.secret_file).unwrap();
@@ -59,14 +103,41 @@ pub async fn inn(separate_admin: bool) -> Inn {
         auth: Auth::new(&config, &secret),
         uploads: Uploads::default(),
         secret,
+        relay: Relay::new().unwrap(),
+        user_storage: config.user_storage,
     };
     let db = state.db.clone();
-    let routers = routers(&config, state);
+    let routers = routers(&config, state.clone());
     Inn {
         app: routers.app,
         admin: routers.admin,
+        state,
         db,
         dir,
+    }
+}
+
+/// Someone who signed up, with the cookie their browser sends.
+pub struct User {
+    pub id: Uuid,
+    pub cookie: String,
+}
+
+/// Signs up someone new.
+pub async fn user(inn: &Inn) -> User {
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let email = format!("{}@inn.example", Uuid::new_v4());
+    let mut browser = Browser::new(inn);
+    let body = sign_up_body(invite.expose(), &email);
+    let (status, account) = browser.post("/api/auth/sign-up", body).await;
+    assert_eq!(status, 200);
+    User {
+        id: account["account"]["user"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap(),
+        cookie: browser.cookies(),
     }
 }
 
@@ -96,6 +167,11 @@ pub fn sign_up_body(invite: &str, email: &str) -> Value {
 #[derive(Clone)]
 pub struct Browser {
     router: Router,
+    origin: &'static str,
+    /// The visitor's address as the proxy reports it. None: not known.
+    pub address: Option<String>,
+    /// Whether to mark requests as made by the page itself.
+    pub background: bool,
     pub cookies: BTreeMap<String, String>,
     pub last_headers: HeaderMap,
 }
@@ -104,8 +180,20 @@ impl Browser {
     pub fn new(inn: &Inn) -> Self {
         Self {
             router: inn.app.clone(),
+            origin: ORIGIN,
+            address: None,
+            background: false,
             cookies: BTreeMap::new(),
             last_headers: HeaderMap::new(),
+        }
+    }
+
+    /// A browser on the admin page, with no cookies of its own yet.
+    pub fn admin(inn: &Inn) -> Self {
+        Self {
+            router: inn.admin.as_ref().unwrap_or(&inn.app).clone(),
+            origin: ADMIN_ORIGIN,
+            ..Self::new(inn)
         }
     }
 
@@ -119,6 +207,16 @@ impl Browser {
 
     pub async fn put(&mut self, path: &str, body: Value) -> (u16, Value) {
         self.send(Method::PUT, path, Some(body)).await
+    }
+
+    /// The cookies as one header.
+    pub fn cookies(&self) -> String {
+        let pairs: Vec<_> = self
+            .cookies
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        pairs.join("; ")
     }
 
     async fn send(&mut self, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
@@ -136,18 +234,23 @@ impl Browser {
         path: &str,
         body: Vec<u8>,
     ) -> (u16, Vec<u8>) {
-        let cookies: Vec<_> = self
-            .cookies
-            .iter()
-            .map(|(name, value)| format!("{name}={value}"))
-            .collect();
-        let request = Request::builder()
+        let mut request = Request::builder()
             .method(method)
             .uri(path)
-            .header(header::ORIGIN, ORIGIN)
-            .header(header::COOKIE, cookies.join("; "))
+            .header(header::ORIGIN, self.origin)
+            .header(header::COOKIE, self.cookies())
             .body(Body::from(body))
             .unwrap();
+        if let Some(address) = &self.address {
+            let proxy = SocketAddr::from(([172, 18, 0, 1], 443));
+            request.extensions_mut().insert(ConnectInfo(proxy));
+            let value = address.parse().unwrap();
+            request.headers_mut().insert("x-forwarded-for", value);
+        }
+        if self.background {
+            let one = HeaderValue::from_static("1");
+            request.headers_mut().insert("x-innkeeper-background", one);
+        }
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         self.last_headers = response.headers().clone();
@@ -163,4 +266,38 @@ impl Browser {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (status, bytes.to_vec())
     }
+}
+
+pub const ADMIN_PASSWORD: &str = "a lantern in the window";
+
+/// The code an authenticator app shows for a base32 secret, `later` seconds
+/// after the first code asked for with that secret. Going by the first code and
+/// not by the clock keeps "used" and "next" apart when a 30 second step passes
+/// in the middle of a test. The server's leeway covers that step.
+pub fn totp(secret: &str, later: u64) -> String {
+    static FIRST: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let mut first = FIRST.lock().unwrap();
+    let first = *first.entry(secret.into()).or_insert(now.as_secs());
+    totp_rs::Builder::new()
+        .with_secret(totp_rs::Secret::try_from_base32(secret).unwrap())
+        .build()
+        .unwrap()
+        .generate(first + later)
+        .to_string()
+}
+
+/// Makes an admin the way the first start does. Returns the status and the
+/// authenticator secret.
+pub async fn set_up_admin(inn: &Inn, desk: &mut Browser, email: &str) -> (u16, String) {
+    let code = admin::new_setup_code(&inn.state).await.unwrap();
+    let start = json!({ "code": code.expose() });
+    let (_, start) = desk.post("/admin/api/auth/setup/start", start).await;
+    let secret = start["secret"].as_str().unwrap().to_owned();
+    let body = json!({
+        "code": code.expose(), "email": email, "password": ADMIN_PASSWORD,
+        "totp": totp(&secret, 0),
+    });
+    let (status, _) = desk.post("/admin/api/auth/setup/finish", body).await;
+    (status, secret)
 }

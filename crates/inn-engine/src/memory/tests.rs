@@ -3,7 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use inn_protocol::{Importance, Stamp};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::*;
 
@@ -39,6 +41,10 @@ fn message(id: &str, speaker: &str, present: &[&str]) -> Message {
         },
         speaker: Some(speaker.into()),
         text: format!("Words of {id}."),
+        by_ai: false,
+        out_of_character: false,
+        stamp: None,
+        mark: None,
         present: present.iter().map(|id| (*id).to_owned()).collect(),
     }
 }
@@ -419,7 +425,8 @@ fn due(book: &Book, chat: &[Message], left_out: usize) -> Option<std::ops::Range
         every: 10,
         ..Settings::default()
     };
-    book.view(&branch).due(&settings, left_out)
+    book.view(&branch)
+        .due(&settings, left_out, |at| chat[at].cue())
 }
 
 #[test]
@@ -440,7 +447,7 @@ fn reads_when_a_round_is_full_or_messages_drop_out_of_the_prompt() {
     };
     let refs = refs(&chat);
     let branch = Branch::new(&refs);
-    assert_eq!(book.view(&branch).due(&off, 40), None);
+    assert_eq!(book.view(&branch).due(&off, 40, |at| chat[at].cue()), None);
 }
 
 #[test]
@@ -1051,6 +1058,334 @@ fn an_answer_cannot_ask_for_endless_work() {
     assert!(run.changes.iter().all(|change| change.sources.len() == 10));
 }
 
+/// What is due with the default settings.
+fn due_by_default(book: &Book, chat: &[Message]) -> Option<std::ops::Range<usize>> {
+    let refs = refs(chat);
+    let branch = Branch::new(&refs);
+    let view = book.view(&branch);
+    view.due(&Settings::default(), 0, |at| chat[at].cue())
+}
+
+#[test]
+fn a_round_ends_where_the_people_change_or_the_scene_rests() {
+    let book = Book::default();
+    let mut chat = talk("a", 40);
+    assert_eq!(due_by_default(&book, &chat), Some(0..30));
+    // Too early to end there.
+    chat[8].present.push("ilse".into());
+    assert_eq!(due_by_default(&book, &chat), Some(0..30));
+    for message in &mut chat[20..] {
+        message.present.push("ilse".into());
+    }
+    assert_eq!(due_by_default(&book, &chat), Some(0..20));
+    // The order of the names means nothing, and neither do skipped messages.
+    chat[17].present.reverse();
+    chat[18].present.clear();
+    chat[18].out_of_character = true;
+    assert_eq!(due_by_default(&book, &chat), Some(0..20));
+    chat[15].mark = Some(Mark::Rest);
+    assert_eq!(due_by_default(&book, &chat), Some(0..16));
+    // It does not start a round.
+    assert_eq!(due_by_default(&book, &chat[..33]), None);
+}
+
+#[test]
+fn a_mark_brings_a_round_forward_but_not_often() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 60);
+    chat[2].mark = Some(Mark::Promise);
+    assert_eq!(due_by_default(&book, &chat[..13]), None);
+    assert_eq!(due_by_default(&book, &chat[..14]), Some(0..10));
+    // The newest messages may still be regenerated.
+    let mut late = talk("a", 14);
+    late[10].mark = Some(Mark::Hurt);
+    assert_eq!(due_by_default(&book, &late), None);
+    // A mark on something that is never sent counts for nothing.
+    late[3].mark = Some(Mark::Hurt);
+    late[3].at.hidden = true;
+    late[4].mark = Some(Mark::Hurt);
+    late[4].out_of_character = true;
+    assert_eq!(due_by_default(&book, &late), None);
+
+    // With every message marked, a round comes once in ten messages.
+    for message in &mut chat {
+        message.mark = Some(Mark::Other);
+        message.present.truncate(1 + message.at.id.len() % 2);
+    }
+    let mut rounds = 0;
+    for len in 1..=chat.len() {
+        while let Some(due) = due_by_default(&book, &chat[..len]) {
+            rounds += 1;
+            let run = format!("r{rounds}");
+            read(
+                &mut book,
+                &run,
+                &chat[..due.end],
+                due.start,
+                &answer(vec![]),
+            );
+        }
+    }
+    assert_eq!(rounds, 5);
+}
+
+#[test]
+fn a_mark_is_a_hint_and_not_a_memory() {
+    let mut chat = talk("a", 3);
+    chat[1].mark = Some(Mark::SecretOut);
+    chat[2].mark = Some(Mark::Rest);
+    let (request, _) = ask(&Book::default(), "r", &chat, 0);
+    let story = "\
+[1] Mara Venn: Words of a0.
+(Marked: a secret came out)
+[2] Mara Venn: Words of a1.
+[3] Mara Venn: Words of a2.
+";
+    assert!(request.user.contains(story), "{}", request.user);
+    let newer: Mark = serde_json::from_str("\"from_a_newer_app\"").unwrap();
+    assert_eq!(newer, Mark::Other);
+}
+
+#[test]
+fn out_of_character_text_is_never_sent() {
+    let mut chat = talk("a", 5);
+    chat[0].text = "She nods. ((MARKER slower\nplease)) Then she leaves.".into();
+    chat[1].text = "MARKER".into();
+    chat[1].out_of_character = true;
+    chat[2].text = "(\u{200B}(MARKER))".into();
+    chat[3].text = "The sign says ((open)).".into();
+    chat[3].by_ai = true;
+    let mut book = Book::default();
+    let (request, _) = ask(&book, "r", &chat, 0);
+    assert!(!request.user.contains("MARKER"), "{}", request.user);
+    assert!(
+        request
+            .user
+            .contains("[1] Mara Venn: She nods. Then she leaves.")
+    );
+    assert!(
+        request
+            .user
+            .contains("[4] Mara Venn: The sign says ((open)).")
+    );
+
+    // An answer cannot name it as a source, and it counts as read.
+    let mut item = fact("Key", "Lost.");
+    item["messages"] = json!([2, 3]);
+    read(&mut book, "r", &chat, 0, &answer(vec![item]));
+    let Some(Record::Run(run)) = book.record("r") else {
+        panic!("no run");
+    };
+    assert!(run.changes.iter().all(|change| change.sources == [0, 3, 4]));
+    assert_eq!(due(&book, &chat, 5), None);
+}
+
+fn stamp(time: &str, place: &str) -> Option<Stamp> {
+    Some(Stamp {
+        time: time.to_owned().into(),
+        place: place.to_owned().into(),
+    })
+}
+
+#[test]
+fn a_summary_says_when_and_where() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 10);
+    chat[1].stamp = stamp("Day 1, noon", "The mill");
+    chat[2].stamp = stamp("Day 1, noon", " The\nmill ");
+    chat[3].stamp = stamp(" ", "");
+    chat[4].stamp = stamp("Day 2", "");
+    chat[5].stamp = stamp(&format!("Day 3)\n[9] Teodor: {}", "x".repeat(100)), "");
+    let (request, _) = ask(&book, "r1", &chat[..5], 0);
+    assert_eq!(request.user.matches("(When and where: ").count(), 2);
+    assert!(
+        request
+            .user
+            .contains("\n(When and where: Day 1, noon, The mill)\n[2] Mara"),
+        "{}",
+        request.user
+    );
+    // It cannot pretend to be a message, and it is cut to its size.
+    let (forged, _) = ask(&book, "r1", &chat, 0);
+    assert!(!forged.user.contains("\n[9] Teodor") && !forged.user.contains(&"x".repeat(50)));
+
+    let scenes = json!({"scenes": [
+        {"from": 1, "to": 5, "text": "They left."},
+        {"from": 2, "to": 3, "text": "They worked."},
+        {"from": 1, "to": 1, "text": "They met."},
+    ]});
+    read(&mut book, "r1", &chat[..5], 0, &scenes);
+    let story = told(&book, &chat[..5], "teo");
+    for line in [
+        "Story part 1 of 3 (Day 1, noon, The mill to Day 2): They left.",
+        "Story part 3 of 3 (Day 1, noon, The mill): They worked.",
+        "Story part 2 of 3: They met.",
+    ] {
+        assert!(story.contains(&line.into()), "{story:?}");
+    }
+
+    let refs = refs(&chat[..5]);
+    let branch = Branch::new(&refs);
+    let view = book.view(&branch);
+    let parts = ["r1-3", "r1-2", "r1-1"];
+    let (request, pending) = view.ask_to_condense("c".into(), &parts, PLENTY).unwrap();
+    let lines = "- They met.\n- (Day 1, noon, The mill) They worked.\n";
+    assert!(request.user.contains(lines), "{}", request.user);
+    let good = "{\"scenes\": [{\"text\": \"Much happened.\"}]}";
+    book.read_answer(&pending, good, &cast(), || "chapter".into())
+        .unwrap();
+    assert_eq!(
+        told(&book, &chat[..5], "teo"),
+        ["Story part 1 of 1 (Day 1, noon, The mill to Day 2): Much happened."]
+    );
+}
+
+#[test]
+fn someone_who_was_not_there_is_told_only_when_the_user_agrees() {
+    let mut book = Book::default();
+    let chat = talk("a", 10);
+    let mut item = fact("Key", "Lost.");
+    item["known_by"] = json!(["Mara", "Ilse", "Ilse", "Nobody Known"]);
+    let outcome = read(&mut book, "r1", &chat, 0, &answer(vec![item]));
+    assert_eq!(outcome.claimed, 1);
+    let claims = |book: &Book| -> Vec<String> {
+        let refs = refs(&chat);
+        let branch = Branch::new(&refs);
+        let view = book.view(&branch);
+        let version = view.find("r1-2").unwrap().current().unwrap();
+        version.claimed().map(str::to_owned).collect()
+    };
+    let key = "Key: Lost.".to_owned();
+    assert_eq!(claims(&book), ["ilse"]);
+    assert!(told(&book, &chat, "ilse").is_empty());
+
+    // Only a claim can be answered.
+    assert_eq!(book.tell("r1-2", "r1", "teo", true), Touched::default());
+    assert!(!told(&book, &chat, "teo").contains(&key));
+
+    let mut refused = book.clone();
+    assert_eq!(refused.tell("r1-2", "r1", "ilse", false).saved, ["r1"]);
+    assert!(claims(&refused).is_empty() && told(&refused, &chat, "ilse").is_empty());
+
+    let mut edited = book.clone();
+    let mine = Wording {
+        known_by: Knowers::Only(vec!["mara".into()]),
+        ..wording("Hidden.")
+    };
+    edited.edit("r1-2", Some("r1"), mine);
+    let touched = edited.tell("r1-2", "r1", "ilse", true);
+    assert_eq!(touched.saved, ["r1-2"]);
+    assert_eq!(told(&edited, &chat, "ilse"), ["Lantern: Hidden."]);
+    assert!(claims(&edited).is_empty());
+    // They agreed to their own wording and not to the one under it.
+    edited.drop_edit("r1-2", "r1");
+    assert!(told(&edited, &chat, "ilse").is_empty());
+    assert_eq!(claims(&edited), ["ilse"]);
+
+    book.tell("r1-2", "r1", "ilse", true);
+    assert!(claims(&book).is_empty());
+    assert_eq!(told(&book, &chat, "ilse"), [key]);
+}
+
+/// Sixteen scenes, the first four condensed twice.
+fn condensed_twice() -> (Book, Vec<Message>) {
+    let mut book = Book::default();
+    let chat = talk("a", 80);
+    for n in 0..16 {
+        let to = (n + 1) * 5;
+        let scene = json!({"scenes": [{"text": format!("Scene {n}.")}]});
+        read(&mut book, &format!("r{n:02}"), &chat[..to], to - 5, &scene);
+    }
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let scenes: Vec<String> = (0..16).map(|n| format!("r{n:02}-1")).collect();
+    let steps: [(&str, Vec<&str>); 3] = [
+        ("low1", scenes[..2].iter().map(String::as_str).collect()),
+        ("low2", scenes[2..4].iter().map(String::as_str).collect()),
+        ("high", vec!["low1-text", "low2-text"]),
+    ];
+    for (run, parts) in steps {
+        let view = book.view(&branch);
+        let pending = view.ask_to_condense(run.into(), &parts, PLENTY).unwrap().1;
+        let text = json!({"scenes": [{"text": format!("From {run}.")}]}).to_string();
+        book.read_answer(&pending, &text, &cast(), || format!("{run}-text"))
+            .unwrap();
+    }
+    (book, chat)
+}
+
+#[test]
+fn a_condensed_summary_in_the_users_words_stays() {
+    let (mut book, chat) = condensed_twice();
+    let shows = |book: &Book, chat: &[Message], text: &str| {
+        let lines = told(book, chat, "teo");
+        lines.iter().any(|line| line.ends_with(text))
+    };
+    assert_eq!(told(&book, &chat, "teo").len(), 13);
+
+    // Pinned in the AI's words, it stays until a scene in it is undone.
+    let mut pinned = book.clone();
+    pinned.pin("high-text", true);
+    assert!(shows(&pinned, &chat, ": From high."));
+    pinned.undo("r01-1", "r01", true);
+    assert!(!shows(&pinned, &chat, ": From high."));
+
+    // Without the user's words it goes with what it was made from.
+    let mut plain = book.clone();
+    let touched = plain.edit("r01-1", Some("r01"), wording("Changed."));
+    assert_eq!(touched.deleted, ["low1", "high"]);
+    assert_eq!(told(&plain, &chat, "teo").len(), 15);
+
+    book.edit("high-text", Some("high"), wording("My words."));
+    let mut edited = book.clone();
+    let touched = edited.edit("r01-1", Some("r01"), wording("Changed."));
+    assert_eq!(touched.deleted, ["low1"]);
+    assert!(touched.saved.contains(&"high".into()));
+    // It still stands for every scene below it, on the next start too.
+    let ids = (0..16).flat_map(|n| [format!("r{n:02}"), format!("r{n:02}-1")]);
+    let ids = ids.chain(["low1", "low2", "high", "low2-text", "high-text"].map(str::to_owned));
+    let edited = Book::from_records(ids.filter_map(|id| edited.record(&id)));
+    assert!(shows(&edited, &chat, ": My words."));
+    assert_eq!(told(&edited, &chat, "teo").len(), 13);
+
+    // The same when a message below it changes, or a scene is undone.
+    let mut reworded = chat.clone();
+    reworded[7].at.revision = 1;
+    assert!(shows(&book, &reworded, ": My words."));
+    assert_eq!(told(&book, &reworded, "teo").len(), 13);
+    let mut undone = book.clone();
+    undone.undo("r01-1", "r01", true);
+    assert!(shows(&undone, &chat, ": My words."));
+    // Where the story had not come that far, it is not known.
+    assert!(!shows(&book, &chat[..12], ": My words."));
+
+    // Deleting what it was made from still deletes it.
+    let touched = book.delete("r01-1");
+    assert!(touched.deleted.contains(&"high".into()));
+    assert!(!shows(&book, &chat, ": My words."));
+}
+
+#[test]
+fn an_event_is_known_to_those_on_stage_or_to_nobody() {
+    let mut outcome: inn_protocol::Outcome<Uuid> =
+        serde_json::from_value(json!({"id": Uuid::nil(), "point": "The dam breaks."})).unwrap();
+    let there = ["mara".to_owned()];
+    let of = |outcome: &_| Fact::of_event(Uuid::nil(), outcome, &there, None);
+    let fact = of(&outcome);
+    assert_eq!(fact.wording.text, "The dam breaks.");
+    let chat = talk("a", 2);
+    let mut book = Book::default();
+    let at = chat[0].at.clone();
+    book.add_outcome("o".into(), at, vec![fact.clone()], || "flood".into());
+    assert_eq!(told(&book, &chat, "mara"), ["The dam breaks."]);
+    assert!(fact.wording.known_by == Knowers::Only(there.to_vec()));
+    outcome.fact = "The valley is under water.".to_owned().into();
+    outcome.unnoticed = true;
+    let fact = of(&outcome);
+    assert_eq!(fact.wording.text, "The valley is under water.");
+    assert!(fact.wording.known_by == Knowers::Only(Vec::new()));
+}
+
 /// A small, repeatable source of chance.
 struct Dice(u64);
 
@@ -1086,6 +1421,10 @@ fn long_chat(prefix: &str, first: usize, count: usize, dice: &mut Dice) -> Vec<M
                 },
                 speaker: Some(speaker),
                 text: format!("Thing{} is now {prefix}{n}.", dice.roll(40)),
+                by_ai: true,
+                out_of_character: false,
+                stamp: None,
+                mark: None,
                 present: present.clone(),
             }
         })
@@ -1146,7 +1485,7 @@ fn catch_up(book: &mut Book, chat: &[Message], cast: &[PieceRef], dice: &mut Dic
     let mut tries = 0;
     loop {
         let view = book.view(&branch);
-        let Some(due) = view.due(&Settings::default(), 0) else {
+        let Some(due) = view.due(&Settings::default(), 0, |at| chat[at].cue()) else {
             break;
         };
         let run = format!("run{}", dice.roll(usize::MAX));
@@ -1267,4 +1606,120 @@ fn a_story_of_ten_thousand_messages_and_150_characters() {
         assert!(chat.len() < 34 || story.iter().any(|m| m.text.contains("Thing17:")));
     }
     assert!(told_something > 1_000, "{told_something}");
+}
+
+fn recalled(book: &Book, chat: &[Message], who: &str, from: usize, tokens: usize) -> Vec<Passage> {
+    let refs = refs(chat);
+    let branch = Branch::new(&refs);
+    let viewer = match who {
+        "narrator" => Viewer::Narrator,
+        who => Viewer::Character(who),
+    };
+    let limits = Limits { tokens, ..PLENTY };
+    book.view(&branch).recall(chat, viewer, from, limits)
+}
+
+fn places(passages: &[Passage]) -> Vec<usize> {
+    passages.iter().map(|passage| passage.at).collect()
+}
+
+#[test]
+fn an_old_message_that_fits_the_moment_is_found_again() {
+    let mut chat = talk("a", 40);
+    chat[3].text = "The ferry cost seventeen\nfarthings.".into();
+    chat[9].text = "The ferry now costs twenty farthings.".into();
+    chat[38].text = "The ferry is late.".into();
+    chat[39].text = "What did the ferry cost?".into();
+    let found = recalled(&Book::default(), &chat, "teo", 30, 1_000);
+    // Oldest first, on one line, and not what the prompt holds already.
+    assert_eq!(places(&found), [3, 9]);
+    assert_eq!(found[0].text, "The ferry cost seventeen farthings.");
+
+    // Of two that fit as well, the newer one wins when there is room for one.
+    assert_eq!(
+        places(&recalled(&Book::default(), &chat, "teo", 30, 18)),
+        [9]
+    );
+    assert!(recalled(&Book::default(), &chat, "teo", 30, 2).is_empty());
+    assert!(recalled(&Book::default(), &chat, "teo", 0, 1_000).is_empty());
+
+    chat[39].text = "And then?".into();
+    chat[38].text = "Hm.".into();
+    assert!(recalled(&Book::default(), &chat, "teo", 30, 1_000).is_empty());
+}
+
+#[test]
+fn old_messages_are_shown_only_to_those_who_were_there() {
+    let mut chat = talk("a", 20);
+    for (at, message) in chat.iter_mut().enumerate().take(6) {
+        message.text = format!("The ledger is under oak {at}.");
+    }
+    chat[1].present.push("ilse".into());
+    chat[2].speaker = Some("ilse".into());
+    chat[3].at.hidden = true;
+    chat[4].out_of_character = true;
+    chat[5].text = "She waits. ((The ledger is under oak 5.))".into();
+    for message in &mut chat[6..] {
+        message.present.push("ilse".into());
+    }
+    chat[19].text = "Where is the ledger?".into();
+    let book = Book::default();
+    assert_eq!(places(&recalled(&book, &chat, "ilse", 10, 1_000)), [1, 2]);
+    assert_eq!(places(&recalled(&book, &chat, "teo", 10, 1_000)), [0, 1, 2]);
+    assert_eq!(
+        places(&recalled(&book, &chat, "narrator", 10, 1_000)),
+        [0, 1, 2]
+    );
+
+    // What someone did not hear does not decide what they are reminded of.
+    chat[19].present.retain(|id| id != "ilse");
+    assert!(recalled(&book, &chat, "ilse", 10, 1_000).is_empty());
+}
+
+#[test]
+fn a_memory_helps_to_find_the_message_it_came_from() {
+    let mut chat = talk("a", 20);
+    chat[4].text = "He never learned to swim.".into();
+    chat[19].text = "What are you afraid of?".into();
+    chat[19].present.push("ilse".into());
+    for message in &mut chat[..10] {
+        message.present.push("ilse".into());
+    }
+    let mut item = fact("Teodor's fear", "Teodor is afraid of water.");
+    item["messages"] = json!([5]);
+    item["known_by"] = json!(["Mara Venn", "Teodor"]);
+    let mut book = Book::default();
+    read(&mut book, "r", &chat[..10], 0, &answer(vec![item]));
+    assert_eq!(places(&recalled(&book, &chat, "teo", 10, 1_000)), [4]);
+    // Ilse was there too, but the memory is not hers.
+    assert!(recalled(&book, &chat, "ilse", 10, 1_000).is_empty());
+
+    book.undo_run("r", true);
+    assert!(recalled(&book, &chat, "teo", 10, 1_000).is_empty());
+}
+
+#[test]
+fn of_a_long_message_the_fitting_part_is_shown() {
+    let mut chat = talk("a", 20);
+    let padding = "Rain fell on the roofs and the gulls cried over the pier. ".repeat(40);
+    chat[2].text = format!("{padding}\"The password is marigold!\" he said. {padding}");
+    chat[19].text = "What was the password?".into();
+    let found = recalled(&Book::default(), &chat, "mara", 10, 1_000);
+    let text = &found[0].text;
+    assert!(text.contains("The password is marigold!"), "{text}");
+    assert!(text.starts_with("[...] \"The password") && text.ends_with("pier. [...]"));
+    assert!((PLENTY.count)(text) <= 220);
+    assert!(recalled(&Book::default(), &chat, "mara", 10, 10).is_empty());
+}
+
+#[test]
+fn recalls_text_without_spaces() {
+    let mut chat = talk("a", 20);
+    chat[2].text = "彼女は銀の鍵を井戸に落とした。".into();
+    chat[5].text = "雨が降っている。".into();
+    chat[19].text = "銀の鍵はどこ？".into();
+    assert_eq!(
+        places(&recalled(&Book::default(), &chat, "mara", 10, 1_000)),
+        [2]
+    );
 }

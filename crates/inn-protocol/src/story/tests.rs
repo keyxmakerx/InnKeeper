@@ -164,6 +164,7 @@ fn public_piece(number: u16) -> PublicPiece {
             openings: Vec::new(),
             examples: text(""),
             talkativeness: 50,
+            wordiness: Wordiness::FewWords,
             playable: true,
         }),
         plan: None,
@@ -500,6 +501,15 @@ fn nothing_is_published_that_the_item_does_not_show() {
         ..story.kinds[0].clone()
     });
     let part = StoryPart::Kinds;
+    assert_eq!(story.check(true, 2), Err(StoryProblem::Unused { part }));
+
+    let mut story = public_scene();
+    let scene = scene_of(&mut story);
+    scene.groups.push(PublicCastGroup {
+        number: 2,
+        ..scene.groups[0].clone()
+    });
+    let part = StoryPart::Groups;
     assert_eq!(story.check(true, 2), Err(StoryProblem::Unused { part }));
 }
 

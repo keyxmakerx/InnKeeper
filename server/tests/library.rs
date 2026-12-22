@@ -30,11 +30,11 @@ const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAE0lEQVR4n
 /// Signs up and returns the browser and the user's id.
 async fn guest(inn: &Inn, email: &str) -> (Browser, Uuid) {
     let mut browser = Browser::new(inn);
-    let invite = invites::create(&inn.db).await.unwrap();
+    let invite = invites::create(&inn.db, "").await.unwrap();
     let body = sign_up_body(invite.expose(), email);
     let (status, account) = browser.post("/api/auth/sign-up", body).await;
     assert_eq!(status, 200);
-    (browser, uuid(&account["user"]))
+    (browser, uuid(&account["account"]["user"]))
 }
 
 async fn creator(inn: &Inn, email: &str, name: &str) -> (Browser, Uuid, Value) {
@@ -90,7 +90,7 @@ fn draft(creator: &Value, name: &str) -> Value {
             "spoiler": false, "plan": null,
             "voice": {
                 "called": "", "openings": [], "examples": "",
-                "talkativeness": 50, "playable": true,
+                "talkativeness": 50, "wordiness": "usual", "playable": true,
             },
         } } },
     })

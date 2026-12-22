@@ -16,6 +16,8 @@ zeroize = "1"
 # A second implementation of what the browser does, to check the test vectors.
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 hkdf = "0.13"
+hmac = "0.13"
+inn-protocol.workspace = true
 serde_json.workspace = true
 
 [lints]

@@ -9,6 +9,9 @@ pub mod files;
 pub mod input;
 pub mod library;
 pub mod logging;
+pub mod records;
+pub mod relay;
+pub mod seal;
 pub mod secret;
 pub mod security;
 pub mod uploads;
@@ -33,6 +36,7 @@ use crate::{
     auth::Auth,
     config::Config,
     error::ApiError,
+    relay::Relay,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
     uploads::Uploads,
@@ -44,6 +48,9 @@ pub struct AppState {
     pub secret: ServerSecret,
     pub auth: Auth,
     pub uploads: Uploads,
+    pub relay: Relay,
+    /// How many bytes each user may store.
+    pub user_storage: u64,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.
@@ -71,7 +78,7 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
     );
     let admin = finish(
         Router::new()
-            .nest("/admin/api", admin::api())
+            .nest("/admin/api", admin::api(&state))
             .merge(pages(&config.web_dir.join("admin"), "/admin")),
         &config.admin_origin,
         ADMIN_POLICY,
@@ -97,6 +104,8 @@ fn app_api(state: &AppState) -> Router<AppState> {
         .route("/health", get(health))
         .nest("/auth", auth::api())
         .nest("/library", library::api())
+        .nest("/relay", relay::api())
+        .merge(records::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))
         .layer(middleware::from_fn_with_state(

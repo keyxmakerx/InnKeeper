@@ -13,16 +13,24 @@ path = "src/main.rs"
 [dependencies]
 inn-picture.workspace = true
 inn-protocol.workspace = true
-serde_json.workspace = true
+inn-providers.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+url = "2"
 uuid = { workspace = true, features = ["v4"] }
+aes-gcm = "0.11"
+argon2 = "0.6"
 axum = "0.8"
 base64 = "0.22"
+futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 hkdf = "0.13"
 hmac = "0.13"
-serde = { workspace = true }
+# No system proxy, no compression, HTTP/1.1 only.
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 sha2 = "0.11"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+totp-rs = { version = "6", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7", features = ["catch-panic", "fs"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "uuid"] }
 tracing = "0.1"
@@ -30,6 +38,7 @@ tracing-subscriber = "0.3"
 
 [dev-dependencies]
 http-body = "1"
+futures-util = "0.3"
 http-body-util = "0.1"
 base64 = "0.22"
 tempfile = "3"

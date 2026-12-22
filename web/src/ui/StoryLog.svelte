@@ -1,0 +1,174 @@
+<script lang="ts" generics="Item">
+  import { onMount, type Snippet, tick, untrack } from "svelte";
+  import Icon from "./Icon.svelte";
+
+  type Props = {
+    /** Oldest first. For another story or branch, wrap this in a `{#key}`. */
+    items: readonly Item[];
+    key: (item: Item) => string;
+    row: Snippet<[Item, number]>;
+    /** Above the oldest, such as what is kept as memory. */
+    top?: Snippet;
+    /** Below the newest, such as ideas for what to do. */
+    end?: Snippet;
+  };
+
+  let { items, key, row, top, end }: Props = $props();
+
+  // Only this many are on the page, however long the story is.
+  const STEP = 30;
+  const MOST = 120;
+  /** How near an edge, in pixels, more is brought in. */
+  const NEAR = 900;
+
+  let box: HTMLElement;
+  let inside: HTMLElement;
+  let from = $state(untrack(() => Math.max(0, items.length - STEP)));
+  let to = $state(untrack(() => items.length));
+  /** At the newest, and staying there while it grows. */
+  let pinned = $state(true);
+  let seen = untrack(() => items.length);
+  let moving = false;
+
+  const shown = $derived(items.slice(from, to));
+
+  // New messages are shown at once at the end. Someone reading further up is
+  // left where they are.
+  $effect(() => {
+    const now = items.length;
+    untrack(() => {
+      const before = seen;
+      seen = now;
+      if (pinned || from >= now) newest();
+      else if (to > now) to = now;
+      else if (to === before && to - from < MOST) to = now;
+    });
+  });
+
+  function newest() {
+    pinned = true;
+    to = items.length;
+    from = Math.max(0, items.length - STEP);
+    tick().then(() => (box.scrollTop = box.scrollHeight));
+  }
+
+  /** Changes what is on the page without moving what is being read. */
+  async function move(nextFrom: number, nextTo: number) {
+    if (moving) return;
+    moving = true;
+    const edge = box.getBoundingClientRect().top;
+    const rows = [...inside.querySelectorAll<HTMLElement>(":scope > li")];
+    const held = rows.find((one) => one.getBoundingClientRect().bottom > edge);
+    const was = held?.getBoundingClientRect().top ?? 0;
+    from = nextFrom;
+    to = nextTo;
+    await tick();
+    if (held?.isConnected) box.scrollTop += held.getBoundingClientRect().top - was;
+    moving = false;
+  }
+
+  function look() {
+    const below = box.scrollHeight - box.scrollTop - box.clientHeight;
+    pinned = below < 40 && to >= items.length;
+    // What has the focus is never taken away.
+    const most = inside.contains(document.activeElement) ? Infinity : MOST;
+    if (box.scrollTop < NEAR && from > 0) {
+      const next = Math.max(0, from - STEP);
+      move(next, Math.min(to, next + most));
+    } else if (below < NEAR && to < items.length) {
+      const next = Math.min(items.length, to + STEP);
+      move(Math.max(from, next - most), next);
+    }
+  }
+
+  onMount(() => {
+    // A reply that is being written makes the page longer all the time.
+    const watcher = new ResizeObserver(() => {
+      if (pinned) box.scrollTop = box.scrollHeight;
+    });
+    watcher.observe(inside);
+    return () => watcher.disconnect();
+  });
+</script>
+
+<!-- Scrolls by keyboard too, so it takes the focus. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div class="log" role="region" aria-label="The story" tabindex="0" bind:this={box} onscroll={look}>
+  <div class="column">
+    {#if from === 0}{@render top?.()}{/if}
+    <ol bind:this={inside}>
+      {#each shown as item, index (key(item))}
+        <li aria-setsize={items.length} aria-posinset={from + index + 1}>
+          {@render row(item, from + index)}
+        </li>
+      {/each}
+    </ol>
+    {#if to >= items.length}{@render end?.()}{/if}
+  </div>
+</div>
+{#if !pinned}
+  <div class="jump">
+    <button type="button" onclick={newest}><Icon name="down" size={15} />Newest</button>
+  </div>
+{/if}
+
+<style>
+  .log {
+    flex: 1;
+    min-height: 0;
+    padding: 44px 22px 10px;
+    overflow-y: auto;
+    /* `move` keeps the place itself, the same in every browser. */
+    overflow-anchor: none;
+    scrollbar-color: var(--edge) transparent;
+    scrollbar-width: thin;
+  }
+  .log:focus-visible {
+    outline-offset: -3px;
+  }
+  .column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    max-width: 660px;
+    margin: 0 auto;
+  }
+  ol {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .jump {
+    display: grid;
+    justify-content: center;
+    height: 0;
+  }
+  .jump button {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    margin-top: -48px;
+    padding: 0 14px 0 10px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--r);
+    background: var(--panel);
+    box-shadow: 0 3px 10px #0004;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .jump button:hover {
+    background: var(--soft);
+  }
+  @media (max-width: 640px) {
+    .log {
+      padding: 16px 18px 8px;
+    }
+    .jump button {
+      height: 44px;
+      margin-top: -52px;
+    }
+  }
+</style>

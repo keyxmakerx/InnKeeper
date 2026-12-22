@@ -26,6 +26,13 @@ dbg_macro = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 
+# Password stretching is far too slow without this.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = "debuginfo"

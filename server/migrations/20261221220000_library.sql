@@ -63,7 +63,8 @@ CREATE TABLE library_corrections (
     themes  TEXT NOT NULL
 ) STRICT;
 
--- One row. New and updated items above `highest_level` are refused.
+-- One row. New and updated items above `highest_level` are turned
+-- away.
 CREATE TABLE library_settings (highest_level TEXT NOT NULL) STRICT;
 INSERT INTO library_settings VALUES ('edge');
 

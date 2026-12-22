@@ -1,0 +1,54 @@
+import type { Speaker } from "./cast";
+
+/** Something someone wears. The state is one of `wornStates` or the person's own words. */
+export type Garment = { id: string; name: string; state: string; secret?: boolean; fresh?: Fresh };
+export type Fresh = "new" | "changed";
+
+/** One line of a page: words, pieces of clothing, or a number with a most. */
+export type LedgerLine = {
+  id: string;
+  name: string;
+  /** Only this character and the narrator know it. The person decides, also for
+      one piece of clothing, but not where it is "always", such as a feeling. */
+  secret?: boolean | "always";
+  locked?: boolean;
+  /** Always there, such as what they are doing. */
+  fixed?: boolean;
+  /** Since the person last looked. */
+  fresh?: Fresh;
+  /** What it said before that. */
+  was?: string;
+} & ({ text: string } | { pieces: Garment[] } | { now: number; most: number });
+
+/** What is true of someone right now. */
+export type LedgerPage = {
+  who: Speaker;
+  /** Where they are, or were when last seen. Worked out, so nobody corrects it here. */
+  place: string;
+  /** Such as "14 messages ago", for someone who is not here. */
+  seen?: string;
+  lines: LedgerLine[];
+  /** Names of lines the person removed, which do not come back by themselves. */
+  removed?: string[];
+};
+
+export const wornStates = ["worn", "open", "torn", "off"] as const;
+export const mostLines = 12;
+export const longestName = 30;
+export const longestValue = 120;
+
+export const isFresh = (page: LedgerPage) =>
+  page.lines.some((line) => line.fresh || ("pieces" in line && line.pieces.some(({ fresh }) => fresh)));
+
+/** What a page says in one line of a list. */
+export function gist(page: LedgerPage): string {
+  const first = page.lines.find((line) => "text" in line && line.text);
+  return first && "text" in first ? first.text : page.place;
+}
+
+/** "4 pieces, 1 off", for the line above them. */
+export function count(pieces: readonly Garment[]): string {
+  if (!pieces.length) return "nothing";
+  const off = pieces.filter(({ state }) => state === "off").length;
+  return `${pieces.length} ${pieces.length === 1 ? "piece" : "pieces"}${off ? `, ${off} off` : ""}`;
+}
