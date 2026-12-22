@@ -84,6 +84,12 @@ impl StreamReader {
         write(&self.0.push(bytes))
     }
 
+    /// How many milliseconds the service may now stay silent before it counts as
+    /// failed.
+    pub fn patience(&self) -> u32 {
+        self.0.patience().as_millis().try_into().unwrap_or(u32::MAX)
+    }
+
     /// The connection closed.
     pub fn finish(&mut self) -> Result<String, JsValue> {
         write(&self.0.finish())

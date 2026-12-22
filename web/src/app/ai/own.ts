@@ -27,16 +27,40 @@ export async function* streamOwn(
 ): AsyncGenerator<ReplyEvent> {
   const { chatCall, StreamReader } = await core();
   const json = JSON.stringify(service);
-  const response = await call(chatCall(json, JSON.stringify(chat)), readers, signal);
+  const request = chatCall(json, JSON.stringify(chat));
   const reader = new StreamReader(json);
+  const silence = limitSilence(signal);
   try {
-    for await (const piece of pieces(response, signal)) {
+    silence.allow(reader.patience());
+    const response = await call(request, readers, silence.signal);
+    silence.allow(reader.patience());
+    for await (const piece of pieces(response, silence.signal)) {
+      // Whoever reads the events may take their time.
+      silence.stop();
       yield* checked(JSON.parse(reader.push(piece)) as ChatEvent[]);
+      silence.allow(reader.patience());
     }
+    silence.stop();
     yield* checked(JSON.parse(reader.finish()) as ChatEvent[]);
   } finally {
+    silence.stop();
     reader.free();
   }
+}
+
+/** Hangs up when the service sends nothing for longer than it was last allowed. */
+function limitSilence(signal?: AbortSignal) {
+  const silent = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => clearTimeout(timer);
+  return {
+    signal: signal ? AbortSignal.any([signal, silent.signal]) : silent.signal,
+    allow(milliseconds: number) {
+      stop();
+      timer = setTimeout(() => silent.abort(new AiError("silent")), milliseconds);
+    },
+    stop,
+  };
 }
 
 /** The models a service has. Also shows whether the address and key work. */

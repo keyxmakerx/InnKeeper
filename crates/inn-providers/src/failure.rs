@@ -59,6 +59,7 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
     }
     // A flagged message says nothing about the key.
     if named(&[
+        "content_filter",
         "content_policy_violation",
         "refusal",
         "misalignment_policy_violation",

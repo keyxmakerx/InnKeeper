@@ -192,8 +192,6 @@ pub enum ChatEvent {
 pub enum FinishReason {
     Stop,
     Length,
-    /// The service declined to answer.
-    Refused,
     /// The model waits for the answers to its tool calls.
     ToolCalls,
     Other,
@@ -205,10 +203,13 @@ pub enum FinishReason {
 pub enum RelayErrorCode {
     Unreachable,
     TimedOut,
+    /// Nothing came from the service for too long.
+    Silent,
     BadCredentials,
     RateLimited,
     ContextTooLong,
-    /// The service's content rules do not allow this chat.
+    /// The service's content rules do not allow this chat or its reply. Part of
+    /// the reply can have come before.
     Refused,
     /// The model cannot call tools.
     NoTools,

@@ -54,6 +54,19 @@ People see a service's own words only for their own services. For a global one
 they get the code alone, because the words can name the admin's organisation,
 credit, email address, network or part of the key.
 
+Two errors come from watching the reply itself, the same way on the server and in
+the browser:
+
+- **`silent`**: nothing came for 5 minutes before the first word, or for one
+  minute after it. Thinking counts as words. Any byte starts the time again, also
+  a comment such as OpenRouter's `: OPENROUTER PROCESSING`. The server also ends
+  every reply after 15 minutes, with `timed_out`.
+- **`refused`**: the service marked the answer as a refusal or blocked it. OpenAI
+  has the field `refusal` and the reason `content_filter`, Anthropic the reason
+  `refusal`, and Gemini a `blockReason` and several reasons to finish. The words
+  of a marked refusal are dropped. Part of a reply can come before the error. We
+  never judge the words: a model that declines in plain text has replied.
+
 ## Tool calls
 
 Nothing here or on the server runs a tool. A finished call comes out as one

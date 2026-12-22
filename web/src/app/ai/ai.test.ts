@@ -41,6 +41,7 @@ afterEach(() => {
   server?.closeAllConnections();
   server?.close();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 async function serve(answer: RequestListener): Promise<string> {
@@ -141,6 +142,48 @@ test("explains what went wrong with a user's own service", async () => {
   for (const address of ["", "openrouter.ai/api/v1", "javascript:alert(1)//"]) {
     expect(await failure(address)).toEqual(["bad_address", null]);
   }
+});
+
+test("gives up on a service that falls silent", async () => {
+  let sent = "";
+  let arrived = () => {};
+  const address = await serve((_, response) => {
+    response.flushHeaders();
+    if (sent) response.write(sent);
+    arrived();
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const word = 'data: {"choices":[{"delta":{"content":"rain"}}]}\n\n';
+  for (const [text, seconds] of [
+    ["", 300],
+    [": still here\n\n", 300],
+    [word, 60],
+  ] as const) {
+    sent = text;
+    const asked = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    let over = false;
+    const failure = problem(collect(ask({ own: own(address) }))).finally(() => {
+      over = true;
+    });
+    await asked;
+    // Real time for what was sent to get here.
+    const settle = () => new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
+    for (let turn = 0; turn < 50; turn += 1) await settle();
+    vi.advanceTimersByTime((seconds - 1) * 1000);
+    await settle();
+    expect(over).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(await failure).toEqual(["silent", null]);
+  }
+});
+
+test("a refusal is an error and not a reply", async () => {
+  const address = await serve((_, response) => {
+    response.end('data: {"choices":[{"delta":{"refusal":"No."},"finish_reason":"stop"}]}\n\n');
+  });
+  expect(await problem(collect(ask({ own: own(address) })))).toEqual(["refused", null]);
 });
 
 test("sends nothing to a service that may not read the roleplay", async () => {

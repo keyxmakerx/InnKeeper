@@ -30,7 +30,10 @@ use innkeeper_server::{
     },
 };
 use serde_json::{Value, json};
-use tokio::{sync::oneshot, time::timeout};
+use tokio::{
+    sync::oneshot,
+    time::{Instant, timeout},
+};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -439,6 +442,50 @@ async fn endless() -> (Fake, oneshot::Receiver<()>) {
     let mut fake = service::start(200, String::new()).await;
     fake.address = service::serve(router).await;
     (fake, stopped)
+}
+
+#[tokio::test]
+async fn a_service_that_falls_silent_has_failed() {
+    const WORD: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"rain\"}}]}\n\n";
+    const THOUGHT: &str = "data: {\"choices\":[{\"delta\":{\"reasoning\":\"Rain?\"}}]}\n\n";
+    const ALIVE: &str = ": still here\n\n";
+    // What it sends, how long it waits before each piece, and when it is given up.
+    for (pieces, pause, given_up) in [
+        (vec![], 0, 300),
+        (vec![WORD], 0, 60),
+        (vec![THOUGHT], 0, 60),
+        (vec![ALIVE, ALIVE], 200, 2 * 200 + 300),
+        (vec![WORD, ALIVE, THOUGHT], 50, 3 * 50 + 60),
+    ] {
+        let inn = inn(false).await;
+        let user = &user(&inn).await;
+        let script = pieces.clone();
+        let router = Router::new().fallback(move || async move {
+            let sent = stream::iter(script).then(move |piece| async move {
+                tokio::time::sleep(Duration::from_secs(pause)).await;
+                Ok::<_, Infallible>(piece)
+            });
+            Body::from_stream(sent.chain(stream::pending()))
+        });
+        let address = service::serve(router).await;
+        let model = offer_at(&inn, ProviderKind::OpenaiCompatible, &address, "sk-test").await;
+        let response = send(&inn, request(user, chat_body(&model, "Any rooms?"))).await;
+
+        // From here on the clock jumps ahead whenever everyone waits.
+        tokio::time::pause();
+        let start = Instant::now();
+        let mut body = response.into_body().into_data_stream();
+        let error = b"data: {\"type\":\"error\",\"code\":\"silent\",\"detail\":null}\n\n";
+        while !body.next().await.unwrap().unwrap().ends_with(error) {}
+        // Not at the end of the body: the count is written before that, and the
+        // clock runs wild while the database works.
+        let took = start.elapsed().as_secs();
+        tokio::time::resume();
+        assert!(
+            (given_up - 1..given_up + 3).contains(&took),
+            "{pieces:?}: {took}"
+        );
+    }
 }
 
 #[tokio::test]

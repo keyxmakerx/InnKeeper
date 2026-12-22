@@ -41,10 +41,11 @@ export class AiError extends Error {
 const WORDS: Record<Problem, string> = {
   unreachable: "The AI service did not answer. Check its address and your connection.",
   timed_out: "The AI service took too long. Try again.",
+  silent: "The AI service stopped sending. Try again.",
   bad_credentials: "The AI service did not accept the key.",
   rate_limited: "The AI service is getting too many requests. Wait a moment and try again.",
   context_too_long: "This chat is too long for the model. Pick one that reads more, or shorten it.",
-  refused: "The AI service does not allow this chat under its content rules. Another model may.",
+  refused: "The AI service declined under its own content rules. Another model may answer.",
   no_tools: "This model cannot run the assistant. Pick another one for it.",
   service_failed: "The AI service could not answer.",
   not_agreed: "You have not allowed this AI service to read this roleplay.",

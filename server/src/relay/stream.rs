@@ -19,8 +19,6 @@ use crate::AppState;
 const STEP: Duration = Duration::from_millis(100);
 /// A quiet connection gets a comment, so that proxies keep it open.
 const QUIET_STEPS: u32 = 150;
-/// A model on the admin's own machine can take minutes to load.
-const MAX_SILENCE: Duration = Duration::from_secs(5 * 60);
 const MAX_DURATION: Duration = Duration::from_secs(15 * 60);
 const MAX_ERROR_BYTES: usize = 64 * 1024;
 
@@ -88,7 +86,8 @@ impl Reply {
         let mut steps = interval(STEP);
         steps.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
-        let mut silent_until = end.min(Instant::now() + MAX_SILENCE);
+        let mut parser = ReplyParser::new(service);
+        let mut silent_until = Instant::now() + parser.patience();
         let mut sending =
             std::pin::pin!(timeout_at(silent_until, state.relay.prepare(call).send()));
         let answer = loop {
@@ -103,8 +102,9 @@ impl Reply {
                 self.charged = false;
                 return self.fail(send_failure(&error)).await;
             }
-            Err(_) => return self.fail(RelayErrorCode::TimedOut).await,
+            Err(_) => return self.fail(RelayErrorCode::Silent).await,
         };
+        silent_until = Instant::now() + parser.patience();
         let status = answer.status();
         if !status.is_success() {
             self.charged = false;
@@ -114,18 +114,20 @@ impl Reply {
             return self.flush().await;
         }
 
-        let mut parser = ReplyParser::new(service);
         while !parser.ended() {
             tokio::select! {
-                piece = timeout_at(silent_until, answer.chunk()) => match piece {
+                piece = timeout_at(end.min(silent_until), answer.chunk()) => match piece {
                     Ok(Ok(Some(piece))) => {
-                        silent_until = end.min(Instant::now() + MAX_SILENCE);
                         self.take(parser.push(&piece));
+                        silent_until = Instant::now() + parser.patience();
                         self.so_far = parser.counted();
                     }
                     // Closed or broken: the parser knows which one it was.
                     Ok(_) => self.take(parser.finish()),
-                    Err(_) => return self.fail(RelayErrorCode::TimedOut).await,
+                    Err(_) if end <= silent_until => {
+                        return self.fail(RelayErrorCode::TimedOut).await;
+                    }
+                    Err(_) => return self.fail(RelayErrorCode::Silent).await,
                 },
                 _ = steps.tick() => self.step().await,
             }
