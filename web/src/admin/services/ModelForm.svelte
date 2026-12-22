@@ -13,8 +13,10 @@
   import * as api from "../api";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
+  import PictureSetup from "../../app/ai/PictureSetup.svelte";
+  import { decidesPictures } from "../../app/ai/service";
   import Rows from "../Rows.svelte";
-  import { type Found, TROUBLE } from "./kinds";
+  import { type Found, PURPOSES, TROUBLE } from "./kinds";
 
   type Props = {
     service: ServiceInfo;
@@ -32,6 +34,8 @@
   // The dialog is made anew each time it opens, so the first values are enough.
   // svelte-ignore state_referenced_locally
   const before = model?.settings;
+  // svelte-ignore state_referenced_locally
+  const purposes = PURPOSES[service.settings.kind];
   let open = $state(true);
   let choosing = $state(!before);
   let found = $state.raw<readonly Found[]>();
@@ -40,16 +44,13 @@
 
   let theirs = $state(before?.model ?? "");
   let name = $state(before?.name ?? "");
-  let purpose = $state<ModelPurpose>(before?.purpose ?? "chat");
+  let purpose = $state<ModelPurpose>(before?.purpose ?? purposes[0]!.value);
+  let setup = $state.raw(before?.picture_setup ?? null);
   let context = $state(String(before?.context_tokens ?? ""));
   let explicit = $state(before?.explicit_allowed ?? false);
   let tools = $state(before?.tools ?? false);
   let enabled = $state(before?.enabled ?? true);
 
-  const PURPOSES: { value: ModelPurpose; label: string }[] = [
-    { value: "chat", label: "Writes the stories" },
-    { value: "decisions", label: "Only directs scenes" },
-  ];
 
   const asking = new Sending();
   const sending = new Sending({ conflict: "This service already has that model here." });
@@ -77,7 +78,7 @@
     theirs = one?.model ?? "";
     // Longer names are cut, because the server takes 60 characters.
     name = one?.name.slice(0, 60) ?? "";
-    purpose = one?.purpose ?? "chat";
+    purpose = one?.purpose ?? purposes[0]!.value;
     context = String(one?.context_tokens ?? "");
     choosing = false;
   }
@@ -91,6 +92,7 @@
       explicit_allowed: explicit,
       tools,
       enabled,
+      picture_setup: purpose === "pictures" ? setup : null,
     };
     const worked = await desk.call(async () => {
       if (model) await api.changeModel({ id: model.id, settings });
@@ -153,23 +155,28 @@
         required
         bind:value={theirs}
       />
-      {#if service.settings.kind === "openai_compatible"}
+      {#if purposes.length > 1}
         <Select
           label="What it does"
-          hint="A model for directing scenes writes nothing. It only picks who speaks next."
-          options={PURPOSES}
+          hint="One for directing scenes writes nothing. It only picks who speaks next."
+          options={purposes}
           bind:value={purpose}
         />
       {/if}
-      <TextField
-        label="How much it can read at once"
-        hint="In tokens, such as 32768. Leave it empty if you don’t know."
-        inputmode="numeric"
-        pattern="[1-9][0-9]{'{0,8}'}"
-        title="A whole number"
-        autocomplete="off"
-        bind:value={context}
-      />
+      {#if purpose === "pictures" && !decidesPictures(service.settings.base_url)}
+        <PictureSetup {setup} onchange={(next) => (setup = next)} />
+      {/if}
+      {#if purpose !== "pictures"}
+        <TextField
+          label="How much it can read at once"
+          hint="In tokens, such as 32768. Leave it empty if you don’t know."
+          inputmode="numeric"
+          pattern="[1-9][0-9]{'{0,8}'}"
+          title="A whole number"
+          autocomplete="off"
+          bind:value={context}
+        />
+      {/if}
       <div>
         <Switch
           look="box"
@@ -177,12 +184,14 @@
           hint="Check the service’s own rules. A program you run yourself has none."
           bind:checked={explicit}
         />
-        <Switch
-          look="box"
-          label="It can use tools"
-          hint="The assistant needs this. The service’s page about the model says so."
-          bind:checked={tools}
-        />
+        {#if purpose === "chat"}
+          <Switch
+            look="box"
+            label="It can use tools"
+            hint="The assistant needs this. The service’s page about the model says so."
+            bind:checked={tools}
+          />
+        {/if}
         <Switch look="box" label="People can use it now" bind:checked={enabled} />
       </div>
     </form>

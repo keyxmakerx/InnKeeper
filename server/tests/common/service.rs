@@ -82,6 +82,7 @@ pub fn model(name: &str) -> ModelSettings {
         explicit_allowed: true,
         tools: true,
         enabled: true,
+        picture_setup: None,
     }
 }
 
@@ -111,13 +112,23 @@ pub async fn offer_at(inn: &Inn, kind: ProviderKind, address: &str, key: &str) -
 
 /// The small AI that directs a scene.
 pub async fn offer_decider(inn: &Inn, kind: ProviderKind, address: &str) -> OfferedModel {
+    offer_for(inn, ModelPurpose::Decisions, kind, address).await
+}
+
+/// Adds a service without a key, with one model for this.
+pub async fn offer_for(
+    inn: &Inn,
+    purpose: ModelPurpose,
+    kind: ProviderKind,
+    address: &str,
+) -> OfferedModel {
     let (db, secret) = (&inn.state.db, &inn.state.secret);
     let mut change = db.acquire().await.unwrap();
     let id = services::add(&mut change, secret, settings(kind, address), None)
         .await
         .unwrap();
     drop(change);
-    let purpose = Purpose(ModelPurpose::Decisions);
+    let purpose = Purpose(purpose);
     let model = ModelSettings {
         purpose,
         ..model("tiny")
@@ -152,6 +163,11 @@ pub fn decide_body(model: &OfferedModel, text: &str) -> String {
         ],
     })
     .to_string()
+}
+
+pub fn picture_body(model: &OfferedModel, text: &str) -> String {
+    let picture = json!({ "description": text, "unwanted": text, "shape": "wide" });
+    json!({ "model": model.id, "reader": model.reader, "picture": picture }).to_string()
 }
 
 pub fn request(user: &User, body: String) -> Request<Body> {

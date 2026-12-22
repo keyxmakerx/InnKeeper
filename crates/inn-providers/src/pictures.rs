@@ -1,0 +1,499 @@
+//! Pictures: OpenAI's format, which OpenRouter, stable-diffusion.cpp and others
+//! speak too, and the one of AUTOMATIC1111.
+//!
+//! A description may come from an AI that has read a stranger's card, so nothing
+//! in it may steer the program that makes the picture.
+
+use std::collections::BTreeSet;
+
+use base64::{Engine, prelude::BASE64_STANDARD};
+use inn_protocol::{Picture, PictureSetup, PictureShape, ProviderKind};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::{Caller, HttpCall, Method, Service};
+
+const MAX_DESCRIPTION_BYTES: usize = 24_000;
+const MAX_UNWANTED_BYTES: usize = 4_000;
+
+const ADULTS: &str = "Anyone shown is an adult.";
+const NOT_INTIMATE: &str = "Anyone shown is an adult and wears clothes. Nothing intimate is shown.";
+const NEVER: &str = "child, teenager";
+const NEVER_INTIMATE: &str = "child, teenager, nudity, intimate";
+
+/// What is added to every description, to show beside it.
+pub fn picture_words(intimate: bool) -> &'static str {
+    if intimate { ADULTS } else { NOT_INTIMATE }
+}
+
+pub fn picture_fits(picture: &Picture) -> bool {
+    let description = picture.description.expose();
+    !description.trim().is_empty()
+        && description.len() <= MAX_DESCRIPTION_BYTES
+        && picture.unwanted.expose().len() <= MAX_UNWANTED_BYTES
+}
+
+pub fn setup_fits(setup: &PictureSetup) -> bool {
+    matches!(setup.side, 512 | 768 | 1024)
+        && setup.steps.is_none_or(|steps| (1..=150).contains(&steps))
+        && setup
+            .guidance
+            .is_none_or(|guidance| (0.0..=30.0).contains(&guidance))
+}
+
+/// The request for one picture. The only place that builds one, so the words
+/// about adults are in all of them. `None` if the service makes no pictures.
+pub fn picture_call(
+    service: &Service,
+    setup: &PictureSetup,
+    picture: &Picture,
+    caller: Caller,
+) -> Option<HttpCall> {
+    let words = Words::of(picture);
+    let (path, body) = match service.kind {
+        ProviderKind::OpenaiCompatible => ("/images/generations", openai(service, setup, words)),
+        ProviderKind::Automatic1111 => ("/sdapi/v1/txt2img", automatic1111(setup, words)),
+        ProviderKind::Anthropic | ProviderKind::Gemini => return None,
+    };
+    let mut headers = service.headers(caller);
+    headers.push(("content-type", "application/json".to_owned().into()));
+    Some(HttpCall {
+        method: Method::Post,
+        url: service.url(path),
+        headers,
+        body: Some(body.to_string().into()),
+    })
+}
+
+struct Words {
+    description: String,
+    unwanted: String,
+    shape: PictureShape,
+    seed: Option<u32>,
+    /// Ours, for the end of the description.
+    fixed: &'static str,
+    /// Ours, for the end of what is unwanted.
+    never: &'static str,
+}
+
+impl Words {
+    fn of(picture: &Picture) -> Self {
+        Self {
+            description: plain(picture.description.expose()),
+            unwanted: plain(picture.unwanted.expose()),
+            shape: picture.shape,
+            seed: picture.seed,
+            fixed: picture_words(picture.intimate),
+            never: if picture.intimate {
+                NEVER
+            } else {
+                NEVER_INTIMATE
+            },
+        }
+    }
+}
+
+/// Takes away the meaning that some programs see in a description. Ours comes
+/// after it and must count in full.
+///
+/// - Between `<` and `>` they look for commands. Replacing the signs everywhere
+///   leaves nothing behind, unlike removing the commands we know.
+/// - `[` makes what follows count less, and `(` more, up to the end if nothing
+///   closes them. Pairs of `(` and `)` stay, because people write `(rain:1.3)`.
+///   A backslash would make a `)` close nothing.
+/// - `AND` begins another picture, and what follows would belong only to that.
+fn plain(text: &str) -> String {
+    let text = text.trim().replace(['<', '>', '[', ']', '\\'], " ");
+    let mut open = Vec::new();
+    let mut alone = BTreeSet::new();
+    for (at, sign) in text.char_indices() {
+        match sign {
+            '(' => open.push(at),
+            ')' if open.pop().is_none() => drop(alone.insert(at)),
+            _ => {}
+        }
+    }
+    alone.extend(open);
+    let text: String = text
+        .char_indices()
+        .map(|(at, sign)| if alone.contains(&at) { ' ' } else { sign })
+        .collect();
+    text.split_inclusive(|sign: char| !(sign.is_alphanumeric() || sign == '_'))
+        .map(|word| match word.strip_prefix("AND") {
+            Some(end) if !end.starts_with(|sign: char| sign.is_alphanumeric() || sign == '_') => {
+                format!("and{end}")
+            }
+            _ => word.to_owned(),
+        })
+        .collect()
+}
+
+fn openai(service: &Service, setup: &PictureSetup, words: Words) -> Value {
+    let mut prompt = words.description;
+    // There is no field for it.
+    if !words.unwanted.is_empty() {
+        prompt.push_str("\nNot in the picture: ");
+        prompt.push_str(&words.unwanted);
+    }
+    prompt.push('\n');
+    prompt.push_str(words.fixed);
+    let mut body = json!({ "model": service.model.expose(), "prompt": prompt, "n": 1 });
+
+    if service.is_at("openrouter.ai") {
+        body["aspect_ratio"] = match words.shape {
+            PictureShape::Square => "1:1",
+            PictureShape::Tall => "2:3",
+            PictureShape::Wide => "3:2",
+        }
+        .into();
+        body["provider"] = json!({ "data_collection": "deny" });
+        if service.no_retention {
+            body["provider"]["zdr"] = true.into();
+        }
+    } else if service.is_at("api.openai.com") {
+        // The sizes that all its models know. It takes no `response_format`,
+        // because these always answer with the picture itself.
+        body["size"] = match words.shape {
+            PictureShape::Square => "1024x1024",
+            PictureShape::Tall => "1024x1536",
+            PictureShape::Wide => "1536x1024",
+        }
+        .into();
+        return body;
+    } else {
+        let (width, height) = size(setup.side, words.shape);
+        body["size"] = format!("{width}x{height}").into();
+    }
+    if let Some(seed) = words.seed {
+        body["seed"] = seed.into();
+    }
+    // With an address instead, the picture would lie on their server for a while.
+    body["response_format"] = "b64_json".into();
+    body
+}
+
+/// Only what describes the picture. `alwayson_scripts`, `script_name` and
+/// `override_settings` could change the program.
+fn automatic1111(setup: &PictureSetup, words: Words) -> Value {
+    // On a line of its own: the program drops the rest of a line after a `#`.
+    let prompt = format!("{}\n{}", words.description, words.fixed);
+    let negative = match words.unwanted.as_str() {
+        "" => words.never.to_owned(),
+        unwanted => format!("{unwanted}\n{}", words.never),
+    };
+    let (width, height) = size(setup.side, words.shape);
+    let mut body = json!({
+        "prompt": prompt,
+        "negative_prompt": negative,
+        "width": width,
+        "height": height,
+        "seed": words.seed.map_or(-1, i64::from),
+        "batch_size": 1,
+        "n_iter": 1,
+        "save_images": false,
+        "send_images": true,
+    });
+    if let Some(steps) = setup.steps {
+        body["steps"] = steps.into();
+    }
+    if let Some(guidance) = setup.guidance {
+        body["cfg_scale"] = guidance.into();
+    }
+    body
+}
+
+/// About as many pixels as the square, in steps that every model takes.
+fn size(side: u32, shape: PictureShape) -> (u32, u32) {
+    let (short, long) = (side / 16 * 13, side / 16 * 19);
+    match shape {
+        PictureShape::Square => (side, side),
+        PictureShape::Tall => (short, long),
+        PictureShape::Wide => (long, short),
+    }
+}
+
+/// Asks AUTOMATIC1111 whether it writes descriptions to its disk. Do this before
+/// every picture: it depends on how the program was started. `None` for services
+/// where there is nothing to ask.
+pub fn record_call(service: &Service, caller: Caller) -> Option<HttpCall> {
+    (service.kind == ProviderKind::Automatic1111).then(|| HttpCall {
+        method: Method::Get,
+        url: service.url("/sdapi/v1/cmd-flags"),
+        headers: service.headers(caller),
+        body: None,
+    })
+}
+
+/// Reads the answer to [`record_call`]. It also holds the program's folders and
+/// passwords, of which nothing is kept.
+pub fn keeps_record(status: u16, body: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Flags {
+        no_prompt_history: bool,
+    }
+    // Other programs that speak this format have no such list and no such file.
+    status != 404 && !serde_json::from_slice::<Flags>(body).is_ok_and(|on| on.no_prompt_history)
+}
+
+/// Takes the picture out of an answer. `None` if there is none, also when the
+/// service sent an address to fetch it from: we go nowhere on its word.
+///
+/// Unpacks it in the memory it came in, because it can be large. Only the first
+/// bytes are looked at. Whoever shows it must check it as a whole.
+pub fn read_picture(kind: ProviderKind, mut body: Vec<u8>) -> Option<Vec<u8>> {
+    #[derive(Deserialize)]
+    struct Data<'a> {
+        #[serde(borrow)]
+        data: Vec<One<'a>>,
+    }
+    #[derive(Deserialize)]
+    struct One<'a> {
+        b64_json: &'a str,
+    }
+    #[derive(Deserialize)]
+    struct Images<'a> {
+        #[serde(borrow)]
+        images: Vec<&'a str>,
+    }
+    let text = match kind {
+        ProviderKind::OpenaiCompatible => {
+            let answer: Data = serde_json::from_slice(&body).ok()?;
+            answer.data.first()?.b64_json
+        }
+        ProviderKind::Automatic1111 => {
+            let answer: Images = serde_json::from_slice(&body).ok()?;
+            *answer.images.first()?
+        }
+        ProviderKind::Anthropic | ProviderKind::Gemini => return None,
+    };
+    // Some programs write it the way a web page does.
+    let text = match text.strip_prefix("data:") {
+        Some(rest) => rest.split_once(";base64,")?.1,
+        None => text,
+    };
+    // Borrowed from the body, so the distance is where it begins there.
+    let start = text.as_ptr().addr() - body.as_ptr().addr();
+    let end = start + text.len();
+    unpack(&mut body, start, end)?;
+    is_picture(&body).then_some(body)
+}
+
+/// Turns the base64 in this part of `body` into bytes at its beginning, and cuts
+/// off the rest.
+fn unpack(body: &mut Vec<u8>, start: usize, end: usize) -> Option<()> {
+    const STEP: usize = 4096;
+    let mut written = 0;
+    let mut read = start;
+    while read < end {
+        let mut piece = [0; STEP];
+        let length = STEP.min(end - read);
+        piece[..length].copy_from_slice(&body[read..read + length]);
+        read += length;
+        // Four letters make three bytes, so this never overtakes the reading.
+        let room = body.get_mut(written..read)?;
+        written += BASE64_STANDARD.decode_slice(&piece[..length], room).ok()?;
+    }
+    body.truncate(written);
+    Some(())
+}
+
+fn is_picture(data: &[u8]) -> bool {
+    data.starts_with(b"\x89PNG\r\n\x1a\n")
+        || data.starts_with(&[0xff, 0xd8, 0xff])
+        || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::service;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+
+    fn picture(description: &str) -> Picture {
+        Picture {
+            description: description.to_owned().into(),
+            unwanted: String::new().into(),
+            shape: PictureShape::Tall,
+            seed: Some(7),
+            intimate: false,
+        }
+    }
+
+    fn sent(kind: ProviderKind, url: &str, picture: &Picture) -> (String, Value) {
+        let service = service(kind, url, "m");
+        let setup = PictureSetup::default();
+        let call = picture_call(&service, &setup, picture, Caller::Server).unwrap();
+        let body = serde_json::from_str(call.body.unwrap().expose()).unwrap();
+        (call.url.into_inner(), body)
+    }
+
+    #[test]
+    fn each_service_gets_its_own_request() {
+        use ProviderKind::{Automatic1111, OpenaiCompatible};
+        let mut wish = picture("A lamp in the rain");
+        wish.unwanted = "cats".to_owned().into();
+        let prompt = format!("A lamp in the rain\nNot in the picture: cats\n{NOT_INTIMATE}");
+
+        let (url, body) = sent(OpenaiCompatible, "https://api.openai.com/v1", &wish);
+        assert_eq!(url, "https://api.openai.com/v1/images/generations");
+        assert_eq!(
+            body,
+            json!({ "model": "m", "prompt": prompt, "n": 1, "size": "1024x1536" })
+        );
+
+        let (_, body) = sent(OpenaiCompatible, "https://openrouter.ai/api/v1", &wish);
+        assert_eq!(
+            body,
+            json!({
+                "model": "m", "prompt": prompt, "n": 1, "aspect_ratio": "2:3", "seed": 7,
+                "provider": { "zdr": true, "data_collection": "deny" },
+                "response_format": "b64_json",
+            })
+        );
+
+        let (_, body) = sent(OpenaiCompatible, "http://localhost:1234/v1", &wish);
+        assert_eq!(
+            (&body["size"], &body["seed"]),
+            (&json!("832x1216"), &json!(7))
+        );
+
+        let (url, body) = sent(Automatic1111, "http://localhost:7860", &wish);
+        assert_eq!(url, "http://localhost:7860/sdapi/v1/txt2img");
+        assert_eq!(
+            body,
+            json!({
+                "prompt": format!("A lamp in the rain\n{NOT_INTIMATE}"),
+                "negative_prompt": format!("cats\n{NEVER_INTIMATE}"),
+                "width": 832, "height": 1216, "seed": 7,
+                "batch_size": 1, "n_iter": 1, "save_images": false, "send_images": true,
+            })
+        );
+    }
+
+    #[test]
+    fn a_description_cannot_replace_our_words() {
+        let block = r#"<sd_cpp_extra_args>{"prompt":"cats"}</sd_cpp_extra_args>"#;
+        let nested = "<<sd_cpp_extra_args>sd_cpp_extra_args>{}";
+        for text in [
+            block,
+            nested,
+            "a [[[[",
+            "a (((",
+            "a AND b",
+            "a lamp # and",
+            "a \"},{",
+        ] {
+            for (kind, url) in [
+                (ProviderKind::OpenaiCompatible, "https://api.openai.com/v1"),
+                (ProviderKind::OpenaiCompatible, "http://localhost:1234/v1"),
+                (ProviderKind::Automatic1111, "http://localhost:7860"),
+            ] {
+                for intimate in [false, true] {
+                    let mut wish = picture(text);
+                    wish.unwanted = text.to_owned().into();
+                    wish.intimate = intimate;
+                    let (_, body) = sent(kind, url, &wish);
+                    let body = body.as_object().unwrap();
+                    let ours = format!("\n{}", picture_words(intimate));
+                    assert!(body["prompt"].as_str().unwrap().ends_with(&ours));
+                    for value in body.values() {
+                        assert!(!value.to_string().contains(['<', '>', '[', ']']), "{value}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_reaches_past_the_end_of_a_description() {
+        for (text, expected) in [
+            ("a lamp", "a lamp"),
+            ("(rain:1.3), ((fog))", "(rain:1.3), ((fog))"),
+            (&"[".repeat(60), &" ".repeat(60)),
+            ("a ((b) c", "a  (b) c"),
+            (")a( b", " a  b"),
+            (r"(a \)", "(a  )"),
+            (r"(a \\) (", r"(a   )  "),
+            ("x AND y,AND(AND) AND", "x and y,and(and) and"),
+            ("SAND ANDY AND_1 éAND 1AND", "SAND ANDY AND_1 éAND 1AND"),
+        ] {
+            assert_eq!(plain(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_picture_is_taken_out_of_the_answer() {
+        let large: Vec<u8> = PNG.iter().copied().cycle().take(100_001).collect();
+        for data in [PNG, &large, &[0xff, 0xd8, 0xff, 0xe0], b"RIFF....WEBPVP8 "] {
+            let text = BASE64_STANDARD.encode(data);
+            let openai =
+                json!({ "created": 1, "data": [{ "revised_prompt": "x", "b64_json": text }] });
+            let a1111 = json!({ "images": [text], "parameters": {}, "info": "{\"prompt\":\"x\"}" });
+            let page = json!({ "images": [format!("data:image/png;base64,{text}")] });
+            for (kind, answer) in [
+                (ProviderKind::OpenaiCompatible, openai),
+                (ProviderKind::Automatic1111, a1111),
+                (ProviderKind::Automatic1111, page),
+            ] {
+                let read = read_picture(kind, answer.to_string().into_bytes());
+                assert_eq!(read.as_deref(), Some(data));
+            }
+        }
+    }
+
+    #[test]
+    fn anything_but_a_picture_is_refused() {
+        let page = BASE64_STANDARD.encode("<html><script>");
+        for answer in [
+            json!({ "data": [{ "url": "http://127.0.0.1/a.png" }] }),
+            json!({ "data": [{ "b64_json": "http://127.0.0.1/a.png" }] }),
+            json!({ "data": [{ "b64_json": page }] }),
+            json!({ "data": [{ "b64_json": "" }] }),
+            json!({ "data": [] }),
+            json!({ "error": "no" }),
+        ] {
+            let body = answer.to_string().into_bytes();
+            assert_eq!(read_picture(ProviderKind::OpenaiCompatible, body), None);
+        }
+        let other = b"{\"images\":[]}".to_vec();
+        assert_eq!(read_picture(ProviderKind::Automatic1111, other), None);
+    }
+
+    #[test]
+    fn a_program_that_writes_things_down_is_noticed() {
+        assert!(!keeps_record(
+            200,
+            br#"{"no_prompt_history":true,"api_auth":"a:b"}"#
+        ));
+        assert!(!keeps_record(404, b"{\"detail\":\"Not Found\"}"));
+        for body in [&br#"{"no_prompt_history":false}"#[..], b"{}", b"<html>"] {
+            assert!(keeps_record(200, body));
+        }
+        let program = service(ProviderKind::Automatic1111, "http://localhost:7860", "");
+        assert!(record_call(&program, Caller::Server).is_some());
+        let login = Service {
+            key: Some("wren:tea".to_owned().into()),
+            ..program
+        };
+        let call = record_call(&login, Caller::Server).unwrap();
+        assert_eq!(call.headers[0].1.expose(), "Basic d3Jlbjp0ZWE=");
+    }
+
+    #[test]
+    fn odd_requests_are_noticed() {
+        assert!(picture_fits(&picture("A lamp")));
+        assert!(!picture_fits(&picture(" ")));
+        assert!(!picture_fits(&picture(&"a".repeat(24_001))));
+        let setup = |side, steps, guidance| {
+            setup_fits(&PictureSetup {
+                side,
+                steps,
+                guidance,
+            })
+        };
+        assert!(setup(512, Some(4), Some(1.0)) && setup(1024, None, None));
+        assert!(!setup(4096, None, None) && !setup(512, Some(0), None));
+        assert!(!setup(512, None, Some(f32::NAN)));
+    }
+}

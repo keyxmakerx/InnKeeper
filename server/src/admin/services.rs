@@ -11,9 +11,10 @@ use axum::{
 };
 use inn_protocol::{
     AddModel, AddService, AvailableModel, AvailableModels, ChangeModel, ChangeService, ErrorCode,
-    ModelSettings, Private, ServiceId, ServiceInfo, ServiceKeyChange, ServiceModel,
+    ModelSettings, PictureSetup, Private, ServiceId, ServiceInfo, ServiceKeyChange, ServiceModel,
     ServiceSettings,
 };
+use inn_providers::setup_fits;
 
 use crate::{
     AppState,
@@ -176,6 +177,7 @@ fn shown(model: services::ModelSettings) -> ModelSettings {
         explicit_allowed: model.explicit_allowed,
         tools: model.tools,
         enabled: model.enabled,
+        picture_setup: model.picture_setup,
     }
 }
 
@@ -188,7 +190,9 @@ fn checked_service(settings: ServiceSettings) -> Result<services::ServiceSetting
 }
 
 fn checked_model(settings: ModelSettings) -> Result<services::ModelSettings, ApiError> {
-    if settings.context_tokens == Some(0) {
+    let odd_setup = |setup: &PictureSetup| !setup_fits(setup);
+    if settings.context_tokens == Some(0) || settings.picture_setup.as_ref().is_some_and(odd_setup)
+    {
         return Err(ApiError(ErrorCode::BadRequest));
     }
     Ok(services::ModelSettings {
@@ -199,6 +203,7 @@ fn checked_model(settings: ModelSettings) -> Result<services::ModelSettings, Api
         explicit_allowed: settings.explicit_allowed,
         tools: settings.tools,
         enabled: settings.enabled,
+        picture_setup: settings.picture_setup,
     })
 }
 

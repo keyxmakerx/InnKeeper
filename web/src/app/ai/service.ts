@@ -1,3 +1,5 @@
+import type { ModelPurpose } from "../../protocol/ModelPurpose";
+import type { PictureSetup } from "../../protocol/PictureSetup";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 
 /**
@@ -20,6 +22,22 @@ export interface OwnService {
    * some models.
    */
   no_retention: boolean;
+  /** How a program at home makes its pictures. */
+  picture_setup?: PictureSetup;
+}
+
+/** What the models of each kind of service can be for. The first is usual. */
+export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
+  openai_compatible: ["chat", "pictures", "decisions"],
+  anthropic: ["chat"],
+  gemini: ["chat"],
+  automatic1111: ["pictures"],
+};
+
+/** Whether the service at this address decides itself how to make a picture. */
+export function decidesPictures(address: string): boolean {
+  const host = URL.parse(address)?.hostname ?? "";
+  return host === "api.openai.com" || host === "openrouter.ai";
 }
 
 export interface Preset {
@@ -41,6 +59,7 @@ export const PRESETS: readonly Preset[] = [
   ["LM Studio", "openai_compatible", "http://localhost:1234/v1", true],
   ["llama.cpp", "openai_compatible", "http://localhost:8080/v1", true],
   ["KoboldCpp", "openai_compatible", "http://localhost:5001/v1", true],
+  ["AUTOMATIC1111", "automatic1111", "http://localhost:7860", true],
 ].map(([name, kind, base_url, local]) => ({ name, kind, base_url, local }) as Preset);
 
 /**

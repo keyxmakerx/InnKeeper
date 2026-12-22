@@ -10,6 +10,8 @@
 
   let { models }: { models: Models } = $props();
 
+  const DOES = { chat: "", decisions: ", only directs scenes", pictures: ", makes pictures" };
+
   let adding = $state(false);
   let added = $state.raw<{ id: string; seen: ModelInfo[] }>();
 
@@ -117,7 +119,7 @@
           <li>
             <strong>{model.name}</strong>
             <span class="quiet">
-              {model.service_name}{model.purpose === "decisions" ? ", only directs scenes" : ""}{model.local ? ", run by whoever runs this server" : ""}
+              {model.service_name}{DOES[model.purpose]}{model.local ? ", run by whoever runs this server" : ""}
             </span>
           </li>
         {/each}

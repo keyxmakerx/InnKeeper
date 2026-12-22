@@ -61,6 +61,7 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
     if named(&[
         "content_filter",
         "content_policy_violation",
+        "moderation_blocked",
         "refusal",
         "misalignment_policy_violation",
     ]) {

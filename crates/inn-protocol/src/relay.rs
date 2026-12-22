@@ -13,6 +13,20 @@ pub enum ProviderKind {
     OpenaiCompatible,
     Anthropic,
     Gemini,
+    /// Pictures only: AUTOMATIC1111, and stable-diffusion.cpp or KoboldCpp, which
+    /// speak its format too.
+    Automatic1111,
+}
+
+impl ProviderKind {
+    /// Whether it has models for this. Nothing else is ever sent to it.
+    pub fn serves(self, purpose: ModelPurpose) -> bool {
+        match self {
+            Self::OpenaiCompatible => true,
+            Self::Anthropic | Self::Gemini => purpose == ModelPurpose::Chat,
+            Self::Automatic1111 => purpose == ModelPurpose::Pictures,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -224,6 +238,9 @@ pub enum RelayErrorCode {
     Refused,
     /// The model cannot call tools.
     NoTools,
+    /// This picture program writes descriptions to its disk, and its owner can
+    /// switch that off. Nothing was sent.
+    KeepsRecord,
     ServiceFailed,
 }
 

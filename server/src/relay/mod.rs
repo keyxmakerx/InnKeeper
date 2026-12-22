@@ -6,6 +6,7 @@
 //! address for this server to contact.
 
 mod decide;
+mod pictures;
 mod seal;
 pub mod services;
 mod stream;
@@ -52,6 +53,8 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct Relay {
     client: reqwest::Client,
     limits: Limits,
+    picture_limits: Limits,
+    places: pictures::Places,
 }
 
 impl Relay {
@@ -66,7 +69,9 @@ impl Relay {
             .build()?;
         Ok(Self {
             client,
-            limits: Limits::default(),
+            limits: Limits::new(4, 60),
+            picture_limits: Limits::new(1, 10),
+            places: pictures::Places::default(),
         })
     }
 
@@ -104,6 +109,10 @@ pub fn api() -> Router<AppState> {
             "/decide",
             post(decide).layer(DefaultBodyLimit::max(decide::MAX_REQUEST_BYTES)),
         )
+        .route(
+            "/picture",
+            post(picture).layer(DefaultBodyLimit::max(pictures::MAX_REQUEST_BYTES)),
+        )
 }
 
 async fn models(
@@ -116,11 +125,12 @@ async fn models(
 /// Holds a place for the user and reads what they send. In this order, so that
 /// waiting uploads and refused requests count too.
 async fn receive(
+    limits: &Limits,
     user: Uuid,
     state: &AppState,
     request: Request,
 ) -> Result<(Turn, Bytes), ApiError> {
-    let turn = state.relay.limits.start(user)?;
+    let turn = limits.start(user)?;
     let body = timeout(UPLOAD_TIMEOUT, Bytes::from_request(request, state))
         .await
         .map_err(|_| ApiError(ErrorCode::BadRequest))?
@@ -139,7 +149,7 @@ async fn decide(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<Decided>, ApiError> {
-    let (turn, body) = receive(user.id, &state, request).await?;
+    let (turn, body) = receive(&state.relay.limits, user.id, &state, request).await?;
     Ok(Json(decide::run(state, user.id, turn, body).await?))
 }
 
@@ -150,10 +160,10 @@ async fn chat(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    let (turn, body) = receive(user.id, &state, request).await?;
+    let (turn, body) = receive(&state.relay.limits, user.id, &state, request).await?;
     let request = apart(move || read(&body)).await??;
     usage::check_allowance(&state.db, user.id).await?;
-    let (service_id, service) = services::for_model(
+    let chosen = services::for_model(
         &state.db,
         &state.secret,
         request.model,
@@ -161,6 +171,7 @@ async fn chat(
         ModelPurpose::Chat,
     )
     .await?;
+    let (service_id, service) = (chosen.service_id, chosen.service);
     let (service, call) = apart(move || {
         let chat = Chat {
             messages: &request.messages,
@@ -175,24 +186,40 @@ async fn chat(
     .await?;
 
     // The task ends when the browser hangs up, which drops the receiver.
-    let (sender, mut receiver) = mpsc::channel(4);
+    let (sender, receiver) = mpsc::channel(4);
     tokio::spawn(stream::run(
         state, user.id, turn, service_id, service, call, sender,
     ));
+    Ok(streamed("text/event-stream", receiver))
+}
+
+/// See [`PictureRequest`](inn_protocol::PictureRequest) for the answer.
+async fn picture(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let (turn, body) = receive(&state.relay.picture_limits, user.id, &state, request).await?;
+    let frames = pictures::run(state, user.id, turn, body).await?;
+    // Whatever a service sent, no browser may open it as a page of ours.
+    Ok(streamed("application/octet-stream", frames))
+}
+
+fn streamed(content_type: &'static str, mut pieces: mpsc::Receiver<Bytes>) -> Response {
     let body = Body::from_stream(poll_fn(move |context| {
-        receiver
+        pieces
             .poll_recv(context)
             .map(|piece| piece.map(Ok::<Bytes, std::convert::Infallible>))
     }));
-    Ok((
+    (
         [
-            (header::CONTENT_TYPE, "text/event-stream"),
-            // nginx would otherwise hold the reply back until it is complete.
+            (header::CONTENT_TYPE, content_type),
+            // nginx would otherwise hold the answer back until it is complete.
             (HeaderName::from_static("x-accel-buffering"), "no"),
         ],
         body,
     )
-        .into_response())
+        .into_response()
 }
 
 /// Runs work that grows with the size of a chat where it holds up nobody else.
@@ -252,7 +279,9 @@ pub async fn available_models(
         let status = answer.status();
         let body = stream::read_up_to(answer, MAX_LIST_BYTES).await;
         if status.is_success() {
-            parse_models(service.kind, &body).ok_or(RelayErrorCode::ServiceFailed)
+            let models = parse_models(service.kind, &body);
+            pictures::check_record(&state.relay, &service).await?;
+            models.ok_or(RelayErrorCode::ServiceFailed)
         } else {
             Err(stream::code_of(&inn_providers::failure(
                 status.as_u16(),

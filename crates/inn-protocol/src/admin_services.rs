@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{ModelPurpose, Private, ProviderKind, RelayErrorCode};
+use crate::{ModelPurpose, PictureSetup, Private, ProviderKind, RelayErrorCode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -58,7 +58,7 @@ pub struct ServiceId {
     pub id: Uuid,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ServiceInfo {
     pub id: Uuid,
@@ -67,14 +67,14 @@ pub struct ServiceInfo {
     pub models: Vec<ServiceModel>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ServiceModel {
     pub id: Uuid,
     pub settings: ModelSettings,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ModelSettings {
     /// The service's own name for it. At most 200 characters.
@@ -91,9 +91,11 @@ pub struct ModelSettings {
     pub tools: bool,
     /// Users see and use only models that are switched on.
     pub enabled: bool,
+    /// Only for pictures, where the owner of the program decides.
+    pub picture_setup: Option<PictureSetup>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AddModel {
     /// The service it is on.
@@ -101,7 +103,7 @@ pub struct AddModel {
     pub settings: ModelSettings,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ChangeModel {
     pub id: Uuid,

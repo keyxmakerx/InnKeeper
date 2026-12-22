@@ -46,6 +46,7 @@
     [
       id !== name && id,
       purpose === "decisions" && "only directs scenes",
+      purpose === "pictures" && "makes pictures",
       context_tokens && `reads ${context_tokens.toLocaleString()} tokens`,
     ]
       .filter(Boolean)

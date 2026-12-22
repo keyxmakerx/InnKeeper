@@ -11,9 +11,11 @@ use std::{
     io::{self, Write},
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
+    Router,
     body::Body,
     http::{Method, Request, header},
 };
@@ -25,7 +27,7 @@ use common::{
     service, set_up_admin, sign_up_body, totp, user,
 };
 use http_body_util::BodyExt;
-use inn_protocol::{ProviderKind, SEALED_OVERHEAD};
+use inn_protocol::{ModelPurpose, ProviderKind, SEALED_OVERHEAD};
 use innkeeper_server::{
     auth::{admin, invites},
     logging,
@@ -61,6 +63,46 @@ impl Write for Captured {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// One that works, two that fail and one that is cancelled.
+async fn pictures(inn: &Inn, user: &common::User) {
+    let marked = [&b"\x89PNG\r\n\x1a\n"[..], MARK.as_bytes()].concat();
+    let picture = json!({ "b64_json": BASE64_STANDARD.encode(&marked), "revised_prompt": MARK });
+    for (status, reply) in [
+        (200, json!({ "data": [picture] })),
+        (200, json!({ "data": [{ "url": MARK }] })),
+        (400, json!({ "error": { "message": MARK } })),
+    ] {
+        let fake = service::start(status, reply.to_string()).await;
+        let purpose = ModelPurpose::Pictures;
+        let kind = ProviderKind::OpenaiCompatible;
+        let model = service::offer_for(inn, purpose, kind, &fake.address).await;
+        let body = service::picture_body(&model, MARK);
+        let request = service::request_to("/api/relay/picture", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(fake.last_body().contains(MARK));
+        assert_eq!(answer.ends_with(&marked), reply["data"][0] == picture);
+        // Its place is free a moment after the last byte.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let (sender, mut asked) = tokio::sync::mpsc::channel(1);
+    let stuck = Router::new().fallback(async move |body: String| {
+        sender.send(body).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    let address = service::serve(stuck).await;
+    let kind = ProviderKind::OpenaiCompatible;
+    let model = service::offer_for(inn, ModelPurpose::Pictures, kind, &address).await;
+    let body = service::picture_body(&model, MARK);
+    let request = service::request_to("/api/relay/picture", user, body);
+    let response = inn.app.clone().oneshot(request).await.unwrap();
+    assert!(asked.recv().await.unwrap().contains(MARK));
+    drop(response);
+    tokio::time::sleep(Duration::from_millis(50)).await;
 }
 
 /// Sends marked text through every place a request can carry it. New routes
@@ -158,7 +200,8 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         let answered = reply.get("answers").is_some();
         assert_eq!(answer.contains("[0.75,0.25]"), answered, "{answer}");
     }
-    for path in ["/api/relay/chat", "/api/relay/decide"] {
+    pictures(&inn, user).await;
+    for path in ["/api/relay/chat", "/api/relay/decide", "/api/relay/picture"] {
         let body = format!("{{\"model\":\"{MARK}\"}}");
         let broken = service::request_to(path, user, body);
         inn.app.clone().oneshot(broken).await.unwrap();
@@ -663,7 +706,7 @@ async fn use_services(desk: &mut Browser) {
     });
     let model = json!({
         "model": EMAIL_MARK, "name": EMAIL_MARK, "purpose": "chat", "context_tokens": null,
-        "explicit_allowed": true, "tools": true, "enabled": true,
+        "explicit_allowed": true, "tools": true, "enabled": true, "picture_setup": null,
     });
     let mut bad = settings.clone();
     bad["base_url"] = format!("ftp://{MARK}").into();

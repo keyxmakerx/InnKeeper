@@ -2,9 +2,9 @@
 //!
 //! The admin pages call these functions. None of them returns a key.
 
-use inn_protocol::{ErrorCode, ModelPurpose, OfferedModel, Private, ProviderKind};
+use inn_protocol::{ErrorCode, ModelPurpose, OfferedModel, PictureSetup, Private, ProviderKind};
 use inn_providers::Service;
-use sqlx::{FromRow, SqliteConnection, SqlitePool};
+use sqlx::{FromRow, SqliteConnection, SqlitePool, types::Json};
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -40,7 +40,7 @@ pub enum KeyChange {
     Remove,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+#[derive(Debug, Clone, PartialEq, FromRow)]
 pub struct ModelRow {
     pub id: Uuid,
     pub service_id: Uuid,
@@ -48,7 +48,7 @@ pub struct ModelRow {
     pub settings: ModelSettings,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+#[derive(Debug, Clone, PartialEq, FromRow)]
 pub struct ModelSettings {
     /// The service's own name for it.
     pub model: String,
@@ -62,6 +62,8 @@ pub struct ModelSettings {
     pub tools: bool,
     /// Users see and use only models that are switched on.
     pub enabled: bool,
+    #[sqlx(json(nullable))]
+    pub picture_setup: Option<PictureSetup>,
 }
 
 /// As stored.
@@ -73,6 +75,7 @@ impl Purpose {
         match self.0 {
             ModelPurpose::Chat => "chat",
             ModelPurpose::Decisions => "decisions",
+            ModelPurpose::Pictures => "pictures",
         }
     }
 }
@@ -84,6 +87,7 @@ impl TryFrom<String> for Purpose {
         match name.as_str() {
             "chat" => Ok(Self(ModelPurpose::Chat)),
             "decisions" => Ok(Self(ModelPurpose::Decisions)),
+            "pictures" => Ok(Self(ModelPurpose::Pictures)),
             _ => Err(ApiError(ErrorCode::Internal)),
         }
     }
@@ -208,7 +212,7 @@ pub async fn remove(db: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError>
 pub async fn list_models(db: &SqlitePool) -> Result<Vec<ModelRow>, ApiError> {
     Ok(sqlx::query_as(
         "SELECT id, service_id, model, name, purpose, context_tokens, explicit_allowed, tools, \
-         enabled FROM service_models ORDER BY name",
+         enabled, picture_setup FROM service_models ORDER BY name",
     )
     .fetch_all(db)
     .await?)
@@ -223,8 +227,8 @@ pub async fn add_model(
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO service_models \
-         (id, service_id, model, name, purpose, context_tokens, explicit_allowed, tools, enabled) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         (id, service_id, model, name, purpose, context_tokens, explicit_allowed, tools, enabled, \
+         picture_setup) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(service_id)
@@ -235,6 +239,7 @@ pub async fn add_model(
     .bind(model.explicit_allowed)
     .bind(model.tools)
     .bind(model.enabled)
+    .bind(model.picture_setup.map(Json))
     .execute(db)
     .await
     .map_err(refused)?;
@@ -248,7 +253,7 @@ pub async fn update_model(
 ) -> Result<(), ApiError> {
     let changed = sqlx::query(
         "UPDATE service_models SET model = ?, name = ?, purpose = ?, context_tokens = ?, \
-         explicit_allowed = ?, tools = ?, enabled = ? WHERE id = ?",
+         explicit_allowed = ?, tools = ?, enabled = ?, picture_setup = ? WHERE id = ?",
     )
     .bind(model.model)
     .bind(model.name)
@@ -257,6 +262,7 @@ pub async fn update_model(
     .bind(model.explicit_allowed)
     .bind(model.tools)
     .bind(model.enabled)
+    .bind(model.picture_setup.map(Json))
     .bind(id)
     .execute(db)
     .await
@@ -342,6 +348,12 @@ fn reader(secret: &ServerSecret, id: Uuid, kind: ProviderKind, url: &Url) -> Uui
     uuid::Builder::from_random_bytes(*bytes).into_uuid()
 }
 
+pub(super) struct Chosen {
+    pub service_id: Uuid,
+    pub service: Service,
+    pub picture_setup: Option<PictureSetup>,
+}
+
 /// Everything needed to call the service behind an offered model, if it is
 /// still the one the user agreed to and takes this kind of request.
 pub(super) async fn for_model(
@@ -350,21 +362,29 @@ pub(super) async fn for_model(
     model: Uuid,
     agreed: Uuid,
     purpose: ModelPurpose,
-) -> Result<(Uuid, Service), ApiError> {
-    let found: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT service_id, model FROM service_models WHERE id = ? AND purpose = ? AND enabled = 1",
+) -> Result<Chosen, ApiError> {
+    let found: Option<(Uuid, String, Option<Json<PictureSetup>>)> = sqlx::query_as(
+        "SELECT service_id, model, picture_setup FROM service_models \
+         WHERE id = ? AND purpose = ? AND enabled = 1",
     )
     .bind(model)
     .bind(Purpose(purpose).name())
     .fetch_optional(db)
     .await?;
-    let (id, model) = found.ok_or(ApiError(ErrorCode::NotFound))?;
-    let service = load(db, secret, id, model).await?;
+    let (service_id, model, setup) = found.ok_or(ApiError(ErrorCode::NotFound))?;
+    let service = load(db, secret, service_id, model).await?;
     let url = stored(service.base_url.expose())?;
-    if reader(secret, id, service.kind, &url) != agreed {
+    if reader(secret, service_id, service.kind, &url) != agreed {
         return Err(ApiError(ErrorCode::Conflict));
     }
-    Ok((id, service))
+    if !service.kind.serves(purpose) {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    Ok(Chosen {
+        service_id,
+        service,
+        picture_setup: setup.map(|setup| setup.0),
+    })
 }
 
 pub(super) async fn load(
@@ -432,6 +452,7 @@ fn kind_name(kind: ProviderKind) -> &'static str {
         ProviderKind::OpenaiCompatible => "openai_compatible",
         ProviderKind::Anthropic => "anthropic",
         ProviderKind::Gemini => "gemini",
+        ProviderKind::Automatic1111 => "automatic1111",
     }
 }
 
@@ -440,6 +461,7 @@ fn kind_from(name: &str) -> Result<ProviderKind, ApiError> {
         "openai_compatible" => Ok(ProviderKind::OpenaiCompatible),
         "anthropic" => Ok(ProviderKind::Anthropic),
         "gemini" => Ok(ProviderKind::Gemini),
+        "automatic1111" => Ok(ProviderKind::Automatic1111),
         _ => Err(ApiError(ErrorCode::Internal)),
     }
 }

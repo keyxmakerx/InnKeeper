@@ -75,6 +75,8 @@ export class Models {
   readonly choices: readonly Choice[] = $derived(this.all("chat"));
   /** The models that only direct scenes, for `decide`. */
   readonly deciders: readonly Choice[] = $derived(this.all("decisions"));
+  /** The models that make pictures, for `makePicture`. */
+  readonly painters: readonly Choice[] = $derived(this.all("pictures"));
 
   /**
    * The model for everything without a choice of its own. A model that was
@@ -139,7 +141,7 @@ export class Models {
   /** The model that was stored, unless it is gone or its service has moved. */
   find(ref: ModelRef): Choice | undefined {
     const same = (choice: Choice) => sameModel(choice.ref, ref);
-    return this.choices.find(same) ?? this.deciders.find(same);
+    return [...this.choices, ...this.deciders, ...this.painters].find(same);
   }
 
   /**
@@ -246,7 +248,9 @@ export class Models {
 /** One model of a service, as `stream` and the rest take it. */
 export function ownTarget(service: MyService, model: string): OwnService {
   const { id, kind, base_url, key, no_retention } = service;
-  return { id, kind, base_url, key, no_retention, model };
+  const setup = service.models.find(({ id }) => id === model)?.picture_setup;
+  const target = { id, kind, base_url, key, no_retention, model };
+  return setup ? { ...target, picture_setup: setup } : target;
 }
 
 export const sameModel = (a: ModelRef, b: ModelRef) =>

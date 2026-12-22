@@ -24,6 +24,8 @@ export type Problem =
   | "bad_input"
   /** The address is InnKeeper's own. A key never goes there. */
   | "own_server"
+  /** What came is no picture, or one too large to show. */
+  | "bad_picture"
   /** The address is not one. */
   | "bad_address";
 
@@ -51,6 +53,8 @@ const WORDS: Record<Problem, string> = {
   context_too_long: "This chat is too long for the model. Pick one that reads more, or shorten it.",
   refused: "The AI service declined under its own content rules. Another model may answer.",
   no_tools: "This model cannot run the assistant. Pick another one for it.",
+  keeps_record:
+    "This program writes down what you ask it for, in a file on its computer. Whoever runs it can switch that off.",
   service_failed: "The AI service could not answer.",
   not_agreed: "You have not allowed this AI service to read this roleplay.",
   model_moved: "This model now runs on another service. Choose it again to allow that one.",
@@ -68,6 +72,7 @@ const WORDS: Record<Problem, string> = {
   bad_input: "Something in this message or its settings cannot be sent. Change it and try again.",
   own_server:
     "This is the address of InnKeeper itself. If your AI program uses the same one, give the program another port.",
+  bad_picture: "The AI service sent no picture that can be shown. Try again.",
   bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
 };
 
@@ -80,5 +85,7 @@ export const explain = (problem: Problem): string => WORDS[problem];
  */
 export const LOCAL_HELP: Record<string, (origin: string) => string> = {
   Ollama: (origin) => `Set OLLAMA_ORIGINS to ${origin} and restart Ollama. Never set it to *.`,
+  AUTOMATIC1111: (origin) =>
+    `Start it with --api --no-prompt-history --cors-allow-origins=${origin}. The second one stops it from writing down what you ask for. Never allow every address.`,
   "LM Studio": () => "Turn on “Enable CORS” in the server settings of LM Studio.",
 };

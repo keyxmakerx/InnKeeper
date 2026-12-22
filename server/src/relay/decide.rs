@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use inn_protocol::{DecideRequest, Decided, ErrorCode, ModelPurpose, ProviderKind, RelayErrorCode};
+use inn_protocol::{DecideRequest, Decided, ErrorCode, ModelPurpose, RelayErrorCode};
 use inn_providers::{
     Caller, Decisions, HttpCall, decide_call, decision_fits, failure, read_decisions,
 };
@@ -32,7 +32,7 @@ pub(super) async fn run(
 ) -> Result<Decided, ApiError> {
     let request = apart(move || read(body.as_ref())).await??;
     usage::check_allowance(&state.db, user).await?;
-    let (service_id, service) = services::for_model(
+    let chosen = services::for_model(
         &state.db,
         &state.secret,
         request.model,
@@ -40,11 +40,8 @@ pub(super) async fn run(
         ModelPurpose::Decisions,
     )
     .await?;
-    if service.kind != ProviderKind::OpenaiCompatible {
-        return Err(ApiError(ErrorCode::BadRequest));
-    }
     let text = request.state.expose();
-    let call = decide_call(&service, text, &request.questions, Caller::Server);
+    let call = decide_call(&chosen.service, text, &request.questions, Caller::Server);
 
     // By itself, so that the count is kept when the browser hangs up.
     let (mut sender, answer) = oneshot::channel();
@@ -72,7 +69,7 @@ pub(super) async fn run(
             Some(Err((code, charged))) => {
                 // That a scene broke content rules is a fact about its content.
                 if code != RelayErrorCode::Refused {
-                    tracing::warn!(service = %service_id, ?code, "an AI service failed");
+                    tracing::warn!(service = %chosen.service_id, ?code, "an AI service failed");
                 }
                 (Some(Decided::Failed { code }), charged.then_some(estimate))
             }

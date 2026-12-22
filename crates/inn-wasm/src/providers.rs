@@ -2,11 +2,13 @@
 //! read as what it should be throws the string `bad_input`.
 
 use inn_protocol::{
-    ChatMessage, ChatParams, Decided, ProviderKind, Question, SETTINGS, ToolDefinition,
+    ChatMessage, ChatParams, Decided, Picture, PictureSetup, ProviderKind, Question, SETTINGS,
+    ToolDefinition,
 };
 use inn_providers::{
     Caller, Chat, Decisions, Service, chat_call, choices_fit, decide_call, decision_fits, failure,
-    models_call, parse_models, read_choices, read_decisions,
+    keeps_record, models_call, parse_models, picture_call, picture_fits, picture_words,
+    read_choices, read_decisions, read_picture, record_call, setup_fits,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
@@ -97,6 +99,54 @@ pub fn read_decisions_from(questions: &str, body: &[u8]) -> Result<Option<String
     let read = read_decisions(&read::<Vec<Question>>(questions)?, body);
     let decided = read.map(|Decisions { answers, .. }| Decided::Answered { answers });
     decided.as_ref().map(write).transpose()
+}
+
+/// The service, with how it makes pictures if the user has set that.
+#[derive(Deserialize)]
+struct PictureService {
+    #[serde(flatten)]
+    service: Service,
+    #[serde(default)]
+    picture_setup: Option<PictureSetup>,
+}
+
+/// `picture` as in a `PictureRequest`.
+#[wasm_bindgen(js_name = pictureCall)]
+pub fn make_picture(service: &str, picture: &str) -> Result<String, JsValue> {
+    let (from, picture): (PictureService, Picture) = (read(service)?, read(picture)?);
+    let setup = from.picture_setup.unwrap_or_default();
+    let call = (picture_fits(&picture) && setup_fits(&setup))
+        .then(|| picture_call(&from.service, &setup, &picture, Caller::Browser))
+        .flatten();
+    write(&call.ok_or_else(|| JsValue::from_str("bad_input"))?)
+}
+
+/// The file in the answer without anything that is not picture, such as the
+/// description that some programs hide in it. Nothing if it is no picture, or one
+/// that would fill the page's memory.
+#[wasm_bindgen(js_name = readPicture)]
+pub fn read_picture_from(service: &str, body: Vec<u8>) -> Result<Option<Vec<u8>>, JsValue> {
+    let file = read_picture(read::<Service>(service)?.kind, body);
+    Ok(file.and_then(|file| inn_picture::clean(&file)))
+}
+
+/// What is added to every description, to show beside it.
+#[wasm_bindgen(js_name = pictureWords)]
+pub fn words_for_pictures(intimate: bool) -> String {
+    picture_words(intimate).to_owned()
+}
+
+/// Asks a program whether it writes descriptions down. Nothing if there is
+/// nothing to ask.
+#[wasm_bindgen(js_name = recordCall)]
+pub fn ask_for_record(service: &str) -> Result<Option<String>, JsValue> {
+    let call = record_call(&read(service)?, Caller::Browser);
+    call.as_ref().map(write).transpose()
+}
+
+#[wasm_bindgen(js_name = keepsRecord)]
+pub fn record_is_kept(status: u16, body: &[u8]) -> bool {
+    keeps_record(status, body)
 }
 
 /// The `error` event for a refused request.

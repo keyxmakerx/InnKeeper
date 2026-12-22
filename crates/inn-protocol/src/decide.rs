@@ -16,6 +16,8 @@ pub enum ModelPurpose {
     Chat,
     /// Writes nothing. Says how likely each answer to a question is.
     Decisions,
+    /// Makes pictures from a description.
+    Pictures,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

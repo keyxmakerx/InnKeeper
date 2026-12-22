@@ -14,12 +14,15 @@ let welcome: string;
 let models: { id: string }[];
 let keys: Set<string | undefined>;
 let cookies: Set<string | undefined>;
+/** Whether the picture program writes descriptions down. */
+let notes: boolean;
 
 test.beforeEach(async () => {
   welcome = "http://localhost:8092";
   models = [{ id: "small" }, { id: "large" }];
   keys = new Set();
   cookies = new Set();
+  notes = true;
   server = createServer((request, response) => {
     // Ollama and its like answer only the addresses they were told about.
     if (request.headers.origin !== welcome) {
@@ -39,6 +42,14 @@ test.beforeEach(async () => {
     response.setHeader("set-cookie", "seen=1");
     if (request.url?.endsWith("/models")) {
       response.end(JSON.stringify({ data: models }));
+      return;
+    }
+    if (request.url === "/sdapi/v1/sd-models") {
+      response.end("[]");
+      return;
+    }
+    if (request.url === "/sdapi/v1/cmd-flags") {
+      response.end(JSON.stringify({ no_prompt_history: !notes }));
       return;
     }
     if (request.url?.endsWith("/systemone")) {
@@ -178,6 +189,34 @@ for (const [size, viewport] of Object.entries(sizes)) {
     expect(problems).toEqual([]);
   });
 }
+
+test("a picture program that writes things down is told apart", async ({ page }) => {
+  await openPage(page);
+  await page.getByRole("button", { name: "Add a service" }).click();
+  await page.getByLabel("Service", { exact: true }).selectOption("AUTOMATIC1111");
+  await expect(page.getByText(`--cors-allow-origins=${welcome}`)).toBeVisible();
+  await page.getByLabel("Address").fill(address);
+  await page.getByRole("button", { name: "Connect" }).click();
+  const service = page.getByRole("article", { name: "AUTOMATIC1111" });
+  await service.getByRole("button", { name: "Test" }).click();
+  await expect(service).toContainText("writes down what you ask it for");
+  notes = false;
+  await service.getByRole("button", { name: "Test" }).click();
+  await expect(service).toContainText("can be asked for a picture");
+
+  await service.getByRole("button", { name: "Set up" }).click();
+  await service.getByLabel("Size it was made for").selectOption("512");
+  await service.getByLabel("Steps").fill("400");
+  await service.getByLabel("Steps").press("Tab");
+  await expect(service.getByLabel("Steps")).toHaveValue("150");
+  await expectAccessible(page);
+  await page.reload();
+  await service.getByRole("button", { name: "Set up" }).click();
+  await expect(service.getByLabel("Size it was made for")).toHaveValue("512");
+  await expect(service.getByLabel("Steps")).toHaveValue("150");
+  // It writes nothing, so it is no default for stories.
+  await expect(page.getByLabel("Default model")).toHaveCount(0);
+});
 
 test("a key stays with the address it was entered for", async ({ page }) => {
   const heard: string[] = [];

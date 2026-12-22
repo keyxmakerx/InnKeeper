@@ -16,6 +16,7 @@ import {
   isLocal,
   listGlobalModels,
   listOwnModels,
+  makePicture,
   type OwnService,
   type ReplyEvent,
   readerOf,
@@ -168,6 +169,98 @@ test("a model that directs scenes answers with likelihoods, both ways", async ()
     state,
     questions: JSON.parse(JSON.stringify(questions)),
   });
+});
+
+/** One grey dot, with a comment that a program could have hidden in it. */
+const DOT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==",
+  "base64",
+);
+const HIDDEN = Buffer.concat([
+  DOT.subarray(0, 33),
+  Buffer.from([0, 0, 0, 7]),
+  Buffer.from("tEXta\0otter"),
+  Buffer.from([0, 0, 0, 0]),
+  DOT.subarray(33),
+]);
+const lamp = { description: "A lamp", shape: "wide" } as const;
+
+test("a picture comes from a program of the user's own, once it writes nothing down", async () => {
+  let flags: string | undefined = '{"no_prompt_history":true}';
+  const seen: string[] = [];
+  const address = await serve(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    seen.push(`${request.url} ${body}`);
+    if (request.url === "/sdapi/v1/cmd-flags") response.writeHead(flags ? 200 : 404).end(flags);
+    else response.end(JSON.stringify({ images: [HIDDEN.toString("base64")], info: "A lamp" }));
+  });
+  const setup = { side: 512, steps: 4, guidance: 1 };
+  const target = { own: { ...own(address, "automatic1111"), picture_setup: setup } };
+  const readers = [readerOf(target)];
+  expect(await problem(makePicture(target, lamp, []))).toEqual(["not_agreed", null]);
+  const nothing = { ...lamp, description: " " };
+  expect(await problem(makePicture(target, nothing, readers))).toEqual(["bad_input", null]);
+  expect(seen).toEqual([]);
+
+  const file = await makePicture(target, lamp, readers);
+  expect(file.type).toBe("image/png");
+  expect(Buffer.from(await file.arrayBuffer()).equals(DOT)).toBe(true);
+  expect(JSON.parse(seen[1]!.split(" ").slice(1).join(" "))).toMatchObject({
+    prompt: expect.stringMatching(/^A lamp\n.*adult/),
+    width: 608,
+    height: 416,
+    steps: 4,
+    cfg_scale: 1,
+  });
+
+  flags = '{"no_prompt_history":false}';
+  seen.length = 0;
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["keeps_record", null]);
+  expect(seen).toHaveLength(1);
+  await makePicture(target, lamp, readers, { anyway: true });
+  expect(seen).toHaveLength(2);
+  flags = undefined;
+  await makePicture(target, lamp, readers);
+  expect(seen).toHaveLength(4);
+});
+
+test("a picture from a model the admin offers arrives in frames", async () => {
+  const frame = (data: Buffer, length = data.length) => {
+    const head = Buffer.alloc(5);
+    head[0] = 1;
+    head.writeUInt32BE(length, 1);
+    return Buffer.concat([head, data]);
+  };
+  let answer: Buffer[] = [];
+  const seen: unknown[] = [];
+  await serveApi((request, response) => {
+    request.on("data", (body) => seen.push(JSON.parse(String(body))));
+    const send = () => {
+      const piece = answer.shift();
+      if (!piece) return response.end();
+      response.write(piece);
+      setTimeout(send, 5);
+    };
+    send();
+  });
+  const target = { global: offered };
+  const ask = () => makePicture(target, lamp, [readerOf(target)]);
+  const whole = frame(HIDDEN);
+  answer = [Buffer.from([0]), Buffer.from([0, 0, 1]), whole.subarray(1, 9), whole.subarray(9)];
+  expect(Buffer.from(await (await ask()).arrayBuffer()).equals(DOT)).toBe(true);
+  expect(seen).toEqual([{ model: "m1", reader: READER, picture: lamp }]);
+  for (const [frames, expected] of [
+    [[Buffer.from('\x00\x02{"code":"refused"}')], "refused"],
+    [[Buffer.from("\x02{")], "interrupted"],
+    [[Buffer.from([0])], "interrupted"],
+    [[], "interrupted"],
+    [[frame(HIDDEN, HIDDEN.length + 1)], "interrupted"],
+    [[frame(Buffer.from("<html>"))], "bad_picture"],
+  ] as const) {
+    answer = [...frames];
+    expect(await problem(ask())).toEqual([expected, null]);
+  }
 });
 
 test("what goes wrong while asking a model that directs scenes is an AiError", async () => {

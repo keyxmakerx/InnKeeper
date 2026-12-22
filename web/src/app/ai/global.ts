@@ -3,7 +3,10 @@ import type { Decided } from "../../protocol/Decided";
 import type { ErrorBody } from "../../protocol/ErrorBody";
 import type { ErrorCode } from "../../protocol/ErrorCode";
 import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { Picture } from "../../protocol/Picture";
+import type { PictureFailed } from "../../protocol/PictureFailed";
 import type { Question } from "../../protocol/Question";
+import { core } from "./core";
 import { AiError, type Problem } from "./problem";
 import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
 
@@ -65,6 +68,47 @@ export async function decideGlobal(
   } catch {
     signal?.throwIfAborted();
     throw new AiError("interrupted");
+  }
+}
+
+const MAX_PICTURE_BYTES = 24 * 1024 * 1024;
+
+/** Asks a model the admin offers. See `makePicture`. */
+export async function pictureGlobal(
+  model: OfferedModel,
+  picture: Picture,
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  checkAgreed(readers, { global: model.reader });
+  const { cleanPicture } = await core();
+  const response = await post("/api/relay/picture", model, { picture }, signal);
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for await (const piece of pieces(response, signal)) {
+    // Until the last frame begins, zeros only say that the work goes on.
+    const start = size > 0 ? 0 : piece.findIndex((byte) => byte !== 0);
+    if (start < 0) continue;
+    parts.push(piece.subarray(start));
+    size += piece.length - start;
+    if (size > MAX_PICTURE_BYTES) throw new AiError("bad_picture");
+  }
+  const frame = await new Blob(parts).bytes();
+  if (frame[0] === 2) throw new AiError(readFailed(frame.subarray(1)));
+  const whole = frame[0] === 1 && size >= 5;
+  if (!whole || new DataView(frame.buffer).getUint32(1) !== size - 5) {
+    throw new AiError("interrupted");
+  }
+  const file = cleanPicture(frame.subarray(5));
+  if (file === undefined) throw new AiError("bad_picture");
+  return file;
+}
+
+function readFailed(json: Uint8Array): Problem {
+  try {
+    return (JSON.parse(new TextDecoder().decode(json)) as PictureFailed).code;
+  } catch {
+    return "interrupted";
   }
 }
 

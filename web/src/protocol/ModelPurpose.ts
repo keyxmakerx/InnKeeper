@@ -3,4 +3,4 @@
 /**
  * What a model is for. One service can have models of each kind.
  */
-export type ModelPurpose = "chat" | "decisions";
+export type ModelPurpose = "chat" | "decisions" | "pictures";

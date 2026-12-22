@@ -5,14 +5,15 @@
   import Choice from "../../ui/Choice.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import IconButton from "../../ui/IconButton.svelte";
-  import { decide, readerOf, stream } from "./index";
+  import { decide, keepsRecord, readerOf, stream } from "./index";
   import { type MyService, ownTarget } from "./mine.svelte";
+  import PictureSetup from "./PictureSetup.svelte";
   import ModelFinder from "./ModelFinder.svelte";
   import { listOwnModels, type ModelInfo } from "./own";
-  import { AiError } from "./problem";
+  import { AiError, explain } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import ServiceForm from "./ServiceForm.svelte";
-  import { isLocal } from "./service";
+  import { decidesPictures, isLocal, PURPOSES } from "./service";
 
   type Props = {
     service: MyService;
@@ -56,13 +57,17 @@
     looking = false;
   }
 
-  const PURPOSES: { value: ModelPurpose; label: string }[] = [
-    { value: "chat", label: "Writes" },
-    { value: "decisions", label: "Only directs scenes" },
-  ];
+  const DOES: Record<ModelPurpose, string> = {
+    chat: "Writes",
+    pictures: "Makes pictures",
+    decisions: "Only directs scenes",
+  };
+  const purposes = $derived(PURPOSES[service.kind].map((value) => ({ value, label: DOES[value] })));
+  /** The model whose pictures are being set up. */
+  let setting = $state<string>();
 
-  function use(model: string, purpose: ModelPurpose) {
-    const models = service.models.map((one) => (one.id === model ? { ...one, purpose } : one));
+  function change(model: string, part: Partial<ModelInfo>) {
+    const models = service.models.map((one) => (one.id === model ? { ...one, ...part } : one));
     onchange({ ...service, models });
   }
 
@@ -78,6 +83,15 @@
     };
     let answer = "";
     try {
+      if (purpose === "pictures") {
+        // A picture would cost minutes or money.
+        await listOwnModels(target.own, stop.signal);
+        const outcome = (await keepsRecord(target.own, stop.signal))
+          ? `It answers. ${explain("keeps_record")}`
+          : "It answers, and can be asked for a picture.";
+        test = { model, outcome };
+        return;
+      }
       if (purpose === "decisions") {
         const question = [{ ask: "Is it raining?" }];
         const [likely] = await decide(target, "Rain falls.", question, [readerOf(target)], stop.signal);
@@ -133,14 +147,25 @@
         {#each service.models as model (model.id)}
           <li>
             <span class="model">{model.name}</span>
-            {#if service.kind === "openai_compatible"}
+            {#if purposes.length > 1}
               <Choice
                 quiet
                 aria-label="What {model.name} does"
-                options={PURPOSES}
+                options={purposes}
                 value={model.purpose ?? "chat"}
-                onchange={(event) => use(model.id, event.currentTarget.value as ModelPurpose)}
+                onchange={(event) =>
+                  change(model.id, { purpose: event.currentTarget.value as ModelPurpose })}
               />
+            {/if}
+            {#if model.purpose === "pictures" && !decidesPictures(service.base_url)}
+              <Button
+                small
+                aria-label="Set up {model.name}"
+                aria-expanded={setting === model.id}
+                onclick={() => (setting = setting === model.id ? undefined : model.id)}
+              >
+                Set up
+              </Button>
             {/if}
             <Button
               small
@@ -156,6 +181,14 @@
               onclick={() =>
                 onchange({ ...service, models: service.models.filter(({ id }) => id !== model.id) })}
             />
+            {#if setting === model.id && model.purpose === "pictures"}
+              <div class="setup">
+                <PictureSetup
+                  setup={model.picture_setup}
+                  onchange={(picture_setup) => change(model.id, { picture_setup })}
+                />
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -171,7 +204,14 @@
     </div>
     {#if failure}<ProblemNote problem={failure} {local} />{/if}
     {#if found}
-      <ModelFinder {found} picked={service.models} onchange={(models) => onchange({ ...service, models })} />
+      <ModelFinder
+        {found}
+        picked={service.models}
+        onchange={(models) => {
+          const usual = PURPOSES[service.kind][0]!;
+          onchange({ ...service, models: models.map((one) => ({ purpose: usual, ...one })) });
+        }}
+      />
       <div><Button onclick={() => (found = undefined)}>Done</Button></div>
     {:else}
       <div><Button icon="add" busy={looking} onclick={look}>Pick models</Button></div>
@@ -229,8 +269,13 @@
     color: var(--ok);
     overflow-wrap: anywhere;
   }
+  .setup {
+    flex-basis: 100%;
+    padding: 8px 0 12px;
+  }
   li {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 6px 0;

@@ -1,4 +1,5 @@
 import type { AvailableModels } from "../../protocol/AvailableModels";
+import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
 
@@ -54,6 +55,15 @@ export const PRESETS = [
     base_url: "https://api.openai.com/v1",
   },
   {
+    value: "automatic1111",
+    label: "AUTOMATIC1111, for pictures",
+    name: "Picture program",
+    kind: "automatic1111",
+    base_url: "",
+    about:
+      "Or another program with its format. Start it with --api --no-prompt-history. Without the second, it writes down what people ask for, and InnKeeper sends it nothing.",
+  },
+  {
     value: "other",
     label: "Something else",
     name: "",
@@ -64,10 +74,23 @@ export const PRESETS = [
   },
 ] as const satisfies readonly Preset[];
 
+/** What the models of each kind can be offered for. */
+export const PURPOSES: Record<ProviderKind, readonly { value: ModelPurpose; label: string }[]> = {
+  openai_compatible: [
+    { value: "chat", label: "Writes the stories" },
+    { value: "pictures", label: "Makes pictures" },
+    { value: "decisions", label: "Only directs scenes" },
+  ],
+  anthropic: [{ value: "chat", label: "Writes the stories" }],
+  gemini: [{ value: "chat", label: "Writes the stories" }],
+  automatic1111: [{ value: "pictures", label: "Makes pictures" }],
+};
+
 export const KINDS: Record<ProviderKind, string> = {
   openai_compatible: "OpenAI format",
   anthropic: "Anthropic format",
   gemini: "Gemini format",
+  automatic1111: "AUTOMATIC1111 format",
 };
 
 /** Why a service did not say which models it has. */
@@ -81,6 +104,8 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   context_too_long: "It answered with an error.",
   refused: "It answered with an error.",
   no_tools: "It answered with an error.",
+  keeps_record:
+    "It writes down what it is asked for. Start it with --no-prompt-history, then ask again.",
   service_failed: "It answered with something else than a list of models. Check the address.",
 };
 

@@ -25,11 +25,12 @@ pub struct ModelInfo {
 pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
     let path = match service.kind {
         ProviderKind::OpenaiCompatible if service.is_at("openrouter.ai") => {
-            "/models/user?output_modalities=text,decisions"
+            "/models/user?output_modalities=text,decisions,image"
         }
         ProviderKind::OpenaiCompatible => "/models",
         ProviderKind::Anthropic => "/v1/models?limit=1000",
         ProviderKind::Gemini => "/models?pageSize=1000",
+        ProviderKind::Automatic1111 => "/sdapi/v1/sd-models",
     };
     HttpCall {
         method: Method::Get,
@@ -44,8 +45,21 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
 /// back once, because the id names it everywhere.
 pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
     let body: Value = serde_json::from_slice(body).ok()?;
+    if kind == ProviderKind::Automatic1111 {
+        // Picking one would change the program for everybody who uses it.
+        return body.is_array().then(|| {
+            vec![ModelInfo {
+                id: "loaded".into(),
+                name: "The model it has loaded".into(),
+                purpose: ModelPurpose::Pictures,
+                context_tokens: None,
+            }]
+        });
+    }
     let (list, name, context) = match kind {
-        ProviderKind::OpenaiCompatible => ("data", "name", "context_length"),
+        ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 => {
+            ("data", "name", "context_length")
+        }
         ProviderKind::Anthropic => ("data", "display_name", "max_input_tokens"),
         ProviderKind::Gemini => ("models", "displayName", "inputTokenLimit"),
     };
@@ -54,7 +68,7 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
     Some(
         models
             .iter()
-            .filter(|model| can_chat(model))
+            .filter(|model| is_useful(model))
             .filter_map(|model| {
                 let id = match kind {
                     ProviderKind::Gemini => model["name"].as_str()?.strip_prefix("models/")?,
@@ -63,7 +77,7 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
                 seen.insert(id).then(|| ModelInfo {
                     id: id.to_owned(),
                     name: model[name].as_str().unwrap_or(id).to_owned(),
-                    purpose: purpose(model),
+                    purpose: purpose(id, model),
                     context_tokens: model[context].as_u64().and_then(|n| n.try_into().ok()),
                 })
             })
@@ -71,22 +85,28 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
     )
 }
 
-/// Only OpenRouter tells what comes out of a model.
-fn purpose(model: &Value) -> ModelPurpose {
-    let outputs = model["architecture"]["output_modalities"].as_array();
-    let decides = |outputs: &Vec<Value>| outputs.iter().any(|kind| kind == "decisions");
-    if outputs.is_some_and(decides) {
-        ModelPurpose::Decisions
-    } else {
-        ModelPurpose::Chat
+/// Only OpenRouter tells what comes out of a model, the main thing first. For
+/// the rest, a name such as `gpt-image-2` is the best sign there is. People can
+/// change it.
+fn purpose(id: &str, model: &Value) -> ModelPurpose {
+    match model["architecture"]["output_modalities"][0].as_str() {
+        Some("decisions") => ModelPurpose::Decisions,
+        Some("image") => ModelPurpose::Pictures,
+        None if id.contains("-image") => ModelPurpose::Pictures,
+        _ => ModelPurpose::Chat,
     }
 }
 
-/// Gemini lists embedding models beside the others. The rest do not say.
-fn can_chat(model: &Value) -> bool {
-    model["supportedGenerationMethods"]
-        .as_array()
-        .is_none_or(|methods| methods.iter().any(|method| method == "generateContent"))
+/// Gemini lists embedding models beside the others, and OpenRouter those that
+/// answer hours later. The rest do not say.
+fn is_useful(model: &Value) -> bool {
+    let later = model["id"]
+        .as_str()
+        .is_some_and(|id| id.ends_with(":batch"));
+    !later
+        && model["supportedGenerationMethods"]
+            .as_array()
+            .is_none_or(|methods| methods.iter().any(|method| method == "generateContent"))
 }
 
 #[cfg(test)]
@@ -143,13 +163,30 @@ mod tests {
     }
 
     #[test]
-    fn a_model_that_only_decides_is_told_apart() {
+    fn what_a_model_is_for_is_told_apart() {
         let router = br#"{"data":[
             {"id":"a/b","architecture":{"output_modalities":["text"]}},
-            {"id":"a/c","architecture":{"output_modalities":["decisions"]}}]}"#;
+            {"id":"a/c","architecture":{"output_modalities":["decisions"]}},
+            {"id":"a/d","architecture":{"output_modalities":["image","text"]}},
+            {"id":"a/d:batch","architecture":{"output_modalities":["image"]}},
+            {"id":"a/auto","architecture":{"output_modalities":["text","image"]}},
+            {"id":"gpt-image-2"}]}"#;
         let models = parse_models(ProviderKind::OpenaiCompatible, router).unwrap();
         let purposes: Vec<_> = models.iter().map(|model| model.purpose).collect();
-        assert_eq!(purposes, [ModelPurpose::Chat, ModelPurpose::Decisions]);
+        assert_eq!(
+            purposes,
+            [
+                ModelPurpose::Chat,
+                ModelPurpose::Decisions,
+                ModelPurpose::Pictures,
+                ModelPurpose::Chat,
+                ModelPurpose::Pictures,
+            ]
+        );
+        // The program shows its folders there, which nobody needs to see.
+        let list = br#"[{"title":"a","filename":"/home/wren/a.safetensors"}]"#;
+        let models = parse_models(ProviderKind::Automatic1111, list).unwrap();
+        assert_eq!((models.len(), models[0].id.as_str()), (1, "loaded"));
     }
 
     #[test]

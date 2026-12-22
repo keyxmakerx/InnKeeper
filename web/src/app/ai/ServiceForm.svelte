@@ -8,7 +8,7 @@
   import TextField from "../../ui/TextField.svelte";
   import { type MyService, ownTarget } from "./mine.svelte";
   import { listOwnModels, type ModelInfo } from "./own";
-  import { AiError, explain } from "./problem";
+  import { AiError, explain, LOCAL_HELP } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import { isLocal, isOurs, originOf, PRESETS, tidyAddress } from "./service";
 
@@ -34,6 +34,7 @@
     { value: "openai_compatible", label: "OpenAI. Most programs and services do" },
     { value: "anthropic", label: "Anthropic" },
     { value: "gemini", label: "Google Gemini" },
+    { value: "automatic1111", label: "AUTOMATIC1111, for pictures" },
   ];
 
   // The form starts from the service and then keeps its own copy.
@@ -154,6 +155,9 @@
       On a Mac, Ollama can keep your chats on its disk for a day. To stop that, set
       OLLAMA_KV_CACHE_DISK_SIZE to 0 and restart Ollama.
     </Notice>
+  {/if}
+  {#if (preset?.kind ?? kind) === "automatic1111"}
+    <Notice>{LOCAL_HELP.AUTOMATIC1111!(location.origin)}</Notice>
   {/if}
   {#if origin === "https://openrouter.ai"}
     <Switch

@@ -158,6 +158,49 @@ its purpose.
   less, and then the answer is `context_too_long`.
 - OpenRouter gets the same privacy switches as for a chat.
 
+## Pictures
+
+`makePicture` in the app asks a model whose purpose is `pictures`, straight from the
+browser for a user's own service and through `POST /api/relay/picture` for a global
+one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
+
+| Service | Request | To know |
+|---|---|---|
+| [OpenAI](https://developers.openai.com/api/reference/resources/images/methods/generate) | `POST /images/generations` | Refuses `response_format`. Keeps requests for up to 30 days to look for abuse, unless the account has another agreement |
+| [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) | The same, with `aspect_ratio` and `provider` | Without `response_format: "b64_json"` it may store the picture and send its address. We send `zdr`, but nobody has seen it work for pictures, so no screen may promise it |
+| stable-diffusion.cpp, LocalAI and others | The same, with `size` | |
+| [AUTOMATIC1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/API), KoboldCpp, stable-diffusion.cpp | `POST /sdapi/v1/txt2img`, a service kind of its own | See below |
+
+- **`picture_call` is the only place that builds a request.** It puts our words about
+  adults last, on a line of their own, because AUTOMATIC1111 drops the rest of a line
+  after a `#`. `pictureWords` gives them to the screen.
+- **Every `<` and `>` in a description is replaced.** stable-diffusion.cpp runs
+  `<sd_cpp_extra_args>` from the description, which could replace all of it, and
+  AUTOMATIC1111 loads files named by `<lora:…>`.
+- **Nothing in a description may reach past its end**, where our words stand. In
+  AUTOMATIC1111 and the like, a `[` or `(` that nothing closes changes how much everything
+  after it counts, and `AND` begins another picture. `plain` takes out `[`, `]`, `\` and
+  every `(` or `)` without a partner, and writes `AND` small. `(rain:1.3)` still works.
+- **AUTOMATIC1111 writes the last description to `params.txt`** unless it was started
+  with `--no-prompt-history`. `GET /sdapi/v1/cmd-flags` tells, and we ask before every
+  picture. A global service that writes gets nothing (`keeps_record`). Users can go on
+  with a program of their own. That answer also holds the program's passwords, so all
+  but the one value is dropped. The other programs with this format answer 404.
+- Never send `override_settings`, `script_name` or `alwayson_scripts`. They change the
+  program for everybody. So its model is whatever it has loaded.
+- Its key is `name:password` from `--api-auth`. A key without a colon goes out as a
+  bearer token, which the other programs want.
+- Closing the page does not stop AUTOMATIC1111, which only knows how to stop whatever
+  runs at the moment, perhaps for somebody else.
+- **The picture must be in the answer.** An address is a failure, and nothing fetches
+  it. The server looks at the first bytes. The browser takes the file apart, checks its
+  size and drops everything else, such as the description that programs hide in it.
+- Limits: one picture at a time for each user, 10 a minute, 5 minutes for each, 24 MB as
+  text, and six in memory at once for everyone. Measured on 22 December 2026: one user
+  with four requests who reads nothing adds 25 MB to the server, 31 such users 145 MB.
+- `picture_allowances` holds how many a user may ask for in a day. A picture counts
+  unless the service refused it.
+
 ## Privacy switches
 
 | Service | Sent |

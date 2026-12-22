@@ -2,6 +2,8 @@ import type { Accepts } from "../../protocol/Accepts";
 import type { ChatEvent } from "../../protocol/ChatEvent";
 import type { Decided } from "../../protocol/Decided";
 import type { ModelPurpose } from "../../protocol/ModelPurpose";
+import type { Picture } from "../../protocol/Picture";
+import type { PictureSetup } from "../../protocol/PictureSetup";
 import type { Question } from "../../protocol/Question";
 import { core } from "./core";
 import { AiError } from "./problem";
@@ -21,6 +23,7 @@ export interface ModelInfo {
   /** A writer, unless it says something else. */
   purpose?: ModelPurpose;
   context_tokens: number | null;
+  picture_setup?: PictureSetup;
 }
 
 /** The same limits as on our server. */
@@ -30,6 +33,8 @@ const LIST_TIME = 60_000;
 const REPLY_TIME = 15 * 60_000;
 const DECISION_TIME = 2 * 60_000;
 const MAX_DECISION_BYTES = 1024 * 1024;
+const PICTURE_TIME = 5 * 60_000;
+const MAX_PICTURE_BYTES = 24 * 1024 * 1024;
 
 /** Streams a reply straight from the user's own service. Our server is not involved. */
 export async function* streamOwn(
@@ -84,6 +89,55 @@ export async function decideOwn(
     const decided = body && readDecisions(asked, body);
     if (decided === undefined) throw new AiError("service_failed");
     return JSON.parse(decided) as Decided;
+  } finally {
+    time.stop();
+  }
+}
+
+/** Asks the user's own service directly. See `makePicture`. */
+export async function pictureOwn(
+  service: OwnService,
+  picture: Picture,
+  readers: Readers,
+  anyway: boolean,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  checkAgreed(readers, { own: service.id });
+  const { pictureCall, readPicture } = await core();
+  const json = toJson(service);
+  const request = readable(() => pictureCall(json, JSON.stringify(picture)));
+  const time = limitTime(PICTURE_TIME, signal);
+  try {
+    if (!anyway && (await keepsRecord(service, time.signal))) throw new AiError("keeps_record");
+    const response = await call(request, time.signal);
+    const body = await readAll(response, MAX_PICTURE_BYTES, time.signal);
+    const file = body && readPicture(json, body);
+    if (file === undefined) throw new AiError("bad_picture");
+    return file;
+  } finally {
+    time.stop();
+  }
+}
+
+/**
+ * Whether a picture program writes descriptions into a file on its computer. It
+ * depends on how it was started, so ask again each time.
+ */
+export async function keepsRecord(service: OwnService, signal?: AbortSignal): Promise<boolean> {
+  const { recordCall, keepsRecord } = await core();
+  const json = toJson(service);
+  const request = readable(() => recordCall(json));
+  if (request === undefined) return false;
+  const time = limitTime(LIST_TIME, signal);
+  try {
+    const response = await send(request, time.signal);
+    const body = await readAll(response, MAX_LIST_BYTES, time.signal);
+    return keepsRecord(response.status, body ?? new Uint8Array());
+  } catch (thrown) {
+    // Other programs with this format have no such question, and a browser may not
+    // see their answer. If nothing works there, the next request says so.
+    if (thrown instanceof AiError && !time.signal.aborted) return false;
+    throw thrown;
   } finally {
     time.stop();
   }
@@ -170,7 +224,19 @@ function toJson(service: OwnService): string {
   return JSON.stringify({ ...service, base_url });
 }
 
+/** Throws unless the service agrees to answer. */
 async function call(json: string, signal: AbortSignal): Promise<Response> {
+  const response = await send(json, signal);
+  if (response.ok) return response;
+  // Without its words, the status still says what is wrong.
+  const body = (await readAll(response, MAX_FAILURE_BYTES, signal)) ?? new Uint8Array();
+  const failure = JSON.parse((await core()).readFailure(response.status, body)) as ChatEvent;
+  throw failure.type === "error"
+    ? new AiError(failure.code, failure.detail)
+    : new AiError("service_failed");
+}
+
+async function send(json: string, signal: AbortSignal): Promise<Response> {
   const { method, url, headers, body } = JSON.parse(json) as Call;
   const origin = originOf(url);
   if (origin === null) throw new AiError("bad_address");
@@ -192,9 +258,8 @@ async function call(json: string, signal: AbortSignal): Promise<Response> {
   if (local) options.targetAddressSpace = "loopback";
 
   const policy = watchPolicy(origin);
-  let response: Response;
   try {
-    response = await fetch(url, options);
+    return await fetch(url, options);
   } catch (thrown) {
     signal.throwIfAborted();
     // The browser hides why. The report of a blocked address comes a moment later.
@@ -204,15 +269,6 @@ async function call(json: string, signal: AbortSignal): Promise<Response> {
   } finally {
     policy.stop();
   }
-  if (!response.ok) {
-    // Without its words, the status still says what is wrong.
-    const body = (await readAll(response, MAX_FAILURE_BYTES, signal)) ?? new Uint8Array();
-    const failure = JSON.parse((await core()).readFailure(response.status, body)) as ChatEvent;
-    throw failure.type === "error"
-      ? new AiError(failure.code, failure.detail)
-      : new AiError("service_failed");
-  }
-  return response;
 }
 
 /** Notices when the content policy of this page stops a request to `origin`. */

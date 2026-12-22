@@ -247,7 +247,9 @@ pub(super) fn code_of(event: &ChatEvent) -> RelayErrorCode {
 }
 
 pub(super) async fn read_up_to(mut answer: reqwest::Response, most: usize) -> Vec<u8> {
-    let mut body = Vec::new();
+    // Growing step by step would take up to twice as much.
+    let told = answer.content_length().unwrap_or_default();
+    let mut body = Vec::with_capacity(usize::try_from(told).unwrap_or(most).min(most));
     while let Ok(Some(piece)) = answer.chunk().await {
         let room = most - body.len();
         body.extend_from_slice(&piece[..piece.len().min(room)]);

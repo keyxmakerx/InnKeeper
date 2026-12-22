@@ -5,18 +5,19 @@
  */
 import type { Accepts } from "../../protocol/Accepts";
 import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { Picture } from "../../protocol/Picture";
 import type { Question } from "../../protocol/Question";
 import type { Setting } from "../../protocol/Setting";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { core } from "./core";
-import { decideGlobal, streamGlobal } from "./global";
-import { decideOwn, ownAccepts, streamOwn } from "./own";
+import { decideGlobal, pictureGlobal, streamGlobal } from "./global";
+import { decideOwn, ownAccepts, pictureOwn, streamOwn } from "./own";
 import { AiError } from "./problem";
 import type { OwnService } from "./service";
 import type { Chat, Readers, ReplyEvent } from "./stream";
 
 export { listGlobalModels } from "./global";
-export { listOwnModels, type ModelInfo } from "./own";
+export { keepsRecord, listOwnModels, type ModelInfo } from "./own";
 export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
 export { isLocal, type OwnService, PRESETS, type Preset } from "./service";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
@@ -25,8 +26,8 @@ export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream"
 export type Target = { own: OwnService } | { global: OfferedModel };
 
 /**
- * Asks for a reply. This and `decide` are the only ways to send a roleplay
- * anywhere. They send
+ * Asks for a reply. This, `decide` and `makePicture` are the only ways to send
+ * anything of a roleplay anywhere. They send
  * nothing and throws `not_agreed` unless `readers`, the list kept with the
  * roleplay, has the target's `readerOf`.
  */
@@ -60,6 +61,33 @@ export async function decide(
     : decideGlobal(target.global, state, questions, readers, signal));
   if (decided.type === "failed") throw new AiError(decided.code);
   return decided.answers;
+}
+
+/**
+ * Has one picture made, which can take minutes. The file holds nothing but the
+ * picture, and nothing keeps it: that is for the user to decide.
+ *
+ * Throws `keeps_record` before anything is sent if the program would write the
+ * description down. For the user's own program they may want it `anyway`.
+ */
+export async function makePicture(
+  target: Target,
+  picture: Picture,
+  readers: Readers,
+  { anyway = false, signal }: { anyway?: boolean; signal?: AbortSignal } = {},
+): Promise<Blob> {
+  const file = await ("own" in target
+    ? pictureOwn(target.own, picture, readers, anyway, signal)
+    : pictureGlobal(target.global, picture, readers, signal));
+  return new Blob([file as Uint8Array<ArrayBuffer>], { type: TYPES[file[0]!] ?? "" });
+}
+
+/** By their first byte. The Rust side has checked that it is one of these. */
+const TYPES: Record<number, string> = { 0x89: "image/png", 0xff: "image/jpeg", 0x52: "image/webp" };
+
+/** What is added to every description. Show it beside the one of the user. */
+export async function pictureWords(intimate: boolean): Promise<string> {
+  return (await core()).pictureWords(intimate);
 }
 
 /** Models that refused `choices`, until the page is reloaded. */
