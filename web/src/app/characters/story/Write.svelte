@@ -203,6 +203,7 @@
       return {
         title: "A picture for the story",
         shape: "wide",
+        now: pictures.get(page.story?.picture ?? null),
         describe: (signal) => assistant.describe(undefined, everybody, signal),
         people: everybody,
       };
@@ -211,6 +212,7 @@
     return {
       title: `A picture for ${piece.name || "this"}`,
       shape: person ? "arch" : "wide",
+      now: pictures.get(piece.picture),
       describe: (signal) => assistant.describe(of, everybody, signal),
       people: everybody,
     };

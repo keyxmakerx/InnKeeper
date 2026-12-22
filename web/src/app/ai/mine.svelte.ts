@@ -24,6 +24,8 @@ export type MyService = SavedService & Pick<OwnService, "id">;
 interface Defaults {
   about: "ai";
   default_model: ModelRef | null;
+  /** The assistant's own, if the user picked one for it. */
+  keeper_model?: ModelRef | null;
   /** How each model writes, where the user has set something. */
   tuned: ModelTuning[];
 }
@@ -63,6 +65,7 @@ export class Models {
   closed = $state(false);
 
   private chosen: ModelRef | null = $state.raw(null);
+  private chosenForKeeper: ModelRef | null = $state.raw(null);
   private tuned: readonly ModelTuning[] = $state.raw([]);
   private defaultsId: string | undefined;
   private changes = 0;
@@ -85,6 +88,13 @@ export class Models {
     const { chosen } = this;
     if (!chosen) return this.choices[0]?.ref ?? null;
     // Only one that writes, or every reply would fail.
+    return this.choices.find(({ ref }) => sameModel(ref, chosen))?.ref ?? null;
+  });
+
+  /** The model that was picked for the assistant and is there. Null: it uses the default. */
+  readonly keeper: ModelRef | null = $derived.by(() => {
+    const { chosenForKeeper: chosen } = this;
+    if (!chosen) return null;
     return this.choices.find(({ ref }) => sameModel(ref, chosen))?.ref ?? null;
   });
 
@@ -139,7 +149,7 @@ export class Models {
     this.close();
     this.closed = true;
     this.services = [];
-    this.chosen = null;
+    this.chosen = this.chosenForKeeper = null;
     this.tuned = [];
   }
 
@@ -190,6 +200,7 @@ export class Models {
     this.show(to);
     this.services = this.services.filter(({ id }) => id !== from);
     this.chosen &&= follow(this.chosen);
+    this.chosenForKeeper &&= follow(this.chosenForKeeper);
     this.tuned = this.tuned.map((one) => ({ ...one, model: follow(one.model) }));
     const defaults = this.defaults();
     this.change(async () => {
@@ -218,6 +229,14 @@ export class Models {
     this.change(() => this.writeDefaults(defaults));
   }
 
+  /** Null: the assistant uses the default model. */
+  setKeeper(ref: ModelRef | null): void {
+    if (this.closed) return;
+    this.chosenForKeeper = ref;
+    const defaults = this.defaults();
+    this.change(() => this.writeDefaults(defaults));
+  }
+
   /** What the user has set for a model, for the engine's `settingsFor`. */
   tuningOf(ref: ModelRef): Tuning | null {
     return this.tuned.find(({ model }) => sameModel(model, ref))?.settings ?? null;
@@ -236,12 +255,13 @@ export class Models {
 
   /** Whether the settings say something about a service. */
   private names(service: string): boolean {
-    const refs = [this.chosen, ...this.tuned.map(({ model }) => model)];
+    const refs = [this.chosen, this.chosenForKeeper, ...this.tuned.map(({ model }) => model)];
     return refs.some((ref) => ref !== null && sameService(ref.service, { own: service }));
   }
 
   private defaults(): Defaults {
-    return { about: "ai", default_model: this.chosen, tuned: [...this.tuned] };
+    const keeper_model = this.chosenForKeeper;
+    return { about: "ai", default_model: this.chosen, keeper_model, tuned: [...this.tuned] };
   }
 
   private writeDefaults(content: Defaults): Promise<string> {
@@ -284,6 +304,7 @@ export class Models {
       .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
     this.defaultsId = defaults?.id ?? this.defaultsId;
     this.chosen = defaults?.content.default_model ?? null;
+    this.chosenForKeeper = defaults?.content.keeper_model ?? null;
     this.tuned = defaults?.content.tuned ?? [];
   }
 }

@@ -225,3 +225,31 @@ test("what is set for a model follows its service, and goes with it", async () =
   expect(kept).toMatchObject([{ content: { about: "ai", tuned: [] } }]);
   models.close();
 });
+
+test("the assistant keeps its own model, and falls back to the default once that is gone", async () => {
+  const { records } = memory();
+  const models = new Models(records);
+  await settled();
+  const ref = (own: string, model: string) => ({ service: { own }, model });
+  models.put(service(S1, "Attic", ["small", "large"]));
+  expect(models.keeper).toBeNull();
+  models.setKeeper(ref(S1, "large"));
+  models.move(S1, { ...service(S2, "Attic", ["small", "large"]), base_url: "http://localhost:2/v1" });
+  await settled();
+  // As read again from what is saved.
+  const again = new Models(records);
+  await settled();
+  expect(again.keeper).toEqual(ref(S2, "large"));
+  expect(again.default).toEqual(ref(S2, "small"));
+  // Setting something else leaves it alone.
+  again.setDefault(ref(S2, "large"));
+  await settled();
+  expect(models.keeper).toEqual(ref(S2, "large"));
+  again.put({ ...service(S2, "Attic"), base_url: "http://localhost:2/v1" });
+  expect(again.keeper).toBeNull();
+  again.setKeeper(null);
+  await settled();
+  expect(models.keeper).toBeNull();
+  models.close();
+  again.close();
+});
