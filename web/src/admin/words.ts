@@ -51,6 +51,9 @@ export const NOTICES: Record<AdminNoticeKind, string> = {
   item_taken_down: "Another admin took something out of the library.",
   user_stopped: "Another admin stopped someone from sharing or publishing.",
   user_allowed_again: "Another admin allowed someone to share or publish again.",
+  backup_downloaded: "Another admin downloaded a backup.",
+  restore_code_changed:
+    "Another admin made a new restore code. Backups from now on open only with that one.",
   passkey_added:
     "A passkey was added to your account. If that was not you, remove it under Admins and change your password now.",
   wrong_codes:

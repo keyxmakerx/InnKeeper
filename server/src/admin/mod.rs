@@ -3,6 +3,7 @@
 //! a `CurrentUser`.
 
 mod allowances;
+mod backups;
 mod director;
 mod people;
 mod reports;
@@ -27,6 +28,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
         }))
         .nest("/auth", auth::admin::api())
         .merge(allowances::api())
+        .merge(backups::api())
         .merge(director::api())
         .merge(people::api())
         .merge(reports::api())

@@ -105,6 +105,10 @@ pub enum AdminNoticeKind {
     /// Another admin keeps someone from sharing or publishing.
     UserStopped,
     UserAllowedAgain,
+    /// Another admin downloaded a backup.
+    BackupDownloaded,
+    /// Another admin made a new restore code. Later backups open only with it.
+    RestoreCodeChanged,
 }
 
 /// An admin, as other admins see them.

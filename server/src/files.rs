@@ -44,6 +44,29 @@ pub fn write_new_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     sync_folder_of(path)
 }
 
+/// The same for a file that may exist. Nothing may need the old one meanwhile.
+pub fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => write_new_private(path, bytes),
+    }
+}
+
+/// How many bytes this program may still write there. None if the system does
+/// not say.
+pub fn free_space(folder: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let found = rustix::fs::statvfs(folder).ok()?;
+        found.f_bavail.checked_mul(found.f_frsize)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+        None
+    }
+}
+
 /// Opens a file for writing, and makes it so that no other account can read it.
 /// `new`: refuse if it exists. Beside the database, this is the only place where
 /// the server opens a file for writing: its secret, and backups.

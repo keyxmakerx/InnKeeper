@@ -271,6 +271,7 @@ async fn every_table_is_either_kept_or_forgotten() {
         "admins",
         "authenticators",
         "backup_codes",
+        "backup_settings",
         "blobs",
         "library_activity",
         "library_clock",

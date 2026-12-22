@@ -242,6 +242,8 @@ const fn name(kind: AdminNoticeKind) -> &'static str {
         AdminNoticeKind::ItemCorrected => "item_corrected",
         AdminNoticeKind::HighestLevelChanged => "highest_level_changed",
         AdminNoticeKind::ItemTakenDown => "item_taken_down",
+        AdminNoticeKind::BackupDownloaded => "backup_downloaded",
+        AdminNoticeKind::RestoreCodeChanged => "restore_code_changed",
         AdminNoticeKind::UserStopped => "user_stopped",
         AdminNoticeKind::UserAllowedAgain => "user_allowed_again",
     }

@@ -18,12 +18,14 @@ use innkeeper_server::{
     },
     backup::{self, InUse},
     config::Config,
+    copies::Copies,
     db,
     error::ApiError,
     files, library, logging,
     mail::Mail,
     relay::Relay,
     restart::Restart,
+    restore::{Restore, bring_in},
     routers,
     secret::ServerSecret,
     shares,
@@ -90,6 +92,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
 async fn serve_once(stopped: watch::Receiver<bool>) -> Result<(), Box<dyn Error>> {
     let mut config = Config::from_env()?;
     files::private_dir(&config.data_dir)?;
+    bring_in(&config.data_dir, &config.secret_file).await?;
     let _in_use = InUse::mark(&config.data_dir)?;
     backup::clear_unfinished(&config.data_dir)?;
     let state = open(&mut config).await?;
@@ -101,6 +104,7 @@ async fn serve_once(stopped: watch::Receiver<bool>) -> Result<(), Box<dyn Error>
     let routers = if setup::is_done(&pool).await.map_err(failed)? {
         chores.spawn(db::keep_clean(pool.clone()));
         chores.spawn(library::keep_clean(pool.clone()));
+        chores.spawn(state.copies.clone().keep_nightly(pool.clone()));
         chores.spawn(purge_hourly(pool.clone()));
         routers(&config, state)
     } else {
@@ -186,6 +190,8 @@ async fn open(config: &mut Config) -> Result<AppState, Box<dyn Error>> {
         db,
         auth: Auth::new(config, &secret),
         mail: Mail::new(config, &secret),
+        copies: Copies::new(config, &secret),
+        restore: Restore::new(config),
         uploads: Uploads::default(),
         secret,
         relay: Relay::new()?,

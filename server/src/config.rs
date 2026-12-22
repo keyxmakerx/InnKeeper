@@ -7,6 +7,8 @@ use std::{
 use axum::http::Uri;
 use inn_protocol::Private;
 
+use crate::copies;
+
 /// Settings, all read from environment variables at start.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -40,6 +42,9 @@ pub struct Config {
     /// local disk, because SQLite's write-ahead log does not work on a network
     /// share.
     pub data_dir: PathBuf,
+    /// `INNKEEPER_BACKUP_DIR`: where the server keeps copies of the database. Best
+    /// on another disk than the database.
+    pub backup_dir: PathBuf,
     /// `INNKEEPER_USER_STORAGE_MB`: how much each user may store, in bytes here.
     pub user_storage: u64,
     /// `INNKEEPER_WEB_DIR`: the built web files.
@@ -140,6 +145,8 @@ impl Config {
             trusted_proxy,
             secret_file: get("INNKEEPER_SECRET_FILE")
                 .map_or_else(|| data_dir.join("server.secret"), PathBuf::from),
+            backup_dir: get("INNKEEPER_BACKUP_DIR")
+                .map_or_else(|| copies::usual_folder(&data_dir), PathBuf::from),
             data_dir,
             user_storage: u64::from(user_storage) << 20,
             web_dir: get("INNKEEPER_WEB_DIR")

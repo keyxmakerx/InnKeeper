@@ -5,19 +5,53 @@
 //! because whoever has both can read the global AI keys.
 
 use std::{
+    collections::BTreeMap,
     error::Error,
     ffi::OsString,
+    fmt,
     fs::{self, File, TryLockError},
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 
-use sqlx::{ConnectOptions, Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+use sqlx::{
+    ConnectOptions, Connection, SqliteConnection, migrate::MigrateError,
+    sqlite::SqliteConnectOptions,
+};
 use uuid::Uuid;
 
-use crate::{auth::admin, db, files, secret::ServerSecret};
+use crate::{
+    auth::admin,
+    db, files,
+    locked::{self, Public},
+    secret::ServerSecret,
+};
 
-type Failure = Box<dyn Error>;
+pub type Failure = Box<dyn Error>;
+
+/// What was copied is not a whole database of ours.
+#[derive(Debug)]
+pub struct Damaged;
+
+impl fmt::Display for Damaged {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the copy is damaged, or is not an InnKeeper backup")
+    }
+}
+
+impl Error for Damaged {}
+
+/// The copy is from a later version, which this one cannot read.
+#[derive(Debug)]
+pub struct Newer;
+
+impl fmt::Display for Newer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the backup was made by a newer InnKeeper. Update this one first")
+    }
+}
+
+impl Error for Newer {}
 
 /// Anything with this in its name was cut short and is of no use. SQLite adds
 /// endings of its own.
@@ -60,7 +94,7 @@ impl InUse {
     }
 }
 
-fn lock_file(data_dir: &Path) -> io::Result<File> {
+pub(crate) fn lock_file(data_dir: &Path) -> io::Result<File> {
     files::private(&data_dir.join("innkeeper.lock"), false)
 }
 
@@ -114,34 +148,115 @@ async fn copy(data_dir: &Path, target: &Path) -> Result<(), Failure> {
     db.close().await?;
     // SQLite does not wait for the disk here.
     File::open(target)?.sync_all()?;
-    check(target).await
+    match check(target).await {
+        // An older program may still copy it.
+        Err(error) if error.is::<Newer>() => Ok(()),
+        checked => checked,
+    }
 }
 
 /// A copy of a damaged database is worse than an error, because it is found out
-/// only when it is needed.
-async fn check(file: &Path) -> Result<(), Failure> {
+/// only when it is needed. What comes from outside may also be made to do harm,
+/// so nothing in it is used before it has exactly the shape of ours.
+pub(crate) async fn check(file: &Path) -> Result<(), Failure> {
     let options = SqliteConnectOptions::new()
         .filename(file)
         .read_only(true)
+        .pragma("trusted_schema", "OFF")
+        .pragma("cell_size_check", "ON")
         .disable_statement_logging();
-    let found: Result<(String, i64), sqlx::Error> = async {
+    let looked: Result<Found, sqlx::Error> = async {
         let mut db = SqliteConnection::connect_with(&options).await?;
-        let state = sqlx::query_scalar("PRAGMA integrity_check(1)")
+        let found = shape(&mut db).await?;
+        if !found.contains_key("_sqlx_migrations") {
+            return Ok(Found::Damaged);
+        }
+        // In the order in which they ran, which is not always that of their dates.
+        let ran: Vec<i64> =
+            sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY rowid")
+                .fetch_all(&mut db)
+                .await?;
+        let newest = db::MIGRATIONS.iter().map(|one| one.version).max();
+        let newer = ran.iter().max().copied() > newest;
+        if !newer && shape_after(&ran).await?.as_ref() != Some(&found) {
+            return Ok(Found::Damaged);
+        }
+        let state: String = sqlx::query_scalar("PRAGMA integrity_check(1)")
             .fetch_one(&mut db)
             .await?;
-        let ours = sqlx::query_scalar(
-            "SELECT count(*) FROM sqlite_schema WHERE name IN ('_sqlx_migrations', 'users')",
-        )
-        .fetch_one(&mut db)
-        .await?;
         db.close().await?;
-        Ok((state, ours))
+        Ok(match state.as_str() {
+            "ok" if newer => Found::Newer,
+            "ok" => Found::Ours,
+            _ => Found::Damaged,
+        })
     }
     .await;
-    match found {
-        Ok((state, 2)) if state == "ok" => Ok(()),
-        _ => Err("the copy is damaged, or is not an InnKeeper backup".into()),
+    match looked {
+        Ok(Found::Ours) => Ok(()),
+        Ok(Found::Newer) => Err(Newer.into()),
+        Ok(Found::Damaged) | Err(_) => Err(Damaged.into()),
     }
+}
+
+enum Found {
+    Ours,
+    Newer,
+    Damaged,
+}
+
+/// Every table, index, trigger and view by its name, with how it was made.
+type Shape = BTreeMap<String, (String, String, Option<String>)>;
+
+async fn shape(db: &mut SqliteConnection) -> Result<Shape, sqlx::Error> {
+    let all: Vec<(String, String, String, Option<String>)> =
+        sqlx::query_as("SELECT name, type, tbl_name, sql FROM sqlite_schema")
+            .fetch_all(db)
+            .await?;
+    let one = |(name, kind, table, sql)| (name, (kind, table, sql));
+    Ok(all.into_iter().map(one).collect())
+}
+
+/// What a database of ours looks like after these migrations. None if one of
+/// them is not ours.
+async fn shape_after(ran: &[i64]) -> Result<Option<Shape>, sqlx::Error> {
+    let mut db = SqliteConnection::connect("sqlite::memory:").await?;
+    // Only the table that notes them.
+    db::MIGRATIONS.run_to(0, &mut db).await?;
+    for version in ran {
+        let Some(one) = db::MIGRATIONS.iter().find(|one| one.version == *version) else {
+            return Ok(None);
+        };
+        sqlx::raw_sql(one.sql.clone()).execute(&mut db).await?;
+    }
+    shape(&mut db).await.map(Some)
+}
+
+/// Makes a copy that only the restore code of `public` opens, with the server
+/// secret inside. The file appears complete or not at all. Reads and writes for a
+/// while without a pause, so it wants a thread of its own.
+pub async fn to_locked(
+    data_dir: &Path,
+    secret: &ServerSecret,
+    public: Public,
+    made_at: i64,
+    target: &Path,
+) -> Result<(), Failure> {
+    // The open copy stays in the data folder, where the database itself is.
+    let plain = Unfinished::new(new_name(data_dir))?;
+    copy(data_dir, &plain.0).await?;
+    let mut name = target.file_name().ok_or("name a file")?.to_owned();
+    name.push(UNFINISHED);
+    let unfinished = Unfinished::new(target.with_file_name(name))?;
+    let database = File::open(&plain.0)?;
+    let mut file = files::private(&unfinished.0, true)?;
+    let before = secret.with_date(made_at);
+    let check = locked::lock(&mut before.as_slice().chain(database), &mut file, &public)?;
+    file.sync_all()?;
+    check.read_all(File::open(&unfinished.0)?)?;
+    fs::rename(&unfinished.0, target)?;
+    files::sync_folder_of(target)?;
+    Ok(())
 }
 
 /// Puts a copy in the place of the database. The server must be stopped. Works
@@ -171,18 +286,38 @@ pub async fn restore(
     file.sync_all()?;
     drop(file);
     check(&unfinished.0).await?;
-    let pool = db::open_file(&unfinished.0).await.map_err(|error| {
-        if matches!(&error, sqlx::Error::Migrate(why)
-            if matches!(**why, sqlx::migrate::MigrateError::VersionMissing(_)))
-        {
-            "the backup was made by a newer InnKeeper. Update this one first".into()
-        } else {
-            Failure::from(error)
+    let secret = secret_file
+        .exists()
+        .then(|| ServerSecret::load_or_create(secret_file))
+        .transpose()?;
+    prepare(&unfinished.0, secret.as_ref()).await?;
+
+    put_in_place(&unfinished.0, data_dir)?;
+    Ok(())
+}
+
+pub(crate) fn put_in_place(file: &Path, data_dir: &Path) -> io::Result<()> {
+    // What is left of the old database must not be applied to the new one.
+    let database = db::file(data_dir);
+    remove_beside(&database)?;
+    fs::rename(file, &database)?;
+    files::sync_folder_of(&database)
+}
+
+/// Brings a checked copy up to this version, and empties what must not come back.
+pub(crate) async fn prepare(file: &Path, secret: Option<&ServerSecret>) -> Result<(), Failure> {
+    let pool = db::open_file(file).await.map_err(|error| {
+        let sqlx::Error::Migrate(why) = &error else {
+            return Failure::from(error);
+        };
+        match **why {
+            MigrateError::VersionMissing(_) => Newer.into(),
+            MigrateError::VersionMismatch(_) => Damaged.into(),
+            _ => error.into(),
         }
     })?;
-    if secret_file.exists() {
-        let secret = ServerSecret::load_or_create(secret_file)?;
-        fits(&pool, &secret).await?;
+    if let Some(secret) = secret {
+        fits(&pool, secret).await?;
     }
     for table in FORGOTTEN {
         // Fixed names from above, never input.
@@ -191,13 +326,7 @@ pub async fn restore(
             .await?;
     }
     pool.close().await;
-    File::open(&unfinished.0)?.sync_all()?;
-
-    // What is left of the old database must not be applied to the new one.
-    let database = db::file(data_dir);
-    remove_beside(&database)?;
-    fs::rename(&unfinished.0, &database)?;
-    files::sync_folder_of(&database)?;
+    File::open(file)?.sync_all()?;
     Ok(())
 }
 
@@ -242,7 +371,7 @@ pub async fn fits(pool: &sqlx::SqlitePool, secret: &ServerSecret) -> Result<(), 
     )
 }
 
-async fn has_people(data_dir: &Path) -> Result<bool, Failure> {
+pub(crate) async fn has_people(data_dir: &Path) -> Result<bool, Failure> {
     if !db::exists(data_dir) {
         return Ok(false);
     }
@@ -256,10 +385,10 @@ async fn has_people(data_dir: &Path) -> Result<bool, Failure> {
 }
 
 /// Removed when dropped, unless it was renamed by then.
-struct Unfinished(PathBuf);
+pub(crate) struct Unfinished(pub PathBuf);
 
 impl Unfinished {
-    fn new(path: PathBuf) -> io::Result<Self> {
+    pub fn new(path: PathBuf) -> io::Result<Self> {
         remove(&path)?;
         remove_beside(&path)?;
         Ok(Self(path))
@@ -274,7 +403,7 @@ impl Drop for Unfinished {
 }
 
 /// Never the same twice, so nothing can be waiting beside it.
-fn new_name(data_dir: &Path) -> PathBuf {
+pub(crate) fn new_name(data_dir: &Path) -> PathBuf {
     data_dir.join(format!("copy-{}{UNFINISHED}", Uuid::new_v4().simple()))
 }
 
@@ -287,7 +416,7 @@ fn remove_beside(database: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn remove(path: &Path) -> io::Result<()> {
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),

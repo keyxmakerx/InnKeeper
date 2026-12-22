@@ -4,16 +4,19 @@ pub mod admin;
 pub mod auth;
 pub mod backup;
 pub mod config;
+pub mod copies;
 pub mod db;
 pub mod error;
 pub mod files;
 pub mod input;
 pub mod library;
+pub mod locked;
 pub mod logging;
 pub mod mail;
 pub mod records;
 pub mod relay;
 pub mod restart;
+pub mod restore;
 pub mod seal;
 pub mod secret;
 pub mod security;
@@ -40,10 +43,12 @@ use tower_http::{
 use crate::{
     auth::Auth,
     config::Config,
+    copies::Copies,
     error::ApiError,
     mail::Mail,
     relay::Relay,
     restart::Restart,
+    restore::Restore,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
     uploads::Uploads,
@@ -60,6 +65,8 @@ pub struct AppState {
     pub user_storage: u64,
     pub mail: Mail,
     pub restart: Restart,
+    pub copies: Copies,
+    pub restore: Restore,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.

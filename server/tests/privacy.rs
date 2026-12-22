@@ -254,8 +254,9 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     library_calls(&inn).await;
     share_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
-    real_admin_calls(&inn).await;
+    let code = real_admin_calls(&inn).await;
     let mut tokens = use_email(&inn).await;
+    tokens.push(code);
     let (new, secrets) = set_up_new_servers().await;
     tokens.extend(secrets);
 
@@ -786,8 +787,9 @@ async fn refused_admin_calls(desk: &mut Browser) {
 }
 
 /// Every admin route used for real. The server does see an admin's password,
-/// so that is marked too.
-async fn real_admin_calls(inn: &Inn) {
+/// so that is marked too. Answers with a restore code, which must not be found
+/// anywhere later.
+async fn real_admin_calls(inn: &Inn) -> String {
     let email = format!("{EMAIL_MARK}@desk.example");
     let password = format!("{PROOF_MARK} in the window");
     let post = async |desk: &mut Browser, path: &str, mut body: Value| {
@@ -847,12 +849,14 @@ async fn real_admin_calls(inn: &Inn) {
     decide_reports(&mut desk).await;
     use_people(inn, &mut desk).await;
     use_services(&mut desk).await;
+    let code = use_backups(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
     post(&mut desk, "password/change", change).await;
     post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
+    code
 }
 
 /// What people reported in `library_calls` and `share_calls`.
@@ -1050,6 +1054,47 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
         let path = format!("/admin/api/users/{path}");
         assert_eq!(desk.post(&path, body).await.0, 204, "{path}");
     }
+}
+
+/// The restore code must stay out of the log and the database like a password.
+async fn use_backups(desk: &mut Browser) -> String {
+    let post = async |desk: &mut Browser, path: &str, body: Value| {
+        let (status, answer) = desk.post(&format!("/admin/api/backups{path}"), body).await;
+        (status, answer)
+    };
+    for (path, body) in [
+        ("/code/confirm", json!({ "code": MARK })),
+        ("/settings", json!({ "nightly": MARK })),
+    ] {
+        assert_eq!(post(desk, path, body).await.0, 400, "{path}");
+    }
+    assert_eq!(post(desk, "/remove", json!({ "name": MARK })).await.0, 404);
+    let missing = desk.get(&format!("/admin/api/backups/{MARK}")).await;
+    assert_eq!(missing.0, 404);
+
+    let (status, made) = post(desk, "/code", json!({ "note": MARK })).await;
+    assert_eq!(status, 200);
+    let code = made["code"].as_str().unwrap().to_owned();
+    assert_eq!(post(desk, "/code/confirm", made).await.0, 204);
+    let settings = json!({ "nightly": false, "hour": 3, "keep_days": 14, "note": MARK });
+    assert_eq!(post(desk, "/settings", settings).await.0, 204);
+    assert_eq!(post(desk, "/make", json!({ "note": MARK })).await.0, 202);
+    let copy = loop {
+        let (status, now) = desk.get("/admin/api/backups").await;
+        assert_eq!((status, &now["failed"]), (200, &Value::Null));
+        if now["working"] == false {
+            break now["copies"][0].clone();
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let path = format!("/admin/api/backups/{}", copy["name"].as_str().unwrap());
+    let (status, file) = desk.send_bytes(Method::GET, &path, vec![]).await;
+    assert_eq!(
+        (status, file.len() as u64),
+        (200, copy["bytes"].as_u64().unwrap())
+    );
+    assert_eq!(post(desk, "/remove", copy).await.0, 204);
+    code
 }
 
 /// Joining with only a passkey.
