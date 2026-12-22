@@ -35,13 +35,13 @@ const MAKING = `Write a draft only when the person wants something made or chang
 When the person wants to make a character, place, scene or other lore:
 If they gave a sentence or more to go on, write the draft at once and fill the usual sections from it.
 If not, ask one short question at a time, at most four in all, such as who they are to the story, what people notice first, how they talk and what they hide. After each answer, add to the same draft what you now know, and ask the next question. The person can stop at any time and keep what is there.
-Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for "a baker who secretly forges coins" the line is "Bakes the best bread in town." Leave out a section that you know nothing about yet.`;
+Write like good fiction notes: concrete, short, no clichés, nothing that contradicts what the person said. What somebody hides or does in secret goes into the section Secrets and nowhere else. Write the line and every other section as if you did not know it: for a baker who secretly forges coins, the line speaks of the bread and not of the coins. Leave out a section that you know nothing about yet.`;
 
 /** What the app starts each kind with, so that a draft fits what is there. */
 const sections = () =>
-  `Usual sections, and who is told of them. ${NEW_KINDS.map((kind) => {
+  `Usual sections, and in brackets who is told of them. ${NEW_KINDS.map((kind) => {
     const names = usualSections(kind).map(({ title, reader }) => `${title} (${reader})`);
-    return `${kind}: ${names.join(", ")}.`;
+    return `Kind ${kind} has ${names.join(", ")}.`;
   }).join(" ")} Others are welcome where they help.`;
 
 /** The rules that matter are in `Desk`. A model can be talked out of these. */

@@ -8,7 +8,7 @@ import { loadVault } from "../data/testing";
 import type { Draft } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
-import { givenAway, losesMost } from "./tidy";
+import { givenAway, losesMost, tellSecrets } from "./tidy";
 import { Talk } from "./talk.svelte";
 import { modelsOf, person, section, Store } from "./testing";
 
@@ -502,6 +502,72 @@ test("a line that tells a secret is sent back, and marked for the person", async
   expect(givenAway(draft)).toBe("Secrets");
 });
 
+test("what is done in secret is marked wherever everyone reads it", async () => {
+  const habits = (text: string) => [{ title: "Habits", text, reader: "everyone" }];
+  ai.moves = [
+    { draft: { kind: "character", name: "Odile", line: "Backt heimlich Brot.", sections: habits("She secretly reads every letter.") } },
+    { draft: { ref: "draft-1", line: "A secret garden is hers.", sections: [{ title: "Secrets", text: "She secretly reads." }] } },
+    "Here.",
+  ];
+  await talk.send("Make a nun");
+  expect(said(0)).toContain("reads the line and “Habits”, which tells");
+  const draft = drafted();
+  expect(tellSecrets(draft).map(({ title }) => title)).toEqual(["Habits"]);
+  talk.drafts.throwAway(draft, part(draft, "Habits").id);
+  expect(tellSecrets(draft)).toEqual([]);
+});
+
+test("labels inside a text go, and what they name goes where it belongs", async () => {
+  const sections = [
+    { title: "Age", text: "**Age:** 52 years old" },
+    { title: "Profile", text: "Name: Ferryman\nRows at night: always." },
+    { title: "character: Appearance", text: "Appearance: Tall. Eyes: grey." },
+    { title: "Personality", text: "Awaiting character details." },
+    { title: "Speech", text: "Details about Jonna's voice." },
+    { title: "Secrets", text: "What Jonna keeps hidden from others." },
+    { title: "Wishes", text: "What she hides is a letter." },
+    { title: "Notes", text: "The text of this section." },
+  ];
+  ai.moves = [{ draft: { kind: "character", name: "New Character", sections } }, "Here."];
+  await talk.send("Make a ferryman");
+  const draft = drafted();
+  expect(draft.fields.map(({ what, title, text }) => [title || what, text])).toEqual([
+    ["name", "Ferryman"],
+    ["age", "52"],
+    ["Profile", "Rows at night: always."],
+    ["Appearance", "Tall. Eyes: grey."],
+    ["Wishes", "What she hides is a letter."],
+  ]);
+  await keep(draft, "age");
+  expect(draft.problem).toBe("");
+  // The name for now is not the name of the draft.
+  const baker = (more: object) => ({
+    draft: { kind: "character", name: "New Character", sections: [{ title: "Profile", text: "Name: Baker" }], ...more },
+  });
+  ai.moves = [baker({}), baker({ line: "Bakes." }), "Here."];
+  await talk.send("And a baker");
+  expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Ferryman", "Baker"]);
+});
+
+test("words that are only for the app do not show beside a draft", async () => {
+  ai.moves = [{ draft: { kind: "character", name: "Odile" } }, "Here she is.\n\ncharacter\n**draft-1**\nDraft saved as draft-1.\nA character of few words."];
+  await talk.send("Make Odile");
+  expect(talk.said.at(-1)!.text).toBe("Here she is.\n\nA character of few words.");
+  // Without one they may be the answer.
+  ai.moves = ["character"];
+  await talk.send("Person or character?");
+  expect(talk.said.at(-1)!.text).toBe("character");
+});
+
+test("a scene without a name is called after its first section", async () => {
+  const scene = (title: string) => ({ draft: { kind: "scene", sections: [{ title, text: "Water laps at the shelves." }] } });
+  ai.moves = [scene("Situation"), scene("Flooded library"), "Here."];
+  await talk.send("A scene in a library");
+  expect(said(0)).toContain("needs a name");
+  expect(part(drafted(), "name").text).toBe("Flooded library");
+  expect(talk.drafts.all).toHaveLength(1);
+});
+
 test("a scene takes the names of characters that the AI was told of, and no others", async () => {
   store.put("character", person("Wren"));
   store.put("character", person("Ivo"));
@@ -639,7 +705,43 @@ test("a draft in words is read as it was meant", () => {
   expect(sections("Here she is.\n\n**Name:** Odile\n**Line:** Bakes.\n\n**Appearance:**\nTall.")).toEqual([
     ["character", "Odile", ["Appearance", "Tall."]],
   ]);
-  for (const text of ["Name: a good one helps.\nLine: keep it short.\nThat is all.", "Give each a name.\nAppearance\nmatters."]) {
+  expect(sections("A market.\n\nplace: Description\nSalt.\nplace: Secrets\nMemories.")).toEqual([
+    ["place", undefined, ["Description", "Salt."], ["Secrets", "Memories."]],
+  ]);
+  // The text stands behind its title, and a question ends it.
+  const short = "I'll start.\n\nName: Örjan\nLine: Rows.\nOpening: He waits.\nAppearance: [need to know more]\nSecrets: He let one drown.\n\nWhat else?";
+  expect(readDrafts(short)).toEqual({
+    said: "I'll start.\n\nWhat else?",
+    drafts: [
+      {
+        kind: "character",
+        wanted: {
+          name: "Örjan",
+          line: "Rows.",
+          opening: { title: "", text: "He waits." },
+          sections: [
+            { title: "Appearance", text: "[need to know more]" },
+            { title: "Secrets", text: "He let one drown." },
+          ],
+        },
+      },
+    ],
+  });
+  // In a list, a title that the app does not know counts too.
+  expect(sections("- Name: Jonna\n- Titel: Wärterin\n- Line: Sammelt.\n- Appearance: Klein.")).toEqual([
+    ["character", "Jonna", ["Titel", "Wärterin"], ["Line", "Sammelt."], ["Appearance", "Klein."]],
+  ]);
+  expect(
+    readDrafts("**Name:** Jonna\n**Linie:** Sammelt.\n\n**Aussehen:** Klein.\n\n**Wesen:** Scheu.\n**Geheimnis:** Sie lügt.\n\nSo recht?"),
+  ).toMatchObject({
+    said: "So recht?",
+    drafts: [{ wanted: { name: "Jonna", line: "Sammelt.", sections: [{ title: "Aussehen" }, { title: "Wesen" }, { title: "Geheimnis", text: "Sie lügt." }] } }],
+  });
+  // In the right form a text may have paragraphs, and lines with a colon.
+  expect(sections("DRAFT character\nName: Odile\n## Appearance\nTall.\n\n- Eyes: grey\nSecrets: She reads.\n\nAll of it.\nEND")).toEqual([
+    ["character", "Odile", ["Appearance", "Tall.\n\n- Eyes: grey"], ["Secrets", "She reads.\n\nAll of it."]],
+  ]);
+  for (const text of ["Name: a good one helps.\nLine: keep it short.\nThat is all.", "Give each a name.\nAppearance\nmatters.", "place: a harbour\nscene: at night"]) {
     expect(readDrafts(text)).toEqual({ said: text, drafts: [] });
   }
 });

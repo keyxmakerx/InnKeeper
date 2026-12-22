@@ -9,7 +9,7 @@
   import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
-  import { givenAway, losesMost } from "./tidy";
+  import { givenAway, losesMost, tellSecrets } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
@@ -35,12 +35,15 @@
   const again = $derived(undecided.filter((one) => one.again !== undefined));
   const twins = $derived(undecided.filter(({ twin }) => twin));
   const secret = $derived(givenAway(draft));
+  const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
   const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
   const note = $derived(
     [
       talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another.",
       secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
+      secretly.length > 0 &&
+        `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
       shorter.length > 0 && `The new text of ${names(shorter)} leaves out most of what stands there now.`,
       again.length > 0 &&
         `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,

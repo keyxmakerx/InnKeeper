@@ -9,7 +9,7 @@ import { collectionOf, type Draft, type Drafts, isNewKind, NEW_KINDS, type NewKi
 import { isTopic, TOPICS } from "./help";
 import type { Published } from "./published";
 import { find } from "./search";
-import { givenAway, tidy } from "./tidy";
+import { givenAway, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import {
   kindForAi,
   lineForAi,
@@ -441,13 +441,16 @@ export class Desk {
     let draft = drafts.byRef(ref);
     let thing = id ? things.get(id) : undefined;
     if (!draft && !thing) {
-      if (!isNewKind(wanted.kind)) {
+      const { kind } = wanted;
+      if (!isNewKind(kind)) {
         return notDrafted(ref ? "No such ref. Search first." : "Give a ref, or the kind of something new.");
       }
-      const name = textIn(wanted.name)?.trim();
+      const tidied = tidy(wantedIn(wanted));
+      const name = tidied.name?.trim() || (kind === "scene" ? ownTitle(tidied) : undefined);
       if (!name) return notDrafted("Something new needs a name, even one for now.");
-      draft = drafts.named(wanted.kind, name);
-      thing = draft ? undefined : this.namesake(wanted.kind, name, service);
+      if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
+      draft = drafts.named(kind, name);
+      thing = draft ? undefined : this.namesake(kind, name, service);
     }
     if (draft) return this.fill(draft, wanted, service);
     if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
@@ -491,7 +494,7 @@ export class Desk {
     const { drafts } = this.options;
     if (!isNewKind(kind)) return false;
     await this.options.things.ready();
-    const name = textIn(wanted.name)?.trim();
+    const name = tidy(wantedIn(wanted)).name?.trim();
     const last = drafts.all.findLast((one) => one.kind === kind);
     if (!name) return "draft" in this.fill(last ?? drafts.begin(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
     const known = this.namesake(kind, name, service);
@@ -525,6 +528,12 @@ export class Desk {
     if (told && !draft.fields.some(({ what, own }) => what === "line" && own)) {
       problems.push(
         `The line gives away what stands in “${told}”, and every AI in the story reads the line. Draft only the line again with this ref, about what any stranger could see.`,
+      );
+    }
+    const open = tellSecrets(draft).filter(({ what, own }) => !own && (what === "line" ? !told : true));
+    if (open.length && ("line" in wanted || "sections" in wanted)) {
+      problems.push(
+        `Every AI in the story reads ${open.map(({ what, title }) => (what === "line" ? "the line" : `“${title}”`)).join(" and ")}, which tells what is done in secret. Draft that again without it, and put it into “Secrets”.`,
       );
     }
     showDraft(draft);
@@ -672,6 +681,10 @@ const textIn = (value: unknown): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
 
 /** Takes what has the right shape, and leaves out the rest. */
+/** Small models name a scene only in the title of its first section. */
+const ownTitle = ({ sections: [first] }: Wanted): string | undefined =>
+  first && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
+
 function wantedIn(wanted: Record<string, unknown>): Wanted {
   const titled = (value: unknown) => {
     const { title, text, reader } = (value ?? {}) as Record<string, unknown>;

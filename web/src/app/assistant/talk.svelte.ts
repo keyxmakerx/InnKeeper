@@ -16,7 +16,7 @@ import { shorten, sizeOf, spoken } from "./history";
 import { instructions } from "./instructions";
 import { placeOf } from "./links";
 import { NAME } from "./name";
-import { readDrafts } from "./plain";
+import { readDrafts, withoutCodes } from "./plain";
 import { Published } from "./published";
 import { find } from "./search";
 import { type Thing, Things } from "./things";
@@ -324,6 +324,7 @@ export class Talk {
         // Some that have tools write a draft in their answer all the same.
         if (this.plain || !drafted) await this.takeDrafts(text, desk, service);
         signal.throwIfAborted();
+        this.update((one) => (one.drafts.length ? { text: withoutCodes(one.text) } : {}));
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
       }
