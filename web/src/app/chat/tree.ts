@@ -26,6 +26,10 @@ export class Tree {
     return this.all.get(id);
   }
 
+  everything(): SavedMessage[] {
+    return [...this.all.values()];
+  }
+
   /** The messages with these ids that are there. */
   some(ids: readonly string[]): SavedMessage[] {
     return ids.flatMap((id) => this.all.get(id) ?? []);

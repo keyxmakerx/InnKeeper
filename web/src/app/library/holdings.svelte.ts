@@ -1,13 +1,12 @@
 import type { Kind } from "../../protocol/Kind";
-import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { Shelf } from "../characters/collection/shelf.svelte";
 import type { Data } from "../data";
-import { type Holdings, storiesIn } from "./publish";
+import { type Holdings, type OwnStory, storiesIn } from "./publish";
 
 /** Everything of the user's own that an item can be made from. */
 export class Own {
   private readonly shelf: Shelf;
-  private stories = $state.raw<readonly SavedRoleplay[]>([]);
+  private stories = $state.raw<readonly OwnStory[]>([]);
   private kinds = $state.raw<readonly Kind[]>([]);
   opening = $state(true);
 
@@ -30,7 +29,7 @@ export class Own {
     // The shelf looks after the rest itself.
     this.unsubscribe = data.subscribe((changes) => {
       if (data.problem === "closed") return;
-      if (changes.some(({ collection }) => collection === "chat" || collection === "kind")) {
+      if (changes.some(({ collection }) => ["chat", "own", "kind"].includes(collection))) {
         void this.read().catch(() => {});
       }
     });

@@ -15,6 +15,7 @@ const THINGS: Record<Collection, string> = {
   settings: "A setting",
   memory: "A memory",
   map: "A map of a story",
+  own: "Something that is different in one story",
   scene: "A scene",
   kind: "A kind of your own",
   share: "Something you shared or were given",
@@ -130,6 +131,12 @@ export function titleOf(collection: Collection, content: unknown): string {
   if (!isFields(content)) return THINGS[collection];
   // Its name can tell of a place that nobody should know of yet.
   if (collection === "map" && content.inside) return "A map inside a place";
+  if (collection === "own") {
+    const now = isFields(content.now) ? content.now : {};
+    if ("short" in now) return "A short form for the AI";
+    const name = isFields(now.piece) && text(now.piece.name);
+    return name ? `${name}, as in one story` : THINGS.own;
+  }
   if (collection === "message") return `A message${text(content.name) && ` from ${text(content.name)}`}`;
   if (collection === "settings") {
     if (content.about === "ai") return "Your usual AI model";
@@ -146,9 +153,10 @@ export function nameOf({ path }: Clash, whole: unknown, names: Names): string {
   let member = false;
   for (const step of path) {
     if (typeof step === "string") {
-      // What every record has around it.
-      if (step === "content" && parts.length === 0) {
-        at = isFields(at) ? at.content : undefined;
+      // What every record has around it, and what a story has of its own.
+      const isAround = step === "content" || step === "now" || step === "piece" || step === "short";
+      if (isAround && parts.length === 0) {
+        at = isFields(at) ? at[step] : undefined;
         continue;
       }
       if (member && step === "place") parts.push("Where they are");

@@ -127,7 +127,7 @@
         : from === "scene"
           ? scenes.map((content) => ({ kind: from, content }))
           : from === "story"
-            ? stories.map((content) => ({ kind: from, content }))
+            ? stories.map((story) => ({ kind: from, ...story }))
             : books.map((content) => ({ kind: from, content }));
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((one) => {

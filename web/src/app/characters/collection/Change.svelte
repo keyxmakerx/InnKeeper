@@ -30,6 +30,7 @@
   import GoesTo from "../story/GoesTo.svelte";
   import OpenThing from "../story/OpenThing.svelte";
   import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
+  import { whyNotRemoved } from "../removing";
   import { ThingPage } from "../thing.svelte";
   import { Shelf } from "./shelf.svelte";
 
@@ -134,20 +135,20 @@
   let deleting = $state<Piece>();
   let asking = $state(false);
   let busy = $state(false);
-  let failed = $state(false);
+  let failed = $state("");
 
   async function remove() {
     const gone = deleting!.id;
     busy = true;
-    failed = false;
+    failed = "";
     try {
       // The address of the entry would lead nowhere.
       const home = gone === id ? page.book?.id : undefined;
       await page.remove(gone);
       if (home) location.replace(address.change(home));
       asking = false;
-    } catch {
-      failed = true;
+    } catch (error) {
+      failed = whyNotRemoved(error);
     } finally {
       busy = false;
     }
@@ -224,7 +225,7 @@
               icon="remove"
               onclick={() => {
                 deleting = piece;
-                failed = false;
+                failed = "";
                 asking = true;
               }}>Delete this entry</Button
             >
@@ -368,8 +369,8 @@
   {/if}
   {#if deleting}
     <Dialog bind:open={asking} title="Delete {deleting.name || 'this entry'}?" onclose={() => (deleting = undefined)}>
-      <p>No story can use it any more. This cannot be undone.</p>
-      {#if failed}<Notice look="problem">It could not be deleted. Try again.</Notice>{/if}
+      <p>Stories that use it keep a copy of their own, and no other can use it any more. This cannot be undone.</p>
+      {#if failed}<Notice look="problem">{failed}</Notice>{/if}
       {#snippet actions()}
         <Button onclick={() => (asking = false)}>Keep it</Button>
         <Button look="danger" {busy} onclick={remove}>Delete for good</Button>

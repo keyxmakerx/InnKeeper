@@ -72,6 +72,7 @@ impl Message {
         let may_read = match viewer {
             Viewer::Narrator => true,
             Viewer::Character(who) => self.witnessed_by(who),
+            Viewer::Joined(all) => all.iter().any(|who| self.witnessed_by(who)),
         };
         self.story().filter(|_| may_read)
     }
@@ -201,7 +202,7 @@ impl View<'_> {
                 // For a narrator the prompt adds the names of all who heard it.
                 let heard_by = match viewer {
                     Viewer::Narrator => NAME * chat[message.at].witnesses().count(),
-                    Viewer::Character(_) => 0,
+                    Viewer::Character(_) | Viewer::Joined(_) => 0,
                 };
                 let room = left.saturating_sub(spare + heard_by).min(LONGEST);
                 let part = best_part(&message.text, room, limits.count, |text| {
@@ -243,11 +244,7 @@ impl View<'_> {
         let mut retold: HashMap<usize, Vec<&str>> = HashMap::new();
         for version in self.memories.iter().flat_map(|memory| &memory.versions) {
             let wording = &version.wording;
-            let knows = match viewer {
-                Viewer::Narrator => true,
-                Viewer::Character(who) => wording.known_by.include(who),
-            };
-            if !version.stands() || !knows || version.kind == Kind::Summary {
+            if !version.stands() || !viewer.knows(version) || version.kind == Kind::Summary {
                 continue;
             }
             for at in version.sources().filter_map(|id| self.branch.place(id)) {

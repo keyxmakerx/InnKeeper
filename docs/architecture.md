@@ -984,6 +984,35 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
+### What is different in one story
+
+Every story is a session of its own (owner, 2026-12-22). A change there leaves the
+original and every other story as they were.
+
+- **Stored** is only what changed, in records of the kind `own` below their story.
+  One holds a whole character, persona or piece of lore as it is here, or names
+  another piece that this one turned out to be (`same_as`), or a short form of one
+  text for the AI. Messages, cast, links, the Ledger and maps go on naming the id
+  of the piece.
+- **What holds** is the version with the latest message on the branch on screen,
+  and otherwise the original. So rewinding or another answer takes a change back.
+  What an AI brought up to date also stops holding when a message it was read from
+  is edited, hidden or deleted.
+- **One function works it out:** `pieces_here` in `inn-engine` (`story/own.rs`). In
+  the browser everybody goes through `storyHere` in `web/src/app/chat/sources.ts`.
+  Nobody else reads these records or takes the originals of a story directly.
+- **A version that does not open** takes its piece out of the story, with a notice.
+  The original does not stand in, because what changed may be a secret.
+- **What an AI did** stays in a list, with what stood there before. Each version is
+  `holds`, `waits` (a suggestion without an answer) or `undone`, and only the first
+  counts. A person's change stands above an AI's as a version of its own.
+- **Leaving the story:** what is shared or published is the version of the story.
+  If the original gives a younger age, that one counts. Short forms stay.
+- **Deleting an original** gives every story that uses it a copy first, with its
+  picture (`web/src/app/characters/removing.ts`). It needs a connection.
+- **Limits** are in `OWN_LIMITS`. An AI's oldest version goes first, never what a
+  person wrote and never one that holds at some end of the story.
+
 ### The map of a story
 
 The owner asked for it on 2026-12-22. It shows the places of a story as far as

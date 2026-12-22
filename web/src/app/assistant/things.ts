@@ -9,7 +9,6 @@ import {
   storyMessages,
 } from "../../engine";
 import { openMessage, openRoleplay, SavedError, saveRoleplay } from "../../engine/saved";
-import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Accent } from "../../protocol/Accent";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
@@ -21,6 +20,8 @@ import type { Scene } from "../../protocol/Scene";
 import type { Section } from "../../protocol/Section";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai";
+import { storyOf } from "../chat/scene";
+import { sourcesOf, storyHere } from "../chat/sources";
 import type { Data, Item } from "../data";
 
 /** One thing of the person's own that the assistant can find. */
@@ -243,24 +244,8 @@ export class Things {
       next = message.after;
     }
     branch.reverse();
-    const people = [...story.cast.map(({ piece }) => piece), ...story.personas.map(({ id }) => id)];
-    const characters = people.flatMap((id) => {
-      const thing = this.all.get(id);
-      return thing?.collection === "character" || thing?.collection === "persona"
-        ? [thing.content]
-        : [];
-    });
-    const shelf = new Set([...story.books, ...characters.flatMap(({ voice }) => voice?.books ?? [])]);
-    const books = [...shelf].flatMap((id): StoryBook[] => {
-      const book = this.all.get(id);
-      if (book?.collection !== "lorebook") return [];
-      const pieces = this.of("lore").flatMap((one) => (one.book === id ? [one.content] : []));
-      return [{ book: book.content, pieces }];
-    });
-    const scene = sceneFor(
-      { roleplay: story, branch, characters, books, fits: [], turn_seed: 0 },
-      "outside",
-    );
+    const { roleplay, pieces, books } = storyHere(story, branch, await sourcesOf(this.data, story));
+    const scene = sceneFor(storyOf({ roleplay, branch, pieces, books }, 0), "outside");
     return scene ? storyMessages(scene).map((at) => branch[at]!) : [];
   }
 }

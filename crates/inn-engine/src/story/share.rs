@@ -258,6 +258,8 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         talk: _,
         ledger: _,
         memory: _,
+        tidying: _,
+        lore_fits: _,
         stamps: _,
         nudges: _,
         // It can show places that the receiver does not get.
@@ -685,6 +687,8 @@ fn copy_play(
         director: SceneDirector::default(),
         nudges: Vec::new(),
         memory: MemoryUse::default(),
+        tidying: Tidying::default(),
+        lore_fits: true,
         map: MapSettings {
             seed: receiver.seed,
             ..MapSettings::default()
@@ -922,6 +926,8 @@ mod tests {
             },
             nudges: vec![private("SECRET")],
             memory: MemoryUse::default(),
+            tidying: Tidying::default(),
+            lore_fits: true,
             map: MapSettings::default(),
             drafted_from_private: false,
         };

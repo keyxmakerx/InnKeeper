@@ -131,8 +131,8 @@ export class StoryLedger {
   }
 
   /** The engine's Ledger, brought up to the story as it stands. */
-  private current(branch = this.options.story.branch): RoleplayLedger | undefined {
-    const { saved } = this.options.story;
+  private current(branch: readonly SavedMessage[] = this.options.story.told): RoleplayLedger | undefined {
+    const saved = this.options.story.roleplay;
     if (!saved || this.stopping.signal.aborted) return undefined;
     if (!this.core) {
       this.core = new RoleplayLedger(saved.ledger);
@@ -151,7 +151,7 @@ export class StoryLedger {
 
   private people(): LedgerPerson[] {
     const { story } = this.options;
-    const { saved, pieces } = story;
+    const { roleplay: saved, pieces } = story;
     if (!saved) return [];
     const ids = new Set([
       ...saved.cast.map(({ piece }) => piece),
@@ -174,7 +174,7 @@ export class StoryLedger {
 
   /** The lines for a prompt that ends with `branch`, with only what this voice
    * knows. The screen can show more, such as a try that is being replaced. */
-  tell(voice: Audience, tokens: number, branch = this.options.story.branch): string[] {
+  tell(voice: Audience, tokens: number, branch: readonly SavedMessage[] = this.options.story.told): string[] {
     const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
     return this.current(branch)?.tell(reader, this.here, this.people(), tokens) ?? [];
   }
@@ -324,7 +324,7 @@ export class StoryLedger {
   pages(face: (id: string) => Speaker): Shown[] {
     void this.version;
     const { story } = this.options;
-    const { saved, branch } = story;
+    const { roleplay: saved, branch } = story;
     const core = this.current();
     if (!saved || !core) return [];
     const here = this.here;
@@ -413,7 +413,7 @@ export class StoryLedger {
   }
 
   private kept(whose: string, line: LedgerLine): Kept | undefined {
-    const kept = this.options.story.saved?.ledger.kept;
+    const kept = this.options.story.roleplay?.ledger.kept;
     return kept?.find((one) => one.whose === whose && keyOf(one.line) === keyOf(line))?.how;
   }
 
@@ -585,7 +585,7 @@ export class StoryLedger {
   /** Lets the AI write a removed line again. */
   async restore(who: string, name: string): Promise<void> {
     const whose = this.whose(who);
-    const kept = this.options.story.saved?.ledger.kept.find(
+    const kept = this.options.story.roleplay?.ledger.kept.find(
       (one) => one.whose === whose && one.how === "removed" && nameOf(one.line) === name,
     );
     if (kept) await this.keep(kept.whose, kept.line, undefined);
@@ -603,10 +603,15 @@ export class StoryLedger {
   private keep(whose: string, line: LedgerLine, how: Kept | undefined): Promise<boolean> {
     return this.set((now) => {
       const others = now.kept.filter(
-        (one) => one.whose !== whose || keyOf(one.line) !== keyOf(line),
+        (one) => this.now(one.whose) !== whose || keyOf(one.line) !== keyOf(line),
       );
       return { ...now, kept: how ? [...others, { whose, line, how }] : others };
     });
+  }
+
+  /** Whoever somebody turned out to be in this story. */
+  private now(whose: string): string {
+    return this.options.story.same.find(({ piece }) => piece === whose)?.is ?? whose;
   }
 
   private set(change: (now: LedgerSettings) => LedgerSettings): Promise<boolean> {
@@ -619,7 +624,7 @@ export class StoryLedger {
 
   /** Whether they are in the newest message of the story. */
   private newestKnows(whose: string): boolean {
-    const newest = this.options.story.branch.findLast(
+    const newest = this.options.story.told.findLast(
       ({ hidden, out_of_character }) => !hidden && !out_of_character,
     );
     const present = newest?.present;

@@ -6,6 +6,7 @@ import type { Choice } from "../ai/mine.svelte";
 import { NotAPicture, redraw } from "../characters/pictures.svelte";
 import type { Data } from "../data";
 import { backgroundModel, mayRead } from "./models";
+import { peopleIn, storyOf } from "./scene";
 import type { Story } from "./story.svelte";
 
 /** Enough for a paragraph, also from a model that thinks first. */
@@ -81,7 +82,7 @@ export class Painting {
   get named(): (string | null)[] {
     if (!this.words.trim()) return [];
     const { story } = this.options;
-    const people = [...story.pieces.values()];
+    const people = peopleIn(story);
     const ids = namedInADescription(this.words, people);
     const nameOf = (id: string) =>
       story.pieces.get(id)?.spoiler ? null : story.nameOf({ character: id });
@@ -100,11 +101,7 @@ export class Painting {
       const message = story.find(id);
       const moment = message && story.moment(id, message.present);
       if (!writer || !moment || !this.allowed(writer)) return;
-      const { roleplay, branch, pieces, books } = moment;
-      const { instructions, question } = pictureOfTheMoment(
-        { roleplay, branch, characters: [...pieces.values()], books: [...books], fits: [], turn_seed: 0 },
-        false,
-      );
+      const { instructions, question } = pictureOfTheMoment(storyOf(moment, 0), false);
       const chat = {
         messages: [
           { role: "system" as const, content: instructions },

@@ -182,12 +182,12 @@
     keeping = true;
   }
   const offStage = $derived(
-    (saved?.cast ?? [])
+    (story.roleplay?.cast ?? [])
       .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
   );
   $effect(() => {
-    const ids = bringing || everybody ? (saved?.cast ?? []).map(({ piece }) => piece) : story.stage;
+    const ids = bringing || everybody ? (story.roleplay?.cast ?? []).map(({ piece }) => piece) : story.stage;
     pictures.want([saved?.picture, ...ids.map((one) => story.pieces.get(one)?.picture)]);
   });
 
@@ -724,7 +724,7 @@
       {memory}
       {story}
       {saved}
-      people={saved.cast.map(({ piece }) => shown({ character: piece }))}
+      people={(story.roleplay ?? saved).cast.map(({ piece }) => shown({ character: piece }))}
       models={models.choices}
       onopen={(message) => {
         remembering = false;

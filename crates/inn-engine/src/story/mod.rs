@@ -16,6 +16,7 @@ mod ids;
 mod kept;
 mod kinds;
 mod names;
+mod own;
 mod publish;
 mod reading;
 mod scene;
@@ -35,6 +36,11 @@ pub use events::{EventTurn, advance_events, event_states, remembered};
 pub use fits::{FitChoice, FitRequest, ask_what_fits, read_what_fits};
 pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind, new_piece};
+pub use own::{
+    BranchStep, Holding, Leaving, OwnBefore, OwnEdit, OwnWrites, PiecesHere, Same, ShortHere,
+    TreeStep, WithOwn, add_own, edit_own, keep_originals, messages_here, pieces_here, print_of,
+    print_of_text, settle_change, short_form,
+};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
 pub use scene::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};

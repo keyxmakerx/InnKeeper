@@ -1,5 +1,5 @@
-import { checkPublish, prepareItem, tidyLabel, type ToPublish } from "../../engine";
-import { openRoleplay } from "../../engine/saved";
+import { checkPublish, EngineError, prepareItem, tidyLabel, type ToPublish } from "../../engine";
+import { openRoleplay, SavedError } from "../../engine/saved";
 import type { ImportedBook } from "../../engine/types/ImportedBook";
 import type { Numbers } from "../../engine/types/Numbers";
 import type { Kind } from "../../protocol/Kind";
@@ -13,6 +13,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { cleanPicture } from "../../wasm/inn_wasm";
 import { redraw } from "../characters/pictures.svelte";
+import { changedHere } from "../chat/sources";
 import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
@@ -26,13 +27,16 @@ export type Own =
   | { kind: "character"; content: Piece }
   | { kind: "lorebook"; content: ImportedBook }
   | { kind: "scene"; content: Scene }
-  | { kind: "story"; content: SavedRoleplay };
+  | { kind: "story"; content: SavedRoleplay; here?: InStory };
+
+/** What the pieces of a story are in it, where it has something of its own. */
+export type InStory = Pick<Holdings, "characters" | "books">;
 
 /** All that an item can be made from. */
 export interface Holdings {
   characters: readonly Piece[];
   scenes: readonly Scene[];
-  stories: readonly SavedRoleplay[];
+  stories: readonly OwnStory[];
   kinds: readonly Kind[];
   books: readonly ImportedBook[];
 }
@@ -57,11 +61,19 @@ export function find({ kind, id }: Source, all: Holdings): Own | undefined {
     const content = all.scenes.find(is);
     return content && { kind, content };
   }
-  const content = all.stories.find(is);
-  return content && { kind, content };
+  const story = all.stories.find(({ content }) => is(content));
+  return story && { kind, ...story };
 }
 
-const castOf = (own: Own, { characters }: Holdings): Piece[] =>
+export interface OwnStory {
+  content: SavedRoleplay;
+  here?: InStory;
+}
+
+/** Where its characters and lorebooks are. */
+const partsOf = (own: Own, all: Holdings) => (own.kind === "story" && own.here) || all;
+
+const castOf = (own: Own, all: Holdings, { characters } = partsOf(own, all)): Piece[] =>
   own.kind === "scene" || own.kind === "story"
     ? own.content.cast.flatMap(({ piece }) => characters.find(({ id }) => id === piece) ?? [])
     : [];
@@ -72,7 +84,7 @@ export function booksOf(own: Own, all: Holdings): ImportedBook[] {
   const people = own.kind === "character" ? [own.content] : castOf(own, all);
   const direct = own.kind === "character" ? [] : own.content.books;
   const ids = new Set([...direct, ...people.flatMap(({ voice }) => voice?.books ?? [])]);
-  return all.books.filter(({ book }) => ids.has(book.id));
+  return partsOf(own, all).books.filter(({ book }) => ids.has(book.id));
 }
 
 /** What the assistant wrote after it had read private things, and nobody has read over yet. */
@@ -102,7 +114,7 @@ export const beginsWith = (own: Own, all: Holdings): boolean =>
 
 /** Who made it, as far as it says so. Empty if the user did. */
 export function makersOf(own: Own, all: Holdings, books: readonly string[]): string[] {
-  const chosen = all.books.filter(({ book }) => books.includes(book.id));
+  const chosen = partsOf(own, all).books.filter(({ book }) => books.includes(book.id));
   const direct =
     own.kind === "lorebook"
       ? [own.content.book.creator, ...own.content.pieces.map(({ creator }) => creator)]
@@ -300,15 +312,36 @@ export class Sender {
   }
 }
 
-/** Every story of the user's own. Undefined entries are from a newer version. */
-export async function storiesIn(data: Pick<Data, "list">): Promise<SavedRoleplay[]> {
+/** Every story of the user's own that opens, as it is on the branch on screen. */
+export async function storiesIn(data: Pick<Data, "get" | "list">): Promise<OwnStory[]> {
   const items = await data.list("chat");
-  return items.flatMap((item) => {
-    if (item.state !== "open") return [];
-    try {
-      return [openRoleplay(JSON.stringify(item.content))];
-    } catch {
-      return [];
-    }
-  });
+  const stories = await Promise.all(
+    items.map(async (item): Promise<OwnStory[]> => {
+      if (item.state !== "open") return [];
+      try {
+        return [await storyIn(data, openRoleplay(JSON.stringify(item.content)))];
+      } catch (error) {
+        if (error instanceof SavedError || error instanceof EngineError) return [];
+        throw error;
+      }
+    }),
+  );
+  return stories.flat();
+}
+
+async function storyIn(
+  data: Pick<Data, "get" | "list">,
+  content: SavedRoleplay,
+): Promise<OwnStory> {
+  const here = await changedHere(data, content, true);
+  if (!here) return { content };
+  // A book that is only in this story, or that was deleted, has no name.
+  const books = here.books.map(({ book, pieces }) => ({
+    book: { ...book, name: book.name || content.name },
+    pieces,
+  }));
+  return {
+    content: here.roleplay,
+    here: { characters: [...new Set(here.pieces.values())], books },
+  };
 }

@@ -123,6 +123,8 @@ fn roleplay() -> SavedRoleplay {
                 how: Kept::Locked,
             }],
         },
+        tidying: Tidying::AskFirst,
+        lore_fits: false,
         memory: MemoryUse {
             on: false,
             every: 20,

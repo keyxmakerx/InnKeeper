@@ -1,0 +1,75 @@
+//! What a story keeps of its own of a character or lore. Values cross as JSON text,
+//! and `web/src/engine/own.ts` gives them types.
+
+use inn_engine::story::{
+    add_own, edit_own, keep_originals, messages_here, pieces_here, print_of, print_of_text,
+    settle_change, short_form,
+};
+use inn_protocol::{OwnPiece, SavedMessage};
+use wasm_bindgen::prelude::wasm_bindgen;
+
+use crate::engine::{Answer, failed, read, write};
+
+/// Fills in what an older record leaves out.
+#[wasm_bindgen(js_name = openOwn)]
+pub fn open_own(saved: &str) -> Answer {
+    write(&read::<OwnPiece>(saved)?)
+}
+
+#[wasm_bindgen(js_name = saveOwn)]
+pub fn save_own(own: &str) -> Answer {
+    let own: OwnPiece = read(own)?;
+    own.check().map_err(failed)?;
+    write(&own)
+}
+
+#[wasm_bindgen(js_name = piecesHere)]
+pub fn pieces(story: &str) -> Answer {
+    write(&pieces_here(&read(story)?))
+}
+
+#[wasm_bindgen(js_name = messagesHere)]
+pub fn messages(messages: &str, same: &str) -> Answer {
+    let mut messages: Vec<SavedMessage> = read(messages)?;
+    messages_here(&mut messages, &read::<Vec<_>>(same)?);
+    write(&messages)
+}
+
+#[wasm_bindgen(js_name = addOwn)]
+pub fn add(before: &str, new: &str) -> Answer {
+    write(&add_own(&read(before)?, read(new)?).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = settleChange)]
+pub fn settle(before: &str, change: &str, holds: bool) -> Answer {
+    write(&settle_change(&read(before)?, read(change)?, holds).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = editOwn)]
+pub fn edit(branch: &str, own: &str, edit: &str) -> Answer {
+    let (branch, own): (Vec<_>, Vec<_>) = (read(branch)?, read(own)?);
+    write(&edit_own(&branch, &own, read(edit)?))
+}
+
+/// `now` is the time in milliseconds.
+#[wasm_bindgen(js_name = keepOriginals)]
+pub fn keep(before: &str, leaving: &str, now: f64) -> Answer {
+    write(&keep_originals(&read(before)?, read(leaving)?, now as u64).map_err(failed)?)
+}
+
+/// `section` is null for a memory. The answer is null if there is none for this text.
+#[wasm_bindgen(js_name = shortForm)]
+pub fn short(own: &str, piece: &str, section: &str, text: &str) -> Answer {
+    let own: Vec<OwnPiece> = read(own)?;
+    write(&short_form(&own, read(piece)?, read(section)?, text))
+}
+
+#[wasm_bindgen(js_name = printOfText)]
+pub fn print_text(text: &str) -> String {
+    print_of_text(text)
+}
+
+#[wasm_bindgen(js_name = printOf)]
+pub fn print(piece: &str) -> Answer {
+    Ok(print_of(&read(piece)?))
+}

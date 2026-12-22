@@ -1,6 +1,7 @@
 import { keptBack, sceneFor } from "../../engine";
 import type { KeptBack } from "../../engine/types/KeptBack";
 import type { Roleplay } from "../../engine/types/Roleplay";
+import type { Same } from "../../engine/types/Same";
 import type { Story } from "../../engine/types/Story";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Audience } from "../../protocol/Audience";
@@ -14,10 +15,18 @@ export interface Moment {
   /** The whole branch, oldest first, hidden messages included. The engine
    * decides what each AI may read. */
   branch: SavedMessage[];
-  /** The cast and the personas, by id. */
+  /** The cast and the personas as they are in the story, by id. Whoever turned out
+   * to be another is under both ids, so take them from `peopleIn`. */
   pieces: ReadonlyMap<string, Piece>;
   books: readonly StoryBook[];
+  /** Those who turned out to be another. */
+  same: readonly Same[];
 }
+
+/** Everyone once. */
+export const peopleIn = ({ pieces }: Pick<Moment, "pieces">): Piece[] => [
+  ...new Set(pieces.values()),
+];
 
 /** A new one for every turn, also when a reply is written again. */
 export const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
@@ -37,10 +46,11 @@ export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay
 export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
   keptBack(storyOf(moment, 0), voice);
 
-const storyOf = ({ roleplay, branch, pieces, books }: Moment, seed: number): Story => ({
+/** For the engine. */
+export const storyOf = ({ roleplay, branch, pieces, books }: Omit<Moment, "same">, seed: number): Story => ({
   roleplay,
   branch,
-  characters: [...pieces.values()],
+  characters: peopleIn({ pieces }),
   books: [...books],
   fits: [],
   turn_seed: seed,

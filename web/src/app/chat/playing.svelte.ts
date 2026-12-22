@@ -295,7 +295,7 @@ export class Playing {
 
   /** How many replies may follow the user's message. */
   get usual(): number {
-    const saved = this.story.saved;
+    const saved = this.story.roleplay;
     if (!saved) return 1;
     if (saved.turns.order !== "list") return saved.turns.most;
     const able = saved.cast.filter(
@@ -687,7 +687,7 @@ export class Playing {
 
   /** Everything the user can change while they wait. */
   private choices(): string {
-    const { turns, cast } = this.story.saved ?? {};
+    const { turns, cast } = this.story.roleplay ?? {};
     return JSON.stringify([this.chosen, turns, cast]);
   }
 

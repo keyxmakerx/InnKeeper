@@ -265,6 +265,7 @@ const COLLECTIONS: Record<Collection, true> = {
   settings: true,
   memory: true,
   map: true,
+  own: true,
   scene: true,
   kind: true,
   share: true,

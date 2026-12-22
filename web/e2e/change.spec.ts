@@ -74,7 +74,7 @@ test("whom you play is made, changed and deleted", async ({ page }) => {
   await list(page, "You play").getByRole("button", { name: "Robin" }).click();
   await expect(button(page, "Save as a file")).toHaveCount(0);
   await button(page, "Delete").click();
-  await expect(dialog(page)).toContainText("You play them in one story.");
+  await expect(dialog(page)).toContainText("One story uses it, and keeps a copy of its own.");
   await button(page, "Delete for good").click();
   await expect(page.getByText("Nobody yet.")).toBeVisible();
 
