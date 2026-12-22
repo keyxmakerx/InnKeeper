@@ -11,4 +11,8 @@ ages: Array<number>,
 /**
  * How many have no stated age.
  */
-without_age: number, };
+without_age: number, 
+/**
+ * Whoever appears only in the messages is in none of these numbers.
+ */
+messages: number, };

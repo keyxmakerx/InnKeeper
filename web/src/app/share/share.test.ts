@@ -52,9 +52,12 @@ async function shared() {
 }
 
 test("a story goes through a link and comes out as the receiver's own", async () => {
-  const { share, pictures, records } = await shared();
+  const { share, pictures, records, my_names, name_left } = await shared();
   expect(pictures).toEqual([]);
-  const { without_age } = checkShare(share);
+  expect(my_names).toEqual(["Robin"]);
+  expect(name_left).toEqual([]);
+  const { without_age, messages } = checkShare(share);
+  expect(messages).toBe(2);
   expect(without_age).toBeGreaterThan(0);
   const text = JSON.stringify(share);
   expect(text).not.toContain("Robin");

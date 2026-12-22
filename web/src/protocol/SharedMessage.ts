@@ -9,8 +9,9 @@ export type SharedMessage = { from: SharedSpeaker,
  */
 name: string, text: string, 
 /**
- * None if nobody knows, so that every character reads it. Never left out of
- * the data, because the wrong guess would tell a secret.
+ * People and cast members. None if nobody knows, so that every character
+ * reads it. Never left out of the data, because the wrong guess would tell a
+ * secret.
  */
 present: Array<SharedSpeaker> | null, 
 /**

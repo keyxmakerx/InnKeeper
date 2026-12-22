@@ -10,6 +10,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::copy::{Copied, CopiedSubject, copy_story};
+use super::names::{Names, names_of};
 use super::publish::{Numbers, PublishError, Selection, Subject, publish};
 
 /// What the user ticked beside the story itself.
@@ -54,12 +55,28 @@ pub struct Shared {
     pub share: Share,
     /// The private pictures to redraw and add, in the order of their numbers.
     pub pictures: Vec<Uuid>,
+    /// Sections that stay behind because no AI may read them. The screen says so.
+    pub left_out: Vec<Uuid>,
+    /// What the persona who is played now is called, in their record and on
+    /// their messages. If it is empty, `without_my_name` does nothing, and the
+    /// screen says so: no name is known, or a member of the cast is played.
+    pub my_names: Vec<String>,
+    /// With `without_my_name`: where a part of those names still stands, as
+    /// JSON pointers into the share. The screen shows each place.
+    pub name_left: Vec<String>,
 }
 
 crate::private_debug!(WholeStory<'_>, Shared);
 
 /// A share of a character, a lorebook or a scene.
 pub fn share_item(selection: Selection, explicit: bool) -> Result<Shared, PublishError> {
+    let of_subject: Vec<Uuid> = match selection.subject {
+        Subject::Character(piece) => for_no_ai([piece]).collect(),
+        Subject::Lorebook => Vec::new(),
+        Subject::Scene(scene, cast) => hidden(&scene.sections).chain(for_no_ai(cast)).collect(),
+    };
+    let lore = selection.books.iter().flat_map(|(_, pieces)| *pieces);
+    let left_out = of_subject.into_iter().chain(for_no_ai(lore)).collect();
     // Never the numbers of a published item: see `Numbers`.
     let published = publish(selection, &mut Numbers::default())?;
     Ok(Shared {
@@ -71,7 +88,19 @@ pub fn share_item(selection: Selection, explicit: bool) -> Result<Shared, Publis
             pictures: Vec::new(),
         },
         pictures: published.pictures,
+        left_out,
+        my_names: Vec::new(),
+        name_left: Vec::new(),
     })
+}
+
+fn hidden(sections: &[Section]) -> impl Iterator<Item = Uuid> {
+    let nobodys = sections.iter().filter(|one| one.reader == Reader::Nobody);
+    nobodys.map(|section| section.id)
+}
+
+fn for_no_ai<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> impl Iterator<Item = Uuid> {
+    pieces.into_iter().flat_map(|piece| hidden(&piece.sections))
 }
 
 /// A share of a whole story. Its settings for characters and lore become their
@@ -118,10 +147,24 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         is_there.then(|| numbers.known(id)).flatten()
     };
 
+    let left_out = hidden(&story.sections)
+        .chain(for_no_ai(
+            cast.iter().filter(|piece| in_cast(piece.id).is_some()),
+        ))
+        .chain(for_no_ai(books.iter().flat_map(|(_, pieces)| *pieces)))
+        .collect();
+    // A member of the cast keeps their name, whoever plays them.
+    let names = if in_cast(story.playing).is_some() {
+        Names::default()
+    } else {
+        Names::of(story.playing, personas, messages)
+    };
     let mut out = Sharer {
         story,
         personas,
+        written: messages,
         in_cast: &in_cast,
+        names: &names,
         without: choice.without_my_name,
         people: Vec::new(),
         ids: Vec::new(),
@@ -129,7 +172,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
     let messages: Vec<SharedMessage> = messages.iter().filter_map(|one| out.message(one)).collect();
     let words = |text: &Private<String>, ticked: bool| {
         if ticked {
-            out.words(text)
+            out.words(text, STORY_LIMITS.text)
         } else {
             Private::default()
         }
@@ -150,7 +193,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         note: story.note.as_ref().filter(|_| choice.note).map(|note| {
             let AuthorNote { text, below } = note;
             AuthorNote {
-                text: out.words(text),
+                text: out.words(text, STORY_LIMITS.text),
                 below: *below,
             }
         }),
@@ -158,15 +201,23 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         closing: words(&story.closing, choice.instructions),
         people: out.people,
     };
+    let share = Share {
+        explicit: choice.explicit,
+        adults_in_messages: choice.adults_in_messages,
+        story: published.story,
+        play: Some(play),
+        pictures: Vec::new(),
+    };
     Ok(Shared {
-        share: Share {
-            explicit: choice.explicit,
-            adults_in_messages: choice.adults_in_messages,
-            story: published.story,
-            play: Some(play),
-            pictures: Vec::new(),
+        name_left: if choice.without_my_name {
+            names.left_in(&share)
+        } else {
+            Vec::new()
         },
+        share,
         pictures: published.pictures,
+        left_out,
+        my_names: names.whole,
     })
 }
 
@@ -243,7 +294,10 @@ fn scene_of(story: &SavedRoleplay) -> Scene {
 struct Sharer<'a> {
     story: &'a SavedRoleplay,
     personas: &'a [Piece],
+    /// The messages, for the name of somebody whose record is gone.
+    written: &'a [SavedMessage],
     in_cast: &'a dyn Fn(Uuid) -> Option<u16>,
+    names: &'a Names,
     /// Leaves out the name of the persona who is played now.
     without: bool,
     people: Vec<SharedPerson>,
@@ -279,7 +333,7 @@ impl Sharer<'_> {
             return None;
         }
         let speaker = match from {
-            Speaker::Persona(id) => self.person(*id, name),
+            Speaker::Persona(id) => self.person(*id),
             Speaker::Character(id) => {
                 (self.in_cast)(*id).map_or(SharedSpeaker::Gone, SharedSpeaker::Character)
             }
@@ -289,37 +343,38 @@ impl Sharer<'_> {
         let nameless = matches!(from, Speaker::Persona(id) if self.is_me(*id));
         let present = match present {
             Present::Unknown => None,
-            Present::Known(ids) => Some(
-                ids.iter()
-                    .filter_map(|id| {
-                        if self.story.personas.iter().any(|one| one.id == *id) {
-                            return Some(self.person(*id, &Private::default()));
-                        }
+            Present::Known(ids) => {
+                let mut present = Vec::new();
+                for id in ids {
+                    let one = if self.story.personas.iter().any(|one| one.id == *id) {
+                        Some(self.person(*id))
+                    } else {
                         (self.in_cast)(*id).map(SharedSpeaker::Character)
-                    })
-                    .collect(),
-            ),
+                    };
+                    present.extend(one.filter(|one| !present.contains(one)));
+                }
+                Some(present)
+            }
         };
         Some(SharedMessage {
             from: speaker,
-            name: if nameless {
+            name: if nameless || speaker == SharedSpeaker::Narrator {
                 Private::default()
             } else {
-                self.words(name)
+                self.words(name, STORY_LIMITS.name)
             },
-            text: self.words(text),
+            text: self.words(text, STORY_LIMITS.text),
             present,
             stamp: stamp
                 .as_ref()
                 .map(|MessageStamp { stamp, by_hand: _ }| Stamp {
-                    time: self.words(&stamp.time),
-                    place: self.words(&stamp.place),
+                    time: self.words(&stamp.time, STORY_LIMITS.stamp),
+                    place: self.words(&stamp.place, STORY_LIMITS.stamp),
                 }),
         })
     }
 
-    /// `shown` is the name on a message of theirs.
-    fn person(&mut self, id: Uuid, shown: &Private<String>) -> SharedSpeaker {
+    fn person(&mut self, id: Uuid) -> SharedSpeaker {
         let at = self.ids.iter().position(|known| *known == id);
         let at = at.unwrap_or_else(|| {
             let piece = self.personas.iter().find(|piece| piece.id == id);
@@ -328,14 +383,14 @@ impl Sharer<'_> {
                 Private::default()
             } else {
                 // An empty name would give the receiver their place.
-                let name = piece.map_or(shown, |piece| &piece.name);
-                let name = only_what_shows(name.expose());
-                let is_empty = name.trim().is_empty();
-                if is_empty { "?".to_owned() } else { name }.into()
+                let mut names = names_of(id, self.personas, self.written);
+                names.next().unwrap_or("?".to_owned()).into()
             };
             self.people.push(SharedPerson {
                 name,
-                age: piece.and_then(|piece| piece.age),
+                age: piece
+                    .filter(|_| character.is_none())
+                    .and_then(|one| one.age),
                 character,
             });
             self.ids.push(id);
@@ -349,43 +404,18 @@ impl Sharer<'_> {
         self.without && id == self.story.playing && (self.in_cast)(id).is_none()
     }
 
-    /// Without what nobody can see, and without the persona's name if ticked.
-    fn words(&self, text: &Private<String>) -> Private<String> {
-        let mut text = only_what_shows(text.expose());
-        let me = self.personas.iter().find(|piece| self.is_me(piece.id));
-        if let Some(me) = me {
-            let name = me.name.expose().trim();
-            text = replace_word(&text, name, "{{user}}");
-            // "Robin Vale" is mostly called Robin.
-            if let Some((first, _)) = name.split_once(char::is_whitespace)
-                && first.chars().count() > 2
-            {
-                text = replace_word(&text, first, "{{user}}");
+    /// Without what nobody can see, and without the persona's name if ticked. The
+    /// name stays where the mark would make the text longer than it may be.
+    fn words(&self, text: &Private<String>, most: u32) -> Private<String> {
+        let text = only_what_shows(text.expose());
+        if self.without {
+            let marked = self.names.replaced(&text);
+            if marked.chars().count() <= most as usize {
+                return marked.into();
             }
         }
         text.into()
     }
-}
-
-/// Replaces a word or name where it stands by itself.
-fn replace_word(text: &str, word: &str, by: &str) -> String {
-    if word.is_empty() {
-        return text.to_owned();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(word) {
-        let (before, found) = rest.split_at(at);
-        let after = &found[word.len()..];
-        let last = before.chars().last().or_else(|| out.chars().last());
-        let stands_alone = !last.is_some_and(char::is_alphanumeric)
-            && !after.chars().next().is_some_and(char::is_alphanumeric);
-        out.push_str(before);
-        out.push_str(if stands_alone { by } else { word });
-        rest = after;
-    }
-    out.push_str(rest);
-    out
 }
 
 /// Who takes the copy, and when.
@@ -499,7 +529,12 @@ fn copy_play(
     }
     let words = |text: &Private<String>| -> Private<String> {
         let text = text.expose();
-        text.replace("{{user}}", me.name.expose()).into()
+        text.replace(USER_MARK, me.name.expose()).into()
+    };
+    // These are short, and a long name may not fit.
+    let short = |text: &Private<String>, most: u32| -> Private<String> {
+        let text: String = words(text).expose().chars().take(most as usize).collect();
+        text.into()
     };
     let speaker = |speaker: &SharedSpeaker| match speaker {
         SharedSpeaker::Person(at) => ids.get(usize::from(*at)).copied().map(Speaker::Persona),
@@ -538,15 +573,19 @@ fn copy_play(
                 after: after.replace(id),
                 written,
                 from,
-                name: if is_me { me.name.clone() } else { words(name) },
+                name: if is_me {
+                    me.name.clone()
+                } else {
+                    short(name, STORY_LIMITS.name)
+                },
                 text: words(text),
                 revision: 0,
                 hidden: false,
                 present,
                 stamp: stamp.as_ref().map(|Stamp { time, place }| MessageStamp {
                     stamp: Stamp {
-                        time: words(time),
-                        place: words(place),
+                        time: short(time, STORY_LIMITS.stamp),
+                        place: short(place, STORY_LIMITS.stamp),
                     },
                     by_hand: false,
                 }),
@@ -846,6 +885,10 @@ mod tests {
     }
 
     fn make(example: &Example, choice: ShareChoice) -> Share {
+        make_all(example, choice).share
+    }
+
+    fn make_all(example: &Example, choice: ShareChoice) -> Shared {
         let shared = share_story(
             WholeStory {
                 story: &example.story,
@@ -861,7 +904,7 @@ mod tests {
         let mut shared = shared.unwrap();
         assert_eq!(shared.pictures, [id(70)]);
         shared.share.pictures = vec![private("AAAA")];
-        shared.share
+        shared
     }
 
     fn play(share: &Share) -> &SharedPlay {
@@ -896,6 +939,7 @@ mod tests {
         );
         let present = Some(vec![SharedSpeaker::Person(0), wren]);
         assert_eq!(play.messages[0].present, present);
+        assert!(play.messages[0].name.expose().is_empty());
         assert_eq!(play.messages[3].present, None);
         assert_eq!(play.people.len(), 1);
         // The settings of this story are the pieces' own now.
@@ -929,17 +973,127 @@ mod tests {
         assert!(!serde_json::to_string(&share).unwrap().contains("Vale"));
     }
 
+    const WITHOUT: ShareChoice = ShareChoice {
+        explicit: false,
+        adults_in_messages: false,
+        without_my_name: true,
+        note: true,
+        instructions: true,
+    };
+
     #[test]
-    fn a_name_is_replaced_only_where_it_stands_alone() {
-        for (text, replaced) in [
-            ("Ann, Anna and Ann's Joann", "X, Anna and X's Joann"),
-            ("AnnAnn Ann", "AnnAnn X"),
-            ("Ännchen", "Ännchen"),
-            ("", ""),
-        ] {
-            assert_eq!(replace_word(text, "Ann", "X"), replaced);
-        }
-        assert_eq!(replace_word("a", "", "X"), "a");
+    fn a_renamed_or_deleted_persona_is_still_taken_out() {
+        let mut example = example();
+        example.personas[0].name = private("Al\u{200b}ex");
+        example.story.instructions = private("Alex and robin.");
+        let made = make_all(&example, WITHOUT);
+        // Also what they are called on a message that stays behind.
+        assert_eq!(made.my_names, ["Robin Vale", "SECRET", "Alex"]);
+        let shared = play(&made.share);
+        assert_eq!(shared.messages[2].text.expose(), "{{user}}! At last.");
+        assert_eq!(shared.instructions.expose(), "{{user}} and robin.");
+
+        example.personas.clear();
+        let made = make_all(&example, WITHOUT);
+        assert_eq!(made.my_names, ["Robin Vale", "SECRET"]);
+        let shared = play(&made.share);
+        assert_eq!(shared.messages[2].text.expose(), "{{user}}! At last.");
+
+        // Nobody knows what they were called, and the screen must say so.
+        example.messages.clear();
+        assert!(make_all(&example, WITHOUT).my_names.is_empty());
+    }
+
+    #[test]
+    fn every_place_where_a_part_of_the_name_is_left_is_told() {
+        let mut example = example();
+        example.story.instructions = private("As robin.");
+        example.story.note = Some(AuthorNote {
+            text: private("Ms Vale is late."),
+            below: 1,
+        });
+        example.story.sections[0].text = private("Robin waits.");
+        example.cast[0].summary = private("Knows ROBIN");
+        example.lore[0].name = private("Vale storm");
+        let made = make_all(&example, WITHOUT);
+        let json = serde_json::to_value(&made.share).unwrap();
+        let mut left: Vec<_> = made
+            .name_left
+            .iter()
+            .map(|at| json.pointer(at).unwrap().as_str().unwrap())
+            .collect();
+        left.sort_unstable();
+        let expected = [
+            "As robin.",
+            "Hi, I'm {{user}}. Robins sing.",
+            "Knows ROBIN",
+            "Ms Vale is late.",
+            "Robin waits.",
+            "Vale storm",
+        ];
+        assert_eq!(left, expected);
+        let unticked = ShareChoice {
+            without_my_name: false,
+            ..WITHOUT
+        };
+        assert!(make_all(&example, unticked).name_left.is_empty());
+    }
+
+    #[test]
+    fn a_word_of_the_format_is_not_taken_for_a_name() {
+        let mut example = example();
+        // A stage, a person, a standard importance, an automatic place.
+        example.personas[0].name = private("Stage Person Standard Auto Everyone");
+        example.messages.truncate(1);
+        let made = make_all(&example, WITHOUT);
+        assert_eq!(made.name_left, Vec::<String>::new());
+        example.messages[0].stamp = Some(MessageStamp {
+            stamp: Stamp {
+                time: private(""),
+                place: private("The stage"),
+            },
+            by_hand: false,
+        });
+        let made = make_all(&example, WITHOUT);
+        assert_eq!(made.name_left, ["/play/messages/0/stamp/place"]);
+    }
+
+    #[test]
+    fn sections_that_stay_behind_are_told() {
+        let mut example = example();
+        let nobodys = section(52, "SECRET", "SECRET", Reader::Nobody);
+        example.story.sections.push(nobodys.clone());
+        example.lore[0].sections = vec![Section {
+            id: id(53),
+            ..nobodys
+        }];
+        let left = make_all(&example, WITHOUT).left_out;
+        assert_eq!(left, [52, WREN + 200, IVO + 200, 53].map(id));
+    }
+
+    #[test]
+    fn a_text_stays_short_enough_to_be_saved() {
+        let mut example = example();
+        let most = STORY_LIMITS.text as usize;
+        let long = "Robin Vale ".repeat(most / 11);
+        example.messages[1].text = private(&long);
+        // With a longer name in every place it could not be saved.
+        let made = make_all(&example, WITHOUT);
+        assert!(made.share.check().is_err());
+        example.messages[1].text = private(&"Robin Vale ".repeat(most / 201));
+        let share = make(&example, WITHOUT);
+        share.check().unwrap();
+        let mut long = person(500, &"Q".repeat(STORY_LIMITS.name as usize));
+        long.id = id(500);
+        let receiver = Receiver {
+            persona: &long,
+            kinds: &[],
+            now: 1,
+            seed: 1,
+        };
+        let copied = copy_share(&share, receiver, &mut counter());
+        let play = copied.play.unwrap();
+        play.messages.iter().for_each(|one| one.check().unwrap());
     }
 
     fn receive(share: &Share) -> CopiedShare {
@@ -1023,6 +1177,8 @@ mod tests {
         );
         share.check().unwrap();
         assert_eq!(play(&share).messages[0].name.expose(), "Wren");
+        // Their age is on the piece.
+        assert_eq!(play(&share).people[0].age, None);
         let play = receive(&share).play.unwrap();
         let wren = play.story.cast[0].piece;
         assert_eq!(play.messages[0].from, Speaker::Persona(wren));

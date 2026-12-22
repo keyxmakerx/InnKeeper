@@ -79,8 +79,11 @@ pub struct SharedPerson {
     /// in the messages.
     #[ts(as = "String")]
     pub name: Private<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub age: Option<u32>,
-    /// The number of the cast member, if the person played one.
+    /// The number of the cast member, if the person played one. The name and age
+    /// are then empty, because the piece has them.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub character: Option<u16>,
 }
 
@@ -104,11 +107,13 @@ pub struct SharedMessage {
     pub name: Private<String>,
     #[ts(as = "String")]
     pub text: Private<String>,
-    /// None if nobody knows, so that every character reads it. Never left out of
-    /// the data, because the wrong guess would tell a secret.
+    /// People and cast members. None if nobody knows, so that every character
+    /// reads it. Never left out of the data, because the wrong guess would tell a
+    /// secret.
     #[serde(deserialize_with = "Option::deserialize")]
     pub present: Option<Vec<SharedSpeaker>>,
     /// The time and place in the story.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub stamp: Option<Stamp>,
 }
 
@@ -134,6 +139,8 @@ pub struct ShareStatement {
     pub ages: Vec<u32>,
     /// How many have no stated age.
     pub without_age: u32,
+    /// Whoever appears only in the messages is in none of these numbers.
+    pub messages: u32,
 }
 
 impl Share {
@@ -191,10 +198,31 @@ impl Share {
         ages.sort_unstable();
         ShareStatement {
             explicit: self.explicit,
-            without_age: u32::try_from(everyone.len() - ages.len()).unwrap_or(u32::MAX),
+            without_age: size(everyone.len() - ages.len()),
+            messages: size(self.play.as_ref().map_or(0, |play| play.messages.len())),
             ages,
         }
     }
+}
+
+fn size(len: usize) -> u32 {
+    u32::try_from(len).unwrap_or(u32::MAX)
+}
+
+impl SharedPerson {
+    /// Whether the receiver takes their place.
+    fn is_open(&self) -> bool {
+        self.character.is_none() && self.name.expose().trim().is_empty()
+    }
+}
+
+/// The mark that the receiver's name takes the place of.
+pub const USER_MARK: &str = "{{user}}";
+
+/// How long a text can get once a name stands in place of each mark.
+fn length_with_a_name(text: &str) -> usize {
+    let grows = (STORY_LIMITS.name as usize).saturating_sub(USER_MARK.len());
+    text.chars().count() + text.matches(USER_MARK).count() * grows
 }
 
 impl SharedPlay {
@@ -202,6 +230,22 @@ impl SharedPlay {
         let missing = |part| Err(StoryProblem::Missing { part });
         let limits = &STORY_LIMITS;
         let mut meter = Meter::public(SHARE_LIMITS.text_bytes);
+        // The receiver must be able to save it with their own name in it.
+        let mut grown = 0;
+        let mut written = |meter: &mut Meter, part, text: &Private<String>| {
+            meter.text(part, text, limits.text)?;
+            let length = length_with_a_name(text.expose());
+            if length > limits.text as usize {
+                let most = limits.text;
+                return Err(StoryProblem::TooLong { part, most });
+            }
+            grown += length;
+            let most = SHARE_LIMITS.text_bytes;
+            if grown > most as usize {
+                return Err(StoryProblem::TooBig { most });
+            }
+            Ok(())
+        };
         let cast: HashSet<u16> = scene.cast.iter().map(|one| one.piece.number).collect();
 
         let part = StoryPart::Personas;
@@ -211,11 +255,14 @@ impl SharedPlay {
             if person.character.is_some_and(|one| !cast.contains(&one)) {
                 return missing(StoryPart::Cast);
             }
+            // No screen would show them, because the piece has its own.
+            let has_more = person.age.is_some() || !person.name.expose().is_empty();
+            if person.character.is_some() && has_more {
+                return Err(StoryProblem::Unused { part });
+            }
         }
         // The receiver can take one place only.
-        let is_open =
-            |one: &&SharedPerson| one.character.is_none() && one.name.expose().trim().is_empty();
-        if self.people.iter().filter(is_open).count() > 1 {
+        if self.people.iter().filter(|one| one.is_open()).count() > 1 {
             return Err(StoryProblem::Repeated { part });
         }
         unique(part, self.people.iter().filter_map(|one| one.character))?;
@@ -230,7 +277,7 @@ impl SharedPlay {
         let mut named = HashSet::new();
         for message in &self.messages {
             meter.text(StoryPart::Name, &message.name, limits.name)?;
-            meter.text(part, &message.text, limits.text)?;
+            written(&mut meter, part, &message.text)?;
             meter.stamp(message.stamp.as_ref())?;
             let present = message.present.as_deref().unwrap_or_default();
             count(
@@ -238,6 +285,13 @@ impl SharedPlay {
                 present.len(),
                 limits.cast + ROLEPLAY_LIMITS.personas,
             )?;
+            unique(StoryPart::Cast, present.iter())?;
+            let is_somebody = |one: &SharedSpeaker| {
+                matches!(one, SharedSpeaker::Person(_) | SharedSpeaker::Character(_))
+            };
+            if !present.iter().all(is_somebody) {
+                return missing(StoryPart::Cast);
+            }
             for speaker in present.iter().chain([&message.from]) {
                 match speaker {
                     SharedSpeaker::Person(at) if usize::from(*at) >= self.people.len() => {
@@ -252,6 +306,16 @@ impl SharedPlay {
                     _ => {}
                 }
             }
+            // The receiver would never see such a name.
+            let is_nameless = match message.from {
+                SharedSpeaker::Narrator => true,
+                SharedSpeaker::Person(at) => self.people[usize::from(at)].is_open(),
+                SharedSpeaker::Character(_) | SharedSpeaker::Gone => false,
+            };
+            if is_nameless && !message.name.expose().is_empty() {
+                let part = StoryPart::Name;
+                return Err(StoryProblem::Unused { part });
+            }
         }
         if named.len() < self.people.len() {
             let part = StoryPart::Personas;
@@ -260,11 +324,11 @@ impl SharedPlay {
 
         let part = StoryPart::Instructions;
         for text in [&self.instructions, &self.closing] {
-            meter.text(part, text, limits.text)?;
+            written(&mut meter, part, text)?;
         }
         if let Some(note) = &self.note {
             within(part, note.below, 0, limits.messages)?;
-            meter.text(part, &note.text, limits.text)?;
+            written(&mut meter, part, &note.text)?;
         }
         Ok(())
     }

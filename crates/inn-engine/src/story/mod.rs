@@ -15,6 +15,7 @@ mod headings;
 mod ids;
 mod kept;
 mod kinds;
+mod names;
 mod publish;
 mod reading;
 mod scene;

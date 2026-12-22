@@ -10,6 +10,7 @@ export type SharedPerson = {
  */
 name: string, age: number | null, 
 /**
- * The number of the cast member, if the person played one.
+ * The number of the cast member, if the person played one. The name and age
+ * are then empty, because the piece has them.
  */
 character: number | null, };

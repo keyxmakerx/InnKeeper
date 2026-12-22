@@ -10,4 +10,19 @@ share: Share,
 /**
  * The private pictures to redraw and add, in the order of their numbers.
  */
-pictures: Array<string>, };
+pictures: Array<string>, 
+/**
+ * Sections that stay behind because no AI may read them. The screen says so.
+ */
+left_out: Array<string>, 
+/**
+ * What the persona who is played now is called, in their record and on
+ * their messages. If it is empty, `without_my_name` does nothing, and the
+ * screen says so: no name is known, or a member of the cast is played.
+ */
+my_names: Array<string>, 
+/**
+ * With `without_my_name`: where a part of those names still stands, as
+ * JSON pointers into the share. The screen shows each place.
+ */
+name_left: Array<string>, };

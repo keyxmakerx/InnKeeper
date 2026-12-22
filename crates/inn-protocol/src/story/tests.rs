@@ -767,6 +767,7 @@ fn a_share_says_what_the_sender_stated_and_logs_nothing() {
         (statement.explicit, statement.ages, statement.without_age),
         (true, vec![29, 34], 0)
     );
+    assert_eq!(statement.messages, 2);
     let json = serde_json::to_value(&whole).unwrap();
     assert_eq!(read::<Share>(json).unwrap(), whole);
     let logged = format!("{whole:?}");
@@ -797,6 +798,9 @@ fn a_share_refuses_what_it_does_not_know_and_never_guesses() {
         ("/play", "note"),
         ("/play/messages/0", "present"),
         ("/play/messages/0", "from"),
+        ("/play/messages/0", "stamp"),
+        ("/play/people/0", "age"),
+        ("/play/people/0", "character"),
     ] {
         let mut less = json.clone();
         let object = less.pointer_mut(place).unwrap().as_object_mut().unwrap();
@@ -888,4 +892,68 @@ fn a_share_that_does_not_hold_together_is_refused() {
     let mut large = share();
     large.pictures[0] = "a".repeat(SHARE_LIMITS.picture_bytes as usize).into();
     assert!(matches!(large.check(), Err(StoryProblem::TooBig { .. })));
+}
+
+#[test]
+fn a_share_holds_nothing_that_no_screen_would_show() {
+    use SharedSpeaker::{Character, Gone, Narrator, Person};
+    let of = |change: &dyn Fn(&mut SharedPlay)| with_play(change).check().map(|_| ());
+    let unused = |part| Err(StoryProblem::Unused { part });
+    let played = |name: &str, age| {
+        let name = text(name);
+        of(&move |play| {
+            play.people[0] = SharedPerson {
+                name: name.clone(),
+                age,
+                character: Some(1),
+            };
+        })
+    };
+    assert_eq!(played("", None), Ok(()));
+    assert_eq!(played("MARKER", None), unused(StoryPart::Personas));
+    assert_eq!(played("", Some(9)), unused(StoryPart::Personas));
+
+    assert_eq!(
+        of(&|play| play.messages[0].from = Narrator),
+        unused(StoryPart::Name)
+    );
+    assert_eq!(
+        of(&|play| play.people[0].name = text("")),
+        unused(StoryPart::Name)
+    );
+    let present = |who: &[SharedSpeaker]| {
+        let who = Some(who.to_vec());
+        of(&move |play| play.messages[0].present = who.clone())
+    };
+    assert_eq!(present(&[Person(0), Character(1)]), Ok(()));
+    for who in [Gone, Narrator] {
+        let part = StoryPart::Cast;
+        assert_eq!(present(&[who]), Err(StoryProblem::Missing { part }));
+    }
+    assert!(matches!(
+        present(&[Person(0), Person(0)]),
+        Err(StoryProblem::Repeated { .. })
+    ));
+}
+
+#[test]
+fn a_share_leaves_room_for_the_longest_name() {
+    let most = STORY_LIMITS.text as usize;
+    let with = |count: usize| {
+        let marks = USER_MARK.repeat(count);
+        with_play(|play| play.messages[0].text = text(&marks)).check()
+    };
+    let fits = most / STORY_LIMITS.name as usize;
+    with(fits).unwrap();
+    assert!(matches!(with(fits + 1), Err(StoryProblem::TooLong { .. })));
+
+    // Every message fits, but not all of them together.
+    let marks = USER_MARK.repeat(fits);
+    let count = SHARE_LIMITS.text_bytes as usize / most + 1;
+    let many = with_play(|play| {
+        let mut message = play.messages[0].clone();
+        message.text = text(&marks);
+        play.messages = vec![message; count];
+    });
+    assert!(matches!(many.check(), Err(StoryProblem::TooBig { .. })));
 }
