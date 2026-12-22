@@ -130,7 +130,8 @@ mod tests {
     fn a_ticket_runs_out_cannot_be_changed_and_works_once() {
         let dir = tempfile::tempdir().unwrap();
         let secret = ServerSecret::load_or_create(&dir.path().join("s")).unwrap();
-        let auth = Auth::new(&Config::from_env().unwrap(), &secret);
+        let config = Config::from_env().unwrap();
+        let auth = Auth::new(&config, &secret);
         let read = |text: &Private<String>| auth.read_ticket::<u8>(Purpose::SecondFactor, text);
 
         let text = auth.ticket(Purpose::SecondFactor, 7).unwrap();
@@ -138,6 +139,13 @@ mod tests {
         assert_eq!(ticket.note, 7);
         assert!(auth.spend(&ticket).is_ok());
         assert!(auth.spend(&ticket).is_err());
+        // A restart forgets which tickets were used, so none may open after it.
+        let restarted = Auth::new(&config, &secret);
+        assert!(
+            restarted
+                .read_ticket::<u8>(Purpose::SecondFactor, &text)
+                .is_err()
+        );
         assert!(
             auth.read_ticket::<u8>(Purpose::NewAuthenticator, &text)
                 .is_err()

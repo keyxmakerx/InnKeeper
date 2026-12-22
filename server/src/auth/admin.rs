@@ -20,7 +20,7 @@ use inn_protocol::{
     AdminSetupCode, AdminSetupStart, AdminSignIn, ErrorCode, Private,
 };
 use sha2::{Digest, Sha256};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::{
@@ -66,8 +66,43 @@ impl<S: Sync> FromRequestParts<S> for CurrentAdmin {
     }
 }
 
+impl CurrentAdmin {
+    /// Opens a transaction for a change, after looking again whether the session
+    /// is still there: it may have ended while the request waited.
+    pub(crate) async fn write(
+        &self,
+        db: &SqlitePool,
+    ) -> Result<Transaction<'static, Sqlite>, ApiError> {
+        Ok(write(db, self.session).await?.0)
+    }
+}
+
+/// Returns when the session was last confirmed, too.
+async fn write(
+    db: &SqlitePool,
+    session: Uuid,
+) -> Result<(Transaction<'static, Sqlite>, i64), ApiError> {
+    let mut db = db.begin_with("BEGIN IMMEDIATE").await?;
+    let confirmed_at: Option<i64> =
+        sqlx::query_scalar("SELECT confirmed_at FROM admin_sessions WHERE id = ?")
+            .bind(session)
+            .fetch_optional(&mut *db)
+            .await?;
+    let confirmed_at = confirmed_at.ok_or(ApiError(ErrorCode::Unauthorized))?;
+    Ok((db, confirmed_at))
+}
+
+const fn recent(confirmed_at: i64, now: i64) -> Result<(), ApiError> {
+    if now - confirmed_at < CONFIRMED_FOR {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::ConfirmNeeded))
+    }
+}
+
 /// An admin who proved who they are within the last few minutes. Risky actions
-/// take this.
+/// take this, and make their change in a transaction from
+/// [`ConfirmedAdmin::write`].
 #[derive(Debug, Clone, Copy)]
 pub struct ConfirmedAdmin {
     pub id: Uuid,
@@ -79,14 +114,23 @@ impl<S: Sync> FromRequestParts<S> for ConfirmedAdmin {
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
         let admin = CurrentAdmin::from_request_parts(parts, state).await?;
-        if now() - admin.confirmed_at < CONFIRMED_FOR {
-            Ok(Self {
-                id: admin.id,
-                session: admin.session,
-            })
-        } else {
-            Err(ApiError(ErrorCode::ConfirmNeeded))
-        }
+        recent(admin.confirmed_at, now())?;
+        Ok(Self {
+            id: admin.id,
+            session: admin.session,
+        })
+    }
+}
+
+impl ConfirmedAdmin {
+    /// Like [`CurrentAdmin::write`], and the proof must still be recent.
+    pub(crate) async fn write(
+        &self,
+        db: &SqlitePool,
+    ) -> Result<Transaction<'static, Sqlite>, ApiError> {
+        let (db, confirmed_at) = write(db, self.session).await?;
+        recent(confirmed_at, now())?;
+        Ok(db)
     }
 }
 

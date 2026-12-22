@@ -28,7 +28,7 @@ use super::{
 };
 use crate::{AppState, error::ApiError, input::Input};
 
-const MAX_PASSKEYS: usize = 20;
+const MAX_PASSKEYS: i64 = 20;
 
 #[derive(Serialize, Deserialize)]
 struct NewPasskey {
@@ -99,6 +99,15 @@ pub(super) async fn add_start(
     ask_for_new(&state, Side::App, session.user, session.id, &email, known)
 }
 
+/// Checked at the start, and again when storing: several could be under way.
+pub(super) const fn require_room(passkeys: i64) -> Result<(), ApiError> {
+    if passkeys < MAX_PASSKEYS {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::TooLarge))
+    }
+}
+
 /// Asks for a passkey that is not among the ones already `known`.
 pub(super) fn ask_for_new(
     state: &AppState,
@@ -108,9 +117,7 @@ pub(super) fn ask_for_new(
     name: &str,
     known: Vec<Vec<u8>>,
 ) -> Result<Json<PasskeyStart>, ApiError> {
-    if known.len() >= MAX_PASSKEYS {
-        return Err(ApiError(ErrorCode::TooLarge));
-    }
+    require_room(known.len() as i64)?;
     let (options, expected) = question_for_new(webauthn(state, side)?, owner, name, known)?;
     let note = NewPasskey { session, expected };
     Ok(Json(PasskeyStart {
@@ -178,8 +185,14 @@ pub(super) async fn add_finish(
     Input(input): Input<AddPasskey>,
 ) -> Result<Json<PasskeyAdded>, ApiError> {
     let (credential_id, data) = new_one(&state, Side::App, session.id, input)?;
-    let mut db = state.db.acquire().await?;
+    let mut db = session.write(&state.db).await?;
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM passkeys WHERE user_id = ?")
+        .bind(session.user)
+        .fetch_one(&mut *db)
+        .await?;
+    require_room(count)?;
     let id = store(&mut db, session.user, credential_id, data, None).await?;
+    db.commit().await?;
     tracing::info!("passkey added");
     Ok(Json(PasskeyAdded { id }))
 }
@@ -216,7 +229,7 @@ pub(super) async fn set_key(
     session: ConfirmedSession,
     Input(input): Input<SetPasskeyKey>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = session.write(&state.db).await?;
     let vault: Uuid = sqlx::query_scalar("SELECT vault FROM users WHERE id = ?")
         .bind(session.user)
         .fetch_one(&mut *db)
@@ -292,7 +305,7 @@ pub(super) async fn remove(
     session: ConfirmedSession,
     Input(input): Input<RemovePasskey>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = session.write(&state.db).await?;
     let key = key_of(&mut db, session.user, input.id).await?;
     sqlx::query("DELETE FROM passkeys WHERE id = ? AND user_id = ?")
         .bind(input.id)
@@ -357,7 +370,7 @@ impl Used {
 }
 
 fn refused() -> ApiError {
-    tracing::warn!("passkey refused");
+    tracing::warn!("a passkey did not fit");
     ApiError(ErrorCode::Unauthorized)
 }
 

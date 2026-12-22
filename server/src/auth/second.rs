@@ -214,7 +214,11 @@ pub(super) async fn finish(
         .seal
         .lock(session.user.as_bytes(), &note.secret)?;
 
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = session.write(&state.db).await?;
+    // The password may have gone since the start.
+    if !password::has_one(&mut *db, session.user).await? {
+        return Err(ApiError(ErrorCode::Conflict));
+    }
     turn_off(&mut db, session.user).await?;
     sqlx::query("INSERT INTO authenticators (user_id, totp, totp_step) VALUES (?, ?, ?)")
         .bind(session.user)
@@ -244,7 +248,7 @@ pub(super) async fn stop(
     State(state): State<AppState>,
     session: ConfirmedSession,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = session.write(&state.db).await?;
     turn_off(&mut db, session.user).await?;
     db.commit().await?;
     tracing::warn!("authenticator turned off");

@@ -19,6 +19,26 @@ pub struct SoftPasskey {
     site: &'static str,
 }
 
+fn attestation(data: &[u8]) -> String {
+    let mut object = vec![0xa3, 0x63];
+    object.extend(b"fmt\x64none\x67attStmt\xa0\x68authData\x58");
+    object.push(data.len().try_into().unwrap());
+    object.extend(data);
+    URL.encode(object)
+}
+
+/// The same answer with `text` where the passkey's own data belongs.
+pub fn broken(credential: &Value, text: &str) -> Value {
+    let mut credential = credential.clone();
+    let response = &mut credential["response"];
+    if response.get("attestationObject").is_some() {
+        response["attestationObject"] = attestation(text.as_bytes()).into();
+    } else {
+        response["authenticatorData"] = URL.encode(text).into();
+    }
+    credential
+}
+
 const HERE: u8 = 0x01;
 const VERIFIED: u8 = 0x04;
 const NEW_KEY: u8 = 0x40;
@@ -72,14 +92,10 @@ impl SoftPasskey {
         data.extend([0x22, 0x58, 0x20]);
         data.extend(point.y().unwrap());
 
-        let mut object = vec![0xa3, 0x63];
-        object.extend(b"fmt\x64none\x67attStmt\xa0\x68authData\x58");
-        object.push(data.len().try_into().unwrap());
-        object.extend(&data);
         json!({
             "id": URL.encode(&self.id), "rawId": URL.encode(&self.id), "type": "public-key",
             "response": {
-                "attestationObject": URL.encode(object), "clientDataJSON": URL.encode(client),
+                "attestationObject": attestation(&data), "clientDataJSON": URL.encode(client),
             },
         })
     }

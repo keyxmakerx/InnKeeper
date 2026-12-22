@@ -20,12 +20,10 @@ use innkeeper_server::{
     secret::ServerSecret,
 };
 use tokio::net::TcpListener;
-use tracing::Level;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    // Fixed at INFO: libraries can print addresses and values at lower levels.
-    tracing_subscriber::fmt().with_max_level(Level::INFO).init();
+    logging::start_on_stdout();
     logging::install_panic_hook();
 
     let result = match env::args().nth(1).as_deref() {

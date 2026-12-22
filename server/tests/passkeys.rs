@@ -481,3 +481,37 @@ async fn a_password_can_go_once_a_passkey_unlocks() {
         .unwrap();
     assert_eq!(browser.post(path, json!({})).await.0, 403);
 }
+
+/// Tickets for more passkeys than allowed can be under way together.
+#[tokio::test]
+async fn the_limit_holds_for_passkeys_added_at_once() {
+    let inn = inn(false).await;
+    let (mut browser, _) = guest(&inn, WREN).await;
+    let mut waiting = Vec::new();
+    for seed in 1..=22 {
+        let start = browser.post(ADD_START, json!({})).await.1;
+        let credential = SoftPasskey::new(seed).create(&start["options"]);
+        waiting.push(json!({ "ticket": start["ticket"], "credential": credential }));
+    }
+    let mut answers = Vec::new();
+    for body in waiting {
+        answers.push(browser.post(ADD, body).await.0);
+    }
+    assert_eq!(answers[..20], [200; 20]);
+    assert_eq!(answers[20..], [413; 2]);
+}
+
+#[tokio::test]
+async fn a_new_passkey_belongs_to_the_session_that_asked() {
+    let inn = inn(false).await;
+    let (mut browser, _) = guest(&inn, WREN).await;
+    let mut other = Browser::new(&inn);
+    let sign_in = json!({ "email": WREN, "proof": blob(1, 32), "trust_device": false });
+    let path = "/api/auth/password/sign-in";
+    assert_eq!(other.post(path, sign_in).await.0, 200);
+    let start = other.post(ADD_START, json!({})).await.1;
+    let credential = SoftPasskey::new(1).create(&start["options"]);
+    let body = json!({ "ticket": start["ticket"], "credential": credential });
+    assert_eq!(browser.post(ADD, body.clone()).await.0, 404);
+    assert_eq!(other.post(ADD, body).await.0, 200);
+}

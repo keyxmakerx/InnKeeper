@@ -58,6 +58,12 @@ async fn add_finish(
 ) -> Result<Json<PasskeyAdded>, ApiError> {
     let (credential_id, data) = passkeys::new_one(&state, Side::Admin, admin.session, input)?;
     let id = Uuid::from_bytes(token::random()?);
+    let mut db = admin.write(&state.db).await?;
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM admin_passkeys WHERE admin_id = ?")
+        .bind(admin.id)
+        .fetch_one(&mut *db)
+        .await?;
+    passkeys::require_room(count)?;
     sqlx::query(
         "INSERT INTO admin_passkeys (id, admin_id, credential_id, data, created_at)
          VALUES (?, ?, ?, ?, ?)",
@@ -67,9 +73,10 @@ async fn add_finish(
     .bind(credential_id)
     .bind(data)
     .bind(now())
-    .execute(&state.db)
+    .execute(&mut *db)
     .await
     .map_err(conflict_if_taken)?;
+    db.commit().await?;
     tracing::warn!("admin passkey added");
     Ok(Json(PasskeyAdded { id }))
 }
@@ -101,7 +108,7 @@ async fn remove(
     admin: ConfirmedAdmin,
     Input(input): Input<RemovePasskey>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = admin.write(&state.db).await?;
     let removed = sqlx::query("DELETE FROM admin_passkeys WHERE id = ? AND admin_id = ?")
         .bind(input.id)
         .bind(admin.id)

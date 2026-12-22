@@ -21,6 +21,13 @@ impl Seal {
         Self(Aes256Gcm::new(&secret.derive(purpose).into()))
     }
 
+    /// For values that need not open after a restart.
+    pub fn for_this_run() -> Self {
+        let mut key = [0; 32];
+        getrandom::fill(&mut key).expect("the system has random numbers");
+        Self(Aes256Gcm::new(&key.into()))
+    }
+
     /// Encrypts a value for one `place`, such as the id of its row. It opens
     /// only with the same place.
     pub fn lock(&self, place: &[u8], value: &[u8]) -> Result<Vec<u8>, ApiError> {

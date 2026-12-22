@@ -92,6 +92,8 @@ struct AuthInner {
     /// Codes from an authenticator, counted by account.
     code_limits: limits::CodeLimits,
     backup_code_key: [u8; 32],
+    /// With a new key at each start, because the list of used tickets starts
+    /// empty then.
     tickets: Seal,
     used_tickets: ticket::Used,
     webauthn: Option<Webauthn>,
@@ -138,7 +140,7 @@ impl Auth {
             limits: limits::Limits::default(),
             code_limits: limits::CodeLimits::default(),
             backup_code_key: secret.derive("innkeeper/v1/backup-code"),
-            tickets: Seal::new(secret, "innkeeper/v1/ticket"),
+            tickets: Seal::for_this_run(),
             used_tickets: ticket::Used::default(),
             webauthn: passkeys::build(&config.origin),
             admin_webauthn: passkeys::build(&config.admin_origin),

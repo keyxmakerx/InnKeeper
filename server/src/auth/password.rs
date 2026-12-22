@@ -252,7 +252,7 @@ pub async fn change(
     session: ConfirmedSession,
     Input(input): Input<ChangePassword>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = session.write(&state.db).await?;
     store(&state.auth, &mut db, session.user, &input.password).await?;
     keys::replace(&mut db, session.user, UnlockKind::Password, &input.key).await?;
     sessions::end_all_but(&mut db, session.user, session.id).await?;
@@ -267,7 +267,7 @@ pub async fn remove(
     State(state): State<AppState>,
     session: ConfirmedSession,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = session.write(&state.db).await?;
     sqlx::query("DELETE FROM passwords WHERE user_id = ?")
         .bind(session.user)
         .execute(&mut *db)
@@ -282,7 +282,7 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(super) async fn has_one(db: &SqlitePool, user: Uuid) -> Result<bool, ApiError> {
+pub(super) async fn has_one(db: impl SqliteExecutor<'_>, user: Uuid) -> Result<bool, ApiError> {
     let sql = "SELECT EXISTS (SELECT 1 FROM passwords WHERE user_id = ?)";
     Ok(sqlx::query_scalar(sql).bind(user).fetch_one(db).await?)
 }

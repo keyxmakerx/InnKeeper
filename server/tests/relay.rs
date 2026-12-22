@@ -189,7 +189,8 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
     let hidden = offer(&inn, &fake, "sk-test").await;
     let mut off = service::model("hidden");
     off.enabled = false;
-    services::update_model(&inn.state.db, hidden.id, off)
+    let mut db = inn.db.acquire().await.unwrap();
+    services::update_model(&mut db, hidden.id, off)
         .await
         .unwrap();
 
@@ -581,7 +582,9 @@ async fn a_key_stays_with_the_address_it_was_entered_for() {
     assert!(!format!("{listed:?}").contains("sk-test"));
 
     let update = async |address: &str, key| {
-        services::update(db, secret, id, service::settings(kind, address), key).await
+        let settings = service::settings(kind, address);
+        let mut db = db.acquire().await.unwrap();
+        services::update(&mut db, secret, id, settings, key).await
     };
     let refused = Err(ApiError(ErrorCode::BadRequest));
     assert_eq!(update(&home.address, KeyChange::Keep).await, Ok(()));
@@ -626,9 +629,10 @@ async fn a_key_stays_with_the_address_it_was_entered_for() {
     assert!(!services::list(db).await.unwrap()[0].has_key);
     assert_eq!(update(&away.address, KeyChange::Keep).await, Ok(()));
 
-    let twice = services::add_model(db, id, service::model("small")).await;
+    let mut change = db.acquire().await.unwrap();
+    let twice = services::add_model(&mut change, id, service::model("small")).await;
     assert_eq!(twice, Err(ApiError(ErrorCode::Conflict)));
-    services::remove(db, id).await.unwrap();
+    services::remove(&mut change, id).await.unwrap();
     assert!(services::list_models(db).await.unwrap().is_empty());
 }
 

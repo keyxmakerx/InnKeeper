@@ -267,3 +267,17 @@ async fn a_copied_database_gives_up_neither_secret_nor_backup_codes() {
         }
     }
 }
+
+#[tokio::test]
+async fn codes_are_not_turned_on_for_a_password_that_has_gone() {
+    let inn = inn(false).await;
+    let mut browser = guest(&inn).await.browser;
+    let start = browser.post(START, json!({})).await.1;
+    sqlx::query("DELETE FROM passwords")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let code = totp(start["secret"].as_str().unwrap(), 0);
+    let finish = json!({ "ticket": start["ticket"], "code": code });
+    assert_eq!(browser.post(FINISH, finish).await.0, 409);
+}

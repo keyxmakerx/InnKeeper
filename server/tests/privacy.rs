@@ -19,12 +19,16 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, blob, inn, key, passkey::SoftPasskey, service, set_up_admin,
-    sign_up_body, totp, user,
+    Browser, Inn, ORIGIN, blob, inn, key,
+    passkey::{self, SoftPasskey},
+    service, set_up_admin, sign_up_body, totp, user,
 };
 use http_body_util::BodyExt;
 use inn_protocol::SEALED_OVERHEAD;
-use innkeeper_server::auth::{admin, invites};
+use innkeeper_server::{
+    auth::{admin, invites},
+    logging,
+};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -60,12 +64,7 @@ impl Write for Captured {
 async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     let log = Captured::default();
     let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .finish();
-    tracing::subscriber::set_global_default(subscriber).unwrap();
+    logging::start(move || writer.clone());
 
     let inn = inn(false).await;
     for path in ["/api/health", "/api", "/admin/api", "/admin", ""] {
@@ -491,12 +490,15 @@ async fn real_admin_calls(inn: &Inn) {
     let start = post(&mut desk, "passkeys/add/start", json!({})).await;
     let credential = passkey.create(&start["options"]);
     let add = json!({ "ticket": start["ticket"], "credential": credential });
+    let path = "/admin/api/auth/passkeys/add/finish";
+    refused_passkey(&mut desk, path, &add).await;
     let id = post(&mut desk, "passkeys/add/finish", add).await["id"].clone();
     assert_eq!(desk.get("/admin/api/auth/passkeys").await.0, 200);
     for route in ["passkey/sign-in", "confirm/passkey"] {
         let start = post(&mut desk, &format!("{route}/start"), json!({})).await;
         let credential = passkey.get(&start["options"]);
         let answer = json!({ "ticket": start["ticket"], "credential": credential });
+        refused_passkey(&mut desk, &format!("/admin/api/auth/{route}"), &answer).await;
         post(&mut desk, route, answer).await;
     }
     post(&mut desk, "passkeys/remove", json!({ "id": id })).await;
@@ -614,6 +616,7 @@ async fn join_with_a_passkey(inn: &Inn) {
     let start = passkey_call(&mut browser, "passkey/join/start", join).await;
     let credential = passkey.create(&start["options"]);
     let made = json!({ "ticket": start["ticket"], "credential": credential });
+    refused_passkey(&mut browser, "/api/auth/passkey/join/made", &made).await;
     let ask = passkey_call(&mut browser, "passkey/join/made", made).await;
     let vault = Uuid::new_v4();
     let mut sign_up = sign_up_body(invite.expose(), &email);
@@ -622,7 +625,28 @@ async fn join_with_a_passkey(inn: &Inn) {
     sign_up["passkey"] = json!({
         "ticket": ask["ticket"], "credential": passkey.get(&ask["options"]), "note": MARK,
     });
+    refused_passkey(&mut browser, "/api/auth/sign-up", &sign_up).await;
     passkey_call(&mut browser, "sign-up", sign_up).await;
+}
+
+/// Sends a passkey's answer with marked text where its data belongs. The library
+/// that reads it reports such text to whoever listens.
+async fn refused_passkey(browser: &mut Browser, path: &str, body: &Value) {
+    for text in [MARK.into(), MARK.repeat(4)] {
+        let mut body = body.clone();
+        let inside = body.get("credential").is_none();
+        let answer = if inside {
+            &mut body["passkey"]
+        } else {
+            &mut body
+        };
+        answer["credential"] = passkey::broken(&answer["credential"], &text);
+        let status = browser.post(path, body).await.0;
+        assert!(
+            [400, 401, 403].contains(&status),
+            "{path} answered {status}"
+        );
+    }
 }
 
 /// Every passkey route used for real, and one answer that still holds the
@@ -632,6 +656,7 @@ async fn use_passkeys(browser: &mut Browser, vault: Uuid) {
     let start = passkey_call(browser, "passkeys/add/start", json!({})).await;
     let credential = passkey.create(&start["options"]);
     let add = json!({ "ticket": start["ticket"], "credential": credential });
+    refused_passkey(browser, "/api/auth/passkeys/add/finish", &add).await;
     let id = passkey_call(browser, "passkeys/add/finish", add).await["id"].clone();
     let set = json!({ "passkey": id, "key": key("passkey", vault, 6) });
     passkey_call(browser, "passkeys/key", set).await;
@@ -648,6 +673,7 @@ async fn use_passkeys(browser: &mut Browser, vault: Uuid) {
             json!({ "prf": { "results": { "first": MARK } } });
         let refused = browser.post(&format!("/api/auth/{route}"), answer).await;
         assert_eq!(refused, (400, json!({ "code": "bad_request" })));
+        refused_passkey(browser, &format!("/api/auth/{route}"), &safe).await;
         passkey_call(browser, route, safe).await;
     }
     // The passkey can unlock, so the password may go. A new one lets the passkey go.

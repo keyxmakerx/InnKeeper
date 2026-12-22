@@ -143,7 +143,7 @@ pub async fn change_recovery(
     session: ConfirmedSession,
     Input(input): Input<ChangeRecovery>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = session.write(&state.db).await?;
     replace(&mut db, session.user, UnlockKind::Recovery, &input.key).await?;
     db.commit().await?;
     tracing::info!("recovery code changed");
