@@ -418,6 +418,7 @@ async function join(page: Page) {
     adult: true,
     password: { kdf: 1, salt: bytes(7, 16), proof },
     keys: [key("password"), key("recovery")],
+    vault_proof: bytes(9, 32),
     trust_device: false,
   };
   // Not through the page, which has cookies of its own.

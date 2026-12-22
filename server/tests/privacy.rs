@@ -486,6 +486,8 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/reset/allow",
         "/api/auth/start-fresh",
         "/api/auth/vault/change",
+        "/api/auth/vault/prepare",
+        "/api/auth/vault/show",
         "/api/auth/notices/read",
     ] {
         let status = browser.post(path, marked.clone()).await.0;
@@ -515,6 +517,7 @@ async fn real_account_calls(inn: &Inn) {
     post(&mut browser, "invite", json!({ "invite": invite.expose() })).await;
     let mut sign_up = sign_up_body(invite.expose(), &email);
     sign_up["password"]["proof"] = proof.clone().into();
+    sign_up["vault_proof"] = proof.clone().into();
     let account = post(&mut browser, "sign-up", sign_up).await;
     let vault: Uuid = account["account"]["vault"]
         .as_str()
@@ -525,6 +528,8 @@ async fn real_account_calls(inn: &Inn) {
     refused_account_calls(&mut browser).await;
 
     post(&mut browser, "password/hint", json!({ "email": email })).await;
+    let show = json!({ "vault": vault, "proof": proof });
+    post(&mut browser, "vault/show", show).await;
     let sign_in = json!({ "email": email, "proof": proof, "trust_device": true });
     let mut other = from_afar(Browser::new(inn));
     post(&mut other, "password/sign-in", sign_in.clone()).await;
@@ -1094,6 +1099,7 @@ async fn use_email(inn: &Inn) -> Vec<String> {
     let vault = Uuid::new_v4();
     let fresh = json!({
         "password": password, "keys": [key("password", vault, 2), key("recovery", vault, 3)],
+        "vault_proof": password["proof"],
     });
     account_call(&mut browser, "start-fresh", fresh).await;
     let new = Uuid::new_v4();
@@ -1102,6 +1108,8 @@ async fn use_email(inn: &Inn) -> Vec<String> {
         "from": vault, "seq": latest, "password": password, "passkeys": [],
         "keys": [key("password", new, 2), key("recovery", new, 3)],
     });
+    let ready = json!({ "vault": new, "proof": password["proof"] });
+    account_call(&mut browser, "vault/prepare", ready).await;
     account_call(&mut browser, "vault/change", change).await;
     account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;

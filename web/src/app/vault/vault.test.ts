@@ -12,12 +12,14 @@ import {
   newPassword,
   newRecoveryCode,
   onLock,
+  openOldVault,
   oldPasswordUnlocker,
   openVault,
   passwordStrength,
   type Place,
   readPasskey,
   recoveryUnlocker,
+  takeOutKey,
   toBase64,
   type WrappedCopy,
 } from "./index";
@@ -78,11 +80,24 @@ test("opens the fixed vectors with every way to unlock", async () => {
   for (const [copy, using] of ways) {
     const vault = await openVault(copy, using);
     expect(vault.id).toBe(vectors.vault);
+    expect(vault.proof).toBe(toBase64(unhex(vectors.vaultProof)));
     for (const record of vectors.records) {
       const place = record as unknown as Place;
       expect(text(await vault.open(place, unhex(record.blob)))).toBe(record.text);
     }
   }
+});
+
+test("what shows the key is the same however the vault was opened, and goes with it", async () => {
+  const { unlocker } = await newRecoveryCode();
+  const { vault, copies, proof } = await createVault([unlocker]);
+  expect(vault.proof).toBe(proof);
+  expect((await openVault(copies[0]!, unlocker)).proof).toBe(proof);
+  const old = await openOldVault(vault.id, await takeOutKey(copies[0]!, unlocker), vault);
+  expect(old.proof).toBe(proof);
+  expect((await createVault([unlocker])).proof).not.toBe(proof);
+  lockAllTabs();
+  expect([vault.proof, old.proof]).toEqual([undefined, undefined]);
 });
 
 test("a sealed record opens again, and hides its size and its text", async () => {

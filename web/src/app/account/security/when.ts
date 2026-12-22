@@ -12,8 +12,14 @@ export function when(seconds: number, now = Date.now()): string {
     return `today at ${new Date(time).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })}`;
   }
   if (days < 1.5 * DAY) return "yesterday";
-  const year = new Date(time).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
-  return new Date(time).toLocaleDateString("en", { day: "numeric", month: "long", year });
+  return day(seconds, now);
+}
+
+/** The year only if it is another one. */
+export function day(seconds: number, now = Date.now()): string {
+  const date = new Date(seconds * 1000);
+  const year = date.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
+  return date.toLocaleDateString("en", { day: "numeric", month: "long", year });
 }
 
 const startOf = (time: number) => new Date(time).setHours(0, 0, 0, 0);

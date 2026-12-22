@@ -27,6 +27,7 @@ pub mod sessions;
 mod ticket;
 mod token;
 mod totp;
+pub mod vaults;
 
 use std::{
     fmt,
@@ -100,6 +101,7 @@ struct AuthInner {
     /// Requests for a reset, counted by email.
     reset_limits: limits::Limits,
     backup_code_key: [u8; 32],
+    vault_proof_key: [u8; 32],
     /// With a new key at each start, because the list of used tickets starts
     /// empty then.
     tickets: Seal,
@@ -149,6 +151,7 @@ impl Auth {
             code_limits: limits::CodeLimits::default(),
             reset_limits: limits::Limits::default(),
             backup_code_key: secret.derive("innkeeper/v1/backup-code"),
+            vault_proof_key: secret.derive("innkeeper/v1/vault-proof-check"),
             tickets: Seal::for_this_run(),
             used_tickets: ticket::Used::default(),
             webauthn: passkeys::build(&config.origin),
@@ -209,6 +212,8 @@ pub fn api() -> Router<AppState> {
         .route("/reset/allow", post(reset::allow))
         .route("/start-fresh", post(reset::start_fresh))
         .route("/vault/change", post(new_key::change))
+        .route("/vault/prepare", post(vaults::prepare))
+        .route("/vault/show", post(vaults::show))
         .route("/notices", get(notices::list))
         .route("/notices/read", post(notices::read))
         .route("/confirm/password", post(password::confirm))
@@ -248,21 +253,22 @@ pub(crate) async fn remove_user(db: &mut SqliteConnection, user: Uuid) -> Result
 /// A person's own account, for good. Only a backup of the server from before
 /// still holds it, locked.
 ///
-/// Refused as a conflict for 30 days after an emailed reset, as long as the
-/// copies from before it are kept. Otherwise whoever controls the mailbox could
-/// destroy everything. An admin can still remove the account.
+/// Refused as a conflict for 30 days after an emailed reset or a fresh start, as
+/// long as the copies from before are kept. Otherwise whoever controls the mailbox
+/// could destroy everything. An admin can still remove the account.
 async fn delete_account(
     State(state): State<AppState>,
     session: ConfirmedSession,
 ) -> Result<Response, ApiError> {
     let mut db = session.write(&state.db).await?;
-    let reset_lately: bool =
-        sqlx::query_scalar("SELECT COALESCE(reset_at > ?, 0) FROM users WHERE id = ?")
-            .bind(now() - keys::KEPT_FOR)
-            .bind(session.user)
-            .fetch_one(&mut *db)
-            .await?;
-    if reset_lately {
+    let too_early: bool = sqlx::query_scalar(
+        "SELECT MAX(COALESCE(reset_at, 0), COALESCE(fresh_at, 0)) > ? FROM users WHERE id = ?",
+    )
+    .bind(now() - keys::KEPT_FOR)
+    .bind(session.user)
+    .fetch_one(&mut *db)
+    .await?;
+    if too_early {
         return Err(ApiError(ErrorCode::Conflict));
     }
     remove_user(&mut db, session.user).await?;

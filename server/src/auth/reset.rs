@@ -28,7 +28,7 @@ use super::{
     links::{self, Link, Purpose},
     notices, now, passkeys, password, second,
     sessions::{self, ConfirmedSession},
-    token,
+    token, vaults,
 };
 use crate::{
     AppState,
@@ -41,7 +41,6 @@ use crate::{
 const PAUSE: i64 = 5 * 60;
 /// A message leaves after a random part of this.
 const LONGEST_WAIT: Duration = Duration::from_secs(3);
-const MOST_VAULTS: i64 = 20;
 
 pub(super) async fn request(
     State(state): State<AppState>,
@@ -165,7 +164,9 @@ pub(super) async fn finish(
     let letter = Letter {
         subject: "Your password was reset",
         text: "Your InnKeeper password was just changed with a link from this mailbox. \
-               If that was not you, tell the person who runs your server.\n"
+               Nobody can delete the stories in your account for at least 30 days \
+               without a passkey, your old password or your recovery code.\n\n\
+               If that was not you, tell the person who runs your server before then.\n"
             .to_owned()
             .into(),
     };
@@ -208,25 +209,17 @@ pub(super) async fn start_fresh(
     };
     let vault = keys::new_vault(&input.keys, ways)?;
     let mut db = session.write(&state.db).await?;
-    let (used, vaults): (bool, i64) = sqlx::query_as(
-        "SELECT COUNT(*) FILTER (WHERE vault = ?) > 0, COUNT(DISTINCT vault)
-         FROM wrapped_keys WHERE user_id = ?",
-    )
-    .bind(vault)
-    .bind(session.user)
-    .fetch_one(&mut *db)
-    .await?;
     // Without a new one, an old password would sign in and open nothing.
     let old_password =
         input.password.is_none() && password::has_one(&mut *db, session.user).await?;
-    if used || old_password {
+    if old_password {
         return Err(ApiError(ErrorCode::Conflict));
     }
-    if vaults >= MOST_VAULTS {
-        return Err(ApiError(ErrorCode::TooLarge));
-    }
-    sqlx::query("UPDATE users SET vault = ? WHERE id = ?")
+    let proof = &input.vault_proof;
+    vaults::begin(&state.auth, &mut db, session.user, session.id, vault, proof).await?;
+    sqlx::query("UPDATE users SET vault = ?, fresh_at = ? WHERE id = ?")
         .bind(vault)
+        .bind(now())
         .bind(session.user)
         .execute(&mut *db)
         .await?;
@@ -244,7 +237,27 @@ pub(super) async fn start_fresh(
     links::cancel_all(&mut db, session.user).await?;
     sessions::end_all_but(&mut db, session.user, session.id).await?;
     notices::add(&mut db, session.user, NoticeKind::StartedFresh).await?;
+    let email: Option<String> = sqlx::query_scalar(
+        "SELECT email FROM users WHERE id = ? AND email_confirmed_at IS NOT NULL",
+    )
+    .bind(session.user)
+    .fetch_optional(&mut *db)
+    .await?;
     db.commit().await?;
     tracing::warn!("a user started a new vault");
+    if let Some(email) = email {
+        let letter = Letter {
+            subject: "Your account started fresh",
+            text: "Your InnKeeper account now locks new stories with a new key. The old \
+                   stories are still there, locked, and nobody can delete them for 30 days \
+                   without the old key.\n\n\
+                   If that was not you, tell the person who runs your server before then. A \
+                   passkey, your old password or your recovery code opens the old stories \
+                   again.\n"
+                .to_owned()
+                .into(),
+        };
+        state.mail.send_later(&state.db, email, letter);
+    }
     Ok(StatusCode::NO_CONTENT)
 }

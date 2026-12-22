@@ -3,7 +3,7 @@ import type { PictureInfo } from "../../protocol/PictureInfo";
 import type { Record as WireRecord } from "../../protocol/Record";
 import type { RecordPage } from "../../protocol/RecordPage";
 import { fromBase64, onLock, openOldVault, type OpenVault, type Place, toBase64, VaultError, vaultOf } from "../vault";
-import { ApiError, type Problem, RecordApi } from "./api";
+import { ApiError, type Key, type Problem, RecordApi } from "./api";
 import { type Confirmed, done, type Found, LocalRecords, type Pending, type Prepared } from "./local";
 import { withLock } from "./lock";
 import {
@@ -188,6 +188,8 @@ export class Data {
   private again = false;
   /** Someone's own action asked for the next sync, and not only the clock. */
   private asked = false;
+  private readonly api: RecordApi;
+  private readonly quietApi: RecordApi;
   private readonly old: OldVaults;
   private learning: Promise<void> | undefined;
   private moving: Promise<void> | undefined;
@@ -199,12 +201,13 @@ export class Data {
   private constructor(
     private readonly name: string,
     private readonly vault: OpenVault,
-    private readonly api: RecordApi,
-    private readonly quietApi: RecordApi,
+    send: typeof globalThis.fetch,
     private readonly local: LocalRecords,
     private readonly factory: IDBFactory,
   ) {
     this.old = new OldVaults(vault);
+    this.api = new RecordApi(send, false, () => this.keys());
+    this.quietApi = new RecordApi(send, true, () => this.keys());
     this.tabs = new BroadcastChannel(name);
     this.tabs.onmessage = ({ data }: MessageEvent<Change[]>) => this.tell(data);
     this.stopLockListener = onLock((vaults) => {
@@ -217,9 +220,8 @@ export class Data {
     const name = `innkeeper-records-${options.user}`;
     const factory = options.indexedDB ?? indexedDB;
     const send = options.fetch ?? fetch.bind(globalThis);
-    const [api, quietApi] = [new RecordApi(send), new RecordApi(send, true)];
     const local = await LocalRecords.open(name, factory);
-    const data = new Data(name, options.vault, api, quietApi, local, factory);
+    const data = new Data(name, options.vault, send, local, factory);
     // It may have locked while the local copy was opening.
     if (options.vault.locked) {
       data.close();
@@ -943,7 +945,8 @@ export class Data {
     return { ...found, known, lists };
   }
 
-  /** Deletes what `prepare` wrote. The next start does it if this fails. */
+  /** Deletes what `prepare` wrote. The next start does it if this fails. Throws
+   * `conflict` if the vault did change after all. */
   async unprepare(): Promise<void> {
     this.leftover = (await this.local.meta("prepared")) ?? undefined;
     await this.sync();
@@ -993,12 +996,15 @@ export class Data {
   private async writeFor(next: OpenVault, contents: (OldKey | OldRecords)[]): Promise<number> {
     const since = (await this.local.meta("cursor")) ?? 0;
     const ids: string[] = contents.map(() => crypto.randomUUID());
-    await this.local.edit({ prepared: { vault: next.id, ids } });
-    await this.writeAll(next, ids, contents);
+    const fence = crypto.randomUUID();
+    await this.local.edit({ prepared: { vault: next.id, ids, fence } });
+    // An empty list, which the new vault deletes like any other that is done.
+    const empty: OldRecords = { about: "old key records", vault: this.vault.id, records: [] };
+    await this.writeAll(next, [...ids, fence], [...contents, empty]);
     let last = since;
     for await (const { records } of this.pages(this.api, since, true)) {
       last = records.at(-1)?.seq ?? last;
-      const others = records.some((record) => !ids.includes(record.id));
+      const others = records.some(({ id }) => id !== fence && !ids.includes(id));
       await this.receive(records, last);
       // What another device just wrote is on no list.
       if (others) throw new NotReady("busy");
@@ -1019,10 +1025,36 @@ export class Data {
     }
   }
 
+  /**
+   * The request that changes the vault can arrive after the page has given up on
+   * it. What tells how to read the old records must not be gone then. The server
+   * refuses a change if anything was written since, so after this deletion it has
+   * either come or never will. False if the server does not let us delete it.
+   */
+  private async stopLateChange(fence: string): Promise<boolean> {
+    const gone = { id: fence, collection: "settings" as const, parent: null, base_version: 1, blob: null };
+    try {
+      await this.api.write([gone]);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "vault_unproven") return false;
+      // An earlier try has deleted it, or stopped before it was there.
+      if (error.code !== "conflict") throw error;
+    }
+    if ((await this.api.vaultInUse()) !== this.vault.id) throw new ApiError("conflict");
+    return true;
+  }
+
   /** After a change of the vault key that did not happen. */
   private async tidy(): Promise<void> {
     if (!this.leftover) return;
-    const { vault, ids } = this.leftover;
+    const { vault, ids, fence } = this.leftover;
+    if (fence && vault !== this.vault.id && !(await this.stopLateChange(fence))) {
+      // Only a session that has shown the key of that vault may delete these, or
+      // any after 30 days. They do no harm until then.
+      this.leftover = undefined;
+      return;
+    }
     await this.locally(async () => {
       const found = vault === this.vault.id ? [] : (await this.local.findAll(ids)).values();
       let order = (await this.local.meta("order")) ?? 0;
@@ -1213,6 +1245,7 @@ export class Data {
 
   /** Always fetches before sending, which settles writes whose answer got lost. */
   private async exchange(api: RecordApi): Promise<void> {
+    api.forgetShown();
     if (await this.local.meta("restored")) throw new ApiError("restored");
     await this.learn(api);
     await this.pull(api);
@@ -1262,6 +1295,9 @@ export class Data {
           // it. If not, going one by one does.
           await this.pull(api);
           if (batch.length === 1) await this.flag(batch[0]!);
+          most = 1;
+        } else if (code === "vault_unproven") {
+          if (batch.length === 1) await this.giveUp(batch[0]!, api);
           most = 1;
         } else {
           throw error;
@@ -1439,6 +1475,58 @@ export class Data {
     }
   }
 
+  /**
+   * The server refuses a change because no key here opens what it would replace or
+   * delete. Somebody who only got into the account can have put that there, or it
+   * is from before a fresh start. The other changes must not wait for it.
+   */
+  private async giveUp(change: Pending, api: RecordApi): Promise<void> {
+    if (!api.hasShown(this.vault) && !(await this.hasForeign(change))) {
+      // Then it is about the vault in use, and unlocking again helps.
+      throw new ApiError("vault_unproven");
+    }
+    const row = await this.locally(async () => {
+      const { pending, confirmed } = await this.local.find(change.id);
+      if (!pending) return undefined;
+      if (pending.moved) {
+        await this.local.edit({ settled: [pending.id] });
+      } else if (pending.blob === null) {
+        const known = (await this.local.meta("undeletable")) ?? [];
+        const undeletable = [...new Set([...known, pending.id])];
+        await this.local.edit({ settled: [pending.id], undeletable });
+      } else {
+        // What they wrote stays, and they decide.
+        await this.local.edit({ pending: [{ ...pending, conflict: 1 }] });
+      }
+      return confirmed ?? pending;
+    });
+    if (row) this.announce([row]);
+  }
+
+  /** Whether the change touches something that another vault locks: the record
+   * itself, or for a deletion also what is below it. */
+  private async hasForeign({ id, blob, collection }: Pending): Promise<boolean> {
+    const rows = [(await this.local.find(id)).confirmed];
+    for (const [kind, parent] of Object.entries(PARENTS)) {
+      if (blob !== null || parent !== collection) continue;
+      rows.push(...(await this.local.confirmedIn(kind as Collection, id)));
+    }
+    const vaults = await Promise.all(rows.map((row) => sealedFor(row?.blob)));
+    return vaults.some((vault) => vault !== undefined && vault !== this.vault.id);
+  }
+
+  /** Records that the server would not delete, because something in them is locked
+   * with a key that is not here. They are back in their place. */
+  async undeletable(): Promise<string[]> {
+    return (await this.local.meta("undeletable")) ?? [];
+  }
+
+  /** Once the person has read it. */
+  async forgetUndeletable(): Promise<void> {
+    await this.local.edit({ undeletable: [] });
+    this.announce([]);
+  }
+
   /** Marks a refused change as a conflict, unless fetching already settled it. */
   private flag(refused: Pending): Promise<void> {
     return this.locally(async () => {
@@ -1591,6 +1679,11 @@ export class Data {
         ? { ...about, state, last: opened.content }
         : { ...about, state };
     }
+  }
+
+  private *keys(): Generator<Key> {
+    yield this.vault;
+    yield* this.old.keys();
   }
 
   /** Reading and then changing the local copy must not overlap with another. */

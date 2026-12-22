@@ -8,7 +8,8 @@ import type { WrappedKey } from "./WrappedKey";
  * browser seals it again. Ends all other sessions, and this one forgets its key.
  *
  * `conflict`: the account uses another vault than `from` by now, or something
- * was written after `seq`.
+ * was written after `seq`, or `vault/prepare` did not make the new one ready in
+ * this session. `vault_unproven`: show the key of `from` first.
  */
 export type ChangeVault = { 
 /**

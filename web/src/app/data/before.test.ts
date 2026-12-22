@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
-import { createVault, newRecoveryCode, type OpenVault, takeOutKey, toBase64 } from "../vault";
+import { type OpenVault, takeOutKey, toBase64 } from "../vault";
 import { type ApiError, RecordApi } from "./api";
 import type { Item } from "./index";
 import { Device, type Person, TestServer } from "./testing";
@@ -32,12 +32,8 @@ async function device(who: Person, storage?: IDBFactory): Promise<Device> {
 const content = (item: Item | undefined) => (item?.state === "open" ? item.content : item?.state);
 const keyOf = ({ recovery }: Person) => takeOutKey(recovery.copy, recovery.unlocker);
 
-/** The same person with a new, empty vault. For the records, that is all there is to it. */
-async function startFresh(): Promise<Person> {
-  const { unlocker } = await newRecoveryCode();
-  const { vault, copies } = await createVault([unlocker]);
-  return { ...person, vault, recovery: { copy: copies[0]!, unlocker } };
-}
+/** The same person with a new, empty vault. */
+const startFresh = () => server.startFresh(person);
 
 async function plant(vault: OpenVault, text: string): Promise<string> {
   const place = { collection: "chat" as const, id: crypto.randomUUID(), parent: null };

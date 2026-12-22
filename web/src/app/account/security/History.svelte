@@ -26,8 +26,8 @@
   <p>Nothing in the last 90 days.</p>
 {:else if news}
   <ul>
-    {#each news as { id, kind, at } (id)}
-      <li><b>{when(at)}</b> {said[kind]}</li>
+    {#each news as one (one.id)}
+      <li><b>{when(one.at)}</b> {said(one)}</li>
     {/each}
   </ul>
   <p>Nobody can clear this list.</p>
