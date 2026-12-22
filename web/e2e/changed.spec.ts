@@ -185,6 +185,26 @@ test("what was deleted in one place can stay or go", async ({ browser }) => {
   expect(kept).toHaveLength(1);
 });
 
+test("what was written in a story that is gone goes in one step", async ({ browser }) => {
+  const { here, there } = await two(browser);
+  const story = await save(here, { collection: "chat", content: { name: "The ferry" } });
+  await sync(here);
+  await sync(there);
+  await remove(there, story);
+  await sync(there);
+  for (const text of ["Good evening", "The lamp is out", "Then we wait"]) {
+    await save(here, { collection: "message", parent: story, content: { name: "Wren", text } });
+  }
+  await sync(here);
+  await show(here);
+  await expect(heading(here, "Written in a story that was deleted")).toBeVisible();
+  await expect(here.getByRole("region", { name: "What you wrote" })).toContainText("The lamp is out");
+  await expectAccessible(here);
+  await button(here, "Let all 3 go too").click();
+  await expect(heading(here, "That is settled")).toBeVisible();
+  expect(await here.evaluate(() => window.data.unsent())).toBe(0);
+});
+
 test("the app says so on every page, and nothing about it stands in the address", async ({
   browser,
 }) => {

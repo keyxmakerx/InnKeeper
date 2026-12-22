@@ -7,6 +7,7 @@
   import { address } from "../address";
   import type { Conflicts } from "./conflicts.svelte";
   import { lorebooks, type Lorebooks, namesFor } from "./lookup";
+  import Lost from "./Lost.svelte";
   import One, { type Settled } from "./One.svelte";
   import { titleOf } from "./words";
 
@@ -57,8 +58,33 @@
   const list = $derived(
     conflicts.list.filter(({ id, versions }) => !(done?.conflict.id === id && done.conflict.versions === versions)),
   );
-  const only = $derived(list.length === 1 && !done ? list[0] : undefined);
+
+  /** What was written into a story that is gone. It goes together, however many
+   * messages it was. */
+  type Group = { id: string; first: Conflict; below: readonly Conflict[] };
+  const rows = $derived.by(() => {
+    const all = new Map<string, Group & { below: Conflict[] }>();
+    for (const conflict of list) {
+      const { id, mine, orphaned } = conflict;
+      const lost = orphaned && mine?.parent && mine.collection !== "lore" ? mine.parent : undefined;
+      const row = lost && all.get(lost);
+      if (row) row.below.push(conflict);
+      else all.set(lost ?? id, { id: lost ?? id, first: conflict, below: lost ? [conflict] : [] });
+    }
+    return [...all.values()] as Group[];
+  });
+  const only = $derived(rows.length === 1 && !done ? rows[0] : undefined);
+  const titleOfRow = ({ first, below }: Group) =>
+    below.length > 1 ? `${below.length} entries of a deleted story` : title(first);
 </script>
+
+{#snippet choose({ first, below }: Group)}
+  {#if below.length > 0}
+    <Lost {data} lost={below} ondone={finish} />
+  {:else}
+    <One {data} conflict={first} title={title(first)} names={nameById} {books} ondone={finish} />
+  {/if}
+{/snippet}
 
 <div class="page">
   {#if done && again}
@@ -76,26 +102,28 @@
       </div>
     {/if}
     {#if only}
-      <h1>{title(only)} was changed in two places</h1>
-      {#key only.id}
-        <One {data} conflict={only} title={title(only)} names={nameById} {books} ondone={finish} />
-      {/key}
-    {:else if list.length > 0}
+      <h1>
+        {only.below.length > 0
+          ? "Written in a story that was deleted"
+          : `${title(only.first)} was changed in two places`}
+      </h1>
+      {#key only.id}{@render choose(only)}{/key}
+    {:else if rows.length > 0}
       {#if done}
-        <h2>{list.length === 1 ? "One more thing was" : `${list.length} more things were`} changed in two places</h2>
+        <h2>{rows.length === 1 ? "One more thing was" : `${rows.length} more things were`} changed in two places</h2>
       {:else}
-        <h1>{list.length} things were changed in two places</h1>
+        <h1>{rows.length} things were changed in two places</h1>
       {/if}
-      {#each list as conflict (conflict.id)}
+      {#each rows as row (row.id)}
         <Row
           icon="branch"
-          title={title(conflict)}
-          line={conflict.mine && conflict.theirs && !conflict.orphaned
+          title={titleOfRow(row)}
+          line={row.first.mine && row.first.theirs && !row.first.orphaned
             ? "Changed here and on another device"
             : "Deleted in one place and changed in the other"}
-          bind:open={() => open === conflict.id, (yes) => (open = yes ? conflict.id : undefined)}
+          bind:open={() => open === row.id, (yes) => (open = yes ? row.id : undefined)}
         >
-          <One {data} {conflict} title={title(conflict)} names={nameById} {books} ondone={finish} />
+          {@render choose(row)}
         </Row>
       {/each}
     {:else if conflicts.ready && !done}

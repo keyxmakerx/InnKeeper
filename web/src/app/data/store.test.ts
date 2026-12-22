@@ -587,3 +587,40 @@ test("waiting offline does not pile up copies of a change", async () => {
   expect(row?.id).toBe(id);
   expect(row?.sent).toHaveLength(1);
 });
+
+test("a record moved elsewhere and changed here", async () => {
+  const [one, two] = await phone.data.saveAll([
+    { collection: "lorebook", content: "one" },
+    { collection: "lorebook", content: "two" },
+  ]);
+  const id = await phone.data.save({ collection: "lore", parent: one!, content: "first" });
+  await bothSync();
+  await laptop.data.save({ id, collection: "lore", parent: two!, content: "first" });
+  await laptop.data.sync();
+  await phone.data.save({ id, collection: "lore", content: "edited" });
+  await phone.data.sync().catch(() => undefined);
+  const [conflict] = await phone.data.conflicts();
+  expect(conflict?.theirs?.parent).toBe(two);
+  await phone.data.join(conflict!, "edited", two);
+  expect((await phone.data.get(id))?.parent).toBe(two);
+});
+
+test("the common version is forgotten after a restored backup", async () => {
+  const id = await phone.data.save({ collection: "character", content: "old" });
+  await bothSync();
+  await server.backUp();
+  await phone.data.save({ id, collection: "character", content: "newer" });
+  await bothSync();
+  await laptop.data.save({ id, collection: "character", content: "laptop" });
+  await laptop.data.sync();
+  await phone.data.save({ id, collection: "character", content: "phone" });
+  await phone.data.sync();
+  expect(content((await phone.data.conflicts())[0]?.common)).toBe("newer");
+  await server.restore();
+  await phone.data.sync().catch(() => undefined);
+  await phone.data.resend();
+  const [conflict] = await phone.data.conflicts();
+  expect(content(conflict?.theirs)).toBe("old");
+  // Both do not know "newer" as their last common version: the server is older.
+  expect(conflict?.common).toBeUndefined();
+});

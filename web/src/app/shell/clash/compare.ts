@@ -29,8 +29,22 @@ export const isFields = (value: unknown): value is Fields =>
 /** Widest first. Each of them reads all that the ones after it do. */
 const READERS: readonly unknown[] = ["everyone", "character", "narrator", "nobody"];
 
+/**
+ * What decides who may read something, and when a new value lets nobody read
+ * more than before. Only that is joined by itself. Everything else is asked,
+ * because one side may have written a secret that the other did not know of when
+ * it opened the reader.
+ */
+const GUARDS: Record<string, (now: unknown, before: unknown) => boolean> = {
+  reader: (now, before) => READERS.indexOf(now) > READERS.indexOf(before),
+  hidden: (now) => now === true,
+  no_retention: (now) => now === true,
+  present: () => false,
+  out_of_character: () => false,
+};
+
 /** Nobody sees them, so nobody is asked. What is here stays. */
-const UNSEEN = new Set(["kept", "seed", "written"]);
+const UNSEEN = new Set(["seed", "seen", "written"]);
 
 /**
  * What belongs together and must never be put together from two sides. With the
@@ -40,15 +54,29 @@ const UNSEEN = new Set(["kept", "seed", "written"]);
 const WHOLE: readonly (readonly string[])[] = [
   ["service", "model"],
   ["base_url", "key", "kind", "id"],
+  // A memory, and who knows it.
+  ["text", "known_by"],
 ];
+
+/** What was made from a message's text, and says nothing beside another text. */
+const MADE_FROM_TEXT = ["revision", "mark", "ledger", "events", "stamp", "model", "ended"];
+
+/** The fields of this record that stay together. */
+function groupOf(names: ReadonlySet<string>, here: Fields, there: Fields) {
+  if (["after", "from", "text", "revision"].every((name) => names.has(name))) {
+    if (same(here.text, there.text)) return undefined;
+    return ["text", ...MADE_FROM_TEXT.filter((name) => names.has(name))];
+  }
+  return WHOLE.find((all) => all.every((name) => names.has(name)));
+}
 
 /**
  * Puts two versions together, field by field and entry by entry. `was` is the
  * last version that both had. Without it nobody can say who changed what, so
  * every difference clashes.
  *
- * A section that both changed keeps the narrower reader, so that nothing opens
- * up to an AI that one side had kept it from.
+ * What one side wrote is never dropped without a question, and nothing opens up
+ * to an AI that one side had kept it from.
  */
 export function compare(was: unknown, here: unknown, there: unknown): Compared {
   const found: Compared = { joined: undefined, clashes: [], fitted: 0 };
@@ -64,20 +92,21 @@ function both(
   there: unknown,
 ): unknown {
   if (same(here, there)) return here;
+  const last = path.at(-1);
+  // The mark stays if either side has it, even if the other took it off.
+  if (last === "drafted_from_private") return Boolean(here || there);
   if (was !== undefined) {
     if (same(here, was) || same(there, was)) {
       found.fitted += 1;
       return same(here, was) ? there : here;
     }
   }
-  const last = path.at(-1);
-  if (last === "reader" && READERS.includes(here) && READERS.includes(there)) {
-    found.fitted += 1;
-    return READERS[Math.max(READERS.indexOf(here), READERS.indexOf(there))];
-  }
-  if (last === "drafted_from_private") return Boolean(here || there);
   if (typeof last === "string" && UNSEEN.has(last)) return here;
-  if (Array.isArray(here) && Array.isArray(there)) {
+  // What an import left over. Nobody sees it, and nothing of it gets lost.
+  if (last === "kept" && isFields(here) && isFields(there)) return { ...there, ...here };
+  // Together they could let a service read again that one side took off.
+  const unsure = last === "readers" && was === undefined;
+  if (!unsure && Array.isArray(here) && Array.isArray(there)) {
     const list = lists(found, path, Array.isArray(was) ? was : undefined, here, there);
     if (list) return list;
   }
@@ -103,7 +132,7 @@ function fields(
 ): Fields {
   const names = new Set([...Object.keys(here), ...Object.keys(there)]);
   const joined: Fields = {};
-  const group = WHOLE.find((all) => all.every((name) => names.has(name)));
+  const group = groupOf(names, here, there);
   if (group) {
     const part = (side: Fields | undefined) =>
       side && Object.fromEntries(group.map((name) => [name, side[name]]));
@@ -114,6 +143,12 @@ function fields(
         found.fitted += 1;
         chosen = same(mine, before) ? theirs : mine;
       } else {
+        if (group.includes("revision")) {
+          // Either text is new to whatever was made from the other one.
+          const revision = Math.max(Number(here.revision), Number(there.revision)) + 1;
+          Object.assign(mine!, { revision });
+          Object.assign(theirs!, { revision });
+        }
         const at = [...path, group.join("+")];
         found.clashes.push({ id: JSON.stringify(at), path: at, here: mine, there: theirs });
       }
@@ -126,7 +161,20 @@ function fields(
     if (was && was[name] === undefined && (mine === undefined || theirs === undefined)) {
       // Only one side has it, and it is new there.
       found.fitted += 1;
-      joined[name] = mine ?? theirs;
+      joined[name] = mine === undefined ? theirs : mine;
+      continue;
+    }
+    const narrows = GUARDS[name];
+    if (narrows && !same(mine, theirs)) {
+      const [now, before] = same(mine, was?.[name]) ? [theirs, mine] : [mine, theirs];
+      if (was && same(before, was[name]) && narrows(now, before)) {
+        found.fitted += 1;
+        joined[name] = now;
+      } else {
+        const at = [...path, name];
+        joined[name] = mine;
+        found.clashes.push({ id: JSON.stringify(at), path: at, here: mine, there: theirs });
+      }
       continue;
     }
     const value = both(found, [...path, name], was?.[name], mine, theirs);
@@ -142,6 +190,8 @@ export function keyOf(entry: unknown): string | undefined {
   if (!isFields(entry)) return undefined;
   const key = entry.id ?? entry.piece;
   if (typeof key === "string") return key;
+  // A line that the Ledger keeps as it is.
+  if (typeof entry.whose === "string") return JSON.stringify([entry.whose, entry.line]);
   const [[kind, id] = [], ...more] = Object.entries(entry);
   return typeof id === "string" && more.length === 0 ? `${kind}:${id}` : undefined;
 }

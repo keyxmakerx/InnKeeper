@@ -1,11 +1,20 @@
-import type { Conflict, Data } from "../../data";
+import type { Conflict, Data, Item } from "../../data";
 import { type Compared, compare } from "./compare";
 
-/** Opens on both sides, so that the two can be put together. */
+/** What is put together: a piece can also have moved to another lorebook. */
+export interface Whole {
+  parent: string | null;
+  content: unknown;
+}
+
+const wholeOf = (item: Item | undefined): Whole | undefined =>
+  item?.state === "open" ? { parent: item.parent, content: item.content } : undefined;
+
+/** Undefined unless it opens on both sides. What is compared is a `Whole`. */
 export function together(conflict: Conflict): Compared | undefined {
   const { mine, theirs, common, orphaned } = conflict;
-  if (orphaned || mine?.state !== "open" || theirs?.state !== "open") return undefined;
-  return compare(common?.state === "open" ? common.content : undefined, mine.content, theirs.content);
+  const [here, there] = [wholeOf(mine), wholeOf(theirs)];
+  return orphaned || !here || !there ? undefined : compare(wholeOf(common), here, there);
 }
 
 /**
@@ -54,6 +63,7 @@ export class Conflicts {
   private async fits(conflict: Conflict): Promise<boolean> {
     const compared = together(conflict);
     if (!compared || compared.clashes.length > 0) return false;
-    return this.data.join(conflict, compared.joined);
+    const { content, parent } = compared.joined as Whole;
+    return this.data.join(conflict, content, parent);
   }
 }

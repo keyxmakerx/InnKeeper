@@ -20,7 +20,7 @@
   import Settle from "../../../ui/Settle.svelte";
   import type { Conflict, Data } from "../../data";
   import { type Clash, type Compared, type Picked, same, settle } from "./compare";
-  import { together } from "./conflicts.svelte";
+  import { together, type Whole } from "./conflicts.svelte";
   import { canKeepBoth, nameOf, type Names, valueText } from "./words";
 
   type Props = {
@@ -96,12 +96,12 @@
   const keep = () =>
     run(async () => {
       if (!compared) return AGAIN;
-      const content = settle(compared, picks);
+      const { content, parent } = settle(compared, picks) as Whole;
       if (before) {
         const now = await data.get(conflict.id);
         if (now?.state !== "open" || !same(now.content, before.content)) return AGAIN;
-        await data.save({ id: conflict.id, collection: now.collection, content });
-      } else if (!(await data.join(conflict, content))) return AGAIN;
+        await data.save({ id: conflict.id, collection: now.collection, parent, content });
+      } else if (!(await data.join(conflict, content, parent))) return AGAIN;
       return { conflict, title, compared, picks, content };
     });
 
@@ -132,10 +132,6 @@
     <Button look="main" disabled={!book} {busy} onclick={() => take("mine", book)}>Move it there</Button>
     <Button look="danger" {busy} onclick={() => take("theirs")}>Delete it</Button>
   </div>
-{:else if orphaned}
-  <p>This was written here, but the story it belongs to was deleted on another device.</p>
-  {#if mine?.state === "open"}<blockquote>{valueText((mine.content as { text?: unknown }).text, names)}</blockquote>{/if}
-  <div class="row"><Button look="danger" {busy} onclick={() => take("theirs")}>Let it go too</Button></div>
 {:else if !mine || !theirs}
   <p>
     {#if mine}
@@ -217,14 +213,5 @@
   .wait :global(svg) {
     flex: none;
     margin-top: 4px;
-  }
-  blockquote {
-    max-height: 40vh;
-    margin: 14px 0 0;
-    padding: 12px 16px;
-    border-left: 3px solid var(--line);
-    overflow: auto;
-    overflow-wrap: anywhere;
-    white-space: pre-line;
   }
 </style>

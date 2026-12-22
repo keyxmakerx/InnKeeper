@@ -296,14 +296,22 @@ export class Data {
    * Settles a conflict with one version made of both, and keeps no copy. False,
    * and nothing changed, if either side is not what `conflict` showed any more.
    */
-  async join({ id, versions: seen }: Conflict, content: unknown): Promise<boolean> {
+  async join(
+    { id, versions: seen }: Conflict,
+    content: unknown,
+    parent?: string | null,
+  ): Promise<boolean> {
     const joined = await this.locally(async () => {
       const { pending: mine, confirmed: theirs } = await this.local.find(id);
       if (!mine?.conflict || !theirs || versions(mine, theirs) !== seen) return undefined;
-      const { collection, parent, order } = mine;
+      const { collection, order } = mine;
+      const above = parent === undefined ? mine.parent : (parent ?? "");
+      const found = await this.local.findAll([above]);
+      checkParent({ collection, parent: above }, found);
+      if (isDeleted(found.get(above))) return undefined;
       const base = theirs.version;
-      const blob = await this.seal(collection, id, parent, base + 1, encode(content));
-      const joined: Pending = { id, collection, parent, base, blob, sent: [], order, conflict: 0 };
+      const blob = await this.seal(collection, id, above, base + 1, encode(content));
+      const joined: Pending = { id, collection, parent: above, base, blob, sent: [], order, conflict: 0 };
       await this.local.edit({ pending: [joined] });
       return joined;
     });
@@ -1071,7 +1079,8 @@ export class Data {
         } else if (known && !change) {
           pending.push({ ...asPending(lastOpened(known), ++order), conflict: 1 });
         }
-        if (change) pending.push({ ...change, conflict: 1 });
+        // The server may be older than the version that both had.
+        if (change) pending.push({ ...change, conflict: 1, common: undefined });
         confirmed.push(theirs);
       }
       await this.local.edit({ settled, confirmed, pending, order });
