@@ -6,17 +6,18 @@
 import type { Accepts } from "../../protocol/Accepts";
 import type { OfferedModel } from "../../protocol/OfferedModel";
 import type { Setting } from "../../protocol/Setting";
+import type { ServiceRef } from "../../protocol/ServiceRef";
 import { core } from "./core";
 import { streamGlobal } from "./global";
 import { ownAccepts, streamOwn } from "./own";
 import type { OwnService } from "./service";
-import { type Chat, globalReader, ownReader, type Readers, type ReplyEvent } from "./stream";
+import type { Chat, Readers, ReplyEvent } from "./stream";
 
 export { listGlobalModels } from "./global";
 export { listOwnModels, type ModelInfo } from "./own";
 export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
 export { isLocal, type OwnService, PRESETS, type Preset } from "./service";
-export type { Chat, Readers, ReplyEvent } from "./stream";
+export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
 
 /** A service of the user's own, or a model the admin offers. */
 export type Target = { own: OwnService } | { global: OfferedModel };
@@ -48,6 +49,6 @@ export async function accepts(target: Target): Promise<Accepts> {
 }
 
 /** What to add to a roleplay's list once the user agrees. */
-export function readerOf(target: Target): string {
-  return "global" in target ? globalReader(target.global) : ownReader(target.own);
+export function readerOf(target: Target): ServiceRef {
+  return "global" in target ? { global: target.global.reader } : { own: target.own.id };
 }

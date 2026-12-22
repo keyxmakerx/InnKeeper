@@ -216,6 +216,19 @@ pub enum RelayErrorCode {
     ServiceFailed,
 }
 
+/// An AI service that may read a roleplay. The browser decides which kind it is
+/// from where the service came from, never from what the server says. Otherwise
+/// the server could offer a model under the name of a user's own service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ServiceRef {
+    /// The id of the user's own record for it. Another address gets another id.
+    Own(Uuid),
+    /// [`OfferedModel::reader`].
+    Global(Uuid),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,5 +285,18 @@ mod tests {
             serde_json::to_string(&event).unwrap(),
             r#"{"type":"tool_call","id":"1","name":"search","arguments":"{}"}"#
         );
+    }
+
+    #[test]
+    fn a_service_says_whose_it_is() {
+        let id = Uuid::nil();
+        for (service, name) in [
+            (ServiceRef::Own(id), "own"),
+            (ServiceRef::Global(id), "global"),
+        ] {
+            let json = serde_json::to_value(service).unwrap();
+            assert_eq!(json, serde_json::json!({ name: id }));
+            assert_eq!(serde_json::from_value::<ServiceRef>(json).unwrap(), service);
+        }
     }
 }

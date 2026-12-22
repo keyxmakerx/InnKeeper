@@ -3,7 +3,7 @@ import type { ChatEvent } from "../../protocol/ChatEvent";
 import { core } from "./core";
 import { AiError } from "./problem";
 import { isLocal, type OwnService, originOf, tidyAddress } from "./service";
-import { type Chat, checked, ownReader, pieces, type Readers, type ReplyEvent } from "./stream";
+import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
 
 interface Call {
   method: "GET" | "POST";
@@ -25,7 +25,7 @@ export async function* streamOwn(
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
-  if (!readers.includes(ownReader(service))) throw new AiError("not_agreed");
+  checkAgreed(readers, { own: service.id });
   const { chatCall, StreamReader } = await core();
   const json = toJson(service);
   const request = chatCall(json, JSON.stringify(chat));

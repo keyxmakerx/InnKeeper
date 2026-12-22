@@ -1,26 +1,26 @@
 import type { ChatEvent } from "../../protocol/ChatEvent";
 import type { ChatRequest } from "../../protocol/ChatRequest";
-import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { ServiceRef } from "../../protocol/ServiceRef";
 import { AiError } from "./problem";
-import type { OwnService } from "./service";
 
 /** What to say, without who says it. */
 export type Chat = Omit<ChatRequest, "model" | "reader">;
 
 /**
- * The services that may read a roleplay, by their `readerOf` name. The user
+ * The services that may read a roleplay, each as `readerOf` gives it. The user
  * agrees to each one.
  */
-export type Readers = readonly string[];
+export type Readers = readonly ServiceRef[];
 
-/**
- * Both kinds are names in one list, and the server sees the ids of a user's own
- * records. It must not be able to offer a model that passes for one of them. So
- * the version of the id, its 15th character, says which kind it is.
- */
-const named = (version: "4" | "8", id: string) => id.slice(0, 14) + version + id.slice(15);
-export const ownReader = ({ id }: Pick<OwnService, "id">) => named("4", id);
-export const globalReader = ({ reader }: Pick<OfferedModel, "reader">) => named("8", reader);
+/** Whether both name the same service. The only place that compares two. */
+export function sameService(a: ServiceRef, b: ServiceRef): boolean {
+  return "own" in a ? "own" in b && a.own === b.own : "global" in b && a.global === b.global;
+}
+
+/** Both sending functions call this before anything else. */
+export function checkAgreed(readers: Readers, service: ServiceRef): void {
+  if (!readers.some((agreed) => sameService(agreed, service))) throw new AiError("not_agreed");
+}
 
 /** Failures are thrown as `AiError` instead. `done` is always the last event. */
 export type ReplyEvent = Exclude<ChatEvent, { type: "error" }>;

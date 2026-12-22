@@ -197,9 +197,9 @@ test("sends nothing to a service that may not read the roleplay", async () => {
     response.end();
   });
   const mine = { own: own("http://localhost:11434/v1") };
-  expect(readerOf(mine)).toBe(OWN);
+  expect(readerOf(mine)).toEqual({ own: OWN });
   for (const target of [mine, { global: offered }]) {
-    for (const readers of [[], [READER, "http://localhost:11434", ""]]) {
+    for (const readers of [[], [{ own: READER }, { global: OWN }]]) {
       expect(await problem(collect(stream(target, chat, readers)))).toEqual(["not_agreed", null]);
     }
   }

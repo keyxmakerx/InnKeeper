@@ -114,9 +114,9 @@ Every roleplay lists the services allowed to read it, and the app's one sending
 function refuses all others. The list holds random ids only, never an address. A
 user's own service gets a new id whenever its address changes. A global one is
 named by `OfferedModel.reader`, which changes when the admin points the service at
-another computer. Either way the user is asked again. `readerOf` makes the two
-kinds impossible to mix up, so the server cannot offer a model under the name of a
-user's own service. For a global one the server
+another computer. Either way the user is asked again. A `ServiceRef`
+says which kind an id is, and the browser decides that from where the service came
+from, so the server cannot offer a model under the name of a user's own service. For a global one the server
 compares it once more before it sends anything.
 
 The path of a global address does not change its reader. If a gateway picks the company by its path,

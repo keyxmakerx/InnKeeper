@@ -55,7 +55,7 @@ async function ask(page: Page, base_url: string): Promise<string> {
     const chat = { messages: [{ role: "user", content: "Any rooms?" } as const], params: {} };
     let text = "";
     try {
-      for await (const event of window.ai.stream({ own }, chat, [own.id])) {
+      for await (const event of window.ai.stream({ own }, chat, [{ own: own.id }])) {
         if (event.type === "delta") text += event.text;
       }
     } catch (error) {
