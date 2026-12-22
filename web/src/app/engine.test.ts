@@ -25,19 +25,36 @@ test("a card becomes a prompt in the browser build", () => {
     style: "cast",
     cast: [{ id, card, place: "stage" }],
     persona: { id, name: "Sam" },
-    branch: [{ id, from: "user", name: "Sam", text: "When does the tide turn?" }],
+    branch: [{ id, from: "user", name: "Sam", present: { known: [id] }, text: "When does the tide turn?" }],
     chat_seed: 1,
     turn_seed: 2,
   };
-  expect(engine.nextSpeakers(scene, { order: "natural", most: 3 })).toEqual([{ character: id }]);
-  const prompt = engine.buildPrompt(scene, {
+  expect(
+    engine.nextTurn(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }),
+  ).toEqual({ speak: { speaker: { character: id }, more: true } });
+  const turn: engine.Turn = {
     speaker: { character: id },
     aim: "reply",
     room: { context: 8000, reply: 500 },
-  });
+  };
+  const prompt = engine.buildPrompt(scene, turn);
+  expect(engine.promptWindow(scene, turn)).toEqual(prompt.window);
   expect(prompt.messages.map((message) => message.role)).toEqual(["system", "user"]);
   expect(prompt.lore).toHaveLength(1);
   expect(prompt.repeats).toBe(1);
+});
+
+test("our own lines come out of a streamed reply", () => {
+  const reader = engine.readReply("Ilse");
+  const shown = ["[Now: Day 3 | The", " bakery]\n", "Hm.", "\n[Next: Sam]"].map(reader.push);
+  expect(shown).toEqual(["", "", "Hm.", ""]);
+  expect(reader.finish()).toEqual({
+    rest: "",
+    stamp: { time: "Day 3", place: "The bakery" },
+    next: "Sam",
+  });
+  expect(engine.typedOutOfCharacter("((slower))")).toBe("slower");
+  expect(engine.typedOutOfCharacter("Slower.")).toBeUndefined();
 });
 
 test("failures arrive as codes", () => {

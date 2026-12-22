@@ -1,6 +1,6 @@
 //! Decides which lorebook entries belong in the next prompt.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
@@ -96,16 +96,7 @@ pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
         entry.probability >= 100.0 || random.fraction() * 100.0 < entry.probability
     });
 
-    // Entries mostly share a few depths, and a chat can be very long.
-    let mut recent: HashMap<usize, (String, String)> = HashMap::new();
-    for entry in &waiting {
-        recent.entry(entry.scan_depth).or_insert_with(|| {
-            let from = scan.lines.len().saturating_sub(entry.scan_depth);
-            let text = scan.lines[from..].join("\n");
-            let lowered = text.to_lowercase();
-            (text, lowered)
-        });
-    }
+    let recent = Recent::new(scan.lines, &waiting);
     let mut active: Vec<Candidate> = Vec::new();
     let mut found_text = String::new();
     for round in 0..MAX_ROUNDS {
@@ -114,7 +105,7 @@ pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
             if round == 0 {
                 !entry.waits_for_others
                     && (entry.always || {
-                        let (text, lowered) = &recent[&entry.scan_depth];
+                        let (text, lowered) = recent.last(entry.scan_depth);
                         entry.matches(text, lowered, work)
                     })
             } else {
@@ -147,6 +138,49 @@ pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
             title: entry.title,
         })
         .collect()
+}
+
+/// The recent messages, joined once. A lorebook can ask for thousands of
+/// different depths, so each gets a slice and not a copy.
+struct Recent {
+    text: String,
+    lowered: String,
+    /// Where each message starts in both, the oldest first.
+    starts: Vec<(usize, usize)>,
+}
+
+impl Recent {
+    /// Goes back as far as the entries look.
+    fn new(lines: &[String], entries: &[Candidate]) -> Self {
+        let deepest = entries.iter().map(|entry| entry.scan_depth).max();
+        let from = lines.len().saturating_sub(deepest.unwrap_or_default());
+        let mut recent = Self {
+            text: String::new(),
+            lowered: String::new(),
+            starts: Vec::new(),
+        };
+        for line in &lines[from..] {
+            if !recent.starts.is_empty() {
+                recent.text.push('\n');
+                recent.lowered.push('\n');
+            }
+            recent
+                .starts
+                .push((recent.text.len(), recent.lowered.len()));
+            recent.text.push_str(line);
+            recent.lowered.push_str(&line.to_lowercase());
+        }
+        recent
+    }
+
+    /// The last `depth` messages, as written and in lower case.
+    fn last(&self, depth: usize) -> (&str, &str) {
+        let at = self.starts.len().saturating_sub(depth);
+        match self.starts.get(at) {
+            Some((text, lowered)) => (&self.text[*text..], &self.lowered[*lowered..]),
+            None => ("", ""),
+        }
+    }
 }
 
 /// An entry with its decorators and program-specific settings worked out.
@@ -758,6 +792,44 @@ mod tests {
             ),
             ["x"]
         );
+    }
+
+    #[test]
+    fn every_scan_depth_sees_exactly_its_messages() {
+        const MOST: usize = 2_000;
+        // \u{130} is longer in lower case.
+        let lines: Vec<String> = (0..MOST).map(|n| format!("\u{130} Word{n}.")).collect();
+        let entry = |depth: usize, word: usize, content: &str| {
+            serde_json::json!({
+                "keys": [format!("word{word}.")],
+                "content": format!("{content} {depth}"),
+                "extensions": { "scan_depth": depth },
+            })
+        };
+        let entries: Vec<serde_json::Value> = (1..MOST)
+            .flat_map(|depth| {
+                [
+                    entry(depth, MOST - depth, "OLDEST"),
+                    entry(depth, MOST - depth - 1, "TOO OLD"),
+                ]
+            })
+            .collect();
+        let file = serde_json::json!({ "entries": entries }).to_string();
+        let book = Lorebook::from_json(file.as_bytes()).unwrap();
+        let sources = [LoreSource {
+            book: &book,
+            macros: macros(),
+        }];
+        let active = activate(&LoreScan {
+            sources: &sources,
+            lines: &lines,
+            replies: 0,
+            greeting: None,
+            budget: 1_000_000,
+            seed: 1,
+        });
+        assert_eq!(active.len(), MOST - 1);
+        assert!(active.iter().all(|entry| entry.text.starts_with("OLDEST")));
     }
 
     #[test]

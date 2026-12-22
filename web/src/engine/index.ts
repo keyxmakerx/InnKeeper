@@ -4,6 +4,7 @@
  */
 import * as core from "../wasm/inn_wasm";
 import type { Aim } from "./types/Aim";
+import type { Audience } from "./types/Audience";
 import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
 import type { ImportError } from "./types/ImportError";
@@ -19,7 +20,11 @@ import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
 import type { Roleplay } from "./types/Roleplay";
 import type { Speaker } from "./types/Speaker";
-import type { Turns } from "./types/Turns";
+import type { NextTurn } from "./types/NextTurn";
+import type { ReplyEnd } from "./types/ReplyEnd";
+import type { Stretch } from "./types/Stretch";
+import type { Window } from "./types/Window";
+import type { Turns } from "../protocol/Turns";
 
 export type EngineProblem = ImportError | PromptError | "bad_input" | "bad_output";
 
@@ -61,9 +66,16 @@ export const lorebookToJson = (book: Lorebook) => run(() => core.lorebookToJson(
 export const importChat = (file: Uint8Array) =>
   answer<ImportedChat>(() => core.importChat(file));
 
-/** Who speaks now, in order. */
-export const nextSpeakers = (scene: Roleplay, turns: Turns) =>
-  answer<Speaker[]>(() => core.nextSpeakers(json(scene), json(turns)));
+/**
+ * Who speaks now, or why nobody does. Call it again after every reply, with the
+ * `next` that `readReply` found.
+ */
+export const nextTurn = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null = null,
+) => answer<NextTurn>(() => core.nextTurn(json(scene), json(turns), json(stretch), said));
 
 /** Members off stage whom the last message calls for. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
@@ -81,8 +93,45 @@ export interface Turn {
   room: Room;
 }
 
+/**
+ * How much of the chat fits, and how much room is left for memories and
+ * passages. Call it first, choose those, and then build the prompt.
+ */
+export const promptWindow = (scene: Roleplay, turn: Turn) =>
+  answer<Window>(() => core.window(json(scene), json(turn)));
+
 export const buildPrompt = (scene: Roleplay, turn: Turn) =>
   answer<Prompt>(() => core.buildPrompt(json(scene), json(turn)));
+
+/**
+ * Positions in the branch of the messages that may be sent to `audience`. Every
+ * request that carries messages must choose them with this.
+ */
+export const messagesFor = (scene: Roleplay, audience: Audience) =>
+  answer<number[]>(() => core.messagesFor(json(scene), json(audience)));
+
+/** Whose model answers a message outside the story, unless the user picks. */
+export const answersOutOfCharacter = (scene: Roleplay) =>
+  answer<Speaker | null>(() => core.answersOutOfCharacter(json(scene)));
+
+/**
+ * The words, if the user typed `OOC:` or `((...))`. Only for the message box, at
+ * the moment of sending. Never for text from an AI, a card or a library.
+ */
+export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(text);
+
+/**
+ * Takes our own lines out of a story reply: the time and place, and who speaks
+ * next. `push` returns the text to
+ * show so far, and `finish` must be called when the reply ends or is stopped.
+ */
+export function readReply(speaker: string) {
+  const reader = new core.ReplyReader(speaker);
+  return {
+    push: (piece: string) => reader.push(piece),
+    finish: () => answer<ReplyEnd>(() => reader.finish()),
+  };
+}
 
 /** Cuts off a leading name, and anything written for someone else. */
 export const tidyReply = (reply: string, speaker: string, others: string[]) =>
