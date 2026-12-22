@@ -18,6 +18,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use aes_gcm::{
+    Aes256Gcm, KeyInit as _,
+    aead::{Aead, Payload},
+};
 use axum::{
     Router,
     body::Body,
@@ -28,6 +32,7 @@ use axum::{
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
 use inn_protocol::{SEALED_FORMAT, SEALED_OVERHEAD, SETUP_HEADER};
+use inn_vault::{Part, Place, SIGNED_FORMAT, SealedRecord, TWICE_SEALED_LEN, pad};
 use innkeeper_server::{
     AppState,
     auth::{
@@ -43,6 +48,7 @@ use innkeeper_server::{
     restore::Restore,
     routers,
     secret::ServerSecret,
+    together::Rooms,
     uploads::Uploads,
 };
 use serde_json::{Value, json};
@@ -175,6 +181,7 @@ async fn state_in(dir: &TempDir, separate_admin: bool) -> (AppState, Config) {
         secret,
         relay: Relay::new().unwrap(),
         user_storage: config.user_storage,
+        rooms: Rooms::default(),
         restart: Restart::default(),
     };
     (state, config)
@@ -398,4 +405,29 @@ pub async fn set_up_admin(inn: &Inn, desk: &mut Browser, email: &str) -> (u16, S
     });
     let (status, _) = desk.post("/admin/api/auth/setup/finish", body).await;
     (status, secret)
+}
+
+/// Locks something as the browser does, with a key of its own.
+pub fn lock(key: &[u8; 32], place: &Place, content: &[u8]) -> Vec<u8> {
+    let nonce = [9; 12];
+    let payload = Payload {
+        msg: &pad(content).unwrap(),
+        aad: &place.binding(Part::Body),
+    };
+    let body = Aes256Gcm::new(key.into()).encrypt(&nonce.into(), payload);
+    SealedRecord {
+        vault: place.vault,
+        key_nonce: [1; 12],
+        outer_nonce: [2; 12],
+        sealed_key: [3; TWICE_SEALED_LEN],
+        body_nonce: nonce,
+        sealed_body: &body.unwrap(),
+    }
+    .to_bytes()
+}
+
+/// A message as its author signs it. Nobody but the browsers can check that.
+pub fn signed(author: Uuid, what: u8, content: &str) -> Vec<u8> {
+    let head = [&[SIGNED_FORMAT, 1][..], &[5; 64], &[what]].concat();
+    [&head, &author.as_bytes()[..], &[6; 56], content.as_bytes()].concat()
 }

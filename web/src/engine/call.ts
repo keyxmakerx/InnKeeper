@@ -1,5 +1,6 @@
 /** Calls into the WebAssembly core and turns what it throws into errors. */
 import type { PublishProblem } from "../protocol/PublishProblem";
+import type { EditError } from "./types/EditError";
 import type { StoryProblem } from "../protocol/StoryProblem";
 import type { AnswerError } from "./types/AnswerError";
 import type { ImportError } from "./types/ImportError";
@@ -13,6 +14,7 @@ type PrepareProblem = "too_many" | { kind_missing: { piece: string } };
 export type EngineProblem =
   | PublishProblem
   | PrepareProblem
+  | EditError
   | ImportError
   | PromptError
   | AnswerError

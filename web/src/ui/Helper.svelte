@@ -9,12 +9,15 @@
     title: string;
     /** No button of its own: the page has one, such as in the message box. */
     unseen?: boolean;
+    /** The page shows no navigation on a phone, so the button is a round one in
+        the corner there. */
+    lone?: boolean;
     children: Snippet;
     /** Stays put at the bottom, such as the box to write in. */
     foot?: Snippet;
   };
 
-  let { open = $bindable(false), title, unseen = false, children, foot }: Props = $props();
+  let { open = $bindable(false), title, unseen = false, lone = false, children, foot }: Props = $props();
 
   const id = $props.id();
   // Matches the width below which Frame puts its navigation at the bottom.
@@ -74,7 +77,7 @@
   <button
     bind:this={opener}
     type="button"
-    class="opener"
+    class={["opener", { lone }]}
     aria-expanded={open}
     aria-controls="{id}-panel"
     aria-label="Ask {title}"
@@ -95,6 +98,7 @@
 
 <dialog
   bind:this={panel}
+  class={{ above: unseen }}
   id="{id}-panel"
   aria-labelledby="{id}-title"
   onclose={(event) => {
@@ -229,6 +233,14 @@
     }
   }
 
+  @media (min-width: 641px) {
+    /* The page has its message box down there, with the button that opens this. */
+    .above {
+      bottom: 126px;
+      height: min(620px, calc(100% - 144px));
+    }
+  }
+
   @media (max-width: 640px) {
     /* In the middle of the navigation, in the gap that Frame leaves. */
     .opener {
@@ -270,6 +282,25 @@
       font-size: 13px;
       font-weight: 600;
       line-height: 1.2;
+    }
+    .lone {
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      left: 12px;
+      align-content: center;
+      width: 50px;
+      height: 50px;
+      padding: 0;
+    }
+    .lone:focus-visible {
+      outline-color: var(--acc);
+      outline-offset: 3px;
+    }
+    .lone .lamp {
+      height: 50px;
+      box-shadow: 0 2px 14px #0005;
+    }
+    .lone .word {
+      display: none;
     }
     .handle {
       padding: 12px 0 8px;

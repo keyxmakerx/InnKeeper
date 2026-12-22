@@ -30,7 +30,8 @@ const DIRECT_AI_ORIGINS: &str = "http://localhost:* http://127.0.0.1:* \
      https://api.anthropic.com https://api.openai.com https://api.x.ai \
      https://generativelanguage.googleapis.com https://openrouter.ai \
      https://api.redpill.ai https://api.nano-gpt.com https://api.featherless.ai \
-     https://api.arliai.com https://api.totalgpt.ai";
+     https://api.arliai.com https://api.totalgpt.ai https://attested.lebrel.ai \
+     https://wise.hemmingway.io";
 
 /// The app may load only its own files. `wasm-unsafe-eval` allows WebAssembly
 /// and nothing else.
@@ -152,6 +153,8 @@ mod tests {
                 "https://api.featherless.ai",
                 "https://api.arliai.com",
                 "https://api.totalgpt.ai",
+                "https://attested.lebrel.ai",
+                "https://wise.hemmingway.io",
                 "https://llm.example",
                 "wss://llm.example",
             ]

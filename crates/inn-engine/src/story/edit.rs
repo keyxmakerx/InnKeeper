@@ -2,10 +2,13 @@ use std::fmt;
 
 use inn_protocol::{Piece, Section, StoryProblem};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 /// A new text for one section, as the assistant proposes it.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct SectionEdit {
     pub section: Uuid,
     /// The text that the change was made for.
@@ -15,8 +18,9 @@ pub struct SectionEdit {
 
 crate::private_debug!(SectionEdit);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
 pub enum EditError {
     /// The section is gone.
     NoSection,

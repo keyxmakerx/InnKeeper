@@ -64,6 +64,8 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
         "moderation_blocked",
         "refusal",
         "misalignment_policy_violation",
+        // Hemmingway, with 403.
+        "wise_refused",
     ]) {
         return RelayErrorCode::Refused;
     }
@@ -201,6 +203,11 @@ mod tests {
             (
                 403,
                 r#"{"error":{"code":403,"message":"Flagged","metadata":{"error_type":"content_policy_violation"}}}"#,
+                Refused,
+            ),
+            (
+                403,
+                r#"{"error":{"message":"Not allowed here","code":"wise_refused"}}"#,
                 Refused,
             ),
             (

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import type { LibraryPage } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import Browse from "./Browse.svelte";
@@ -18,7 +18,8 @@
   $effect(() => {
     // Each page someone opens looks for what is new.
     void page;
-    void library.refresh();
+    // It reads the list that it then replaces, which must not start it again.
+    void untrack(() => library.refresh());
   });
 </script>
 

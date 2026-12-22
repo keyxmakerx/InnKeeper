@@ -88,6 +88,24 @@ test("a service with a monthly price says what it promises, and is asked to keep
   expect(asked).toEqual(["https://api.redpill.ai/v1/models?tee=true&zdr=true"]);
 });
 
+test("Lebrel shows the models it runs itself, and others only when asked", async ({ page }) => {
+  await page.route("https://attested.lebrel.ai/**", async (route) => {
+    // It lets no web page send a key with this question.
+    expect(route.request().headers()["authorization"]).toBeUndefined();
+    const data = [{ id: "lebrel/tale" }, { id: "other/tale" }];
+    await route.fulfill({ json: { data }, headers: { "access-control-allow-origin": "*" } });
+  });
+  await join(page);
+  await open(page);
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Lebrel");
+  await expect(page.getByText("which may store the text")).toBeVisible();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByRole("checkbox", { name: "lebrel/tale" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "other/tale" })).toHaveCount(0);
+});
+
 test("locking in another tab takes services and a half-typed key away", async ({ page, context }) => {
   await join(page);
   await open(page);
