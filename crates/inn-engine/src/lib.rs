@@ -50,7 +50,8 @@ pub use picture::{
     picture_of_the_moment, picture_of_the_place, read_description,
 };
 pub use prompt::{
-    ADULTS, Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,
+    ADULTS, MainInstructions, Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt,
+    main_instructions, tidy_reply, window,
 };
 pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{

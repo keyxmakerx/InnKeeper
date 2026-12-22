@@ -265,6 +265,11 @@ pub fn read_the_watched(watched: &str, answers: &str) -> Answer {
     write(&inn_engine::read_the_watched(&read(watched)?, &answers))
 }
 
+#[wasm_bindgen(js_name = mainInstructions)]
+pub fn main_instructions(style: &str) -> Answer {
+    write(&inn_engine::main_instructions(read(style)?))
+}
+
 /// What to ask the small AI that directs, to pick lore for the next replies.
 #[wasm_bindgen(js_name = askWhichLore)]
 pub fn ask_which_lore(story: &str) -> Answer {

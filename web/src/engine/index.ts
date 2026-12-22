@@ -6,6 +6,8 @@ import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { EventChange } from "../protocol/EventChange";
 import type { EventState } from "../protocol/EventState";
+import type { NarratorStyle } from "../protocol/NarratorStyle";
+import type { MainInstructions } from "./types/MainInstructions";
 import type { Reached } from "./types/Reached";
 import type { Watched } from "./types/Watched";
 import type { Aim } from "./types/Aim";
@@ -316,6 +318,11 @@ export const arrivalsIn = (story: Story) =>
 
 /** The same for a scene of cards. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
+
+/** For the box in which a story gets main instructions of its own. Store nothing while
+ * they are the usual ones, so that the story keeps getting better ones. */
+export const mainInstructions = (style: NarratorStyle) =>
+  answer<MainInstructions>(() => core.mainInstructions(json(style)));
 
 export const chooseModel = (settings: ModelSettings, available: ModelRef[]) =>
   answer<ModelChoice | null>(() => core.chooseModel(json(settings), json(available)));
