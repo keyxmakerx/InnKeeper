@@ -122,6 +122,17 @@
   --purple: light-dark(#7b3c96, #e2b4f3);
   --pink: light-dark(#a02d57, #ffaac3);
 
+  /* The same in dark rooms only, for `.darkroom`. */
+  --gray-lit: #c9bcc0;
+  --red-lit: #ff9c94;
+  --orange-lit: #f4a45c;
+  --gold-lit: #e8bf62;
+  --green-lit: #9fcf9d;
+  --teal-lit: #7fd0d3;
+  --blue-lit: #a5c9ee;
+  --purple-lit: #e2b4f3;
+  --pink-lit: #ffaac3;
+
   --ui: "Hanken Grotesk", system-ui, sans-serif;
   --head: Grenze, Georgia, serif;
   --r: 6px;
@@ -137,84 +148,86 @@
    something that is worked out where a colour is set, not where it is used. */
 .darkroom {
   color-scheme: dark;
+  /* From the nearest tint and voice around it. */
+  --acc: var(--acc-lit);
+  --voice: var(--voice-lit);
 }
 
 /* A scene's colour, which buttons and links inside it follow. */
 :root,
-.darkroom,
-.tint-orange,
-.tint-orange .darkroom {
+.tint-orange {
   --acc: var(--orange);
+  --acc-lit: var(--orange-lit);
 }
-.tint-gray,
-.tint-gray .darkroom {
+.tint-gray {
   --acc: var(--gray);
+  --acc-lit: var(--gray-lit);
 }
-.tint-red,
-.tint-red .darkroom {
+.tint-red {
   --acc: var(--red);
+  --acc-lit: var(--red-lit);
 }
-.tint-gold,
-.tint-gold .darkroom {
+.tint-gold {
   --acc: var(--gold);
+  --acc-lit: var(--gold-lit);
 }
-.tint-green,
-.tint-green .darkroom {
+.tint-green {
   --acc: var(--green);
+  --acc-lit: var(--green-lit);
 }
-.tint-teal,
-.tint-teal .darkroom {
+.tint-teal {
   --acc: var(--teal);
+  --acc-lit: var(--teal-lit);
 }
-.tint-blue,
-.tint-blue .darkroom {
+.tint-blue {
   --acc: var(--blue);
+  --acc-lit: var(--blue-lit);
 }
-.tint-purple,
-.tint-purple .darkroom {
+.tint-purple {
   --acc: var(--purple);
+  --acc-lit: var(--purple-lit);
 }
-.tint-pink,
-.tint-pink .darkroom {
+.tint-pink {
   --acc: var(--pink);
+  --acc-lit: var(--pink-lit);
 }
 
 /* One character's colour: their name, doorway and speech. */
-.voice-gray,
-.voice-gray .darkroom {
+.voice-gray {
   --voice: var(--gray);
+  --voice-lit: var(--gray-lit);
 }
-.voice-red,
-.voice-red .darkroom {
+.voice-red {
   --voice: var(--red);
+  --voice-lit: var(--red-lit);
 }
-.voice-orange,
-.voice-orange .darkroom {
+.voice-orange {
   --voice: var(--orange);
+  --voice-lit: var(--orange-lit);
 }
-.voice-gold,
-.voice-gold .darkroom {
+.voice-gold {
   --voice: var(--gold);
+  --voice-lit: var(--gold-lit);
 }
-.voice-green,
-.voice-green .darkroom {
+.voice-green {
   --voice: var(--green);
+  --voice-lit: var(--green-lit);
 }
-.voice-teal,
-.voice-teal .darkroom {
+.voice-teal {
   --voice: var(--teal);
+  --voice-lit: var(--teal-lit);
 }
-.voice-blue,
-.voice-blue .darkroom {
+.voice-blue {
   --voice: var(--blue);
+  --voice-lit: var(--blue-lit);
 }
-.voice-purple,
-.voice-purple .darkroom {
+.voice-purple {
   --voice: var(--purple);
+  --voice-lit: var(--purple-lit);
 }
-.voice-pink,
-.voice-pink .darkroom {
+.voice-pink {
   --voice: var(--pink);
+  --voice-lit: var(--pink-lit);
 }
 
 /* Plain elements. :where() keeps these weaker than any part's own styles. */

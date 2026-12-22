@@ -61,9 +61,11 @@ describe("readable text", () => {
     expectContrast(colours("--onacc"), colours(colour), 4.5);
   });
 
-  test.each(accents)("%s has its classes", (accent) => {
-    expect(css).toContain(`.${tintClass(accent)},\n.${tintClass(accent)} .darkroom {\n  --acc: var(--${accent});`);
-    expect(css).toContain(`.${voiceClass(accent)},\n.${voiceClass(accent)} .darkroom {\n  --voice: var(--${accent});`);
+  test.each(accents)("%s has its classes, and its dark colour for dark parts", (accent) => {
+    for (const [name, kind] of [["acc", tintClass(accent)], ["voice", voiceClass(accent)]]) {
+      expect(css).toContain(`.${kind} {\n  --${name}: var(--${accent});\n  --${name}-lit: var(--${accent}-lit);`);
+    }
+    expect(colours(`--${accent}-lit`)[1]).toBe(colours(`--${accent}`)[1]);
   });
 });
 

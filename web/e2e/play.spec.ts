@@ -594,3 +594,27 @@ test("in the light theme, what stands on a picture keeps its light colours", asy
   await readBack(page);
   await expect(letter).toHaveCSS("color", "rgb(201, 188, 192)");
 });
+
+test("a dark part follows the nearest colour around it", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page, "/#play");
+  // Each pair both ways round, so that the order in the style sheet cannot decide.
+  const colours = await page.evaluate(() =>
+    ["tint", "voice"].flatMap((kind) =>
+      [["red", "blue"], ["blue", "red"]].map(([outer, inner]) => {
+        const [out, near, dark] = [`${kind}-${outer}`, `${kind}-${inner}`, "darkroom"].map((name) => {
+          const part = document.createElement("div");
+          part.className = name;
+          return part;
+        });
+        out!.append(near!);
+        near!.append(dark!);
+        document.body.append(out!);
+        dark!.style.color = `var(--${kind === "tint" ? "acc" : "voice"})`;
+        return getComputedStyle(dark!).color;
+      }),
+    ),
+  );
+  const [red, blue] = ["rgb(255, 156, 148)", "rgb(165, 201, 238)"];
+  expect(colours).toEqual([blue, red, blue, red]);
+});
