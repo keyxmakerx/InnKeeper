@@ -71,7 +71,7 @@ pub enum LedgerFresh {
 private_debug!(LedgerPage, PageLine);
 
 /// A line, whatever the case of its name. The order is that of the page.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Key {
     Doing,
     Heading,

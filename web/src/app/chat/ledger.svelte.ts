@@ -22,10 +22,10 @@ import type { Story } from "./story.svelte";
 
 /** The most of a model's context that one request about the Ledger fills. */
 const MOST_ASKED = 6_000;
-/** Enough for a list of changes. */
-export const MOST_ANSWERED = 1_000;
-/** While they talk among themselves, so many messages are read at once. */
-const WHILE_TALKING = 5;
+/** Enough for the forms of a dozen people. */
+export const MOST_ANSWERED = 1_200;
+/** So many messages are read at once. Until then they stand in the prompt themselves. */
+const TOGETHER = 4;
 /** From here on the next reply waits for them. The engine reads the newest 20, so what
  * waits for longer is never noted. */
 const TOO_MANY = 15;
@@ -192,10 +192,14 @@ export class StoryLedger {
 
   // Reading the story
 
-  /** Reads what is new. `talking` waits until a few messages have come together. */
-  read(talking = false): Promise<void> {
+  /** Reads what is new, once a few messages have come together or somebody came, left
+   * or went elsewhere. With `all`, however little it is. */
+  read(all = false): Promise<void> {
     if (this.options.story.saved?.ledger.runs !== "by_itself") return Promise.resolve();
-    this.queue = this.queue.then(() => this.readAll(talking ? WHILE_TALKING : 1));
+    this.queue = this.queue.then(() => {
+      const atOnce = all || this.current()?.hasMoved(0);
+      return this.readAll(atOnce ? 1 : TOGETHER);
+    });
     return this.queue;
   }
 
@@ -221,7 +225,7 @@ export class StoryLedger {
     const { asking } = this;
     if (asking && (await this.options.story.allow(asking.ref))) {
       this.asking = undefined;
-      await this.read();
+      await this.read(true);
     }
   }
 

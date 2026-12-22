@@ -365,7 +365,7 @@ pub(crate) fn each_term(text: &str, common: &HashSet<&str>, mut each: impl FnMut
 }
 
 /// The words that say something, without their endings.
-pub(super) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+pub(crate) fn terms<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
     let common = common_words();
     let mut terms = BTreeSet::new();
     for text in texts {

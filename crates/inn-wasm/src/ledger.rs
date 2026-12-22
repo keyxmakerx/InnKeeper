@@ -59,6 +59,11 @@ impl LedgerKeeper {
         write(&self.0.due(from, at_least))
     }
 
+    #[wasm_bindgen(js_name = hasMoved)]
+    pub fn has_moved(&self, from: usize) -> bool {
+        self.0.has_moved(from)
+    }
+
     pub fn ask(&mut self, due: &str, people: &str, tokens: usize) -> Answer {
         let people: Vec<LedgerPerson> = read(people)?;
         write(&self.0.ask(read(due)?, &people, room(tokens)))

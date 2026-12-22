@@ -26,6 +26,7 @@
 //! all of them know, so the answer cannot pass on anything else.
 
 mod answer;
+mod form;
 mod group;
 mod open;
 mod page;

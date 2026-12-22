@@ -5,6 +5,8 @@ use inn_protocol::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod filled;
+
 use super::*;
 use crate::memory::Limits;
 
@@ -308,8 +310,7 @@ fn removed_and_locked_lines_are_left_alone() {
     ledger.set_chat(at, vec![message(at as u128, &ALL)]);
     let due = ledger.due(0, 1).unwrap();
     let request = ledger.ask(due, &people(), PLENTY).unwrap().user;
-    assert!(request.contains("- Not wanted: Wound\n"));
-    assert!(request.contains("- Clothing, coat: old (locked)\n"));
+    assert!(request.contains("Mara Venn: doing: old; wears: coat (old)\n"));
 
     // Going back to before it was written leaves nothing to hold on to.
     ledger.set_chat(0, Vec::new());
@@ -644,7 +645,7 @@ fn asked(ledger: &mut Ledger) -> String {
 }
 
 #[test]
-fn a_removed_line_is_named_only_if_everyone_there_knew_it() {
+fn a_removed_line_is_not_in_the_request() {
     let secret =
         json!({"message": 1, "who": "Mara Venn", "line": "Pregnant", "now": "yes", "secret": true});
     let mut ledger = Ledger::default();
@@ -669,7 +670,7 @@ fn a_removed_line_is_named_only_if_everyone_there_knew_it() {
     keep(&mut ledger, other("Pregnant"), Kept::Removed);
     keep(&mut ledger, LedgerLine::Feeling, Kept::Removed);
     let request = asked(&mut ledger);
-    assert!(!request.contains("Pregnant") && request.contains("- Not wanted: Feeling\n"));
+    assert!(!request.contains("Pregnant"));
 }
 
 #[test]
@@ -1034,8 +1035,8 @@ fn an_open_number_is_seen_on_meeting_and_a_secret_one_is_not() {
     ledger.set_chat(next, vec![message(next as u128, &ALL)]);
     let due = ledger.due(next, 1).unwrap();
     let request = ledger.ask(due, &people(), PLENTY).unwrap();
-    assert!(request.user.contains("- Health: 40 of 50\n"));
-    assert!(request.system.contains("\"by\": -10"));
+    assert!(request.user.contains("Mara Venn: more: Health: 40 of 50\n"));
+    assert!(request.system.contains("\"Health: -10\""));
     let answer = json!({"changes": [step(1, "Mara Venn", "Health", json!(-5))]});
     ledger.answer(&answer.to_string()).unwrap();
     assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Health: 35 of 50"]);
@@ -1126,7 +1127,7 @@ fn people_go_by_names_that_differ() {
     ledger.set_chat(0, vec![message(0, &ALL)]);
     let due = ledger.due(0, 1).unwrap();
     let request = ledger.ask(due, &cast, PLENTY).unwrap();
-    assert!(request.user.contains("Mara Venn:\nSam:\nSam (2):\n"));
+    assert!(request.user.contains("Mara Venn: -\nSam: -\nSam (2): -\n"));
     assert!(request.user.contains("[1] Sam (2): Message 0."));
     let changes = json!({"changes": [
         said(1, "sam", "Doing", json!("reading")),
@@ -1134,40 +1135,14 @@ fn people_go_by_names_that_differ() {
         said(1, "Teo", "Feeling", json!("calm")),
         said(1, "Mara Venn", "Doing", json!("baking")),
         said(1, "p1", "Feeling", json!("lost")),
-        said(1, "Mara", "Feeling", json!("lost")),
+        said(1, "Mara", "Feeling", json!("proud")),
     ]});
     ledger.answer(&changes.to_string()).unwrap();
     assert_eq!(shown(&ledger, ROBIN, NARRATOR), ["Doing: reading"]);
     let teo = shown(&ledger, TEO, NARRATOR);
     assert_eq!(teo, ["Doing: cooking", "Feeling: calm"]);
-    assert_eq!(shown(&ledger, MARA, NARRATOR), ["Doing: baking"]);
-}
-
-#[test]
-fn copies_of_the_example_do_not_count() {
-    let copies = || {
-        vec![
-            wears(1, "Robin", "scarf", json!("worn")),
-            said(1, "Robin", "Carries", json!("A hidden letter")),
-            said(1, "Robin", "Doing", json!("mending a net")),
-            wears(1, "Robin", "boots", json!("muddy")),
-        ]
-    };
-    let mut ledger = Ledger::default();
-    round(&mut ledger, &ALL, 1, copies());
-    assert_eq!(shown(&ledger, ROBIN, NARRATOR), ["boots: muddy"]);
-
-    let mut told = message(1, &ALL);
-    told.text = "Robin put on a scarf and hid the letters.".into();
-    ledger.set_chat(1, vec![told]);
-    let due = ledger.due(1, 1).unwrap();
-    ledger.ask(due, &people(), PLENTY).unwrap();
-    let changes = json!({"changes": copies()}).to_string();
-    ledger.answer(&changes).unwrap();
-    let mut now = shown(&ledger, ROBIN, NARRATOR);
-    now.sort();
-    let expected = ["Carries: A hidden letter", "boots: muddy", "scarf: worn"];
-    assert_eq!(now, expected);
+    let mara = shown(&ledger, MARA, NARRATOR);
+    assert_eq!(mara, ["Doing: baking", "Feeling: proud"]);
 }
 
 #[test]
@@ -1236,8 +1211,8 @@ fn a_starting_page_is_seen_by_whoever_meets_them() {
     ledger.set_chat(0, vec![message(0, &[ROBIN, MARA])]);
     let due = ledger.due(0, 1).unwrap();
     let request = ledger.ask(due, &people(), PLENTY).unwrap();
-    assert!(request.user.contains("- Clothing, coat: worn\n"));
-    assert!(request.user.contains("- Health: 50 of 50\n"));
+    let page = "Mara Venn: wears: coat; more: Health: 50 of 50\n";
+    assert!(request.user.contains(page));
     assert!(!request.user.contains("knife"));
     let changes = [
         step(1, "Mara Venn", "Health", json!(-10)),
@@ -1407,7 +1382,7 @@ fn a_player_with_the_name_of_another_is_told_apart() {
     ledger.set_chat(0, vec![message(0, &ALL)]);
     let due = ledger.due(0, 1).unwrap();
     let user = ledger.ask(due, &people, PLENTY).unwrap().user;
-    assert!(user.contains("Other mara venn:\n"), "{user}");
+    assert!(user.contains("Other mara venn: -\n"), "{user}");
     let changes = [
         said(1, "Other Mara Venn", "Doing", json!("singing")),
         said(1, "Mara Venn", "Doing", json!("listening")),

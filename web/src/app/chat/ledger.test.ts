@@ -57,6 +57,21 @@ test("a round is read, kept with its messages, shown, and told to the next speak
   expect(garments(inn, marta)).toEqual([]);
 });
 
+test("a few messages are read together, unless somebody comes or the user opens the Ledger", async () => {
+  const inn = await playInn(["One.", "Two.", "Three.", "Four."].map((text) => `${text}\n[Next: Sam]`));
+  await say(inn, "First.");
+  expect(inn.read).toHaveLength(1);
+  await say(inn, "Second.");
+  expect(inn.read).toHaveLength(1);
+  await say(inn, "Third.");
+  expect(inn.read).toHaveLength(2);
+  expect(inn.read[1]).toMatch(/Second\.[^]*Two\.[^]*Third\.[^]*Three\./);
+  await say(inn, "Fourth.");
+  expect(inn.read).toHaveLength(2);
+  await inn.playing.ledger.read(true);
+  expect(inn.read).toHaveLength(3);
+});
+
 test("a failure stops nothing, and switched off it asks nothing", async () => {
   const inn = await playInn(["Hm.\n[Next: Sam]", "Aye.\n[Next: Sam]"]);
   inn.changes.push(new AiError("unreachable"));
@@ -251,6 +266,7 @@ test("a number is the user's, and after that the AI only says how much more or l
   expect(line(inn, marta, "Health")).toMatchObject({ id: "new", now: 50, most: 50 });
   inn.changes.push([{ message: 2, who: "Marta Quill", line: "Health", now: -20 }]);
   await say(inn, "Marta!");
+  await ledger.read(true);
   expect(line(inn, marta, "Health")).toMatchObject({ now: 30, most: 50 });
   expect(ledger.news).toEqual([{ whose: marta, text: "Marta Quill, health: 30 of 50" }]);
   await ledger.change(marta, { ...line(inn, marta, "Health"), now: 45, most: 50 } as LedgerLine);

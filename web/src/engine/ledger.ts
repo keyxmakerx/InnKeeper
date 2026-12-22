@@ -95,12 +95,17 @@ export class RoleplayLedger {
   }
 
   /**
-   * The messages to read now, or null if fewer than `atLeast` wait. Use 1 after a
-   * round and 5 while characters talk among themselves. `from` is 0, or after a
+   * The messages to read now, or null if fewer than `atLeast` wait. `from` is 0, or after a
    * failed answer the end of what it covered.
    */
   due(from: number, atLeast: number): LedgerDue | null {
     return answer(() => this.#core.due(from, atLeast));
+  }
+
+  /** Whether somebody came or left, or the place changed, in what waits. Then do not
+   * wait for more messages. */
+  hasMoved(from: number): boolean {
+    return run(() => this.#core.hasMoved(from));
   }
 
   /**

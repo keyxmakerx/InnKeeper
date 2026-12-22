@@ -168,9 +168,12 @@ test("an edited message is told in its new words, and no longer marked", async (
 test("no AI is sent a hidden message, until it is shown again", async () => {
   const inn = await evening("One.", "Two.");
   await inn.story.hide(inn.soup.id, true);
+  const before = inn.read.length;
   inn.playing.call(inn.who.Marta);
   await later();
-  expect([...inn.asked, ...inn.read].at(-1)).not.toContain("The soup is hot.");
+  await inn.playing.ledger.read(true);
+  expect(inn.read.length).toBeGreaterThan(before);
+  expect(inn.read.slice(before).join()).not.toContain("The soup is hot.");
   expect(inn.asked.at(-1)).not.toContain("The soup is hot.");
   await inn.story.hide(inn.soup.id, false);
   inn.playing.call(inn.who.Osric);
@@ -254,6 +257,9 @@ test("nothing is noted on a message that was deleted or edited just before", asy
   for (const change of ["delete", "edit"] as const) {
     const inn = await evening("Good night.");
     const { story, playing, store } = inn;
+    await playing.ledger.read(true);
+    playing.call(inn.who.Marta);
+    await later(10_000);
     // The rest comes while the Ledger's answer waits to be saved.
     const save = story.trySave.bind(story);
     let once = true;
@@ -266,7 +272,7 @@ test("nothing is noted on a message that was deleted or edited just before", asy
       return save(messages, ...rest);
     };
     inn.changes.push([coat]);
-    playing.call(inn.who.Marta);
+    await playing.ledger.read(true);
     await later(10_000);
     expect(once).toBe(false);
     expect(inn.read.length).toBeGreaterThan(0);

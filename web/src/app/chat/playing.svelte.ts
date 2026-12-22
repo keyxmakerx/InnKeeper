@@ -589,16 +589,16 @@ export class Playing {
 
   /** What is done beside the story, one after another. On a computer at home it
    * waits until nothing has been asked for a while. */
-  private async read(talking = false): Promise<void> {
+  private async read(): Promise<void> {
     clearTimeout(this.later);
     if (this.story.state !== "open") return;
     if (this.isOneAtATime) {
       if (!this.stretch) this.later = setTimeout(() => void this.readNow(), quiet.ms);
-    } else await this.readNow(talking);
+    } else await this.readNow();
   }
 
-  private async readNow(talking = false): Promise<void> {
-    await this.ledger.read(talking);
+  private async readNow(): Promise<void> {
+    await this.ledger.read();
     await this.memory.read();
   }
 
@@ -624,7 +624,7 @@ export class Playing {
       this.reply = { task, stopping: new AbortController() };
       const written = await this.write(stretch, this.reply);
       if (written === "stop" || task.speaker === "outside") return;
-      if (written === "saved") void this.read(true);
+      if (written === "saved") void this.read();
       this.reply = task = undefined;
     }
   }
