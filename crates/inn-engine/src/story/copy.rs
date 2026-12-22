@@ -244,6 +244,7 @@ impl Copier<'_> {
             openings,
             examples,
             talkativeness,
+            wordiness,
             playable,
         } = voice;
         let mut opening = |opening: &PublicOpening| {
@@ -266,6 +267,7 @@ impl Copier<'_> {
             openings: openings.iter().map(&mut opening).collect(),
             examples: examples.clone(),
             talkativeness: *talkativeness,
+            wordiness: *wordiness,
             playable: *playable,
             books: Vec::new(),
         }

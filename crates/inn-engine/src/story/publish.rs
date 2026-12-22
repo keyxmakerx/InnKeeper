@@ -469,6 +469,7 @@ fn public_voice(voice: &Voice) -> PublicVoice {
         openings,
         examples,
         talkativeness,
+        wordiness,
         playable,
         // The user ticks lorebooks one by one.
         books: _,
@@ -493,6 +494,7 @@ fn public_voice(voice: &Voice) -> PublicVoice {
         openings: openings.iter().map(opening).collect(),
         examples: text(examples),
         talkativeness: *talkativeness,
+        wordiness: *wordiness,
         playable: *playable,
     }
 }
@@ -662,7 +664,10 @@ mod tests {
         });
         let mut sam = piece(2, "Sam");
         sam.age = Some(40);
-        sam.voice = Some(Voice::default());
+        sam.voice = Some(Voice {
+            wordiness: Wordiness::FewWords,
+            ..Voice::default()
+        });
 
         let outcome = |number| Outcome {
             id: id(number),
@@ -884,7 +889,9 @@ mod tests {
         }
         assert_eq!(scene.books, [book.book.id]);
         assert_eq!(cast[0].voice.as_ref().unwrap().books, [book.book.id]);
-        assert!(cast[1].voice.as_ref().unwrap().books.is_empty());
+        let sam = cast[1].voice.as_ref().unwrap();
+        assert!(sam.books.is_empty());
+        assert_eq!(sam.wordiness, Wordiness::FewWords);
         assert_eq!(scene.cast[0].piece, cast[0].id);
         assert_eq!(scene.cast[0].group, Some(scene.groups[0].id));
         assert_eq!(scene.openings[0].stage, [cast[0].id]);

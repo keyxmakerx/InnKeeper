@@ -2,7 +2,7 @@
 
 use inn_protocol::{
     Book, BuiltInKind, Importance, KindRef, Opening, Piece, Private, PromptPlace, Reader,
-    STORY_LIMITS, Section, Usage, Voice,
+    STORY_LIMITS, Section, Usage, Voice, Wordiness,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -213,6 +213,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
             openings,
             examples: examples.into(),
             talkativeness: talkativeness(&source),
+            wordiness: Wordiness::default(),
             playable: false,
             books: Vec::new(),
         }),
@@ -235,6 +236,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
     piece.usage = carried.usage.clone();
     if let (Some(voice), Some(before)) = (&mut piece.voice, &carried.voice) {
         voice.playable = before.playable;
+        voice.wordiness = before.wordiness;
     }
     adopt(&mut piece, carried);
     piece
@@ -506,6 +508,7 @@ mod tests {
                     place: "The quay".to_owned().into(),
                 }),
             }],
+            wordiness: Wordiness::Talkative,
             playable: true,
             ..Voice::default()
         });
@@ -594,6 +597,7 @@ mod tests {
         assert_eq!(texts, ["Short, these days.", "SECRET"]);
         assert_eq!((piece.age, piece.accent), (Some(34), Some(Accent::Teal)));
         assert!(!piece.usage.when_it_fits);
+        assert_eq!(piece.voice.unwrap().wordiness, Wordiness::Talkative);
     }
 
     #[test]
