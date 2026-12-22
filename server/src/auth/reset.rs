@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::{
     Json,
     extract::State,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use inn_protocol::{
@@ -184,16 +184,23 @@ pub(super) async fn finish(
 pub(super) async fn allow(
     State(state): State<AppState>,
     session: ConfirmedSession,
+    headers: HeaderMap,
     Input(input): Input<AllowReset>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = session.write(&state.db).await?;
-    sqlx::query("UPDATE users SET email_reset = ? WHERE id = ?")
-        .bind(input.allowed)
-        .bind(session.user)
-        .execute(&mut *db)
-        .await?;
+    let switched =
+        sqlx::query("UPDATE users SET email_reset = ?1 WHERE id = ?2 AND email_reset <> ?1")
+            .bind(input.allowed)
+            .bind(session.user)
+            .execute(&mut *db)
+            .await?
+            .rows_affected();
     links::cancel(&mut db, Purpose::Reset, session.user).await?;
+    let (user, kind) = (session.user, NoticeKind::ResetsAllowed);
+    let did = input.allowed && switched == 1;
+    let news = notices::changed_if(did, &mut db, user, kind, &headers).await?;
     db.commit().await?;
+    news.send(&state);
     tracing::info!(allowed = input.allowed, "emailed resets switched");
     Ok(StatusCode::NO_CONTENT)
 }

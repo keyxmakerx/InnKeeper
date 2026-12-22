@@ -253,6 +253,8 @@ pub struct Browser {
     pub setup: Option<String>,
     /// The visitor's address as the proxy reports it. None: not known.
     pub address: Option<String>,
+    /// What it says it is.
+    pub claims: Option<&'static str>,
     /// Whether to mark requests as made by the page itself.
     pub background: bool,
     pub cookies: BTreeMap<String, String>,
@@ -266,6 +268,7 @@ impl Browser {
             origin: ORIGIN,
             setup: None,
             address: None,
+            claims: None,
             background: false,
             cookies: BTreeMap::new(),
             last_headers: HeaderMap::new(),
@@ -334,6 +337,10 @@ impl Browser {
             request.extensions_mut().insert(ConnectInfo(proxy));
             let value = address.parse().unwrap();
             request.headers_mut().insert("x-forwarded-for", value);
+        }
+        if let Some(claims) = self.claims {
+            let claims = HeaderValue::from_static(claims);
+            request.headers_mut().insert(header::USER_AGENT, claims);
         }
         if self.background {
             let one = HeaderValue::from_static("1");
