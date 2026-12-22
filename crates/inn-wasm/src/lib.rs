@@ -3,6 +3,7 @@
 mod engine;
 mod ledger;
 mod library;
+mod map;
 mod memory;
 mod picture;
 mod providers;
