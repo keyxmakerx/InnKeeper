@@ -140,7 +140,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: SettingKey::ContextTokens,
         name: "How much of the chat to send",
-        explanation: "The most the model gets to read each turn, in tokens. Less is cheaper, but it forgets sooner.",
+        explanation: "The most the model gets to read each turn, in tokens. More lets it see more of the story word for word. Every reply then costs more.",
         values: count(1024, None),
     },
     Setting {
