@@ -11,6 +11,8 @@ fn say(id: &str, speaker: &str, present: &[&str]) -> Message {
     let mut message = message(id, speaker, present);
     // So that a prompt has a reason to look for things.
     message.text += " Mara Venn has the lantern.";
+    // So that a round is full.
+    message.text += &" Rain falls on the roof.".repeat(10);
     message
 }
 

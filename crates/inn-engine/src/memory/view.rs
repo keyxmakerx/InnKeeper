@@ -87,6 +87,8 @@ pub struct Cue<'a> {
     pub mark: Option<MemoryMark>,
     /// Nothing in it is for remembering, as with an out of character message.
     pub skipped: bool,
+    /// About how long its text is.
+    pub tokens: usize,
 }
 
 /// One wording of a memory.
@@ -652,6 +654,9 @@ type Pile<'v> = (u8, &'v [bool]);
 
 /// Messages between two rounds, at the least, when a mark brings one forward.
 const MARK_WAITS: usize = 10;
+/// Tokens of story in each message of a round, on average, or the round waits until it
+/// has twice as many messages. The instructions cost the same for short ones.
+const WORTH_READING: usize = 50;
 
 /// Summaries of one level that may pile up before the oldest are condensed.
 const KEEP_SUMMARIES: usize = 16;
@@ -662,13 +667,19 @@ const KEEP_THEIRS: usize = 3;
 /// Tokens beside the text of a summary: its place in the story and its time.
 const AROUND: usize = 20;
 
+/// Half a round.
+fn half(every: usize) -> usize {
+    every.div_ceil(2).max(MARK_WAITS)
+}
+
 impl<'a> View<'a> {
     /// The messages to read now, as places on the branch.
     ///
     /// `left_out` is how many of the oldest messages no longer fit in the
     /// prompt. Any of them that nobody has read yet would be forgotten, so they
     /// do not wait for a full round. A marked message does not either, once ten
-    /// messages are waiting.
+    /// messages are waiting, and neither does a scene that has come to rest, once half
+    /// a round is. A round of short messages waits for up to twice as many.
     ///
     /// While the group is at several places, each of them is read by itself, as often as
     /// a story that is not split. [`View::ask`] goes past what belongs to the others.
@@ -708,8 +719,9 @@ impl<'a> View<'a> {
                 })
             };
             let is_due = batch.end == End::Hole
-                || own >= every
+                || self.is_full(&batch.own, every, &cue)
                 || left_out > start
+                || self.rests_at(&batch.own, every, &cue).is_some()
                 || (own >= MARK_WAITS && is_marked())
                 || (batch.end == End::Closed && settled.saturating_sub(start) >= every);
             if is_due {
@@ -737,7 +749,7 @@ impl<'a> View<'a> {
         }
     }
 
-    /// The messages from `start` on that one round reads: up to `every` of them, all of
+    /// The messages from `start` on that one round reads: as many as fill it, all of
     /// which some of the same people heard. It goes past what only others heard, as
     /// while a group is at several places, and ends where these part or meet.
     fn batch<'c>(
@@ -752,7 +764,7 @@ impl<'a> View<'a> {
         let mut passed = before.clone();
         let mut end = End::Open;
         for at in start..settled {
-            if own.len() == every {
+            if self.is_full(&own, every, cue) {
                 break;
             }
             let one = cue(at);
@@ -817,6 +829,32 @@ impl<'a> View<'a> {
         own.collect()
     }
 
+    fn is_full<'c>(&self, own: &[usize], every: usize, cue: &impl Fn(usize) -> Cue<'c>) -> bool {
+        if own.len() < every {
+            return false;
+        }
+        let read = own.iter().map(|at| (*at, cue(*at)));
+        let read = read.filter(|(at, cue)| !self.is_skipped(*at, cue));
+        let story: usize = read.map(|(_, cue)| cue.tokens).sum();
+        story >= every * WORTH_READING || own.len() >= 2 * every
+    }
+
+    /// How many of these come before the scene is at rest, that one included, if that is
+    /// at least half a round. Never so few that marks could call for rounds more often.
+    fn rests_at<'c>(
+        &self,
+        own: &[usize],
+        every: usize,
+        cue: &impl Fn(usize) -> Cue<'c>,
+    ) -> Option<usize> {
+        let mut late = own.iter().enumerate().skip(half(every) - 1);
+        let rest = late.find(|(_, at)| {
+            let cue = cue(**at);
+            cue.mark == Some(MemoryMark::Rest) && !self.is_skipped(**at, &cue)
+        });
+        rest.map(|(count, _)| count + 1)
+    }
+
     /// Ends a batch early where the scene comes to rest or the people present
     /// change, once it is at least half full. Then the AI has fewer private
     /// parts to keep apart.
@@ -826,25 +864,21 @@ impl<'a> View<'a> {
         every: usize,
         cue: impl Fn(usize) -> Cue<'c>,
     ) -> Range<usize> {
-        // Never so early that marks could call for rounds more often.
-        let least = every.div_ceil(2).max(MARK_WAITS);
         let up_to = |count: usize| batch[0]..batch[count - 1] + 1;
+        let rest = self.rests_at(batch, every, &cue).unwrap_or(batch.len());
         let mut before: Option<HashSet<&str>> = None;
-        for (count, at) in batch.iter().enumerate() {
+        for (count, at) in batch[..rest].iter().enumerate() {
             let cue = cue(*at);
             if self.is_skipped(*at, &cue) {
                 continue;
             }
             let present: HashSet<&str> = cue.present.iter().map(String::as_str).collect();
-            if count >= least && before.is_some_and(|before| before != present) {
+            if count >= half(every) && before.is_some_and(|before| before != present) {
                 return up_to(count);
-            }
-            if count + 1 >= least && cue.mark == Some(MemoryMark::Rest) {
-                return up_to(count + 1);
             }
             before = Some(present);
         }
-        up_to(batch.len())
+        up_to(rest)
     }
 
     /// Nothing in it is read, or no persona is known to have heard it. So it belongs

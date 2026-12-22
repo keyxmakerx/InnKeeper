@@ -684,7 +684,14 @@ mod tests {
             json!({"type": "lock", "memory": "r1-2", "locked": true}),
         );
         assert!(!keeper.set_chat(11, Vec::new(), Vec::new()));
-        let more = (10..14).map(|n| message(&format!("a{n}"), "mara", "Found it.", &["mara"]));
+        let more = (10..14).map(|n| {
+            message(
+                &format!("a{n}"),
+                "mara",
+                &"Found it. ".repeat(30),
+                &["mara"],
+            )
+        });
         assert!(keeper.set_chat(10, more.collect(), Vec::new()));
         let settings = Settings {
             every: 4,

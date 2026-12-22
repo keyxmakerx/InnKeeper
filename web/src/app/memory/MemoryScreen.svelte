@@ -361,7 +361,7 @@
       min={LEAST_READ}
       max={MOST_READ}
       step={5}
-      hint="Each time is one more AI request, while InnKeeper is open."
+      hint="Each time is one more AI request, while InnKeeper is open. When messages are short, it waits for up to twice as many."
       bind:value={every}
     />
     {#if !nothing}<Button busy={memory.reading} onclick={read}>Remember now</Button>{/if}

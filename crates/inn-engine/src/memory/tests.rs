@@ -422,6 +422,14 @@ fn deleting_removes_every_wording() {
     assert_eq!(outcome.unwrap().skipped, 1);
 }
 
+/// As if it were no short message, so that a round does not wait for more.
+fn long(message: &Message) -> Cue<'_> {
+    Cue {
+        tokens: 50,
+        ..message.cue()
+    }
+}
+
 fn due(book: &Book, chat: &[Message], left_out: usize) -> Option<std::ops::Range<usize>> {
     let refs = refs(chat);
     let branch = Branch::new(&refs);
@@ -430,7 +438,7 @@ fn due(book: &Book, chat: &[Message], left_out: usize) -> Option<std::ops::Range
         ..Settings::default()
     };
     book.view(&branch)
-        .due(&settings, left_out, |at| chat[at].cue())
+        .due(&settings, left_out, |at| long(&chat[at]))
 }
 
 #[test]
@@ -451,7 +459,7 @@ fn reads_when_a_round_is_full_or_messages_drop_out_of_the_prompt() {
     };
     let refs = refs(&chat);
     let branch = Branch::new(&refs);
-    assert_eq!(book.view(&branch).due(&off, 40, |at| chat[at].cue()), None);
+    assert_eq!(book.view(&branch).due(&off, 40, |at| long(&chat[at])), None);
 }
 
 #[test]
@@ -1089,7 +1097,8 @@ fn hiding_a_message_has_its_round_read_again() {
         &answer(vec![fact("Key", "SECRET")]),
     );
     chat[3].at.hidden = true;
-    assert_eq!(due(&book, &chat, 0), Some(0..10));
+    // One more comes along in the place of the one that is hidden.
+    assert_eq!(due(&book, &chat, 0), Some(0..11));
     assert!(told(&book, &chat, "teo").is_empty());
     let (request, _) = ask(&book, "r2", &chat, 0);
     assert!(!request.user.contains("SECRET") && !request.user.contains("Words of a3."));
@@ -1366,7 +1375,7 @@ fn due_by_default(book: &Book, chat: &[Message]) -> Option<std::ops::Range<usize
     let refs = refs(chat);
     let branch = Branch::new(&refs);
     let view = book.view(&branch);
-    view.due(&Settings::default(), 0, |at| chat[at].cue())
+    view.due(&Settings::default(), 0, |at| long(&chat[at]))
 }
 
 #[test]
@@ -1388,8 +1397,55 @@ fn a_round_ends_where_the_people_change_or_the_scene_rests() {
     assert_eq!(due_by_default(&book, &chat), Some(0..20));
     chat[15].mark = Some(MemoryMark::Rest);
     assert_eq!(due_by_default(&book, &chat), Some(0..16));
-    // It does not start a round.
+    // It starts a round, once the newest have settled and half a round has come.
+    assert_eq!(due_by_default(&book, &chat[..20]), Some(0..16));
+    assert_eq!(due_by_default(&book, &chat[..19]), None);
+    chat[13].mark = Some(MemoryMark::Rest);
+    assert_eq!(due_by_default(&book, &chat[..18]), None);
+    // Not if nobody is sent it.
+    chat[15].at.hidden = true;
     assert_eq!(due_by_default(&book, &chat[..33]), None);
+}
+
+/// How many rounds a story takes that is read while it is played.
+fn rounds(chat: &[Message], cue: fn(&Message) -> Cue<'_>) -> usize {
+    let mut book = Book::default();
+    let mut rounds = 0;
+    for len in 1..=chat.len() {
+        let refs = refs(&chat[..len]);
+        let branch = Branch::new(&refs);
+        let view = book.view(&branch);
+        if let Some(due) = view.due(&Settings::default(), 0, |at| cue(&chat[at])) {
+            rounds += 1;
+            let run = format!("r{rounds}");
+            let read_now = &chat[..due.end];
+            read(&mut book, &run, read_now, due.start, &answer(vec![]));
+        }
+    }
+    rounds
+}
+
+#[test]
+fn a_rest_costs_no_more_rounds_and_short_messages_cost_fewer() {
+    let mut chat = talk("a", 304);
+    assert_eq!(rounds(&chat, long), 10);
+    for at in (19..chat.len()).step_by(20) {
+        chat[at].mark = Some(MemoryMark::Rest);
+    }
+    // Each ends where the scene rests, as it did when a rest did not begin one.
+    assert_eq!(rounds(&chat, long), 15);
+
+    let chat = talk("a", 304);
+    assert_eq!(rounds(&chat, Message::cue), 5);
+    // What leaves the prompt does not wait.
+    let refs = refs(&chat[..12]);
+    let branch = Branch::new(&refs);
+    let book = Book::default();
+    let due = |left_out| {
+        let view = book.view(&branch);
+        view.due(&Settings::default(), left_out, |at| chat[at].cue())
+    };
+    assert_eq!((due(0), due(1)), (None, Some(0..8)));
 }
 
 #[test]
@@ -1791,7 +1847,7 @@ fn catch_up(book: &mut Book, chat: &[Message], cast: &[PieceRef], dice: &mut Dic
     let mut tries = 0;
     loop {
         let view = book.view(&branch);
-        let Some(due) = view.due(&Settings::default(), 0, |at| chat[at].cue()) else {
+        let Some(due) = view.due(&Settings::default(), 0, |at| long(&chat[at])) else {
             break;
         };
         let run = format!("run{}", dice.roll(usize::MAX));

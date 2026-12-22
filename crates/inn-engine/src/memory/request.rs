@@ -14,7 +14,7 @@ use super::recall::terms;
 use super::text::{one_line, without_asides};
 use super::view::{Cue, View};
 use crate::players::{self, plain_line};
-use crate::private_debug;
+use crate::{estimate_tokens, private_debug};
 
 /// Tries for one round. Each asks about half as many messages as the one
 /// before. After the last, stop and tell the user: nothing is lost, and the
@@ -196,6 +196,7 @@ impl Message {
             present: &self.present,
             mark: self.mark,
             skipped: self.story().is_none(),
+            tokens: estimate_tokens(&self.text),
         }
     }
 }
