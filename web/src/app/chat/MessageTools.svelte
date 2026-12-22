@@ -14,9 +14,10 @@
     message: SavedMessage;
     /** The newest message has nothing to go back from. */
     newest: boolean;
+    onpicture: () => void;
     ondelete: () => void;
   };
-  let { playing, message, newest, ondelete }: Props = $props();
+  let { playing, message, newest, onpicture, ondelete }: Props = $props();
   const { story } = $derived(playing);
 
   async function hide(hidden: boolean) {
@@ -53,6 +54,12 @@
       onchange={(reason) => story.mark(message.id, markOf(reason))}
     />
   {/if}
+  <IconButton
+    icon="picture"
+    label={message.picture ? "See the picture" : "Picture of this moment"}
+    aria-haspopup="dialog"
+    onclick={onpicture}
+  />
   <IconButton icon="hide" label="Hide from the AI" onclick={() => hide(true)} />
 {/if}
 <IconButton icon="remove" label="Delete" aria-haspopup="dialog" onclick={ondelete} />

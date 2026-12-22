@@ -35,12 +35,13 @@ import { AiError, decide, explain, type Problem, stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import { StoryMemory } from "../memory/memory.svelte";
+import { isAtHome, quiet } from "./athome";
 import { type Look, StoryDirector } from "./director.svelte";
 import { StoryLedger } from "./ledger.svelte";
-import { mayRead, modelFor, SMALL_CONTEXT, withModel } from "./models";
+import { backgroundModel, mayRead, modelFor, SMALL_CONTEXT, withModel } from "./models";
 import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
 import { seam } from "./seam";
-import { isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
+import { isDeleted, isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
 
 /** After this long without a word, the screen says that the AI is still busy. */
 const SLOW_MS = 15_000;
@@ -49,6 +50,8 @@ const QUESTION_MS = 5_000;
 /** Enough for a number, also from a model that thinks first. */
 export const MOST_PICKED = 500;
 const TICK_MS = 100;
+/** Replies between two times that one has to wait for memory. */
+const BETWEEN_CATCHING_UP = 10;
 
 export interface PlayingOptions {
   data: Data;
@@ -155,6 +158,9 @@ class Stretch {
   isNew = false;
   /** Whether the reply before the newest one was over, by the model's word. */
   waited: Over | null = null;
+  /** The last reply before the newest one that brought the scene to rest, by its
+   * number in the stretch, from 1. */
+  rested: number | null = null;
   /** What the scene director has for the next reply. */
   nudge: Nudge | undefined;
   /** What it gave the newest one. */
@@ -214,6 +220,8 @@ export class Playing {
   /** Why the last stretch ended. */
   ended = $state.raw<Ended>();
   failure = $state.raw<Failure>();
+  /** A finished reply that this device could not save. It is only on the screen. */
+  unkept = $state.raw<{ writing: Writing; why: string; keep: () => Promise<void> }>();
   /** An AI service that has to be allowed before it reads this story. */
   asking = $state.raw<{ task: Task; model: Choice }>();
   /** Nobody has chosen a model that is still there. */
@@ -223,18 +231,26 @@ export class Playing {
   /** Older messages no longer fit in what the AI is sent. */
   overflows = $state(false);
 
+  /** A reply waits while old messages are read, before they are forgotten. */
+  catchingUp = $state.raw<AbortController>();
+
   private readonly stream: typeof stream;
+  /** Replies since one last had to wait for that. */
+  private sinceCaughtUp = BETWEEN_CATCHING_UP;
   private running: Promise<void> | undefined;
   /** Ends one reply, and not the stretch it belongs to. */
   private reply: Reply | undefined;
   /** The stretch that a failure or a question interrupted. */
   private waiting: Stretch | undefined;
+  /** Runs out once it has been quiet for long enough. */
+  private later: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: PlayingOptions) {
     this.stream = options.stream ?? stream;
     this.story = new Story(options.data, options.id, () => this.letGo());
     const { models, fallback } = options;
-    const background = { story: this.story, models, fallback, stream: this.stream };
+    const busy = () => this.stretch !== undefined && this.isOneAtATime;
+    const background = { story: this.story, models, fallback, stream: this.stream, busy };
     this.ledger = new StoryLedger(background);
     this.memory = new StoryMemory({ ...background, data: options.data });
     const deciders = options.deciders ?? (() => []);
@@ -253,6 +269,7 @@ export class Playing {
   private letGo(): void {
     this.stretch?.stopping.abort();
     this.stretch = undefined;
+    clearTimeout(this.later);
     this.ledger.close();
     this.memory.close();
     this.director.close();
@@ -263,6 +280,7 @@ export class Playing {
 
   private clear(): void {
     this.failure = this.asking = this.modelless = this.standIn = this.ended = undefined;
+    this.unkept = undefined;
     this.waiting = undefined;
     this.paused = this.mine = false;
   }
@@ -370,6 +388,11 @@ export class Playing {
     if (this.stretch) this.paused = true;
   }
 
+  /** Has the reply written before old messages are read. */
+  answerFirst(): void {
+    this.catchingUp?.abort();
+  }
+
   /** Ends the reply and the stretch. What has been written stays. */
   async stop(): Promise<void> {
     const { stretch } = this;
@@ -455,6 +478,18 @@ export class Playing {
     if (saved && this.asking === asking) this.resume(asking.task);
   }
 
+  /** Tries once more to save a reply that could not be saved. */
+  async keepReply(): Promise<void> {
+    const { unkept } = this;
+    if (!unkept || this.stretch) return;
+    try {
+      await unkept.keep();
+      if (this.unkept === unkept) this.unkept = undefined;
+    } catch (error) {
+      if (this.unkept === unkept) this.unkept = { ...unkept, why: saveProblem(error, "") };
+    }
+  }
+
   /** The user did not agree, or chose no model. Nothing was sent. */
   decline(): void {
     this.clear();
@@ -498,6 +533,7 @@ export class Playing {
 
   private run(stretch: Stretch, task?: Task): void {
     this.stretch = stretch;
+    this.makeWay();
     stretch.failed = [];
     this.ledger.news = [];
     this.running = this.go(stretch, task)
@@ -507,15 +543,39 @@ export class Playing {
       .finally(() => {
         this.running = this.reply = this.stretch = this.soon = undefined;
         // The next message does not wait for it.
-        if (stretch.ids.length > 0) void this.read();
+        if (stretch.ids.length > 0 || this.isOneAtATime) void this.read();
       });
   }
 
-  /** What is done beside the story, one after another: a local AI has only so
-   * much time. */
+  /** Whether work beside the story would hold up a reply. */
+  private get isOneAtATime(): boolean {
+    const { models, fallback } = this.options;
+    const { saved } = this.story;
+    const model = saved && backgroundModel(saved, models(), fallback());
+    return model !== undefined && isAtHome(model);
+  }
+
+  /** What is done beside the story, one after another. On a computer at home it
+   * waits until nothing has been asked for a while. */
   private async read(talking = false): Promise<void> {
+    clearTimeout(this.later);
+    if (this.story.state !== "open") return;
+    if (this.isOneAtATime) {
+      if (!this.stretch) this.later = setTimeout(() => void this.readNow(), quiet.ms);
+    } else await this.readNow(talking);
+  }
+
+  private async readNow(talking = false): Promise<void> {
     await this.ledger.read(talking);
     await this.memory.read();
+  }
+
+  /** Ends what is being done beside the story, if a reply would wait for it. */
+  private makeWay(): void {
+    clearTimeout(this.later);
+    if (!this.isOneAtATime) return;
+    this.ledger.interrupt();
+    this.memory.interrupt();
   }
 
   private async halt(): Promise<void> {
@@ -560,6 +620,11 @@ export class Playing {
         if (turn.stop === "no_words") throw new Unwritten("empty", stretch.failed[0]);
         return this.finish(stretch, turn.stop);
       }
+      if (this.mustCatchUp) {
+        spent += await this.catchUp(stretch);
+        // The user may have picked somebody meanwhile.
+        continue;
+      }
       const { speaker, more, left: nearing } = turn.speak;
       if (pauses) {
         const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
@@ -585,6 +650,35 @@ export class Playing {
       const before = stretch.failed.at(-1)?.push;
       return this.task({ ...what, left: nearing, push: push ?? before, directed: stretch.nudge });
     }
+  }
+
+  /**
+   * On a computer at home memory waits for a quiet moment. If none ever comes,
+   * old messages would drop out of the prompt with nobody having read them.
+   */
+  private get mustCatchUp(): boolean {
+    return (
+      this.sinceCaughtUp >= BETWEEN_CATCHING_UP && this.isOneAtATime && this.memory.isBehind
+    );
+  }
+
+  /** Lets memory read one round before the next reply. Gives how long it took. */
+  private async catchUp(stretch: Stretch): Promise<number> {
+    const began = Date.now();
+    const skipping = new AbortController();
+    const signal = AbortSignal.any([stretch.signal, skipping.signal]);
+    this.soon = undefined;
+    this.catchingUp = skipping;
+    try {
+      const ended = new Promise<void>((done) => signal.addEventListener("abort", () => done()));
+      await Promise.race([this.memory.catchUp(signal), ended]);
+    } finally {
+      this.catchingUp = undefined;
+    }
+    // Sending a message ends it too. Then it is still to be done.
+    stretch.signal.throwIfAborted();
+    this.sinceCaughtUp = 0;
+    return Date.now() - began;
   }
 
   /** Everything the user can change while they wait. */
@@ -630,8 +724,8 @@ export class Playing {
     return afterEmpty(as, turns, this.count(stretch), said, speakers);
   }
 
-  private count({ ids, talk, waited, nudged }: Stretch) {
-    return { replies: ids.length, talk, waited, nudged };
+  private count({ ids, talk, waited, rested, nudged }: Stretch) {
+    return { replies: ids.length, talk, waited, rested, nudged };
   }
 
   /** Shows the newest message to the scene director, if there is one. */
@@ -729,7 +823,7 @@ export class Playing {
     } else if (error instanceof Unwritten || error instanceof NoPersona) {
       const why = error instanceof Unwritten ? error.why : "persona";
       this.failure = { task, problem: why, detail: null, why: UNWRITTEN[why] };
-    } else {
+    } else if (!this.unkept) {
       this.story.unsaved = saveProblem(error);
     }
   }
@@ -817,10 +911,19 @@ export class Playing {
       // The service marked it as a refusal, so these are nobody's words.
       if (problem instanceof AiError && problem.problem === "refused") throw problem;
       const spoken = hasWords(text);
+      const save = async (...change: Parameters<Story["save"]>) => {
+        const keep = () => this.story.save(...change);
+        await keep().catch((error: unknown) => {
+          const why = saveProblem(error, "");
+          this.unkept = { writing: { ...this.writing!, text: finishes ? seam(begun, text) : text }, why, keep };
+          throw error;
+        });
+      };
       if (spoken && finishes) {
-        await this.story.save(() =>
+        await save(() =>
           [this.story.find(finishes)].flatMap((now) =>
-            now ? [{ ...reworded(now, seam(now.text, text)), model: model.ref, ended }] : [],
+            // It may have been deleted meanwhile, on another device too.
+            now && !isDeleted(now) ? [{ ...reworded(now, seam(now.text, text)), model: model.ref, ended }] : [],
           ),
         );
       } else if (spoken) {
@@ -840,7 +943,7 @@ export class Playing {
           },
           after,
         );
-        await this.story.save([message], (now) => ({ ...onStage(now, then), newest: id }));
+        await save([message], (now) => ({ ...onStage(now, then), newest: id }));
       }
       if (problem) throw problem;
       if (stopping.signal.aborted) return "stop";
@@ -851,8 +954,11 @@ export class Playing {
         return "empty";
       }
       stretch.ids = [...stretch.ids, id];
+      this.sinceCaughtUp += 1;
       // Before `said` changes: this is about the reply before.
       stretch.waited = cameOut(scene, stretch.said);
+      if (task.chosen) stretch.rested = null;
+      else if (stretch.waited === "rest") stretch.rested = stretch.ids.length - 1;
       stretch.said = next;
       stretch.nudged = (!task.push && task.directed) || null;
       stretch.nudge = undefined;

@@ -80,6 +80,18 @@ test("choosing a character shows only what they know", async () => {
   expect(text()).not.toContain("about the key");
 });
 
+test("somebody taken off a memory is not told it, and it stays as it was", async () => {
+  const { memory, osric, people } = await show();
+  const { name } = people.find(({ id }) => id === osric)!;
+  await press("Marta counts the cups.");
+  const who = [...document.querySelectorAll("fieldset")].find((one) => one.textContent!.includes("Who knows it"))!;
+  await press(name, who);
+  const tea = memory.core.shown().find(({ versions }) => versions[0]!.wording.title === "Tea")!;
+  expect(tea).toMatchObject({ locked: false, versions: [{ edited: false }] });
+  await press(name);
+  expect(text()).not.toContain("Marta counts the cups.");
+});
+
 test("typing is saved once they pause, and an empty field is left alone", async () => {
   const { memory } = await show();
   await press("Marta counts the cups.");

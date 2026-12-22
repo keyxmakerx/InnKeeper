@@ -38,6 +38,7 @@
   import MessageTools from "./MessageTools.svelte";
   import { modelFor } from "./models";
   import { meanwhileOf, playAs } from "./personas";
+  import PictureOfMessage from "./PictureOfMessage.svelte";
   import Personas from "./Personas.svelte";
   import { Pictures } from "./pictures.svelte";
   import { Playing } from "./playing.svelte";
@@ -88,6 +89,9 @@
   let remembering = $state(false);
   let nudging = $state(false);
   let deleting = $state.raw<SavedMessage>();
+  /** The message whose picture is shown or made. */
+  let pictured = $state<string>();
+  const picturing = $derived(pictured === undefined ? undefined : story.find(pictured));
   /** Whose page of the Ledger is open. */
   let whose = $state<string>();
   // Nobody can cut in on what they cannot see.
@@ -101,6 +105,7 @@
       looking ||
       remembering ||
       nudging ||
+      picturing !== undefined ||
       choosing !== undefined ||
       deleting !== undefined;
   });
@@ -177,7 +182,7 @@
 
   // The reply being written stands at the end until it is saved under its id.
   const lines = $derived.by(() => {
-    const now = playing.writing;
+    const now = playing.writing ?? playing.unkept?.writing;
     // Another version takes the place of the reply and of what came after it.
     const from = now ? story.branch.findIndex((message) => message.after === now.after) : -1;
     const isThere = story.branch[from]?.id === now?.id;
@@ -190,7 +195,7 @@
     return [...kept, line as SavedMessage];
   });
   const textOf = (line: SavedMessage) =>
-    playing.writing?.id === line.id ? playing.writing.text : line.text;
+    [playing.writing, playing.unkept?.writing].find((one) => one?.id === line.id)?.text ?? line.text;
 
   // On stage: the story, and what was last said about it until it goes on.
   const told = $derived(lines.findLastIndex((line) => !line.out_of_character));
@@ -264,6 +269,12 @@
     const all = [...cast, ...(hasNarrator ? [shown("narrator")] : []), shown("outside")];
     const first = likely && all.find(({ id }) => id === speakerId(likely));
     return first ? [first, ...all.filter((one) => one !== first)] : all;
+  }
+
+  function pictureOf({ id, picture }: SavedMessage) {
+    const src = picture && pictures.show(picture.picture);
+    if (!src) return undefined;
+    return { src, alt: picture.description || "no description", onopen: () => (pictured = id) };
   }
 
   function send() {
@@ -344,7 +355,12 @@
       onopen={() => openLedger(ledger.news[0]?.whose)}
     />
   {/if}
-  {#if playing.soon}
+  {#if playing.catchingUp}
+    <StoryNote
+      text="Remembering what happened so far."
+      action={{ label: "Answer first", onclick: () => playing.answerFirst() }}
+    />
+  {:else if playing.soon}
     {const { chosen } = $derived(playing)}
     <NextUp
       who={shown(playing.soon)}
@@ -386,6 +402,12 @@
       action={{ label: "Ask for a reply", onclick: () => playing.answer() }}
     />
   {/if}
+  {#if playing.unkept}
+    <Notice look="problem" title="This reply is not saved">
+      <p>{playing.unkept.why} It is gone once you go on or leave.</p>
+      <Button onclick={() => playing.keepReply()}>Try saving again</Button>
+    </Notice>
+  {/if}
   {#if playing.unfinished}
     <StoryNote
       text={playing.unfinished.ended === "too_long"
@@ -425,6 +447,15 @@
     <Rewrite onwrite={(length) => rewrite(beat!, length === "same" ? undefined : length)} />
   {/if}
   {#if at === beats.length - 1}{@render nudge()}{/if}
+  {#if beat && beat.id !== playing.writing?.id}
+    {const { id } = $derived(beat)}
+    <IconButton
+      icon="picture"
+      label={beat.picture ? "See the picture" : "Picture of this moment"}
+      aria-haspopup="dialog"
+      onclick={() => (pictured = id)}
+    />
+  {/if}
 {/snippet}
 
 {#snippet write()}
@@ -494,6 +525,7 @@
             aside={line.out_of_character ? { readers: reads(line.out_of_character.reader) } : undefined}
             mark={markText(line.mark)}
             hidden={line.hidden}
+            picture={pictureOf(line)}
             writing={line.id === playing.writing?.id}
             active={line.id === (active ?? lines.at(-1)?.id)}
             onpick={() => (active = line.id)}
@@ -508,6 +540,7 @@
                 {playing}
                 message={line}
                 newest={line.id === story.branch.at(-1)?.id}
+                onpicture={() => (pictured = line.id)}
                 ondelete={() => (deleting = line)}
               />
               {#if line.id === story.branch.at(-1)?.id}{@render nudge()}{/if}
@@ -629,6 +662,16 @@
   face={(id) => shown({ persona: id })}
   modelOf={(id) => modelOf({ character: id })?.name}
 />
+{#if picturing}
+  <PictureOfMessage
+    {data}
+    {playing}
+    {models}
+    {pictures}
+    message={picturing}
+    onclose={() => (pictured = undefined)}
+  />
+{/if}
 <Nudges {playing} bind:open={nudging} />
 <Dialog title="Ledger" wide bind:open={keeping} onclose={() => ledger.looked()}>
   {#if keeping}

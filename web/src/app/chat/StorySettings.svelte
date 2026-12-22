@@ -56,7 +56,7 @@
 <TalkSettings bind:replies={most} bind:pause bind:most={limit} />
 <Switch
   label="Keep a Ledger"
-  hint="What everyone is doing and wearing. One more AI request after each round, and a small model may keep it badly."
+  hint="What everyone is doing and wearing. One more AI request after each round, and a small model may keep it badly. It may miss that something is secret."
   bind:checked={() => saved.ledger.runs !== "off",
   (on) =>
     void story.trySave([], (now) => ({

@@ -7,7 +7,7 @@ import type { SceneDirector } from "../../protocol/SceneDirector";
 import type { decide, ReplyEvent, stream } from "../ai";
 import { checkAgreed } from "../ai/stream";
 import type { Choice } from "../ai/mine.svelte";
-import type { Change, Data, Draft, Item } from "../data";
+import type { Change, Conflict, Data, Draft, Item } from "../data";
 import { beginFrom, draftsOf } from "./begin";
 import { MOST_REMEMBERED } from "../memory/memory.svelte";
 import { MOST_ANSWERED } from "./ledger.svelte";
@@ -31,6 +31,8 @@ export function pretendData() {
     tell,
     /** Replaced by tests in which something arrives. */
     sync: async () => {},
+    conflicts: async (): Promise<Conflict[]> => [],
+    keepPictures: async (_record: string, _used: string[]) => {},
     saveAll: async (drafts: Draft[]) => {
       if (store.fails) throw new Error("the disk is full");
       const saved = drafts.map(({ id = crypto.randomUUID(), collection, parent = null, content }) => {
@@ -172,5 +174,5 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       director: { ...now.director, model: decider.ref, ...what },
       readers: [...now.readers, decider.ref.service],
     }));
-  return { direct, decider, directing, directions, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
+  return { model, direct, decider, directing, directions, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
 }

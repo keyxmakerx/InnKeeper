@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import type { MemoryAction } from "../../engine/types/MemoryAction";
   import type { MemoryUse } from "../../protocol/MemoryUse";
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import Button from "../../ui/Button.svelte";
@@ -67,9 +66,9 @@
       return now ? { ...line, title: now.title, text: now.text } : line;
     });
 
-  async function act(actions: MemoryAction[]): Promise<boolean> {
-    for (const action of actions) if (!(await memory.act(action))) return false;
-    return true;
+  async function act(line: Shown, what: MemoryChange): Promise<boolean> {
+    const action = page.actionFor(line, what);
+    return action !== undefined && (await memory.act(action));
   }
 
   /** False if something the user wrote could not be saved. It then stays on screen. */
@@ -82,7 +81,7 @@
       const { line, title, text } = now;
       // They are about to write something else, and deleting has its own button.
       if (!text.trim()) continue;
-      if (!(await act(page.actionsFor(line, { type: "edit", title, text })))) all = false;
+      if (!(await act(line, { type: "edit", title, text }))) all = false;
       else if (typed[id] === now) typed = without(typed, id);
     }
     return all;
@@ -130,7 +129,7 @@
     if (what.type === "remove") typed = without(typed, line.id);
     else if (!(await saveTyped())) return;
     const now = [...page.facts(who), ...page.story(who), ...page.undone()];
-    if (!(await act(page.actionsFor(now.find(({ id }) => id === line.id) ?? line, what)))) return;
+    if (!(await act(now.find(({ id }) => id === line.id) ?? line, what))) return;
     if (what.type === "read-again") await read();
     if (what.type === "remove") await removed(line, what.hide);
   }
@@ -367,6 +366,12 @@
           too, and it does not come back from there. Something of it can still stand in another
           message or another memory, so search for it if it matters. What you pinned, locked, changed
           or wrote yourself stays until you delete it.
+        </p>
+        <p>
+          When you take somebody off a memory, they are not told it again. If its messages are read
+          again, this holds for the new memory with the same title, or for those from the same
+          messages. What they heard themselves can still come up from the messages, unless you hide
+          those.
         </p>
       </div>
     </Row>

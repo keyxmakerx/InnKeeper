@@ -35,6 +35,7 @@ async function addService(page: Page, model = "small-lantern") {
     models: [
       { id: model, name: model, context_tokens: 8000 },
       { id: "small-compass", name: "small-compass", purpose: "decisions", context_tokens: null },
+      { id: "small-brush", name: "small-brush", purpose: "pictures", context_tokens: null },
     ],
     no_retention: true,
   };
@@ -53,6 +54,8 @@ async function play(page: Page) {
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
   await button(page, "Begin the story").click();
+  // Its first words can be read before the story is saved, the message box cannot.
+  await expect(box(page)).toBeVisible();
   await expect(page.getByText("The wind takes the door")).toBeVisible();
 }
 
@@ -571,9 +574,72 @@ test("a scene director picks who is next, and a nudge counts for one reply", asy
   await button(page, "Let them talk").click();
   await expect(newest(page)).toContainText("“And out again.”");
   expect(words(service.asked[2]!)).not.toContain("a joke about geese");
-  await expect(page.getByText("Pim Hallow is about to write", { exact: true })).toBeVisible();
+  // Chance decides who began. Its own tests look at whom it picks after that.
+  await expect(page.getByText(/ is about to write$/)).toBeVisible();
   await button(page, "Stop").click();
   expect(service.directing.length).toBeGreaterThan(1);
   expect(service.questions).toEqual([]);
   expect(said.join("\n")).not.toMatch(/geese|Sam/);
+});
+
+/** A PNG of one colour after another, drawn by the browser. */
+const drawn = (page: Page) =>
+  page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [320, 190];
+    const paint = canvas.getContext("2d")!;
+    const colours = paint.createLinearGradient(0, 0, 320, 190);
+    colours.addColorStop(0, "#24384f");
+    colours.addColorStop(1, "#c9803a");
+    paint.fillStyle = colours;
+    paint.fillRect(0, 0, 320, 190);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  });
+
+test("a picture of one's own, and one that an AI paints of this moment", async ({ page }) => {
+  const picture = async (name: string) => {
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${name}.png` });
+  };
+  await play(page);
+  service.picture = await drawn(page);
+  await button(page, "Picture of this moment").click();
+  const file = { name: "door.png", mimeType: "image/png", buffer: Buffer.from(service.picture, "base64") };
+  await page.locator("input[type=file]").setInputFiles(file);
+  await page.getByLabel("What it shows").fill("The door of the inn");
+  await expectAccessible(page);
+  await button(page, "Keep this one").click();
+  await expect(button(page, "See the picture")).toBeVisible();
+  expect(service.painted).toEqual([]);
+
+  service.answers = [say("“Shut that door.”", YOURS)];
+  await write(page, "Good evening, Marta.");
+  await allow(page);
+  await expect(newest(page)).toContainText("Shut that door.");
+  await quiet(page);
+  await button(page, "Picture of this moment").click();
+  await button(page, "Have small-lantern describe this moment").click();
+  await expect(page.getByLabel("What small-brush is told")).toHaveValue(/A low room by lamp light/);
+  await expectAccessible(page);
+  await picture("paint-moment");
+  await button(page, "Paint it").click();
+  await expect(button(page, "Keep this one")).toBeVisible();
+  await picture("painted-moment");
+  expect(service.painted).toHaveLength(1);
+  expect(service.painted[0]).toContain("A low room by lamp light, with snow on the floor.");
+  expect(service.painted[0]).not.toMatch(/Marta|door/);
+  await button(page, "Keep this one").click();
+  await expect(button(page, "See the picture")).toBeVisible();
+
+  await button(page, "Read back").click();
+  await expect(newest(page).getByRole("button", { name: /^Picture: A low room/ })).toBeVisible();
+  await expectAccessible(page);
+  await picture("read-back-with-pictures");
+  await newest(page).getByRole("button", { name: /^Picture: A low room/ }).click();
+  await button(page, "Delete").last().click();
+  await button(page, "Delete it for good").click();
+  await expect(newest(page).getByRole("button", { name: /^Picture: / })).toHaveCount(0);
+  await page.reload();
+  await button(page, "Read back").click();
+  await expect(page.getByRole("button", { name: "Picture: The door of the inn" })).toBeVisible();
+  expect(said.join("\n")).not.toMatch(/lamp|door|Sam/);
 });

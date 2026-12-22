@@ -118,6 +118,24 @@ test("a reply that was stopped is finished in its place", async () => {
   expect(texts(inn)).toHaveLength(5);
 });
 
+test("a reply that is deleted while it is being finished stays empty", async () => {
+  const inn = await evening({ begins: "She takes the" }, { begins: "key from its hook." });
+  const { playing, story } = inn;
+  playing.call(inn.who.Marta);
+  await later();
+  await done(playing.stop());
+  const { id } = story.branch.at(-1)!;
+  playing.finishReply();
+  await later();
+  expect(playing.writing?.text).toContain("key");
+  // As another device would, and not by way of `playing`.
+  await done(story.delete(story.find(id)!));
+  await done(playing.stop());
+  expect(story.find(id)).toMatchObject({ text: "", hidden: true });
+  expect(playing.unkept).toBeUndefined();
+  expect(story.unsaved).toBeUndefined();
+});
+
 test("if finishing it fails or is stopped, no word is lost", async () => {
   const inn = await evening({ begins: "She takes the" }, new AiError("unreachable"), { begins: "key" });
   const { playing, story } = inn;

@@ -68,6 +68,9 @@ export class PretendService {
   /** What the scene director was asked, and who it says is next, by name. */
   readonly directing: { state: unknown; questions: Record<string, Decision> }[] = [];
   directions: string[] = [];
+  /** The descriptions it was asked to paint, and the PNG that it always makes. */
+  readonly painted: string[] = [];
+  picture = "";
   private constructor(private readonly server: Server) {}
 
   static async start(): Promise<PretendService> {
@@ -79,6 +82,10 @@ export class PretendService {
       request.on("data", (part: Buffer) => (body += part.toString()));
       request.on("end", () => {
         if (request.url === "/v1/systemone") return void service.decide(body, response);
+        if (request.url === "/v1/images/generations") {
+          service.painted.push((JSON.parse(body) as { prompt: string }).prompt);
+          return void response.end(JSON.stringify({ data: [{ b64_json: service.picture }] }));
+        }
         const asked = JSON.parse(body) as Asked;
         if (asked.max_tokens === 1000) {
           service.read.push(asked);
@@ -89,6 +96,9 @@ export class PretendService {
           service.remembering.push(asked);
           const found = { scenes: [{ text: "They talked by the fire." }], memories: service.finds.shift() ?? [] };
           return void say(JSON.stringify(found))(response, asked);
+        }
+        if (asked.max_tokens === 1200) {
+          return void say("A low room by lamp light, with snow on the floor.")(response, asked);
         }
         if (asked.max_tokens === 500) {
           service.questions.push(asked);

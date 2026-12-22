@@ -230,26 +230,7 @@ export class MemoryPage {
   }
 
   /** What the engine has to do. Opening and hiding messages is up to the page. */
-  actionsFor(line: Shown, change: MemoryChange): MemoryAction[] {
-    const isClaim = change.type === "tell" && line.claimed?.includes(change.who);
-    if (change.type === "tell" && !change.knows && !isClaim) return this.#forget(line, change.who);
-    const action = this.#oneFor(line, change);
-    return action ? [action] : [];
-  }
-
-  /** Takes a memory from somebody in all its wordings. Otherwise they would be
-   * told the one before it. */
-  #forget({ memory }: Shown, who: string): MemoryAction[] {
-    const { versions } = this.known.memories.find(({ id }) => id === memory)!;
-    return versions
-      .filter(({ wording }) => includes(wording.known_by, who))
-      .map(({ run, wording }) => {
-        const known_by = this.#knowers(wording.known_by, who, false);
-        return { type: "edit", memory, run, wording: { ...wording, known_by } };
-      });
-  }
-
-  #oneFor(line: Shown, change: MemoryChange): MemoryAction | undefined {
+  actionFor(line: Shown, change: MemoryChange): MemoryAction | undefined {
     const { memory, run, wording } = line;
     switch (change.type) {
       case "edit":
@@ -263,8 +244,13 @@ export class MemoryPage {
         if (run !== null && line.claimed?.includes(who)) {
           return { type: "tell", memory, run, who, knows };
         }
-        const known_by = this.#knowers(wording.known_by, who, knows);
-        return { type: "edit", memory, run, wording: { ...wording, known_by } };
+        if (wording.known_by === "everyone") {
+          // The engine does not know who that is.
+          const { cast, personas } = this.known;
+          const only = [...cast, ...personas].filter((id) => knows || id !== who);
+          return { type: "edit", memory, run, wording: { ...wording, known_by: { only } } };
+        }
+        return { type: "set_knows", memory, run, who, knows };
       }
       case "undo": {
         const version = line.versions?.find(({ id }) => id === change.version);
@@ -285,13 +271,6 @@ export class MemoryPage {
       case "open":
         return undefined;
     }
-  }
-
-  #knowers(known: Knowers, who: string, knows: boolean): Knowers {
-    const { cast, personas } = this.known;
-    if (known === "everyone" && knows) return known;
-    const ids = known === "everyone" ? [...cast, ...personas] : known.only;
-    return { only: [...ids.filter((id) => id !== who), ...(knows ? [who] : [])] };
   }
 }
 

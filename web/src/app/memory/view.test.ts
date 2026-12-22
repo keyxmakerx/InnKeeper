@@ -69,12 +69,12 @@ test("a wording that adds to another has a line of its own, with who knows it", 
   expect(new Set(lines.map(({ id }) => id)).size).toBe(2);
   expect(texts(known.facts("ilse"))).toEqual(["It is blue."]);
   // Taking one away leaves the other.
-  expect(known.actionsFor(lines[0]!, { type: "remove", hide: false })).toEqual([{
+  expect(known.actionFor(lines[0]!, { type: "remove", hide: false })).toEqual({
     type: "undo",
     memory: "key",
     run: "r1",
     undone: true,
-  }]);
+  });
 });
 
 test("what is withheld stands beside what is told in its place", () => {
@@ -96,12 +96,12 @@ test("what was taken back is told to nobody and can come back", () => {
   expect(known.facts()).toEqual([]);
   const [line] = known.undone();
   expect(line).toMatchObject({ text: "It is lost.", knows: [] });
-  expect(known.actionsFor(line!, { type: "undo", version: "r1", undone: false })).toEqual([{
+  expect(known.actionFor(line!, { type: "undo", version: "r1", undone: false })).toEqual({
     type: "undo",
     memory: "key",
     run: "r1",
     undone: false,
-  }]);
+  });
 });
 
 test("each reads the story in the summaries they are told", () => {
@@ -143,31 +143,34 @@ test("changes who knows it without losing anyone", () => {
   ]);
   const [lost, mine] = known.facts();
   expect(lost!.claimed).toEqual(["ilse"]);
-  expect(known.actionsFor(lost!, { type: "tell", who: "ilse", knows: true })).toEqual([{
+  expect(known.actionFor(lost!, { type: "tell", who: "ilse", knows: true })).toEqual({
     type: "tell",
     memory: "key",
     run: "r1",
     who: "ilse",
     knows: true,
-  }]);
-  expect(known.actionsFor(lost!, { type: "tell", who: "mara", knows: false })).toMatchObject([{
-    type: "edit",
-    wording: { text: "Lost", keywords: ["key"], known_by: { only: ["you", "gone"] } },
-  }]);
-  expect(known.actionsFor(mine!, { type: "tell", who: "mara", knows: false })).toMatchObject([{
+  });
+  expect(known.actionFor(lost!, { type: "tell", who: "mara", knows: false })).toEqual({
+    type: "set_knows",
+    memory: "key",
+    run: "r1",
+    who: "mara",
+    knows: false,
+  });
+  expect(known.actionFor(mine!, { type: "tell", who: "mara", knows: false })).toMatchObject({
     run: null,
     wording: { known_by: { only: ["ilse", "you"] } },
-  }]);
+  });
 });
 
 test("undoing the user's words goes back to those of the AI", () => {
   const known = page([memory([version({ text: "Mine", edited: true })])]);
   const [line] = known.facts();
-  expect(known.actionsFor(line!, { type: "undo", version: "r1", undone: true })).toEqual([{
+  expect(known.actionFor(line!, { type: "undo", version: "r1", undone: true })).toEqual({
     type: "drop_edit",
     memory: "key",
     run: "r1",
-  }]);
+  });
 });
 
 test("only what came after the last look is news", () => {
@@ -206,26 +209,6 @@ test("says what outlives its message", () => {
 test("says where an unread round is", () => {
   const messages = branch.slice(15, 25).map(({ id }) => id);
   expect(page([]).where({ run: "r", messages })).toBe("Messages 16 to 25, Day 2");
-});
-
-test("taking a memory from somebody takes every wording from them", () => {
-  const known = page([
-    memory([
-      version({ text: "Old" }),
-      version({ text: "Between", run: "r2", undone: true }),
-      version({ text: "New", run: "r3" }),
-      version({ text: "Only Ilse’s", run: "r4", adds: true, knows: { only: ["ilse"] } }),
-    ]),
-  ]);
-  const line = known.facts("mara")[0]!;
-  const actions = known.actionsFor(line, { type: "tell", who: "mara", knows: false });
-  expect(actions).toMatchObject(
-    ["r1", "r2", "r3"].map((run) => ({
-      type: "edit",
-      run,
-      wording: { known_by: { only: ["ilse", "you"] } },
-    })),
-  );
 });
 
 test("a change that waits shows only under everything", () => {

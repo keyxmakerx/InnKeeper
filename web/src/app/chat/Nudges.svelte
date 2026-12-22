@@ -31,9 +31,12 @@
 
 <Dialog title="Nudge the next reply" side bind:open>
   <p>It counts for one reply. Whoever speaks next is told, and you see only what comes of it.</p>
-  <div class="ours">
+  <div class="all">
     {#each nudges as { nudge, label } (nudge)}
-      <Button onclick={() => press({ nudge })}>{label}</Button>
+      <Button small onclick={() => press({ nudge })}>{label}</Button>
+    {/each}
+    {#each own as one (one)}
+      <Button small onclick={() => press({ own: one })}>{one}</Button>
     {/each}
   </div>
   <h3>Your own</h3>
@@ -41,7 +44,7 @@
     <ul>
       {#each own as one (one)}
         <li>
-          <Button onclick={() => press({ own: one })}>{one}</Button>
+          <span>{one}</span>
           <IconButton icon="remove" label="Remove “{one}”" onclick={() => remove(one)} />
         </li>
       {/each}
@@ -66,8 +69,9 @@
     color: var(--mut);
     font-size: 15px;
   }
-  .ours {
-    display: grid;
+  .all {
+    display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin: 16px 0 24px;
   }
@@ -75,8 +79,6 @@
     font: 600 16px/1.4 var(--ui);
   }
   ul {
-    display: grid;
-    gap: 8px;
     margin: 8px 0 0;
     padding: 0;
     list-style: none;
@@ -86,6 +88,7 @@
     grid-template-columns: 1fr auto;
     gap: 8px;
     align-items: center;
+    border-bottom: 1px solid var(--line);
     overflow-wrap: anywhere;
   }
   form {

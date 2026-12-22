@@ -42,6 +42,8 @@ interface Options {
   models: () => readonly Choice[];
   fallback: () => ModelRef | null;
   stream: typeof stream;
+  /** Whether a reply would have to wait for a request now. */
+  busy?: () => boolean;
 }
 
 /**
@@ -70,6 +72,10 @@ export class StoryMemory {
   /** Rounds, one after another. */
   private rounds: Promise<void> = Promise.resolve();
   private readonly stopping = new AbortController();
+  /** The request that is on its way. */
+  private round: AbortController | undefined;
+  /** How often in a row a request was ended for a reply. */
+  private interrupted = 0;
   private unsubscribe: (() => void) | undefined;
 
   constructor(private readonly options: Options) {}
@@ -216,6 +222,12 @@ export class StoryMemory {
 
   // Reading the story
 
+  /** Ends the request that is on its way. A reply goes first. That is not a failed
+   * try, and its messages wait. */
+  interrupt(): void {
+    this.round?.abort();
+  }
+
   /** Reads what is new, if enough has come together. */
   read(): Promise<void> {
     return this.go(() => ({ on: this.options.story.saved!.memory.on, leftOut: this.leftOut }));
@@ -234,11 +246,48 @@ export class StoryMemory {
     }
   }
 
+  /** Whether messages that nobody has read no longer fit in the prompt, and an
+   * AI may read them. */
+  get isBehind(): boolean {
+    const { story, models, fallback } = this.options;
+    const { saved } = story;
+    const model = saved && backgroundModel(saved, models(), fallback());
+    return model !== undefined && mayRead(saved!, model.ref) && this.forgotten() !== undefined;
+  }
+
+  /** The first of those messages, as many as one round reads. */
+  private forgotten(): [from: number, to: number] | undefined {
+    const { memory } = this.options.story.saved ?? {};
+    if (!memory) return undefined;
+    const { on, every } = memory;
+    const due = this.current()?.due({ on, every, leave: LEAVE }, this.leftOut);
+    return due && due[0] < this.leftOut ? due : undefined;
+  }
+
+  /** Has one round of them read, although a reply is waiting for it. */
+  catchUp(signal: AbortSignal): Promise<void> {
+    return this.inRound(async () => {
+      if (signal.aborted || !(await this.isWhole())) return;
+      const due = this.forgotten();
+      if (!due || signal.aborted) return;
+      const run = crypto.randomUUID();
+      const answered = await this.ask(
+        (core, tokens) => core.ask(run, due, this.pieces(), tokens, 0),
+        signal,
+      );
+      if (typeof answered === "object") await this.take(run, answered);
+    });
+  }
+
   private go(how: () => How): Promise<void> {
+    return this.inRound(() => this.readAll(how));
+  }
+
+  private inRound(work: () => Promise<void>): Promise<void> {
     this.rounds = this.rounds.then(async () => {
       if (this.isClosed || !this.options.story.saved) return;
       try {
-        await this.readAll(how);
+        await work();
       } catch {
         // A service that cannot be reached, or that is not allowed any more.
         // The messages wait for the next round.
@@ -307,18 +356,22 @@ export class StoryMemory {
     return !this.isClosed;
   }
 
-  /** Sends one request. Who may read the story is looked up for each. */
+  /** Sends one request. Who may read the story is looked up for each. With
+   * `ahead`, which ends it, it goes before a reply. */
   private async ask(
     write: (core: RoleplayMemory, tokens: number) => MemoryAsked | null,
+    ahead?: AbortSignal,
   ): Promise<{ text: string } | "nothing" | "stop"> {
     const { story, models, fallback } = this.options;
     const core = this.current();
     const { saved } = story;
-    if (!core || !saved) return "stop";
+    if (!core || !saved || (!ahead && this.options.busy?.())) return "stop";
     const model = backgroundModel(saved, models(), fallback());
     if (!model) return "stop";
     const context = model.context_tokens ?? SMALL_CONTEXT;
-    const tokens = Math.min(MOST_ASKED, context - Math.min(MOST_REMEMBERED, context / 2));
+    const most = Math.min(MOST_ASKED, context - Math.min(MOST_REMEMBERED, context / 2));
+    // A slow computer gets less at once, or it would never come to an end.
+    const tokens = this.interrupted < 2 ? most : most / 2;
     const asked = write(core, Math.floor(tokens));
     if (!asked) return "nothing";
     const { system, user, send } = asked.request;
@@ -332,10 +385,17 @@ export class StoryMemory {
     ];
     const chat = { messages, params: { max_tokens: MOST_REMEMBERED } };
     let text = "";
-    const { signal } = this.stopping;
-    for await (const event of this.options.stream(model.target, chat, saved.readers, signal)) {
-      if (event.type === "delta") text += event.text;
+    const round = (this.round = new AbortController());
+    const signal = AbortSignal.any([this.stopping.signal, round.signal, ...(ahead ? [ahead] : [])]);
+    try {
+      for await (const event of this.options.stream(model.target, chat, saved.readers, signal)) {
+        if (event.type === "delta") text += event.text;
+      }
+    } catch (error) {
+      if (round.signal.aborted || ahead?.aborted) this.interrupted += 1;
+      throw error;
     }
+    this.interrupted = 0;
     return this.isClosed ? "stop" : { text };
   }
 
