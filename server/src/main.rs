@@ -85,6 +85,7 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
         db: db::open(&config.data_dir).await?,
         auth: Auth::new(config, &secret),
         secret,
+        user_storage: config.user_storage,
     })
 }
 

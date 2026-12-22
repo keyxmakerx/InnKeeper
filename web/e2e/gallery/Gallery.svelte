@@ -23,6 +23,7 @@
   import Pieces from "./Pieces.svelte";
   import StoryShelf from "../../src/ui/StoryShelf.svelte";
   import inn from "./art/inn.webp";
+  import Door from "./Door.svelte";
   import Play from "./Play.svelte";
   import Whole from "./Whole.svelte";
 
@@ -76,7 +77,9 @@
 
 <svelte:window onhashchange={() => (page = location.hash.slice(1) || "home")} />
 
-{#if page === "tools"}
+{#if page === "door"}
+  <Door />
+{:else if page === "tools"}
   <TopFrame note="Admin" items={tools} current="people">
     <h1>People</h1>
     <p>The frame for /admin: a bar along the top and a page that scrolls.</p>
@@ -103,7 +106,7 @@
       <header>
         <h1>Parts</h1>
         <p class="mut">Everything the screens are built from.</p>
-        <p><Button small href="#tools">The admin frame</Button></p>
+        <p class="row"><Button small href="#tools">The admin frame</Button><Button small href="#door">The way in</Button></p>
       </header>
 
       <section class="row">

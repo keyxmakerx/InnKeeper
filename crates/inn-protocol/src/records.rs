@@ -20,6 +20,23 @@ pub enum Collection {
     Memory,
 }
 
+impl Collection {
+    /// Whether a record of this kind may sit below one of the other kind.
+    pub fn fits_below(self, parent: Self) -> bool {
+        matches!((self, parent), (Self::Message | Self::Memory, Self::Chat))
+    }
+
+    /// Whether records of this kind may have a parent at all.
+    pub fn can_have_parent(self) -> bool {
+        self.fits_below(Self::Chat)
+    }
+}
+
+/// The first byte of everything the vault seals, which is the format.
+pub const SEALED_FORMAT: u8 = 0x21;
+/// How many bytes the vault adds to the padded content.
+pub const SEALED_OVERHEAD: usize = 133;
+
 /// One encrypted record as the server stores it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -57,6 +74,20 @@ pub struct RecordBatch {
     pub writes: Vec<RecordWrite>,
 }
 
+/// Asks for the records in one place, newest first. Sent as a body, because
+/// proxies write addresses into their logs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RecordQuery {
+    pub collection: Collection,
+    /// None asks for records that have no parent.
+    pub parent: Option<Uuid>,
+    /// Continue from the `next` of an earlier page.
+    #[ts(type = "number | null")]
+    pub before: Option<u64>,
+    pub limit: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct RecordPage {
@@ -64,4 +95,15 @@ pub struct RecordPage {
     /// Pass back as `since` or `before` to continue. None at the end.
     #[ts(type = "number | null")]
     pub next: Option<u64>,
+    /// This user's highest `seq`. If it is lower than one the browser has seen,
+    /// the server was restored from an older backup.
+    #[ts(type = "number")]
+    pub latest: u64,
+}
+
+/// Names one picture, to fetch or delete it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PictureId {
+    pub id: Uuid,
 }

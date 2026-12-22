@@ -19,6 +19,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Browser, Inn, ORIGIN, blob, inn, key, sign_up_body, totp};
+use inn_protocol::SEALED_OVERHEAD;
 use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -95,9 +96,123 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     refused_admin_calls(&mut Browser::admin(&inn)).await;
     real_admin_calls(&inn).await;
 
+    // The record store, as a signed-in user. Text that skipped the vault must be
+    // turned away, and ids must stay out of the log.
+    let app = inn.signed_in().await;
+    let id = Uuid::new_v4();
+    let write = |blob: &[u8]| {
+        json!({ "writes": [{
+            "id": id, "collection": "message", "parent": null, "base_version": 0,
+            "blob": BASE64_STANDARD.encode(blob),
+        }]})
+        .to_string()
+        .into_bytes()
+    };
+    let sealed = [0x21; SEALED_OVERHEAD + 256];
+    let long = MARK.repeat(5000);
+    let ids = id.to_string();
+    let query = json!({ "collection": "chat", "parent": id, "before": null, "limit": null });
+    for (method, path, picture, body, status) in [
+        ("GET", "/api/records/changes", MARK, vec![], 200),
+        (
+            "GET",
+            "/api/records/changes?since=zebra-marker-7731",
+            MARK,
+            vec![],
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/list",
+            MARK,
+            json!({ "parent": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/list",
+            MARK,
+            query.to_string().into(),
+            200,
+        ),
+        ("POST", "/api/records/batch", MARK, MARK.into(), 400),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            json!({ "writes": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(MARK.as_bytes()),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(long.as_bytes()),
+            400,
+        ),
+        (
+            "POST",
+            "/api/records/batch",
+            MARK,
+            write(&long.as_bytes()[..SEALED_OVERHEAD + 256]),
+            400,
+        ),
+        ("POST", "/api/records/batch", MARK, write(&sealed), 204),
+        ("POST", "/api/records/batch", MARK, write(&sealed), 409),
+        ("PUT", "/api/blobs", MARK, sealed.to_vec(), 400),
+        ("PUT", "/api/blobs", &ids, long.clone().into(), 400),
+        ("PUT", "/api/blobs", &ids, sealed.to_vec(), 204),
+        (
+            "POST",
+            "/api/blobs/get",
+            MARK,
+            json!({ "id": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/blobs/get",
+            MARK,
+            json!({ "id": id }).to_string().into(),
+            200,
+        ),
+        (
+            "POST",
+            "/api/blobs/delete",
+            MARK,
+            json!({ "id": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/blobs/delete",
+            MARK,
+            json!({ "id": id }).to_string().into(),
+            204,
+        ),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::ORIGIN, ORIGIN)
+            .header("x-picture-id", picture)
+            .header("x-record-id", &ids)
+            .body(Body::from(body))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status, "{method} {path}");
+    }
+
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
-    for mark in [MARK, EMAIL_MARK, PROOF_MARK] {
+    for mark in [MARK, EMAIL_MARK, PROOF_MARK, &ids, &id.simple().to_string()] {
         common::leaks::assert_absent("the log", logged.as_bytes(), mark);
     }
     common::routes::assert_all_answered(&logged);
