@@ -23,7 +23,8 @@ talk?: number | null,
 waited?: Over | null, 
 /**
  * The number, from 1, of the last reply before the newest one that came out as
- * [`Over::Rest`]. One more sign of rest soon after it ends the talk.
+ * [`Over::Rest`]. One more sign of rest soon after it ends the talk, unless this
+ * one came before the third reply.
  */
 rested?: number | null, 
 /**
