@@ -57,6 +57,8 @@ function objects(base: Fields, mine: Fields, theirs: Fields): Fields {
   const fields = Object.keys(mine);
   // Of another shape, so the fields do not belong together.
   if (!same(fields, Object.keys(theirs)) || !same(fields, Object.keys(base))) return mine;
+  // A model belongs to its service, so half of each would name none.
+  if ("service" in mine && "model" in mine) return mine;
   const merged = Object.fromEntries(
     fields.map((field) => [field, both(base[field], mine[field], theirs[field])]),
   );

@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { button, join, someone } from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -178,3 +178,32 @@ for (const [name, size] of Object.entries(sizes)) {
     await picture("which-ai");
   });
 }
+
+test("a story, its narrator and a character each get an AI model", async ({ page }) => {
+  await open(page);
+  const speaks = page.getByLabel("Speaks through");
+  const its = page.getByLabel("AI model of this story");
+  const label = (field: Locator) => field.evaluate((one: HTMLSelectElement) => one.selectedOptions[0]!.label);
+  expect(await label(speaks)).toBe("Your usual one: Small One");
+  await speaks.selectOption({ label: "Large One, The Attic" });
+  await expect(page.getByText("The Attic has not read anything of this story yet.")).toBeVisible();
+  await expectAccessible(page);
+  await page.locator('[data-part="people"]').getByRole("button", { name: /^Undo/ }).click();
+  expect(await label(speaks)).toBe("Your usual one: Small One");
+
+  await its.selectOption({ label: "Large One, The Attic" });
+  await expect.poll(() => label(speaks)).toBe("As the story: Large One");
+  const narrator = page.getByLabel("The narrator writes with");
+  expect(await label(narrator)).toBe("As the story: Large One");
+  await narrator.selectOption({ label: "Small One, The Attic" });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  await page.reload();
+  await expect.poll(() => label(its)).toBe("Large One, The Attic");
+  await expect.poll(() => label(narrator)).toBe("Small One, The Attic");
+  // Picking a model sends nothing to it.
+  expect(asked).toHaveLength(0);
+
+  await page.getByRole("radio", { name: "The narrator plays everyone" }).check();
+  await marta(page).click();
+  await expect(page.getByText("so its AI writes for them too")).toBeVisible();
+});

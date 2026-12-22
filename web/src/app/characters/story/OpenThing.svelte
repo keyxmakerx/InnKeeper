@@ -21,6 +21,7 @@
   import UsageField from "../../../ui/UsageField.svelte";
   import type { Assistant } from "./assistant.svelte";
   import GoesTo from "./GoesTo.svelte";
+  import ModelField from "./ModelField.svelte";
   import type { StoryPage } from "./page.svelte";
   import {
     adjust,
@@ -244,6 +245,21 @@
     {/if}
     {#if member && piece.voice}
       {const voice = $derived(piece.voice)}
+      <SideBlock title="AI model">
+        {#snippet undo()}{@render back("model", "the AI model")}{/snippet}
+        {#if story.narrator.style === "voices_everyone"}
+          <p class="mut">The narrator plays everyone here, so its AI writes for them too.</p>
+        {:else}
+          <ModelField
+            {page}
+            models={assistant.models}
+            label="Speaks through"
+            voice={{ character: id }}
+            value={member.voice.model}
+            onchange={(model) => setMember("model", { voice: { ...member.voice, model } })}
+          />
+        {/if}
+      </SideBlock>
       <SideBlock title="How much they say">
         {#snippet undo()}{@render back("voice", "how much they say")}{/snippet}
         <Segments

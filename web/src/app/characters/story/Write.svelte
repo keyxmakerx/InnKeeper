@@ -37,6 +37,7 @@
   import { Assistant } from "./assistant.svelte";
   import FromCollection from "./FromCollection.svelte";
   import GoesTo from "./GoesTo.svelte";
+  import ModelField from "./ModelField.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
   import { NotAPicture, Pictures, redraw } from "../pictures.svelte";
@@ -553,6 +554,15 @@
       {/if}
       {#if styleName !== "none"}
         <div class="steps">
+          <ModelField
+            {page}
+            {models}
+            label="The narrator writes with"
+            voice="narrator"
+            value={story.narrator_voice.model}
+            onchange={(model) =>
+              page.edit("narrator", { narrator_voice: { ...story.narrator_voice, model } })}
+          />
           <TextArea
             label="How the narrator tells it"
             hint="Added to InnKeeper's own instructions. Only the narrator reads it."
@@ -568,6 +578,14 @@
     <PagePart id="writes" title="How it writes">
       {#snippet action()}{@render back("writes", "how it writes")}{/snippet}
       <div class="writes">
+        <ModelField
+          {page}
+          {models}
+          label="AI model of this story"
+          about="For everyone who has none of their own."
+          value={story.voice.model}
+          onchange={(model) => page.edit("writes", { voice: { ...story.voice, model } })}
+        />
         <SettingsForm
           {rows}
           {inherited}
@@ -583,6 +601,24 @@
             (text) =>
               page.edit("writes", { note: text ? { below: 4, ...story.note, text } : null }, true)
           }
+        />
+        <ModelField
+          {page}
+          {models}
+          label="Answers outside of the story"
+          about="When you ask something out of character."
+          voice="outside"
+          value={story.outside_voice.model}
+          onchange={(model) => page.edit("writes", { outside_voice: { ...story.outside_voice, model } })}
+        />
+        <ModelField
+          {page}
+          {models}
+          label="Works in the background"
+          about="Writes memories and keeps the Ledger. A small and cheap one is often enough."
+          voice="narrator"
+          value={story.background_model}
+          onchange={(background_model) => page.edit("writes", { background_model })}
         />
       </div>
     </PagePart>
@@ -672,6 +708,10 @@
   }
   .notices .row {
     margin-top: 8px;
+  }
+  .steps:not(.row) {
+    display: grid;
+    gap: 18px;
   }
   .steps {
     margin-top: 18px;
