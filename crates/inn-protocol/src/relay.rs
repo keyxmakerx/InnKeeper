@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Accepts, Private, ReasoningEffort};
+use crate::{Accepts, ModelPurpose, Private, ReasoningEffort};
 
 /// The request formats InnKeeper can speak.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -127,7 +127,7 @@ pub struct ChatRequest {
     #[serde(default)]
     #[ts(as = "Option<u32>", optional)]
     pub repeats: u32,
-    /// Holds the reply to short answers instead of free text: up to 4 questions,
+    /// Holds the reply to short answers instead of free text: up to 16 questions,
     /// each with this many answers to pick from, 2 to 64. The messages must
     /// number the answers from 1, and ask for them the way the format does:
     /// `{"a":"2","b":"1"}`, one letter for each question. Not every model keeps
@@ -155,6 +155,7 @@ pub struct OfferedModel {
     /// claimed by the admin.
     pub local: bool,
     pub name: String,
+    pub purpose: ModelPurpose,
     /// How much it can read at once, if known.
     pub context_tokens: Option<u32>,
     /// The admin says the service permits explicit content.

@@ -1,5 +1,8 @@
 import type { Accepts } from "../../protocol/Accepts";
 import type { ChatEvent } from "../../protocol/ChatEvent";
+import type { Decided } from "../../protocol/Decided";
+import type { ModelPurpose } from "../../protocol/ModelPurpose";
+import type { Question } from "../../protocol/Question";
 import { core } from "./core";
 import { AiError } from "./problem";
 import { isLocal, isOurs, type OwnService, originOf, tidyAddress } from "./service";
@@ -15,6 +18,8 @@ interface Call {
 export interface ModelInfo {
   id: string;
   name: string;
+  /** A writer, unless it says something else. */
+  purpose?: ModelPurpose;
   context_tokens: number | null;
 }
 
@@ -23,6 +28,8 @@ const MAX_FAILURE_BYTES = 64 * 1024;
 const MAX_LIST_BYTES = 8 * 1024 * 1024;
 const LIST_TIME = 60_000;
 const REPLY_TIME = 15 * 60_000;
+const DECISION_TIME = 2 * 60_000;
+const MAX_DECISION_BYTES = 1024 * 1024;
 
 /** Streams a reply straight from the user's own service. Our server is not involved. */
 export async function* streamOwn(
@@ -54,6 +61,31 @@ export async function* streamOwn(
     silence.stop();
     whole.stop();
     reader.free();
+  }
+}
+
+/** Asks the user's own service directly. */
+export async function decideOwn(
+  service: OwnService,
+  state: string,
+  questions: Question[],
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<Decided> {
+  checkAgreed(readers, { own: service.id });
+  const { decideCall, readDecisions } = await core();
+  const json = toJson(service);
+  const asked = JSON.stringify(questions);
+  const request = readable(() => decideCall(json, state, asked));
+  const time = limitTime(DECISION_TIME, signal);
+  try {
+    const response = await call(request, time.signal);
+    const body = await readAll(response, MAX_DECISION_BYTES, time.signal);
+    const decided = body && readDecisions(asked, body);
+    if (decided === undefined) throw new AiError("service_failed");
+    return JSON.parse(decided) as Decided;
+  } finally {
+    time.stop();
   }
 }
 

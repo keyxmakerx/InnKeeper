@@ -2,9 +2,11 @@
 
 use serde_json::{Map, Value, json};
 
-const QUESTIONS: [&str; 4] = ["a", "b", "c", "d"];
+const QUESTIONS: [&str; 16] = [
+    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
+];
 
-/// Whether this can be asked: up to 4 questions, with 2 to 64 answers each.
+/// Whether this can be asked: up to 16 questions, with 2 to 64 answers each.
 pub fn choices_fit(choices: &[u8]) -> bool {
     choices.len() <= QUESTIONS.len() && choices.iter().all(|count| (2..=64).contains(count))
 }
@@ -94,7 +96,7 @@ mod tests {
 
     #[test]
     fn odd_lists_are_noticed() {
-        assert!(choices_fit(&[]) && choices_fit(&[2, 64, 8, 3]));
-        assert!(!choices_fit(&[1]) && !choices_fit(&[65]) && !choices_fit(&[2; 5]));
+        assert!(choices_fit(&[]) && choices_fit(&[2, 64, 8, 3]) && choices_fit(&[2; 16]));
+        assert!(!choices_fit(&[1]) && !choices_fit(&[65]) && !choices_fit(&[2; 17]));
     }
 }

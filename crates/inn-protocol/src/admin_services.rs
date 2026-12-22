@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Private, ProviderKind, RelayErrorCode};
+use crate::{ModelPurpose, Private, ProviderKind, RelayErrorCode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -81,6 +81,8 @@ pub struct ModelSettings {
     pub model: String,
     /// The name users see. At most 60 characters.
     pub name: String,
+    /// Decides where it can be picked, and which requests it takes.
+    pub purpose: ModelPurpose,
     /// How much it can read at once, if known.
     pub context_tokens: Option<u32>,
     /// The service permits explicit content.
@@ -122,5 +124,7 @@ pub struct AvailableModel {
     /// What goes in [`ModelSettings::model`].
     pub model: String,
     pub name: String,
+    /// As far as the service says. Most do not.
+    pub purpose: ModelPurpose,
     pub context_tokens: Option<u32>,
 }

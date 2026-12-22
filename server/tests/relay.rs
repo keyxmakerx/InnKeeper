@@ -19,7 +19,7 @@ use common::{
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
 use inn_protocol::{
-    ChatEvent, ErrorCode, FinishReason, OfferedModel, ProviderKind, RelayErrorCode,
+    ChatEvent, ErrorCode, FinishReason, ModelPurpose, OfferedModel, ProviderKind, RelayErrorCode,
 };
 use innkeeper_server::{
     error::ApiError,
@@ -210,6 +210,7 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
             service_name: "Home server".into(),
             local: true,
             name: "The small".into(),
+            purpose: ModelPurpose::Chat,
             context_tokens: Some(8192),
             explicit_allowed: true,
             accepts: shown.accepts.clone(),

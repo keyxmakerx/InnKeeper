@@ -41,6 +41,10 @@ test.beforeEach(async () => {
       response.end(JSON.stringify({ data: models }));
       return;
     }
+    if (request.url?.endsWith("/systemone")) {
+      response.end(JSON.stringify({ answers: { q1: { type: "noul", noul: 0.9 } } }));
+      return;
+    }
     response.write('data: {"choices":[{"delta":{"content":"Come "}}]}\n\n');
     response.write('data: {"choices":[{"delta":{"content":"in"},"finish_reason":"stop"}]}\n\n');
     response.end("data: [DONE]\n\n");
@@ -110,6 +114,7 @@ const offered = {
   service_name: "Home server",
   local: true,
   name: "House model",
+  purpose: "chat",
   context_tokens: null,
   explicit_allowed: true,
   accepts: { settings: [], tools: true, tools_note: null },
@@ -152,6 +157,14 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await picker.selectOption({ label: "small, Ollama" });
     await page.reload();
     await expect(picker.locator("option:checked")).toHaveText("small, Ollama");
+
+    // One that only directs scenes writes nothing, so it is no default.
+    await service.getByLabel("What large does").selectOption("Only directs scenes");
+    await expect(picker.locator("option")).toHaveText(["small, Ollama"]);
+    await service.getByRole("button", { name: "Test large" }).click();
+    await expect(service).toContainText("It works.");
+    await expectAccessible(page);
+    await service.getByLabel("What large does").selectOption("Writes");
 
     // A default that is gone is asked for again and not replaced.
     await service.getByRole("button", { name: "Stop using small" }).click();

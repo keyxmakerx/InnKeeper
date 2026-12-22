@@ -1,9 +1,12 @@
 //! Bindings for `inn-providers`. Values cross as JSON text. One that does not
 //! read as what it should be throws the string `bad_input`.
 
-use inn_protocol::{ChatMessage, ChatParams, ProviderKind, SETTINGS, ToolDefinition};
+use inn_protocol::{
+    ChatMessage, ChatParams, Decided, ProviderKind, Question, SETTINGS, ToolDefinition,
+};
 use inn_providers::{
-    Caller, Chat, Service, chat_call, choices_fit, failure, models_call, parse_models, read_choices,
+    Caller, Chat, Decisions, Service, chat_call, choices_fit, decide_call, decision_fits, failure,
+    models_call, parse_models, read_choices, read_decisions,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
@@ -76,6 +79,24 @@ pub fn accepts(service: &str) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = readChoices)]
 pub fn read_choices_from(choices: &[u8], reply: &str) -> Result<String, JsValue> {
     write(&read_choices(choices, reply))
+}
+
+/// `questions` as in a `DecideRequest`.
+#[wasm_bindgen(js_name = decideCall)]
+pub fn decide(service: &str, state: &str, questions: &str) -> Result<String, JsValue> {
+    let (service, questions): (Service, Vec<Question>) = (read(service)?, read(questions)?);
+    if !decision_fits(state, &questions) || service.kind != ProviderKind::OpenaiCompatible {
+        return Err(JsValue::from_str("bad_input"));
+    }
+    write(&decide_call(&service, state, &questions, Caller::Browser))
+}
+
+/// The answers as a `Decided`, or nothing if this is something else.
+#[wasm_bindgen(js_name = readDecisions)]
+pub fn read_decisions_from(questions: &str, body: &[u8]) -> Result<Option<String>, JsValue> {
+    let read = read_decisions(&read::<Vec<Question>>(questions)?, body);
+    let decided = read.map(|Decisions { answers, .. }| Decided::Answered { answers });
+    decided.as_ref().map(write).transpose()
 }
 
 /// The `error` event for a refused request.

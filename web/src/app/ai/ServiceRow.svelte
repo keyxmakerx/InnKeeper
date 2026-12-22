@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import type { ModelPurpose } from "../../protocol/ModelPurpose";
   import Button from "../../ui/Button.svelte";
+  import Choice from "../../ui/Choice.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import IconButton from "../../ui/IconButton.svelte";
-  import { readerOf, stream } from "./index";
+  import { decide, readerOf, stream } from "./index";
   import { type MyService, ownTarget } from "./mine.svelte";
   import ModelFinder from "./ModelFinder.svelte";
   import { listOwnModels, type ModelInfo } from "./own";
@@ -29,8 +31,8 @@
   let removing = $state(false);
   let looking = $state(false);
   let failure = $state.raw<AiError>();
-  /** The model being tested, and what it said once it is done. */
-  let test = $state.raw<{ model: string; answer?: string }>();
+  /** The model being tested, and what to say about it once it is done. */
+  let test = $state.raw<{ model: string; outcome?: string }>();
 
   const local = $derived(isLocal(service.base_url));
   const stop = new AbortController();
@@ -54,8 +56,18 @@
     looking = false;
   }
 
+  const PURPOSES: { value: ModelPurpose; label: string }[] = [
+    { value: "chat", label: "Writes" },
+    { value: "decisions", label: "Only directs scenes" },
+  ];
+
+  function use(model: string, purpose: ModelPurpose) {
+    const models = service.models.map((one) => (one.id === model ? { ...one, purpose } : one));
+    onchange({ ...service, models });
+  }
+
   /** One short message with nothing of the user's in it. */
-  async function say(model: string) {
+  async function say({ id: model, purpose }: ModelInfo) {
     test = { model };
     failure = undefined;
     const target = { own: ownTarget(service, model) };
@@ -66,10 +78,20 @@
     };
     let answer = "";
     try {
+      if (purpose === "decisions") {
+        const question = [{ ask: "Is it raining?" }];
+        const [likely] = await decide(target, "Rain falls.", question, [readerOf(target)], stop.signal);
+        test = { model, outcome: likely ? "It works." : "It gave no answer. Try another model." };
+        return;
+      }
       for await (const event of stream(target, chat, [readerOf(target)], stop.signal)) {
         if (event.type === "delta") answer += event.text;
       }
-      test = { model, answer: answer.trim() };
+      const words = answer.trim();
+      const outcome = words
+        ? `It works. The answer: “${words}”`
+        : "It answered, but with no words. Try another model.";
+      test = { model, outcome };
     } catch (thrown) {
       test = undefined;
       failed(thrown);
@@ -111,11 +133,20 @@
         {#each service.models as model (model.id)}
           <li>
             <span class="model">{model.name}</span>
+            {#if service.kind === "openai_compatible"}
+              <Choice
+                quiet
+                aria-label="What {model.name} does"
+                options={PURPOSES}
+                value={model.purpose ?? "chat"}
+                onchange={(event) => use(model.id, event.currentTarget.value as ModelPurpose)}
+              />
+            {/if}
             <Button
               small
-              busy={test?.model === model.id && test.answer === undefined}
+              busy={test?.model === model.id && !test.outcome}
               aria-label="Test {model.name}"
-              onclick={() => say(model.id)}
+              onclick={() => say(model)}
             >
               Test
             </Button>
@@ -132,12 +163,10 @@
       <p>Pick at least one model to use this service.</p>
     {/if}
     <div role="status">
-      {#if test?.answer}
-        <p class="answer">It works. The answer: “{test.answer}”</p>
-      {:else if test?.answer === ""}
-        <p class="answer">It answered, but with no words. Try another model.</p>
+      {#if test?.outcome}
+        <p class="answer">{test.outcome}</p>
       {:else if test}
-        <p class="quiet">Asking it to say hello…</p>
+        <p class="quiet">Asking it something short…</p>
       {/if}
     </div>
     {#if failure}<ProblemNote problem={failure} {local} />{/if}

@@ -1,7 +1,9 @@
 import type { ChatEvent } from "../../protocol/ChatEvent";
+import type { Decided } from "../../protocol/Decided";
 import type { ErrorBody } from "../../protocol/ErrorBody";
 import type { ErrorCode } from "../../protocol/ErrorCode";
 import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { Question } from "../../protocol/Question";
 import { AiError, type Problem } from "./problem";
 import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
 
@@ -31,15 +33,7 @@ export async function* streamGlobal(
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
   checkAgreed(readers, { global: model.reader });
-  const response = await ask(
-    "/api/relay/chat",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...chat, model: model.id, reader: model.reader }),
-    },
-    signal,
-  );
+  const response = await post("/api/relay/chat", model, chat, signal);
   const decoder = new TextDecoder();
   let waiting = "";
   for await (const piece of pieces(response, signal)) {
@@ -54,6 +48,33 @@ export async function* streamGlobal(
     }
   }
   throw new AiError("interrupted");
+}
+
+/** Asks a model the admin offers. */
+export async function decideGlobal(
+  model: OfferedModel,
+  state: string,
+  questions: Question[],
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<Decided> {
+  checkAgreed(readers, { global: model.reader });
+  const response = await post("/api/relay/decide", model, { state, questions }, signal);
+  try {
+    return (await response.json()) as Decided;
+  } catch {
+    signal?.throwIfAborted();
+    throw new AiError("interrupted");
+  }
+}
+
+function post(path: string, model: OfferedModel, asked: object, signal?: AbortSignal) {
+  const options = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...asked, model: model.id, reader: model.reader }),
+  };
+  return ask(path, options, signal);
 }
 
 function read(json: string): ChatEvent {

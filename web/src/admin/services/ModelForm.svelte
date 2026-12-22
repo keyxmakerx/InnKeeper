@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import type { ModelPurpose } from "../../protocol/ModelPurpose";
   import type { ServiceInfo } from "../../protocol/ServiceInfo";
   import type { ServiceModel } from "../../protocol/ServiceModel";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SearchField from "../../ui/SearchField.svelte";
+  import Select from "../../ui/Select.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import * as api from "../api";
@@ -38,10 +40,16 @@
 
   let theirs = $state(before?.model ?? "");
   let name = $state(before?.name ?? "");
+  let purpose = $state<ModelPurpose>(before?.purpose ?? "chat");
   let context = $state(String(before?.context_tokens ?? ""));
   let explicit = $state(before?.explicit_allowed ?? false);
   let tools = $state(before?.tools ?? false);
   let enabled = $state(before?.enabled ?? true);
+
+  const PURPOSES: { value: ModelPurpose; label: string }[] = [
+    { value: "chat", label: "Writes the stories" },
+    { value: "decisions", label: "Only directs scenes" },
+  ];
 
   const asking = new Sending();
   const sending = new Sending({ conflict: "This service already has that model here." });
@@ -69,6 +77,7 @@
     theirs = one?.model ?? "";
     // Longer names are cut, because the server takes 60 characters.
     name = one?.name.slice(0, 60) ?? "";
+    purpose = one?.purpose ?? "chat";
     context = String(one?.context_tokens ?? "");
     choosing = false;
   }
@@ -77,6 +86,7 @@
     const settings = {
       model: theirs,
       name,
+      purpose,
       context_tokens: Number(context) || null,
       explicit_allowed: explicit,
       tools,
@@ -143,6 +153,14 @@
         required
         bind:value={theirs}
       />
+      {#if service.settings.kind === "openai_compatible"}
+        <Select
+          label="What it does"
+          hint="A model for directing scenes writes nothing. It only picks who speaks next."
+          options={PURPOSES}
+          bind:value={purpose}
+        />
+      {/if}
       <TextField
         label="How much it can read at once"
         hint="In tokens, such as 32768. Leave it empty if you don’t know."

@@ -21,7 +21,7 @@ reader: string, messages: Array<ChatMessage>, params: ChatParams, tools?: Array<
  */
 repeats?: number, 
 /**
- * Holds the reply to short answers instead of free text: up to 4 questions,
+ * Holds the reply to short answers instead of free text: up to 16 questions,
  * each with this many answers to pick from, 2 to 64. The messages must
  * number the answers from 1, and ask for them the way the format does:
  * `{"a":"2","b":"1"}`, one letter for each question. Not every model keeps

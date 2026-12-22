@@ -1,3 +1,4 @@
+import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { OfferedModel } from "../../protocol/OfferedModel";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Data } from "../data";
@@ -70,24 +71,10 @@ export class Models {
   private queue: Promise<void> = Promise.resolve();
   private readonly unsubscribe: () => void;
 
-  readonly choices: readonly Choice[] = $derived([
-    ...this.services.flatMap((service) =>
-      service.models.map((model) => ({
-        ref: { service: { own: service.id }, model: model.id },
-        target: { own: ownTarget(service, model.id) },
-        context_tokens: model.context_tokens,
-        name: model.name,
-        service: service.name,
-      })),
-    ),
-    ...this.offered.map((model) => ({
-      ref: { service: { global: model.reader }, model: model.id },
-      target: { global: model },
-      context_tokens: model.context_tokens,
-      name: model.name,
-      service: model.service_name,
-    })),
-  ]);
+  /** The models that write. */
+  readonly choices: readonly Choice[] = $derived(this.all("chat"));
+  /** The models that only direct scenes, for `decide`. */
+  readonly deciders: readonly Choice[] = $derived(this.all("decisions"));
 
   /**
    * The model for everything without a choice of its own. A model that was
@@ -116,6 +103,28 @@ export class Models {
     );
   }
 
+  private all(purpose: ModelPurpose): Choice[] {
+    const fits = (model: { purpose?: ModelPurpose }) => (model.purpose ?? "chat") === purpose;
+    return [
+    ...this.services.flatMap((service) =>
+      service.models.filter(fits).map((model) => ({
+        ref: { service: { own: service.id }, model: model.id },
+        target: { own: ownTarget(service, model.id) },
+        context_tokens: model.context_tokens,
+        name: model.name,
+        service: service.name,
+      })),
+    ),
+    ...this.offered.filter(fits).map((model) => ({
+      ref: { service: { global: model.reader }, model: model.id },
+      target: { global: model },
+      context_tokens: model.context_tokens,
+      name: model.name,
+      service: model.service_name,
+    })),
+  ];
+  }
+
   close(): void {
     this.unsubscribe();
   }
@@ -129,7 +138,8 @@ export class Models {
 
   /** The model that was stored, unless it is gone or its service has moved. */
   find(ref: ModelRef): Choice | undefined {
-    return this.choices.find((choice) => sameModel(choice.ref, ref));
+    const same = (choice: Choice) => sameModel(choice.ref, ref);
+    return this.choices.find(same) ?? this.deciders.find(same);
   }
 
   /**

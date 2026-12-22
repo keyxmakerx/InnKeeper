@@ -42,8 +42,12 @@
     typed = "";
   }
 
-  const about = ({ id, name, context_tokens }: ModelInfo) =>
-    [id !== name && id, context_tokens && `reads ${context_tokens.toLocaleString()} tokens`]
+  const about = ({ id, name, purpose, context_tokens }: ModelInfo) =>
+    [
+      id !== name && id,
+      purpose === "decisions" && "only directs scenes",
+      context_tokens && `reads ${context_tokens.toLocaleString()} tokens`,
+    ]
       .filter(Boolean)
       .join(", ");
 </script>

@@ -12,6 +12,7 @@ import {
   accepts,
   type Chat,
   choose,
+  decide,
   isLocal,
   listGlobalModels,
   listOwnModels,
@@ -78,6 +79,7 @@ const offered: OfferedModel = {
   service_name: "Home server",
   local: true,
   name: "The small",
+  purpose: "chat",
   context_tokens: null,
   explicit_allowed: true,
   accepts: { settings: [], tools: true, tools_note: null },
@@ -125,6 +127,66 @@ test("answers from a list come back as numbers", async () => {
   expect(await choose(target, question, [readerOf(target)])).toEqual([2, null]);
   // Refused, then without the list, and the second time without it at once.
   expect(bodies.map((body) => body.includes("response_format"))).toEqual([true, false, false]);
+});
+
+test("a model that directs scenes answers with likelihoods, both ways", async () => {
+  const seen: [string, unknown][] = [];
+  const reply = (url = "") =>
+    url.startsWith("/api")
+      ? { type: "answered", answers: [[0.25, 0.75], null] }
+      : { answers: { q1: { probabilities: { Ash: 0.75, "7": 0.25 } } } };
+  const answer: RequestListener = async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    seen.push([request.url ?? "", JSON.parse(body)]);
+    response.end(JSON.stringify(reply(request.url)));
+  };
+  // A name that is a number would come first in an object of this language.
+  const questions = [
+    { ask: "Who is next?", options: [{ name: "Ash", about: "a guest" }, { name: "7" }] },
+    { ask: "Has it ended?" },
+  ].map((question) => ({ ...question, options: question.options?.toReversed() }));
+  const state = '{"b":1,"a":2}';
+  const mine = { own: own(await serve(answer)) };
+  expect(await problem(decide(mine, state, questions, []))).toEqual(["not_agreed", null]);
+  expect(await problem(decide(mine, state, [], [readerOf(mine)]))).toEqual(["bad_input", null]);
+  expect(await problem(decide({ global: offered }, state, questions, [readerOf(mine)]))).toEqual([
+    "not_agreed",
+    null,
+  ]);
+  expect(seen).toEqual([]);
+  expect(await decide(mine, state, questions, [readerOf(mine)])).toEqual([[0.25, 0.75], null]);
+  server?.close();
+
+  await serveApi(answer);
+  const theirs = { global: offered };
+  expect(await decide(theirs, state, questions, [readerOf(theirs)])).toEqual([[0.25, 0.75], null]);
+  expect(seen.map(([url]) => url)).toEqual(["/systemone", "/api/relay/decide"]);
+  expect(seen[1]![1]).toEqual({
+    model: "m1",
+    reader: READER,
+    state,
+    questions: JSON.parse(JSON.stringify(questions)),
+  });
+});
+
+test("what goes wrong while asking a model that directs scenes is an AiError", async () => {
+  let reply: [number, string] = [200, "<html>"];
+  const address = await serve((_, response) => {
+    response.writeHead(reply[0]).end(reply[1]);
+  });
+  const target = { own: own(address) };
+  const asked = () => problem(decide(target, "Rain.", [{ ask: "Rain?" }], [readerOf(target)]));
+  expect(await asked()).toEqual(["service_failed", null]);
+  reply = [501, '{"error":"not a decision model"}'];
+  expect(await asked()).toEqual(["service_failed", "not a decision model"]);
+  server?.close();
+
+  const theirs = { global: offered };
+  await serveApi((_, response) => response.end('{"type":"failed","code":"timed_out"}'));
+  expect(
+    await problem(decide(theirs, "Rain.", [{ ask: "Rain?" }], [readerOf(theirs)])),
+  ).toEqual(["timed_out", null]);
 });
 
 test.each([
@@ -362,7 +424,7 @@ test("lists the models of a service", async () => {
     response.end(request.url === "/v1/models" ? '{"data":[{"id":"small"}]}' : "<html>");
   });
   expect(await listOwnModels(own(`${address}/v1`))).toEqual([
-    { id: "small", name: "small", context_tokens: null },
+    { id: "small", name: "small", purpose: "chat", context_tokens: null },
   ]);
   expect(await problem(listOwnModels(own(address)))).toEqual(["service_failed", null]);
 });

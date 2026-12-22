@@ -25,7 +25,7 @@ use common::{
     service, set_up_admin, sign_up_body, totp, user,
 };
 use http_body_util::BodyExt;
-use inn_protocol::SEALED_OVERHEAD;
+use inn_protocol::{ProviderKind, SEALED_OVERHEAD};
 use innkeeper_server::{
     auth::{admin, invites},
     logging,
@@ -134,9 +134,35 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             assert!(answer.contains(MARK));
         }
     }
-    let broken = service::request(user, format!("{{\"model\":\"{MARK}\"}}"));
-    inn.app.clone().oneshot(broken).await.unwrap();
-
+    // The small AI that directs a scene. Its answer names what it was given.
+    let named = json!({ "Ash": 0.25, format!("Wren {MARK}"): 0.75 });
+    for (status, reply) in [
+        (
+            200,
+            json!({ "answers": { "q1": { "probabilities": named }, "q2": { "noul": 1 } } }),
+        ),
+        (200, json!({ "broken": MARK })),
+        (400, json!({ "error": MARK })),
+        (400, json!({ "error": { "code": "content_filter" } })),
+    ] {
+        let fake = service::start(status, reply.to_string()).await;
+        let kind = ProviderKind::OpenaiCompatible;
+        let model = service::offer_decider(&inn, kind, &fake.address).await;
+        let body = service::decide_body(&model, MARK);
+        let request = service::request_to("/api/relay/decide", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        let answer = String::from_utf8(answer.to_vec()).unwrap();
+        assert!(fake.last_body().contains(MARK) && !answer.contains(MARK));
+        let answered = reply.get("answers").is_some();
+        assert_eq!(answer.contains("[0.75,0.25]"), answered, "{answer}");
+    }
+    for path in ["/api/relay/chat", "/api/relay/decide"] {
+        let body = format!("{{\"model\":\"{MARK}\"}}");
+        let broken = service::request_to(path, user, body);
+        inn.app.clone().oneshot(broken).await.unwrap();
+    }
     let models = Request::get(format!("/api/relay/models?q={MARK}"))
         .header(header::COOKIE, &user.cookie)
         .body(Body::from(MARK))
@@ -636,7 +662,7 @@ async fn use_services(desk: &mut Browser) {
         "base_url": format!("{}/{EMAIL_MARK}", fake.address),
     });
     let model = json!({
-        "model": EMAIL_MARK, "name": EMAIL_MARK, "context_tokens": null,
+        "model": EMAIL_MARK, "name": EMAIL_MARK, "purpose": "chat", "context_tokens": null,
         "explicit_allowed": true, "tools": true, "enabled": true,
     });
     let mut bad = settings.clone();

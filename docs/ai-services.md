@@ -61,7 +61,6 @@ its address, key and the models the person picked. The default model is in a
 - A default that is gone is asked for again. It is never replaced by itself.
 - OpenRouter's usual list of models is public and says nothing about the key, so we
   ask for `/models/user`, which needs it.
-
 - Answers are limited as on our server: 64 KB for a failure, 8 MB and one minute for
   the list of models, 15 minutes for a reply.
 - **Ollama with its MLX engine**, so on a Mac, keeps conversations on disk for
@@ -128,6 +127,36 @@ Ollama, llama.cpp, KoboldCpp, LM Studio and vLLM.
 - A model that refuses the schema is asked once more without it.
 - Gemini's documents disagree about the names of the fields. `responseMimeType`
   with `responseJsonSchema` is what a real request accepted on 22 December 2026.
+
+## Models that only decide
+
+A few small models write nothing. They get a text and questions, and answer with
+how likely each option is. That suits directing a scene: one short request, no
+words to check, and a second choice when the first is not sure. `decide` in the
+app asks them, through `POST /api/relay/decide` for a global one.
+
+The format is `POST /v1/systemone`, spoken by
+[Ollama](https://docs.ollama.com/api/systemone), llama.cpp,
+[LM Studio](https://lmstudio.ai/docs/developer/jev-compat/systemone) and
+[OpenRouter](https://openrouter.ai/docs/api/api-reference/systemone/submit-a-system-one-request)
+beside the OpenAI format, under the same address and key. So it is no kind of
+service. `ModelPurpose` says it of a model, and each request takes only models of
+its purpose.
+
+- OpenRouter's list tells which models only decide, once asked for them
+  (`output_modalities=text,decisions`). The others do not say, so the person
+  chooses it beside the model.
+- **The order of options and of the parts of the state is kept**, because the
+  model reads them in that order.
+- `choice` gives a likelihood for each option and `noul` the one of yes. We ask no
+  other kind. Anything that is not a number from 0 to 1 counts as no answer.
+- The service's own words never come back for a global model and are never logged:
+  llama.cpp quotes the request in its errors.
+- `cache_prompt` is never sent. With it, llama.cpp keeps the text for the next
+  request.
+- At most 16 questions with 64 options, 512 KB and two minutes. The models read far
+  less, and then the answer is `context_too_long`.
+- OpenRouter gets the same privacy switches as for a chat.
 
 ## Privacy switches
 

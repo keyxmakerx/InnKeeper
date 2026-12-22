@@ -256,6 +256,8 @@ regenerating, swiping between replies, editing and branching share one model.
 **Global services.** `POST /api/relay/chat` takes a normalized request naming a
 model and streams normalized events: `delta`, `reasoning`, `usage`, `done`,
 `error`. The server adds the admin's key, which users never see.
+`POST /api/relay/decide` does the same for models that only choose, and answers
+with numbers.
 
 - The admin enters each address by exact host and port. A private address is
   fine there, because users can never supply one. Redirects are not followed.

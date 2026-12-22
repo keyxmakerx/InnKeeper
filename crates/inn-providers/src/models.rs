@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use inn_protocol::ProviderKind;
+use inn_protocol::{ModelPurpose, ProviderKind};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -12,16 +12,21 @@ pub struct ModelInfo {
     /// What goes in [`Service::model`].
     pub id: String,
     pub name: String,
+    /// As far as the service says. Most do not.
+    pub purpose: ModelPurpose,
     /// How much it can read at once, if the service says.
     pub context_tokens: Option<u32>,
 }
 
 /// Asks which models a service has. It also shows whether the key works, at no
 /// cost. OpenRouter's usual list is public, so this asks for the one that belongs
-/// to the key. That one also leaves out what the account's own settings rule out.
+/// to the key. That one also leaves out what the account's own settings rule out,
+/// and lists only writers unless asked for more.
 pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
     let path = match service.kind {
-        ProviderKind::OpenaiCompatible if service.is_at("openrouter.ai") => "/models/user",
+        ProviderKind::OpenaiCompatible if service.is_at("openrouter.ai") => {
+            "/models/user?output_modalities=text,decisions"
+        }
         ProviderKind::OpenaiCompatible => "/models",
         ProviderKind::Anthropic => "/v1/models?limit=1000",
         ProviderKind::Gemini => "/models?pageSize=1000",
@@ -58,11 +63,23 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
                 seen.insert(id).then(|| ModelInfo {
                     id: id.to_owned(),
                     name: model[name].as_str().unwrap_or(id).to_owned(),
+                    purpose: purpose(model),
                     context_tokens: model[context].as_u64().and_then(|n| n.try_into().ok()),
                 })
             })
             .collect(),
     )
+}
+
+/// Only OpenRouter tells what comes out of a model.
+fn purpose(model: &Value) -> ModelPurpose {
+    let outputs = model["architecture"]["output_modalities"].as_array();
+    let decides = |outputs: &Vec<Value>| outputs.iter().any(|kind| kind == "decisions");
+    if outputs.is_some_and(decides) {
+        ModelPurpose::Decisions
+    } else {
+        ModelPurpose::Chat
+    }
 }
 
 /// Gemini lists embedding models beside the others. The rest do not say.
@@ -81,6 +98,7 @@ mod tests {
         ModelInfo {
             id: id.into(),
             name: name.into(),
+            purpose: ModelPurpose::Chat,
             context_tokens,
         }
     }
@@ -122,6 +140,16 @@ mod tests {
             parse_models(ProviderKind::OpenaiCompatible, twice).unwrap(),
             [info("small", "Small", None), info("large", "large", None)]
         );
+    }
+
+    #[test]
+    fn a_model_that_only_decides_is_told_apart() {
+        let router = br#"{"data":[
+            {"id":"a/b","architecture":{"output_modalities":["text"]}},
+            {"id":"a/c","architecture":{"output_modalities":["decisions"]}}]}"#;
+        let models = parse_models(ProviderKind::OpenaiCompatible, router).unwrap();
+        let purposes: Vec<_> = models.iter().map(|model| model.purpose).collect();
+        assert_eq!(purposes, [ModelPurpose::Chat, ModelPurpose::Decisions]);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! A user names a model by its id and nothing else, so no user can choose an
 //! address for this server to contact.
 
+mod decide;
 mod seal;
 pub mod services;
 mod stream;
@@ -21,7 +22,7 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::stream::poll_fn;
-use inn_protocol::{ChatRequest, ErrorCode, OfferedModel, RelayErrorCode};
+use inn_protocol::{ChatRequest, Decided, ErrorCode, ModelPurpose, OfferedModel, RelayErrorCode};
 use inn_providers::{
     Caller, Chat, HttpCall, Method, ModelInfo, chat_call, choices_fit, models_call, parse_models,
 };
@@ -31,7 +32,7 @@ use tokio::{sync::mpsc, task::spawn_blocking, time::timeout};
 use uuid::Uuid;
 
 use crate::{AppState, auth::CurrentUser, error::ApiError};
-use usage::Limits;
+use usage::{Limits, Turn};
 
 /// More than any model can read as plain text today.
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
@@ -93,10 +94,16 @@ impl fmt::Debug for Relay {
 
 /// Routes below `/api/relay`.
 pub fn api() -> Router<AppState> {
-    Router::new().route("/models", get(models)).route(
-        "/chat",
-        post(chat).layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
-    )
+    Router::new()
+        .route("/models", get(models))
+        .route(
+            "/chat",
+            post(chat).layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
+        )
+        .route(
+            "/decide",
+            post(decide).layer(DefaultBodyLimit::max(decide::MAX_REQUEST_BYTES)),
+        )
 }
 
 async fn models(
@@ -106,17 +113,15 @@ async fn models(
     Ok(Json(services::offered(&state.db, &state.secret).await?))
 }
 
-/// Answers with a stream of `ChatEvent`, one per server-sent event. Once the
-/// stream has begun, problems arrive as its last event.
-async fn chat(
-    user: CurrentUser,
-    State(state): State<AppState>,
+/// Holds a place for the user and reads what they send. In this order, so that
+/// waiting uploads and refused requests count too.
+async fn receive(
+    user: Uuid,
+    state: &AppState,
     request: Request,
-) -> Result<Response, ApiError> {
-    // Before the body is read, so that waiting uploads and refused requests
-    // count too.
-    let turn = state.relay.limits.start(user.id)?;
-    let body = timeout(UPLOAD_TIMEOUT, Bytes::from_request(request, &state))
+) -> Result<(Turn, Bytes), ApiError> {
+    let turn = state.relay.limits.start(user)?;
+    let body = timeout(UPLOAD_TIMEOUT, Bytes::from_request(request, state))
         .await
         .map_err(|_| ApiError(ErrorCode::BadRequest))?
         .map_err(|problem| {
@@ -126,10 +131,36 @@ async fn chat(
                 _ => ErrorCode::BadRequest,
             })
         })?;
+    Ok((turn, body))
+}
+
+async fn decide(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Json<Decided>, ApiError> {
+    let (turn, body) = receive(user.id, &state, request).await?;
+    Ok(Json(decide::run(state, user.id, turn, body).await?))
+}
+
+/// Answers with a stream of `ChatEvent`, one per server-sent event. Once the
+/// stream has begun, problems arrive as its last event.
+async fn chat(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let (turn, body) = receive(user.id, &state, request).await?;
     let request = apart(move || read(&body)).await??;
     usage::check_allowance(&state.db, user.id).await?;
-    let (service_id, service) =
-        services::for_model(&state.db, &state.secret, request.model, request.reader).await?;
+    let (service_id, service) = services::for_model(
+        &state.db,
+        &state.secret,
+        request.model,
+        request.reader,
+        ModelPurpose::Chat,
+    )
+    .await?;
     let (service, call) = apart(move || {
         let chat = Chat {
             messages: &request.messages,

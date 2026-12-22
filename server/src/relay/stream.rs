@@ -20,7 +20,7 @@ const STEP: Duration = Duration::from_millis(100);
 /// A quiet connection gets a comment, so that proxies keep it open.
 const QUIET_STEPS: u32 = 150;
 const MAX_DURATION: Duration = Duration::from_secs(15 * 60);
-const MAX_ERROR_BYTES: usize = 64 * 1024;
+pub(super) const MAX_ERROR_BYTES: usize = 64 * 1024;
 
 pub(super) async fn run(
     state: AppState,
@@ -226,7 +226,7 @@ fn join(so_far: &mut Private<String>, text: &Private<String>) {
     *so_far = joined.into();
 }
 
-fn estimate(bytes: usize) -> u32 {
+pub(super) fn estimate(bytes: usize) -> u32 {
     (bytes / 4).try_into().unwrap_or(u32::MAX)
 }
 

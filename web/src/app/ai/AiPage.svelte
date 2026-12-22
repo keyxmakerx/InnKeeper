@@ -117,7 +117,7 @@
           <li>
             <strong>{model.name}</strong>
             <span class="quiet">
-              {model.service_name}{model.local ? ", run by whoever runs this server" : ""}
+              {model.service_name}{model.purpose === "decisions" ? ", only directs scenes" : ""}{model.local ? ", run by whoever runs this server" : ""}
             </span>
           </li>
         {/each}

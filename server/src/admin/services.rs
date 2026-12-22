@@ -124,6 +124,7 @@ async fn available(
                     .map(|model| AvailableModel {
                         model: model.id,
                         name: model.name,
+                        purpose: model.purpose,
                         context_tokens: model.context_tokens,
                     })
                     .collect(),
@@ -170,6 +171,7 @@ fn shown(model: services::ModelSettings) -> ModelSettings {
     ModelSettings {
         model: model.model,
         name: model.name,
+        purpose: model.purpose.0,
         context_tokens: model.context_tokens,
         explicit_allowed: model.explicit_allowed,
         tools: model.tools,
@@ -192,6 +194,7 @@ fn checked_model(settings: ModelSettings) -> Result<services::ModelSettings, Api
     Ok(services::ModelSettings {
         model: line(&settings.model, LONGEST_MODEL)?,
         name: line(&settings.name, LONGEST_NAME)?,
+        purpose: services::Purpose(settings.purpose),
         context_tokens: settings.context_tokens,
         explicit_allowed: settings.explicit_allowed,
         tools: settings.tools,
