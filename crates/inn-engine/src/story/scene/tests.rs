@@ -1334,7 +1334,7 @@ fn an_event_is_told_where_it_began() {
 fn how_strongly_a_trait_shows_is_told_to_whoever_writes_it() {
     let mut story = story();
     let as_written = [Audience::Narrator, wren()].map(|voice| sent(&story, voice));
-    let hint = "This is a tendency, not a mood. In most replies it does not show.";
+    let hint = "Seldom seen, only when something really brings it out:\n";
     for (at, shows) in [Shows::Hint, Shows::Noticeable, Shows::Strong]
         .into_iter()
         .enumerate()
@@ -1342,9 +1342,13 @@ fn how_strongly_a_trait_shows_is_told_to_whoever_writes_it() {
         story.characters[0].sections[1].shows = Some(shows);
         for (voice, before) in [Audience::Narrator, wren()].into_iter().zip(&as_written) {
             let text = sent(&story, voice);
+            let own = format!("{hint}Wren-Character.\nIn everyday talk Wren is easy company");
+            assert_eq!(text.contains(&own), at == 0);
             assert_eq!(text.contains(hint), at == 0);
-            // The one new line stands right below the text.
-            let (above, below) = text.split_once("Wren-Character.\nThis ").unwrap();
+            assert!(!text.contains("{{char}}"));
+            // Nothing else changes.
+            let text = text.replace(hint, "");
+            let (above, below) = text.split_once("Wren-Character.\n").unwrap();
             let below = below.split_once('\n').unwrap().1;
             assert_eq!(&format!("{above}Wren-Character.\n{below}"), before);
         }
@@ -1355,7 +1359,7 @@ fn how_strongly_a_trait_shows_is_told_to_whoever_writes_it() {
     story.characters[0] = piece;
     holds(
         &sent(&story, Audience::Narrator),
-        &["Birdie is otherwise ordinary company"],
+        &["In everyday talk Birdie is easy company"],
     );
 
     // Not for others, nor before there is a text, nor without a voice.
@@ -1376,7 +1380,7 @@ fn how_strongly_a_trait_shows_is_told_to_whoever_writes_it() {
     story.characters[3].sections[1].shows = Some(Shows::Strong);
     let text = sent(&story, Audience::Narrator);
     holds(&text, &["Sam-Character"]);
-    lacks(&text, &["This shows often"]);
+    lacks(&text, &["the first thing anybody notices"]);
 }
 
 #[test]

@@ -597,7 +597,7 @@ impl<'a> Telling<'a> {
                 let title = if several { title } else { String::new() };
                 let text = section.text.expose().trim();
                 let text = match self.how_it_shows(piece, section) {
-                    Some(line) => format!("{text}\n{line}"),
+                    Some((above, below)) => format!("{above}{text}\n{below}"),
                     None => text.to_owned(),
                 };
                 match format!("{title}{secret}").trim() {
@@ -609,20 +609,20 @@ impl<'a> Telling<'a> {
         (!parts.is_empty()).then(|| parts.join("\n"))
     }
 
-    /// Only for an AI that writes for them, so for no persona. Always the same
-    /// below the same section: near the newest message, small models overdo it.
-    fn how_it_shows(&self, piece: &Piece, section: &Section) -> Option<String> {
+    /// Only for an AI that writes for them, so for no persona. What stands above and
+    /// below the section, always the same: near the newest message, small models overdo it.
+    fn how_it_shows(&self, piece: &Piece, section: &Section) -> Option<(String, String)> {
         let mut personas = self.story.roleplay.personas.iter();
         let writes = self.is_own(piece) || self.voice == Audience::Narrator;
         if piece.voice.is_none() || !writes || personas.any(|one| one.id == piece.id) {
             return None;
         }
-        let line = match section.shows? {
-            Shows::Hint => SHOWS_A_HINT,
-            Shows::Noticeable => SHOWS_NOTICEABLY,
-            Shows::Strong => SHOWS_STRONGLY,
+        let (above, below) = match section.shows? {
+            Shows::Hint => (format!("{SHOWS_SELDOM}\n"), SHOWS_A_HINT),
+            Shows::Noticeable => (String::new(), SHOWS_NOTICEABLY),
+            Shows::Strong => (String::new(), SHOWS_STRONGLY),
         };
-        Some(line.replace("{{char}}", called(piece)))
+        Some((above, below.replace("{{char}}", called(piece))))
     }
 
     /// Only names, unless the voice may know more.
@@ -1057,14 +1057,11 @@ fn open_sections(piece: &Piece) -> Vec<Open> {
     open
 }
 
-const SHOWS_A_HINT: &str = "This is a tendency, not a mood. In most replies it does \
-not show. When something in the scene brings it out, let it show in something small. \
-{{char}} is otherwise ordinary company, and treats each person by what is between them.";
-const SHOWS_NOTICEABLY: &str = "This is a tendency, not a mood. Let it colour how \
-{{char}} talks and acts now and then, more when something brings it out, and \
-differently with each person.";
-const SHOWS_STRONGLY: &str = "This shows often and clearly. Even so there are quiet \
-moments, and people with whom {{char}} is different.";
+/// Tried with small models. The first two belong together.
+const SHOWS_SELDOM: &str = "Seldom seen, only when something really brings it out:";
+const SHOWS_A_HINT: &str = "In everyday talk {{char}} is easy company, like most people. But when somebody does something that would bring it out, do not smooth it over: let it show in what {{char}} says, for a moment, and then let it pass. The rest of the time do not write about it at all, not even that it is hidden.";
+const SHOWS_NOTICEABLY: &str = "This is one side of {{char}} among others. It colours some of what {{char}} says and does, and shows plainly when something brings it out. With people {{char}} loves it is softer.";
+const SHOWS_STRONGLY: &str = "This is the first thing anybody notices about {{char}}. Show it clearly in nearly every reply, in what {{char}} says and does. With people {{char}} loves the softer side comes first, and only the edge of this is left.";
 
 /// The name that prompts use.
 fn called(piece: &Piece) -> &str {
