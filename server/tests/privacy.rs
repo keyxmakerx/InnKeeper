@@ -18,7 +18,10 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, Inn, ORIGIN, blob, inn, key, set_up_admin, sign_up_body, totp};
+use common::{
+    Browser, Inn, ORIGIN, blob, inn, key, service, set_up_admin, sign_up_body, totp, user,
+};
+use http_body_util::BodyExt;
 use inn_protocol::SEALED_OVERHEAD;
 use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
@@ -29,6 +32,8 @@ const MARK: &str = "zebra-marker-7731";
 const EMAIL_MARK: &str = "heron-marker-5502";
 /// Inside the sign-in half of a password, and inside an admin's password.
 const PROOF_MARK: &str = "otter-marker-4410";
+/// The admin's key for an AI service.
+const SERVICE_KEY: &str = "sk-walrus-5520";
 
 const ADDRESS: &str = "203.0.113.77";
 
@@ -82,6 +87,45 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             inn.app.clone().oneshot(request).await.unwrap();
         }
     }
+
+    // The relay: a reply, and a refusal, that both quote the prompt.
+    let user = &user(&inn).await;
+    for (status, reply) in [
+        (
+            200,
+            format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{MARK}\"}},\"finish_reason\":\"stop\"}}]}}\n\ndata: [DONE]\n\n"
+            ),
+        ),
+        (200, format!("data: {{\"broken {MARK}\n\n")),
+        (
+            400,
+            format!("{{\"error\":{{\"message\":\"cannot answer: {MARK}\"}}}}"),
+        ),
+        (500, format!("<p>{MARK}</p>")),
+    ] {
+        let fake = service::start(status, reply.clone()).await;
+        let model = service::offer(&inn, &fake, SERVICE_KEY).await;
+        let body = service::chat_body(&model, MARK);
+        let request = service::request(user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        let answer = String::from_utf8(answer.to_vec()).unwrap();
+        // Proves the text really went out and came back.
+        assert!(fake.last_body().contains(MARK));
+        if reply.contains("choices") {
+            assert!(answer.contains(MARK));
+        }
+    }
+    let broken = service::request(user, format!("{{\"model\":\"{MARK}\"}}"));
+    inn.app.clone().oneshot(broken).await.unwrap();
+
+    let models = Request::get(format!("/api/relay/models?q={MARK}"))
+        .header(header::COOKIE, &user.cookie)
+        .body(Body::from(MARK))
+        .unwrap();
+    let response = inn.app.clone().oneshot(models).await.unwrap();
+    assert_eq!(response.status(), 200);
 
     for path in ["/api/health", "/admin/api/health"] {
         let request = Request::builder()
@@ -218,6 +262,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         MARK,
         EMAIL_MARK,
         PROOF_MARK,
+        SERVICE_KEY,
         ADDRESS,
         &ids,
         &id.simple().to_string(),
@@ -238,7 +283,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         let bytes = fs::read(&path).unwrap();
         // An email may be stored. What someone writes may not, and neither may
         // the half of a password that signs in, or a visitor's address.
-        for mark in [MARK, PROOF_MARK, ADDRESS] {
+        for mark in [MARK, PROOF_MARK, SERVICE_KEY, ADDRESS] {
             common::leaks::assert_absent(&path.display().to_string(), &bytes, mark);
         }
     }

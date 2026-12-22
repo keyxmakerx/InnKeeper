@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use inn_protocol::{
     ChatMessage, ChatParams, ChatRole, Private, ProviderKind, ToolCall, ToolDefinition,
 };
@@ -237,6 +239,8 @@ fn spoken(messages: &[ChatMessage]) -> impl Iterator<Item = &ChatMessage> {
 
 struct Turn<'a> {
     user: bool,
+    /// How many of the first blocks are answers of tools.
+    results: usize,
     blocks: Vec<Block<'a>>,
 }
 
@@ -254,7 +258,7 @@ enum Block<'a> {
 fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
     let mut system = String::new();
     let mut turns: Vec<Turn> = Vec::new();
-    let mut calls: Vec<&ToolCall> = Vec::new();
+    let mut calls: HashMap<&str, &ToolCall> = HashMap::new();
     for message in spoken(messages) {
         let text = message.content.expose();
         if message.role == ChatRole::System && turns.is_empty() {
@@ -265,25 +269,29 @@ fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
         if turns.is_empty() && !user {
             turns.push(Turn {
                 user: true,
+                results: 0,
                 blocks: vec![Block::Text(OPENING.to_owned())],
             });
         }
         if turns.last().is_none_or(|turn| turn.user != user) {
             turns.push(Turn {
                 user,
+                results: 0,
                 blocks: Vec::new(),
             });
         }
-        let Some(Turn { blocks, .. }) = turns.last_mut() else {
+        let Some(Turn {
+            blocks, results, ..
+        }) = turns.last_mut()
+        else {
             continue;
         };
         if message.role == ChatRole::Tool {
             // An id may come back in a later step, so the newest call counts.
-            let id = message.tool_call_id.as_deref();
-            if let Some(call) = calls.iter().rfind(|call| Some(call.id.as_str()) == id) {
-                let results = |block: &Block| matches!(block, Block::Result(..));
-                let place = blocks.iter().take_while(|block| results(block)).count();
-                blocks.insert(place, Block::Result(call, text));
+            let id = message.tool_call_id.as_deref().unwrap_or_default();
+            if let Some(call) = calls.get(id) {
+                blocks.insert(*results, Block::Result(call, text));
+                *results += 1;
             }
             continue;
         }
@@ -295,7 +303,12 @@ fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
         }
         if message.role == ChatRole::Assistant {
             blocks.extend(message.tool_calls.iter().map(Block::Call));
-            calls.extend(&message.tool_calls);
+            calls.extend(
+                message
+                    .tool_calls
+                    .iter()
+                    .map(|call| (call.id.as_str(), call)),
+            );
         }
     }
     // An answer without its call leaves nothing behind.
@@ -308,6 +321,7 @@ fn alternate(messages: &[ChatMessage]) -> (String, Vec<Turn<'_>>) {
     if let Some(text) = closing {
         turns.push(Turn {
             user: true,
+            results: 0,
             blocks: vec![Block::Text(text.to_owned())],
         });
     }

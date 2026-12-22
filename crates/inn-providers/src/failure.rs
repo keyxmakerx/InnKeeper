@@ -60,7 +60,7 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
         "refusal",
         "misalignment_policy_violation",
     ]) {
-        return RelayErrorCode::ServiceFailed;
+        return RelayErrorCode::Refused;
     }
     // Waiting does not help an empty account.
     if named(&["insufficient_quota", "credit_balance_exhausted"]) {
@@ -166,7 +166,7 @@ mod tests {
             (
                 403,
                 r#"{"error":{"code":403,"message":"Flagged","metadata":{"error_type":"content_policy_violation"}}}"#,
-                ServiceFailed,
+                Refused,
             ),
             (
                 402,

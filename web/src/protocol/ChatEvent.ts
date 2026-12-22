@@ -8,7 +8,8 @@ import type { ToolCall } from "./ToolCall";
  */
 export type ChatEvent = { "type": "delta", text: string, } | { "type": "reasoning", text: string, } | { "type": "tool_call" } & ToolCall | { "type": "usage", input_tokens: number, output_tokens: number, } | { "type": "done", reason: FinishReason, } | { "type": "error", code: RelayErrorCode, 
 /**
- * The service's own words. For the user's screen only: it can quote
- * the prompt.
+ * The service's own words, which can quote the prompt. For the screen
+ * of the person whose key it is. Global services never send any: their
+ * words can describe the admin's account.
  */
 detail: string | null, };

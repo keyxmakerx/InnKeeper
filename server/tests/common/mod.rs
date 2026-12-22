@@ -2,6 +2,7 @@
 
 pub mod leaks;
 pub mod routes;
+pub mod service;
 
 use std::{
     collections::BTreeMap,
@@ -24,7 +25,9 @@ use innkeeper_server::{
     AppState,
     auth::{Auth, admin, invites},
     config::{Config, Network},
-    db, routers,
+    db,
+    relay::Relay,
+    routers,
     secret::ServerSecret,
 };
 use serde_json::{Value, json};
@@ -98,6 +101,7 @@ pub async fn inn(separate_admin: bool) -> Inn {
         db: db::open(&data_dir).await.unwrap(),
         auth: Auth::new(&config, &secret),
         secret,
+        relay: Relay::new().unwrap(),
         user_storage: config.user_storage,
     };
     let db = state.db.clone();
@@ -108,6 +112,30 @@ pub async fn inn(separate_admin: bool) -> Inn {
         state,
         db,
         dir,
+    }
+}
+
+/// Someone who signed up, with the cookie their browser sends.
+pub struct User {
+    pub id: Uuid,
+    pub cookie: String,
+}
+
+/// Signs up someone new.
+pub async fn user(inn: &Inn) -> User {
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let email = format!("{}@inn.example", Uuid::new_v4());
+    let mut browser = Browser::new(inn);
+    let body = sign_up_body(invite.expose(), &email);
+    let (status, account) = browser.post("/api/auth/sign-up", body).await;
+    assert_eq!(status, 200);
+    User {
+        id: account["account"]["user"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap(),
+        cookie: browser.cookies(),
     }
 }
 
@@ -179,7 +207,8 @@ impl Browser {
         self.send(Method::PUT, path, Some(body)).await
     }
 
-    fn cookies(&self) -> String {
+    /// The cookies as one header.
+    pub fn cookies(&self) -> String {
         let pairs: Vec<_> = self
             .cookies
             .iter()

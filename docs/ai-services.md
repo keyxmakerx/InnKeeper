@@ -36,6 +36,21 @@ documentation and are not recordings.
   would send the text to a model the user did not pick.
 - **The key is never in the address.** Gemini's examples put it there.
 
+## Calls straight from the browser
+
+OpenAI, OpenRouter, xAI, Anthropic and Gemini all let a web page call them: they
+answer the browser's question beforehand (the CORS preflight) with a yes for our
+headers. Checked on 21 December 2026 without an account. At OpenAI, OpenRouter
+and xAI we also checked that the page may read the answer to a wrong key. Local
+programs have to be told the address of this site first, such as with
+`OLLAMA_ORIGINS`.
+
+## Errors
+
+People see a service's own words only for their own services. For a global one
+they get the code alone, because the words can name the admin's organisation,
+credit, email address, network or part of the key.
+
 ## Tool calls
 
 Nothing here or on the server runs a tool. A finished call comes out as one
@@ -60,3 +75,47 @@ event, and the browser decides what to do with it.
 | OpenAI, Gemini | `store: false`, always |
 | OpenRouter | `provider.zdr: true` and `data_collection: "deny"`. Always for global services. Users can turn it off for their own, because it hides some models |
 | Others | No such switch in the request. What they keep is set by the account |
+
+Where a screen describes the switch, it says: "Not stored after the reply, apart
+from a short-lived cache in memory." More would not be true:
+
+- OpenRouter counts [caching in memory](https://openrouter.ai/docs/features/zdr)
+  as not keeping the text, so it happens with the switch on. It notes that Google
+  is stricter about that word.
+- With `zdr` on, OpenRouter still uses what it calls Safety Retention services if
+  the settings of the account allow them. So the owner of the account decides
+  this too, and the admin and account screens should say so.
+
+## Who may read a roleplay
+
+Every roleplay lists the services allowed to read it, and the app's one sending
+function refuses all others. A user's own service is named by the origin of its
+address. A global one is named by `OfferedModel.reader`, which changes when the
+admin points the service at another computer, so the user is asked again. The
+server compares it once more before it sends anything.
+
+The path is not part of the origin. If a gateway picks the company by its path,
+the admin should enter each path as a service of its own, and the admin screen
+should say so.
+
+This cannot catch an admin who runs a program at the same address that passes
+the text on to somebody else.
+
+## Prompt caching
+
+Not used yet. From the documentation of
+[Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+and [OpenRouter](https://openrouter.ai/docs/guides/best-practices/prompt-caching.md),
+not measured:
+
+- **Anthropic** caches only what is marked. Reading a repeated opening costs 5%
+  of the input price on Opus and Sonnet 5.5 and 5.6, 10% on most older models.
+  Storing it costs 125% for 5 minutes or 200% for an hour. It keeps a hash of the
+  opening for that time, apart for each organisation, and lists the feature as
+  eligible for zero retention.
+- **OpenRouter**: OpenAI, Gemini 2.5 and later, DeepSeek and Grok cache by
+  themselves. Claude and Qwen need a mark. Its page on retention speaks only of
+  the first kind. It also remembers for 10 minutes which provider served a chat,
+  by a hash of its first messages.
+- The opening must stay the same to the letter. Lore placed near the top breaks
+  it, and then storing costs more than it saves.

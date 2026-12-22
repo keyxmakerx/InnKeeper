@@ -14,7 +14,9 @@ use innkeeper_server::{
     config::Config,
     db,
     error::ApiError,
-    files, logging, routers,
+    files, logging,
+    relay::Relay,
+    routers,
     secret::ServerSecret,
 };
 use tokio::net::TcpListener;
@@ -94,6 +96,7 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
         db: db::open(&config.data_dir).await?,
         auth: Auth::new(config, &secret),
         secret,
+        relay: Relay::new()?,
         user_storage: config.user_storage,
     })
 }

@@ -104,6 +104,9 @@ pub struct ChatRequest {
     /// A model the admin offers. A user's own services never come through the
     /// server: the browser calls them itself.
     pub model: Uuid,
+    /// The [`OfferedModel::reader`] the user agreed to. If the model has moved
+    /// to another service since, the answer is `conflict` and nothing is sent.
+    pub reader: Uuid,
     pub messages: Vec<ChatMessage>,
     #[serde(default)]
     pub params: ChatParams,
@@ -113,12 +116,20 @@ pub struct ChatRequest {
 }
 
 /// A model the admin offers to everyone. `GET /api/relay/models` answers a list
-/// of these. Where it runs and whose key pays for it are not included.
+/// of these. The address of the service and the key are not included.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct OfferedModel {
     /// What goes in [`ChatRequest::model`].
     pub id: Uuid,
+    /// Stands for the service that reads the text. The same for all models on
+    /// one service, and new when the admin points it at another computer.
+    pub reader: Uuid,
+    /// The admin's name for that service, such as "OpenRouter".
+    pub service_name: String,
+    /// It runs on this server's own network. Worked out from the address, not
+    /// claimed by the admin.
+    pub local: bool,
     pub name: String,
     /// How much it can read at once, if known.
     pub context_tokens: Option<u32>,
@@ -153,8 +164,9 @@ pub enum ChatEvent {
     },
     Error {
         code: RelayErrorCode,
-        /// The service's own words. For the user's screen only: it can quote
-        /// the prompt.
+        /// The service's own words, which can quote the prompt. For the screen
+        /// of the person whose key it is. Global services never send any: their
+        /// words can describe the admin's account.
         #[ts(as = "Option<String>")]
         detail: Option<Private<String>>,
     },
@@ -182,6 +194,8 @@ pub enum RelayErrorCode {
     BadCredentials,
     RateLimited,
     ContextTooLong,
+    /// The service's content rules do not allow this chat.
+    Refused,
     ServiceFailed,
 }
 
@@ -201,6 +215,7 @@ mod tests {
 
         let request = ChatRequest {
             model: Uuid::nil(),
+            reader: Uuid::nil(),
             messages: vec![ChatMessage {
                 tool_calls: vec![call.clone()],
                 ..ChatMessage::new(ChatRole::Assistant, "MARKER hello")

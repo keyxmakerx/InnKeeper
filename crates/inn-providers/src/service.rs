@@ -116,6 +116,8 @@ impl Service {
         let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
         let name = authority.rsplit('@').next().unwrap_or_default();
         let name = name.split(':').next().unwrap_or_default();
+        // A dot at the end names the same computer.
+        let name = name.strip_suffix('.').unwrap_or(name);
         name.strip_suffix(host)
             .is_some_and(|before| before.is_empty() || before.ends_with('.'))
     }
@@ -164,6 +166,7 @@ mod tests {
             "https://OpenRouter.ai:443/api/v1",
             "https://www.openrouter.ai",
             "https://user@openrouter.ai/",
+            "https://openrouter.ai./api/v1",
         ] {
             assert!(at(yes), "{yes}");
         }
