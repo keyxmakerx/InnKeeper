@@ -218,6 +218,12 @@ Requests the page makes by itself, such as sync, carry `x-innkeeper-background:
 Every query is scoped by the signed-in user in one shared function. Handlers do
 not write their own `WHERE user_id`.
 
+**Large uploads.** Every route that takes more than 64 KB reads its body through
+`server/src/uploads.rs`. It finds out who the user is first, then waits up to 60
+seconds for a place, and gives the body 60 seconds to arrive. A user has two
+places. The server has 16 for raw bytes and 6 for JSON, which takes many times
+its size in memory while it is read.
+
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
 
@@ -345,6 +351,11 @@ and users can connect their own, which the browser calls directly.
 - Admins can invite, disable and delete users, clear a user's second factor, set
   allowances, and manage global services and email. They cannot unlock content,
   impersonate anyone, or attach a new unlock method.
+- Guessing passwords and codes gets slower with every failure, counted by
+  account, by browser and by address, and is never answered with a lock. A
+  browser that has signed in before has its own count, so a stranger cannot keep
+  the owner out of it. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
+  names the proxy that reports them, and they stay in memory.
 - Global API keys are encrypted at rest with the server secret, and are never
   shown again after saving. The secret is a file on its own volume, to be backed
   up apart from the database.
@@ -401,12 +412,20 @@ setting:
   flowing scenes and costs less.
 - **No narrator.** Only characters speak.
 
-Turn orders are natural (named characters first, then by talkativeness and
-importance), list, pooled, and manual. Tapping a portrait makes that character
-speak next. Beside a cast the narrator speaks when needed (a new scene, a
-running event, or nobody present to answer), first in each round, last in each
-round, or only when asked. "When needed" is the default. It is told not to write
-for characters who have their own voice, nor for the user.
+There are four turn orders:
+
+- **Natural** **[default]**: named characters first, then by talkativeness and
+  importance.
+- **Turn by turn** (`list`): everyone on stage speaks once, in an order the user
+  can arrange, and then it is the user's turn.
+- **Random order** (`pooled`): everyone once for each message, in random order.
+- **I choose** (`manual`): nobody speaks until the user picks someone.
+
+Tapping a portrait makes that character speak next, in every order. Beside a
+cast the narrator speaks when needed (a new scene, a running event, or nobody
+present to answer), first in each round, last in each round, or only when asked.
+"When needed" is the default. It is told not to write for characters who have
+their own voice, nor for the user.
 
 A message records who wrote it (the user, a character, or the narrator) and who
 was present. Beside a cast, a character's model is only sent the messages that
@@ -422,7 +441,8 @@ Characters answer each other without the user, and always stop by themselves.
 
 - **After the user's message** up to 3 replies follow **[default]**, set for
   each roleplay from 1 to 10. With 1, only one of them answers. This is
-  `Turns.most`.
+  `Turns.most`. Turn by turn does not use it: there, a round is as long as the
+  number of speakers, 30 at most.
 - **"Let them talk"** starts a longer stretch without a message from the user,
   10 replies **[default]** and at most 30. The user picks the number at the
   button. It is never part of a shared or copied scene.
@@ -433,8 +453,8 @@ Characters answer each other without the user, and always stop by themselves.
 **A pause before each next reply** gives the user time to read and to cut in.
 The next speaker is shown as typing for 3 seconds **[default]**, which the user
 can set from 0 to 15. The request goes out only after the pause, so cutting in
-during it costs nothing. The first answer to the user's own message has no
-pause. With reduced motion the sign is plain text, and a screen reader hears it
+during it costs nothing. The first answer to the user's own message has no such
+wait. With reduced motion the sign is plain text, and a screen reader hears it
 once for each speaker.
 
 **Cutting in.** When the user starts to write during a pause, it waits with
@@ -444,18 +464,34 @@ reply finishes and the next pause waits. If they send before it has finished,
 the reply ends there, as if the character had been interrupted, and what was
 written stays.
 
+**Pause and Continue.** A Pause button does the same without typing. A reply
+that is being written is finished, and then nothing goes out until the user
+presses Continue. The count and the next speaker stay as they were. Emptying the
+message box ends only the wait that typing began, never this one. A page that
+goes out of sight pauses too, and does not go on by itself when it is back.
+
+**Choosing who is next.** Tapping a portrait or the narrator during a stretch
+makes them speak next, once. It wins over the turn order, the `[Next: ...]` line
+and the small director AI described below, and over the ends 2 and 3. It does
+not cut off a reply, and does not go past the number. Tapping again takes it
+back. Tapping one's own portrait pauses after this reply. When nothing is
+running, a tap gives one reply and no more. Where the narrator voices everyone,
+the prompt says whom the reply is about.
+
 **What ends it**, whichever comes first:
 
 1. the number is reached;
 2. someone speaks to the user's persona or waits for them;
 3. the scene has come to rest;
-4. the user sends a message or presses Stop, at once; or the page goes out of
-   sight, after the reply being written is finished;
+4. the user sends a message or presses Stop, at once;
 5. an AI service fails, or an allowance is used up. Nothing is tried again by
    itself;
 6. the next speaker's service was never allowed to read this roleplay. The app
    asks, and does not go on alone;
 7. a reply says almost the same as one just before it.
+
+Turn by turn, 2 and 3 do not end a round, because the user's turn comes anyway,
+and the line described next is not asked for.
 
 **No extra AI request is needed for 2 and 3.** While more replies may follow,
 the prompt asks the model to end with one line, `[Next: name]`, `[Next: user]`
@@ -467,11 +503,11 @@ when the last paragraph names the persona and closes with a question. It cannot
 tell without the line that a scene has come to rest, so then the number ends it.
 Small local models forget such lines more often.
 
-While it runs, the screen shows "4 of 10" beside Stop. Afterwards one press
-takes back the whole stretch. Each reply is a request of its own that somebody
-pays for, and memory may add its own. The server cannot tell a stretch from
-single replies, so for global services the admin's limit is the user's token
-allowance.
+While it runs, the screen shows "4 of 10" beside Pause and Stop. Afterwards it
+says why it ended. One press takes back the whole stretch, and "Keep going"
+starts another. Each reply is a request of its own that somebody pays for, and
+memory may add its own. The server cannot tell a stretch from single replies, so
+for global services the admin's limit is the user's token allowance.
 
 **A small AI as the scene's director**, if the user wants one. It is off until
 they switch it on for a roleplay and pick its model: their own, a local one, or
@@ -485,15 +521,16 @@ stop.
   was not present for. Where the service supports it, the request allows nothing
   but the list.
 - **It reads** the last few messages of the story and the one line about each
-  person on stage. It gets no sections, no out-of-character messages, no
-  memories and no notes.
+  person on stage. It gets no sections, no hidden or out-of-character messages,
+  no memories and no notes.
 - **It is a reader like any other.** Its service must have been allowed to read
   this roleplay, or the app asks once.
 - **It may add a nudge**, also by number from a fixed list, such as "raise the
-  tension", "slow down", "take a surprising turn" or "let it end". The words the
-  next speaker gets are ours, never the small model's own. Free words could
-  carry a secret to someone who should not know it. The user can press the same
-  nudges by hand, and add their own to the list.
+  tension", "slow down", "keep it short", "take your time", "take a surprising
+  turn" or "let it end". The words the next speaker gets are ours, never the
+  small model's own. Free words could carry a secret to someone who should not
+  know it. The user can press the same nudges by hand, and add their own to the
+  list.
 - **It cannot go past anything above.** The number, the question to the persona
   and every other end still hold. It cannot bring anybody on stage.
 - **It works during the pause**, so a slow computer is hardly noticed. If it has
@@ -658,7 +695,8 @@ slower pace. The message box has a switch for it, and a message that begins with
   read it. A reply is read only by the voice that wrote it until the user opens
   it to others, because the narrator knows every secret.
 - Every request that carries messages is built by one function that applies
-  these readers: replies, memory, "when it fits", "reached" and the assistant.
+  these readers: replies, memory, looking up old messages, "when it fits",
+  "reached", the small director AI, descriptions of pictures and the assistant.
 - Models that may read it get it marked as the user speaking, not as story. A
   reply is marked as the AI's own. The user can keep a message as a standing
   instruction, which stays after the message has scrolled out of the prompt and
@@ -696,8 +734,25 @@ formats accept it, and a plain explanation. Screens are drawn from that table,
 so a new setting is a new row. A setting the chosen model refuses is shown as
 unused and is not sent. Settings can be saved together as a preset.
 
-Writing style (reply length in words, point of view, tense, balance of speech
-and narration) is wording in the prompt, so it works with every model.
+Writing style (reply length, point of view, tense, balance of speech and
+narration) is wording in the prompt, so it works with every model.
+
+**Reply length** follows the moment **[default]**. The prompt says that a line
+or a gesture can be a whole reply, that most are one to three short paragraphs,
+that longer is for something important, and not to copy the length of earlier
+replies out of habit. It stands near the end, because models imitate what came
+before.
+
+- A character can lean towards few words or many. That is part of its voice, and
+  something else than talkativeness, which is how often it speaks.
+- The user can set a fixed length instead, short, medium or long, for the
+  roleplay, one character in it or the narrator. The closest setting wins and
+  replaces the lean. What a card or the user's own instructions say about
+  length stays.
+- On a reply, "Shorter" and "Longer" write it again as another version.
+- The limit on tokens is only a safety stop: 1,500 **[default]**, or a quarter
+  of the model's context if that is less. A model's thinking does not count
+  towards it. A reply that reaches it stays, and the screen offers to finish it.
 
 The user can open **what will be sent** for any turn: every part, where it came
 from, its size, and what was left out and why.
@@ -773,11 +828,18 @@ background work, and the screen says which one.
   to those present at all of the messages it came from.
 - Hiding a message later, or editing a memory, makes whatever was built from it
   out of date, so it is no longer used. What the user pinned, locked or edited
-  stays, and the screen says so.
+  stays, and the screen says so and offers to delete it. Undoing a summary also
+  drops what was condensed from it, even if that is pinned, unless the user
+  wrote the words.
 - Users can read, edit, pin, lock and delete memories. Automatic changes never
   touch an edited or locked one, and every automatic change can be undone.
 - What goes in a prompt is picked by people and places present, keywords, pins
-  and recency. Matching by meaning comes later.
+  and recency. Matching by meaning comes after the first version, as something
+  the user switches on, and only with a small model inside the browser. A
+  service for it would have to read the whole chat.
+- Deleting a memory does not make a character forget. The message it came from
+  can still be found and shown to them word for word. The screen says so and
+  offers to hide those messages.
 
 The engine writes the request and reads the answer. It never calls a model.
 
@@ -863,6 +925,9 @@ for them.
   the creator keeps both. While any age in an item is empty or under 18, it
   cannot be raised to NSFW or Edge, only removed. The admin can also set the
   highest level that the server's library accepts.
+- When an item with an open report or a correction leaves the library, the admin
+  keeps a line about it for 90 days: account, item id, reasons, corrected level
+  and day. It holds no name, text or theme, and goes when the account goes.
 - Private stories have no level, because nobody else sees them.
 
 **Rules.** Browsing needs an account on the server **[default]**. Characters in

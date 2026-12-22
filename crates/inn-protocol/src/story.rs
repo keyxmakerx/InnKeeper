@@ -683,7 +683,7 @@ pub enum TurnOrder {
     /// Those named in the last message, then others by how talkative they are.
     #[default]
     Natural,
-    /// Everyone, in the order of the cast.
+    /// Everyone on stage once, in the order of the cast, then the user.
     List,
     /// Everyone once for each message of the user's, in random order.
     Pooled,

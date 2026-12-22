@@ -1,6 +1,6 @@
 # Work split
 
-Status: draft 5, 2026-12-21. Read `architecture.md` and `SIGNOFF.md` first.
+Status: draft 6, 2026-12-22. Read `architecture.md` and `SIGNOFF.md` first.
 
 Each piece owns its paths. Changing a path another piece owns, or anything in
 `inn-protocol`, goes through the director. One piece is one branch at a time and
@@ -58,6 +58,11 @@ What the plan leaves to a screen:
   Whoever a message brings on stage counts as present at it. When the user hides
   a message, say that pinned, locked or edited memories from it are still used,
   and offer to delete them.
+  Pause, Continue, Keep going and choosing who is next work as in "Talking among
+  themselves" (architecture section 11). Test that nothing goes out during a
+  pause, also while the page is hidden.
+- **O.** Deleting a memory says that the messages it came from can still be
+  found, and offers to hide them.
 - **H.** Changes save by themselves. "Saved" shows only when the server has
   them. Undo works for as long as the page is open. A piece used in several
   roleplays says so, and can be copied for this one only. Its name, line,
@@ -119,6 +124,11 @@ written while the user is away, because only an open browser can read the chat.
 - Every new route gets a call that succeeds in `server/tests/privacy.rs`, with a
   marked body. The test fails until it has one.
 - No content in logs (architecture section 9).
+- A route that takes more than 64 KB reads its body through
+  `server/src/uploads.rs`.
+- The number of a migration is the real date and time to the second. Git does
+  not notice when two pull requests choose the same one, and the server then
+  cannot start, so compare it with main and with the open ones before a merge.
 - No inline scripts, inline styles or outside files in the web code. The content
   policy blocks them.
 - No new dependency for something small. Name new ones in the pull request.
