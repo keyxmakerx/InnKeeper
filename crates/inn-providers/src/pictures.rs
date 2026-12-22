@@ -10,7 +10,9 @@ use std::{
 };
 
 use base64::{Engine, prelude::BASE64_STANDARD};
-use inn_protocol::{Picture, PictureSetup, PictureShape, ProviderKind, RelayErrorCode};
+use inn_protocol::{
+    ModelPurpose, Picture, PictureSetup, PictureShape, ProviderKind, RelayErrorCode,
+};
 use serde::{
     Deserialize, Deserializer,
     de::{SeqAccess, Visitor},
@@ -50,13 +52,17 @@ pub fn setup_fits(setup: &PictureSetup) -> bool {
 
 /// The request for one picture. The only place that builds one, so the words
 /// about adults are in all of them, except for ComfyUI: see [`ComfyJob`](crate::ComfyJob).
-/// `None` if the service makes no pictures this way.
+/// `None` if the service makes no pictures this way or may not have the description,
+/// see [`Service::takes`].
 pub fn picture_call(
     service: &Service,
     setup: &PictureSetup,
     picture: &Picture,
     caller: Caller,
 ) -> Option<HttpCall> {
+    if !service.takes(ModelPurpose::Pictures) {
+        return None;
+    }
     let words = Words::of(picture);
     let (path, body): (String, Value) = match service.kind {
         ProviderKind::OpenaiCompatible => {
@@ -522,7 +528,21 @@ mod tests {
             })
         );
 
+        // What these two promise does not cover pictures.
+        for url in [
+            "https://api.redpill.ai/v1",
+            "https://api.nano-gpt.com/api/v1",
+        ] {
+            let mut service = service(OpenaiCompatible, url, "m");
+            for no_retention in [true, false] {
+                service.no_retention = no_retention;
+                let setup = PictureSetup::default();
+                assert!(picture_call(&service, &setup, &wish, Caller::Browser).is_none());
+            }
+        }
+
         let (_, body) = sent(OpenaiCompatible, "http://localhost:1234/v1", &wish);
+        assert_eq!(body.get("provider"), None);
         assert_eq!(
             (&body["size"], &body["seed"]),
             (&json!("832x1216"), &json!(7))

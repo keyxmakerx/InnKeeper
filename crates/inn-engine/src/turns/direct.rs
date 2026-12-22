@@ -364,7 +364,7 @@ impl WhoIsNext {
     fn ask(&self, last: &Line, people: &[Person<'_>], add: &mut impl FnMut(Question, Means)) {
         let said = |person: &Person<'_>| match (&person.who, &person.said) {
             (Who::Played, Some(_)) => self.may_end.then(|| self.waits.to_owned()),
-            (Who::Member(member), _) if member.persona && member.muted && !self.may_end => None,
+            (Who::Member(member), _) if member.stands_by() && !self.may_end => None,
             (_, said) => said.clone(),
         };
         // Whoever has just spoken is offered only if they may go on.
@@ -430,7 +430,7 @@ impl Person<'_> {
     /// Whether an AI writes for them.
     fn can_speak(&self, scene: &Roleplay) -> bool {
         match self.who {
-            Who::Member(member) => !(member.persona && member.muted) || scene.one_voice(),
+            Who::Member(member) => !member.stands_by() || (scene.one_voice() && !member.player),
             Who::Narrator => true,
             Who::Played => false,
         }
@@ -451,7 +451,8 @@ fn people<'a>(choice: &Choice<'a>, last: &Line) -> Vec<Person<'a>> {
         .collect();
     if members.len() > MOST_PEOPLE {
         members.sort_by_cached_key(|member| {
-            let silent = !last.is_by(member.id) && member.muted && !member.persona;
+            let silent =
+                !last.is_by(member.id) && member.muted && !member.persona && !member.player;
             let mut lines = scene.story().rev();
             let since = lines.position(|(_, line)| line.is_by(member.id));
             (
@@ -494,7 +495,7 @@ fn people<'a>(choice: &Choice<'a>, last: &Line) -> Vec<Person<'a>> {
         Some("user".to_owned()),
     );
     for member in members {
-        let stands_by = member.persona && member.muted;
+        let stands_by = member.stands_by();
         let about = if stands_by {
             Some(PLAYED.to_owned())
         } else {

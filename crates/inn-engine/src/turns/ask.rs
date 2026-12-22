@@ -104,7 +104,7 @@ pub fn ask_who_is_next(
             add("narrator".to_owned(), text);
         }
     }
-    let user = scene.names_of_the_user("or");
+    let user = scene.names_of_people("or");
     // Two signs are enough, and the reply's own line was the first.
     let token = |over, sure: &str, one: &str| match said {
         Some(Said::Over(line, _)) if line == over => sure.to_owned(),

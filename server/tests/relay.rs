@@ -668,7 +668,8 @@ async fn an_admin_can_ask_a_service_for_its_models() {
     let inn = inn(false).await;
     // It answers everything the same way, so nothing says that it keeps no record.
     let fake = service::start(200, "[]".into()).await;
-    offer_at(&inn, ProviderKind::Automatic1111, &fake.address, "a:b").await;
+    let kind = ProviderKind::Automatic1111;
+    service::offer_for(&inn, ModelPurpose::Pictures, kind, &fake.address).await;
     let id = services::list(&inn.state.db).await.unwrap()[0].id;
     let models = available_models(&inn.state, id).await.unwrap();
     assert_eq!(models, Err(RelayErrorCode::KeepsRecord));

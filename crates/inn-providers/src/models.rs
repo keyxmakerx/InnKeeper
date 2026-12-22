@@ -21,11 +21,24 @@ pub struct ModelInfo {
 /// Asks which models a service has. It also shows whether the key works, at no
 /// cost. OpenRouter's usual list is public, so this asks for the one that belongs
 /// to the key. That one also leaves out what the account's own settings rule out,
-/// and lists only writers unless asked for more.
+/// and lists only writers unless asked for more. RedPill lists what fits the
+/// same wishes as a chat, NanoGPT what its monthly plan covers, and Featherless,
+/// which has tens of thousands, what the key's plan can use.
 pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
     let path = match service.kind {
         ProviderKind::OpenaiCompatible if service.is_at("openrouter.ai") => {
             "/models/user?output_modalities=text,decisions,image"
+        }
+        ProviderKind::OpenaiCompatible if service.is_at("redpill.ai") => {
+            if service.no_retention {
+                "/models?tee=true&zdr=true"
+            } else {
+                "/models?tee=true"
+            }
+        }
+        ProviderKind::OpenaiCompatible if service.is_at("nano-gpt.com") => "/models?detailed=true",
+        ProviderKind::OpenaiCompatible if service.is_at("featherless.ai") => {
+            "/models?all=true&available_on_current_plan=true&per_page=1000"
         }
         ProviderKind::OpenaiCompatible => "/models",
         ProviderKind::Anthropic => "/v1/models?limit=1000",
@@ -33,9 +46,17 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
         ProviderKind::Automatic1111 => "/sdapi/v1/sd-models",
         ProviderKind::Comfyui => "/api/system_stats",
     };
+    let mut url = service.url(path);
+    if service.is_at("nano-gpt.com") {
+        // Its usual list also has models that cost extra.
+        url = url
+            .expose()
+            .replacen("/api/v1/", "/api/subscription/v1/", 1)
+            .into();
+    }
     HttpCall {
         method: Method::Get,
-        url: service.url(path),
+        url,
         headers: service.headers(caller),
         body: None,
     }
@@ -43,8 +64,10 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
 
 /// Reads the answer to [`models_call`]. `None` means it was not a model list,
 /// which usually points to a wrong address. A model that is listed twice comes
-/// back once, because the id names it everywhere.
-pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
+/// back once, because the id names it everywhere. One that this service may not be
+/// asked for is left out.
+pub fn parse_models(service: &Service, body: &[u8]) -> Option<Vec<ModelInfo>> {
+    let kind = service.kind;
     let body: Value = serde_json::from_slice(body).ok()?;
     let only = |id: &str, name: &str| {
         vec![ModelInfo {
@@ -84,10 +107,12 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
                     ProviderKind::Gemini => model["name"].as_str()?.strip_prefix("models/")?,
                     _ => model["id"].as_str()?,
                 };
-                seen.insert(id).then(|| ModelInfo {
+                let purpose = purpose(id, model);
+                let fits = service.model_takes(id, purpose);
+                (fits && seen.insert(id)).then(|| ModelInfo {
                     id: id.to_owned(),
                     name: model[name].as_str().unwrap_or(id).to_owned(),
-                    purpose: purpose(id, model),
+                    purpose,
                     context_tokens: model[context].as_u64().and_then(|n| n.try_into().ok()),
                 })
             })
@@ -95,11 +120,12 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
     )
 }
 
-/// Only OpenRouter tells what comes out of a model, the main thing first. For
-/// the rest, a name such as `gpt-image-2` is the best sign there is. People can
-/// change it.
+/// Only OpenRouter and RedPill tell what comes out of a model, the main thing
+/// first. For the rest, a name such as `gpt-image-2` is the best sign there is.
+/// People can change it.
 fn purpose(id: &str, model: &Value) -> ModelPurpose {
-    match model["architecture"]["output_modalities"][0].as_str() {
+    let comes_out = model["architecture"]["output_modalities"][0].as_str();
+    match comes_out.or_else(|| model["output_modalities"][0].as_str()) {
         Some("decisions") => ModelPurpose::Decisions,
         Some("image") => ModelPurpose::Pictures,
         None if id.contains("-image") => ModelPurpose::Pictures,
@@ -108,12 +134,17 @@ fn purpose(id: &str, model: &Value) -> ModelPurpose {
 }
 
 /// Gemini lists embedding models beside the others, and OpenRouter those that
-/// answer hours later. The rest do not say.
+/// answer hours later. RedPill's list has some that only listen or compare. The
+/// rest do not say.
 fn is_useful(model: &Value) -> bool {
     let later = model["id"]
         .as_str()
         .is_some_and(|id| id.ends_with(":batch"));
+    let other = model["output_modalities"][0]
+        .as_str()
+        .is_some_and(|kind| !["text", "image", "decisions"].contains(&kind));
     !later
+        && !other
         && model["supportedGenerationMethods"]
             .as_array()
             .is_none_or(|methods| methods.iter().any(|method| method == "generateContent"))
@@ -131,6 +162,10 @@ mod tests {
             purpose: ModelPurpose::Chat,
             context_tokens,
         }
+    }
+
+    fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
+        super::parse_models(&service(kind, "https://llm.example/v1", ""), body)
     }
 
     #[test]
@@ -180,7 +215,9 @@ mod tests {
             {"id":"a/d","architecture":{"output_modalities":["image","text"]}},
             {"id":"a/d:batch","architecture":{"output_modalities":["image"]}},
             {"id":"a/auto","architecture":{"output_modalities":["text","image"]}},
-            {"id":"gpt-image-2"}]}"#;
+            {"id":"gpt-image-2"},
+            {"id":"a/e","output_modalities":["image"]},
+            {"id":"a/f","output_modalities":["embeddings"]}]}"#;
         let models = parse_models(ProviderKind::OpenaiCompatible, router).unwrap();
         let purposes: Vec<_> = models.iter().map(|model| model.purpose).collect();
         assert_eq!(
@@ -191,12 +228,26 @@ mod tests {
                 ModelPurpose::Pictures,
                 ModelPurpose::Chat,
                 ModelPurpose::Pictures,
+                ModelPurpose::Pictures,
             ]
         );
         // The program shows its folders there, which nobody needs to see.
         let list = br#"[{"title":"a","filename":"/home/wren/a.safetensors"}]"#;
         let models = parse_models(ProviderKind::Automatic1111, list).unwrap();
         assert_eq!((models.len(), models[0].id.as_str()), (1, "loaded"));
+    }
+
+    #[test]
+    fn what_may_not_be_asked_for_is_not_listed() {
+        let list = br#"{"data":[{"id":"a/b"},{"id":"a/b:online"},{"id":"a-image"}]}"#;
+        let ids = |url: &str| -> Vec<String> {
+            let service = service(ProviderKind::OpenaiCompatible, url, "");
+            let models = super::parse_models(&service, list).unwrap();
+            models.into_iter().map(|model| model.id).collect()
+        };
+        assert_eq!(ids("https://api.nano-gpt.com/api/v1"), ["a/b"]);
+        assert_eq!(ids("https://api.redpill.ai/v1"), ["a/b", "a/b:online"]);
+        assert_eq!(ids("https://llm.example/v1").len(), 3);
     }
 
     #[test]
@@ -215,5 +266,33 @@ mod tests {
             "https://api.anthropic.com/v1/models?limit=1000"
         );
         assert!(call.headers.iter().any(|(name, _)| *name == "x-api-key"));
+    }
+
+    #[test]
+    fn some_services_are_asked_only_for_what_fits() {
+        let asked = |url: &str, no_retention| {
+            let mut service = service(ProviderKind::OpenaiCompatible, url, "");
+            service.no_retention = no_retention;
+            models_call(&service, Caller::Browser).url.expose().clone()
+        };
+        let redpill = "https://api.redpill.ai/v1";
+        assert_eq!(
+            asked(redpill, true),
+            format!("{redpill}/models?tee=true&zdr=true")
+        );
+        // It answers `zdr=false` with an error.
+        assert_eq!(asked(redpill, false), format!("{redpill}/models?tee=true"));
+        assert_eq!(
+            asked("https://api.nano-gpt.com/api/v1", true),
+            "https://api.nano-gpt.com/api/subscription/v1/models?detailed=true"
+        );
+        assert_eq!(
+            asked("https://api.featherless.ai/v1", true),
+            "https://api.featherless.ai/v1/models?all=true&available_on_current_plan=true&per_page=1000"
+        );
+        assert_eq!(
+            asked("https://llm.example/v1", true),
+            "https://llm.example/v1/models"
+        );
     }
 }

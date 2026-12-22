@@ -45,7 +45,8 @@ pub(super) async fn run(
     )
     .await?;
     let text = request.state.expose();
-    let call = decide_call(&chosen.service, text, &request.questions, Caller::Server);
+    let call = decide_call(&chosen.service, text, &request.questions, Caller::Server)
+        .ok_or(ApiError(ErrorCode::BadRequest))?;
 
     // By itself, so that the count is kept when the browser hangs up.
     let (mut sender, answer) = oneshot::channel();
@@ -127,7 +128,8 @@ pub async fn time_director(
 ) -> Result<DirectorTime, ApiError> {
     let service = services::director(&state.db, &state.secret, model).await?;
     let (scene, questions) = made_up_scene();
-    let call = decide_call(&service, &scene, &questions, Caller::Server);
+    let call = decide_call(&service, &scene, &questions, Caller::Server)
+        .ok_or(ApiError(ErrorCode::BadRequest))?;
     let started = Instant::now();
     let asked = timeout(TEST_PATIENCE, ask(state, &questions, call)).await;
     let milliseconds = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);

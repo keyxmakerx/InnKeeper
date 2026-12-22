@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use inn_protocol::{
-    ChatMessage, ChatParams, ChatRole, Private, ProviderKind, ReasoningEffort as Effort,
+    ChatMessage, ChatParams, ChatRole, ModelPurpose, Private, ProviderKind,
+    ReasoningEffort as Effort,
     SettingKey::{self, *},
     ToolCall, ToolDefinition,
 };
@@ -31,10 +32,14 @@ pub struct Chat<'a> {
     pub choices: &'a [u8],
 }
 
-/// The request for one streamed reply.
-pub fn chat_call(service: &Service, chat: &Chat, caller: Caller) -> HttpCall {
+/// The request for one streamed reply. `None` if the service may not have it, see
+/// [`Service::takes`].
+pub fn chat_call(service: &Service, chat: &Chat, caller: Caller) -> Option<HttpCall> {
+    if !service.takes(ModelPurpose::Chat) {
+        return None;
+    }
     let (path, body) = match service.kind {
-        // The others take no chats, see `ProviderKind::serves`.
+        // The last two take no chats, and were sent away above.
         ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 | ProviderKind::Comfyui => {
             ("/chat/completions".to_owned(), openai(service, chat))
         }
@@ -49,12 +54,12 @@ pub fn chat_call(service: &Service, chat: &Chat, caller: Caller) -> HttpCall {
     };
     let mut headers = service.headers(caller);
     headers.push(("content-type", "application/json".to_owned().into()));
-    HttpCall {
+    Some(HttpCall {
         method: Method::Post,
         url: service.url(&path),
         headers,
         body: Some(Private::new(body.to_string())),
-    }
+    })
 }
 
 fn openai(service: &Service, chat: &Chat) -> Value {
@@ -111,8 +116,8 @@ fn openai(service: &Service, chat: &Chat) -> Value {
     if openai {
         body["store"] = json!(false);
     }
-    if openrouter && service.no_retention {
-        body["provider"] = json!({ "zdr": true, "data_collection": "deny" });
+    if let Some(routing) = service.routing() {
+        body["provider"] = routing;
     }
     if let Some(limit) = params.max_tokens {
         // OpenAI's newer models refuse the old name. Most others know only it.
@@ -514,7 +519,7 @@ mod tests {
             repeats: 0,
             choices: &[],
         };
-        super::chat_call(service, &chat, caller)
+        super::chat_call(service, &chat, caller).unwrap()
     }
     use crate::service::service;
 
@@ -584,7 +589,7 @@ mod tests {
                 choices,
             };
             let service = service(kind, url, model);
-            body(&super::chat_call(&service, &chat, Caller::Browser))
+            body(&super::chat_call(&service, &chat, Caller::Browser).unwrap())
         };
         let both = &[3, 2];
         let openai = sent(ProviderKind::OpenaiCompatible, LOCAL, "small", both);
@@ -724,7 +729,7 @@ mod tests {
             repeats,
             choices: &[],
         };
-        body(&super::chat_call(&claude, &chat, Caller::Server))
+        body(&super::chat_call(&claude, &chat, Caller::Server).unwrap())
     }
 
     #[test]
@@ -840,6 +845,28 @@ mod tests {
             Caller::Browser,
         ));
         assert_eq!(sent.get("provider"), None);
+
+        for (url, on, off) in [
+            (
+                "https://api.redpill.ai/v1",
+                json!({ "aci_verified": true, "zdr": true }),
+                json!({ "aci_verified": true }),
+            ),
+            (
+                "https://api.nano-gpt.com/api/v1",
+                json!({ "zdr": true }),
+                Value::Null,
+            ),
+        ] {
+            for caller in [Caller::Server, Caller::Browser] {
+                let mut service = service(ProviderKind::OpenaiCompatible, url, "a/b");
+                let sent = body(&chat_call(&service, &scene(), &params(), &[], caller));
+                assert_eq!(sent["provider"], on, "{url}");
+                service.no_retention = false;
+                let sent = body(&chat_call(&service, &scene(), &params(), &[], caller));
+                assert_eq!(sent["provider"], off, "{url}");
+            }
+        }
 
         let gemini = service(ProviderKind::Gemini, GOOGLE, "gemini-3.8-flash");
         let sent = body(&chat_call(
