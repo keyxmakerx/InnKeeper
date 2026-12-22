@@ -107,6 +107,14 @@
     position-anchor: --here;
     transition: inset 0.36s var(--ease);
   }
+  @supports not (anchor-name: --here) {
+    nav:has([aria-current])::before {
+      display: none;
+    }
+    a[aria-current] {
+      background: #f1cd8626;
+    }
+  }
   li {
     position: relative;
   }

@@ -178,6 +178,14 @@
     position-anchor: --part;
     transition: inset 0.32s var(--ease);
   }
+  @supports not (anchor-name: --part) {
+    nav:has([aria-current])::before {
+      display: none;
+    }
+    [aria-current] {
+      background: color-mix(in srgb, var(--acc) 10%, #0000);
+    }
+  }
   [aria-current] > :global(svg) {
     color: inherit;
   }
