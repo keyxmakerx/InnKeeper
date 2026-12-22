@@ -27,6 +27,12 @@ pub struct Store {
     limit: u64,
 }
 
+/// The highest `seq` that a user's records use, or 0.
+pub async fn latest(db: impl SqliteExecutor<'_>, user: Uuid) -> Result<i64, ApiError> {
+    let sql = "SELECT COALESCE(MAX(seq), 0) FROM records WHERE user_id = ?";
+    Ok(sqlx::query_scalar(sql).bind(user).fetch_one(db).await?)
+}
+
 /// A checked [`RecordWrite`].
 pub struct Write {
     id: Uuid,
@@ -139,14 +145,8 @@ impl Store {
         Ok(())
     }
 
-    /// The highest `seq` in use, or 0.
     async fn latest(&self, db: impl SqliteExecutor<'_>) -> Result<i64, ApiError> {
-        Ok(
-            sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) FROM records WHERE user_id = ?1")
-                .bind(self.user)
-                .fetch_one(db)
-                .await?,
-        )
+        latest(db, self.user).await
     }
 
     async fn write_one(

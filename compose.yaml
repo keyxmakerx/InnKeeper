@@ -1,5 +1,9 @@
+# Your settings go into a file named .env beside this one. docs/install.md says how.
 services:
   innkeeper:
+    # The ready image. If there is none, Docker builds it from this folder.
+    # To stay on one version, set INNKEEPER_VERSION, for example to 0.1.0.
+    image: ghcr.io/keyxmakerx/innkeeper:${INNKEEPER_VERSION:-latest}
     build: .
     restart: unless-stopped
     environment:
@@ -14,10 +18,17 @@ services:
       # Name only the proxy: whatever else can reach this port from these
       # addresses can make up a visitor's address.
       INNKEEPER_TRUSTED_PROXY: ${INNKEEPER_TRUSTED_PROXY:-}
+      # How much each user may store, in megabytes.
+      INNKEEPER_USER_STORAGE_MB: ${INNKEEPER_USER_STORAGE_MB:-}
+      # Addresses, separated by spaces, that people may use as their own AI
+      # service on top of the well-known ones.
+      INNKEEPER_EXTRA_AI_ORIGINS: ${INNKEEPER_EXTRA_AI_ORIGINS:-}
     ports:
-      # Reachable from this machine only. Point your reverse proxy here.
-      - "127.0.0.1:8080:8080" # the app
-      - "127.0.0.1:8081:8081" # /admin
+      # Reachable from this machine only. Point your reverse proxy here. If it
+      # runs on another machine, set INNKEEPER_LISTEN to this machine's address
+      # in your home network, and let your firewall admit only the proxy.
+      - "${INNKEEPER_LISTEN:-127.0.0.1}:8080:8080" # the app
+      - "${INNKEEPER_LISTEN:-127.0.0.1}:8081:8081" # /admin
     volumes:
       - data:/data
       # Back this up too, but keep it apart from the data. A thief needs both to

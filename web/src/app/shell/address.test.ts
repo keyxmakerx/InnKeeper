@@ -9,8 +9,10 @@ test("every address leads to its own screen", () => {
   expect(screenAt(address.begin(story))).toEqual({ name: "begin", scene: story });
   expect(screenAt(address.play(story))).toEqual({ name: "play", story });
   expect(screenAt(address.write(story))).toEqual({ name: "write", story });
+  expect(screenAt(address.collection)).toEqual({ name: "collection" });
   expect(screenAt(address.services)).toEqual({ name: "services" });
   expect(screenAt(address.settings)).toEqual({ name: "settings" });
+  expect(screenAt(address.security)).toEqual({ name: "security" });
 });
 
 test("anything else leads nowhere, names included", () => {

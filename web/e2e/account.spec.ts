@@ -245,7 +245,7 @@ test("the recovery code opens the vault when the password's copy does not", asyn
     keys: body.keys.filter(({ kind }) => kind !== "password"),
   }));
   await signIn(page, email);
-  await expect(heading(page, "Use your recovery code")).toBeVisible();
+  await expect(heading(page, "Open your stories")).toBeVisible();
   const last = code.at(-1) === "A" ? "B" : "A";
   await page.getByLabel("Recovery code").fill(code.slice(0, -1) + last);
   await button(page, "Unlock").click();
@@ -257,22 +257,24 @@ test("the recovery code opens the vault when the password's copy does not", asyn
   await inside(page);
 });
 
-test("another vault than before is not opened without asking", async ({ context, page }) => {
-  const { email } = await join(page);
-  await leave(page, "Sign out");
-  await expect(heading(page, "Sign in")).toBeVisible();
-  const other = "cccccccc-0000-4000-8000-000000000003";
-  await answerWith(context, ({ account, keys }) => ({
-    account: { ...account, vault: other },
-    keys,
-  }));
-  await signIn(page, email);
-  await expect(heading(page, "Your account has changed")).toBeVisible();
-  await page.reload();
-  await expect(heading(page, "Your account has changed")).toBeVisible();
-  await button(page, "I started fresh").click();
-  await expect(heading(page, "Welcome back")).toBeVisible();
-});
+for (const lie of [{}, { user: "dddddddd-0000-4000-8000-000000000004" }]) {
+  test(`another vault than before is not opened without asking${"user" in lie ? ", under another id either" : ""}`, async ({ context, page }) => {
+    const { email } = await join(page);
+    await leave(page, "Sign out");
+    await expect(heading(page, "Sign in")).toBeVisible();
+    const other = "cccccccc-0000-4000-8000-000000000003";
+    await answerWith(context, ({ account, keys }) => ({
+      account: { ...account, ...lie, vault: other },
+      keys,
+    }));
+    await signIn(page, email);
+    await expect(heading(page, "Your account has changed")).toBeVisible();
+    await page.reload();
+    await expect(heading(page, "Your account has changed")).toBeVisible();
+    await button(page, "I did that").click();
+    await expect(heading(page, "Welcome back")).toBeVisible();
+  });
+}
 
 test("signing out without a connection locks and says so on every page", async ({
   context,
@@ -291,7 +293,7 @@ test("signing out without a connection locks and says so on every page", async (
 
   await answerWith(context, (body) => ({ ...body, keys: [] }));
   await signIn(page, email);
-  await expect(heading(page, "Use your recovery code")).toBeVisible();
+  await expect(heading(page, "Open your stories")).toBeVisible();
   await context.route(signOut, (route) => route.abort());
   await button(page, "Sign out").click();
   await expect(stillIn).toBeVisible();

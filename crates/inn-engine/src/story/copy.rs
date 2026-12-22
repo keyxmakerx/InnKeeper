@@ -279,6 +279,7 @@ impl Copier<'_> {
             wordiness: *wordiness,
             playable: *playable,
             books: Vec::new(),
+            ledger: LedgerStart::default(),
         }
     }
 

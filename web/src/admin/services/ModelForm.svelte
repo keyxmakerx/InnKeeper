@@ -1,18 +1,22 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import type { ModelPurpose } from "../../protocol/ModelPurpose";
   import type { ServiceInfo } from "../../protocol/ServiceInfo";
   import type { ServiceModel } from "../../protocol/ServiceModel";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SearchField from "../../ui/SearchField.svelte";
+  import Select from "../../ui/Select.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import * as api from "../api";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
+  import PictureSetup from "../../app/ai/PictureSetup.svelte";
+  import { decidesPictures } from "../../app/ai/service";
   import Rows from "../Rows.svelte";
-  import { type Found, TROUBLE } from "./kinds";
+  import { type Found, PURPOSES, TROUBLE } from "./kinds";
 
   type Props = {
     service: ServiceInfo;
@@ -30,6 +34,11 @@
   // The dialog is made anew each time it opens, so the first values are enough.
   // svelte-ignore state_referenced_locally
   const before = model?.settings;
+  // svelte-ignore state_referenced_locally
+  const purposes = PURPOSES[service.settings.kind];
+  const decides = $derived(
+    decidesPictures(service.settings.kind, service.settings.base_url),
+  );
   let open = $state(true);
   let choosing = $state(!before);
   let found = $state.raw<readonly Found[]>();
@@ -38,6 +47,8 @@
 
   let theirs = $state(before?.model ?? "");
   let name = $state(before?.name ?? "");
+  let purpose = $state<ModelPurpose>(before?.purpose ?? purposes[0]!.value);
+  let setup = $state.raw(before?.picture_setup ?? null);
   let context = $state(String(before?.context_tokens ?? ""));
   let explicit = $state(before?.explicit_allowed ?? false);
   let tools = $state(before?.tools ?? false);
@@ -69,18 +80,26 @@
     theirs = one?.model ?? "";
     // Longer names are cut, because the server takes 60 characters.
     name = one?.name.slice(0, 60) ?? "";
+    purpose = one?.purpose ?? purposes[0]!.value;
     context = String(one?.context_tokens ?? "");
     choosing = false;
   }
 
+  /** Without a workflow, ComfyUI could make nothing. */
+  let lacking = $state(false);
+
   async function save() {
+    lacking = service.settings.kind === "comfyui" && !setup?.workflow;
+    if (lacking) return;
     const settings = {
       model: theirs,
       name,
+      purpose,
       context_tokens: Number(context) || null,
       explicit_allowed: explicit,
       tools,
       enabled,
+      picture_setup: purpose === "pictures" ? setup : null,
     };
     const worked = await desk.call(async () => {
       if (model) await api.changeModel({ id: model.id, settings });
@@ -143,15 +162,35 @@
         required
         bind:value={theirs}
       />
-      <TextField
-        label="How much it can read at once"
-        hint="In tokens, such as 32768. Leave it empty if you don’t know."
-        inputmode="numeric"
-        pattern="[1-9][0-9]{'{0,8}'}"
-        title="A whole number"
-        autocomplete="off"
-        bind:value={context}
-      />
+      {#if purposes.length > 1}
+        <Select
+          label="What it does"
+          hint="One for directing scenes writes nothing. It only picks who speaks next."
+          options={purposes}
+          bind:value={purpose}
+        />
+      {/if}
+      {#if purpose === "pictures" && !decides}
+        <PictureSetup
+          kind={service.settings.kind}
+          {setup}
+          read={(graph) => desk.call(() => api.readWorkflow(graph))}
+          shared
+          onchange={(next) => (setup = next)}
+        />
+        {#if lacking}<Notice look="problem">Paste a workflow first.</Notice>{/if}
+      {/if}
+      {#if purpose !== "pictures"}
+        <TextField
+          label="How much it can read at once"
+          hint="In tokens, such as 32768. Leave it empty if you don’t know."
+          inputmode="numeric"
+          pattern="[1-9][0-9]{'{0,8}'}"
+          title="A whole number"
+          autocomplete="off"
+          bind:value={context}
+        />
+      {/if}
       <div>
         <Switch
           look="box"
@@ -159,12 +198,14 @@
           hint="Check the service’s own rules. A program you run yourself has none."
           bind:checked={explicit}
         />
-        <Switch
-          look="box"
-          label="It can use tools"
-          hint="The assistant needs this. The service’s page about the model says so."
-          bind:checked={tools}
-        />
+        {#if purpose === "chat"}
+          <Switch
+            look="box"
+            label="It can use tools"
+            hint="The assistant needs this. The service’s page about the model says so."
+            bind:checked={tools}
+          />
+        {/if}
         <Switch look="box" label="People can use it now" bind:checked={enabled} />
       </div>
     </form>

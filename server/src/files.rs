@@ -28,14 +28,8 @@ pub fn warn_if_open_to_others(path: &Path) {
 }
 
 /// Writes a file that does not exist yet. It appears complete or not at all.
-/// Beside the database, nothing else in the server writes a file.
-#[allow(clippy::disallowed_methods)]
 pub fn write_new_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let folder = match path.parent() {
-        Some(folder) if !folder.as_os_str().is_empty() => folder,
-        _ => Path::new("."),
-    };
-    fs::create_dir_all(folder)?;
+    fs::create_dir_all(folder_of(path))?;
     let unfinished = path.with_extension("new");
     // Left behind if an earlier start was cut short.
     match fs::remove_file(&unfinished) {
@@ -43,17 +37,37 @@ pub fn write_new_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
         _ => {}
     }
 
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&unfinished)?;
+    let mut file = private(&unfinished, true)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     fs::rename(&unfinished, path)?;
+    sync_folder_of(path)
+}
+
+/// Opens a file for writing, and makes it so that no other account can read it.
+/// `new`: refuse if it exists. Beside the database, this is the only place where
+/// the server opens a file for writing: its secret, and backups.
+#[allow(clippy::disallowed_methods)]
+pub fn private(path: &Path, new: bool) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).create_new(new);
     #[cfg(unix)]
-    fs::File::open(folder)?.sync_all()?;
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
+/// Makes sure that a file's new name survives a power cut.
+pub fn sync_folder_of(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    fs::File::open(folder_of(path))?.sync_all()?;
     Ok(())
+}
+
+fn folder_of(path: &Path) -> &Path {
+    match path.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder,
+        _ => Path::new("."),
+    }
 }
 
 #[cfg(all(test, unix))]

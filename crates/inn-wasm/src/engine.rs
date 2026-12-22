@@ -6,7 +6,7 @@ use inn_engine::{
     Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room,
     Speaker, Story, Stretch, Turns,
 };
-use inn_protocol::{ModelRef, SavedRoleplay, SceneDirector, ServiceRef, Tuning};
+use inn_protocol::{ModelRef, Piece, SavedRoleplay, SceneDirector, ServiceRef, Tuning};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -90,8 +90,9 @@ pub fn picture_of_the_place(story: &str) -> Answer {
 }
 
 #[wasm_bindgen(js_name = pictureOfAPiece)]
-pub fn picture_of_a_piece(piece: &str, intimate: bool) -> Answer {
-    let question = inn_engine::picture_of_a_piece(&read(piece)?, intimate);
+pub fn picture_of_a_piece(piece: &str, others: &str, intimate: bool) -> Answer {
+    let others: Vec<Piece> = read(others)?;
+    let question = inn_engine::picture_of_a_piece(&read(piece)?, &others, intimate);
     write(&question.map_err(failed)?)
 }
 

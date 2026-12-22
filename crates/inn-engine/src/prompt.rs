@@ -56,7 +56,7 @@ const BESIDE: &str = "{{user}} is taking part in the roleplay below and has step
 You know all of the story, its secrets too. Help with what {{user}} asks: answer questions, talk the story over, take a wish or suggest ideas. Before you give away something that {{user}} has not found out yet in the story, ask whether they want to know.";
 
 /// Always sent. Neither a card nor the user's own instructions replace it.
-const ADULTS: &str = "Everyone in a romantic or sexual scene is an adult. Never write sexual content that involves anyone who is under 18 or presented as a child.";
+pub(crate) const ADULTS: &str = "Everyone in a romantic or sexual scene is an adult. Never write sexual content that involves anyone who is under 18 or presented as a child.";
 
 /// Always sent too. Without it, brackets in a card or a reply could pose as the
 /// user's.

@@ -1,10 +1,12 @@
-use inn_protocol::{
-    Accent, BuiltInKind, Icon, KindStart, PromptPlace, Reader, SectionStart, Usage,
-};
+use inn_protocol::*;
+use serde::Serialize;
+use ts_rs::TS;
+use uuid::Uuid;
 
 /// How a built-in kind looks and what a new piece of it starts with. Its name
 /// is up to the screens, which may be translated.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct BuiltInStart {
     pub accent: Accent,
     pub icon: Icon,
@@ -73,5 +75,96 @@ pub fn built_in_kind(kind: BuiltInKind) -> BuiltInStart {
             plan: kind == BuiltInKind::Event,
             ..KindStart::default()
         },
+    }
+}
+
+/// A new piece with the sections and settings its kind starts with. `kinds` are
+/// the user's own, and one that is gone counts as `other`.
+pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid) -> Piece {
+    let start = match kind {
+        KindRef::BuiltIn(kind) => built_in_kind(kind).starts_with,
+        KindRef::Own(id) => kinds.iter().find(|own| own.id == id).map_or_else(
+            || built_in_kind(BuiltInKind::Other).starts_with,
+            |own| own.starts_with.clone(),
+        ),
+    };
+    let KindStart {
+        sections,
+        importance,
+        usage,
+        place,
+        voice,
+        plan,
+    } = start;
+    Piece {
+        id: new_id(),
+        kind,
+        name: Private::default(),
+        summary: Private::default(),
+        picture: None,
+        accent: None,
+        tags: Vec::new(),
+        creator: Private::default(),
+        age: None,
+        sections: sections
+            .into_iter()
+            .map(|SectionStart { title, reader }| Section {
+                id: new_id(),
+                title,
+                text: Private::default(),
+                reader,
+                locked: false,
+                place: None,
+            })
+            .collect(),
+        importance,
+        usage,
+        place,
+        links: Vec::new(),
+        spoiler: false,
+        voice: voice.then(Voice::default),
+        plan: plan.then(Plan::default),
+        kept: Private::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testing::{counter, id};
+    use super::*;
+
+    #[test]
+    fn a_new_piece_starts_as_its_kind_says() {
+        let new = |kind| new_piece(KindRef::BuiltIn(kind), &[], &mut counter());
+        let person = new(BuiltInKind::Person);
+        assert!(person.voice.is_some() && person.plan.is_none());
+        assert_eq!(person.sections.len(), 4);
+        let rule = new(BuiltInKind::Rule);
+        assert!(rule.usage.always && rule.voice.is_none());
+        assert!(new(BuiltInKind::Event).plan.is_some());
+
+        let spell = Kind {
+            id: id(1),
+            name: "Spell".to_owned().into(),
+            accent: Accent::Pink,
+            icon: Icon::Star,
+            people: false,
+            starts_with: KindStart {
+                importance: Importance::Minor,
+                sections: vec![SectionStart {
+                    title: "Cost".to_owned().into(),
+                    reader: Reader::Narrator,
+                }],
+                ..KindStart::default()
+            },
+        };
+        let kind = KindRef::Own(id(1));
+        let new = new_piece(kind, std::slice::from_ref(&spell), &mut counter());
+        assert_eq!(new.importance, Importance::Minor);
+        assert_eq!(new.sections[0].reader, Reader::Narrator);
+        assert_eq!(new.kind, kind);
+        // The kind was deleted meanwhile.
+        let gone = new_piece(kind, &[], &mut counter());
+        assert_eq!(gone.sections[0].title.expose(), "Description");
     }
 }

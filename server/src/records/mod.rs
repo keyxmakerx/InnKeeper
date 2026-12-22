@@ -26,6 +26,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input};
+pub(crate) use store::latest;
 use store::{Store, Write};
 
 /// Largest sealed record and picture, before base64.

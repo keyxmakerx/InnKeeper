@@ -27,6 +27,9 @@ pub struct RoleplayLimits {
     pub most_talk: u32,
     /// The longest pause before a character answers another, in seconds.
     pub pause: u32,
+    /// Messages that memory reads at once.
+    pub least_read: u32,
+    pub most_read: u32,
     /// Pieces whose settings differ in this roleplay.
     pub adjusted: u32,
     /// AI services allowed to read it.
@@ -46,6 +49,8 @@ pub const ROLEPLAY_LIMITS: RoleplayLimits = RoleplayLimits {
     least_talk: 5,
     most_talk: 100,
     pause: 15,
+    least_read: 10,
+    most_read: 100,
     adjusted: 2_000,
     readers: 100,
     events: 500,
@@ -135,6 +140,8 @@ pub struct SavedRoleplay {
     pub nudges: Vec<Private<String>>,
     #[serde(default)]
     pub ledger: LedgerSettings,
+    #[serde(default)]
+    pub memory: MemoryUse,
     #[serde(default)]
     pub stamps: Stamps,
     /// The user's own main instructions, in place of the app's. Empty means the
@@ -513,6 +520,31 @@ pub enum Audience {
     Outside,
 }
 
+/// How automatic memory reads a roleplay. What is remembered is in records of
+/// its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct MemoryUse {
+    /// Off, nothing more is read. What is remembered already is still told.
+    pub on: bool,
+    /// How many messages are read at once. Each time costs a request.
+    pub every: u32,
+    /// How far memory had read when the user last looked at it: the id of a
+    /// message. What came from later ones is marked. None marks nothing.
+    pub seen: Option<Uuid>,
+}
+
+impl Default for MemoryUse {
+    fn default() -> Self {
+        Self {
+            on: true,
+            every: 30,
+            seen: None,
+        }
+    }
+}
+
 /// Why a message is worth remembering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -619,6 +651,12 @@ impl SavedRoleplay {
         }
 
         self.ledger.check()?;
+        within(
+            StoryPart::Memory,
+            self.memory.every,
+            limits.least_read,
+            limits.most_read,
+        )?;
         let narrator = &self.narrator.instructions;
         meter.text(StoryPart::Narrator, narrator, STORY_LIMITS.text)?;
         let part = StoryPart::Instructions;

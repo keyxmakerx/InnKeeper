@@ -10,7 +10,13 @@ import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
 import type { Direction } from "./types/Direction";
 import type { DirectorQuestion } from "./types/DirectorQuestion";
+import type { BuiltInStart } from "./types/BuiltInStart";
+import type { ExportedBook } from "./types/ExportedBook";
+import type { ExportedCard } from "./types/ExportedCard";
+import type { ImportedBook } from "./types/ImportedBook";
+import type { ImportedCharacter } from "./types/ImportedCharacter";
 import type { Copied } from "./types/Copied";
+import type { CopiedShare } from "./types/CopiedShare";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { KeptBack } from "./types/KeptBack";
@@ -24,6 +30,8 @@ import type { Prompt } from "./types/Prompt";
 import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
 import type { Roleplay } from "./types/Roleplay";
+import type { ShareChoice } from "./types/ShareChoice";
+import type { Shared } from "./types/Shared";
 import type { Speaker } from "./types/Speaker";
 import type { NextQuestion } from "./types/NextQuestion";
 import type { NextTurn } from "./types/NextTurn";
@@ -34,17 +42,26 @@ import type { TurnSettings } from "./types/TurnSettings";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
 import type { Tuning } from "../protocol/Tuning";
+import type { Book } from "../protocol/Book";
+import type { BuiltInKind } from "../protocol/BuiltInKind";
 import type { Kind } from "../protocol/Kind";
+import type { KindRef } from "../protocol/KindRef";
 import type { PublicStory } from "../protocol/PublicStory";
+import type { SavedMessage } from "../protocol/SavedMessage";
+import type { SavedRoleplay } from "../protocol/SavedRoleplay";
+import type { Scene } from "../protocol/Scene";
+import type { Section } from "../protocol/Section";
+import type { Share } from "../protocol/Share";
+import type { ShareStatement } from "../protocol/ShareStatement";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
 import type { Piece } from "../protocol/Piece";
-import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 import type { SceneDirector } from "../protocol/SceneDirector";
 
 export { EngineError, type EngineProblem } from "./call";
 
 const json = JSON.stringify;
+const newId = () => crypto.randomUUID();
 
 /** Reads a card from a PNG or JSON file. */
 export const importCard = (file: Uint8Array) =>
@@ -128,10 +145,10 @@ export const cameOut = (scene: Roleplay, said: string | null) =>
   said === null ? null : answer<Over | null>(() => core.cameOut(json(scene), said));
 
 /**
- * Whether a new reply, after `tidyReply`, repeats one just before it. `scene` is
- * the one it was written for. In "Let them talk", set `again` in the scene and ask
- * the same speaker once more. What comes then takes its place, unless it has no
- * words. Do this once: a second repeat stands, and `nextTurn` stops.
+ * Whether a new reply, after `tidyReply`, repeats one just before it or opens with
+ * a long stretch of one. `scene` is the one it was written for. In "Let them talk",
+ * set `again` in the scene and ask the same speaker once more. What comes then takes
+ * its place, unless it has no words. Do this once: a second repeat stands.
  */
 export const saysItAgain = (scene: Roleplay, reply: string) =>
   run(() => core.saysItAgain(json(scene), reply));
@@ -305,9 +322,13 @@ export const pictureOfTheMoment = (story: Story, intimate: boolean) =>
 export const pictureOfThePlace = (story: Story) =>
   answer<PictureQuestion>(() => core.pictureOfThePlace(json(story)));
 
-/** The same for a portrait, or a picture of a place or a thing. */
-export const pictureOfAPiece = (piece: Piece, intimate: boolean) =>
-  answer<PictureQuestion>(() => core.pictureOfAPiece(json(piece), intimate));
+/**
+ * The same for a portrait, or a picture of a place or a thing. `others` are all
+ * the user's characters and personas: an intimate portrait is refused if the
+ * page names one of them without a stated age of 18 or over.
+ */
+export const pictureOfAPiece = (piece: Piece, others: Piece[], intimate: boolean) =>
+  answer<PictureQuestion>(() => core.pictureOfAPiece(json(piece), json(others), intimate));
 
 /** Null if the answer holds no description. */
 export const readDescription = (reply: string) => core.readDescription(reply) ?? null;
@@ -317,6 +338,53 @@ export const fillPlaceholders = (text: string, char: string, user: string, chatS
   core.fillPlaceholders(text, char, user, chatSeed);
 
 export const estimateTokens = (text: string) => core.estimateTokens(text);
+
+/** Fills in what an older record leaves out. Throws `bad_input` for a newer one. */
+export const openPiece = (saved: unknown) => answer<Piece>(() => core.openPiece(json(saved)));
+export const openBook = (saved: unknown) => answer<Book>(() => core.openBook(json(saved)));
+export const openKind = (saved: unknown) => answer<Kind>(() => core.openKind(json(saved)));
+
+/** How a built-in kind looks and what a new piece of it starts with. */
+export const builtInKind = (kind: BuiltInKind) =>
+  answer<BuiltInStart>(() => core.builtInKind(json(kind)));
+
+/** A new piece without a name. `kinds` are the user's own. */
+export const newPiece = (kind: KindRef, kinds: readonly Kind[]) =>
+  answer<Piece>(() => core.newPiece(json(kind), json(kinds), newId));
+
+/**
+ * `split` makes a section of each titled part of a long description. Check what
+ * comes back before saving it: a file can hold more than a record may.
+ */
+export const characterFromCard = (card: Card, split: boolean) =>
+  answer<ImportedCharacter>(() => core.characterFromCard(json(card), split, newId));
+
+/** `name` is used if the file has none. */
+export const bookFromLorebook = (book: Lorebook, name: string, split: boolean) =>
+  answer<ImportedBook>(() => core.bookFromLorebook(json(book), name, split, newId));
+
+/**
+ * Sections for no AI stay out, unless `include` holds their ids. Show the user
+ * what was `left_out`, and what is `only_here`: other programs do not find it.
+ */
+export const characterToCard = (piece: Piece, book: ImportedBook | undefined, include: string[]) =>
+  answer<ExportedCard>(() =>
+    core.characterToCard(
+      json(piece),
+      json(book ? [book.book, book.pieces] : null),
+      json(include),
+      newId,
+    ),
+  );
+
+/** As `characterToCard`. */
+export const bookToLorebook = ({ book, pieces }: ImportedBook, include: string[]) =>
+  answer<ExportedBook>(() => core.bookToLorebook(json(book), json(pieces), json(include), newId));
+
+/** Whether a text holds no characters that nobody can see. */
+export const showsEverything = (text: string) => core.showsEverything(text);
+
+export const checkBook = (book: Book) => run(() => core.checkBook(json(book)));
 
 /** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
 export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));
@@ -331,5 +399,82 @@ export const checkStory = (story: PublicStory, explicit: boolean, pictures: numb
  */
 export const copyStory = (story: PublicStory, creator: string, kinds: Kind[]) =>
   answer<Copied>(() =>
-    core.copyStory(json(story), creator, json(kinds), () => crypto.randomUUID()),
+    core.copyStory(json(story), creator, json(kinds), newId),
   );
+
+/** What to share. Only what is in here can go along. */
+export type ToShare =
+  | { character: Piece }
+  | "lorebook"
+  | { scene: [Scene, Piece[]] }
+  | {
+      story: {
+        story: SavedRoleplay;
+        cast: Piece[];
+        /** Those that are records of their own. */
+        personas: Piece[];
+        /** The branch on screen, oldest first. Empty unless the user ticked it. */
+        messages: SavedMessage[];
+      };
+    };
+
+/**
+ * A copy for one other person. `books` are the lorebooks that the user ticked,
+ * and `characters` are all of the user's. Add the pictures, then call
+ * `checkShare` and show all of it to the user before it is locked.
+ */
+export const makeShare = (
+  what: ToShare,
+  books: readonly ImportedBook[],
+  kinds: readonly Kind[],
+  characters: readonly Piece[],
+  choice: ShareChoice,
+) =>
+  answer<Shared>(() =>
+    core.makeShare(
+      json(what),
+      json(books.map(({ book, pieces }) => [book, pieces])),
+      json(kinds),
+      json(characters),
+      json(choice),
+    ),
+  );
+
+/** Throws if a share may not be made or opened. Show what comes back first. */
+export const checkShare = (share: Share) =>
+  answer<ShareStatement>(() => core.checkShare(json(share)));
+
+/** Only for a share that has passed `checkShare`. `persona` is the receiver's. */
+export const copyShare = (share: Share, persona: Piece, kinds: readonly Kind[]) =>
+  answer<CopiedShare>(() =>
+    core.copyShare(
+      json(share),
+      json(persona),
+      json(kinds),
+      Date.now(),
+      crypto.getRandomValues(new Uint32Array(1))[0]!,
+      newId,
+    ),
+  );
+
+/** What a section belongs to: a character, some lore, or the story itself. */
+export interface AboutSection {
+  name: string;
+  /** Null where only the user reads the line. */
+  line: string | null;
+  spoiler: boolean;
+  /** All of them, the one to change included. */
+  sections: readonly Section[];
+}
+
+/**
+ * What to send for another text of one section. Holds only what everybody who
+ * reads the section may know. Throws for one that is locked or for no AI.
+ */
+export const askForWording = (about: AboutSection, section: string, wish: string) =>
+  answer<{ instructions: string; question: string }>(() =>
+    core.askForWording(json(about), json(section), wish),
+  );
+
+/** The new text in what an AI answered, or undefined if there is none. */
+export const readWording = (reply: string) => core.readWording(reply);

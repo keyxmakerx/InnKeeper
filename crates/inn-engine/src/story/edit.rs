@@ -21,6 +21,8 @@ pub enum EditError {
     /// The section is gone.
     NoSection,
     Locked,
+    /// The section is a note that no AI may read.
+    ForNoAi,
     /// The section has changed since, so the user would lose something.
     Changed,
     Refused(StoryProblem),
@@ -31,6 +33,7 @@ impl fmt::Display for EditError {
         f.write_str(match self {
             Self::NoSection => "no such section",
             Self::Locked => "the section is locked",
+            Self::ForNoAi => "no AI may read the section",
             Self::Changed => "the section has changed since",
             Self::Refused(_) => "the result is not valid",
         })

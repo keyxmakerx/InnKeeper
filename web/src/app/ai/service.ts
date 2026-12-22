@@ -1,3 +1,5 @@
+import type { ModelPurpose } from "../../protocol/ModelPurpose";
+import type { PictureSetup } from "../../protocol/PictureSetup";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 
 /**
@@ -20,6 +22,29 @@ export interface OwnService {
    * some models.
    */
   no_retention: boolean;
+  /** How a program at home makes its pictures. */
+  picture_setup?: PictureSetup;
+}
+
+/** From the terms of the Gemini API of 23 March 2026. */
+export const GOOGLE_READS =
+  "With a free key, Google may use what is sent to improve its products, and people there may " +
+  "read it. Google says it does neither once billing is turned on for the key.";
+
+/** What the models of each kind of service can be for. The first is usual. */
+export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
+  openai_compatible: ["chat", "pictures", "decisions"],
+  anthropic: ["chat"],
+  gemini: ["chat", "pictures"],
+  automatic1111: ["pictures"],
+  comfyui: ["pictures"],
+};
+
+/** Whether the service at this address decides itself how to make a picture. */
+export function decidesPictures(kind: ProviderKind, address: string): boolean {
+  if (kind === "gemini") return true;
+  const host = URL.parse(address)?.hostname ?? "";
+  return host === "api.openai.com" || host === "openrouter.ai";
 }
 
 export interface Preset {
@@ -41,6 +66,8 @@ export const PRESETS: readonly Preset[] = [
   ["LM Studio", "openai_compatible", "http://localhost:1234/v1", true],
   ["llama.cpp", "openai_compatible", "http://localhost:8080/v1", true],
   ["KoboldCpp", "openai_compatible", "http://localhost:5001/v1", true],
+  ["AUTOMATIC1111", "automatic1111", "http://localhost:7860", true],
+  ["ComfyUI", "comfyui", "http://localhost:8188", true],
 ].map(([name, kind, base_url, local]) => ({ name, kind, base_url, local }) as Preset);
 
 /**

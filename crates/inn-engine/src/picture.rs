@@ -132,14 +132,22 @@ pub fn picture_of_the_place(story: &Story) -> Result<PictureQuestion, PictureErr
     Ok(ask(&[place, wanted], Vec::new(), false))
 }
 
-/// A portrait of somebody, or a picture of a place or a thing.
-pub fn picture_of_a_piece(piece: &Piece, intimate: bool) -> Result<PictureQuestion, PictureError> {
-    let person = piece.voice.is_some() || piece.kind == KindRef::BuiltIn(BuiltInKind::Person);
+/// A portrait of somebody, or a picture of a place or a thing. `others` are the
+/// user's other characters and personas, since the page may name one of them.
+pub fn picture_of_a_piece(
+    piece: &Piece,
+    others: &[Piece],
+    intimate: bool,
+) -> Result<PictureQuestion, PictureError> {
+    let person = is_person(piece);
     let people = if person { vec![piece] } else { Vec::new() };
-    if intimate {
-        all_are_adults(people.iter().map(|piece| piece.id), &people)?;
-    }
     let page = page(piece.name.expose(), open(piece)).ok_or(PictureError::NothingToShow)?;
+    if intimate && person {
+        let named = others.iter().filter(|other| other.id != piece.id);
+        let named = named.filter(|other| is_named(other, &page));
+        let shown: Vec<&Piece> = std::iter::once(piece).chain(named).collect();
+        all_are_adults(shown.iter().map(|piece| piece.id), &shown)?;
+    }
     let wanted = if person {
         "Describe a portrait of this one person, from the waist up, looking like their usual self."
     } else {
@@ -194,16 +202,10 @@ fn involved(story: &Story, messages: &[&SavedMessage], sent: &str) -> Vec<Uuid> 
         inn_protocol::Speaker::Persona(id) | inn_protocol::Speaker::Character(id) => Some(id),
         inn_protocol::Speaker::Narrator | inn_protocol::Speaker::Outside => None,
     });
-    let text = sent.to_lowercase();
-    // One word of a name is enough, also if two people share it.
-    let named = story.characters.iter().filter(|piece| {
-        let called = piece.voice.as_ref().map(|voice| &voice.called);
-        std::iter::once(&piece.name).chain(called).any(|name| {
-            let name = one_line(name.expose()).to_lowercase();
-            find_word(&text, &name).is_some()
-                || name_words(&name).any(|word| find_word(&text, word).is_some())
-        })
-    });
+    let named = story
+        .characters
+        .iter()
+        .filter(|piece| is_named(piece, sent));
     let mut ids = vec![saved.playing];
     let others = stage.map(|member| member.piece).chain(wrote);
     for id in others.chain(named.map(|piece| piece.id)) {
@@ -212,6 +214,22 @@ fn involved(story: &Story, messages: &[&SavedMessage], sent: &str) -> Vec<Uuid> 
         }
     }
     ids
+}
+
+fn is_person(piece: &Piece) -> bool {
+    piece.voice.is_some() || piece.kind == KindRef::BuiltIn(BuiltInKind::Person)
+}
+
+/// Whether a text names them, also by the name that prompts use. One word of a
+/// name is enough, also if two people share it.
+fn is_named(piece: &Piece, text: &str) -> bool {
+    let text = text.to_lowercase();
+    let called = piece.voice.as_ref().map(|voice| &voice.called);
+    std::iter::once(&piece.name).chain(called).any(|name| {
+        let name = one_line(name.expose()).to_lowercase();
+        find_word(&text, &name).is_some()
+            || name_words(&name).any(|word| find_word(&text, word).is_some())
+    })
 }
 
 /// Whoever has no piece here has no stated age.
@@ -416,7 +434,7 @@ mod tests {
         let refused = Err(PictureError::AgeNeeded(vec![id(9), id(2)]));
         assert_eq!(picture_of_the_moment(&story, true), refused);
         assert!(picture_of_the_moment(&story, false).is_ok());
-        let sam = picture_of_a_piece(&story.characters[3], true);
+        let sam = picture_of_a_piece(&story.characters[3], &[], true);
         assert_eq!(sam, Err(PictureError::AgeNeeded(vec![id(9)])));
     }
 
@@ -461,21 +479,37 @@ mod tests {
     }
 
     #[test]
+    fn an_intimate_portrait_needs_the_age_of_whoever_the_page_names() {
+        let story = story();
+        let mut wren = story.characters[0].clone();
+        wren.sections = vec![section(91, "", "Holds the hand of Ilse.", Reader::Everyone)];
+        let mut others = story.characters.clone();
+        others[2].age = Some(15);
+        let refused = Err(PictureError::AgeNeeded(vec![id(3)]));
+        assert_eq!(picture_of_a_piece(&wren, &others, true), refused);
+        assert!(picture_of_a_piece(&wren, &others, false).is_ok());
+        // Named only where no AI looks.
+        wren.sections[0].reader = Reader::Narrator;
+        wren.summary = "A ferry keeper.".to_owned().into();
+        assert!(picture_of_a_piece(&wren, &others, true).is_ok());
+    }
+
+    #[test]
     fn a_portrait_says_what_is_seen_of_a_long_page() {
         let story = story();
         let mut wren = story.characters[0].clone();
         let long = "She talks of the sea. ".repeat(100);
         let text = format!("{long}She has red hair and wears a yellow coat. {long}");
         wren.sections[0].text = text.into();
-        let asked = picture_of_a_piece(&wren, false).unwrap();
+        let asked = picture_of_a_piece(&wren, &[], false).unwrap();
         assert!(asked.question.contains("a yellow coat"));
         assert!(asked.question.contains("portrait of this one person"));
         assert!(estimate_tokens(&asked.question) < 500);
-        let spoiler = picture_of_a_piece(&story.characters[1], false);
+        let spoiler = picture_of_a_piece(&story.characters[1], &[], false);
         assert_eq!(spoiler, Err(PictureError::NothingToShow));
         let mut quay = piece(4, "The quay");
         quay.sections = sections("Quay");
-        let asked = picture_of_a_piece(&quay, true).unwrap();
+        let asked = picture_of_a_piece(&quay, &[], true).unwrap();
         assert!(asked.people.is_empty() && asked.instructions.ends_with(DECENT));
     }
 
