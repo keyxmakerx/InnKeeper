@@ -4,7 +4,7 @@
   import Segments from "../../ui/Segments.svelte";
   import { here, lock, signOut } from "../account";
   import { address } from "./address";
-  import type { Inside } from "./screens";
+  import { type Inside, screens } from "./screens";
   import { chooseTheme, savedTheme } from "./theme";
 
   let { account, data }: Inside = $props();
@@ -68,8 +68,22 @@
       <Button icon="leave" busy={leaving} onclick={askToLeave}>Sign out</Button>
     </div>
     <p class="mut">
-      Both close your stories in every tab. After locking, your password opens them again.
+      Both close your stories in every tab. After locking, your {account.password ? "password" : "passkey"} opens them again.
     </p>
+  </section>
+
+  {#if screens.services}
+    <section aria-labelledby="services">
+      <h2 id="services">AI services</h2>
+      <p>Which AI writes with you, with your own keys or on your own computer.</p>
+      <div><Button icon="key" href={address.services}>AI services</Button></div>
+    </section>
+  {/if}
+
+  <section aria-labelledby="security">
+    <h2 id="security">Security</h2>
+    <p>What opens your stories, codes from your phone and where you are signed in.</p>
+    <div><Button icon="shield" href={address.security}>Security settings</Button></div>
   </section>
 </div>
 

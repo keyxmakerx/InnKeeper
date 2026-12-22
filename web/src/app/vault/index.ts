@@ -14,6 +14,7 @@ export { VaultError, type VaultErrorCode } from "./error";
 export { lockCount, onLock } from "./lock";
 export { type PasskeyAnswer, passkeyExtensions, readPasskey } from "./passkey";
 export {
+  acceptEntered,
   enterPassword,
   newPassword,
   oldPasswordUnlocker,
@@ -32,8 +33,11 @@ export {
   addUnlocker,
   createVault,
   type OpenVault,
+  openOldVault,
   openVault,
   type Place,
+  takeOutKey,
+  vaultOf,
   type WrappedCopy,
 } from "./vault";
 export {

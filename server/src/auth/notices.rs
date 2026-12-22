@@ -17,10 +17,11 @@ const DAY: i64 = 24 * 60 * 60;
 const SHOWN_FOR: i64 = 30 * DAY;
 const KEPT_FOR: i64 = 90 * DAY;
 
-const KINDS: [NoticeKind; 6] = [
+const KINDS: [NoticeKind; 7] = [
     NoticeKind::PasswordReset,
     NoticeKind::EmailChanged,
     NoticeKind::StartedFresh,
+    NoticeKind::LockChanged,
     NoticeKind::AuthenticatorRemovedByAdmin,
     NoticeKind::WrongCodes,
     NoticeKind::SwitchedOffByAdmin,
@@ -31,6 +32,7 @@ const fn name(kind: NoticeKind) -> &'static str {
         NoticeKind::PasswordReset => "password_reset",
         NoticeKind::EmailChanged => "email_changed",
         NoticeKind::StartedFresh => "started_fresh",
+        NoticeKind::LockChanged => "lock_changed",
         NoticeKind::AuthenticatorRemovedByAdmin => "authenticator_removed_by_admin",
         NoticeKind::WrongCodes => "wrong_codes",
         NoticeKind::SwitchedOffByAdmin => "switched_off_by_admin",
