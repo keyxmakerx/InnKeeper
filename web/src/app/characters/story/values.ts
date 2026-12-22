@@ -20,7 +20,7 @@ import type { UsageValue } from "../../../ui/UsageField.svelte";
 
 // Kinds
 
-const kindNames: Record<BuiltInKind, string> = {
+export const kindNames: Record<BuiltInKind, string> = {
   person: "Person",
   place: "Place",
   faction: "Group",
@@ -31,10 +31,10 @@ const kindNames: Record<BuiltInKind, string> = {
   other: "Other",
 };
 
-type Look = { label: string; icon: Icon; accent: Accent };
+export type Look = { label: string; icon: Icon; accent: Accent };
 
 const looks = new Map<BuiltInKind, Look>();
-function builtInLook(kind: BuiltInKind): Look {
+export function builtInLook(kind: BuiltInKind): Look {
   let look = looks.get(kind);
   if (!look) {
     const { accent, icon } = builtInKind(kind);

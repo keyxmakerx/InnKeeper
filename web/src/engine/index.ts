@@ -389,6 +389,9 @@ export const checkBook = (book: Book) => run(() => core.checkBook(json(book)));
 /** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
 export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));
 
+/** Throws if a kind that the user made cannot be saved as it is. */
+export const checkKind = (kind: Kind) => run(() => core.checkKind(json(kind)));
+
 /** Throws if a published item breaks a rule. `pictures` is how many come with it. */
 export const checkStory = (story: PublicStory, explicit: boolean, pictures: number) =>
   run(() => core.checkStory(json(story), explicit, pictures));

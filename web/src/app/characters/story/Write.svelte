@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import type { Kind } from "../../../protocol/Kind";
   import type { KindRef } from "../../../protocol/KindRef";
   import type { NarratorTurn } from "../../../protocol/NarratorTurn";
   import type { Piece } from "../../../protocol/Piece";
@@ -28,6 +29,9 @@
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import SyncNotice from "../../shell/SyncNotice.svelte";
+  import KindChooser from "../kinds/KindChooser.svelte";
+  import KindForm from "../kinds/KindForm.svelte";
+  import { sortOf } from "../kinds/values";
   import { personaLine, shortened } from "../personas";
   import AskAi from "./AskAi.svelte";
   import { Assistant } from "./assistant.svelte";
@@ -171,6 +175,16 @@
 
   function add(part: "world" | "events" | "rules", kind: KindRef, name: string) {
     open = page.addLore(part, kind, name);
+  }
+
+  let choosing = $state(false);
+  let making = $state(false);
+
+  function addOwn({ id, name, starts_with }: Kind) {
+    const [kind, title] = [{ own: id }, `New ${name}`];
+    const sort = sortOf(starts_with);
+    if (sort === "speaks") open = page.addPerson(title, kind);
+    else add(sort === "happens" ? "events" : "world", kind, title);
   }
 
   function use(id: string, enabled: boolean) {
@@ -444,7 +458,7 @@
         <Button small icon="add" onclick={() => add("world", { built_in: "place" }, "New place")}>
           New place
         </Button>
-        <Button small icon="add" onclick={() => add("world", { built_in: "other" }, "Something new")}>
+        <Button small icon="add" onclick={() => (choosing = true)}>
           Something else
         </Button>
       {/snippet}
@@ -539,6 +553,18 @@
     </PagePart>
   </OnePage>
   <AskAi {assistant} {page} />
+  {#if choosing}
+    <KindChooser
+      kinds={page.kinds}
+      onclose={() => (choosing = false)}
+      onpick={(kind, name) => add("world", { built_in: kind }, name)}
+      onown={addOwn}
+      onnew={() => (making = true)}
+    />
+  {/if}
+  {#if making}
+    <KindForm kinds={page.own} onclose={() => (making = false)} onmade={addOwn} />
+  {/if}
 {:else if page.state !== "closed"}
   <div class="nothing">
     <h1>

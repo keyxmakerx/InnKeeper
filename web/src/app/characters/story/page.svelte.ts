@@ -5,7 +5,6 @@ import {
   EngineError,
   newPiece,
   openBook,
-  openKind,
   openPiece,
 } from "../../../engine";
 import { openRoleplay, SavedError, saveRoleplay } from "../../../engine/saved";
@@ -19,6 +18,7 @@ import type { ServiceRef } from "../../../protocol/ServiceRef";
 import { History } from "../../../ui/history.svelte.ts";
 import { sameService } from "../../ai";
 import type { Change, Conflict, Data, Item } from "../../data";
+import { Kinds } from "../kinds/kinds.svelte";
 import { merge, same } from "./merge";
 
 type Content = SavedRoleplay | Piece | Book;
@@ -68,7 +68,8 @@ function refusal({ collection, content }: Held): string | undefined {
  */
 export class StoryPage {
   state = $state<State>("opening");
-  kinds = $state.raw<readonly Kind[]>([]);
+  /** The user's own kinds, also while they are changed. */
+  readonly own: Kinds;
   /** Records changed here and elsewhere, until the user picks a side. */
   conflicts = $state.raw<readonly Conflict[]>([]);
   /** Records of this story that do not open. */
@@ -102,10 +103,15 @@ export class StoryPage {
     id: string,
   ) {
     this.id = id;
+    this.own = new Kinds(data);
     this.unsubscribe = data.subscribe((changes) => this.heard(changes));
   }
 
   // What is on the page
+
+  get kinds(): readonly Kind[] {
+    return this.own.all;
+  }
 
   readonly story = $derived.by(
     () => this.records.get(this.id)?.content as SavedRoleplay | undefined,
@@ -185,8 +191,8 @@ export class StoryPage {
     if (item.state !== "open") {
       return void (this.state = item.state === "newer" ? "newer" : "damaged");
     }
-    const kinds = await this.data.list("kind");
-    this.kinds = kinds.flatMap((one) => (one.state === "open" ? (attempt(openKind, one.content) ?? []) : []));
+    await this.own.load();
+    if (this.isClosed()) return;
     this.take(item);
     await this.gather();
     await this.count();
@@ -203,7 +209,7 @@ export class StoryPage {
     this.unsubscribe();
     this.records = new Map();
     this.history = new History();
-    this.kinds = [];
+    this.own.close();
     this.conflicts = [];
     this.refused = new Map();
   }
@@ -427,8 +433,8 @@ export class StoryPage {
   }
 
   /** Adds someone new, who is on stage. Returns the id. */
-  addPerson(name: string): string {
-    const piece = { ...newPiece({ built_in: "person" }, this.kinds), name };
+  addPerson(name: string, kind: KindRef = { built_in: "person" }): string {
+    const piece = { ...newPiece(kind, this.kinds), name };
     const cast = [
       { piece: piece.id, place: "stage", muted: false, group: null, voice: { model: null, length: null, settings: {} } },
       ...this.story!.cast,

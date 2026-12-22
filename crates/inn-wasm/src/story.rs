@@ -29,6 +29,11 @@ pub fn open_kind(saved: &str) -> Answer {
 }
 
 /// How a built-in kind looks and what a new piece of it starts with.
+#[wasm_bindgen(js_name = checkKind)]
+pub fn check_kind(kind: &str) -> Result<(), String> {
+    read::<Kind>(kind)?.check().map_err(failed)
+}
+
 #[wasm_bindgen(js_name = builtInKind)]
 pub fn built_in_kind(kind: &str) -> Answer {
     write(&story::built_in_kind(read::<BuiltInKind>(kind)?))
