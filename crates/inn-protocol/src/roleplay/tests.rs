@@ -1,7 +1,10 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{EventStep, NarratorStyle, NarratorTurn, Reader};
+use crate::{
+    EventStep, Kept, KeptLine, LedgerChange, LedgerLine, LedgerRuns, NarratorStyle, NarratorTurn,
+    Reader,
+};
 
 fn text(value: &str) -> Private<String> {
     value.to_string().into()
@@ -81,6 +84,14 @@ fn roleplay() -> SavedRoleplay {
         readers: vec![id(90)],
         turns: Turns::default(),
         talk: Talk::default(),
+        ledger: LedgerSettings {
+            runs: LedgerRuns::OnRequest,
+            kept: vec![KeptLine {
+                whose: id(10),
+                line: LedgerLine::Other(text("MARKER")),
+                how: Kept::Locked,
+            }],
+        },
         stamps: Stamps::Background,
         instructions: text("MARKER"),
         closing: text("MARKER"),
@@ -119,6 +130,16 @@ fn message() -> SavedMessage {
             event: id(60),
             change: EventStep::Started,
         }],
+        ledger: LedgerNotes {
+            read: Some(2),
+            changes: vec![LedgerChange {
+                whose: id(41),
+                line: LedgerLine::Doing,
+                now: Some(text("MARKER")),
+                secret: true,
+                by_hand: false,
+            }],
+        },
         mark: Some(MemoryMark::SecretOut),
         model: model(),
         ended: ReplyEnd::TooLong,

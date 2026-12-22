@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use crate::story::{Meter, count, turns, unique, within};
 use crate::{
-    EventChange, Importance, Narrator, Private, STORY_LIMITS, Section, Stamp, StoryPart,
-    StoryProblem, Turns, Usage,
+    EventChange, Importance, LedgerNotes, LedgerSettings, Narrator, Private, STORY_LIMITS, Section,
+    Stamp, StoryPart, StoryProblem, Turns, Usage,
 };
 
 /// What fits in a roleplay, beside [`STORY_LIMITS`].
@@ -112,6 +112,8 @@ pub struct SavedRoleplay {
     pub turns: Turns,
     #[serde(default)]
     pub talk: Talk,
+    #[serde(default)]
+    pub ledger: LedgerSettings,
     #[serde(default)]
     pub stamps: Stamps,
     /// The user's own main instructions, in place of the app's. Empty means the
@@ -343,6 +345,9 @@ pub struct SavedMessage {
     /// What events did here.
     #[serde(default)]
     pub events: Vec<EventChange>,
+    /// What it changed on the characters' pages.
+    #[serde(default)]
+    pub ledger: LedgerNotes,
     /// Worth remembering. An edit of the text removes it.
     #[serde(default)]
     pub mark: Option<MemoryMark>,
@@ -519,6 +524,7 @@ impl SavedRoleplay {
         )?;
         within(StoryPart::Turns, talk.pause, 0, limits.pause)?;
 
+        self.ledger.check()?;
         let narrator = &self.narrator.instructions;
         meter.text(StoryPart::Narrator, narrator, STORY_LIMITS.text)?;
         let part = StoryPart::Instructions;
@@ -549,6 +555,7 @@ impl SavedMessage {
         self.present = Present::Known(Vec::new());
         self.stamp = None;
         self.mark = None;
+        self.ledger = LedgerNotes::default();
         self.model = None;
         self.ended = ReplyEnd::Complete;
         self.opening = None;
@@ -569,6 +576,7 @@ impl SavedMessage {
             let most = STORY_LIMITS.cast + ROLEPLAY_LIMITS.personas;
             count(StoryPart::Cast, ids.len(), most)?;
         }
+        self.ledger.check()?;
         count(StoryPart::Plan, self.events.len(), ROLEPLAY_LIMITS.events)?;
         fits(self)
     }

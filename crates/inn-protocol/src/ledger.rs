@@ -71,8 +71,8 @@ pub struct LedgerChange {
     #[ts(as = "Option<String>")]
     pub now: Option<Private<String>>,
     /// Only they themselves and the narrator know it, whoever else was there.
-    /// Always so for a feeling.
-    #[serde(default)]
+    /// Always so for a feeling. Never left out of the data, or everyone who was
+    /// there would be told.
     pub secret: bool,
     /// The user wrote it. It stays when the text of the message is edited.
     #[serde(default)]
