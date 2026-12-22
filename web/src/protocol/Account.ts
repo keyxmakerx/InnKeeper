@@ -10,6 +10,10 @@ export type Account = { user: string, email: string,
  */
 vault: string, 
 /**
+ * There is a password. Without one, a passkey confirms changes.
+ */
+password: boolean, 
+/**
  * Signing in with the password also takes a code.
  */
 authenticator: boolean, 

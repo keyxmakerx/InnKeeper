@@ -3,8 +3,8 @@
 
 use axum::{Json, extract::State, http::StatusCode, response::Response};
 use inn_protocol::{
-    AddPasskey, ConfirmPasskey, ErrorCode, PasskeyAdded, PasskeyInfo, PasskeySignIn, PasskeyStart,
-    Private, RemovePasskey, SetPasskeyKey, UnlockKeys, UnlockKind,
+    AddPasskey, ConfirmPasskey, ErrorCode, JoinWithPasskey, PasskeyAdded, PasskeyInfo,
+    PasskeySignIn, PasskeyStart, Private, RemovePasskey, SetPasskeyKey, UnlockKeys, UnlockKind,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ use webauthn_rs::prelude::{
 use super::{
     Side,
     caller::Caller,
-    conflict_if_taken,
+    conflict_if_taken, email, invites,
     keys::{self, Proof},
     now, password,
     sessions::{self, ConfirmedSession, CurrentSession},
@@ -111,7 +111,21 @@ pub(super) fn ask_for_new(
     if known.len() >= MAX_PASSKEYS {
         return Err(ApiError(ErrorCode::TooLarge));
     }
-    let (options, expected) = webauthn(state, side)?
+    let (options, expected) = question_for_new(webauthn(state, side)?, owner, name, known)?;
+    let note = NewPasskey { session, expected };
+    Ok(Json(PasskeyStart {
+        ticket: state.auth.ticket(new_purpose(side), note)?,
+        options,
+    }))
+}
+
+fn question_for_new(
+    webauthn: &Webauthn,
+    owner: Uuid,
+    name: &str,
+    known: Vec<Vec<u8>>,
+) -> Result<(Private<Value>, PasskeyRegistration), ApiError> {
+    let (options, expected) = webauthn
         .start_passkey_registration(owner, name, name, Some(known))
         .map_err(internal)?;
     let mut options = serde_json::to_value(options).map_err(internal)?;
@@ -119,11 +133,7 @@ pub(super) fn ask_for_new(
     let choice = &mut options["publicKey"]["authenticatorSelection"];
     choice["residentKey"] = json!("required");
     choice["requireResidentKey"] = json!(true);
-    let note = NewPasskey { session, expected };
-    Ok(Json(PasskeyStart {
-        ticket: state.auth.ticket(new_purpose(side), note)?,
-        options: options.into(),
-    }))
+    Ok((options.into(), expected))
 }
 
 const fn new_purpose(side: Side) -> Purpose {
@@ -144,13 +154,22 @@ pub(super) fn new_one(
     if ticket.note.session != session {
         return Err(ApiError(ErrorCode::NotFound));
     }
-    let credential: RegisterPublicKeyCredential = answer(input.credential)?;
-    let passkey = webauthn(state, side)?
-        .finish_passkey_registration(&credential, &ticket.note.expected)
-        .map_err(|_| ApiError(ErrorCode::BadRequest))?;
+    let webauthn = webauthn(state, side)?;
+    let passkey = read_new(webauthn, input.credential, &ticket.note.expected)?;
     state.auth.spend(&ticket)?;
     let data = serde_json::to_vec(&passkey).map_err(internal)?;
     Ok((passkey.cred_id().to_vec(), data))
+}
+
+fn read_new(
+    webauthn: &Webauthn,
+    credential: Private<Value>,
+    expected: &PasskeyRegistration,
+) -> Result<Passkey, ApiError> {
+    let credential: RegisterPublicKeyCredential = answer(credential)?;
+    webauthn
+        .finish_passkey_registration(&credential, expected)
+        .map_err(|_| ApiError(ErrorCode::BadRequest))
 }
 
 pub(super) async fn add_finish(
@@ -159,21 +178,35 @@ pub(super) async fn add_finish(
     Input(input): Input<AddPasskey>,
 ) -> Result<Json<PasskeyAdded>, ApiError> {
     let (credential_id, data) = new_one(&state, Side::App, session.id, input)?;
-    let id = Uuid::from_bytes(token::random()?);
-    sqlx::query(
-        "INSERT INTO passkeys (id, user_id, credential_id, data, created_at)
-         VALUES (?, ?, ?, ?, ?)",
-    )
-    .bind(id)
-    .bind(session.user)
-    .bind(credential_id)
-    .bind(data)
-    .bind(now())
-    .execute(&state.db)
-    .await
-    .map_err(conflict_if_taken)?;
+    let mut db = state.db.acquire().await?;
+    let id = store(&mut db, session.user, credential_id, data, None).await?;
     tracing::info!("passkey added");
     Ok(Json(PasskeyAdded { id }))
+}
+
+/// `key` is the wrapped key that it opens. Returns the passkey's id.
+async fn store(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    credential_id: Vec<u8>,
+    data: Vec<u8>,
+    key: Option<Uuid>,
+) -> Result<Uuid, ApiError> {
+    let id = Uuid::from_bytes(token::random()?);
+    sqlx::query(
+        "INSERT INTO passkeys (id, user_id, credential_id, data, key_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(credential_id)
+    .bind(data)
+    .bind(key)
+    .bind(now())
+    .execute(db)
+    .await
+    .map_err(conflict_if_taken)?;
+    Ok(id)
 }
 
 /// Stores the copy of the vault key that a passkey opens. The page does this
@@ -267,19 +300,8 @@ pub(super) async fn remove(
         .execute(&mut *db)
         .await?;
     drop_key(&mut db, session.user, key).await?;
-    let way_in: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM passwords WHERE user_id = ?)
-             OR EXISTS (SELECT 1 FROM passkeys WHERE user_id = ? AND key_id IS NOT NULL)",
-    )
-    .bind(session.user)
-    .bind(session.user)
-    .fetch_one(&mut *db)
-    .await?;
-    // The recovery code must never be the only thing left that unlocks.
-    if !way_in {
-        // Undone, because the transaction is not committed.
-        return Err(ApiError(ErrorCode::Conflict));
-    }
+    // Undone if this fails, because the transaction is not committed.
+    keys::require_way_in(&mut db, session.user).await?;
     // It may be gone because the device was stolen.
     sessions::end_all_but(&mut db, session.user, session.id).await?;
     db.commit().await?;
@@ -295,7 +317,19 @@ pub(super) fn challenge(
     purpose: Purpose,
     session: Option<Uuid>,
 ) -> Result<Json<PasskeyStart>, ApiError> {
-    let (options, expected) = webauthn(state, side)?
+    let (options, expected) = question_for_any(webauthn(state, side)?)?;
+    Ok(Json(PasskeyStart {
+        ticket: state
+            .auth
+            .ticket(purpose, Challenge { session, expected })?,
+        options,
+    }))
+}
+
+fn question_for_any(
+    webauthn: &Webauthn,
+) -> Result<(Private<Value>, DiscoverableAuthentication), ApiError> {
+    let (options, expected) = webauthn
         .start_discoverable_authentication()
         .map_err(internal)?;
     let mut options = serde_json::to_value(options).map_err(internal)?;
@@ -303,12 +337,7 @@ pub(super) fn challenge(
     if let Some(options) = options.as_object_mut() {
         options.remove("mediation");
     }
-    Ok(Json(PasskeyStart {
-        ticket: state
-            .auth
-            .ticket(purpose, Challenge { session, expected })?,
-        options: options.into(),
-    }))
+    Ok((options.into(), expected))
 }
 
 pub(super) struct Used {
@@ -327,6 +356,34 @@ impl Used {
     }
 }
 
+fn refused() -> ApiError {
+    tracing::warn!("passkey refused");
+    ApiError(ErrorCode::Unauthorized)
+}
+
+/// Checks an answer against one passkey and notes that it was used.
+fn verify(
+    webauthn: &Webauthn,
+    credential: &PublicKeyCredential,
+    expected: &DiscoverableAuthentication,
+    passkey: &mut Passkey,
+) -> Result<(), ApiError> {
+    // The newer call needs access to the library's internals.
+    #[allow(deprecated)]
+    let result = webauthn
+        .finish_discoverable_authentication(
+            credential,
+            expected.clone(),
+            &[DiscoverableKey::from(&*passkey)],
+        )
+        .map_err(|_| refused())?;
+    if !result.user_verified() {
+        return Err(refused());
+    }
+    passkey.update_credential(&result);
+    Ok(())
+}
+
 /// Checks a passkey's answer and uses the ticket up. Every failure looks alike.
 pub(super) async fn check(
     state: &AppState,
@@ -335,10 +392,6 @@ pub(super) async fn check(
     credential: Private<Value>,
 ) -> Result<Used, ApiError> {
     let credential: PublicKeyCredential = answer(credential)?;
-    let refused = || {
-        tracing::warn!("passkey refused");
-        ApiError(ErrorCode::Unauthorized)
-    };
     let webauthn = webauthn(state, side)?;
     let (owner, credential_id) = webauthn
         .identify_discoverable_authentication(&credential)
@@ -357,20 +410,8 @@ pub(super) async fn check(
     .await?;
     let (id, data, key) = row.ok_or_else(refused)?;
     let mut passkey: Passkey = serde_json::from_slice(&data).map_err(internal)?;
-    // The newer call needs access to the library's internals.
-    #[allow(deprecated)]
-    let result = webauthn
-        .finish_discoverable_authentication(
-            &credential,
-            ticket.note.expected.clone(),
-            &[DiscoverableKey::from(&passkey)],
-        )
-        .map_err(|_| refused())?;
-    if !result.user_verified() {
-        return Err(refused());
-    }
+    verify(webauthn, &credential, &ticket.note.expected, &mut passkey)?;
     state.auth.spend(&ticket)?;
-    passkey.update_credential(&result);
     let data = serde_json::to_vec(&passkey).map_err(internal)?;
     sqlx::query(match side {
         Side::App => "UPDATE passkeys SET data = ?, last_used_at = ? WHERE id = ?",
@@ -453,4 +494,107 @@ pub(super) async fn confirm(
     sessions::confirm(&state.db, session.id).await?;
     let keys = keys::list(&state.db, session.user, used.proof()).await?;
     Ok(Json(UnlockKeys { keys }))
+}
+
+/// What the ticket says about a passkey that someone without an account is
+/// making. The passkey remembers the id of the user it was made for, so that id
+/// is chosen here.
+#[derive(Serialize, Deserialize)]
+struct Joining {
+    user: Uuid,
+    expected: PasskeyRegistration,
+}
+
+/// The same once the passkey is there and is asked to sign in for the first time.
+#[derive(Serialize, Deserialize)]
+struct Made {
+    user: Uuid,
+    passkey: Passkey,
+    expected: DiscoverableAuthentication,
+}
+
+/// Nothing is stored before the sign-up, and whether the email is taken is not
+/// said here.
+pub(super) async fn join_start(
+    State(state): State<AppState>,
+    Input(input): Input<JoinWithPasskey>,
+) -> Result<Json<PasskeyStart>, ApiError> {
+    let email = email::parse(input.email.expose())?;
+    invites::require(&state.db, input.invite.expose()).await?;
+    let user = Uuid::from_bytes(token::random()?);
+    let webauthn = webauthn(&state, Side::App)?;
+    let (options, expected) = question_for_new(webauthn, user, &email, Vec::new())?;
+    let ticket = state
+        .auth
+        .ticket(Purpose::JoinPasskey, Joining { user, expected })?;
+    Ok(Json(PasskeyStart { ticket, options }))
+}
+
+/// Checks the new passkey and asks for it again, to see that it signs in and
+/// that it opens the vault.
+pub(super) async fn join_made(
+    State(state): State<AppState>,
+    Input(input): Input<AddPasskey>,
+) -> Result<Json<PasskeyStart>, ApiError> {
+    let ticket: Ticket<Joining> = state
+        .auth
+        .read_ticket(Purpose::JoinPasskey, &input.ticket)?;
+    let webauthn = webauthn(&state, Side::App)?;
+    let passkey = read_new(webauthn, input.credential, &ticket.note.expected)?;
+    state.auth.spend(&ticket)?;
+    let (options, expected) = question_for_any(webauthn)?;
+    let note = Made {
+        user: ticket.note.user,
+        passkey,
+        expected,
+    };
+    let ticket = state.auth.ticket(Purpose::JoinPasskeyMade, note)?;
+    Ok(Json(PasskeyStart { ticket, options }))
+}
+
+/// A passkey that has signed in once and waits for its account.
+pub(super) struct Joined {
+    ticket: Ticket<Made>,
+}
+
+impl Joined {
+    pub fn check(state: &AppState, input: ConfirmPasskey) -> Result<Self, ApiError> {
+        let mut ticket: Ticket<Made> = state
+            .auth
+            .read_ticket(Purpose::JoinPasskeyMade, &input.ticket)?;
+        let credential: PublicKeyCredential = answer(input.credential)?;
+        let webauthn = webauthn(state, Side::App)?;
+        let (user, _) = webauthn
+            .identify_discoverable_authentication(&credential)
+            .map_err(|_| refused())?;
+        let Made {
+            user: made_for,
+            passkey,
+            expected,
+        } = &mut ticket.note;
+        if user != *made_for {
+            return Err(refused());
+        }
+        verify(webauthn, &credential, expected, passkey)?;
+        Ok(Self { ticket })
+    }
+
+    pub const fn user(&self) -> Uuid {
+        self.ticket.note.user
+    }
+
+    /// Uses the ticket up. Not done before, so that someone whose email is taken
+    /// can try another with the same passkey.
+    pub async fn store(
+        self,
+        state: &AppState,
+        db: &mut SqliteConnection,
+        key: Option<Uuid>,
+    ) -> Result<Proof, ApiError> {
+        state.auth.spend(&self.ticket)?;
+        let Made { user, passkey, .. } = self.ticket.note;
+        let data = serde_json::to_vec(&passkey).map_err(internal)?;
+        let id = store(db, user, passkey.cred_id().to_vec(), data, key).await?;
+        Ok(Proof::Passkey { id, key })
+    }
 }

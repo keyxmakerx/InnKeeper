@@ -286,3 +286,198 @@ async fn passkeys_belong_to_their_owner_and_go_with_their_key() {
     let body = sign_in_body(&mut wren, &passkey).await;
     assert_eq!(wren.post(SIGN_IN, body).await.0, 401);
 }
+
+const JOIN_START: &str = "/api/auth/passkey/join/start";
+const JOIN_MADE: &str = "/api/auth/passkey/join/made";
+const SIGN_UP: &str = "/api/auth/sign-up";
+
+/// Everything up to the sign-up of someone who joins with a passkey and no
+/// password. Returns what they would send.
+async fn joining(inn: &Inn, browser: &mut Browser, passkey: &mut SoftPasskey) -> Value {
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let body = json!({ "invite": invite.expose(), "email": WREN });
+    let (status, start) = browser.post(JOIN_START, body).await;
+    assert_eq!(status, 200);
+    let choice = &start["options"]["publicKey"]["authenticatorSelection"];
+    assert_eq!(choice["userVerification"], "required");
+    let credential = passkey.create(&start["options"]);
+    let body = json!({ "ticket": start["ticket"], "credential": credential });
+    let (status, ask) = browser.post(JOIN_MADE, body.clone()).await;
+    assert_eq!(status, 200);
+    assert_eq!(browser.post(JOIN_MADE, body).await.0, 404, "used up");
+    let vault = Uuid::new_v4();
+    let mut body = sign_up_body(invite.expose(), WREN);
+    body["password"] = Value::Null;
+    body["keys"] = json!([key("passkey", vault, 2), key("recovery", vault, 3)]);
+    body["passkey"] =
+        json!({ "ticket": ask["ticket"], "credential": passkey.get(&ask["options"]) });
+    body
+}
+
+async fn users(inn: &Inn) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&inn.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn joining_takes_no_password() {
+    let inn = inn(false).await;
+    let mut browser = Browser::new(&inn);
+    let mut passkey = SoftPasskey::new(1);
+    let body = joining(&inn, &mut browser, &mut passkey).await;
+    assert_eq!(users(&inn).await, 0, "no account before the passkey worked");
+    let (status, answer) = browser.post(SIGN_UP, body.clone()).await;
+    assert_eq!((status, &answer["status"]), (200, &json!("signed_in")));
+    assert_eq!(answer["account"]["password"], false);
+    assert_eq!(kinds(&answer), ["passkey", "recovery"]);
+    let list = browser.get(LIST).await.1;
+    assert_eq!(list[0]["unlocks"], true);
+
+    // The passkey signs in and there is no password to guess.
+    let mut fresh = Browser::new(&inn);
+    let sign_in = sign_in_body(&mut fresh, &passkey).await;
+    let answer = fresh.post(SIGN_IN, sign_in).await.1;
+    assert_eq!(kinds(&answer), ["passkey", "recovery"]);
+    let guess = json!({ "email": WREN, "proof": blob(1, 32), "trust_device": false });
+    let path = "/api/auth/password/sign-in";
+    assert_eq!(fresh.post(path, guess).await.0, 401);
+    // It is the only way in, and codes would guard nothing.
+    let remove = json!({ "id": list[0]["id"] });
+    assert_eq!(browser.post(REMOVE, remove).await.0, 409);
+    let path = "/api/auth/authenticator/start";
+    assert_eq!(browser.post(path, json!({})).await.0, 409);
+    // The answer made one account and makes no second one.
+    let mut again = body;
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    again["invite"] = invite.expose().as_str().into();
+    again["email"] = "ilse@inn.example".into();
+    assert_ne!(browser.post(SIGN_UP, again).await.0, 200);
+    assert_eq!(users(&inn).await, 1);
+}
+
+#[tokio::test]
+async fn joining_needs_ways_in_that_fit_the_keys() {
+    let inn = inn(false).await;
+    let mut browser = Browser::new(&inn);
+    let mut passkey = SoftPasskey::new(1);
+    let body = joining(&inn, &mut browser, &mut passkey).await;
+    let vault: Uuid = body["keys"][0]["vault"].as_str().unwrap().parse().unwrap();
+    let password = json!({ "kdf": 1, "salt": blob(7, 16), "proof": blob(1, 32) });
+    let [by_password, by_passkey, recovery] =
+        ["password", "passkey", "recovery"].map(|kind| key(kind, vault, 4));
+    let elsewhere = key("recovery", Uuid::new_v4(), 4);
+    for (with_password, with_passkey, keys) in [
+        // The passkey cannot unlock, so the recovery code would be the only way.
+        (false, true, json!([recovery])),
+        (false, true, json!([by_passkey])),
+        (false, true, json!([by_passkey, elsewhere])),
+        (false, true, json!([by_password, recovery])),
+        (false, false, json!([by_passkey, recovery])),
+        (true, false, json!([by_password, by_passkey, recovery])),
+        (true, true, json!([by_passkey, recovery])),
+        (
+            true,
+            true,
+            json!([by_password, by_passkey, by_passkey, recovery]),
+        ),
+    ] {
+        let mut bad = body.clone();
+        bad["keys"] = keys.clone();
+        if with_password {
+            bad["password"] = password.clone();
+        }
+        if !with_passkey {
+            bad["passkey"] = Value::Null;
+        }
+        assert_eq!(browser.post(SIGN_UP, bad).await.0, 400, "{keys}");
+    }
+
+    // None of that used anything up. With a password, the passkey need not unlock.
+    let mut both = body;
+    both["password"] = password;
+    both["keys"] = json!([by_password, recovery]);
+    let (status, answer) = browser.post(SIGN_UP, both).await;
+    assert_eq!(
+        (status, &answer["account"]["password"]),
+        (200, &json!(true))
+    );
+    assert_eq!(browser.get(LIST).await.1[0]["unlocks"], false);
+}
+
+#[tokio::test]
+async fn joining_needs_an_invite_and_the_same_passkey_twice() {
+    let inn = inn(false).await;
+    let mut browser = Browser::new(&inn);
+    let no_invite = json!({ "invite": blob(1, 32), "email": WREN });
+    assert_eq!(browser.post(JOIN_START, no_invite).await.0, 404);
+    let mut passkey = SoftPasskey::new(1);
+    let body = joining(&inn, &mut browser, &mut passkey).await;
+
+    // Somebody else's passkey, the unlock secret left in, and a sign-in question.
+    let mut other = SoftPasskey::new(2);
+    let theirs = joining(&inn, &mut browser, &mut other).await;
+    let mut bad = body.clone();
+    bad["passkey"]["credential"] = theirs["passkey"]["credential"].clone();
+    assert_eq!(browser.post(SIGN_UP, bad).await.0, 401);
+    let mut bad = body.clone();
+    bad["passkey"]["credential"]["clientExtensionResults"] = json!({});
+    assert_eq!(browser.post(SIGN_UP, bad).await.0, 400);
+    let start = browser.post(SIGN_IN_START, json!({})).await.1;
+    let mut bad = body.clone();
+    bad["passkey"]["ticket"] = start["ticket"].clone();
+    assert_eq!(browser.post(SIGN_UP, bad).await.0, 404);
+    assert_eq!(users(&inn).await, 0);
+
+    // A taken email leaves the passkey usable for another.
+    guest(&inn, "ilse@inn.example").await;
+    let mut taken = body.clone();
+    taken["email"] = "ilse@inn.example".into();
+    assert_eq!(browser.post(SIGN_UP, taken).await.0, 409);
+    assert_eq!(browser.post(SIGN_UP, body).await.0, 200);
+}
+
+#[tokio::test]
+async fn a_password_can_go_once_a_passkey_unlocks() {
+    let inn = inn(false).await;
+    let (mut browser, vault) = guest(&inn, WREN).await;
+    let path = "/api/auth/password/remove";
+    assert_eq!(browser.post(path, json!({})).await.0, 409);
+    let mut passkey = SoftPasskey::new(1);
+    let id = add(&mut browser, &mut passkey).await.1;
+    assert_eq!(browser.post(path, json!({})).await.0, 409, "cannot unlock");
+    let set = json!({ "passkey": id, "key": key("passkey", vault, 6) });
+    assert_eq!(browser.post(KEY, set).await.0, 204);
+    let mut other = Browser::new(&inn);
+    let sign_in = json!({ "email": WREN, "proof": blob(1, 32), "trust_device": false });
+    let by_password = "/api/auth/password/sign-in";
+    assert_eq!(other.post(by_password, sign_in.clone()).await.0, 200);
+
+    assert_eq!(browser.post(path, json!({})).await.0, 204);
+    assert_eq!(browser.get(SESSION).await.1["password"], false);
+    assert_eq!(other.get(SESSION).await.0, 401, "other sessions end");
+    assert_eq!(other.post(by_password, sign_in).await.0, 401);
+    let left: Vec<String> = sqlx::query_scalar("SELECT kind FROM wrapped_keys ORDER BY kind")
+        .fetch_all(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(left, ["passkey", "recovery"]);
+
+    // A new password can be set later, after confirming with the passkey.
+    let change = json!({
+        "password": { "kdf": 1, "salt": blob(8, 16), "proof": blob(4, 32) },
+        "key": key("password", vault, 6),
+    });
+    assert_eq!(
+        browser.post("/api/auth/password/change", change).await.0,
+        204
+    );
+    assert_eq!(browser.post(REMOVE, json!({ "id": id })).await.0, 204);
+
+    sqlx::query("UPDATE sessions SET confirmed_at = confirmed_at - 600")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(browser.post(path, json!({})).await.0, 403);
+}

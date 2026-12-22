@@ -18,7 +18,6 @@ use crate::{
     input::{some_bytes, to_base64},
 };
 
-const VALID_FOR: i64 = 5 * 60;
 const MAX: usize = 12 * 1024;
 
 /// What a ticket is for. One kind never passes for another.
@@ -29,12 +28,22 @@ pub enum Purpose {
     NewPasskey,
     PasskeySignIn,
     ConfirmPasskey,
+    JoinPasskey,
+    JoinPasskeyMade,
     NewAdminPasskey,
     AdminPasskeySignIn,
     ConfirmAdminPasskey,
 }
 
 impl Purpose {
+    /// In seconds. Someone who joins also writes down a recovery code.
+    const fn valid_for(self) -> i64 {
+        match self {
+            Self::JoinPasskey | Self::JoinPasskeyMade => 30 * 60,
+            _ => 5 * 60,
+        }
+    }
+
     const fn place(self) -> &'static [u8] {
         match self {
             Self::SecondFactor => b"second-factor",
@@ -42,6 +51,8 @@ impl Purpose {
             Self::NewPasskey => b"new-passkey",
             Self::PasskeySignIn => b"passkey-sign-in",
             Self::ConfirmPasskey => b"confirm-passkey",
+            Self::JoinPasskey => b"join-passkey",
+            Self::JoinPasskeyMade => b"join-passkey-made",
             Self::NewAdminPasskey => b"new-admin-passkey",
             Self::AdminPasskeySignIn => b"admin-passkey-sign-in",
             Self::ConfirmAdminPasskey => b"confirm-admin-passkey",
@@ -66,7 +77,7 @@ impl Auth {
         purpose: Purpose,
         note: impl Serialize,
     ) -> Result<Private<String>, ApiError> {
-        let until = now() + VALID_FOR;
+        let until = now() + purpose.valid_for();
         let id = token::random()?;
         let text = serde_json::to_vec(&Ticket { id, until, note })
             .map_err(|_| ApiError(ErrorCode::Internal))?;

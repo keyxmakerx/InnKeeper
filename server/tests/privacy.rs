@@ -329,6 +329,8 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/sessions/end",
         "/api/auth/second-factor",
         "/api/auth/authenticator/finish",
+        "/api/auth/passkey/join/start",
+        "/api/auth/passkey/join/made",
         "/api/auth/passkey/sign-in",
         "/api/auth/passkeys/add/finish",
         "/api/auth/passkeys/key",
@@ -411,6 +413,7 @@ async fn real_account_calls(inn: &Inn) {
     post(&mut other, "second-factor", code).await;
     post(&mut browser, "authenticator/stop", json!({})).await;
     use_passkeys(&mut browser, vault).await;
+    join_with_a_passkey(inn).await;
     post(&mut browser, "sign-out", json!({})).await;
 
     // A wrong password and a taken email take other paths through the code.
@@ -600,6 +603,27 @@ async fn use_people(desk: &mut Browser) {
     assert!(users.to_string().contains(EMAIL_MARK));
 }
 
+/// Joining with only a passkey.
+async fn join_with_a_passkey(inn: &Inn) {
+    let mut browser = from_afar(Browser::new(inn));
+    let email = format!("{EMAIL_MARK}-only@inn.example");
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let mut passkey = SoftPasskey::new(9);
+    let join = json!({ "invite": invite.expose(), "email": email });
+    let start = passkey_call(&mut browser, "passkey/join/start", join).await;
+    let credential = passkey.create(&start["options"]);
+    let made = json!({ "ticket": start["ticket"], "credential": credential });
+    let ask = passkey_call(&mut browser, "passkey/join/made", made).await;
+    let vault = Uuid::new_v4();
+    let mut sign_up = sign_up_body(invite.expose(), &email);
+    sign_up["password"] = Value::Null;
+    sign_up["keys"] = json!([key("passkey", vault, 2), key("recovery", vault, 3)]);
+    sign_up["passkey"] = json!({
+        "ticket": ask["ticket"], "credential": passkey.get(&ask["options"]), "note": MARK,
+    });
+    passkey_call(&mut browser, "sign-up", sign_up).await;
+}
+
 /// Every passkey route used for real, and one answer that still holds the
 /// secret which unlocks the vault.
 async fn use_passkeys(browser: &mut Browser, vault: Uuid) {
@@ -625,6 +649,13 @@ async fn use_passkeys(browser: &mut Browser, vault: Uuid) {
         assert_eq!(refused, (400, json!({ "code": "bad_request" })));
         passkey_call(browser, route, safe).await;
     }
+    // The passkey can unlock, so the password may go. A new one lets the passkey go.
+    passkey_call(browser, "password/remove", json!({})).await;
+    let change = json!({
+        "password": { "kdf": 1, "salt": blob(8, 16), "proof": blob(4, 32) },
+        "key": key("password", vault, 6),
+    });
+    passkey_call(browser, "password/change", change).await;
     passkey_call(browser, "passkeys/remove", json!({ "id": id })).await;
 }
 

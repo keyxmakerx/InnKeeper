@@ -174,6 +174,10 @@ pub(super) async fn start(
     State(state): State<AppState>,
     session: ConfirmedSession,
 ) -> Result<Json<AuthenticatorStart>, ApiError> {
+    // A code is asked for only after a password.
+    if !password::has_one(&state.db, session.user).await? {
+        return Err(ApiError(ErrorCode::Conflict));
+    }
     let secret = totp::new_secret()?;
     let session = session.id;
     let ticket = state.auth.ticket(

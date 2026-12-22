@@ -108,6 +108,36 @@ pub async fn replace(
     add(db, user, key).await
 }
 
+/// Drops the wrapped key of the password for the vault in use.
+pub async fn drop_password(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
+    sqlx::query(
+        "DELETE FROM wrapped_keys WHERE user_id = ? AND kind = 'password'
+           AND vault = (SELECT vault FROM users WHERE id = ?)",
+    )
+    .bind(user)
+    .bind(user)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Fails as a conflict unless a password or a passkey is left that opens the
+/// vault in use. The recovery code must never be the only way.
+pub async fn require_way_in(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
+    let way_in: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM users JOIN wrapped_keys AS k ON k.user_id = users.id
+           WHERE users.id = ? AND k.vault = users.vault AND (
+             (k.kind = 'password'
+               AND EXISTS (SELECT 1 FROM passwords WHERE user_id = users.id))
+             OR EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id AND key_id = k.id)))",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await?;
+    way_in.then_some(()).ok_or(ApiError(ErrorCode::Conflict))
+}
+
 pub async fn change_recovery(
     State(state): State<AppState>,
     session: ConfirmedSession,

@@ -185,7 +185,10 @@ pub fn api() -> Router<AppState> {
         .route("/passkeys/remove", post(passkeys::remove))
         .route("/confirm/passkey/start", post(passkeys::confirm_start))
         .route("/confirm/passkey", post(passkeys::confirm))
+        .route("/passkey/join/start", post(passkeys::join_start))
+        .route("/passkey/join/made", post(passkeys::join_made))
         .route("/password/change", post(password::change))
+        .route("/password/remove", post(password::remove))
         .route("/confirm/password", post(password::confirm))
         .route("/recovery/change", post(keys::change_recovery))
         .route("/session", get(session))
@@ -230,6 +233,7 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
         user,
         email: email.into(),
         vault,
+        password: password::has_one(db, user).await?,
         authenticator: second::is_on(db, user).await?,
         session_key: key.zip(key_vault).map(|(blob, vault)| SessionKey {
             vault,

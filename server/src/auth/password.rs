@@ -23,7 +23,7 @@ use super::{
     caller::Caller,
     email, invites,
     keys::{self, Proof},
-    limits, now,
+    limits, now, passkeys,
     second::{self, PasswordWasRight},
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
     ticket::Purpose,
@@ -66,16 +66,18 @@ pub async fn sign_up(
     Input(input): Input<SignUp>,
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
-    let [first, second] = input.keys.as_slice() else {
-        return Err(ApiError(ErrorCode::BadRequest));
-    };
-    let kinds = [first.kind, second.kind];
-    let complete = kinds.contains(&UnlockKind::Password) && kinds.contains(&UnlockKind::Recovery);
-    if !input.adult || !complete || first.vault != second.vault {
+    if !input.adult {
         return Err(ApiError(ErrorCode::BadRequest));
     }
-
-    let user = Uuid::from_bytes(token::random()?);
+    let vault = first_vault(&input)?;
+    let passkey = input
+        .passkey
+        .map(|passkey| passkeys::Joined::check(&state, passkey))
+        .transpose()?;
+    let user = match &passkey {
+        Some(passkey) => passkey.user(),
+        None => Uuid::from_bytes(token::random()?),
+    };
     let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
     // Undone on its own if the email is taken, so that the invite comes back and
     // the conflict is counted before anyone else can use it.
@@ -85,7 +87,7 @@ pub async fn sign_up(
         .bind(user)
         .bind(now())
         .bind(&email)
-        .bind(first.vault)
+        .bind(vault)
         .execute(&mut *attempt)
         .await;
     if let Err(error) = added {
@@ -101,10 +103,20 @@ pub async fn sign_up(
         return Err(ApiError(ErrorCode::Conflict));
     }
     attempt.commit().await?;
-    let password = store(&state.auth, &mut db, user, &input.password).await?;
     for key in &input.keys {
         keys::add(&mut db, user, key).await?;
     }
+    let mut proof = None;
+    if let Some(passkey) = passkey {
+        let key = input.keys.iter().find(|k| k.kind == UnlockKind::Passkey);
+        let key = key.map(|k| k.id);
+        proof = Some(passkey.store(&state, &mut db, key).await?);
+    }
+    if let Some(password) = &input.password {
+        let password = store(&state.auth, &mut db, user, password).await?;
+        proof = Some(Proof::Password(password));
+    }
+    let proof = proof.ok_or(ApiError(ErrorCode::BadRequest))?;
     let session = sessions::start(&mut db, user, input.trust_device).await?;
     db.commit().await?;
     tracing::info!("account created");
@@ -115,9 +127,25 @@ pub async fn sign_up(
         user,
         session,
         input.trust_device,
-        Proof::Password(password),
+        proof,
     )
     .await
+}
+
+/// The vault of a new account, if its keys fit the ways to sign in: one for the
+/// recovery code, one for the password if there is one, and one for the passkey.
+/// The passkey's may be missing if there is a password.
+fn first_vault(input: &SignUp) -> Result<Uuid, ApiError> {
+    let count = |kind| input.keys.iter().filter(|key| key.kind == kind).count();
+    let by_passkey = count(UnlockKind::Passkey);
+    let complete = count(UnlockKind::Recovery) == 1
+        && count(UnlockKind::Password) == usize::from(input.password.is_some())
+        && by_passkey <= usize::from(input.passkey.is_some())
+        && (input.password.is_some() || by_passkey == 1);
+    let vault = input.keys.first().map(|key| key.vault);
+    vault
+        .filter(|vault| complete && input.keys.iter().all(|key| key.vault == *vault))
+        .ok_or(ApiError(ErrorCode::BadRequest))
 }
 
 pub async fn sign_in(
@@ -231,6 +259,32 @@ pub async fn change(
     db.commit().await?;
     tracing::info!("password changed");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// For someone who wants only passkeys. Codes go too, because they guard only
+/// signing in with a password.
+pub async fn remove(
+    State(state): State<AppState>,
+    session: ConfirmedSession,
+) -> Result<StatusCode, ApiError> {
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query("DELETE FROM passwords WHERE user_id = ?")
+        .bind(session.user)
+        .execute(&mut *db)
+        .await?;
+    keys::drop_password(&mut db, session.user).await?;
+    second::turn_off(&mut db, session.user).await?;
+    // Undone if this fails, because the transaction is not committed.
+    keys::require_way_in(&mut db, session.user).await?;
+    sessions::end_all_but(&mut db, session.user, session.id).await?;
+    db.commit().await?;
+    tracing::info!("password removed");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn has_one(db: &SqlitePool, user: Uuid) -> Result<bool, ApiError> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM passwords WHERE user_id = ?)";
+    Ok(sqlx::query_scalar(sql).bind(user).fetch_one(db).await?)
 }
 
 pub(super) async fn email_of(db: &SqlitePool, user: Uuid) -> Result<String, ApiError> {

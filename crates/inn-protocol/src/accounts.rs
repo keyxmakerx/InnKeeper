@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Private;
+use crate::{ConfirmPasskey, Private};
 
 /// What opens a wrapped copy of the vault key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -73,7 +73,7 @@ pub struct InviteCheck {
     pub invite: Private<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SignUp {
     #[ts(as = "String")]
@@ -82,9 +82,14 @@ pub struct SignUp {
     pub email: Private<String>,
     /// The person confirmed they are 18 or older. Must be true.
     pub adult: bool,
-    pub password: NewPassword,
-    /// Exactly one for the password and one for the recovery code, both holding
-    /// the same vault key.
+    /// A password, a passkey or both.
+    pub password: Option<NewPassword>,
+    /// The answer to the question from `passkey/join/made`.
+    pub passkey: Option<ConfirmPasskey>,
+    /// One for the recovery code, one for the password if there is one, and one
+    /// for the passkey if it can unlock. All hold the same vault key. Without a
+    /// password the passkey must be able to unlock: send this only after the
+    /// passkey has opened its copy.
     pub keys: Vec<WrappedKey>,
     /// Keep this device signed in for longer.
     pub trust_device: bool,
@@ -109,6 +114,8 @@ pub struct Account {
     pub email: Private<String>,
     /// The vault key that new records use.
     pub vault: Uuid,
+    /// There is a password. Without one, a passkey confirms changes.
+    pub password: bool,
     /// Signing in with the password also takes a code.
     pub authenticator: bool,
     /// This session's own copy, if the browser has saved one.

@@ -19,6 +19,21 @@ pub struct PasskeyStart {
     pub options: Private<Value>,
 }
 
+/// Makes a passkey for someone who has no account yet. Answered with
+/// [`PasskeyStart`]. Send what the browser made to `passkey/join/made` as
+/// [`AddPasskey`]. That asks for the same passkey once more, and the answer goes
+/// into the sign-up. Each ticket on this way lasts half an hour, because the
+/// recovery code has to be written down in between.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct JoinWithPasskey {
+    #[ts(as = "String")]
+    pub invite: Private<String>,
+    /// Named in the browser's list of passkeys.
+    #[ts(as = "String")]
+    pub email: Private<String>,
+}
+
 /// In all three below, `credential` is the browser's answer as JSON **without**
 /// `clientExtensionResults`. That part can hold the secret that unlocks the
 /// vault, so an answer that has it is refused.
