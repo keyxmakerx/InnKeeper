@@ -164,7 +164,7 @@ const shorten = (text: string, most = LONGEST_TEXT) =>
 function noteOf({ note }: ImportedChat): AuthorNote | undefined {
   if (!note) return undefined;
   // It is the one text of the file that our placeholders apply to. Only names go in.
-  const text = note.text.replaceAll(/\{\{(?!(?:char|user)\}\})/gi, "{ {");
+  const text = note.text.replaceAll(/\{(?=\{)(?!\{(?:char|user)\}\})/gi, "{ ");
   return { text: shorten(text), below: Math.min(Math.max(0, Math.trunc(note.depth)), DEEPEST_NOTE) };
 }
 
