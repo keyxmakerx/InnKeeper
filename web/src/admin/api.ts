@@ -12,6 +12,7 @@ import type { AvailableModels } from "../protocol/AvailableModels";
 import type { ChangeModel } from "../protocol/ChangeModel";
 import type { ChangeService } from "../protocol/ChangeService";
 import type { Correction } from "../protocol/Correction";
+import type { DirectorTime } from "../protocol/DirectorTime";
 import type { ErrorBody } from "../protocol/ErrorBody";
 import type { ErrorCode } from "../protocol/ErrorCode";
 import type { InviteInfo } from "../protocol/InviteInfo";
@@ -149,6 +150,10 @@ export const readWorkflow = (graph: string) =>
     if (thrown instanceof ApiFailure && thrown.code === "bad_request") return undefined;
     throw thrown;
   });
+/** How long one choice takes. Without a model, this asks the container that
+    comes with InnKeeper. */
+export const timeDirector = (model: string | null) => send<DirectorTime>("director/time", { model });
+export const addDirector = () => tell("director/add");
 export const addModel = (model: AddModel) => send<ServiceId>("models", model);
 export const changeModel = (change: ChangeModel) => tell("models/change", change);
 export const removeModel = (id: string) => tell("models/remove", { id });

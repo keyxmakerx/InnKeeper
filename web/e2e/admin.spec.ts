@@ -275,6 +275,70 @@ test("an admin adds an AI service, corrects its key and offers a model", async (
   service.stop();
 });
 
+/** A small AI on this computer that always chooses the same. */
+async function pretendDirector() {
+  const names = { Mirelle: 0.1, Osric: 0.7, Wren: 0.1, nobody: 0.1 };
+  const choice = { type: "choice", choice: "Osric", probabilities: names };
+  const answers = { q1: choice, q2: choice, q3: choice, q4: { type: "noul", noul: 0.1 } };
+  const server = createServer((request, response) => {
+    const asked = request.url?.endsWith("/systemone");
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify(asked ? { answers } : { data: [{ id: "tiny" }] }));
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  const { port } = server.address() as AddressInfo;
+  return { address: `http://127.0.0.1:${port}/v1`, stop: () => server.close() };
+}
+
+test("an admin looks for the scene director and times one", async ({ page }) => {
+  await setUp(page);
+  await page.getByRole("link", { name: "AI services" }).click();
+  const part = page.getByRole("region", { name: "Scene director" });
+  const look = async () => {
+    for (const [name, viewport] of Object.entries(sizes)) {
+      await page.setViewportSize(viewport);
+      await expectAccessible(page);
+      const folder = process.env.ADMIN_PICTURES;
+      if (folder) await page.screenshot({ path: `${folder}/director-${name}.png`, fullPage: true });
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(wide).toBeLessThanOrEqual(viewport.width);
+    }
+  };
+  await expect(part.getByText("COMPOSE_PROFILES=scene-director")).toBeVisible();
+  await part.getByLabel("What should it run on?").selectOption("graphics");
+  await expect(part.getByText("COMPOSE_PROFILES=scene-director-vulkan")).toBeVisible();
+  await expect(part.getByText("stat -c %g /dev/dri/renderD128")).toBeVisible();
+  await part.getByRole("button", { name: "Look for it" }).click();
+  await expect(part.getByText("Nothing answers yet.")).toBeVisible();
+  await expect(part.getByRole("button", { name: "Let everyone use it" })).toHaveCount(0);
+  await look();
+
+  // What the page does once the container answers.
+  await page.route("**/admin/api/director/time", (route) =>
+    route.fulfill({ json: { type: "chose", milliseconds: 4120 } }),
+  );
+  await part.getByRole("button", { name: "Look for it" }).click();
+  await expect(part.getByText("One choice took 4.1 seconds.")).toBeVisible();
+  await expect(part.getByText("The chat does not wait for it")).toBeVisible();
+  await part.getByRole("button", { name: "Let everyone use it" }).click();
+  await expect(part.getByRole("button", { name: "Look for it" })).toHaveCount(0);
+  await expect(part.getByRole("button", { name: "Time it: Scene director" })).toBeVisible();
+  await page.unroute("**/admin/api/director/time");
+  await look();
+  await removeService(page, "This server");
+
+  const service = await pretendDirector();
+  const name = `Cellar ${Date.now()}`;
+  await addService(page, name, service.address, "sk-otter-1");
+  await page.getByRole("button", { name: "Choose tiny" }).click();
+  await page.getByLabel("What it does").selectOption("decisions");
+  await page.getByRole("button", { name: "Offer it" }).click();
+  await part.getByRole("button", { name: "Time it: tiny" }).click();
+  await expect(part.getByText("so it is ready in time.")).toBeVisible();
+  await removeService(page, name);
+  service.stop();
+});
+
 /** A mail server on this computer that keeps nothing. It does not take messages
     from `nobody@`, as real ones refuse an address that is not theirs. */
 async function pretendPost() {
@@ -579,6 +643,7 @@ test("an admin raises a published item's level and takes it down", async ({ page
   await reportItem(wren.cookie, ilse.cookie, name);
   await page.getByRole("link", { name: "Reports" }).click();
   await page.getByRole("button", { name: `Look at ${name}` }).click();
+  await expect(heading(page, name)).toBeVisible();
   await expect(page.getByText("Wrong level, or a missing theme (1)")).toBeVisible();
   await expect(page.getByText("Flour on both sleeves.")).toBeVisible();
   await page.getByRole("button", { name: "Open picture 0" }).click();
@@ -661,7 +726,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("link", { name: "People" }).click();
       await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
       await look("People", "person");
-      await page.getByRole("button", { name: "Change the limit" }).last().click();
+      await page.getByRole("button", { name: "Change the picture limit" }).last().click();
       await page.getByLabel("How much?").selectOption("some");
       await look("People", "limit");
       await page.getByRole("button", { name: "Cancel", exact: true }).last().click();

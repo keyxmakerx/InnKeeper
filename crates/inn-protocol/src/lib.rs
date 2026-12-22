@@ -5,6 +5,7 @@
 
 mod accounts;
 mod admin_accounts;
+mod admin_director;
 mod admin_people;
 mod admin_reports;
 mod admin_services;
@@ -28,6 +29,7 @@ mod tuning;
 
 pub use accounts::*;
 pub use admin_accounts::*;
+pub use admin_director::*;
 pub use admin_people::*;
 pub use admin_reports::*;
 pub use admin_services::*;

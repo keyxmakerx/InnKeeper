@@ -878,6 +878,7 @@ async fn use_services(desk: &mut Browser) {
         ),
         ("services/change", json!({ "id": MARK })),
         ("models", json!({ "service": MARK })),
+        ("director/time", json!({ "model": MARK })),
     ] {
         let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
         assert_eq!(status, 400, "{path}");
@@ -904,6 +905,8 @@ async fn use_services(desk: &mut Browser) {
     graph["7"]["_meta"] = json!({ "title": EMAIL_MARK });
     let parts = post("services/workflow", json!({ "graph": graph.to_string() })).await;
     assert!(parts.to_string().contains(EMAIL_MARK));
+    post("director/time", json!({ "model": null })).await;
+    post("director/add", json!({})).await;
     let added = post("models", json!({ "service": id, "settings": model })).await;
     let change = json!({ "id": added["id"], "settings": model });
     post("models/change", change).await;
