@@ -15,6 +15,7 @@ use std::cmp::Reverse;
 use inn_protocol::{BuiltInKind, KindRef, Piece, Presence, Reader, SavedMessage, Section, Speaker};
 use serde::Serialize;
 use ts_rs::TS;
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::ledger::Ledger;
@@ -267,12 +268,15 @@ fn names(piece: &Piece) -> impl Iterator<Item = String> {
     names.map(|name| one_line(name.expose()))
 }
 
-/// A name and each word of it that can stand for all of it.
+/// A name and each word of it that can stand for all of it, also "Lena" of
+/// "Anna-Lena".
 fn with_words(name: String) -> Vec<String> {
+    let parts = name.replace(['-', '\u{2010}', '\u{2011}', '\u{b7}', '\u{30fb}'], " ");
     // Names in scripts without spaces have short words.
     let is_short = |word: &&str| word.chars().count() == 2 && word.chars().all(|c| c >= '\u{2e80}');
-    let short = name.split_whitespace().filter(is_short);
-    let mut all: Vec<String> = name_words(&name).chain(short).map(str::to_owned).collect();
+    let short = parts.split_whitespace().filter(is_short);
+    let words = name_words(&name).chain(name_words(&parts)).chain(short);
+    let mut all: Vec<String> = words.map(str::to_owned).collect();
     if !name.is_empty() {
         all.push(name);
     }
@@ -282,7 +286,7 @@ fn with_words(name: String) -> Vec<String> {
 /// Whether a text names them. One word of a name is enough, also if two people
 /// share it, and so is "Martas" for Marta, as some languages write "Marta's".
 fn is_named(piece: &Piece, text: &str) -> bool {
-    let text = text.to_lowercase();
+    let text = text.nfc().collect::<String>().to_lowercase();
     names(piece).flat_map(with_words).any(|name| {
         let name = name.to_lowercase();
         find_word(&text, &name).is_some() || find_word(&text, &format!("{name}s")).is_some()
@@ -351,7 +355,7 @@ impl Unnamed {
     }
 
     fn replace(&self, text: &str) -> String {
-        let text: Vec<char> = text.chars().collect();
+        let text: Vec<char> = text.nfc().collect();
         let mut out = String::new();
         let mut at = 0;
         while at < text.len() {
@@ -507,8 +511,10 @@ fn page(name: &str, text: String) -> Option<String> {
     Some(format!("- {name}: {text}"))
 }
 
+/// Also with each letter written in the one usual way: "É" can be two signs.
 fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").nfc().collect()
 }
 
 #[cfg(test)]
@@ -673,6 +679,8 @@ mod tests {
             named(4, "The old Ferryman", ""),
             named(5, "Ivo of the north", ""),
             named(6, "mira cook", ""),
+            named(7, "Anna-Lena", ""),
+            named(8, "E\u{301}mile", ""),
         ];
         for (text, seen) in [
             (
@@ -692,6 +700,11 @@ mod tests {
                 "Ivo and the old Ferryman nod.",
                 "Person 5 and the old Person 4 nod.",
             ),
+            (
+                "Anna-Lena waves. LENA waves.",
+                "Person 7 waves. Person 7 waves.",
+            ),
+            ("\u{c9}mile and E\u{301}mile", "Person 8 and Person 8"),
             ("Mira is a cook.", "Person 6 is a Person 6."),
             ("\u{130}STANBUL, Marta", "\u{130}STANBUL, Person 1"),
         ] {
@@ -700,6 +713,7 @@ mod tests {
         }
         let found = |text| named_in_a_description(text, &people);
         assert_eq!(found("Martas Hut"), [id(1)]);
+        assert_eq!(found("Lena and \u{e9}mile"), [id(7), id(8)]);
         assert_eq!(found("\u{592a}\u{90ce}\u{306f}"), [id(3)]);
 
         assert!(found("A tall figure stands by the water.").is_empty());

@@ -833,6 +833,7 @@ fn pieces(text: &str) -> HashSet<[char; 3]> {
 
 /// Words of a name that can stand for all of it, in any case.
 pub(crate) fn name_words(name: &str) -> impl Iterator<Item = &str> {
+    // So "Les" alone finds Les Miller only if that is what they are called.
     const TOO_COMMON: [&str; 14] = [
         "the", "and", "for", "von", "van", "der", "die", "das", "del", "les", "los", "las", "his",
         "her",
