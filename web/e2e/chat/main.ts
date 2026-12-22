@@ -4,9 +4,12 @@ import { mount } from "svelte";
 import "../../src/ui/theme.css";
 import App from "../../src/app/App.svelte";
 import { screens } from "../../src/app/shell/screens";
+import { quiet } from "../../src/app/chat/athome";
 import Examples from "./Examples.svelte";
 
 screens.examples = Examples;
+// The pretend AI is on this computer, and nobody waits 20 seconds in a test.
+quiet.ms = 300;
 
 const target = document.getElementById("root");
 if (!target) throw new Error("The page has no root element");

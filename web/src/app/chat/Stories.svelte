@@ -126,7 +126,8 @@
       <li>
         <SceneCard
           title={name}
-          line={(place.pinned ? "Pinned. " : "") + whenPlayed(played, Date.now())}
+          line={whenPlayed(played, Date.now())}
+          pinned={place.pinned}
           src={pictures.src(picture)}
           cast={cast.map((one) => ({
             name: one.name,
@@ -134,15 +135,16 @@
             accent: one.accent ?? undefined,
           }))}
           href={address.play(id)}
-        />
-        <span class="darkroom more">
-          <IconButton
-            icon="more"
-            label="Change {name}"
-            aria-haspopup="dialog"
-            onclick={() => (changing = row)}
-          />
-        </span>
+        >
+          {#snippet corner()}
+            <IconButton
+              icon="more"
+              label="Change {name}"
+              aria-haspopup="dialog"
+              onclick={() => (changing = row)}
+            />
+          {/snippet}
+        </SceneCard>
       </li>
     {/each}
   </ul>
@@ -160,17 +162,6 @@
 {/if}
 
 <style>
-  li {
-    position: relative;
-  }
-  .more {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    border-radius: var(--r);
-    background: #000a;
-    color: #fff;
-  }
   .views {
     overflow-x: auto;
   }

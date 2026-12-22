@@ -60,6 +60,9 @@ export const isDeleted = ({ hidden, text }: SavedMessage): boolean => hidden && 
 export const speakerId = (from: Speaker): string =>
   typeof from === "string" ? from : "persona" in from ? from.persona : from.character;
 
+/** The most pictures that can be named as in use. */
+const MOST_KEPT = 1000;
+
 /**
  * One roleplay while it is open: what is on screen, and everything that can be
  * done to it. Loads from the encrypted store and saves there.
@@ -74,10 +77,14 @@ export class Story {
   pieces = $state.raw<ReadonlyMap<string, Piece>>(new Map());
   /** The lorebooks of the roleplay and of its cast. */
   books = $state.raw<readonly StoryBook[]>([]);
+  /** Names of pieces and books that do not open any more. No AI is told of them. */
+  damaged = $state.raw<readonly string[]>([]);
   /** Why the last change could not be saved. */
   unsaved = $state<string>();
 
   private tree = new Tree();
+  /** Messages that may still have pictures nobody uses. */
+  private readonly unclean = new Set<string>();
   private readonly unsubscribe: () => void;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -148,25 +155,27 @@ export class Story {
   }
 
   private async loadPieces(saved: SavedRoleplay): Promise<void> {
-    const pieces = await Promise.all(peopleOf(saved).map((id) => this.read<Piece>(id)));
+    const damaged: string[] = [];
+    const pieces = await Promise.all(peopleOf(saved).map((id) => this.read<Piece>(id, damaged)));
     const known = pieces.filter((piece) => piece !== undefined);
     const shelf = shelfOf(saved, known);
     const books = await Promise.all(
       [...shelf].map(async (id): Promise<StoryBook[]> => {
-        const book = await this.read<Book>(id);
+        const book = await this.read<Book>(id, damaged);
         if (!book) return [];
         const lore = await this.data.list<Piece>("lore", id);
-        return [{ book, pieces: lore.flatMap((item) => contentOf(item) ?? []) }];
+        return [{ book, pieces: lore.flatMap((item) => opened(item, damaged) ?? []) }];
       }),
     );
     if (this.isClosed()) return;
     this.pieces = new Map(known.map((piece) => [piece.id, piece]));
     this.books = books.flat();
+    this.damaged = damaged;
   }
 
-  private async read<T>(id: string): Promise<T | undefined> {
+  private async read<T extends { name: string }>(id: string, damaged: string[]) {
     const item = await this.data.get<T>(id);
-    return item && contentOf(item);
+    return item && opened(item, damaged);
   }
 
   /** Lets go of everything. Also call it when the screen goes away. */
@@ -180,6 +189,7 @@ export class Story {
     this.tree = new Tree();
     this.pieces = new Map();
     this.books = [];
+    this.damaged = [];
     this.unsaved = undefined;
   }
 
@@ -190,7 +200,9 @@ export class Story {
   private heard(changes: readonly Change[]): void {
     const { data, id } = this;
     if (data.problem === "closed") return this.close();
-    const messages = changes.filter(({ parent }) => parent === id);
+    const messages = changes.filter(
+      ({ collection, parent }) => parent === id && collection === "message",
+    );
     const story = changes.some((change) => change.id === id);
     // It was not here when it was asked for, and now it is.
     if (story && !this.saved && (this.state === "gone" || this.state === "unknown")) {
@@ -289,6 +301,9 @@ export class Story {
       }
       if (drafts.length === 0) return;
       await data.saveAll(drafts);
+      // Somebody new in the story, whom nothing may be asked for without.
+      const known = new Set(peopleOf(before));
+      if (peopleOf(after).some((one) => !known.has(one))) await this.loadPieces(after);
       if (this.isClosed()) return;
       for (const message of messages) this.tree.put(message);
       this.saved = after;
@@ -308,10 +323,10 @@ export class Story {
     }
   }
 
-  /** Who is on stage, in the order of the cast. */
+  /** Who is on stage beside whoever the user plays, in the order of the cast. */
   get stage(): string[] {
     return (this.saved?.cast ?? [])
-      .filter(({ place }) => place === "stage")
+      .filter(({ piece, place }) => place === "stage" && piece !== this.saved?.playing)
       .map(({ piece }) => piece);
   }
 
@@ -428,15 +443,84 @@ export class Story {
   async delete(message: SavedMessage): Promise<boolean> {
     const lost = this.besides(message).map(({ id }) => id);
     const versions = this.versions(message).map(({ id }) => id);
+    const pictures = this.versions(message).flatMap(({ picture }) => picture?.picture ?? []);
     try {
       // First, and the last ones before those they follow. If it breaks off, what
       // is left can still be reached and deleted again.
       for (const id of lost.reverse()) await this.data.remove(id);
+      // The message stays as an empty place, so its pictures do not go by themselves.
+      const others = await this.picturesBut(versions);
+      for (const id of pictures) {
+        if (!others?.has(id)) await this.data.removePicture(id);
+      }
     } catch {
       if (!this.isClosed()) this.unsaved = "Not everything could be deleted. Try again.";
       return false;
     }
-    return this.trySave(() => this.tree.some(versions).map(emptyMessage));
+    const saved = await this.trySave(() => this.tree.some(versions).map(emptyMessage));
+    if (saved) void this.clean(versions);
+    return saved;
+  }
+
+  /** The pictures that all messages but these use. Undefined if some of the story
+   * cannot be read, because then nobody knows. */
+  private async picturesBut(ids: readonly string[]): Promise<Set<string> | undefined> {
+    const messages = await this.data.list<SavedMessage>("message", this.id);
+    // What waits for someone to pick may be used either way.
+    const conflicts = await this.data.conflicts();
+    const waiting = conflicts.flatMap(({ mine, theirs }) => [mine, theirs]) as typeof messages;
+    const used = new Set<string>();
+    for (const item of [...messages, ...waiting]) {
+      if (item?.collection !== "message" || ids.includes(item.id)) continue;
+      if (item.state !== "open") return undefined;
+      if (item.content.picture) used.add(item.content.picture.picture);
+    }
+    return used;
+  }
+
+  /**
+   * Deletes pictures of these messages that nothing uses, which are left behind
+   * when something broke off. Call it once the messages are saved. `replaced` is
+   * one that they showed before, and may hang on another message. If it fails, the
+   * next time makes up for it.
+   */
+  async clean(ids: readonly string[], replaced?: string): Promise<void> {
+    for (const id of ids) this.unclean.add(id);
+    try {
+      await this.data.sync();
+      for (const id of this.unclean) {
+        // A story that is only partly here does not show all that is used.
+        if (this.isClosed() || !this.whole) return;
+        const used = await this.picturesBut([]);
+        if (!used || used.size > MOST_KEPT) return;
+        if (replaced && !used.has(replaced)) await this.data.removePicture(replaced);
+        replaced = undefined;
+        await this.data.keepPictures(id, [...used]);
+        this.unclean.delete(id);
+      }
+    } catch {
+      // Not connected, or the message was changed elsewhere just now.
+    }
+  }
+
+  /** Deletes the picture of a message for good. */
+  async removePicture(id: string): Promise<boolean> {
+    const picture = this.find(id)?.picture?.picture;
+    if (!picture) return true;
+    try {
+      const others = await this.picturesBut([id]);
+      if (!others?.has(picture)) await this.data.removePicture(picture);
+    } catch {
+      if (!this.isClosed()) {
+        this.unsaved = "The picture could not be deleted. It needs a connection to the server.";
+      }
+      return false;
+    }
+    const saved = await this.alter(id, (now) =>
+      now.picture?.picture === picture ? { ...now, picture: null } : now,
+    );
+    if (saved) void this.clean([id]);
+    return saved;
   }
 
   /** The name of a character or persona today. */
@@ -504,6 +588,8 @@ export function onStage(saved: SavedRoleplay, present: Present | undefined): Sav
   if (present === undefined || present === "unknown") return saved;
   const here = new Set(present.known);
   const cast = saved.cast.map((one): typeof one => {
+    // Whom the user plays is there anyway. What was chosen for later stays.
+    if (one.piece === saved.playing) return one;
     if (here.has(one.piece)) return { ...one, place: "stage" };
     return one.place === "stage" ? { ...one, place: "away" } : one;
   });
@@ -528,24 +614,32 @@ const shelfOf = (saved: SavedRoleplay, people: Iterable<Piece>): Set<string> =>
 const idsIn = (saved: SavedRoleplay, pieces: ReadonlyMap<string, Piece>): Set<string> =>
   new Set([...peopleOf(saved), ...shelfOf(saved, pieces.values())]);
 
-/** What a record holds, or what it last held if it no longer opens. */
-const contentOf = <T>(item: Item<T>): T | undefined =>
-  item.state === "open" ? item.content : item.last;
+/** What a record holds. If it was altered or does not open, its name goes into
+ * `damaged`, and nothing of it may reach an AI. */
+function opened<T extends { name: string }>(item: Item<T>, damaged: string[]): T | undefined {
+  if (item.state === "open") return item.content;
+  damaged.push(item.last?.name ?? "Something without a name");
+  return undefined;
+}
 
+/** A message that does not open any more shows what it last said. It counts as
+ * hidden, so no AI is sent it until the user saves it again. */
 function readable(item: Item<SavedMessage>): SavedMessage[] {
-  const content = contentOf(item);
+  const isOpen = item.state === "open";
+  const content = isOpen ? item.content : item.last;
   if (!content) return [];
   try {
-    return [openMessage(JSON.stringify(content))];
+    const message = openMessage(JSON.stringify(content));
+    return [isOpen ? message : { ...message, hidden: true }];
   } catch (error) {
     if (error instanceof SavedError) return [];
     throw error;
   }
 }
 
-export function saveProblem(error: unknown): string {
+export function saveProblem(error: unknown, also = " Your words are still here."): string {
   if (error instanceof SavedError || (error instanceof ApiError && error.code === "too_large")) {
     return "That is too long to save. Shorten it and try again.";
   }
-  return "That could not be saved on this device. Your words are still here.";
+  return `That could not be saved on this device.${also}`;
 }
