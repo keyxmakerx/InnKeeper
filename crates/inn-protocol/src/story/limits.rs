@@ -114,6 +114,12 @@ pub enum StoryPart {
     Stamp,
     Turns,
     Pictures,
+    Adjusted,
+    Personas,
+    Readers,
+    Instructions,
+    Message,
+    Ledger,
 }
 
 /// Why a story cannot be saved or published. Never quotes it.
@@ -150,7 +156,7 @@ pub enum StoryProblem {
 type Checked = Result<(), StoryProblem>;
 
 /// Checks each part and adds up the size.
-pub(super) struct Meter {
+pub(crate) struct Meter {
     bytes: usize,
     most: u32,
     public: bool,
@@ -222,6 +228,17 @@ impl Meter {
                 return Err(StoryProblem::NotOneLine { part });
             }
             self.text(part, text, STORY_LIMITS.stamp)?;
+        }
+        Ok(())
+    }
+
+    pub fn scene_openings(&mut self, openings: &[SceneOpening]) -> Checked {
+        count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
+        unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;
+        for opening in openings {
+            self.titled(StoryPart::Openings, &opening.title, &opening.text)?;
+            self.stamp(opening.stamp.as_ref())?;
+            count(StoryPart::Cast, opening.stage.len(), STORY_LIMITS.cast)?;
         }
         Ok(())
     }
@@ -300,7 +317,7 @@ impl Meter {
         self.text(part, text, STORY_LIMITS.text)
     }
 
-    fn sections(&mut self, sections: &[Section]) -> Checked {
+    pub fn sections(&mut self, sections: &[Section]) -> Checked {
         count(StoryPart::Sections, sections.len(), STORY_LIMITS.sections)?;
         unique(StoryPart::Sections, sections.iter().map(|s| &s.id))?;
         sections.iter().try_for_each(|s| {
@@ -319,14 +336,14 @@ impl Meter {
     }
 }
 
-pub(super) fn count(part: StoryPart, len: usize, most: u32) -> Checked {
+pub(crate) fn count(part: StoryPart, len: usize, most: u32) -> Checked {
     if len > most as usize {
         return Err(StoryProblem::TooMany { part, most });
     }
     Ok(())
 }
 
-fn within(part: StoryPart, value: u32, least: u32, most: u32) -> Checked {
+pub(crate) fn within(part: StoryPart, value: u32, least: u32, most: u32) -> Checked {
     if !(least..=most).contains(&value) {
         return Err(StoryProblem::OutOfRange { part });
     }
@@ -349,7 +366,7 @@ pub(super) fn look_back(value: Option<u32>) -> Checked {
     within(StoryPart::Triggers, value, 0, STORY_LIMITS.look_back)
 }
 
-pub(super) fn turns(turns: Turns) -> Checked {
+pub(crate) fn turns(turns: Turns) -> Checked {
     within(StoryPart::Turns, turns.most, 1, STORY_LIMITS.turns)
 }
 
@@ -360,7 +377,7 @@ pub(super) fn percent(part: StoryPart, value: u8) -> Checked {
     Ok(())
 }
 
-pub(super) fn unique<Id: Eq + Hash>(part: StoryPart, ids: impl Iterator<Item = Id>) -> Checked {
+pub(crate) fn unique<Id: Eq + Hash>(part: StoryPart, ids: impl Iterator<Item = Id>) -> Checked {
     let mut seen = HashSet::new();
     for id in ids {
         if !seen.insert(id) {
@@ -441,14 +458,7 @@ impl Scene {
         turns(self.turns)?;
         let instructions = &self.narrator.instructions;
         meter.text(StoryPart::Narrator, instructions, STORY_LIMITS.text)?;
-        let openings = &self.openings;
-        count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
-        unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;
-        for opening in openings {
-            meter.titled(StoryPart::Openings, &opening.title, &opening.text)?;
-            meter.stamp(opening.stamp.as_ref())?;
-            count(StoryPart::Cast, opening.stage.len(), STORY_LIMITS.cast)?;
-        }
+        meter.scene_openings(&self.openings)?;
         meter.page(&self.page)
     }
 }

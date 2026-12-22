@@ -37,6 +37,11 @@ const SERVICE_KEY: &str = "sk-walrus-5520";
 
 const ADDRESS: &str = "203.0.113.77";
 
+/// In what someone publishes, which may be stored but not logged.
+const PUBLIC_MARK: &str = "badger-marker-2264";
+/// Three by two pixels.
+const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAE0lEQVR4nGM8EaDRwAAFTAxIAAAp7gHEg3AQWwAAAABJRU5ErkJggg==";
+
 /// Collects everything written to the log.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -150,6 +155,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     }
     refused_account_calls(&mut from_afar(Browser::new(&inn))).await;
     real_account_calls(&inn).await;
+    library_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
     real_admin_calls(&inn).await;
 
@@ -278,12 +284,14 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         PROOF_MARK,
         SERVICE_KEY,
         ADDRESS,
+        PUBLIC_MARK,
         &ids,
         &id.simple().to_string(),
     ] {
         common::leaks::assert_absent("the log", logged.as_bytes(), mark);
     }
     common::routes::assert_all_answered(&logged);
+    common::entries::assert_all_known(&logged);
     // The one secret that may be logged, and only once.
     let links: Vec<_> = logged.lines().filter(|l| l.contains("#setup=")).collect();
     assert_eq!(links.len(), 1, "only the first start may log a setup link");
@@ -406,6 +414,83 @@ async fn real_account_calls(inn: &Inn) {
     assert_eq!(browser.post("/api/auth/sign-up", taken).await.0, 409);
 }
 
+/// Every library route, first refused with the content mark and then for real
+/// with the mark for published text.
+async fn library_calls(inn: &Inn) {
+    let mut reader = Browser::new(inn);
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let body = sign_up_body(invite.expose(), "reader@inn.example");
+    assert_eq!(reader.post("/api/auth/sign-up", body).await.0, 200);
+
+    let marked = json!({ "id": MARK, "name": MARK, "reason": MARK, "update": MARK });
+    for path in [
+        "item",
+        "picture",
+        "report",
+        "creators/add",
+        "creators/rename",
+        "creators/delete",
+        "withdraw",
+        "pictures/discard",
+        "publish",
+    ] {
+        let path = format!("/api/library/{path}");
+        assert_eq!(reader.post(&path, marked.clone()).await.0, 400, "{path}");
+    }
+    let pictures = "/api/library/pictures";
+    let bytes = MARK.as_bytes().to_vec();
+    assert_eq!(reader.send_bytes(Method::PUT, pictures, bytes).await.0, 400);
+    let wrong = format!("/api/library/catalogue?since={MARK}");
+    assert_eq!(reader.get(&wrong).await.0, 400);
+
+    let mut uploaded = Vec::new();
+    for _ in 0..2 {
+        let bytes = BASE64_STANDARD.decode(PICTURE).unwrap();
+        let (status, answer) = reader.send_bytes(Method::PUT, pictures, bytes).await;
+        assert_eq!(status, 200);
+        let answer: Value = serde_json::from_slice(&answer).unwrap();
+        uploaded.push(json!({ "id": answer["id"] }));
+    }
+    let pen = json!({ "name": PUBLIC_MARK });
+    let (status, pen) = reader.post("/api/library/creators/add", pen).await;
+    assert_eq!(status, 200);
+    let mut item = json!({
+        "update": null, "creator": pen["id"], "level": "edge", "themes": [PUBLIC_MARK],
+        "pictures": [uploaded[0]["id"]], "note": PUBLIC_MARK,
+        "story": { "kinds": [], "body": "lorebook", "books": [{
+            "name": PUBLIC_MARK, "summary": PUBLIC_MARK, "picture": 0,
+            "tags": [PUBLIC_MARK], "look_back": null, "owner": null, "pieces": [],
+        }] },
+    });
+    let (status, published) = reader.post("/api/library/publish", item.clone()).await;
+    assert_eq!(status, 200);
+    item["private_note"] = MARK.into();
+    assert_eq!(reader.post("/api/library/publish", item).await.0, 400);
+
+    for path in ["catalogue?since=0", "mine"] {
+        assert_eq!(reader.get(&format!("/api/library/{path}")).await.0, 200);
+    }
+    let id = json!({ "id": published["id"] });
+    for (path, body) in [
+        ("item", id.clone()),
+        ("picture", uploaded[0].clone()),
+        ("pictures/discard", uploaded[1].clone()),
+        (
+            "report",
+            json!({ "id": published["id"], "reason": "other" }),
+        ),
+        (
+            "creators/rename",
+            json!({ "id": pen["id"], "name": "badger marker 2264" }),
+        ),
+        ("withdraw", id),
+        ("creators/delete", json!({ "id": pen["id"] })),
+    ] {
+        let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+    }
+}
+
 /// Every admin route that reads a body, with the mark in each field.
 async fn refused_admin_calls(desk: &mut Browser) {
     for route in [
@@ -476,12 +561,66 @@ async fn real_admin_calls(inn: &Inn) {
     let other = admins.find(|a| a["you"] == false).unwrap();
     post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
     use_people(&mut desk).await;
+    use_services(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
     post(&mut desk, "password/change", change).await;
     post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
+}
+
+/// AI services. An admin chose the names and the address, so they may be in the
+/// database, but like emails they stay out of the log. A key may be in neither.
+async fn use_services(desk: &mut Browser) {
+    let list = json!({ "data": [{ "id": EMAIL_MARK }], "note": MARK });
+    let fake = service::start(200, list.to_string()).await;
+    let settings = json!({
+        "name": EMAIL_MARK, "kind": "openai_compatible",
+        "base_url": format!("{}/{EMAIL_MARK}", fake.address),
+    });
+    let model = json!({
+        "model": EMAIL_MARK, "name": EMAIL_MARK, "context_tokens": null,
+        "explicit_allowed": true, "tools": true, "enabled": true,
+    });
+    let mut bad = settings.clone();
+    bad["base_url"] = format!("ftp://{MARK}").into();
+    for (path, body) in [
+        ("services", json!({ "settings": bad, "key": SERVICE_KEY })),
+        (
+            "services",
+            json!({ "settings": settings, "key": format!("{SERVICE_KEY} {MARK}") }),
+        ),
+        ("services/change", json!({ "id": MARK })),
+        ("models", json!({ "service": MARK })),
+    ] {
+        let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
+        assert_eq!(status, 400, "{path}");
+    }
+
+    let mut post = async |path: &str, mut body: Value| {
+        body["note"] = MARK.into();
+        let (status, answer) = desk.post(&format!("/admin/api/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+        answer
+    };
+    let id = post(
+        "services",
+        json!({ "settings": settings, "key": SERVICE_KEY }),
+    )
+    .await["id"]
+        .take();
+    let key = json!({ "type": "set", "key": SERVICE_KEY });
+    let change = json!({ "id": id, "settings": settings, "key": key });
+    post("services/change", change).await;
+    let found = post("services/available", json!({ "id": id })).await;
+    assert_eq!(found["models"][0]["model"], EMAIL_MARK);
+    let added = post("models", json!({ "service": id, "settings": model })).await;
+    let change = json!({ "id": added["id"], "settings": model });
+    post("models/change", change).await;
+    post("models/remove", json!({ "id": added["id"] })).await;
+    post("services/remove", json!({ "id": id })).await;
+    assert_eq!(desk.get("/admin/api/services").await.0, 200);
 }
 
 /// Invites and users, with marks in the note and in the user's email. The

@@ -97,6 +97,7 @@ pub struct PublicVoice {
     #[ts(as = "String")]
     pub examples: Private<String>,
     pub talkativeness: u8,
+    pub wordiness: Wordiness,
     pub playable: bool,
 }
 

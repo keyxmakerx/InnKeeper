@@ -1,0 +1,359 @@
+//! The same for pieces, which say in their own terms when they are used.
+
+use std::collections::HashSet;
+
+use inn_protocol::{AlsoRule, Importance, PromptPlace, Triggers, Usage};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::{ActiveEntry, DEFAULT_SCAN_DEPTH, Key, KeyStyle, Place, Recent, lore_cost};
+use crate::random::Random;
+use crate::work::Work;
+use crate::{Macros, NoteRole, private_debug};
+
+/// A piece of lore or an event, with only what one voice may read. Made by
+/// [`crate::scene_for`].
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct LorePiece {
+    pub id: Uuid,
+    /// So that the user can see why it is there. Never sent. Empty for a spoiler
+    /// that this voice may not name.
+    pub title: String,
+    pub texts: Vec<PlacedText>,
+    /// As set for this roleplay.
+    pub usage: Usage,
+    pub importance: Importance,
+    pub links: Vec<Uuid>,
+    /// The character it belongs to, for `{{char}}`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub char: Option<String>,
+    /// Used whatever `usage` says: an event that is running, or a piece that the
+    /// "when it fits" request chose.
+    pub now: bool,
+}
+
+/// What a piece says in one place.
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct PlacedText {
+    pub place: PromptPlace,
+    pub text: String,
+}
+
+private_debug!(LorePiece, PlacedText);
+
+impl LorePiece {
+    fn macros(&self, shared: &Macros) -> Macros {
+        Macros {
+            char: self.char.as_ref().unwrap_or(&shared.char).clone(),
+            ..shared.clone()
+        }
+    }
+
+    /// The most it can take up.
+    pub(crate) fn cost(&self) -> usize {
+        self.texts.iter().map(|text| lore_cost(&text.text)).sum()
+    }
+
+    /// Used on every turn, with the same text.
+    fn is_steady(&self) -> bool {
+        let changes = |text: &PlacedText| {
+            let text = text.text.to_lowercase();
+            ["{{random", "{{roll"]
+                .iter()
+                .any(|name| text.contains(name))
+        };
+        self.usage.always
+            && !self.now
+            && self.usage.chance >= 100
+            && !self.texts.iter().any(changes)
+    }
+}
+
+pub(crate) struct PieceScan<'a> {
+    pub pieces: &'a [LorePiece],
+    /// What those on stage link to.
+    pub links: &'a [Uuid],
+    /// As in [`super::LoreScan`].
+    pub lines: &'a [String],
+    pub budget: usize,
+    pub macros: &'a Macros,
+}
+
+struct Words {
+    any: Vec<Key>,
+    also: Vec<Key>,
+    rule: AlsoRule,
+    depth: usize,
+}
+
+impl Words {
+    fn new(words: &Triggers, macros: &Macros, work: &Work) -> Self {
+        let style = KeyStyle {
+            pattern: words.patterns,
+            exact_case: words.exact_case,
+            whole_words: words.whole_words,
+        };
+        let keys = |words: &[inn_protocol::Private<String>]| {
+            words
+                .iter()
+                .filter_map(|word| Key::new(&macros.expand(word.expose()), style, work))
+                .collect()
+        };
+        Self {
+            any: keys(&words.any),
+            also: keys(&words.also),
+            rule: words.also_rule,
+            depth: words
+                .look_back
+                .map_or(DEFAULT_SCAN_DEPTH, |depth| depth as usize),
+        }
+    }
+
+    fn appear(&self, recent: &Recent, work: &Work) -> bool {
+        let (text, lowered) = recent.last(self.depth);
+        let hit = |key: &Key| key.matches(text, lowered, work);
+        self.any.iter().any(hit)
+            && (self.also.is_empty()
+                || match self.rule {
+                    AlsoRule::Any => self.also.iter().any(hit),
+                    AlsoRule::All => self.also.iter().all(hit),
+                    AlsoRule::NotAll => !self.also.iter().all(hit),
+                    AlsoRule::None => !self.also.iter().any(hit),
+                })
+    }
+}
+
+/// The pieces to include, in prompt order. One brings in those it links to, but
+/// they bring in no others.
+pub(crate) fn activate_pieces(scan: &PieceScan) -> Vec<ActiveEntry> {
+    let work = &Work::new();
+    let words: Vec<Words> = scan
+        .pieces
+        .iter()
+        .map(|piece| Words::new(&piece.usage.words, &piece.macros(scan.macros), work))
+        .collect();
+    let deepest = words.iter().map(|words| words.depth).max();
+    let recent = Recent::new(scan.lines, deepest.unwrap_or_default());
+
+    let mut random = Random::new(scan.macros.turn_seed);
+    // Rolled for each piece, used or not, so that one more piece in use does not
+    // change what happens to the others.
+    let lucky: Vec<bool> = scan
+        .pieces
+        .iter()
+        .map(|piece| random.fraction() * 100.0 < f64::from(piece.usage.chance))
+        .collect();
+    let mut used: Vec<bool> = scan
+        .pieces
+        .iter()
+        .zip(&words)
+        .zip(&lucky)
+        .map(|((piece, words), lucky)| {
+            piece.now || (*lucky && (piece.usage.always || words.appear(&recent, work)))
+        })
+        .collect();
+    let in_use = scan.pieces.iter().zip(&used).filter(|(_, used)| **used);
+    let links: HashSet<Uuid> = in_use
+        .flat_map(|(piece, _)| &piece.links)
+        .chain(scan.links)
+        .copied()
+        .collect();
+    for ((piece, used), lucky) in scan.pieces.iter().zip(&mut used).zip(&lucky) {
+        *used |= *lucky && piece.usage.when_linked && links.contains(&piece.id);
+    }
+
+    let mut active: Vec<(usize, &LorePiece)> = scan
+        .pieces
+        .iter()
+        .enumerate()
+        .zip(used)
+        .filter_map(|(piece, used)| used.then_some(piece))
+        .collect();
+    active.sort_by_key(|(_, piece)| {
+        let first = (piece.is_steady(), piece.importance, piece.now);
+        std::cmp::Reverse(first)
+    });
+    let mut left = scan.budget;
+    let mut fitting: Vec<((i32, usize), Vec<ActiveEntry>)> = Vec::new();
+    for (at, piece) in active {
+        let macros = piece.macros(scan.macros);
+        let texts = piece.texts.iter().map(|text| ActiveEntry {
+            text: macros.expand(&text.text).trim().to_owned(),
+            place: place(text.place),
+            opening: piece.is_steady(),
+            title: Some(piece.title.clone()).filter(|title| !title.is_empty()),
+        });
+        let texts: Vec<ActiveEntry> = texts.filter(|entry| !entry.text.is_empty()).collect();
+        let cost = texts.iter().map(|entry| lore_cost(&entry.text)).sum();
+        if let Some(rest) = left.checked_sub(cost) {
+            left = rest;
+            fitting.push(((piece.usage.order, at), texts));
+        }
+    }
+    fitting.sort_by_key(|(order, _)| *order);
+    fitting.into_iter().flat_map(|(_, texts)| texts).collect()
+}
+
+fn place(place: PromptPlace) -> Place {
+    match place {
+        PromptPlace::Instructions => Place::Instructions,
+        PromptPlace::BeforeCharacters => Place::BeforeCharacter,
+        PromptPlace::Auto | PromptPlace::AfterCharacters => Place::AfterCharacter,
+        PromptPlace::Scenario => Place::Scenario,
+        PromptPlace::AmongMessages { below } => Place::AtDepth {
+            depth: below as usize,
+            role: NoteRole::System,
+        },
+        PromptPlace::End => Place::End,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    fn lore(n: u128, usage: Usage) -> LorePiece {
+        LorePiece {
+            id: id(n),
+            title: format!("piece {n}"),
+            texts: vec![PlacedText {
+                place: PromptPlace::Auto,
+                text: format!("Text {n}."),
+            }],
+            usage,
+            importance: Importance::Standard,
+            links: Vec::new(),
+            char: None,
+            now: false,
+        }
+    }
+
+    fn words(any: &[&str]) -> Usage {
+        let mut usage = Usage::default();
+        usage.words.any = any.iter().map(|word| (*word).to_owned().into()).collect();
+        usage
+    }
+
+    fn always() -> Usage {
+        Usage {
+            always: true,
+            ..Usage::default()
+        }
+    }
+
+    fn found(pieces: &[LorePiece], links: &[Uuid], lines: &[&str], budget: usize) -> Vec<String> {
+        let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+        let macros = Macros {
+            char: "Wren".into(),
+            user: "Sam".into(),
+            chat_seed: 1,
+            turn_seed: 1,
+        };
+        activate_pieces(&PieceScan {
+            pieces,
+            links,
+            lines: &lines,
+            budget,
+            macros: &macros,
+        })
+        .into_iter()
+        .map(|entry| entry.text)
+        .collect()
+    }
+
+    #[test]
+    fn any_way_of_being_used_is_enough() {
+        let mut fits = lore(4, Usage::default());
+        fits.now = true;
+        let pieces = [
+            lore(1, always()),
+            lore(2, words(&["harbour"])),
+            lore(3, words(&["{{char}}"])),
+            fits,
+            lore(5, Usage::default()),
+        ];
+        let near = ["The harbour.", "a", "b", "c"];
+        assert_eq!(
+            found(&pieces, &[], &near, 999),
+            ["Text 1.", "Text 2.", "Text 4."]
+        );
+        // Four messages back, unless it says otherwise.
+        let far = ["The harbour.", "a", "b", "c", "Wren?"];
+        assert_eq!(
+            found(&pieces, &[], &far, 999),
+            ["Text 1.", "Text 3.", "Text 4."]
+        );
+        let mut deep = pieces.clone();
+        deep[1].usage.words.look_back = Some(5);
+        assert!(found(&deep, &[], &far, 999).contains(&"Text 2.".to_owned()));
+    }
+
+    #[test]
+    fn a_second_list_narrows_the_first() {
+        for (rule, both, one) in [
+            (AlsoRule::Any, true, true),
+            (AlsoRule::All, true, false),
+            (AlsoRule::NotAll, false, true),
+            (AlsoRule::None, false, false),
+        ] {
+            let mut usage = words(&["harbour"]);
+            usage.words.also = vec!["night".to_owned().into(), "rain".to_owned().into()];
+            usage.words.also_rule = rule;
+            let used = |line| !found(&[lore(1, usage.clone())], &[], &[line], 99).is_empty();
+            assert_eq!(used("harbour, night, rain"), both, "{rule:?}");
+            assert_eq!(used("harbour, night"), one, "{rule:?}");
+            assert!(!used("night, rain"));
+        }
+    }
+
+    #[test]
+    fn links_go_one_step() {
+        let linked = Usage {
+            when_linked: true,
+            ..Usage::default()
+        };
+        let mut pieces = [
+            lore(1, words(&["harbour"])),
+            lore(2, linked.clone()),
+            lore(3, linked),
+            lore(4, Usage::default()),
+        ];
+        pieces[0].links = vec![id(2), id(4)];
+        pieces[1].links = vec![id(3)];
+        assert_eq!(
+            found(&pieces, &[], &["harbour"], 99),
+            ["Text 1.", "Text 2."]
+        );
+        assert!(found(&pieces, &[], &["Hm."], 99).is_empty());
+        assert_eq!(found(&pieces, &[id(3)], &["Hm."], 99), ["Text 3."]);
+    }
+
+    #[test]
+    fn importance_decides_what_fits_and_order_where_it_stands() {
+        let mut pieces = [lore(1, always()), lore(2, always()), lore(3, always())];
+        pieces[0].importance = Importance::Minor;
+        pieces[2].importance = Importance::Critical;
+        pieces[2].usage.order = 500;
+        let room = pieces[0].cost() * 2;
+        assert_eq!(found(&pieces, &[], &[], room), ["Text 2.", "Text 3."]);
+    }
+
+    #[test]
+    fn chance_is_rolled() {
+        let maybe = |chance| Usage { chance, ..always() };
+        let pieces: Vec<LorePiece> = (0..200).map(|n| lore(n, maybe(50))).collect();
+        assert!((60..140).contains(&found(&pieces, &[], &[], 99_999).len()));
+        assert!(found(&[lore(1, maybe(0))], &[], &[], 99).is_empty());
+        assert!(!lore(1, maybe(50)).is_steady() && lore(1, maybe(100)).is_steady());
+    }
+}

@@ -1,26 +1,28 @@
 //! The roleplay engine. Values cross as JSON text, and `web/src/engine` gives
 //! them types. A failure throws the error as JSON text.
 
+use inn_engine::story::Audience;
 use inn_engine::{
-    Aim, Audience, Card, ImportedChat, Lorebook, Macros, ModelRef, Roleplay, Room, Speaker,
+    Aim, Card, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room, Speaker, Story,
     Stretch, Turns,
 };
+use inn_protocol::{ModelRef, SavedRoleplay, ServiceRef};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
-type Answer = Result<String, String>;
+pub(crate) type Answer = Result<String, String>;
 
-fn read<T: DeserializeOwned>(json: &str) -> Result<T, String> {
+pub(crate) fn read<T: DeserializeOwned>(json: &str) -> Result<T, String> {
     // The parser's own message could quote the text.
     serde_json::from_str(json).map_err(|_| "\"bad_input\"".to_owned())
 }
 
-fn write(value: &impl Serialize) -> Answer {
+pub(crate) fn write(value: &impl Serialize) -> Answer {
     serde_json::to_string(value).map_err(|_| "\"bad_output\"".to_owned())
 }
 
-fn failed(error: impl Serialize) -> String {
+pub(crate) fn failed(error: impl Serialize) -> String {
     write(&error).unwrap_or_else(|error| error)
 }
 
@@ -54,6 +56,22 @@ pub fn import_chat(file: &[u8]) -> Answer {
     write(&ImportedChat::from_jsonl(file).map_err(failed)?)
 }
 
+/// Null if whom the user plays is not in `story`.
+#[wasm_bindgen(js_name = sceneFor)]
+pub fn scene_for(story: &str, voice: &str) -> Answer {
+    write(&inn_engine::scene_for(&read::<Story>(story)?, read(voice)?))
+}
+
+/// `user` is the user's default, or null.
+#[wasm_bindgen(js_name = modelsFor)]
+pub fn models_for(roleplay: &str, voice: &str, user: &str) -> Answer {
+    write(&inn_engine::models_for(
+        &read::<SavedRoleplay>(roleplay)?,
+        read(voice)?,
+        read(user)?,
+    ))
+}
+
 #[wasm_bindgen(js_name = nextTurn)]
 pub fn next_turn(scene: &str, turns: &str, stretch: &str, said: Option<String>) -> Answer {
     write(&inn_engine::next_turn(
@@ -62,6 +80,56 @@ pub fn next_turn(scene: &str, turns: &str, stretch: &str, said: Option<String>) 
         read::<Stretch>(stretch)?,
         said.as_deref(),
     ))
+}
+
+/// Null if there is nothing to ask.
+#[wasm_bindgen(js_name = askWhoIsNext)]
+pub fn ask_who_is_next(scene: &str, turns: &str, stretch: &str, said: Option<String>) -> Answer {
+    write(&inn_engine::ask_who_is_next(
+        &read::<Roleplay>(scene)?,
+        read::<Turns>(turns)?,
+        read::<Stretch>(stretch)?,
+        said.as_deref(),
+    ))
+}
+
+#[wasm_bindgen(js_name = afterEmpty)]
+pub fn after_empty(
+    scene: &str,
+    turns: &str,
+    stretch: &str,
+    said: Option<String>,
+    failed: &str,
+) -> Answer {
+    write(&inn_engine::after_empty(
+        &read::<Roleplay>(scene)?,
+        read::<Turns>(turns)?,
+        read::<Stretch>(stretch)?,
+        said.as_deref(),
+        &read::<Vec<Speaker>>(failed)?,
+    ))
+}
+
+/// Null if it goes on.
+#[wasm_bindgen(js_name = cameOut)]
+pub fn came_out(scene: &str, said: &str) -> Answer {
+    write(&inn_engine::came_out(&read::<Roleplay>(scene)?, said))
+}
+
+#[wasm_bindgen(js_name = saysItAgain)]
+pub fn says_it_again(scene: &str, reply: &str) -> Result<bool, String> {
+    Ok(inn_engine::says_it_again(&read::<Roleplay>(scene)?, reply))
+}
+
+#[wasm_bindgen(js_name = hasWords)]
+pub fn has_words(reply: &str) -> bool {
+    inn_engine::has_words(reply)
+}
+
+#[wasm_bindgen(js_name = readWhoIsNext)]
+pub fn read_who_is_next(question: &str, answer: &str) -> Result<Option<String>, String> {
+    let question: NextQuestion = read(question)?;
+    Ok(inn_engine::read_who_is_next(&question, answer).map(str::to_owned))
 }
 
 #[wasm_bindgen]
@@ -79,10 +147,10 @@ pub fn choose_model(settings: &str, available: &str) -> Answer {
 /// Which services would read the text if `models` were used, and which of them
 /// the user has not allowed yet.
 #[wasm_bindgen]
-pub fn readers(models: &str, allowed: Vec<String>) -> Answer {
+pub fn readers(models: &str, allowed: &str) -> Answer {
     write(&inn_engine::readers(
         &read::<Vec<ModelRef>>(models)?,
-        &allowed,
+        &read::<Vec<ServiceRef>>(allowed)?,
     ))
 }
 
@@ -98,6 +166,11 @@ pub fn window(scene: &str, turn: &str) -> Answer {
     let turn: Turn = read(turn)?;
     let scene: Roleplay = read(scene)?;
     write(&inn_engine::window(&scene, turn.speaker, turn.aim, turn.room).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = roomForModel)]
+pub fn room_for_model(context: usize) -> Answer {
+    write(&Room::for_model(context))
 }
 
 #[wasm_bindgen(js_name = buildPrompt)]
@@ -129,17 +202,26 @@ pub fn estimate_tokens(text: &str) -> usize {
     inn_engine::estimate_tokens(text)
 }
 
-/// Positions in the branch of the messages that may be sent to `audience`.
+/// Positions in the branch of the messages that may be sent to the model that
+/// writes as `audience`, or of the whole story for a request that is nobody's
+/// voice.
 #[wasm_bindgen(js_name = messagesFor)]
-pub fn messages_for(scene: &str, audience: &str) -> Answer {
+pub fn messages_for(scene: &str, audience: Option<String>) -> Answer {
     let scene: Roleplay = read(scene)?;
-    let messages = scene.messages_for(read::<Audience>(audience)?);
-    write(&messages.map(|(at, _)| at).collect::<Vec<_>>())
+    let messages: Vec<usize> = match audience {
+        Some(audience) => scene
+            .messages_for(read::<Audience>(&audience)?)
+            .map(|(at, _)| at)
+            .collect(),
+        None => scene.story().map(|(at, _)| at).collect(),
+    };
+    write(&messages)
 }
 
-#[wasm_bindgen(js_name = answersOutOfCharacter)]
-pub fn answers_out_of_character(scene: &str) -> Answer {
-    write(&read::<Roleplay>(scene)?.answers_out_of_character())
+/// Who reads what the user says out of character, unless they choose.
+#[wasm_bindgen(js_name = messageReader)]
+pub fn message_reader(scene: &str) -> Answer {
+    write(&read::<Roleplay>(scene)?.message_reader())
 }
 
 #[wasm_bindgen(js_name = typedOutOfCharacter)]
@@ -154,8 +236,12 @@ pub struct ReplyReader(inn_engine::ReplyReader);
 #[wasm_bindgen]
 impl ReplyReader {
     #[wasm_bindgen(constructor)]
-    pub fn new(speaker: &str) -> Self {
-        Self(inn_engine::ReplyReader::new(speaker))
+    pub fn new(scene: &str, speaker: &str) -> Result<Self, String> {
+        let speaker = read::<Speaker>(speaker)?;
+        Ok(Self(inn_engine::ReplyReader::new(
+            &read::<Roleplay>(scene)?,
+            speaker,
+        )))
     }
 
     pub fn push(&mut self, piece: &str) -> String {
@@ -182,7 +268,7 @@ mod tests {
     fn a_minimal_scene_from_the_page_is_enough() {
         let id = "00000000-0000-0000-0000-000000000001";
         let scene = format!(
-            r#"{{"style":"cast","persona":{{"id":"{id}","name":"Sam"}},"chat_seed":1,"turn_seed":2,
+            r#"{{"narrator":{{"style":"none"}},"persona":{{"id":"{id}","name":"Sam"}},"chat_seed":1,"turn_seed":2,
                 "cast":[{{"id":"{id}","card":{{"name":"Ilse"}},"place":"stage"}}],
                 "branch":[{{"id":"{id}","from":"user","name":"Sam","present":"unknown","text":"Hello."}},
                     {{"id":"{id}","from":{{"character":"{id}"}},"name":"Ilse","present":{{"known":["{id}"]}},"text":"Hm."}}]}}"#
@@ -208,18 +294,25 @@ mod tests {
         .unwrap();
         assert_eq!(
             next,
-            format!(r#"{{"speak":{{"speaker":{{"character":"{id}"}},"more":true}}}}"#)
+            format!(r#"{{"speak":{{"speaker":{{"character":"{id}"}},"more":true,"left":null}}}}"#)
         );
     }
 
     #[test]
     fn unset_models_may_be_left_out() {
-        let settings =
-            r#"{"group":{"service":"a","model":"x"},"user":{"service":"b","model":"y"}}"#;
+        let model = |n| {
+            format!(
+                r#"{{"service":{{"own":"00000000-0000-0000-0000-00000000000{n}"}},"model":"x"}}"#
+            )
+        };
+        let settings = format!(r#"{{"group":{},"user":{}}}"#, model(1), model(2));
         assert_eq!(
-            choose_model(settings, r#"[{"service":"b","model":"y"}]"#).unwrap(),
-            r#"{"model":{"service":"b","model":"y"},"source":"user","passed_over":["group"]}"#
+            choose_model(&settings, &format!("[{}]", model(2))).unwrap(),
+            format!(
+                r#"{{"model":{},"source":"user","passed_over":["group"]}}"#,
+                model(2)
+            )
         );
-        assert_eq!(choose_model(settings, "[]").unwrap(), "null");
+        assert_eq!(choose_model(&settings, "[]").unwrap(), "null");
     }
 }

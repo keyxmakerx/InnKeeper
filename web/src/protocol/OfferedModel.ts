@@ -12,7 +12,7 @@ export type OfferedModel = {
 id: string, 
 /**
  * Stands for the service that reads the text. The same for all models on
- * one service, and new when the admin points it at another computer.
+ * one service, and new when the admin changes its address.
  */
 reader: string, 
 /**

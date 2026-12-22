@@ -546,3 +546,63 @@ async fn a_full_store_refuses_more_but_still_deletes() {
     assert_eq!(status(&app, "DELETE", 0, vec![]).await, 204);
     assert_eq!(status(&app, "PUT", 4, big).await, 204);
 }
+
+#[tokio::test]
+async fn lore_belongs_to_a_lorebook_and_goes_with_it() {
+    let (inn, app, _) = two_users().await;
+    let record = |collection, id| RecordWrite {
+        collection,
+        ..write(id, 0, 1)
+    };
+    let [book, story, scene, kind] = [(); 4].map(|()| Uuid::new_v4());
+    batch(
+        &app,
+        vec![
+            record(Collection::Lorebook, book),
+            record(Collection::Chat, story),
+            record(Collection::Scene, scene),
+            record(Collection::Kind, kind),
+        ],
+    )
+    .await
+    .unwrap();
+    let lore = || record(Collection::Lore, Uuid::new_v4());
+    let misplaced = [
+        lore(),
+        below(story, lore()),
+        below(scene, lore()),
+        below(book, record(Collection::Scene, Uuid::new_v4())),
+        below(book, record(Collection::Kind, Uuid::new_v4())),
+        below(book, record(Collection::Message, Uuid::new_v4())),
+    ];
+    for write in misplaced {
+        assert_eq!(batch(&app, vec![write]).await, Err(ErrorCode::BadRequest));
+    }
+
+    // Importing a large book takes a few batches.
+    for _ in 0..5 {
+        let pieces = (0..200).map(|_| below(book, lore())).collect();
+        batch(&app, pieces).await.unwrap();
+    }
+    let piece = Uuid::new_v4();
+    batch(&app, vec![below(book, record(Collection::Lore, piece))])
+        .await
+        .unwrap();
+    let put = picture(&app, "PUT", Uuid::new_v4(), piece, sealed(1)).await;
+    assert_eq!(put.status(), 204);
+
+    let gone = RecordWrite {
+        base_version: 1,
+        blob: None,
+        ..record(Collection::Lorebook, book)
+    };
+    batch(&app, vec![gone]).await.unwrap();
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM records WHERE blob IS NOT NULL), \
+         (SELECT count(*) FROM blobs)",
+    )
+    .fetch_one(&inn.db)
+    .await
+    .unwrap();
+    assert_eq!(left, (3, 0), "the chat, the scene and the kind stay");
+}

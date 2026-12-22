@@ -603,12 +603,16 @@ async fn a_key_stays_with_the_address_it_was_entered_for() {
 
     let new_key = || KeyChange::Set("sk-new".to_owned().into());
     let offered = async || services::offered(db, secret).await.unwrap().remove(0);
-    // A new key or path asks nobody again.
-    let path = format!("{}/v1", home.address);
-    assert_eq!(update(&path, new_key()).await, Ok(()));
+    // A new key asks nobody again.
+    assert_eq!(update(&home.address, new_key()).await, Ok(()));
     assert_eq!(offered().await, model);
 
-    // Another computer does: who agreed to the old one did not agree to this.
+    // A new path does, because it can lead to another company.
+    let path = format!("{}/v1", home.address);
+    assert_eq!(update(&path, new_key()).await, Ok(()));
+    assert_ne!(offered().await.reader, model.reader);
+
+    // So does another computer: who agreed to the old one did not agree to this.
     assert_eq!(update(&away.address, new_key()).await, Ok(()));
     let response = send(&inn, request(user, chat_body(&model, "hello"))).await;
     assert_eq!(response.status(), StatusCode::CONFLICT);

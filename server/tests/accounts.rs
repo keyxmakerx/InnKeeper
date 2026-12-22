@@ -3,7 +3,7 @@
 #[allow(dead_code)]
 mod common;
 
-use std::fs;
+use std::{fs, time::Duration};
 
 use common::{Browser, Inn, blob, inn, key, sign_up_body};
 use innkeeper_server::auth::{invites, purge};
@@ -514,4 +514,22 @@ async fn cleaning_up_removes_what_has_run_out_and_nothing_else() {
         .unwrap();
     purge(&inn.db).await.unwrap();
     assert_eq!(count().await, (0, 0));
+}
+
+#[tokio::test]
+async fn a_sign_in_under_way_does_not_outlive_a_new_password() {
+    let inn = inn(false).await;
+    guest(&inn, WREN).await;
+    // Holds the sign-in up between checking the password and starting a session.
+    let mut change = inn.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let mut stranger = Browser::new(&inn);
+    let ((status, _), ()) = tokio::join!(stranger.post(SIGN_IN, password(WREN, 1)), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        sqlx::query("UPDATE passwords SET verifier = zeroblob(32)")
+            .execute(&mut *change)
+            .await
+            .unwrap();
+        change.commit().await.unwrap();
+    });
+    assert_eq!(status, 401);
 }

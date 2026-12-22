@@ -2,7 +2,7 @@
 
 use inn_protocol::{
     Book, BuiltInKind, Importance, KindRef, Opening, Piece, Private, PromptPlace, Reader,
-    STORY_LIMITS, Section, Usage, Voice,
+    STORY_LIMITS, Section, Usage, Voice, Wordiness,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -213,6 +213,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
             openings,
             examples: examples.into(),
             talkativeness: talkativeness(&source),
+            wordiness: Wordiness::default(),
             playable: false,
             books: Vec::new(),
         }),
@@ -235,6 +236,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
     piece.usage = carried.usage.clone();
     if let (Some(voice), Some(before)) = (&mut piece.voice, &carried.voice) {
         voice.playable = before.playable;
+        voice.wordiness = before.wordiness;
     }
     adopt(&mut piece, carried);
     piece
@@ -305,9 +307,14 @@ fn write_card(piece: &Piece) -> (Card, Vec<Uuid>) {
         write_note(&mut card, &kept.write(Field::Note, sections, ""), depth);
     }
 
-    // The translations of notes that stay out stay out too.
+    // Translations go along only with the notes that they translate. No section
+    // shows them, so without those notes nobody would know of them.
     let notes = kept.whole.get(&Field::CreatorNotes);
-    if notes.is_some_and(|id| piece.sections.iter().all(|section| section.id != *id)) {
+    if !piece
+        .sections
+        .iter()
+        .any(|section| Some(&section.id) == notes)
+    {
         card.other.remove("creator_notes_multilingual");
     }
 
@@ -506,6 +513,7 @@ mod tests {
                     place: "The quay".to_owned().into(),
                 }),
             }],
+            wordiness: Wordiness::Talkative,
             playable: true,
             ..Voice::default()
         });
@@ -554,6 +562,14 @@ mod tests {
         assert!(card.other.contains_key("creator_notes_multilingual"));
         let exported = export(&import(&card)).card;
         assert!(!exported.other.contains_key("creator_notes_multilingual"));
+        let mut only_translated = card.clone();
+        only_translated.creator_notes.clear();
+        let exported_too = export_all(&import(&only_translated)).card;
+        assert!(
+            !exported_too
+                .other
+                .contains_key("creator_notes_multilingual")
+        );
         // Nor do they come back through another round.
         let again = export(&import(&exported));
         assert!(again.card == exported && again.left_out.is_empty());
@@ -594,6 +610,7 @@ mod tests {
         assert_eq!(texts, ["Short, these days.", "SECRET"]);
         assert_eq!((piece.age, piece.accent), (Some(34), Some(Accent::Teal)));
         assert!(!piece.usage.when_it_fits);
+        assert_eq!(piece.voice.unwrap().wordiness, Wordiness::Talkative);
     }
 
     #[test]
