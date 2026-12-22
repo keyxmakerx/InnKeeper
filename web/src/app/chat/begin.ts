@@ -97,8 +97,8 @@ export function openingMessage(
 }
 
 /**
- * A new roleplay that comes from no scene, with these characters on stage. Their
- * own greetings become the ways to begin it.
+ * A new roleplay that comes from no scene, with these characters, the first few of
+ * them on stage. Their own greetings become the ways to begin it.
  */
 export function beginOwn(name: string, persona: Piece, cast: readonly Piece[]): SavedRoleplay {
   // Some greetings are written for several at once.
@@ -109,7 +109,7 @@ export function beginOwn(name: string, persona: Piece, cast: readonly Piece[]): 
       title,
       text,
       speaker: id,
-      stage: cast.map((one) => one.id),
+      stage: cast.slice(0, USUAL_STAGE).map((one) => one.id),
       stamp,
     })),
   );
@@ -117,9 +117,9 @@ export function beginOwn(name: string, persona: Piece, cast: readonly Piece[]): 
     id: crypto.randomUUID(),
     name: name.trim(),
     openings: openings.slice(0, MOST_OPENINGS),
-    cast: cast.map(({ id }) => ({
+    cast: cast.map(({ id }, at) => ({
       piece: id,
-      place: "stage",
+      place: at < USUAL_STAGE ? "stage" : "nearby",
       muted: false,
       group: null,
       voice: nobodySet(),

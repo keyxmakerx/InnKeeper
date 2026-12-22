@@ -103,6 +103,11 @@ test("a story of one's own takes the greetings and lorebooks of who is in it", a
   const first = openingMessage(both, both.openings[0]!, persona, [marta, osric], present);
   expect(first).toMatchObject({ from: { character: marta.id }, text: "Marta Quill nods at Sam.", present, after: null });
 
+  // Everybody on stage goes into each request in full.
+  const crowd = Array.from({ length: 6 }, () => ({ ...osric, id: crypto.randomUUID() }));
+  const places = beginOwn("Many", persona, crowd).cast.map(({ place }) => place);
+  expect(places).toEqual(["stage", "stage", "stage", "stage", "nearby", "nearby"]);
+
   expect(beginOwn("Nobody", persona, [])).toMatchObject({ cast: [], openings: [] });
   const drafted = { ...marta, drafted_from_private: true };
   expect(beginOwn("Drafted", persona, [drafted]).drafted_from_private).toBe(true);
