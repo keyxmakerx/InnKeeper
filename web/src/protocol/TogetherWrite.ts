@@ -2,7 +2,8 @@
 import type { TogetherKind } from "./TogetherKind";
 
 /**
- * Create, replace or delete one record.
+ * Create, replace or remove one record. Only its author can replace it. The host
+ * can remove anybody's.
  */
 export type TogetherWrite = { id: string, kind: TogetherKind, only: string | null, 
 /**
@@ -10,6 +11,15 @@ export type TogetherWrite = { id: string, kind: TogetherKind, only: string | nul
  */
 base_version: number, 
 /**
- * Base64, or none to delete.
+ * `blob` is a signed removal. Takes the record's pictures along, and nothing
+ * can be written in its place.
  */
-blob: string | null, };
+removes: boolean, 
+/**
+ * Base64. For a record for one player: locked for that player.
+ */
+blob: string, 
+/**
+ * The same, locked for the host. For a record for one player, and only then.
+ */
+for_host: string | null, };

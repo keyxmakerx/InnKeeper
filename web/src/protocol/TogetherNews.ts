@@ -2,10 +2,18 @@
 import type { TogetherState } from "./TogetherState";
 
 /**
- * What comes over the open request, whenever any of it changes. Kept in memory
- * only.
+ * What comes over the open request, one JSON object in each line, whenever any
+ * of it changes. Empty lines keep it open. Kept in memory only.
  */
-export type TogetherNews = { latest: number, state: TogetherState, 
+export type TogetherNews = { 
+/**
+ * The highest `seq` that everybody gets.
+ */
+latest: number, 
+/**
+ * The highest `seq` among the records for one player.
+ */
+private: number, state: TogetherState, 
 /**
  * The number of the list of players.
  */
@@ -13,4 +21,12 @@ players: number,
 /**
  * How many ask to be let in. Always 0 for everybody but the host.
  */
-asks: number, here: Array<string>, writing: Array<string>, };
+asks: number, here: Array<string>, writing: Array<string>, 
+/**
+ * The host's side is at work. Never says on what.
+ */
+goes_on: boolean, 
+/**
+ * For the host: the tab that plays. None for everybody else.
+ */
+plays: string | null, };

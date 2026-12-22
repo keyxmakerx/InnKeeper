@@ -37,6 +37,7 @@ use innkeeper_server::{
     relay::Relay,
     routers,
     secret::ServerSecret,
+    together::Rooms,
     uploads::Uploads,
 };
 use serde_json::{Value, json};
@@ -130,6 +131,7 @@ pub async fn inn_in(dir: TempDir, separate_admin: bool) -> Inn {
         secret,
         relay: Relay::new().unwrap(),
         user_storage: config.user_storage,
+        rooms: Rooms::default(),
     };
     let db = state.db.clone();
     let routers = routers(&config, state.clone());

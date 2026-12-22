@@ -2,15 +2,15 @@
 import type { TogetherKind } from "./TogetherKind";
 
 /**
- * One locked and signed record of a shared story.
+ * One locked record of a shared story. The signature is inside the lock.
  */
 export type TogetherRecord = { id: string, kind: TogetherKind, 
 /**
- * The player who wrote it. The signature inside has to say the same.
+ * The player who wrote it, as the server says. The signature has to agree.
  */
 author: string, 
 /**
- * Only this player and the host get it. It is locked for them alone, too.
+ * Only this player and the host get it, and nobody else learns that it exists.
  */
 only: string | null, 
 /**
@@ -18,10 +18,23 @@ only: string | null,
  */
 version: number, 
 /**
- * Rises with every change in the story.
+ * The `seq` it was created with, which is the order of messages.
+ */
+place: number, 
+/**
+ * Rises with every change. Records for one player have a count of their own.
  */
 seq: number, 
 /**
- * Base64. Absent once the record is deleted.
+ * Its content is gone for good, and `blob` says who took it away.
+ */
+removed: boolean, 
+/**
+ * Base64 of the SHA-256 of `blob`, or of the last one there was.
+ */
+hash: string, 
+/**
+ * Base64. Absent if its author has deleted all that they wrote. The host's
+ * browser then has to sign that by removing it.
  */
 blob: string | null, };

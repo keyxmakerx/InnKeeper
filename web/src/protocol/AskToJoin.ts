@@ -5,7 +5,7 @@
  */
 export type AskToJoin = { find: string, 
 /**
- * Random, made in the browser.
+ * Random, made in the browser for this story only.
  */
 player: string, 
 /**
