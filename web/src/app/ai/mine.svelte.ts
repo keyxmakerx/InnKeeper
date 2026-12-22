@@ -1,3 +1,4 @@
+import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { OfferedModel } from "../../protocol/OfferedModel";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Data } from "../data";
@@ -70,32 +71,22 @@ export class Models {
   private queue: Promise<void> = Promise.resolve();
   private readonly unsubscribe: () => void;
 
-  readonly choices: readonly Choice[] = $derived([
-    ...this.services.flatMap((service) =>
-      service.models.map((model) => ({
-        ref: { service: { own: service.id }, model: model.id },
-        target: { own: ownTarget(service, model.id) },
-        context_tokens: model.context_tokens,
-        name: model.name,
-        service: service.name,
-      })),
-    ),
-    ...this.offered.map((model) => ({
-      ref: { service: { global: model.reader }, model: model.id },
-      target: { global: model },
-      context_tokens: model.context_tokens,
-      name: model.name,
-      service: model.service_name,
-    })),
-  ]);
+  /** The models that write. */
+  readonly choices: readonly Choice[] = $derived(this.all("chat"));
+  /** The models that only direct scenes, for `decide`. */
+  readonly deciders: readonly Choice[] = $derived(this.all("decisions"));
+  /** The models that make pictures, for `makePicture`. */
+  readonly painters: readonly Choice[] = $derived(this.all("pictures"));
 
   /**
    * The model for everything without a choice of its own. A model that was
    * chosen and is gone is not replaced: that is for the user to do.
    */
   readonly default: ModelRef | null = $derived.by(() => {
-    if (!this.chosen) return this.choices[0]?.ref ?? null;
-    return this.find(this.chosen)?.ref ?? null;
+    const { chosen } = this;
+    if (!chosen) return this.choices[0]?.ref ?? null;
+    // Only one that writes, or every reply would fail.
+    return this.choices.find(({ ref }) => sameModel(ref, chosen))?.ref ?? null;
   });
 
   constructor(private readonly records: Records) {
@@ -116,6 +107,31 @@ export class Models {
     );
   }
 
+  /** Models that can do this now. */
+  private all(purpose: ModelPurpose): Choice[] {
+    const fits = (model: { purpose?: ModelPurpose }) => (model.purpose ?? "chat") === purpose;
+    const own = this.services.flatMap((service) =>
+      service.models
+        .filter(fits)
+        .filter(isReady(service))
+        .map((model) => ({
+          ref: { service: { own: service.id }, model: model.id },
+          target: { own: ownTarget(service, model.id) },
+          context_tokens: model.context_tokens,
+          name: model.name,
+          service: service.name,
+        })),
+    );
+    const offered = this.offered.filter(fits).map((model) => ({
+      ref: { service: { global: model.reader }, model: model.id },
+      target: { global: model },
+      context_tokens: model.context_tokens,
+      name: model.name,
+      service: model.service_name,
+    }));
+    return [...own, ...offered];
+  }
+
   close(): void {
     this.unsubscribe();
   }
@@ -129,7 +145,8 @@ export class Models {
 
   /** The model that was stored, unless it is gone or its service has moved. */
   find(ref: ModelRef): Choice | undefined {
-    return this.choices.find((choice) => sameModel(choice.ref, ref));
+    const same = (choice: Choice) => sameModel(choice.ref, ref);
+    return [...this.choices, ...this.deciders, ...this.painters].find(same);
   }
 
   /**
@@ -233,10 +250,16 @@ export class Models {
   }
 }
 
+/** ComfyUI makes nothing until someone has pasted a workflow. */
+const isReady = (service: MyService) => (model: ModelInfo) =>
+  service.kind !== "comfyui" || !!model.picture_setup?.workflow;
+
 /** One model of a service, as `stream` and the rest take it. */
 export function ownTarget(service: MyService, model: string): OwnService {
   const { id, kind, base_url, key, no_retention } = service;
-  return { id, kind, base_url, key, no_retention, model };
+  const setup = service.models.find(({ id }) => id === model)?.picture_setup;
+  const target = { id, kind, base_url, key, no_retention, model };
+  return setup ? { ...target, picture_setup: setup } : target;
 }
 
 export const sameModel = (a: ModelRef, b: ModelRef) =>

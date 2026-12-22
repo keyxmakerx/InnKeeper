@@ -1,8 +1,16 @@
 //! Bindings for `inn-providers`. Values cross as JSON text. One that does not
 //! read as what it should be throws the string `bad_input`.
 
-use inn_protocol::{ChatMessage, ChatParams, ProviderKind, SETTINGS, ToolDefinition};
-use inn_providers::{Caller, Chat, Service, chat_call, failure, models_call, parse_models};
+use inn_protocol::{
+    ChatMessage, ChatParams, Decided, Picture, PictureSetup, ProviderKind, Question,
+    RelayErrorCode, SETTINGS, ToolDefinition,
+};
+use inn_providers::{
+    Caller, Chance, Chat, ComfyJob, Decisions, Heard, Service, chat_call, check_version,
+    choices_fit, decide_call, decision_fits, failure, keeps_record, models_call, parse_models,
+    picture_call, picture_fits, picture_words, read_choices, read_decisions, read_picture,
+    read_workflow, record_call, setup_fits, workflow_writes,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
 
@@ -16,6 +24,8 @@ struct OwnedChat {
     tools: Vec<ToolDefinition>,
     #[serde(default)]
     repeats: u32,
+    #[serde(default)]
+    choices: Vec<u8>,
 }
 
 fn read<T: DeserializeOwned>(json: &str) -> Result<T, JsValue> {
@@ -30,11 +40,15 @@ fn write(value: &impl Serialize) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = chatCall)]
 pub fn chat(service: &str, chat: &str) -> Result<String, JsValue> {
     let (service, chat): (Service, OwnedChat) = (read(service)?, read(chat)?);
+    if !choices_fit(&chat.choices) {
+        return Err(JsValue::from_str("bad_input"));
+    }
     let chat = Chat {
         messages: &chat.messages,
         params: &chat.params,
         tools: &chat.tools,
         repeats: chat.repeats,
+        choices: &chat.choices,
     };
     write(&chat_call(&service, &chat, Caller::Browser))
 }
@@ -44,10 +58,20 @@ pub fn models(service: &str) -> Result<String, JsValue> {
     write(&models_call(&read(service)?, Caller::Browser))
 }
 
-/// The models as JSON, or nothing if this is not a list of models.
+/// Throws the code as a string.
+fn failed(code: RelayErrorCode) -> JsValue {
+    let code = serde_json::to_value(code).unwrap_or_default();
+    JsValue::from_str(code.as_str().unwrap_or("service_failed"))
+}
+
+/// The models as JSON, or nothing if this is not a list of models. Throws `too_old`
+/// for a ComfyUI that we cannot use.
 #[wasm_bindgen(js_name = readModels)]
 pub fn read_models(service: &str, body: &[u8]) -> Result<Option<String>, JsValue> {
     let kind: ProviderKind = read::<Service>(service)?.kind;
+    if kind == ProviderKind::Comfyui {
+        check_version(body).map_err(failed)?;
+    }
     parse_models(kind, body).as_ref().map(write).transpose()
 }
 
@@ -61,6 +85,169 @@ pub fn settings_table() -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = serviceAccepts)]
 pub fn accepts(service: &str) -> Result<String, JsValue> {
     write(&read::<Service>(service)?.accepts())
+}
+
+/// What a reply to a chat with `choices` picked: a JSON list with a number from
+/// 1, or `null`, for each question.
+#[wasm_bindgen(js_name = readChoices)]
+pub fn read_choices_from(choices: &[u8], reply: &str) -> Result<String, JsValue> {
+    write(&read_choices(choices, reply))
+}
+
+/// `questions` as in a `DecideRequest`.
+#[wasm_bindgen(js_name = decideCall)]
+pub fn decide(service: &str, state: &str, questions: &str) -> Result<String, JsValue> {
+    let (service, questions): (Service, Vec<Question>) = (read(service)?, read(questions)?);
+    if !decision_fits(state, &questions) || service.kind != ProviderKind::OpenaiCompatible {
+        return Err(JsValue::from_str("bad_input"));
+    }
+    write(&decide_call(&service, state, &questions, Caller::Browser))
+}
+
+/// The answers as a `Decided`, or nothing if this is something else.
+#[wasm_bindgen(js_name = readDecisions)]
+pub fn read_decisions_from(questions: &str, body: &[u8]) -> Result<Option<String>, JsValue> {
+    let read = read_decisions(&read::<Vec<Question>>(questions)?, body);
+    let decided = read.map(|Decisions { answers, .. }| Decided::Answered { answers });
+    decided.as_ref().map(write).transpose()
+}
+
+/// The service, with how it makes pictures if the user has set that.
+#[derive(Deserialize)]
+struct PictureService {
+    #[serde(flatten)]
+    service: Service,
+    #[serde(default)]
+    picture_setup: Option<PictureSetup>,
+}
+
+/// `picture` as in a `PictureRequest`.
+#[wasm_bindgen(js_name = pictureCall)]
+pub fn make_picture(service: &str, picture: &str) -> Result<String, JsValue> {
+    let (from, picture): (PictureService, Picture) = (read(service)?, read(picture)?);
+    let setup = from.picture_setup.unwrap_or_default();
+    let call = (picture_fits(&picture) && setup_fits(&setup))
+        .then(|| picture_call(&from.service, &setup, &picture, Caller::Browser))
+        .flatten();
+    write(&call.ok_or_else(|| JsValue::from_str("bad_input"))?)
+}
+
+/// The file in the answer without anything that is not picture, such as the
+/// description that some programs hide in it. Nothing if it is no picture, or one
+/// that would fill the page's memory. Throws `refused` if the service declined.
+#[wasm_bindgen(js_name = readPicture)]
+pub fn read_picture_from(service: &str, body: Vec<u8>) -> Result<Option<Vec<u8>>, JsValue> {
+    match read_picture(read::<Service>(service)?.kind, body) {
+        Ok(file) => Ok(inn_picture::clean(&file)),
+        Err(code @ RelayErrorCode::Refused) => Err(failed(code)),
+        Err(_) => Ok(None),
+    }
+}
+
+/// What is added to every description, to show beside it.
+#[wasm_bindgen(js_name = pictureWords)]
+pub fn words_for_pictures(intimate: bool) -> String {
+    picture_words(intimate).to_owned()
+}
+
+/// Asks a program whether it writes descriptions down. Nothing if there is
+/// nothing to ask.
+#[wasm_bindgen(js_name = recordCall)]
+pub fn ask_for_record(service: &str) -> Result<Option<String>, JsValue> {
+    let call = record_call(&read(service)?, Caller::Browser);
+    call.as_ref().map(write).transpose()
+}
+
+#[wasm_bindgen(js_name = keepsRecord)]
+pub fn record_is_kept(status: u16, body: &[u8]) -> bool {
+    keeps_record(status, body)
+}
+
+/// Finds the places in a pasted workflow for ComfyUI. Nothing if it is none.
+#[wasm_bindgen(js_name = readWorkflow)]
+pub fn read_pasted_workflow(graph: &str) -> Result<Option<String>, JsValue> {
+    read_workflow(graph).as_ref().map(write).transpose()
+}
+
+/// Whether the service has a workflow that seems to save the picture on the way.
+#[wasm_bindgen(js_name = workflowWrites)]
+pub fn workflow_saves(service: &str) -> Result<bool, JsValue> {
+    let setup = read::<PictureService>(service)?.picture_setup;
+    Ok(setup.as_ref().is_some_and(workflow_writes))
+}
+
+/// One picture from ComfyUI. See `ComfyJob` for the order of things.
+#[wasm_bindgen]
+pub struct PictureJob(ComfyJob);
+
+#[wasm_bindgen]
+impl PictureJob {
+    /// `job` and `client` are new random ids, and `seed` a random number.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        service: &str,
+        picture: &str,
+        job: &str,
+        client: &str,
+        seed: u32,
+    ) -> Result<Self, JsValue> {
+        let bad = || JsValue::from_str("bad_input");
+        let (from, picture): (PictureService, Picture) = (read(service)?, read(picture)?);
+        let setup = from.picture_setup.unwrap_or_default();
+        if !picture_fits(&picture) || !setup_fits(&setup) {
+            return Err(bad());
+        }
+        let chance = Chance {
+            job: job.parse().map_err(|_| bad())?,
+            client: client.parse().map_err(|_| bad())?,
+            seed,
+        };
+        ComfyJob::new(&from.service, &setup, &picture, chance, Caller::Browser)
+            .map(Self)
+            .ok_or_else(bad)
+    }
+
+    pub fn socket(&self) -> Result<String, JsValue> {
+        write(&self.0.socket())
+    }
+
+    pub fn start(&self) -> Result<String, JsValue> {
+        write(&self.0.start())
+    }
+
+    /// Whether the answer to `start` names our job. If not, `stop` and `forget` have
+    /// changed.
+    pub fn started(&mut self, answer: &[u8]) -> bool {
+        self.0.started(answer)
+    }
+
+    /// Each is one request.
+    pub fn stop(&self) -> Result<Vec<String>, JsValue> {
+        self.0.stop().iter().map(write).collect()
+    }
+
+    pub fn forget(&self) -> Result<Vec<String>, JsValue> {
+        self.0.forget().iter().map(write).collect()
+    }
+
+    pub fn again(&self) -> Result<Vec<String>, JsValue> {
+        self.0.again().iter().map(write).collect()
+    }
+
+    /// What a text message says about the job: 0 nothing, 1 that it runs, 2 that
+    /// it is over.
+    pub fn hear(&mut self, message: &str) -> u8 {
+        match self.0.hear(message) {
+            Heard::Nothing => 0,
+            Heard::Began | Heard::Sending => 1,
+            Heard::Over => 2,
+        }
+    }
+
+    /// The picture without anything else, if this message holds it.
+    pub fn see(&self, message: &[u8]) -> Option<Vec<u8>> {
+        self.0.see(message).and_then(inn_picture::clean)
+    }
 }
 
 /// The `error` event for a refused request.

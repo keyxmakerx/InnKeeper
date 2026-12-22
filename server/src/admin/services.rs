@@ -11,9 +11,10 @@ use axum::{
 };
 use inn_protocol::{
     AddModel, AddService, AvailableModel, AvailableModels, ChangeModel, ChangeService, ErrorCode,
-    ModelSettings, Private, ServiceId, ServiceInfo, ServiceKeyChange, ServiceModel,
-    ServiceSettings,
+    ModelSettings, PictureSetup, Private, ReadWorkflow, ServiceId, ServiceInfo, ServiceKeyChange,
+    ServiceModel, ServiceSettings, WorkflowParts,
 };
+use inn_providers::setup_fits;
 
 use crate::{
     AppState,
@@ -34,6 +35,7 @@ pub(super) fn api() -> Router<AppState> {
         .route("/services/change", post(change))
         .route("/services/remove", post(remove))
         .route("/services/available", post(available))
+        .route("/services/workflow", post(read_workflow))
         .route("/models", post(add_model))
         .route("/models/change", post(change_model))
         .route("/models/remove", post(remove_model))
@@ -124,12 +126,24 @@ async fn available(
                     .map(|model| AvailableModel {
                         model: model.id,
                         name: model.name,
+                        purpose: model.purpose,
                         context_tokens: model.context_tokens,
                     })
                     .collect(),
             },
         },
     ))
+}
+
+/// Finds the places in a pasted workflow. The admin's page cannot do this itself,
+/// because it runs no WebAssembly.
+async fn read_workflow(
+    _: CurrentAdmin,
+    Input(input): Input<ReadWorkflow>,
+) -> Result<Json<WorkflowParts>, ApiError> {
+    inn_providers::read_workflow(input.graph.expose())
+        .map(Json)
+        .ok_or(ApiError(ErrorCode::BadRequest))
 }
 
 async fn add_model(
@@ -170,10 +184,12 @@ fn shown(model: services::ModelSettings) -> ModelSettings {
     ModelSettings {
         model: model.model,
         name: model.name,
+        purpose: model.purpose.0,
         context_tokens: model.context_tokens,
         explicit_allowed: model.explicit_allowed,
         tools: model.tools,
         enabled: model.enabled,
+        picture_setup: model.picture_setup,
     }
 }
 
@@ -186,16 +202,20 @@ fn checked_service(settings: ServiceSettings) -> Result<services::ServiceSetting
 }
 
 fn checked_model(settings: ModelSettings) -> Result<services::ModelSettings, ApiError> {
-    if settings.context_tokens == Some(0) {
+    let odd_setup = |setup: &PictureSetup| !setup_fits(setup);
+    if settings.context_tokens == Some(0) || settings.picture_setup.as_ref().is_some_and(odd_setup)
+    {
         return Err(ApiError(ErrorCode::BadRequest));
     }
     Ok(services::ModelSettings {
         model: line(&settings.model, LONGEST_MODEL)?,
         name: line(&settings.name, LONGEST_NAME)?,
+        purpose: services::Purpose(settings.purpose),
         context_tokens: settings.context_tokens,
         explicit_allowed: settings.explicit_allowed,
         tools: settings.tools,
         enabled: settings.enabled,
+        picture_setup: settings.picture_setup,
     })
 }
 

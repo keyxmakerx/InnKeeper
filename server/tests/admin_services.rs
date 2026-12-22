@@ -21,8 +21,8 @@ fn settings(address: &str) -> Value {
 
 fn model(name: &str) -> Value {
     json!({
-        "model": name, "name": "Quick", "context_tokens": 8192,
-        "explicit_allowed": true, "tools": false, "enabled": true,
+        "model": name, "name": "Quick", "purpose": "chat", "context_tokens": 8192,
+        "explicit_allowed": true, "tools": false, "enabled": true, "picture_setup": null,
     })
 }
 

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Accepts, Private, ReasoningEffort};
+use crate::{Accepts, ModelPurpose, Private, ReasoningEffort};
 
 /// The request formats InnKeeper can speak.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -13,6 +13,23 @@ pub enum ProviderKind {
     OpenaiCompatible,
     Anthropic,
     Gemini,
+    /// Pictures only: AUTOMATIC1111, and stable-diffusion.cpp or KoboldCpp, which
+    /// speak its format too.
+    Automatic1111,
+    /// Pictures only, with a [`Workflow`](crate::Workflow).
+    Comfyui,
+}
+
+impl ProviderKind {
+    /// Whether it has models for this. Nothing else is ever sent to it.
+    pub fn serves(self, purpose: ModelPurpose) -> bool {
+        match self {
+            Self::OpenaiCompatible => true,
+            Self::Anthropic => purpose == ModelPurpose::Chat,
+            Self::Gemini => matches!(purpose, ModelPurpose::Chat | ModelPurpose::Pictures),
+            Self::Automatic1111 | Self::Comfyui => purpose == ModelPurpose::Pictures,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -127,6 +144,16 @@ pub struct ChatRequest {
     #[serde(default)]
     #[ts(as = "Option<u32>", optional)]
     pub repeats: u32,
+    /// Holds the reply to short answers instead of free text: up to 16 questions,
+    /// each with this many answers to pick from, 2 to 64. The messages must
+    /// number the answers from 1, and ask for them the way the format does:
+    /// `{"a":"2","b":"1"}`, one letter for each question. Not every model keeps
+    /// to it, so read the reply with `readChoices`.
+    ///
+    /// Numbers and never names: Anthropic keeps this part for a day.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<u8>>", optional)]
+    pub choices: Vec<u8>,
 }
 
 /// A model the admin offers to everyone. `GET /api/relay/models` answers a list
@@ -145,6 +172,7 @@ pub struct OfferedModel {
     /// claimed by the admin.
     pub local: bool,
     pub name: String,
+    pub purpose: ModelPurpose,
     /// How much it can read at once, if known.
     pub context_tokens: Option<u32>,
     /// The admin says the service permits explicit content.
@@ -213,6 +241,12 @@ pub enum RelayErrorCode {
     Refused,
     /// The model cannot call tools.
     NoTools,
+    /// This picture program writes descriptions to its disk, and its owner can
+    /// switch that off. Nothing was sent.
+    KeepsRecord,
+    /// This ComfyUI cannot delete one job by its id, so the description would stay.
+    /// Nothing was sent, unless it gave its version wrongly.
+    TooOld,
     ServiceFailed,
 }
 
@@ -252,6 +286,7 @@ mod tests {
             }],
             tools: Vec::new(),
             repeats: 0,
+            choices: Vec::new(),
             params: ChatParams {
                 stop: vec!["MARKER".to_string().into()],
                 ..ChatParams::default()

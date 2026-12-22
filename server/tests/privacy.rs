@@ -11,22 +11,26 @@ use std::{
     io::{self, Write},
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
+    Router,
     body::Body,
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, blob, inn, key,
+    Browser, Inn, ORIGIN, blob,
+    comfy::{self, Mood},
+    inn, key,
     passkey::{self, SoftPasskey},
     post::Post,
     service, set_up_admin, sign_up_body, totp, user,
 };
 use hkdf::Hkdf;
 use http_body_util::BodyExt;
-use inn_protocol::{SEALED_OVERHEAD, SHARE_FORMAT, SHARE_OVERHEAD};
+use inn_protocol::{ModelPurpose, ProviderKind, SEALED_OVERHEAD, SHARE_FORMAT, SHARE_OVERHEAD};
 use innkeeper_server::{
     auth::{admin, invites},
     logging,
@@ -62,6 +66,69 @@ impl Write for Captured {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+/// One that works, two that fail and one that is cancelled.
+async fn pictures(inn: &Inn, user: &common::User) {
+    let marked = [&b"\x89PNG\r\n\x1a\n"[..], MARK.as_bytes()].concat();
+    let picture = json!({ "b64_json": BASE64_STANDARD.encode(&marked), "revised_prompt": MARK });
+    for (status, reply) in [
+        (200, json!({ "data": [picture] })),
+        (200, json!({ "data": [{ "url": MARK }] })),
+        (400, json!({ "error": { "message": MARK } })),
+    ] {
+        let fake = service::start(status, reply.to_string()).await;
+        let purpose = ModelPurpose::Pictures;
+        let kind = ProviderKind::OpenaiCompatible;
+        let model = service::offer_for(inn, purpose, kind, &fake.address).await;
+        let body = service::picture_body(&model, MARK);
+        let request = service::request_to("/api/relay/picture", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(fake.last_body().contains(MARK));
+        assert_eq!(answer.ends_with(&marked), reply["data"][0] == picture);
+        // Its place is free a moment after the last byte.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let (sender, mut asked) = tokio::sync::mpsc::channel(1);
+    let stuck = Router::new().fallback(async move |body: String| {
+        sender.send(body).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    let address = service::serve(stuck).await;
+    let kind = ProviderKind::OpenaiCompatible;
+    let model = service::offer_for(inn, ModelPurpose::Pictures, kind, &address).await;
+    let body = service::picture_body(&model, MARK);
+    let request = service::request_to("/api/relay/picture", user, body);
+    let response = inn.app.clone().oneshot(request).await.unwrap();
+    assert!(asked.recv().await.unwrap().contains(MARK));
+    drop(response);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    for mood in [Mood::Works, Mood::Breaks, Mood::Refuses, Mood::Hangs] {
+        let comfy = comfy::start(mood, &marked).await;
+        let model = comfy::offer(inn, &comfy.address, &comfy::workflow()).await;
+        let body = service::picture_body(&model, MARK);
+        let request = service::request_to("/api/relay/picture", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        if mood != Mood::Hangs {
+            let answer = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(answer.ends_with(&marked), mood == Mood::Works);
+        } else {
+            while comfy.bodies().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            drop(response);
+        }
+        assert!(comfy.bodies()[0].to_string().contains(MARK));
+        while !comfy.is_clean() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -136,9 +203,36 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             assert!(answer.contains(MARK));
         }
     }
-    let broken = service::request(user, format!("{{\"model\":\"{MARK}\"}}"));
-    inn.app.clone().oneshot(broken).await.unwrap();
-
+    // The small AI that directs a scene. Its answer names what it was given.
+    let named = json!({ "Ash": 0.25, format!("Wren {MARK}"): 0.75 });
+    for (status, reply) in [
+        (
+            200,
+            json!({ "answers": { "q1": { "probabilities": named }, "q2": { "noul": 1 } } }),
+        ),
+        (200, json!({ "broken": MARK })),
+        (400, json!({ "error": MARK })),
+        (400, json!({ "error": { "code": "content_filter" } })),
+    ] {
+        let fake = service::start(status, reply.to_string()).await;
+        let kind = ProviderKind::OpenaiCompatible;
+        let model = service::offer_decider(&inn, kind, &fake.address).await;
+        let body = service::decide_body(&model, MARK);
+        let request = service::request_to("/api/relay/decide", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        let answer = String::from_utf8(answer.to_vec()).unwrap();
+        assert!(fake.last_body().contains(MARK) && !answer.contains(MARK));
+        let answered = reply.get("answers").is_some();
+        assert_eq!(answer.contains("[0.75,0.25]"), answered, "{answer}");
+    }
+    pictures(&inn, user).await;
+    for path in ["/api/relay/chat", "/api/relay/decide", "/api/relay/picture"] {
+        let body = format!("{{\"model\":\"{MARK}\"}}");
+        let broken = service::request_to(path, user, body);
+        inn.app.clone().oneshot(broken).await.unwrap();
+    }
     let models = Request::get(format!("/api/relay/models?q={MARK}"))
         .header(header::COOKIE, &user.cookie)
         .body(Body::from(MARK))
@@ -692,8 +786,8 @@ async fn use_services(desk: &mut Browser) {
         "base_url": format!("{}/{EMAIL_MARK}", fake.address),
     });
     let model = json!({
-        "model": EMAIL_MARK, "name": EMAIL_MARK, "context_tokens": null,
-        "explicit_allowed": true, "tools": true, "enabled": true,
+        "model": EMAIL_MARK, "name": EMAIL_MARK, "purpose": "chat", "context_tokens": null,
+        "explicit_allowed": true, "tools": true, "enabled": true, "picture_setup": null,
     });
     let mut bad = settings.clone();
     bad["base_url"] = format!("ftp://{MARK}").into();
@@ -727,6 +821,10 @@ async fn use_services(desk: &mut Browser) {
     post("services/change", change).await;
     let found = post("services/available", json!({ "id": id })).await;
     assert_eq!(found["models"][0]["model"], EMAIL_MARK);
+    let mut graph = comfy::workflow();
+    graph["7"]["_meta"] = json!({ "title": EMAIL_MARK });
+    let parts = post("services/workflow", json!({ "graph": graph.to_string() })).await;
+    assert!(parts.to_string().contains(EMAIL_MARK));
     let added = post("models", json!({ "service": id, "settings": model })).await;
     let change = json!({ "id": added["id"], "settings": model });
     post("models/change", change).await;

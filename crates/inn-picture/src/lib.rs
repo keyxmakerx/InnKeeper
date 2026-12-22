@@ -69,7 +69,7 @@ pub fn check(data: &[u8]) -> Option<Checked> {
 /// Drops the parts that [`check`] refuses, without touching the pixels. None if
 /// what remains is still refused.
 ///
-/// Only for pictures that were just redrawn. In any other, a dropped part may
+/// Only for pictures that were just redrawn or made by an AI. In any other, a dropped part may
 /// say which way up the picture is or what its colours mean.
 pub fn clean(data: &[u8]) -> Option<Vec<u8>> {
     let cleaned = if data.starts_with(b"\x89PNG") {

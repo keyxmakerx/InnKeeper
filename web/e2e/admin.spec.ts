@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { type AddressInfo, createServer as listen } from "node:net";
 import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { WORKFLOW } from "../src/app/ai/comfy.fake";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // The real server, set up the way an owner does it.
@@ -399,6 +400,47 @@ test("an admin switches someone off and on, and removes them", async ({ page }) 
   await remove.click();
   await expect(theirs).toHaveCount(0);
   expect(await wren.signIn()).toBe(401);
+});
+
+test("an admin offers ComfyUI with a pasted workflow", async ({ page }) => {
+  await setUp(page);
+  const name = `Easel ${Date.now()}`;
+  await page.getByRole("link", { name: "AI services" }).click();
+  await page.getByRole("button", { name: "Add a service" }).click();
+  const adding = page.getByRole("dialog", { name: "Add an AI service" });
+  await adding.getByRole("combobox").selectOption("comfyui");
+  await adding.getByLabel("Name", { exact: true }).fill(name);
+  await adding.getByLabel("Address").fill("http://127.0.0.1:9");
+  await adding.getByRole("button", { name: "Add", exact: true }).click();
+  const models = page.getByRole("dialog", { name: `Models on ${name}` });
+  await models.getByRole("button", { name: "Type a name instead" }).click();
+  const offer = page.getByRole("dialog", { name: "Offer this model" });
+  await offer.getByLabel("Name people see").fill("Painter");
+  await offer.getByLabel("Name at the service").fill("workflow");
+  await offer.getByRole("button", { name: "Offer it" }).click();
+  await expect(offer).toContainText("Paste a workflow first.");
+
+  const workflow = offer.getByLabel("Workflow", { exact: true });
+  await workflow.fill(WORKFLOW.replace("VAEDecode", "Image Save"));
+  await workflow.blur();
+  await expect(offer).toContainText("Take the node out.");
+  await workflow.fill("{}");
+  await workflow.blur();
+  await expect(offer).toContainText("This cannot be used");
+  await workflow.fill(WORKFLOW);
+  await workflow.blur();
+  const goes = offer.getByLabel("The description goes to");
+  await expect(goes.locator("option:checked")).toHaveText("Good: text (a cat)");
+  await expectAccessible(page);
+  await offer.getByRole("button", { name: "Offer it" }).click();
+  const list = page.getByRole("list", { name: `Models on ${name}` });
+  await list.getByRole("button", { name: "Change Painter" }).click();
+  const again = page.getByRole("dialog", { name: "Change this model" });
+  await expect(again.getByLabel("The description goes to").locator("option:checked")).toHaveText(
+    "Good: text (a cat)",
+  );
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await removeService(page, name);
 });
 
 test("a used or shortened setup link is explained", async ({ page }) => {

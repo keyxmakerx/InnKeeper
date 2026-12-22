@@ -1,16 +1,19 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import type { ModelPurpose } from "../../protocol/ModelPurpose";
   import Button from "../../ui/Button.svelte";
+  import Choice from "../../ui/Choice.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import IconButton from "../../ui/IconButton.svelte";
-  import { readerOf, stream } from "./index";
+  import { decide, keepsRecord, readerOf, stream } from "./index";
   import { type MyService, ownTarget } from "./mine.svelte";
+  import PictureSetup from "./PictureSetup.svelte";
   import ModelFinder from "./ModelFinder.svelte";
-  import { listOwnModels, type ModelInfo } from "./own";
-  import { AiError } from "./problem";
+  import { listOwnModels, type ModelInfo, readWorkflow } from "./own";
+  import { AiError, explain } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import ServiceForm from "./ServiceForm.svelte";
-  import { isLocal } from "./service";
+  import { decidesPictures, GOOGLE_READS, isLocal, PURPOSES } from "./service";
 
   type Props = {
     service: MyService;
@@ -29,8 +32,8 @@
   let removing = $state(false);
   let looking = $state(false);
   let failure = $state.raw<AiError>();
-  /** The model being tested, and what it said once it is done. */
-  let test = $state.raw<{ model: string; answer?: string }>();
+  /** The model being tested, and what to say about it once it is done. */
+  let test = $state.raw<{ model: string; outcome?: string }>();
 
   const local = $derived(isLocal(service.base_url));
   const stop = new AbortController();
@@ -54,8 +57,22 @@
     looking = false;
   }
 
+  const DOES: Record<ModelPurpose, string> = {
+    chat: "Writes",
+    pictures: "Makes pictures",
+    decisions: "Only directs scenes",
+  };
+  const purposes = $derived(PURPOSES[service.kind].map((value) => ({ value, label: DOES[value] })));
+  /** The model whose pictures are being set up. */
+  let setting = $state<string>();
+
+  function change(model: string, part: Partial<ModelInfo>) {
+    const models = service.models.map((one) => (one.id === model ? { ...one, ...part } : one));
+    onchange({ ...service, models });
+  }
+
   /** One short message with nothing of the user's in it. */
-  async function say(model: string) {
+  async function say({ id: model, purpose }: ModelInfo) {
     test = { model };
     failure = undefined;
     const target = { own: ownTarget(service, model) };
@@ -66,10 +83,33 @@
     };
     let answer = "";
     try {
+      if (purpose === "pictures") {
+        // A picture would cost minutes or money.
+        await listOwnModels(target.own, stop.signal);
+        if (service.kind === "comfyui" && !target.own.picture_setup?.workflow) {
+          test = { model, outcome: "It answers. Now paste a workflow under “Set up”." };
+          return;
+        }
+        const outcome = (await keepsRecord(target.own, stop.signal))
+          ? `It answers. ${explain("keeps_record")}`
+          : "It answers, and can be asked for a picture.";
+        test = { model, outcome };
+        return;
+      }
+      if (purpose === "decisions") {
+        const question = [{ ask: "Is it raining?" }];
+        const [likely] = await decide(target, "Rain falls.", question, [readerOf(target)], stop.signal);
+        test = { model, outcome: likely ? "It works." : "It gave no answer. Try another model." };
+        return;
+      }
       for await (const event of stream(target, chat, [readerOf(target)], stop.signal)) {
         if (event.type === "delta") answer += event.text;
       }
-      test = { model, answer: answer.trim() };
+      const words = answer.trim();
+      const outcome = words
+        ? `It works. The answer: “${words}”`
+        : "It answered, but with no words. Try another model.";
+      test = { model, outcome };
     } catch (thrown) {
       test = undefined;
       failed(thrown);
@@ -106,16 +146,37 @@
   {#if changing}
     <ServiceForm {service} onsave={changed} oncancel={() => (changing = false)} />
   {:else}
+    {#if service.kind === "gemini"}<p class="quiet">{GOOGLE_READS}</p>{/if}
     {#if service.models.length > 0}
       <ul aria-label="Models you use">
         {#each service.models as model (model.id)}
           <li>
             <span class="model">{model.name}</span>
+            {#if purposes.length > 1}
+              <Choice
+                quiet
+                aria-label="What {model.name} does"
+                options={purposes}
+                value={model.purpose ?? "chat"}
+                onchange={(event) =>
+                  change(model.id, { purpose: event.currentTarget.value as ModelPurpose })}
+              />
+            {/if}
+            {#if model.purpose === "pictures" && !decidesPictures(service.kind, service.base_url)}
+              <Button
+                small
+                aria-label="Set up {model.name}"
+                aria-expanded={setting === model.id}
+                onclick={() => (setting = setting === model.id ? undefined : model.id)}
+              >
+                Set up
+              </Button>
+            {/if}
             <Button
               small
-              busy={test?.model === model.id && test.answer === undefined}
+              busy={test?.model === model.id && !test.outcome}
               aria-label="Test {model.name}"
-              onclick={() => say(model.id)}
+              onclick={() => say(model)}
             >
               Test
             </Button>
@@ -125,6 +186,22 @@
               onclick={() =>
                 onchange({ ...service, models: service.models.filter(({ id }) => id !== model.id) })}
             />
+            {#if model.purpose === "pictures" && service.kind === "gemini"}
+              <p class="quiet">
+                Google puts an invisible mark in every picture that says an AI made it.
+              </p>
+            {/if}
+            {#if setting === model.id && model.purpose === "pictures"}
+              <div class="setup">
+                <PictureSetup
+                  kind={service.kind}
+                  setup={model.picture_setup}
+                  read={readWorkflow}
+                  shared={false}
+                  onchange={(picture_setup) => change(model.id, { picture_setup })}
+                />
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -132,17 +209,22 @@
       <p>Pick at least one model to use this service.</p>
     {/if}
     <div role="status">
-      {#if test?.answer}
-        <p class="answer">It works. The answer: “{test.answer}”</p>
-      {:else if test?.answer === ""}
-        <p class="answer">It answered, but with no words. Try another model.</p>
+      {#if test?.outcome}
+        <p class="answer">{test.outcome}</p>
       {:else if test}
-        <p class="quiet">Asking it to say hello…</p>
+        <p class="quiet">Asking it something short…</p>
       {/if}
     </div>
     {#if failure}<ProblemNote problem={failure} {local} />{/if}
     {#if found}
-      <ModelFinder {found} picked={service.models} onchange={(models) => onchange({ ...service, models })} />
+      <ModelFinder
+        {found}
+        picked={service.models}
+        onchange={(models) => {
+          const usual = PURPOSES[service.kind][0]!;
+          onchange({ ...service, models: models.map((one) => ({ purpose: usual, ...one })) });
+        }}
+      />
       <div><Button onclick={() => (found = undefined)}>Done</Button></div>
     {:else}
       <div><Button icon="add" busy={looking} onclick={look}>Pick models</Button></div>
@@ -200,8 +282,13 @@
     color: var(--ok);
     overflow-wrap: anywhere;
   }
+  .setup {
+    flex-basis: 100%;
+    padding: 8px 0 12px;
+  }
   li {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 6px 0;
