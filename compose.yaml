@@ -56,6 +56,40 @@ services:
     # No memory dumps: they could hold text from a request in progress.
     ulimits:
       core: 0
+    networks:
+      default:
+      # maple:
+
+  # Maple's helper, for "Maple" among the AI services in /admin. It locks what is
+  # sent for Maple's protected computers. It is off. To switch it on, take the "# "
+  # away from the lines from "maple-proxy" to "core", and from the two lines
+  # "# maple:" under "networks". No key belongs here: /admin asks for it.
+  # What the helper reads stays readable inside it, as with every service that you
+  # offer. A key of somebody else's own must never go through this one.
+  # maple-proxy:
+  #   image: ghcr.io/mapleprivacylabs/maple-proxy:0.6.4@sha256:febcc6918cbf702401576878928d5e5b9e63e281e6dda4873e0945994d564fce
+  #   restart: unless-stopped
+  #   networks: [maple]
+  #   environment:
+  #     MAPLE_HOST: 0.0.0.0
+  #     MAPLE_ENABLE_CORS: "false"
+  #     MAPLE_DEBUG: "false"
+  #     RUST_LOG: maple_proxy::proxy=off,tower_http=off
+  #   user: "65532:65532"
+  #   read_only: true
+  #   cap_drop: [ALL]
+  #   security_opt: ["no-new-privileges:true"]
+  #   pids_limit: 100
+  #   mem_limit: 512m
+  #   memswap_limit: 512m
+  #   ulimits:
+  #     core: 0
+
+networks:
+  default:
+  # The range is outside those that Docker hands out. INNKEEPER_TRUSTED_PROXY must
+  # not include it.
+  # maple: { ipam: { config: [{ subnet: 10.213.88.0/28 }] } }
 
 volumes:
   data:
