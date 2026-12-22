@@ -44,6 +44,7 @@
     now,
     playedBy,
     waits: () => conductor?.waits ?? true,
+    met: () => room.store.known,
     onopen: (playing: Playing) => (conductor = new Conductor(room, playing)),
   }}
 />

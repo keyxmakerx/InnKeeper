@@ -89,7 +89,7 @@ export async function openInn(answers: Parameters<typeof playInn>[0] = [], befor
   const join = async (name: string, since: Since = "from the beginning", portrait?: Uint8Array) => {
     const at = await knock(name, 30, portrait);
     const who = (await desk.knocks()).find((one) => one.name === name)!;
-    await desk.letIn(who, since);
+    await desk.letIn(who, since, () => store.sendWaiting());
     await store.meet();
     if ((await whereAt(at.server, at.book)) !== "in") throw new Error(`${name} is not in`);
     return sitDown(name, at);
@@ -124,7 +124,7 @@ export async function playPlain() {
     const { link } = await desk.invite(name, { name: "", host: "Robin", services: [], explicit: false });
     const its = await ask(pretendData().data, server.as(name), own, await readInvite(server.as(name), link), name, personaOf(name));
     const who = (await desk.knocks()).find((one) => one.name === name)!;
-    await desk.letIn(who, since);
+    await desk.letIn(who, since, async () => {});
     return Shared.open(server.as(name), its.now, own, its.remember);
   };
   const record = server.stories.get(host.seat.story)!;

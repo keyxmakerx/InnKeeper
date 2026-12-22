@@ -4,6 +4,8 @@ import { beforeAll, expect, test, vi } from "vitest";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import { initSync } from "../../wasm/inn_wasm";
 import { takeMarkOff } from "../characters/drafted";
+import { StillWaits } from "./host";
+import { whereAt } from "./join";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { type Guest, openInn } from "./testing";
@@ -195,4 +197,90 @@ test("what the assistant wrote after reading something private waits until the h
   expect((await texts()).at(-1)).toBe("Who is that?");
   expect(cast()).toContain(osric.name);
   expect(opened()).not.toContain("drafted_from_private");
+});
+
+/** Una asks, and comes in "from here on". */
+async function una({ inn }: Awaited<ReturnType<typeof sit>>) {
+  const at = await inn.knock("Una");
+  const comeIn = async () => {
+    const who = (await inn.desk.knocks()).find(({ name }) => name === "Una");
+    await inn.desk.letIn(who!, "from here on", () => inn.store.sendWaiting());
+    return inn.sitDown("Una", at);
+  };
+  return { at, comeIn };
+}
+
+test("nobody new gets what still waited for the others", async () => {
+  const table = await sit();
+  const { data, host, who, settle, store, say, opened, texts, inn } = table;
+  const { at, comeIn } = await una(table);
+  const { Marta } = who;
+  const marta = host.pieces.get(Marta.character)!;
+  await store.reveal(marta.id, true);
+  await settle();
+  await data.save({ id: marta.id, collection: "character", content: { ...marta, drafted_from_private: true } });
+  await say("For Tom alone.");
+  expect(store.behind).toBe("private");
+  await expect(comeIn()).rejects.toThrow(StillWaits);
+  expect(await whereAt(at.server, at.book)).toBe("waiting");
+  expect(inn.book.now.people.map(({ name }) => name)).toEqual(["Tom"]);
+
+  expect(await takeMarkOff(data, (await store.unread())[0]!)).toBe(true);
+  const guest = await comeIn();
+  await say("Welcome.");
+  await settle(guest);
+  expect(await texts()).toEqual(expect.arrayContaining(["For Tom alone.", "Welcome."]));
+  expect(opened(guest)).toContain("Welcome.");
+  expect(opened(guest)).not.toContain("For Tom alone.");
+});
+
+test("the same if another window of the host's plays", async () => {
+  const table = await sit();
+  const { host, store, settle, opened, inn, texts } = table;
+  const { comeIn } = await una(table);
+  Object.assign(store, { plays: () => false });
+  const message = host.message({ from: { persona: host.saved!.playing }, name: "Sam", text: "For Tom alone." });
+  await host.save([message], (now) => ({ ...now, newest: message.id }));
+  await store.meet();
+  expect(store.behind).toBeUndefined();
+  await expect(comeIn()).rejects.toThrow(StillWaits);
+  Object.assign(store, { plays: () => true });
+  const guest = await comeIn();
+  await inn.store.meet();
+  await settle(guest);
+  await settle();
+  expect(await texts()).toContain("For Tom alone.");
+  expect(opened(guest)).not.toContain("For Tom alone.");
+});
+
+test("what waited while nobody was left stays with the host", async () => {
+  const table = await sit();
+  const { host, tom, store, settle, opened, inn } = table;
+  const { comeIn } = await una(table);
+  Object.assign(store, { plays: () => false });
+  const message = host.message({ from: { persona: host.saved!.playing }, name: "Sam", text: "Alone at last." });
+  await host.save([message], (now) => ({ ...now, newest: message.id }));
+  await inn.desk.takeOut(tom.player);
+  await inn.book.change((now) => ({ ...now, people: now.people.map((one) => ({ ...one, gone: true })) }));
+  const guest = await comeIn();
+  Object.assign(store, { plays: () => true });
+  await store.meet();
+  await settle(guest);
+  expect(opened(guest)).not.toContain("Alone at last.");
+});
+
+test("until the first of them comes nothing goes out, so they never read an older text", async () => {
+  const inn = await openInn([], async (own) => ({ from: own.saved!.newest, so_far: "The cook did it." }));
+  await inn.store.meet();
+  expect(inn.record.records.size).toBe(0);
+  const at = await inn.knock("Tom");
+  const [who] = await inn.desk.knocks();
+  await inn.store.startHere("They met at the inn.");
+  await inn.desk.letIn(who!, "from here on", () => inn.store.sendWaiting());
+  await inn.store.meet();
+  const tom = await inn.sitDown("Tom", at);
+  const read = JSON.stringify(tom.shared.all("story"));
+  expect(read).toContain("They met at the inn.");
+  expect(inn.server.sent.filter(({ call }) => call === "write").length).toBeGreaterThan(0);
+  expect(read).not.toContain("The cook did it.");
 });

@@ -95,7 +95,7 @@ const harness = {
   invite: async (label: string) => (await desk.invite(label, { name: "The inn", host: "Robin", services: [], explicit: false })).link,
   knocks: async () => (await desk.knocks()).map(({ name, code }) => ({ name, code })),
   async letIn(name: string, since: Since): Promise<void> {
-    await desk.letIn((await desk.knocks()).find((one) => one.name === name)!, since);
+    await desk.letIn((await desk.knocks()).find((one) => one.name === name)!, since, async () => {});
     await host!.meet();
   },
   takeOut: (name: string) => desk.takeOut((book as Bookmark<HostBook>).now.people.find((one) => one.name === name)!.player),

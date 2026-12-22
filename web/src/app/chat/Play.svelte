@@ -60,6 +60,8 @@
     playedBy: (piece: string) => string | undefined;
     /** Whether they are still writing. */
     waits: () => boolean;
+    /** Whom they have met. */
+    met: () => readonly string[];
     /** Called while the screen is being made, with what plays the story. */
     onopen: (playing: Playing) => void;
   };
@@ -78,6 +80,7 @@
         fallback: () => models.default,
         tuningOf: (model) => models.tuningOf(model),
         waits: () => others?.waits() ?? false,
+        ...(others && { met: () => others.met() }),
       }),
   );
   const { story, ledger, memory } = playing;

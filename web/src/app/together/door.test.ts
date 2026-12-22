@@ -154,7 +154,7 @@ test("nobody comes in under an id that somebody has had", async () => {
   await inn.knock("Una");
   const [asked] = inn.record.asks;
   const [una] = await inn.desk.knocks();
-  await expect(inn.desk.letIn({ ...una!, member: { ...una!.member, player: tom.player } }, "from here on")).rejects.toMatchObject({ code: "conflict" });
+  await expect(inn.desk.letIn({ ...una!, member: { ...una!.member, player: tom.player } }, "from here on", () => inn.store.sendWaiting())).rejects.toMatchObject({ code: "conflict" });
   inn.record.asks = [{ ...asked!, player: tom.player }];
   expect(await inn.desk.knocks()).toEqual([]);
 });
@@ -163,7 +163,7 @@ test("a key that the host did not hand over is refused", async () => {
   const inn = await openLate();
   const at = await inn.knock("Tom");
   const [who] = await inn.desk.knocks();
-  await inn.desk.letIn(who!, "from here on");
+  await inn.desk.letIn(who!, "from here on", () => inn.store.sendWaiting());
   const seat = inn.record.seats.find(({ account }) => account === "Tom")!;
   const mallory = await somebody(inn);
   const known = { ...together.newStoryKey(), vault: inn.record.vault };
@@ -308,8 +308,8 @@ test("sexual content needs everybody to be 18 or older, and to say yes", async (
   expect(await whyNot(at.own.data, at.invite, personaOf("Tom"))).toBe("in it already");
   // His browser asks all the same.
   const [who] = await inn.desk.knocks();
-  await expect(inn.desk.letIn({ ...who!, agreed: { ...who!.agreed, explicit: false } }, "from here on")).rejects.toThrow(ApiError);
-  await inn.desk.letIn(who!, "from here on");
+  await expect(inn.desk.letIn({ ...who!, agreed: { ...who!.agreed, explicit: false } }, "from here on", () => inn.store.sendWaiting())).rejects.toThrow(ApiError);
+  await inn.desk.letIn(who!, "from here on", () => inn.store.sendWaiting());
   await expect(inn.sitDown("Tom", at)).rejects.toMatchObject({ problem: "underage" });
   const tom = await Shared.open(at.server, at.book.now, at.vault, at.book.remember);
   await tom.write([

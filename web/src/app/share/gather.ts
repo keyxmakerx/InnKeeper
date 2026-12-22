@@ -135,6 +135,18 @@ function personasIn({ what, messages }: Gathered, chosen: Chosen): Set<string> {
   );
 }
 
+/** Whose words in the messages somebody else may have written: `others` play in the
+ * story now, and `played` may have been the user or, before the story ended, another. */
+export function writtenAs({ what, messages }: Gathered): { others: string[]; played: string[] } {
+  if (typeof what !== "object" || !("story" in what)) return { others: [], played: [] };
+  const names = new Map<string, string>();
+  for (const { hidden, out_of_character, from, name } of messages) {
+    if (!hidden && !out_of_character && typeof from === "object" && "persona" in from) names.set(from.persona, name);
+  }
+  const of = (is: string) => what.story.personas.flatMap(({ id, kind }) => (kind === is && names.has(id) ? [names.get(id)!] : []));
+  return { others: of("player"), played: of("character") };
+}
+
 /** Whether somebody in the messages has no record any more, so that nobody can say their age. */
 export function someoneIsGone(all: Gathered, chosen: Chosen): boolean {
   const known = new Set([...all.personas, ...all.cast].map(({ piece }) => piece.id));

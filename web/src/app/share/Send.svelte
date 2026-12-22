@@ -28,7 +28,7 @@
   import { around, contentsOf, placeAt } from "./contents";
   import Contents from "./Contents.svelte";
   import { dayText } from "./days";
-  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain, someoneIsGone } from "./gather";
+  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain, someoneIsGone, writtenAs } from "./gather";
   import Made from "./Made.svelte";
   import { SharePictures } from "./pictures.svelte";
   import { why } from "./words";
@@ -107,6 +107,12 @@
       its.push({ text: count(story.openings.length, "way to begin", "ways to begin"), on: true });
       if (all.messages.length) {
         its.push({ text: count(all.messages.length, "message so far", "messages so far"), on: messages });
+        const { others, played } = writtenAs(all);
+        const as = (all: string[]) => new Intl.ListFormat("en").format(all);
+        if (others.length) {
+          its.push({ text: `Also what ${count(others.length, "other person", "other people")} wrote, as ${as(others)}`, on: messages });
+        }
+        if (played.length) its.push({ text: `Also everything written as ${as(played)}`, on: messages });
       }
       if (story.note?.text || story.instructions || story.closing) {
         its.push({ text: "Your notes to the AI", on: notes });

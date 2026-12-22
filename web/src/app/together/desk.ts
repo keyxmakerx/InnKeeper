@@ -158,8 +158,9 @@ export class Desk {
     await this.server.refuse({ story: this.shared.seat.story, player: member.player });
   }
 
-  /** Lets somebody in whose code is the same. Call it only once the host has said so. */
-  letIn({ member, name, agreed, link }: Knock, since: Since): Promise<void> {
+  /** Lets somebody in whose code is the same. Call it only once the host has said so.
+   * `before` runs before a new key for them: `HostStore.sendWaiting`. */
+  letIn({ member, name, agreed, link }: Knock, since: Since, before: () => Promise<void>): Promise<void> {
     return this.inTurn(async () => {
       const { shared, book } = this;
       const { story } = shared.seat;
@@ -168,6 +169,7 @@ export class Desk {
       if ((explicit || wants_explicit) && !agreed.explicit) throw new ApiError("forbidden");
       await shared.pull();
       if (this.isTaken(player)) throw new ApiError("conflict");
+      if (since === "from here on") await before();
       // Before the server does it, so that no AI reads on without their yes.
       const person: Person = { player, name, member, agreed, persona: null, portrait: null, gone: false };
       await book.change((now) => ({ ...now, people: [...now.people, person] }));

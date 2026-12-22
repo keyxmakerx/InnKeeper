@@ -11,6 +11,7 @@
   import Shown from "../characters/Shown.svelte";
   import { ApiError } from "../data";
   import type { Knock, Since } from "./desk";
+  import { StillWaits } from "./host";
   import type { HostRoom } from "./room.svelte";
   import { LONGEST_SO_FAR, why } from "./words";
 
@@ -52,14 +53,16 @@
     problem = "";
     try {
       if (isFirst && since === "from here on") await room.store.startHere(soFar.trim());
-      await room.desk.letIn(who, since);
+      await room.desk.letIn(who, since, () => room.store.sendWaiting());
       toast(`${who.name} is in the story`);
       await room.store.meet();
     } catch (error) {
       problem =
         error instanceof ApiError && error.code === "forbidden"
           ? `${who.name} has not said that they are 18 or older. Send them a new link.`
-          : why(error);
+          : error instanceof StillWaits
+            ? `The others do not have the newest messages yet, and ${who.name} would get them too. Look at the story, and then let them in.`
+            : why(error);
     }
     await done();
   }

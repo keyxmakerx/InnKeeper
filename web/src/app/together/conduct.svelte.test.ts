@@ -32,7 +32,7 @@ async function sit(answers: Answer[] = []) {
   const toms = new PlayerTable(tom.shared, tom.server, tom.store, tom.book);
   void toms.follow();
   let conductor!: Conductor;
-  const playing = new Playing({ ...inn.options, data: store as unknown as Data, waits: () => conductor.waits });
+  const playing = new Playing({ ...inn.options, data: store as unknown as Data, waits: () => conductor.waits, met: () => store.known });
   const room = { role: "host", server: server.as("host"), shared, desk, store, book, table, close: () => {} } satisfies HostRoom;
   const stop = $effect.root(() => void (conductor = new Conductor(room, playing)));
   open.push(() => {

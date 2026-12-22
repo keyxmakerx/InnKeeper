@@ -70,6 +70,8 @@ export interface PlayingOptions {
   /** Whether other people in the story are still writing. No reply begins before
    * they are done. */
   waits?: () => boolean;
+  /** Whom other people in the story have met. An answer to them tells of nobody else. */
+  met?: () => readonly string[];
 }
 
 /** A push for one reply: one of ours, or one in the user's own words. */
@@ -845,7 +847,7 @@ export class Playing {
   private moment(newest: string | null, present?: Present): Moment {
     const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
-    return moment;
+    return { ...moment, met: this.options.met?.() };
   }
 
   private tuningOf({ ref }: Choice): Tuning | null {

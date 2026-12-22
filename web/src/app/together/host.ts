@@ -50,6 +50,9 @@ class NotYet extends Error {
   }
 }
 
+/** Somebody who comes in would get what still waits here for the others. */
+export class StillWaits extends Error {}
+
 type Opened<T> = Extract<Item<T>, { state: "open" }>;
 
 /**
@@ -668,8 +671,48 @@ export class HostStore implements StoryStore {
     await this.knowNow({ met: [...new Set([...met, ...found])], unseen: unseen.filter((one) => !found.includes(one)) });
   }
 
+  /**
+   * Call it before a new key for somebody who reads "from here on". What had not left
+   * by then would go out under the new key, so everything goes out before. Throws
+   * `StillWaits` if it cannot. If nobody is in it now, it stays with the host.
+   */
+  async sendWaiting(): Promise<void> {
+    const { people } = this.book.now;
+    // Until the first of them comes nothing goes out at all, see `startHere`.
+    if (people.length === 0) return;
+    await this.meet();
+    const waiting = await this.inTurn(() => this.waiting());
+    if (waiting.length === 0) return;
+    if (people.some(({ gone }) => !gone)) throw new StillWaits();
+    await this.book.change((now) => ({ ...now, stays: [...new Set([...now.stays, ...waiting])] }));
+    this.compared.clear();
+  }
+
+  /** Messages since the start that the others do not have, or not with who was there. */
+  private async waiting(): Promise<string[]> {
+    const { shared } = this;
+    const story = await this.story();
+    if (!story) return [];
+    await this.load();
+    const { messages, whole } = this.tree.branch(story.newest);
+    if (!whole) throw new StillWaits();
+    const stays = new Set(this.book.now.stays);
+    const found: string[] = [];
+    for (const message of messages) {
+      if (stays.has(message.id) || !this.isAfterStart(message)) continue;
+      const known = this.compared.get(message.id);
+      if (known?.own === message && known.vault === shared.vault) continue;
+      const name = await this.nameOf(message);
+      const isThere = shared.get(this.isFromOthers(message) ? await this.nameFor(`notes/${name}`) : name) !== undefined;
+      if (!isThere) found.push(message.id);
+    }
+    return found;
+  }
+
   /** What stands in the shared story and should not, or the other way round. */
   private async toWrite(): Promise<Write[]> {
+    // The host may still change what happened so far.
+    if (this.book.now.people.length === 0) return [];
     const story = await this.story();
     if (!story) return [];
     await this.load();
@@ -764,6 +807,8 @@ export class HostStore implements StoryStore {
         continue;
       }
       const about = isTheirs ? shared.get(await this.nameFor(`notes/${name}`)) : entry;
+      // Nobody was left to be told who was there.
+      if (isTheirs && !about && stays.has(message.id)) continue;
       const before = this.compared.get(message.id);
       compared.set(message.id, { own: message, entry: about, vault });
       if (before && before.own === message && before.entry === about && before.vault === vault) continue;
