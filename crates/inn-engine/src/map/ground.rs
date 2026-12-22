@@ -9,9 +9,9 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
 use inn_protocol::{
-    MAP_LIMITS, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing, MapPlace,
-    MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind, MapWithin,
-    Private, StoryMap, first_map,
+    MAP_LIMITS, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing,
+    MapPlace, MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind,
+    MapWithin, Private, StoryMap, first_map,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -45,6 +45,8 @@ pub struct Atlas {
     pub maps: Vec<Ground>,
     /// Those of the user's own kinds of things that show on one of them.
     pub own: Vec<MapOwnThing>,
+    /// How the user writes the places that have no piece.
+    pub called: Vec<MapCalled>,
 }
 
 /// What may be drawn of one map.
@@ -338,8 +340,10 @@ fn drawn(
         })
         .collect();
     let own = all[&first].own.iter();
+    let called = all[&first].called.iter();
     Atlas {
         own: own.filter(|own| used.contains(&own.id)).cloned().collect(),
+        called: called.filter(|one| !hidden(&one.place)).cloned().collect(),
         maps,
     }
 }

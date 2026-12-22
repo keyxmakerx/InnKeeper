@@ -27,7 +27,7 @@ interface Places {
   /** All that go for the maps of this story. Undefined while it is not open. */
   settings: () => MapSettings | undefined;
   /** What the map shows. A step cannot touch anything else. */
-  knowing: (maps: readonly StoryMap[]) => Knowing;
+  knowing: (maps: StoryMap[]) => Knowing;
   /** Saves where people go when they have nothing else to do. */
   saveHomes: (homes: MapSettings["homes"]) => Promise<boolean>;
 }
@@ -82,20 +82,26 @@ export class Maps {
     const settings = this.places.settings();
     return settings && this.homes ? { ...settings, homes: this.homes } : settings;
   });
+  /** Those that are stored. */
+  readonly all = $derived([...this.kept.values()]);
   readonly knowing = $derived.by(() =>
-    this.settings ? this.places.knowing([...this.kept.values()]) : NOBODY_KNOWS,
+    this.settings ? this.places.knowing(this.all) : NOBODY_KNOWS,
   );
   /** What is to be drawn. Everything that the persona does not know is left out. */
   readonly atlas = $derived.by((): Atlas => {
     if (!this.settings || this.state === "opening" || this.state === "closed") {
-      return { maps: [], own: [] };
+      return { maps: [], own: [], called: [] };
     }
-    const { settings, knowing, changing } = this;
-    return drawMaps(this.story, settings.seed, [...this.kept.values()], knowing, changing);
+    return drawMaps(this.story, this.settings.seed, this.all, this.knowing, this.changing);
   });
 
   get canUndo(): boolean {
     return this.history.at !== undefined;
+  }
+
+  /** Something is not in the store yet. */
+  isAtRisk(): boolean {
+    return this.dirty.size > 0 || this.homes !== undefined;
   }
 
   get canChange(): boolean {
@@ -210,7 +216,7 @@ export class Maps {
     const { settings, maps, refused } = changeMaps(
       this.story,
       this.settings,
-      [...from.values()],
+      this.all,
       this.knowing,
       map,
       steps,

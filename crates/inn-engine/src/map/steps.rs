@@ -10,9 +10,10 @@
 use std::collections::{BTreeMap, HashSet};
 
 use inn_protocol::{
-    MAP_LIMITS, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing, MapPlace,
-    MapPoint, MapSettings, MapShape, MapSpot, MapStairs, MapStairsKind, MapTheme, MapThing,
-    MapThingKind, MapUsual, MapWay, MapWithin, Private, StoryMap, StoryProblem, first_map,
+    MAP_LIMITS, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing,
+    MapPlace, MapPoint, MapSettings, MapShape, MapSpot, MapStairs, MapStairsKind, MapTheme,
+    MapThing, MapThingKind, MapUsual, MapWay, MapWithin, Private, StoryMap, StoryProblem,
+    first_map,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -858,6 +859,7 @@ impl Desk {
             }
             map.inside.iter_mut().for_each(swap);
             map.spots.iter_mut().for_each(|one| swap(&mut one.place));
+            map.called.retain(|one| one.place != *place);
             for one in &mut map.within {
                 swap(&mut one.place);
                 swap(&mut one.inside);
@@ -961,7 +963,7 @@ impl Desk {
             let middle = i32::from(area.middle().1);
             shape.points = vec![point(area.left, middle), point(area.right, middle)];
             shape.line = true;
-        } else if built(Some(ground)) {
+        } else if built(Some(ground)) || self.is_room(at) {
             shape.points = area.corners().to_vec();
         } else {
             shape.points = area.round();
@@ -973,7 +975,19 @@ impl Desk {
             self.put(place, &MapWhere::Exactly(area.middle()), floor)?;
         }
         self.shown.insert(id);
-        self.lay(shape, None)
+        let in_room = self.is_room(at).then(|| area.middle());
+        self.lay(shape, in_room)
+    }
+
+    /// What lies in a room is as square as the room.
+    fn is_room(&self, at: &MapWhere) -> bool {
+        let MapWhere::In(MapItem::Shape(id)) = at else {
+            return matches!(at, MapWhere::In(MapItem::Place(_)));
+        };
+        self.maps.get(&self.map).is_some_and(|map| {
+            let mut shapes = map.shapes.iter();
+            shapes.any(|one| one.id == *id && one.ground == Some(MapGround::Room))
+        })
     }
 
     /// Below what is built, unless it was put down in a room.
@@ -1304,6 +1318,7 @@ impl Desk {
                 .retain(|one| one.place != *place && one.inside != *place);
             map.ways
                 .retain(|way| way.from != *place && way.to != *place);
+            map.called.retain(|one| one.place != *place);
             map.shapes.retain(|one| one.belongs != belongs);
             map.things.retain(|one| one.belongs != belongs);
             map.stairs.retain(|one| one.belongs != belongs);
@@ -1359,6 +1374,25 @@ impl Desk {
         Ok(())
     }
 
+    /// Gives a place without a piece another name.
+    fn call(&mut self, place: &MapPlace, name: &str) -> Done {
+        let now = MapPlace::loose(name);
+        // The name of a piece is not the map's to change.
+        if matches!(place, MapPlace::Piece(_)) || (now != *place && self.places.contains(&now)) {
+            return Err(MapRefusal::Impossible);
+        }
+        self.become_one(place, &now)?;
+        let first = self.first;
+        let blank = || blank(first, "");
+        let called = &mut self.maps.entry(first).or_insert_with(blank).called;
+        called.retain(|one| one.place != now);
+        called.push(MapCalled {
+            place: now,
+            name: name.to_owned().into(),
+        });
+        Ok(())
+    }
+
     fn look(&mut self, item: &MapItem, looks: &MapLooks) -> Done {
         let set = |old: &mut Private<String>, new: &Option<String>| {
             if let Some(new) = new {
@@ -1366,6 +1400,18 @@ impl Desk {
             }
         };
         self.sees(item)?;
+        if let (MapItem::Place(place), Some(name)) = (item, &looks.name) {
+            self.call(place, name)?;
+            let place = MapPlace::loose(name);
+            let rest = MapLooks {
+                name: None,
+                ..looks.clone()
+            };
+            if rest == MapLooks::default() {
+                return Ok(());
+            }
+            return self.look(&MapItem::Place(place), &rest);
+        }
         let map = self.here()?;
         match item {
             MapItem::Shape(id) => {

@@ -527,8 +527,8 @@ fn floors_can_be_added_copied_and_taken_off() {
         (on(&page, Uuid::nil()), on(&page, id(52))),
         ((1, 1), (1, 1))
     );
-    // Only the floors on which something is known are seen.
-    assert_eq!(page.seen().maps[0].floors.len(), 2);
+    // Also those with nothing on them yet.
+    assert_eq!(page.seen().maps[0].floors.len(), 4);
 
     page.done(&[MapStep::TakeOffFloor { floor: id(50) }]);
     assert_eq!(page.seen().stands(&place("attic")).unwrap().1.floor, id(52));
@@ -662,4 +662,56 @@ fn a_full_map_says_so_and_still_finds_a_spot() {
     page.maps = vec![full];
     let refused = page.change(&many[800..801]);
     assert_eq!(refused, [(0, MapRefusal::Full)]);
+}
+
+#[test]
+fn a_place_is_called_as_the_user_writes_it() {
+    let mut page = Page::new(&["inn", "mill"]);
+    let call = |place: MapPlace, name: &str| MapStep::Look {
+        item: MapItem::Place(place),
+        looks: MapLooks {
+            name: Some(name.to_owned()),
+            ..MapLooks::default()
+        },
+    };
+    let mill = place("mckay's mill");
+    page.done(&[call(place("mill"), "McKay's Mill")]);
+    // Only the map names it now.
+    page.known = known(&["inn", "mckay's mill"]);
+    let seen = page.seen();
+    assert!(seen.called[0].place == mill);
+    assert_eq!(seen.called[0].name.expose(), "McKay's Mill");
+    assert!(seen.stands(&place("mill")).is_none());
+
+    // Two places cannot have one name, and a piece has its own.
+    let two = page.change(&[call(place("inn"), "mckay's  mill")]);
+    assert_eq!(two, [(0, MapRefusal::Impossible)]);
+    let piece = MapPlace::Piece(id(9));
+    page.done(&[MapStep::Become {
+        place: mill,
+        now: piece.clone(),
+    }]);
+    assert!(page.stored().called.is_empty());
+    page.known[1].place = piece.clone();
+    assert_eq!(page.change(&[call(piece, "Mill")]).len(), 1);
+}
+
+#[test]
+fn a_platform_is_as_square_as_the_room_it_stands_in() {
+    let mut page = Page::new(&[]);
+    let ground = |number: u128, ground: MapGround, at: MapWhere| MapStep::Ground {
+        id: id(number),
+        ground,
+        size: MapSize::Small,
+        place: None,
+        at,
+        floor: Uuid::nil(),
+    };
+    let room = MapItem::Shape(id(1));
+    page.done(&[
+        ground(1, MapGround::Room, MapWhere::Anywhere),
+        ground(2, MapGround::Ground, MapWhere::In(room)),
+    ]);
+    let shapes = &page.stored().shapes;
+    assert_eq!((shapes[1].id, shapes[1].points.len()), (id(2), 4));
 }

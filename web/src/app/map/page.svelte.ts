@@ -1,0 +1,476 @@
+import { newPiece } from "../../engine";
+import { FIRST_FLOOR } from "../../engine/map";
+import type { Ground } from "../../engine/types/Ground";
+import type { MapItem } from "../../engine/types/MapItem";
+import type { MapLooks } from "../../engine/types/MapLooks";
+import type { MapRefusal } from "../../engine/types/MapRefusal";
+import type { MapStep } from "../../engine/types/MapStep";
+import type { MapWhere } from "../../engine/types/MapWhere";
+import type { MapPlace } from "../../protocol/MapPlace";
+import type { MapPoint } from "../../protocol/MapPoint";
+import type { MapTheme } from "../../protocol/MapTheme";
+import type { MapThingKind } from "../../protocol/MapThingKind";
+import type { Piece } from "../../protocol/Piece";
+import { themeFor } from "../../ui/map-themes";
+import type { Brush } from "../../ui/map";
+import { emptyBook } from "../characters/records";
+import { Story } from "../chat/story.svelte";
+import type { Data, Draft } from "../data";
+import { loose, placesOf, withOwn } from "./knowing";
+import { Maps } from "./maps.svelte";
+
+const plain = (name: string) => name.trim().split(/\s+/).join(" ");
+const same = (one: string, two: string) => plain(one).toLowerCase() === plain(two).toLowerCase();
+
+/** Why something was not done, for the user. */
+const REFUSED: Record<MapRefusal, string> = {
+  full: "There is no more room for that on this map.",
+  impossible: "That does not fit there.",
+  unknown: "That is not on the map any more.",
+};
+
+/** What a new floor is called. */
+const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
+
+/** The map of one story, while its page is open: what shows, and what one does to it. */
+export class MapPage {
+  readonly story: Story;
+  readonly maps: Maps;
+
+  /** Also the places that the persona does not know. Only until the page closes. */
+  showHidden = $state(false);
+  picked = $state.raw<MapItem>();
+  /** The next place that is picked gets a way to this one, or loses it. */
+  joining = $state.raw<MapPlace>();
+  /** The last thing that could not be done. */
+  problem = $state<string>();
+
+  private wanted = $state<string>();
+  private lookedAt = $state<string>();
+
+  constructor(
+    private readonly data: Data,
+    id: string,
+  ) {
+    this.story = new Story(data, id);
+    this.maps = new Maps(data, id, {
+      settings: () => this.story.saved?.map,
+      knowing: (maps) => {
+        const { known, all } = this.told;
+        return withOwn(this.showHidden ? all : known, all, maps);
+      },
+      saveHomes: (homes) =>
+        this.story.trySave([], (now) => ({ ...now, map: { ...now.map, homes } })),
+    });
+  }
+
+  async open(): Promise<void> {
+    await this.story.open();
+    if (this.story.state === "open") await this.maps.open();
+  }
+
+  close(): void {
+    this.maps.close();
+    this.story.close();
+  }
+
+  // The places
+
+  private readonly lore = $derived.by(
+    () => new Map(this.story.books.flatMap(({ pieces }) => pieces).map((one) => [one.id, one])),
+  );
+  private readonly told = $derived.by(() =>
+    placesOf({
+      persona: this.story.saved?.playing ?? "",
+      branch: this.story.branch,
+      lore: [...this.lore.values()],
+    }),
+  );
+  /** Where the persona is. */
+  get here(): MapPlace | undefined {
+    return this.told.here;
+  }
+  /** The story's time when the persona was last there. Undefined if they never were. */
+  lastAt(place: MapPlace): string | undefined {
+    return this.told.last.get(place);
+  }
+
+  piece(place: MapPlace): Piece | undefined {
+    return place.startsWith("piece:") ? this.lore.get(place.slice("piece:".length)) : undefined;
+  }
+
+  nameOf(place: MapPlace): string {
+    if (place.startsWith("piece:")) return this.piece(place)?.name || "A place without a name";
+    const own = this.maps.atlas.called.find((one) => one.place === place)?.name;
+    const name = place.slice("loose:".length);
+    // The first letter may be more than one unit long.
+    const [first = "", ...rest] = name;
+    return own ?? this.told.names.get(place) ?? first.toUpperCase() + rest.join("");
+  }
+
+  /** What everybody may read about it. */
+  textOf(place: MapPlace): string {
+    const piece = this.piece(place);
+    if (!piece) return "";
+    const open = piece.sections.find(({ reader, text }) => reader === "everyone" && text)?.text;
+    // Of a hidden place, the one line is only for the narrator.
+    return (piece.spoiler ? open : piece.summary || open) ?? "";
+  }
+
+  private isTaken(name: string): boolean {
+    const { places } = this.told.all;
+    return (
+      places.some(({ place }) => place === loose(name)) ||
+      this.maps.knowing.places.some(({ place }) => same(this.nameOf(place), name)) ||
+      [...this.lore.values()].some((piece) => same(piece.name, name))
+    );
+  }
+
+  private freshName(name: string): string {
+    if (!this.isTaken(name)) return name;
+    let number = 2;
+    while (this.isTaken(`${name} ${number}`)) number += 1;
+    return `${name} ${number}`;
+  }
+
+  // The map that is looked at
+
+  /** The one on which the persona is, or the one that the story began with. */
+  private readonly home = $derived.by(() => {
+    const { here } = this;
+    const { maps } = this.maps.atlas;
+    return here ? maps.find((map) => isOn(map, here))?.map : undefined;
+  });
+  readonly ground = $derived.by((): Ground => {
+    const { wanted, maps, home } = this;
+    const isThere = maps.changing || maps.atlas.maps.some(({ map }) => map === wanted);
+    const ground = maps.ground((isThere && wanted) || home || maps.first);
+    return { ...ground, theme: { ...ground.theme, from: ground.theme.from || this.guess } };
+  });
+  get floor(): string {
+    const { floors, spots } = this.ground;
+    const isThere = floors.some(({ id }) => id === this.lookedAt);
+    if (this.lookedAt !== undefined && isThere) return this.lookedAt;
+    return spots.find(({ place }) => place === this.here)?.floor ?? floors[0]?.id ?? FIRST_FLOOR;
+  }
+  set floor(floor: string | undefined) {
+    this.lookedAt = floor;
+  }
+
+  /** By the words of the story. Nothing is stored until the user chooses. */
+  private readonly guess = $derived.by(() => {
+    const first = this.told.known.places.slice(0, 4).map(({ place }) => this.nameOf(place));
+    return themeFor([this.story.saved?.name ?? "", ...first]);
+  });
+  /** The theme that the app chose by itself, until the user says something to it. */
+  get guessed(): string | undefined {
+    const { maps, guess, ground } = this;
+    const isChosen = maps.saved(ground.map)?.theme.from || guess === "plain";
+    return isChosen || !ground.spots.length ? undefined : guess;
+  }
+
+  /** It has rooms or floors, or it is still blank and inside a place. */
+  get isInside(): boolean {
+    const { shapes, floors } = this.ground;
+    return floors.length > 1 || shapes.some(({ ground }) => ground === "room");
+  }
+
+  nameOfMap(ground: Ground): string {
+    if (ground.somewhere) return "Somewhere";
+    if (ground.name) return ground.name;
+    return ground.inside ? this.nameOf(ground.inside) : this.story.saved?.name || "The map";
+  }
+
+  /** From the largest map down to this one. */
+  readonly trail = $derived.by(() => {
+    const line: { id: string; name: string }[] = [];
+    for (let at: Ground | undefined = this.ground; at && line.length < 9; ) {
+      line.unshift({ id: at.map, name: this.nameOfMap(at) });
+      const { inside }: Ground = at;
+      at = inside ? this.maps.atlas.maps.find((map) => isOn(map, inside)) : undefined;
+    }
+    return line;
+  });
+
+  visit(map: string): void {
+    this.wanted = map;
+    this.lookedAt = undefined;
+    this.picked = this.joining = undefined;
+  }
+
+  /** The map of a place, if anything on it is known. */
+  mapIn(place: MapPlace): Ground | undefined {
+    return this.maps.atlas.maps.find(({ inside }) => inside === place);
+  }
+
+  // Changing it
+
+  begin(): void {
+    // Where one is stays where one is, also when a smaller map becomes blank.
+    this.wanted = this.ground.map;
+    this.maps.changing = true;
+  }
+
+  finish(): void {
+    this.maps.changing = false;
+    this.picked = this.joining = undefined;
+    void this.maps.flush();
+  }
+
+  undo(): void {
+    this.picked = this.joining = undefined;
+    this.maps.undo();
+  }
+
+  /** Whether all of it was done. If not, `problem` says why. */
+  take(steps: MapStep[], stroke?: string, map = this.ground.map): boolean {
+    const [refused] = this.maps.change(map, steps, stroke);
+    this.problem = refused && REFUSED[refused[1]];
+    return !refused;
+  }
+
+  /** Next to whatever is picked, or where there is room. */
+  private get near(): MapWhere {
+    return this.picked ? { beside: this.picked } : "anywhere";
+  }
+
+  addPlace(): void {
+    const place = loose(this.freshName("New place"));
+    const added = this.take([{ place: { place, at: this.near, floor: this.floor } }]);
+    if (added) this.picked = { place };
+  }
+
+  addRooms(count: number): void {
+    const { floor } = this;
+    const steps: MapStep[] = [];
+    let at = this.near;
+    let first: MapItem | undefined;
+    for (let number = 1; steps.length < count; number++) {
+      const place = loose(`Room ${number}`);
+      if (this.isTaken(`Room ${number}`)) continue;
+      const id = crypto.randomUUID();
+      steps.push({ ground: { id, ground: "room", size: "usual", place, at, floor } });
+      at = { beside: { place } };
+      first ??= { place };
+    }
+    this.take(steps);
+    if (isThere(this.maps.ground(this.ground.map), first)) this.picked = first;
+  }
+
+  /** A part of a room that lies higher. */
+  addPlatform(): void {
+    const { floor, ground } = this;
+    const rooms = ground.shapes.filter((one) => one.ground === "room" && one.floor === floor);
+    const { picked } = this;
+    const room =
+      rooms.find(({ id, belongs }) =>
+        picked && "place" in picked
+          ? belongs === picked.place
+          : picked && "shape" in picked && id === picked.shape,
+      ) ?? rooms[0];
+    if (!room) return void (this.problem = "Add a room first. A platform stands in a room.");
+    const item = { shape: crypto.randomUUID() };
+    const at = { in: { shape: room.id } };
+    const added = this.take([
+      { ground: { id: item.shape, ground: "ground", size: "small", place: null, at, floor } },
+      { look: { item, looks: { height: 2 } } },
+    ]);
+    if (added) this.picked = item;
+  }
+
+  addStairs(): void {
+    const { floor, ground } = this;
+    const at = ground.floors.findIndex(({ id }) => id === floor);
+    const other = ground.floors[at + 1] ?? ground.floors[at - 1];
+    if (!other) {
+      return void (this.problem = "Stairs need a second floor. “Add”, then “Floor” makes one.");
+    }
+    const stairs = crypto.randomUUID();
+    const added = this.take([
+      { stairs: { id: stairs, kind: "stairs", at: this.near, floors: [floor, other.id] } },
+    ]);
+    if (added) this.picked = { stairs };
+  }
+
+  addFloor(where: "above" | "below"): void {
+    const { floors } = this.ground;
+    const above = where === "above";
+    const beside = (above ? floors.at(-1) : floors[0])?.id ?? FIRST_FLOOR;
+    const names = floors.map((floor) => floor.name);
+    const wanted = above ? ORDINALS.map((one) => `${one} floor`) : ["Cellar", "Second cellar"];
+    const name = wanted.find((one) => !names.includes(one)) ?? "";
+    const id = crypto.randomUUID();
+    if (!this.take([{ floor: { id, name, beside, above } }])) return;
+    this.picked = undefined;
+    this.lookedAt = id;
+  }
+
+  addThing(thing: MapThingKind, form: string): void {
+    const id = crypto.randomUUID();
+    const added = this.take([{ thing: { id, thing, form, at: this.near, floor: this.floor } }]);
+    if (added) this.picked = { thing: id };
+  }
+
+  addMarker(sign: string): void {
+    const marker = crypto.randomUUID();
+    const added = this.take([{ marker: { id: marker, sign, at: this.near, floor: this.floor } }]);
+    if (added) this.picked = { marker };
+  }
+
+  /** One stroke of a finger. */
+  paint(points: MapPoint[], width: number, { hold, ground, colour, wipe }: Brush): void {
+    const paint =
+      hold === "colour"
+        ? { ground: null, form: "", colour: wipe ? "" : colour, wipe }
+        : { ground, form: "", colour: "", wipe };
+    const id = crypto.randomUUID();
+    this.take([{ paint: { id, paint, points, width, floor: this.floor, belongs: null } }]);
+  }
+
+  move(item: MapItem, to: MapPoint): void {
+    this.take([{ move: { item, to: { exactly: to } } }]);
+  }
+
+  stretch(shape: string, wide: number, high: number): void {
+    this.take([{ stretch: { shape, wide, high } }]);
+  }
+
+  look(item: MapItem, looks: MapLooks, stroke?: string): boolean {
+    return this.take([{ look: { item, looks } }], stroke);
+  }
+
+  takeOff(item: MapItem): void {
+    if (this.take([{ take_off: { item } }])) this.picked = undefined;
+  }
+
+  copy(item: MapItem): void {
+    const id = crypto.randomUUID();
+    if (this.take([{ copy: { item, id } }])) this.picked = renamed(item, id);
+  }
+
+  /** Known places that the user took off this map. */
+  readonly leftOff = $derived.by((): MapPlace[] => {
+    const known = new Set(this.maps.knowing.places.map(({ place }) => place));
+    return (this.maps.saved(this.ground.map)?.left_off ?? []).filter((one) => known.has(one));
+  });
+
+  putBack(place: MapPlace): void {
+    this.take([{ place: { place, at: "anywhere", floor: this.floor } }]);
+  }
+
+  nameMap(name: string): void {
+    this.take([{ map: { name: plain(name), distance: null, look: null } }]);
+  }
+
+  /** Whether this story has a map at all. */
+  async turn(on: boolean): Promise<void> {
+    const isSaved = await this.story.trySave([], (now) => ({ ...now, map: { ...now.map, on } }));
+    if (!isSaved) this.problem = "That could not be saved on this device.";
+  }
+
+  /** Makes a way between two places, or takes it away. */
+  join(from: MapPlace, to: MapPlace): void {
+    const { ways } = this.ground;
+    const isWay = ways.some((way) => [way.from, way.to].every((one) => one === from || one === to));
+    this.take([isWay ? { part: { from, to } } : { join: { from, to, bends: [] } }]);
+  }
+
+  setTheme(theme: MapTheme, stroke?: string): void {
+    this.take([{ theme }], stroke);
+  }
+
+  /** What a place is called. The name of a piece changes in the whole story. */
+  async rename(place: MapPlace, wanted: string): Promise<void> {
+    const name = plain(wanted);
+    if (!name || name === this.nameOf(place)) return;
+    if (!same(name, this.nameOf(place)) && this.isTaken(name)) {
+      return void (this.problem = "Another place has that name already.");
+    }
+    const piece = this.piece(place);
+    if (piece) return this.savePiece(piece.id, (now) => ({ ...now, name }));
+    if (this.look({ place }, { name })) this.picked = { place: loose(name) };
+  }
+
+  /** Begins a map of a place, or goes on with the one that it has. */
+  makeMap(place: MapPlace): void {
+    const map = this.maps.all.find(({ inside }) => inside === place)?.id ?? crypto.randomUUID();
+    this.begin();
+    if (!this.maps.saved(map) && !this.take([{ map_of: { place, id: map, name: "" } }])) return;
+    this.visit(map);
+  }
+
+  /** Puts a larger map around this one, on which it lies in a place. */
+  putAround(name: string): void {
+    const map = crypto.randomUUID();
+    const place = loose(name);
+    if (this.isTaken(name)) return void (this.problem = "Another place has that name already.");
+    const around: MapStep[] = [
+      { around: { place, id: map, name: "" } },
+      { look: { item: { place }, looks: { name: plain(name) } } },
+    ];
+    this.begin();
+    if (this.take(around)) this.visit(map);
+  }
+
+  /** Makes a piece of the story out of a place that so far only has a name. */
+  async makePiece(place: MapPlace): Promise<string | undefined> {
+    const { saved } = this.story;
+    if (!saved || !place.startsWith("loose:")) return undefined;
+    const name = this.nameOf(place);
+    const piece = newPiece({ built_in: "place" }, []);
+    // The story goes on calling it that, also if the user gives it another name.
+    const words = { ...piece.usage.words, any: [name] };
+    const content = { ...piece, name, usage: { ...piece.usage, words } };
+    const drafts: Draft[] = [];
+    let book = saved.books.find((id) => this.story.books.some((one) => one.book.id === id));
+    if (!book) {
+      const made = { ...emptyBook(), name: saved.name || "Lore" };
+      book = made.id;
+      drafts.push({ id: book, collection: "lorebook", parent: null, content: made });
+    }
+    const parent = book;
+    drafts.push({ id: piece.id, collection: "lore", parent, content });
+    try {
+      await this.data.saveAll(drafts);
+    } catch {
+      this.problem = "That could not be saved on this device.";
+      return undefined;
+    }
+    if (!saved.books.includes(parent)) {
+      const isSaved = await this.story.trySave([], (now) => ({
+        ...now,
+        books: [...now.books, parent],
+      }));
+      if (!isSaved) return undefined;
+    }
+    const map = this.maps.all.find((one) => isStoredOn(one, place));
+    // Where nobody put it on a map, its name leads from one to the other.
+    if (map) this.take([{ become: { place, now: `piece:${piece.id}` } }], undefined, map.id);
+    return piece.id;
+  }
+
+  private async savePiece(id: string, change: (now: Piece) => Piece): Promise<void> {
+    try {
+      const item = await this.data.get<Piece>(id);
+      if (item?.state !== "open") throw new Error("not open");
+      const { collection, parent, content } = item;
+      await this.data.save({ id, collection, parent, content: change(content) });
+    } catch {
+      this.problem = "That could not be saved on this device.";
+    }
+  }
+}
+
+const isOn = ({ spots, within }: Pick<Ground, "spots" | "within">, place: MapPlace) =>
+  spots.some((one) => one.place === place) || within.some((one) => one.place === place);
+const isStoredOn = isOn;
+
+const isThere = ({ spots }: Ground, item: MapItem | undefined) =>
+  item !== undefined && "place" in item && spots.some(({ place }) => place === item.place);
+
+/** The same kind of thing with another id. */
+function renamed(item: MapItem, id: string): MapItem {
+  if ("shape" in item) return { shape: id };
+  if ("thing" in item) return { thing: id };
+  return "stairs" in item ? { stairs: id } : { marker: id };
+}

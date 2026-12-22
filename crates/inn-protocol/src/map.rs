@@ -227,6 +227,9 @@ pub struct StoryMap {
     /// Kept by the user to use again. Only on the first map too.
     #[serde(default)]
     pub brushes: Vec<MapBrush>,
+    /// Only on the first map too, for the places of all of them.
+    #[serde(default)]
+    pub called: Vec<MapCalled>,
 }
 
 /// How far apart things are, which decides how long a walk takes.
@@ -401,6 +404,16 @@ pub struct MapWithin {
     pub place: MapPlace,
     /// The outer one, which may lie in another itself.
     pub inside: MapPlace,
+}
+
+/// What a place without a piece is called, in the user's own upper and lower case.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MapCalled {
+    pub place: MapPlace,
+    #[ts(as = "String")]
+    pub name: Private<String>,
 }
 
 /// A way between two places on the same floor. It shows only while both of them
@@ -973,6 +986,7 @@ impl StoryMap {
             sown: Vec::new(),
             own: Vec::new(),
             brushes: Vec::new(),
+            called: Vec::new(),
         }
     }
 
@@ -1073,6 +1087,7 @@ impl StoryMap {
             things: kept(&self.things, |one| shows(&one.belongs) && here(one.floor)),
             sown: kept(&self.sown, |one| shows(&one.belongs) && here(one.floor)),
             left_off: kept(&self.left_off, &known),
+            called: kept(&self.called, |one| known(&one.place)),
             ..Self::new(self.id, Private::default())
         }
     }
@@ -1187,6 +1202,16 @@ impl StoryMap {
         for brush in &self.brushes {
             name(&brush.name)?;
             mix(&brush.mix)?;
+        }
+        count(PART, self.called.len(), limits.within)?;
+        unique(PART, self.called.iter().map(|one| &one.place))?;
+        for one in &self.called {
+            // Nothing but the upper and lower case may differ.
+            one.place.check()?;
+            name(&one.name)?;
+            if MapPlace::loose(one.name.expose()) != one.place {
+                return RANGE;
+            }
         }
         fits(self)
     }

@@ -376,7 +376,7 @@
   {:else if editing && painting}
     <div class="tools"><MapBrush bind:brush bind:moving theme={themeOf(kept.theme, kept.own)} used={[...new Set((kept.painted ?? []).flatMap((one) => (one.colour?.startsWith("#") ? [one.colour] : [])))].slice(0, 6)} onundo={before.length ? undo : undefined} ondone={() => (painting = moving = false)} /></div>
   {:else if editing}
-    <div class="tools">{#key bar}<MapBar indoors={kept.indoors} onpaint={() => { picked = undefined; painting = true; }} onadd={add} onundo={before.length ? undo : undefined} ondone={() => { editing = false; picked = joining = undefined; }} onsay={say} {asking} {ideas} saying={bar > 0} />{/key}</div>
+    <div class="tools">{#key bar}<MapBar offers={kept.indoors ? ["room", "part", "thing", "stairs", "floor"] : ["place", "paint", "thing"]} onthing={() => add("trees", 1)} onpaint={() => { picked = undefined; painting = true; }} onadd={add} onundo={before.length ? undo : undefined} ondone={() => { editing = false; picked = joining = undefined; }} onsay={say} {asking} {ideas} saying={bar > 0} />{/key}</div>
   {:else if list === "map" && !open && going[at]}
     <p class="news"><Icon name="book" size={16} /><b>Ledger</b> {news}</p>
   {/if}

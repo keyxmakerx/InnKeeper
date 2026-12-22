@@ -47,7 +47,11 @@ export const toFar = (steps: number) => Math.max(0, Math.min(4095, Math.round(st
 const kinds: Partial<Record<string, Kind>> = { way_out: "exit", tall_plant: "trees", low_plant: "bush", rock: "rock", light: "lamp", dwelling: "house", fire: "fire" };
 /** Things that have a drawing of their own by the word for their form. */
 const forms: Partial<Record<string, Kind>> = { well: "well", boat: "boat" };
-const signs: Partial<Record<string, IconName>> = { danger: "skull", quest: "scroll", home: "home", secret: "eye", heart: "heart", question: "info", star: "star", shield: "shield", sword: "sword", key: "key", coin: "coin", water: "water", fire: "flame", door: "door", book: "book", food: "bell", crown: "crown" };
+/** The signs that a marker can have, by the word that is stored. */
+export const signs: Partial<Record<string, IconName>> = { danger: "skull", quest: "scroll", home: "home", secret: "eye", heart: "heart", question: "info", star: "star", shield: "shield", sword: "sword", key: "key", coin: "coin", water: "water", fire: "flame", door: "door", book: "book", food: "bell", crown: "crown" };
+
+/** How `MapThing` draws a kind of thing that the app has. */
+export const kindOf = (thing: string, form = ""): Kind => forms[form] ?? kinds[thing] ?? "other";
 
 /** Which map colour a part's word changes. */
 const parts: Partial<Record<string, keyof Paint>> = {
@@ -126,7 +130,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     return look;
   };
   const scene = (thing: ThingKind, form: string, colour: string): Pick<Scenery, "kind"> & Partial<Scenery> => ({
-    kind: typeof thing === "string" ? (forms[form] ?? kinds[thing] ?? "other") : "other",
+    kind: typeof thing === "string" ? kindOf(thing, form) : "other",
     ...(form ? { form } : {}), ...(colourOf(colour) ? { colour } : {}), ...(typeof thing === "string" ? {} : ownLook(thing.own)),
   });
   const turned = (degrees: number) => (degrees ? { turn: (degrees * Math.PI) / 180 } : {});

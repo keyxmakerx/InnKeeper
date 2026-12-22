@@ -8,7 +8,9 @@ export type Screen =
   | { name: "start" }
   | { name: "begin"; scene: string }
   | { name: "play"; story: string }
-  | { name: "write"; story: string }
+  /** With an id, that entry of the story is open. */
+  | { name: "write"; story: string; piece?: string }
+  | { name: "map"; story: string }
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
@@ -34,7 +36,8 @@ export const address = {
   start: "#/",
   begin: (scene: string) => `#/begin/${scene}`,
   play: (story: string) => `#/story/${story}`,
-  write: (story: string) => `#/story/${story}/write`,
+  write: (story: string, piece?: string) => `#/story/${story}/write${piece ? `/${piece}` : ""}`,
+  map: (story: string) => `#/story/${story}/map`,
   changed: "#/changed",
   collection: "#/collection",
   change: (thing: string) => `#/collection/${thing}/change`,
@@ -69,11 +72,16 @@ export function screenAt(hash: string): Screen {
   if (start === "#" && kind === "share" && what && page && ID.test(page) && more.length === 0) {
     return { name: "share", what, id: page };
   }
+  const [piece] = more;
+  if (start === "#" && kind === "story" && page === "write" && id && ID.test(id)) {
+    if (piece && ID.test(piece) && more.length === 1) return { name: "write", story: id, piece };
+  }
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };
     if (kind === "story" && page === undefined) return { name: "play", story: id };
     if (kind === "collection" && page === "change") return { name: "change", thing: id };
     if (kind === "story" && page === "write") return { name: "write", story: id };
+    if (kind === "story" && page === "map") return { name: "map", story: id };
   }
   return { name: "missing" };
 }

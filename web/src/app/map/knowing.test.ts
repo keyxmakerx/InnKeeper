@@ -6,7 +6,7 @@ import type { MapPlace } from "../../protocol/MapPlace";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import { initSync } from "../../wasm/inn_wasm";
-import { placesOf } from "./knowing";
+import { placesOf, withOwn } from "./knowing";
 
 beforeAll(() => {
   initSync({ module: readFileSync("src/wasm/inn_wasm_bg.wasm") });
@@ -43,7 +43,7 @@ const names = ({ places }: { places: { place: MapPlace }[] }) => places.map(({ p
 test("the persona knows the open places from the start, and the others once they were there", () => {
   const inn = piece("The inn");
   const branch = [message("Rain.", "The  Inn"), message("Wind.", "Old Harbour")];
-  const { known, here, last, names: spoken } = placesOf({ persona, branch, lore: [inn] }, []);
+  const { known, here, last, names: spoken } = placesOf({ persona, branch, lore: [inn] });
   expect(known.places).toEqual([
     { place: `piece:${inn.id}`, been: true, near: null },
     { place: "loose:old harbour", been: true, near: `piece:${inn.id}` },
@@ -68,16 +68,17 @@ test("a place where only somebody else was stays hidden, also once it lies on a 
       spots: [{ place: "loose:the crypt", at: [5, 5] }, { place: "loose:my tower", at: [9, 9] }],
     }),
   );
-  const { known, all, here } = placesOf({ persona, branch, lore: [] }, [map]);
+  const { known, all, here } = placesOf({ persona, branch, lore: [] });
   // The tower is the user's own idea.
-  expect(names(known)).toEqual(["loose:the inn", "loose:my tower"]);
-  expect(JSON.stringify(known)).not.toMatch(/crypt|cave/);
+  const shown = withOwn(known, all, [map]);
+  expect(names(shown)).toEqual(["loose:the inn", "loose:my tower"]);
+  expect(JSON.stringify(shown)).not.toMatch(/crypt|cave/);
   expect(here).toBe("loose:the inn");
-  expect(names(all)).toEqual([
+  expect(names(withOwn(all, all, [map]))).toEqual([
     "loose:the inn",
-    "loose:my tower",
     "loose:the crypt",
     "loose:the cave",
+    "loose:my tower",
   ]);
 });
 
@@ -85,7 +86,7 @@ test("a hidden piece shows once somebody names it to the persona, and no sooner"
   const crypt = piece("Crypt", { spoiler: true });
   const inn = piece("Inn", { links: [crypt.id] });
   const lore = [crypt, inn];
-  const see = (...branch: SavedMessage[]) => placesOf({ persona, branch, lore }, []).known;
+  const see = (...branch: SavedMessage[]) => placesOf({ persona, branch, lore }).known;
   const hidden = see(
     message("They encrypted it. Cryptic!", "Inn"),
     message("Meet me in the crypt.", "Inn", alone),

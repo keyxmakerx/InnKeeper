@@ -80,8 +80,11 @@ class Notebook {
   }
 }
 
-/** Works out which places there are and which of them the persona knows. */
-export function placesOf({ persona, branch, lore }: Told, maps: readonly StoryMap[]): Places {
+/**
+ * Works out which places there are and which of them the persona knows. `withOwn`
+ * adds those that only a map names.
+ */
+export function placesOf({ persona, branch, lore }: Told): Places {
   const pieces = lore.filter(isPlace);
   const byName = new Map<string, MapPlace>();
   for (const piece of pieces) {
@@ -119,10 +122,6 @@ export function placesOf({ persona, branch, lore }: Told, maps: readonly StoryMa
       if (!known.knows(`piece:${id}`) && names(text, name)) known.note(`piece:${id}`, false, here);
     }
   }
-  // One that no message ever named is the user's own idea, and no secret.
-  for (const place of maps.flatMap(placesOn)) {
-    if (place.startsWith("loose:") && !all.knows(place)) known.note(place, true);
-  }
   for (const { id, links } of pieces) {
     for (const other of links) known.join(`piece:${id}`, `piece:${other}`);
   }
@@ -137,4 +136,19 @@ export function placesOf({ persona, branch, lore }: Told, maps: readonly StoryMa
     for (const other of links) rest.join(`piece:${id}`, `piece:${other}`);
   }
   return { known: { places, ways }, all: rest.knowing, names: spoken, last, here };
+}
+
+/**
+ * With the loose places that somebody put on a map and no message ever named. They
+ * are the user's own idea, and no secret. `all` says which ones messages name.
+ */
+export function withOwn(knowing: Knowing, all: Knowing, maps: readonly StoryMap[]): Knowing {
+  const named = new Set(all.places.map(({ place }) => place));
+  const own = new Set(maps.flatMap(placesOn).filter((place) => place.startsWith("loose:")));
+  const more = [...own].filter((place) => !named.has(place));
+  if (!more.length) return knowing;
+  return {
+    places: [...knowing.places, ...more.map((place) => ({ place, been: false, near: null }))],
+    ways: knowing.ways,
+  };
 }
