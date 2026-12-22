@@ -121,7 +121,10 @@
       {/if}
       <section>
         <h3>Remove the account</h3>
-        <p>This deletes it with every story in it. Nobody can bring that back.</p>
+        <p>
+          This deletes it with every story in it. Only a backup of the server from before still holds
+          them, locked as they were.
+        </p>
         <div>
           <Button
             look="danger"
@@ -147,9 +150,9 @@
 >
   <form {id} class="inside" onsubmit={removeThem}>
     <p>
-      {removing?.email} loses every character, story and message for good, and what they published
+      {removing?.email} loses every character, story and message, and what they published
       leaves the library. Reports about what they sent stay until you close them, and copies that others
-      made stay with those people. If you only want them to stay out, switch the account off instead.
+      made stay with those people. A backup from before still holds the account, locked. If you only want them to stay out, switch the account off instead.
     </p>
     <TextField label="Type their email address to go on" autocomplete="off" bind:value={typed} />
   </form>
