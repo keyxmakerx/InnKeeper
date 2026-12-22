@@ -153,10 +153,14 @@ CREATE TABLE together_receipts (
     story    BLOB    NOT NULL CHECK (length(story) = 16),
     -- Who they were in the story.
     player   BLOB    NOT NULL CHECK (length(player) = 16),
+    -- Where the message stood. The same bytes elsewhere prove nothing.
+    record   BLOB    NOT NULL CHECK (length(record) = 16),
+    version  INTEGER NOT NULL,
     day      INTEGER NOT NULL,
     last_day INTEGER NOT NULL,
-    -- The admin has dealt with a report, so another one changes nothing.
-    closed   INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1))
+    -- 1: the admin has dealt with a report, so another one changes nothing, unless
+    -- it brings the picture. 2: the admin had the picture too.
+    closed   INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1, 2))
 ) STRICT;
 CREATE INDEX together_receipts_story ON together_receipts (story);
 CREATE INDEX together_receipts_user ON together_receipts (user_id);
@@ -175,7 +179,9 @@ CREATE TABLE together_reports (
     day      INTEGER NOT NULL,
     -- What the admin gets to see, encrypted with the server secret.
     content  BLOB    NOT NULL,
-    picture  BLOB
+    picture  BLOB,
+    -- It was reported with a picture that there was no room for.
+    left_out INTEGER NOT NULL DEFAULT 0 CHECK (left_out IN (0, 1))
 ) STRICT;
 CREATE INDEX together_reports_user ON together_reports (user_id);
 CREATE INDEX together_reports_report ON together_reports (report);

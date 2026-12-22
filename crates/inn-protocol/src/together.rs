@@ -502,6 +502,8 @@ pub struct ReportedMessage {
     #[ts(type = "number")]
     pub sent_day: i64,
     pub picture: bool,
+    /// A picture was reported with it, and could not be kept.
+    pub picture_left_out: bool,
 }
 
 /// What stands in a reported message. All of it is what its sender said.
@@ -514,19 +516,87 @@ pub struct ReportedContent {
     /// The name shown on it, such as the persona's.
     #[ts(as = "Option<String>")]
     pub name: Option<Private<String>>,
-    pub written_by: Option<WrittenBy>,
+    pub written_by: Option<TogetherAuthor>,
+    /// No browser of ours shows a message like this. `text` is then all that stood
+    /// in it, as it was sent.
+    pub unreadable: bool,
     /// It names another player than the one whose session sent it. Trust the
     /// account.
     pub names_another: bool,
+}
+
+/// What a message of a shared story says to everybody, apart from what the engine
+/// needs. Browsers and the server read it with [`read_message`] alone.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct MessageText {
+    pub text: Private<String>,
+    #[serde(default)]
+    pub name: Option<Private<String>>,
+    #[serde(default)]
+    pub written_by: Option<TogetherAuthor>,
+    #[serde(default)]
+    pub picture: Option<ShownPicture>,
+}
+
+/// A picture as a message names it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ShownPicture {
+    pub id: Uuid,
+    /// Of the locked picture: SHA-256 in base64.
+    pub hash: Private<String>,
+}
+
+/// Reads the content of a message, or says that it cannot be read. A browser shows
+/// nothing of a message that this refuses. `JSON.parse` alone would take some of
+/// them, such as one with two texts, and then show what a report does not.
+pub fn read_message(content: &[u8]) -> Option<MessageText> {
+    serde_json::from_slice(content).ok()
 }
 
 /// Who chose the words of a host's message, as the host's browser says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
-pub enum WrittenBy {
+pub enum TogetherAuthor {
     Person,
     Ai,
     /// An AI, and then the host changed it.
     AiChanged,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Everything here but the first few passes `JSON.parse`, or could be shown.
+    #[test]
+    fn a_message_is_read_in_one_way_only() {
+        let hash = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        let id = Uuid::nil();
+        let picture =
+            format!(r#"{{"text":"","picture":{{"id":"{id}","hash":"{hash}"}},"from":"narrator"}}"#);
+        for good in [
+            r#"{"text":"Hello."}"#,
+            r#"{"text":"\ud83d\ude42","name":null,"picture":null,"notes":{"a":1}}"#,
+            r#"{"text":"Hi","name":"Wren","written_by":"ai_changed"}"#,
+            &picture,
+        ] {
+            assert!(read_message(good.as_bytes()).is_some(), "{good}");
+        }
+        for odd in [
+            "null",
+            "{}",
+            r#""Hello.""#,
+            r#"{"text":5}"#,
+            r#"{"text":"Hi","text":"Something else"}"#,
+            r#"{"text":"Hello.\ud83d"}"#,
+            r#"{"text":"Hi","name":5}"#,
+            r#"{"text":"Hi","written_by":"robot"}"#,
+            r#"{"text":"Hi","picture":{}}"#,
+            r#"{"text":"Hi","picture":"00000000-0000-0000-0000-000000000000"}"#,
+        ] {
+            assert!(read_message(odd.as_bytes()).is_none(), "{odd}");
+        }
+        assert!(read_message(b"{\"text\":\"\xff\"}").is_none());
+    }
 }

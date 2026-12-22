@@ -3,4 +3,4 @@
 /**
  * Who chose the words of a host's message, as the host's browser says.
  */
-export type WrittenBy = "person" | "ai" | "ai_changed";
+export type TogetherAuthor = "person" | "ai" | "ai_changed";

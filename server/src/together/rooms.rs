@@ -28,6 +28,10 @@ const MESSAGES: usize = 10;
 const OTHERS: usize = 60;
 /// How often one player may say in a second what they are doing.
 const DOINGS: usize = 5;
+/// What one account may report in a day.
+const REPORTS: usize = 40;
+const REPORTED_BYTES: usize = 100 << 20;
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Default)]
 pub struct Rooms(Arc<Mutex<Inner>>);
@@ -41,6 +45,8 @@ impl fmt::Debug for Rooms {
 #[derive(Default)]
 struct Inner {
     rooms: HashMap<Uuid, Room>,
+    /// How much each account has reported today, and never what.
+    reported: HashMap<Uuid, Vec<(Instant, usize)>>,
     next: u64,
     closed: bool,
 }
@@ -63,7 +69,7 @@ struct Tab {
     unseen: bool,
 }
 
-/// A message that came too late: its vault, the newest place it knew, and the
+/// A message that came too late: its vault, the newest place it named, and the
 /// newest there was.
 pub(super) type Tried = (Uuid, i64, i64);
 
@@ -71,7 +77,7 @@ pub(super) type Tried = (Uuid, i64, i64);
 #[derive(Default)]
 struct Turns {
     too_late: u32,
-    last_try: Option<Tried>,
+    last_try: Option<(Uuid, i64)>,
     /// When a place was last kept for them.
     kept_at: Option<Instant>,
     messages: Vec<Instant>,
@@ -280,6 +286,25 @@ impl Rooms {
         })
     }
 
+    /// Counts a report for whoever makes it. It must not count for whoever is
+    /// reported, or they could use up all the room themselves. In memory only, so
+    /// that nothing says who reported.
+    pub(super) fn count_report(&self, user: Uuid, bytes: usize) -> Result<(), ApiError> {
+        let now = Instant::now();
+        let mut inner = self.lock();
+        inner.reported.retain(|_, all| {
+            all.retain(|(at, _)| now < *at + DAY);
+            !all.is_empty()
+        });
+        let mine = inner.reported.entry(user).or_default();
+        let sent: usize = mine.iter().map(|(_, bytes)| bytes).sum();
+        if mine.len() >= REPORTS || sent + bytes > REPORTED_BYTES {
+            return Err(ApiError(ErrorCode::RateLimited));
+        }
+        mine.push((now, bytes));
+        Ok(())
+    }
+
     /// Refuses a new message while the next place is kept for somebody else.
     pub(super) fn check_turn(&self, story: Uuid, player: Uuid) -> Result<(), ApiError> {
         self.within(story, |room, now| match room.kept {
@@ -291,19 +316,20 @@ impl Rooms {
     }
 
     /// Somebody else's message was faster. At most once a minute for each player
-    /// this keeps the next place, so that nobody can hold a story up with it. The
-    /// same try again does not count: an honest browser fetches first.
+    /// this keeps the next place, so that nobody can hold a story up with it. A
+    /// try counts only if it names what was the newest place at the one before,
+    /// which an honest browser has fetched by then.
     pub(super) fn came_too_late(&self, story: Uuid, player: Uuid, tried: Tried) {
         self.within(story, |room, now| {
             let turns = room.turns.entry(player).or_default();
             let (vault, seen, newest) = tried;
             let counts = turns
                 .last_try
-                .is_none_or(|(before, saw, was)| vault != before || seen > saw || newest > was);
+                .is_none_or(|(before, was)| vault != before || seen >= was);
             if !counts {
                 return;
             }
-            turns.last_try = Some(tried);
+            turns.last_try = Some((vault, newest));
             turns.too_late += 1;
             let free = room.kept.is_none_or(|(_, until)| now >= until);
             let lately = turns.kept_at.is_some_and(|at| now < at + MINUTE);
@@ -385,6 +411,8 @@ mod tests {
         late(1);
         // The same again, however often, is no other try.
         (0..5).for_each(|_| late(1));
+        // Nor are places that were made up.
+        rooms.came_too_late(STORY, WREN, (STORY, 0, 9));
         late(2);
         assert_eq!(rooms.check_turn(STORY, FINCH), Ok(()));
         late(3);
@@ -417,6 +445,20 @@ mod tests {
         assert_eq!(rooms.count(STORY, FINCH, 1, 0), Ok(()));
         tokio::time::sleep(MINUTE).await;
         assert_eq!(rooms.count(STORY, WREN, 1, 0), Ok(()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_account_reports_so_much_in_a_day() {
+        let rooms = Rooms::default();
+        for _ in 0..REPORTS {
+            assert_eq!(rooms.count_report(WREN, 1), Ok(()));
+        }
+        let full = || refused(ErrorCode::RateLimited);
+        assert_eq!(rooms.count_report(WREN, 1), full());
+        assert_eq!(rooms.count_report(FINCH, REPORTED_BYTES), Ok(()));
+        assert_eq!(rooms.count_report(FINCH, 1), full());
+        tokio::time::sleep(DAY).await;
+        assert_eq!(rooms.count_report(WREN, 1), Ok(()));
     }
 
     #[tokio::test(start_paused = true)]

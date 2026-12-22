@@ -9,8 +9,8 @@
 //! `shares/moderation.rs`.
 
 use inn_protocol::{
-    ErrorCode, Private, ReportMessage, ReportedContent, ReportedMessage, ReportedMessages,
-    WrittenBy,
+    ErrorCode, MessageText, Private, ReportMessage, ReportPicture, ReportedContent,
+    ReportedMessage, ReportedMessages, TogetherAuthor, read_message,
 };
 use inn_vault::{MESSAGE_COLLECTION, Place, SignedRecord, open_with_key};
 use serde::{Deserialize, Serialize};
@@ -28,39 +28,42 @@ use crate::{
 };
 
 const PICTURE_COLLECTION: &str = "together/blob";
-/// Reported messages wait for the admin and count towards nobody's storage, so
-/// there is an end to them.
 const MOST_IN_ONE: i64 = 20;
-const MOST_ABOUT_ONE: i64 = 100;
-const MOST_STORED: i64 = 1 << 30;
+/// Reported messages wait for the admin and count towards nobody's storage, so
+/// there is an end to them. Pictures have as much room as one user's storage, and
+/// cannot take that of text.
+const TEXT_ROOM: i64 = 1 << 30;
 
-/// What the browsers lock as a message, as far as a report needs it. The rest is
-/// dropped here.
-#[derive(Deserialize)]
-struct Message {
-    text: Private<String>,
-    #[serde(default)]
-    name: Option<Private<String>>,
-    #[serde(default)]
-    written_by: Option<WrittenBy>,
-    #[serde(default)]
-    picture: Option<Shown>,
-}
-
-#[derive(Deserialize)]
-struct Shown {
-    id: Uuid,
-    /// Of the locked picture, in base64.
-    hash: Private<String>,
-}
-
-/// What is kept of it.
+/// What is kept of a message. The rest is dropped here.
 #[derive(Serialize, Deserialize)]
 struct Kept {
     text: Private<String>,
     name: Option<Private<String>>,
-    written_by: Option<WrittenBy>,
+    written_by: Option<TogetherAuthor>,
+    unreadable: bool,
     names_another: bool,
+}
+
+impl Kept {
+    fn new(content: &[u8], message: Option<MessageText>, names_another: bool) -> Self {
+        match message {
+            Some(message) => Self {
+                text: message.text,
+                name: message.name,
+                written_by: message.written_by,
+                unreadable: false,
+                names_another,
+            },
+            // Nobody gets out of a report by writing it like this.
+            None => Self {
+                text: String::from_utf8_lossy(content).into_owned().into(),
+                name: None,
+                written_by: None,
+                unreadable: true,
+                names_another,
+            },
+        }
+    }
 }
 
 /// Locks what was reported in the database.
@@ -90,80 +93,94 @@ fn open(
 }
 
 impl Visitor {
-    /// Keeps a message for the admin, if this server really took it from somebody.
-    /// Reporting it again changes nothing, also after the admin has closed it.
+    /// Keeps a message for the admin, if this server really took it from somebody
+    /// else. Reporting it again changes nothing, also after the admin has closed it,
+    /// unless it brings a picture that the admin never had.
     pub(super) async fn report(&self, seal: &Seal, ask: &ReportMessage) -> Result<(), ApiError> {
         let bad = ApiError(ErrorCode::BadRequest);
         let blob = decode(&ask.blob)?;
         check_sealed(&blob, MAX_RECORD)?;
         let opened = open(&ask.key, MESSAGE_COLLECTION, ask.id, ask.version, &blob)?;
         let signed = SignedRecord::from_bytes(&opened).map_err(|_| bad)?;
-        // A removal has no content, and neither has a version that was taken back.
-        let message: Message = serde_json::from_slice(signed.content).map_err(|_| bad)?;
-        let picture = match (&ask.picture, message.picture) {
-            (None, _) => None,
-            (Some(_), None) => return Err(bad),
-            (Some(given), Some(shown)) => {
-                let blob = decode(&given.blob)?;
-                check_sealed(&blob, MAX_PICTURE)?;
-                // The picture has no receipt. The message says that it belongs to it.
-                if sha256(&blob) != fixed_bytes::<32>(shown.hash.expose())? {
-                    return Err(bad);
-                }
-                Some(open(&given.key, PICTURE_COLLECTION, shown.id, 1, &blob)?)
-            }
+        // The second is what the host writes over a message that was taken back.
+        if signed.removed || signed.content == b"null" {
+            return Err(bad);
+        }
+        let message = read_message(signed.content);
+        let mut picture = match (&ask.picture, &message) {
+            // Our browsers show no picture with a message that cannot be read.
+            (None, _) | (_, None) => None,
+            (Some(given), Some(message)) => Some(open_picture(given, message)?),
         };
 
         let hash = sha256(&blob);
         let mut db = self.session.write(&self.db).await?;
-        let (sender, player, sent_day, closed): (Option<Uuid>, Uuid, i64, bool) = sqlx::query_as(
+        let (sender, player, sent_day, closed): (Option<Uuid>, Uuid, i64, i64) = sqlx::query_as(
             "SELECT user_id, player, day, closed FROM together_receipts \
-             WHERE hash = ? AND last_day >= ?",
+             WHERE hash = ? AND record = ? AND version = ? AND last_day >= ?",
         )
         .bind(&hash[..])
+        .bind(ask.id)
+        .bind(ask.version)
         .bind(today())
         .fetch_optional(&mut *db)
         .await?
         .ok_or(ApiError(ErrorCode::NotFound))?;
-        let (known, together, about_sender, stored): (bool, i64, i64, i64) = sqlx::query_as(
-            "SELECT coalesce(max(hash = ?), 0), count(*) FILTER (WHERE report = ?), \
-             count(*) FILTER (WHERE user_id = ?), \
-             coalesce(sum(length(content) + coalesce(length(picture), 0)), 0) \
-             FROM together_reports",
+        // Their account would stand there as if somebody else had reported them.
+        if sender == Some(self.session.user) {
+            return Err(ApiError(ErrorCode::Forbidden));
+        }
+        let known: Option<(Uuid, bool)> =
+            sqlx::query_as("SELECT id, picture IS NOT NULL FROM together_reports WHERE hash = ?")
+                .bind(&hash[..])
+                .fetch_optional(&mut *db)
+                .await?;
+        let had_picture = closed == 2 || known.is_some_and(|(_, picture)| picture);
+        if (known.is_some() || closed > 0) && (picture.is_none() || had_picture) {
+            return Ok(());
+        }
+        let (together, text_bytes, picture_bytes): (i64, i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE report = ?), coalesce(sum(length(content)), 0), \
+             coalesce(sum(length(picture)), 0) FROM together_reports",
         )
-        .bind(&hash[..])
         .bind(ask.report)
-        .bind(sender)
         .fetch_one(&mut *db)
         .await?;
-        if closed || known {
+        let size = picture.as_ref().map_or(0, |picture| picture.len());
+        self.rooms
+            .count_report(self.session.user, opened.len() + size)?;
+        // The text is worth having without it.
+        let left_out = (picture_bytes as u64).saturating_add(size as u64) > self.storage
+            && picture.take().is_some();
+
+        let id = known.map_or_else(Uuid::new_v4, |(id, _)| id);
+        let picture = picture
+            .map(|picture| seal.lock(&place(id, true), &picture))
+            .transpose()?;
+        if known.is_some() {
+            sqlx::query("UPDATE together_reports SET picture = ?, left_out = ? WHERE id = ?")
+                .bind(picture)
+                .bind(left_out)
+                .bind(id)
+                .execute(&mut *db)
+                .await?;
+            db.commit().await?;
             return Ok(());
         }
         if together >= MOST_IN_ONE {
             return Err(ApiError(ErrorCode::TooLarge));
         }
-        let size = opened.len() + picture.as_ref().map_or(0, |picture| picture.len());
-        if about_sender >= MOST_ABOUT_ONE || stored + size as i64 > MOST_STORED {
-            return Err(ApiError(ErrorCode::RateLimited));
-        }
-
-        let id = Uuid::new_v4();
-        let kept = Kept {
-            text: message.text,
-            name: message.name,
-            written_by: message.written_by,
-            names_another: signed.author != player,
-        };
+        let kept = Kept::new(signed.content, message, signed.author != player);
         let kept = serde_json::to_vec(&kept)
             .map(Zeroizing::new)
             .map_err(|_| ApiError(ErrorCode::Internal))?;
-        let picture = picture
-            .map(|picture| seal.lock(&place(id, true), &picture))
-            .transpose()?;
+        if text_bytes + kept.len() as i64 > TEXT_ROOM {
+            return Err(ApiError(ErrorCode::RateLimited));
+        }
         sqlx::query(
             "INSERT INTO together_reports \
-             (id, report, hash, user_id, sent_day, day, content, picture) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+             (id, report, hash, user_id, sent_day, day, content, picture, left_out) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(ask.report)
@@ -173,11 +190,27 @@ impl Visitor {
         .bind(today())
         .bind(seal.lock(&place(id, false), &kept)?)
         .bind(picture)
+        .bind(left_out)
         .execute(&mut *db)
         .await?;
         db.commit().await?;
         Ok(())
     }
+}
+
+/// A picture has no receipt. The message says by its hash that it belongs to it.
+fn open_picture(
+    given: &ReportPicture,
+    message: &MessageText,
+) -> Result<Zeroizing<Vec<u8>>, ApiError> {
+    let bad = ApiError(ErrorCode::BadRequest);
+    let shown = message.picture.as_ref().ok_or(bad)?;
+    let blob = decode(&given.blob)?;
+    check_sealed(&blob, MAX_PICTURE)?;
+    if sha256(&blob) != fixed_bytes::<32>(shown.hash.expose())? {
+        return Err(bad);
+    }
+    open(&given.key, PICTURE_COLLECTION, shown.id, 1, &blob)
 }
 
 pub(super) async fn report(
@@ -198,7 +231,7 @@ fn place(id: Uuid, picture: bool) -> [u8; 17] {
 /// All open reports, oldest first. Nothing in it was written by anybody.
 pub async fn reported(db: &SqlitePool) -> Result<Vec<ReportedMessages>, ApiError> {
     let rows = sqlx::query(
-        "SELECT id, report, user_id, sent_day, day, picture IS NOT NULL AS picture, \
+        "SELECT id, report, user_id, sent_day, day, picture IS NOT NULL AS picture, left_out, \
          user_id IN (SELECT user_id FROM share_stopped) AS stopped \
          FROM together_reports ORDER BY rowid",
     )
@@ -213,6 +246,7 @@ pub async fn reported(db: &SqlitePool) -> Result<Vec<ReportedMessages>, ApiError
             stopped: row.try_get::<Option<bool>, _>("stopped")?.unwrap_or(false),
             sent_day: row.try_get("sent_day")?,
             picture: row.try_get("picture")?,
+            picture_left_out: row.try_get("left_out")?,
         };
         match reports.iter_mut().find(|one| one.report == report) {
             Some(one) => one.messages.push(message),
@@ -246,6 +280,7 @@ pub async fn read(state: &AppState, report: Uuid) -> Result<Vec<ReportedContent>
             text: kept.text,
             name: kept.name,
             written_by: kept.written_by,
+            unreadable: kept.unreadable,
             names_another: kept.names_another,
         })
     });
@@ -268,18 +303,21 @@ pub async fn picture(state: &AppState, id: Uuid) -> Result<Private<Vec<u8>>, Api
 }
 
 /// Closes a report and deletes its messages. The same ones cannot be reported
-/// again.
+/// again, except for one with a picture that was not in this report.
 pub async fn close(tx: &mut Transaction<'_, Sqlite>, report: Uuid) -> Result<(), ApiError> {
-    let hashes: Vec<Vec<u8>> =
-        sqlx::query_scalar("DELETE FROM together_reports WHERE report = ? RETURNING hash")
-            .bind(report)
-            .fetch_all(&mut **tx)
-            .await?;
-    if hashes.is_empty() {
+    let closed: Vec<(Vec<u8>, i64)> = sqlx::query_as(
+        "DELETE FROM together_reports WHERE report = ? \
+         RETURNING hash, 1 + (picture IS NOT NULL)",
+    )
+    .bind(report)
+    .fetch_all(&mut **tx)
+    .await?;
+    if closed.is_empty() {
         return Err(ApiError(ErrorCode::NotFound));
     }
-    for hash in hashes {
-        sqlx::query("UPDATE together_receipts SET closed = 1 WHERE hash = ?")
+    for (hash, closed) in closed {
+        sqlx::query("UPDATE together_receipts SET closed = ? WHERE hash = ?")
+            .bind(closed)
             .bind(hash)
             .execute(&mut **tx)
             .await?;
