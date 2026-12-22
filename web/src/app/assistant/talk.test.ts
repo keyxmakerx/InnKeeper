@@ -477,6 +477,48 @@ test("steps and calls have a limit, and the next question starts clean", async (
   expect(talk.problem).toBe("");
 });
 
+/** Reads one long thing after another, for ever. */
+const greedy = () => {
+  const long = Array.from({ length: 200 }, () => "The gulls came in over the harbour wall.").join(" ");
+  for (const name of ["Anna", "Bert", "Cara"]) store.put("character", person(name, { sections: [section("Looks", long)] }));
+  const refs = [1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3];
+  ai.moves = [{ search: { words: "", kind: "character" } }, ...refs.map((ref) => ({ read: { ref: `character-${ref}` } }))];
+};
+
+test("an answer that takes many tokens waits for the person, and goes on if they say so", async () => {
+  greedy();
+  const talk = begin();
+  const sending = talk.send("Tell me all about everyone");
+  await vi.waitFor(() => expect(talk.taken).not.toBeNull(), 5_000);
+  const { length } = ai.asked;
+  expect(talk.taken).toBeGreaterThan(40_000);
+  expect(talk.taken).toBeLessThanOrEqual(60_000);
+  expect(length).toBeGreaterThan(2);
+  ai.moves = ["That is all."];
+  talk.reply(true);
+  await sending;
+  expect(talk).toMatchObject({ taken: null, problem: "", busy: false });
+  expect(ai.asked).toHaveLength(length + 1);
+  expect(talk.said.at(-1)!.text).toBe("That is all.");
+});
+
+test("an answer that the person ends sends nothing more, and leaves what it has shown", async () => {
+  greedy();
+  const talk = begin();
+  for (const end of [() => talk.reply(false), () => talk.stop()]) {
+    const sending = talk.send("Tell me all about everyone");
+    await vi.waitFor(() => expect(talk.taken).not.toBeNull(), 5_000);
+    const { length } = ai.asked;
+    end();
+    await sending;
+    expect(ai.asked).toHaveLength(length);
+    expect(talk).toMatchObject({ taken: null, busy: false });
+    expect(talk.said.at(-1)!.found.length).toBeGreaterThan(0);
+    talk.startOver();
+    greedy();
+  }
+});
+
 test("asking for the same again and again ends the answer with what is on the screen", async () => {
   const talk = begin();
   ai.moves = Array.from({ length: 20 }, () => ({ draft: { kind: "character", name: "Odile" } }));

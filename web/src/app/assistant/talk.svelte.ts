@@ -40,12 +40,12 @@ export interface Said {
 /** Requests for one thing the person wrote. */
 const MOST_STEPS = 8;
 const MOST_CALLS = 6;
-/** All requests and answers for it together, in tokens. */
-const MOST_TOKENS = 120_000;
+/** All requests and answers for it together, in tokens. Then the person is asked. */
+const MOST_TOKENS = 60_000;
 /** Assumed for a model that does not say how much it reads. */
 const SMALL_CONTEXT = 8_192;
 /** What the conversation may take up, however much the model reads. */
-const MOST_ROOM = 40_000;
+const MOST_ROOM = 16_000;
 const MOST_REPLY = 4_000;
 /** Asked for once more, in the same words. */
 const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer the person now." });
@@ -74,6 +74,9 @@ export class Talk {
   said = $state.raw<readonly Said[]>([]);
   /** Something waits for the person's yes or no. */
   question = $state.raw<(Question & { choice: Choice }) | null>(null);
+  /** About how many tokens the answer took so far, while it waits for the person to
+   * say whether it goes on. */
+  taken = $state<number | null>(null);
   busy = $state(false);
   /** Why the last answer did not come, in words. */
   problem = $state("");
@@ -217,6 +220,7 @@ export class Talk {
     const answer = this.answer;
     this.answer = undefined;
     this.question = null;
+    this.taken = null;
     answer?.(yes);
   }
 
@@ -295,13 +299,16 @@ export class Talk {
     const service = readerOf(choice.target);
     const now = [...messages];
     if (!this.plain && !(await accepts(choice.target)).tools) this.withoutTools = choice.ref;
+    /** Since the question, or since the person let it go on. */
     let spent = 0;
+    let before = 0;
+    let steps = 0;
     /** Calls with what they gave back. */
     const done = new Set<string>();
     let drafted = false;
     /** Steps that brought nothing new. */
     let circles = 0;
-    for (let step = 1; ; step++) {
+    for (;;) {
       const may = await desk.mayContinue(service);
       signal.throwIfAborted();
       if (!may) {
@@ -310,8 +317,21 @@ export class Talk {
         );
       }
       const chat = this.request(now, choice);
-      spent += sizeOf(chat.messages);
-      if (step > 1 && spent > MOST_TOKENS) throw new NotAnswered(TOO_LONG);
+      const next = sizeOf(chat.messages) + sizeOfTools(chat);
+      if (steps && spent + next > MOST_TOKENS) {
+        before += spent;
+        const goesOn = await this.askToGoOn(before);
+        signal.throwIfAborted();
+        if (!goesOn) {
+          if (!this.hasShown()) throw new NotAnswered("Stopped.");
+          return [...now, { role: "assistant", content: ON_SCREEN }];
+        }
+        [spent, steps] = [0, 0];
+        // What it may read can have changed while it waited.
+        continue;
+      }
+      spent += next;
+      steps++;
       let one: Reply;
       try {
         one = await this.oneReply(choice, chat, signal);
@@ -336,7 +356,7 @@ export class Talk {
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
       }
-      if (step >= MOST_STEPS) throw new NotAnswered(TOO_LONG);
+      if (steps >= MOST_STEPS) throw new NotAnswered(TOO_LONG);
       now.push({ role: "assistant", content: text, tool_calls: calls });
       let isNew = false;
       for (const [at, call] of calls.entries()) {
@@ -387,7 +407,7 @@ export class Talk {
     const reply = Math.min(MOST_REPLY, Math.floor(context / 4));
     const system: ChatMessage = { role: "system", content: instructions(this.plain) };
     const tools = this.plain ? [] : [...TOOLS];
-    const taken = sizeOf([system]) + sizeOf([{ role: "system", content: JSON.stringify(tools) }]);
+    const taken = sizeOf([system]) + sizeOfTools({ tools });
     const room = Math.min(MOST_ROOM, Math.floor(context * 0.9) - reply - taken);
     const said = this.plain ? spoken(messages) : messages;
     return {
@@ -425,6 +445,14 @@ export class Talk {
     });
   }
 
+  private askToGoOn(taken: number): Promise<boolean> {
+    this.reply(false);
+    return new Promise((resolve) => {
+      this.answer = resolve;
+      this.taken = taken;
+    });
+  }
+
   private add(from: Said["from"], text: string): void {
     this.said = [...this.said, { id: ++this.lastId, from, text, found: [], published: [], links: [], drafts: [], answers: [] }];
   }
@@ -436,6 +464,9 @@ export class Talk {
     this.said = [...this.said.slice(0, -1), { ...last, ...change(last) }];
   }
 }
+
+const sizeOfTools = ({ tools }: Pick<Chat, "tools">): number =>
+  tools?.length ? sizeOf([{ role: "system", content: JSON.stringify(tools) }]) : 0;
 
 interface Reply {
   text: string;
