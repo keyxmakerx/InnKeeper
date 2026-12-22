@@ -161,6 +161,10 @@ limits.
   sign-in. The server refuses to take away the last password or passkey that has
   a wrapped copy, so the recovery code is never the only way left. The page
   suggests a second passkey.
+- A sensitive change needs proof that is a few minutes old. The server looks
+  at the session once more inside the transaction that makes the change, so a
+  session that ends in the same moment changes nothing. A test refuses a
+  handler that skips this.
 - Between page loads, the browser keeps the browser key and a second key that
   opens the session key held in the server's session row. Neither side is enough
   alone. It locks after 12 idle hours unless the device is trusted
@@ -429,7 +433,7 @@ failures. Errors are logged by code.
 Logs never hold bodies, headers, query strings, record ids, email addresses,
 provider error text or model output. That an AI service refused a chat for its
 content is a fact about the content, so it is not logged either. This is enforced
-in six ways:
+in seven ways:
 
 - Private values use wrapper types whose `Debug` prints `[private]`.
 - Handlers read bodies through `Input<T>`, because axum's own `Json` quotes the
@@ -439,6 +443,8 @@ in six ways:
 - Every entry is a fixed sentence or has one of the shapes listed in
   `server/tests/common/entries.rs`, which says what each value may look like. A
   test checks this in the code and in what is really logged.
+- Only our own crates can write to the log. What a library reports is dropped,
+  because it may quote what it was given.
 - A crash is reported by file and line only, without its message.
 - A test sends marked text through every route and looks for it, in several
   encodings, in the logs and data files. Another test fails if a route is
@@ -676,8 +682,9 @@ stop.
   takes longer than answering. It does not write memories unless the user picks
   it for that.
 
-**Shipped with InnKeeper, switched on by the admin.** `compose.yaml` has a
-second container that is off by default. It runs one small model on the server's
+**Shipped with InnKeeper, switched on by the admin.** `compose.director.yaml` adds
+a second container for those who want it. It is a file of its own, because its
+network needs Docker 28. It runs one small model on the server's
 own processor or graphics chip, and shows up as a service that the admin can
 offer for this job. The model is `d1-2B` by Liquid AI, which only chooses from
 lists and cannot write, so it never refuses. It chose well in 78 of 82 made-up
@@ -1362,8 +1369,10 @@ same assistant with the open card in view.
     item it reads needs a tap;
   - a draft shows every changed field in full, with invisible characters
     revealed, and there is no "accept all" after reading library text;
-  - a draft made after reading private content is marked, and the publishing
-    screen repeats the warning.
+  - a draft made after reading private content is marked
+    (`drafted_from_private` on `Piece`, `Scene`, `Book` and `SavedRoleplay`).
+    Publishing, sharing and exporting repeat the warning and leave the mark out.
+    Only a person who has seen every text takes it off.
   These rules live in the tool code and are tested with trick cards.
 - A conversation with it is not stored. It is gone when the tab closes or the
   vault locks. **[default]**
