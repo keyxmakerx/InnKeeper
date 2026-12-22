@@ -1,5 +1,5 @@
 import { fromBase64 } from "../../app/vault/bytes";
-import { type Line, linesOf } from "./everything";
+import { type Line, linesOf, textsOf } from "./everything";
 import { drawable, NoPicture, pictureFromBase64 } from "./picture";
 import type { Reading } from "./Reading.svelte";
 
@@ -22,7 +22,8 @@ function mayBePicture(one: unknown): one is string {
 export function readingOf(content: Uint8Array): Reading {
   const text = new TextDecoder().decode(content);
   try {
-    return { title: TITLE, ...sorted(JSON.parse(text)) };
+    const { lines, pictures } = sorted(JSON.parse(text));
+    return { title: TITLE, texts: textsOf(lines), lines, pictures };
   } catch {
     // Not what the app makes. An admin must be able to judge that too.
     return { title: TITLE, lines: linesOf(text, WHOLE), pictures: [] };

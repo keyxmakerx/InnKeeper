@@ -8,6 +8,7 @@ import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Change from "../characters/collection/Change.svelte";
 import Collection from "../characters/collection/Collection.svelte";
+import Bring from "../files/Bring.svelte";
 import Library from "../library/Library.svelte";
 import Followed from "../share/Followed.svelte";
 import Send from "../share/Send.svelte";
@@ -34,6 +35,8 @@ interface Screens {
   examples?: Component<Inside>;
   /** Before the first message: who the person plays, and which opening. */
   begin?: Component<Inside & { scene: string }>;
+  /** Makes a story of a chat from another program. */
+  bring?: Component<Inside>;
   /** Playing a story. Fills the window and has its own way back. */
   play?: Component<Inside & { story: string }>;
   /** The page where a story is written. */
@@ -56,6 +59,7 @@ export const screens: Screens = {
   stories: Stories,
   examples: Examples,
   begin: Begin,
+  bring: Bring,
   play: Play,
   write: Write,
   change: Change,

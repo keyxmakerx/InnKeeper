@@ -94,7 +94,9 @@ pub enum AdminNoticeKind {
     PasskeyAdded,
     /// Another admin opened a private share that somebody reported.
     ReportedShareOpened,
-    /// Another admin closed a report, of a share or of an item in the library.
+    /// Another admin opened messages of a shared story that somebody reported.
+    ReportedMessagesOpened,
+    /// Another admin closed a report, whatever it was about.
     ReportClosed,
     /// Another admin changed the level or themes of an item in the library.
     ItemCorrected,

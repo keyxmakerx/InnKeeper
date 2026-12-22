@@ -337,8 +337,16 @@ pub struct Room {
 }
 
 impl Room {
-    /// What to start with for a model, until the user sets something else.
-    pub fn for_model(context: usize) -> Self {
+    /// The most that is sent until the user sets something else. Every token is paid
+    /// for in every reply, and models remember worse in more of them.
+    pub(crate) const USUAL: usize = 16_000;
+
+    /// What to start with for a model that reads this much.
+    pub fn for_model(reads: usize) -> Self {
+        Self::of(reads.min(Self::USUAL))
+    }
+
+    pub(crate) fn of(context: usize) -> Self {
         Self {
             context,
             reply: (context / 4).min(1_500),

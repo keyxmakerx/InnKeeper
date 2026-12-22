@@ -30,6 +30,14 @@ export class ApiError extends Error {
 
 export type Key = Pick<OpenVault, "id" | "proof">;
 
+/** How often a picture is asked for that has to wait behind others. */
+const PICTURE_TRIES = 5;
+
+/** The connection ended in the middle of an answer. */
+function brokenOff(): never {
+  throw new ApiError("offline");
+}
+
 /** The record store's calls. Everything passed in is already encrypted. */
 export class RecordApi {
   /** What was shown, and whether the server took it. */
@@ -45,12 +53,12 @@ export class RecordApi {
   ) {}
 
   async changes(since: number): Promise<RecordPage> {
-    return (await this.call(`/api/records/changes?since=${since}`)).json();
+    return (await this.call(`/api/records/changes?since=${since}`)).json().catch(brokenOff);
   }
 
   async list(collection: Collection, parent: string | null, before?: number): Promise<RecordPage> {
     const query: RecordQuery = { collection, parent, before: before ?? null, limit: null };
-    return (await this.call("/api/records/list", post(query))).json();
+    return (await this.call("/api/records/list", post(query))).json().catch(brokenOff);
   }
 
   async write(writes: RecordWrite[]): Promise<void> {
@@ -63,8 +71,16 @@ export class RecordApi {
   }
 
   async getPicture(id: string): Promise<Uint8Array<ArrayBuffer>> {
-    const response = await this.call("/api/blobs/get", post({ id } satisfies PictureId));
-    return new Uint8Array(await response.arrayBuffer());
+    for (let tries = 1; ; tries++) {
+      try {
+        const response = await this.call("/api/blobs/get", post({ id } satisfies PictureId));
+        return new Uint8Array(await response.arrayBuffer().catch(brokenOff));
+      } catch (error) {
+        // A few at a time, and the server has let this one wait for a minute.
+        const busy = error instanceof ApiError && error.code === "rate_limited";
+        if (!busy || tries === PICTURE_TRIES) throw error;
+      }
+    }
   }
 
   async pictures(after: string | null): Promise<PicturePage> {
