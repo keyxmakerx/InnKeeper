@@ -2,7 +2,7 @@ import type { Models } from "../ai/mine.svelte";
 import { ApiError, type Data } from "../data";
 import type { OpenVault } from "../vault";
 import { togetherApi } from "./api";
-import { type Bookmark, bookmarks, type HostBook, NotAllTaken, type PlayerBook } from "./book";
+import { type Bookmark, bookmarks, type HostBook, NotAllTaken, type PlayerBook, NoKeys, withoutKeys } from "./book";
 import { Desk } from "./desk";
 import { HostStore } from "./host";
 import { takeBack } from "./keep";
@@ -31,9 +31,12 @@ export interface Home {
   vault: OpenVault;
 }
 
-/** The one in which the host shares this story of theirs. */
+/** The one in which the host shares this story of theirs. Throws `NoKeys` if it is
+ * there and does not open. */
 export async function sharedAs(data: Data, chat: string): Promise<Bookmark<HostBook> | undefined> {
-  return (await bookmarks(data)).find((one) => one.now.role === "host" && one.now.chat === chat) as Bookmark<HostBook> | undefined;
+  const found = (await bookmarks(data)).find((one) => one.now.role === "host" && one.now.chat === chat);
+  if (!found && (await withoutKeys(data)).has(chat)) throw new NoKeys();
+  return found as Bookmark<HostBook> | undefined;
 }
 
 /**

@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
-import { Bookmark } from "./book";
+import { Things } from "../assistant/things";
+import { StoryPage } from "../characters/story/page.svelte";
+import { Bookmark, NoKeys } from "./book";
 import { HostStore } from "./host";
+import { sharedAs } from "./room.svelte";
 import { Shared } from "./shared";
 import { asIs, type Inn, openInn } from "./testing";
 
@@ -59,4 +62,42 @@ test("a window hears of it when another one changes who may read", async () => {
   const second = await another(inn, () => false);
   await inn.join("Tom");
   await expect.poll(() => second.book.now.people.length).toBe(1);
+});
+
+test.each(["damaged", "newer", "locked"] as const)("no AI service reads a shared story whose keys are %s", async (state) => {
+  const inn = await openInn();
+  const { data, own, book } = inn;
+  const readers = own.saved!.readers;
+  const alone = crypto.randomUUID();
+  await data.save({ id: alone, collection: "chat", parent: null, content: { ...own.saved!, id: alone } });
+  await inn.join("Tom");
+  await inn.shared.pull();
+  await inn.store.meet();
+  const list = data.list.bind(data);
+  const get = data.get.bind(data);
+  const closed = { id: book.id, collection: "together", parent: null, synced: true, state } as const;
+  Object.assign(data, {
+    get: async (id: string) => (id === book.id ? closed : get(id)),
+    list: async (kind: never, parent: never) => (kind === "together" ? [closed] : list(kind, parent)),
+  });
+
+  const describe = () => ({ name: "Attic", local: true });
+  const fresh = { own: crypto.randomUUID() };
+  const page = new StoryPage(data, own.id, describe);
+  await page.open();
+  await page.lookAgain();
+  page.allow(fresh);
+  const things = new Things(data, describe);
+  await things.ready();
+  await things.allow(own.id, fresh);
+  await things.ready();
+  for (const service of [...readers, fresh]) {
+    expect(page.allows(service)).toBe(false);
+    expect(things.mayGoTo(things.get(own.id)!, service)).toBe(false);
+  }
+  page.close();
+  await expect(sharedAs(data, own.id)).rejects.toThrow(NoKeys);
+  // One that was never shared goes on.
+  expect(await sharedAs(data, alone)).toBeUndefined();
+  expect(things.mayGoTo(things.get(alone)!, readers[0]!)).toBe(true);
 });

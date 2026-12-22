@@ -6,7 +6,7 @@
   import Play from "../chat/Play.svelte";
   import { ApiError } from "../data";
   import type { Inside } from "../shell/screens";
-  import { type Bookmark, type HostBook, NotAllTaken } from "./book";
+  import { type Bookmark, type HostBook, NoKeys, NotAllTaken } from "./book";
   import HostPlay from "./HostPlay.svelte";
   import { takeBack } from "./keep";
   import { finish, type HostRoom, openAsHost, sharedAs } from "./room.svelte";
@@ -16,6 +16,7 @@
 
   let room = $state.raw<HostRoom>();
   let problem = $state("");
+  let noKeys = $state(false);
   /** The story has ended, and something in it could not be taken in. */
   let left = $state.raw<Bookmark<HostBook>>();
   let models: Models | undefined;
@@ -29,13 +30,22 @@
     models?.close();
     room = models = left = undefined;
     problem = "";
+    noKeys = false;
   }
 
   async function open() {
     close();
     const time = times;
     const isGone = () => time !== times;
-    const book = await sharedAs(data, story);
+    let book: Bookmark<HostBook> | undefined;
+    try {
+      book = await sharedAs(data, story);
+    } catch (error) {
+      if (isGone()) return;
+      noKeys = error instanceof NoKeys;
+      problem = why(error);
+      return;
+    }
     if (isGone()) return;
     known = book?.id;
     if (!book) return;
@@ -66,7 +76,7 @@
   // without knowing who has agreed to what.
   const forget = untrack(() => data).subscribe(async (changes) => {
     if (!changes.some(({ collection }) => collection === "together")) return;
-    const book = await sharedAs(data, story);
+    const book = await sharedAs(data, story).catch(() => null);
     if (book?.id !== known) opening = open();
   });
   onDestroy(() => {
@@ -89,8 +99,8 @@
     </div>
   {:else if problem}
     <div class="quiet">
-      <Notice look="problem" title="This story is shared, and the others cannot be reached">
-        {problem} It opens once there is a connection. Reload the page to try again.
+      <Notice look="problem" title={noKeys ? "This story is shared, and does not open here" : "This story is shared, and the others cannot be reached"}>
+        {problem}{noKeys ? "" : " It opens once there is a connection. Reload the page to try again."}
       </Notice>
     </div>
   {:else}<Play {data} {story} />{/if}

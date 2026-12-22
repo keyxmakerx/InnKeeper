@@ -2,7 +2,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { sameService } from "../ai/stream";
 import type { Data } from "../data";
-import { type Bookmark, bookmarks, type HostBook, type Person } from "./book";
+import { type Bookmark, bookmarks, type HostBook, type Person, withoutKeys } from "./book";
 import type { ServiceShown } from "./parts";
 
 /** What the others are told about an AI service, or undefined while that is not known. */
@@ -33,6 +33,8 @@ export const ask = (book: Bookmark<HostBook>, services: readonly ServiceRef[]): 
  */
 export class Agreements {
   private books: ReadonlyMap<string, Bookmark<HostBook>> = $state.raw(new Map());
+  /** Shared too, and no service may read them. */
+  private closed: ReadonlySet<string> = $state.raw(new Set());
 
   constructor(
     private readonly data: Data,
@@ -41,22 +43,27 @@ export class Agreements {
 
   /** Call it right before anything goes out: another window may have let somebody in. */
   async read(): Promise<void> {
+    const closed = await withoutKeys(this.data);
     const hosted = (await bookmarks(this.data)).filter((one): one is Bookmark<HostBook> => one.now.role === "host");
+    this.closed = closed;
     this.books = new Map(hosted.map((one) => [one.now.chat, one]));
   }
 
   isShared(story: string): boolean {
-    return this.books.has(story);
+    return this.books.has(story) || this.closed.has(story);
   }
 
   readersOf({ id, readers }: Pick<SavedRoleplay, "id" | "readers">): readonly ServiceRef[] {
     const book = this.books.get(id)?.now;
+    if (this.closed.has(id)) return [];
     return book ? readers.filter((one) => missingFor(book, one, this.describe).length === 0) : readers;
   }
 
   /** Whether the others were asked already, and somebody has not said yes. */
   isAsked(story: string, service: ServiceRef): boolean {
     const book = this.books.get(story)?.now;
+    // Nobody can be asked now.
+    if (this.closed.has(story)) return true;
     return book !== undefined && book.wanted.some((one) => sameService(one, service)) && missingFor(book, service, this.describe).length > 0;
   }
 

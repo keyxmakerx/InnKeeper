@@ -1,4 +1,5 @@
 import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { ApiError, type Data } from "../data";
 import type { Agreed } from "./parts";
@@ -105,6 +106,9 @@ export type Book = HostBook | PlayerBook;
 /** Something that the others wrote could not be taken in, so the story is not closed yet. */
 export class NotAllTaken extends Error {}
 
+/** The record with the keys to a shared story does not open here. */
+export class NoKeys extends Error {}
+
 /** The record of one shared story among a person's own, which holds their keys. */
 export class Bookmark<T extends Book = Book> {
   private queue: Promise<unknown> = Promise.resolve();
@@ -163,4 +167,21 @@ export class Bookmark<T extends Book = Book> {
 export async function bookmarks(data: Data): Promise<Bookmark[]> {
   const items = await data.list<Book>("together");
   return items.flatMap((item) => (item.state === "open" ? [new Bookmark(data, item.id, item.content)] : []));
+}
+
+/** The person's own stories that others are in, though the record that says so does not
+ * open here: it is damaged, or from a newer version of the app. Nobody knows then who
+ * has agreed to what. */
+export async function withoutKeys(data: Data): Promise<ReadonlySet<string>> {
+  const closed = (await data.list<Book>("together")).filter(({ state }) => state !== "open");
+  if (closed.length === 0) return new Set();
+  const found = new Set(closed.flatMap((one) => ("last" in one && one.last?.role === "host" ? [one.last.chat] : [])));
+  for (const item of await data.list<SavedRoleplay>("chat")) {
+    if (item.state !== "open") continue;
+    for (const { id, kind } of item.content.personas ?? []) {
+      if (kind === "player" && !(await data.get(id))) found.add(item.id);
+    }
+  }
+  for (const { now } of await bookmarks(data)) if (now.role === "host") found.delete(now.chat);
+  return found;
 }
