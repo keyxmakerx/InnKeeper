@@ -393,16 +393,25 @@ async fn a_job_that_stops_late_is_deleted_later() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     drop(response);
-    // Only we move the clock: it stands still while a thread is busy.
+    let real = |time| tokio::time::sleep(Duration::from_millis(time));
+    // The clock runs as usual while anything is sent, and only jumps in between.
+    // First the server has to hear that the job had begun.
+    real(1000).await;
+    jump(65).await;
+    real(300).await;
+    assert!(!comfy.is_clean(), "it still runs there");
+    jump(6).await;
+    real(300).await;
+    assert!(!comfy.is_clean(), "it ended by itself, and nobody saw it");
+    // The attempt after this one is far away.
+    jump(10).await;
+    cleaned(&comfy).await;
+}
+
+async fn jump(seconds: u64) {
     tokio::time::pause();
-    let mut clean = Vec::new();
-    for _ in 0..90 {
-        tokio::time::advance(Duration::from_secs(1)).await;
-        let real = || std::thread::sleep(Duration::from_millis(10));
-        tokio::task::spawn_blocking(real).await.unwrap();
-        clean.push(comfy.is_clean());
-    }
-    assert!(!clean[65] && clean[85], "{clean:?}");
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
 }
 
 #[tokio::test]
