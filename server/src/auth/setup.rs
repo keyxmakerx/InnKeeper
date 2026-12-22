@@ -86,6 +86,19 @@ pub async fn end(db: &mut SqliteConnection, origin: &str) -> Result<(), ApiError
     }
 }
 
+/// For a backup that was brought back, which may come from another address.
+pub async fn moved_to(db: &mut SqliteConnection, origin: &str) -> Result<(), ApiError> {
+    sqlx::query(
+        "INSERT INTO server_setup (only_one, done_at, origin) VALUES (1, ?, ?)
+         ON CONFLICT DO UPDATE SET origin = excluded.origin",
+    )
+    .bind(now())
+    .bind(origin)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Everything a new server needs until it is set up.
 #[derive(Clone)]
 pub struct Setup(Arc<Inner>);
@@ -148,6 +161,11 @@ impl Setup {
             limits: Limits::default(),
             begun: Mutex::new(None),
         })))
+    }
+
+    /// For the other ways to end the setup.
+    pub fn app(&self) -> &AppState {
+        &self.0.app
     }
 
     fn fits(&self, code: &Private<String>) -> bool {
@@ -257,6 +275,7 @@ pub fn routers(setup: Setup) -> Routers {
         .route("/setup/account/start", post(account_start))
         .route("/setup/account/finish", post(account_finish))
         .route("/{*rest}", any(api_not_found))
+        // Only for the routes above.
         .layer(DefaultBodyLimit::max(16 * 1024));
     let admin = Router::new()
         .nest("/admin/api", api)

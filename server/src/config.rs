@@ -9,13 +9,18 @@ use inn_protocol::Private;
 
 use crate::copies;
 
+/// Where `/admin` listens if it has an address of its own and the settings name no
+/// other place.
+const ADMIN_PORT: u16 = 8081;
+
 /// Settings, all read from environment variables at start.
 #[derive(Debug, Clone)]
 pub struct Config {
     /// `INNKEEPER_BIND`: where the app listens.
     pub bind: SocketAddr,
     /// `INNKEEPER_ADMIN_BIND`: optional separate listener for `/admin`. When
-    /// set, the main listener no longer answers `/admin`.
+    /// set, the main listener no longer answers `/admin`. An admin address of its
+    /// own always gets one.
     pub admin_bind: Option<SocketAddr>,
     /// `INNKEEPER_ORIGIN`: the address people type, such as `https://inn.example`.
     pub origin: String,
@@ -100,14 +105,11 @@ impl Config {
                     .into(),
             );
         }
-        if admin_origin != origin && admin_bind.is_none() {
-            return Err(
-                "INNKEEPER_ADMIN_ORIGIN differs from INNKEEPER_ORIGIN, so set \
-                 INNKEEPER_ADMIN_BIND too. Otherwise /admin would still answer on the \
-                 public address"
-                    .into(),
-            );
-        }
+        // The app's listener must not answer for /admin then.
+        let admin_bind = admin_bind.or_else(|| {
+            let apart = admin_origin != origin;
+            apart.then(|| SocketAddr::new(bind.ip(), ADMIN_PORT))
+        });
         let extra_ai_origins = get("INNKEEPER_EXTRA_AI_ORIGINS")
             .unwrap_or_default()
             .split_whitespace()
@@ -277,7 +279,10 @@ mod tests {
         let name = ("INNKEEPER_ADMIN_ORIGIN", "https://desk.example");
         let app = ("INNKEEPER_ORIGIN", "https://inn.example");
         let listener = ("INNKEEPER_ADMIN_BIND", "127.0.0.1:8081");
-        assert!(load(&[name, app]).is_err());
+        let bind = ("INNKEEPER_BIND", "0.0.0.0:8080");
+        let config = load(&[name, app, bind]).unwrap();
+        assert_eq!(config.admin_bind, Some("0.0.0.0:8081".parse().unwrap()));
+        assert_eq!(load(&[app, bind]).unwrap().admin_bind, None);
         assert!(load(&[name, listener]).is_err(), "where is the app?");
         assert!(load(&[name, app, listener]).is_ok());
     }
