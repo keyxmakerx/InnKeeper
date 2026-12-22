@@ -43,6 +43,8 @@ export type MemoryView = {
   withheld?: boolean;
   /** Words from the messages it came from. */
   sources?: readonly { message: string; words: string }[];
+  /** How many messages it came from, when they are too many to show. `sources` is then empty. */
+  from?: number;
   /** Oldest first, undone ones included. */
   versions?: readonly MemoryVersion[];
   /** Changes that wait, because the memory is locked. */

@@ -76,6 +76,7 @@
     {#each memory.sources ?? [] as { message, words } (message)}
       <blockquote>{words}<button type="button" onclick={() => onchange({ type: "open", message })}>Where it happened</button></blockquote>
     {/each}
+    {#if memory.from}<p class="from">It came from {memory.from} messages together.</p>{/if}
     <KnownBy {people} knows={memory.knows} onchange={tell} />
     <Switch label="Always tell them" hint="Otherwise it comes up when it fits the moment." bind:checked={() => memory.pinned ?? false, (pinned) => onchange({ type: "pin", pinned })} />
     <Switch label="Leave it as it is" hint="The AI then asks you before it changes anything here." bind:checked={() => memory.locked ?? false, (locked) => onchange({ type: "lock", locked })} />
@@ -112,6 +113,8 @@
   <p><b>{memory.text}</b></p>
   {#if memory.sources?.length}
     <p class="gap">The message it came from is still in the story, so it can come up again. Hide that message too, and no AI is ever told about it.</p>
+  {:else if memory.from}
+    <p class="gap">It came from {memory.from} messages, which are still in the story, so it can come up again. You can hide them there one by one.</p>
   {/if}
   {#snippet actions()}
     <Button onclick={() => (asking = false)}>Cancel</Button>
@@ -140,6 +143,9 @@
   }
   .gap {
     margin-top: 14px;
+  }
+  .from {
+    color: var(--mut);
   }
   blockquote {
     padding-left: 14px;

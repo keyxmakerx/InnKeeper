@@ -182,6 +182,13 @@ test("a memory is corrected, kept from change, told and undone", async ({ page }
   await page.getByRole("button", { name: /^Bring back: / }).click();
   await expect(page.getByRole("button", { name: /^Ottoline trusts Wren again/ })).toBeVisible();
 
+  // Thirty messages cannot be hidden with one press.
+  await line(/^Ottoline trusts Wren again/).getByRole("button", { name: "Delete", exact: true }).click();
+  const question = page.getByRole("dialog", { name: "Delete this memory?" });
+  await expect(question.getByText("It came from 30 messages")).toBeVisible();
+  await expect(question.getByRole("button", { name: /Hide the message/ })).toHaveCount(0);
+  await question.getByRole("button", { name: "Cancel" }).click();
+
   const key = line(/^The brass key opens/);
   await key.getByRole("button", { name: /told to nobody for now/ }).click();
   await key.getByRole("button", { name: "Read it again" }).click();
