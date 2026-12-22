@@ -564,6 +564,29 @@ test("a record stays where it is unless it is moved", async () => {
   expect((await laptop.data.list("message", two)).map(content)).toEqual(["c"]);
 });
 
+test("a connection that returns while a try is failing is used at once", async () => {
+  await phone.data.save({ collection: "chat", content: "x" });
+  let fail = () => {};
+  const failing = new Promise<never>((_, reject) => {
+    fail = () => reject(new TypeError("no network"));
+  });
+  let began = () => {};
+  const waiting = new Promise<void>((resolve) => (began = resolve));
+  phone.network = () => {
+    began();
+    return failing;
+  };
+  const first = phone.data.sync();
+  await waiting;
+  // The page asks again when the browser says that it is online.
+  phone.network = (send) => send();
+  const second = phone.data.sync();
+  fail();
+  await Promise.all([first, second]);
+  expect(await phone.data.unsent()).toBe(0);
+  expect(phone.data.problem).toBeNull();
+});
+
 test("waiting offline does not pile up copies of a change", async () => {
   const id = await phone.data.save({ collection: "chat", content: "x" });
   phone.network = (send, init) => (init?.method === "POST" ? offline() : send());

@@ -406,7 +406,13 @@ export class Data {
           this.again = false;
           const api = this.asked ? this.api : this.quietApi;
           this.asked = false;
-          await withLock(`${this.name}-sync`, () => this.exchange(api));
+          try {
+            await withLock(`${this.name}-sync`, () => this.exchange(api));
+          } catch (error) {
+            // Asked again meanwhile, as when the connection came back while an
+            // earlier try was still failing.
+            if (!this.again || this.stop.signal.aborted) throw error;
+          }
         } while (this.again);
         if (!this.stop.signal.aborted) this.problem = null;
       } catch (error) {
