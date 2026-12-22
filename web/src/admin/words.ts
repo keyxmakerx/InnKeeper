@@ -41,6 +41,8 @@ export const NOTICES: Record<AdminNoticeKind, string> = {
   setup_link_made: "Someone with access to the machine made a link for adding an admin.",
   admin_added: "Another admin account was made.",
   admin_removed: "An admin account was removed.",
+  passkey_added:
+    "A passkey was added to your account. If that was not you, remove it under Admins and change your password now.",
   wrong_codes:
     "Someone has your password and gave wrong codes at least five times. If that was not you, change your password now.",
 };

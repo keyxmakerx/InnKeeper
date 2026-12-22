@@ -58,6 +58,8 @@ async fn a_passkey_signs_an_admin_in_and_confirms() {
     let body = answer(&mut fresh, &sign_in, &passkey).await;
     let (status, account) = fresh.post(&sign_in, body.clone()).await;
     assert_eq!((status, &account["email"]), (200, &json!(KEEPER)));
+    // Whoever added it, the admin hears of it.
+    assert_eq!(account["notices"][0]["kind"], "passkey_added");
     assert_eq!(fresh.get(&format!("{DESK}/session")).await.0, 200);
     // The same answer does not work a second time.
     assert_eq!(fresh.post(&sign_in, body).await.0, 404);

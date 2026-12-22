@@ -12,10 +12,12 @@
   import Rows from "../Rows.svelte";
   import { day, words } from "../words";
   import Invite from "./Invite.svelte";
+  import Manage from "./Manage.svelte";
 
   let invites = $state.raw<InviteInfo[]>();
   let users = $state.raw<UserInfo[]>([]);
   let inviting = $state(false);
+  let managing = $state.raw<UserInfo>();
   let search = $state("");
   const loading = new Sending();
   const found = $derived.by(() => {
@@ -80,7 +82,12 @@
       <Rows label="People" items={found}>
         {#snippet row(user)}
           <span>{user.email}</span>
-          <span class="when">Joined {day(user.created_at)}</span>
+          <span class="when">
+            {user.off ? "Switched off" : `Joined ${day(user.created_at)}`}
+          </span>
+          <Button small aria-label="Manage {user.email}" onclick={() => (managing = user)}
+            >Manage</Button
+          >
         {/snippet}
       </Rows>
       {#if !found.length}<p class="quiet">Nobody has an address like that.</p>{/if}
@@ -95,6 +102,7 @@
   <p>Opening…</p>
 {/if}
 <Invite bind:open={inviting} made={load} />
+<Manage bind:user={managing} changed={load} />
 
 <style>
   section {

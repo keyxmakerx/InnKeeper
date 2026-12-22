@@ -206,12 +206,7 @@ pub(super) async fn notify(
         "INSERT INTO admin_notices (admin_id, kind, created_at)
          SELECT id, ?, ? FROM admins WHERE id <> ?",
     )
-    .bind(match kind {
-        AdminNoticeKind::SetupLinkMade => "setup_link_made",
-        AdminNoticeKind::AdminAdded => "admin_added",
-        AdminNoticeKind::WrongCodes => "wrong_codes",
-        AdminNoticeKind::AdminRemoved => "admin_removed",
-    })
+    .bind(name(kind))
     .bind(now())
     .bind(except)
     .execute(db)
@@ -219,21 +214,41 @@ pub(super) async fn notify(
     Ok(())
 }
 
+const fn name(kind: AdminNoticeKind) -> &'static str {
+    match kind {
+        AdminNoticeKind::SetupLinkMade => "setup_link_made",
+        AdminNoticeKind::AdminAdded => "admin_added",
+        AdminNoticeKind::WrongCodes => "wrong_codes",
+        AdminNoticeKind::AdminRemoved => "admin_removed",
+        AdminNoticeKind::PasskeyAdded => "passkey_added",
+    }
+}
+
+/// Leaves a notice for one admin, in place of the last one of its kind.
+pub(super) async fn tell(
+    db: &mut SqliteConnection,
+    admin: Uuid,
+    kind: AdminNoticeKind,
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM admin_notices WHERE admin_id = ? AND kind = ?")
+        .bind(admin)
+        .bind(name(kind))
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("INSERT INTO admin_notices (admin_id, kind, created_at) VALUES (?, ?, ?)")
+        .bind(admin)
+        .bind(name(kind))
+        .bind(now())
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Tells an admin that someone has their password but not their code. One such
 /// notice is enough, so a new one takes the place of the last.
 async fn wrong_codes(db: &SqlitePool, admin: Uuid) -> Result<(), ApiError> {
     let mut db = db.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("DELETE FROM admin_notices WHERE admin_id = ? AND kind = 'wrong_codes'")
-        .bind(admin)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(
-        "INSERT INTO admin_notices (admin_id, kind, created_at) VALUES (?, 'wrong_codes', ?)",
-    )
-    .bind(admin)
-    .bind(now())
-    .execute(&mut *db)
-    .await?;
+    tell(&mut db, admin, AdminNoticeKind::WrongCodes).await?;
     db.commit().await?;
     Ok(())
 }
@@ -267,6 +282,7 @@ async fn account(db: &SqlitePool, admin: Uuid) -> Result<AdminAccount, ApiError>
             kind: match kind.as_str() {
                 "admin_added" => AdminNoticeKind::AdminAdded,
                 "wrong_codes" => AdminNoticeKind::WrongCodes,
+                "passkey_added" => AdminNoticeKind::PasskeyAdded,
                 "admin_removed" => AdminNoticeKind::AdminRemoved,
                 _ => AdminNoticeKind::SetupLinkMade,
             },
