@@ -5,6 +5,7 @@
   import Notice from "../../ui/Notice.svelte";
   import Select from "../../ui/Select.svelte";
   import Usage from "../../ui/Usage.svelte";
+  import { NAME } from "../assistant/name";
   import HowItWrites from "./HowItWrites.svelte";
   import type { Models, MyService } from "./mine.svelte";
   import { limitsUsed } from "./index";
@@ -57,6 +58,12 @@
     })),
   ]);
 
+  const forKeeper = $derived(models.choices.findIndex(({ ref }) => ref === models.keeper));
+  const keeperOptions = $derived([
+    { value: "-1", label: "The default model" },
+    ...options.filter(({ value }) => value !== "-1"),
+  ]);
+
   function add(service: MyService, seen: ModelInfo[]) {
     // With a single model there is nothing to pick.
     models.put(seen.length === 1 ? { ...service, models: seen } : service);
@@ -89,6 +96,15 @@
           if (choice) models.setDefault(choice.ref);
         }}
       />
+      {#if models.choices.length > 1}
+        <Select
+          label="{NAME}’s model"
+          hint="For the assistant behind the lamp. You can also change it in its window."
+          options={keeperOptions}
+          value={String(forKeeper)}
+          onchange={(event) => models.setKeeper(models.choices[Number(event.currentTarget.value)]?.ref ?? null)}
+        />
+      {/if}
     </div>
   {/if}
 
@@ -233,6 +249,8 @@
     gap: 14px;
   }
   .default {
+    display: grid;
+    gap: 20px;
     max-width: 480px;
   }
   .new {
