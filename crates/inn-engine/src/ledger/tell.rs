@@ -87,6 +87,21 @@ impl LedgerPage {
 }
 
 impl Ledger {
+    /// What somebody has on now, as "coat (torn), boots", for a picture that the user
+    /// sees. Nothing secret. None if nothing is noted, or the Ledger is off.
+    pub(crate) fn worn(&self, whose: Uuid) -> Option<String> {
+        if self.settings.runs == inn_protocol::LedgerRuns::Off {
+            return None;
+        }
+        let page = self.page(whose, LedgerReader::Narrator);
+        let pieces = page.lines.iter();
+        let pieces =
+            pieces.filter(|line| matches!(line.line, LedgerLine::Piece(_)) && !line.secret);
+        let pieces: Vec<Told> = pieces.map(|line| (line, None)).collect();
+        let written = written(&pieces.iter().collect::<Vec<_>>());
+        written.strip_prefix("Clothing: ").map(str::to_owned)
+    }
+
     /// What `reader` is told before a reply: a line about each person on stage,
     /// and one about anybody away who was just spoken of. Put them just before the
     /// newest message.

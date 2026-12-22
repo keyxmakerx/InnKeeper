@@ -101,6 +101,12 @@ pub fn read_description(answer: &str) -> Option<String> {
     inn_engine::read_description(answer)
 }
 
+#[wasm_bindgen(js_name = namedInADescription)]
+pub fn named_in_a_description(description: &str, people: &str) -> Answer {
+    let people: Vec<Piece> = read(people)?;
+    write(&inn_engine::named_in_a_description(description, &people))
+}
+
 #[wasm_bindgen(js_name = settingsFor)]
 pub fn settings_for(roleplay: &str, voice: &str, own: &str, context: Option<u32>) -> Answer {
     let own: Option<Tuning> = read(own)?;
