@@ -2,7 +2,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { invite, PASSWORD, someone } from "./account/people";
 import type {} from "./together/main";
 
-test.use({ baseURL: "http://localhost:8098" });
+test.use({ baseURL: "http://localhost:8096" });
 
 type Person = { page: Page; email: string; sent: string[]; got: string[] };
 

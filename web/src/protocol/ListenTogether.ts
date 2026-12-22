@@ -7,4 +7,8 @@ export type ListenTogether = { story: string,
 /**
  * Random, for this one tab.
  */
-tab: string, };
+tab: string, 
+/**
+ * Nobody is told that this tab is here. The host cannot play in it.
+ */
+unseen: boolean, };

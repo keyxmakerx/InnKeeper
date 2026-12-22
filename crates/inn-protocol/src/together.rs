@@ -295,13 +295,15 @@ pub struct TogetherRecord {
     pub only: Option<Uuid>,
     /// Starts at 1 and rises by one with each write to this record.
     pub version: u32,
+    /// The vault it was first written for. None for a record for one player.
+    pub vault: Option<Uuid>,
     /// For a message: the first of its vault has 1, the next one 2, and so on. It
     /// never changes. 0 for everything else.
     #[ts(type = "number")]
     pub place: u64,
     /// Rises with every change. Records for one player have a count of their own.
     /// Somebody who came in later has lower numbers, so that they do not see how
-    /// much there was before.
+    /// much there was before. A gap says nothing: something may have changed again.
     #[ts(type = "number")]
     pub seq: u64,
     /// The vault that it was first written for. None if it is for one player.
@@ -325,8 +327,9 @@ pub struct TogetherWrite {
     pub only: Option<Uuid>,
     /// The version being replaced, or 0 to create. A mismatch is a conflict.
     pub base_version: u32,
-    /// `blob` is a signed removal, locked with the key that the record had. Takes the
-    /// record's pictures along, and nothing can be written in its place.
+    /// `blob` is a signed removal, locked with the key that the record had. It has
+    /// no content, so it has the smallest size there is. Takes the record's pictures
+    /// along, and nothing can be written in its place.
     pub removes: bool,
     /// Base64. For a record for one player: locked for that player.
     pub blob: String,
@@ -392,6 +395,8 @@ pub struct ListenTogether {
     pub story: Uuid,
     /// Random, for this one tab.
     pub tab: Uuid,
+    /// Nobody is told that this tab is here. The host cannot play in it.
+    pub unseen: bool,
 }
 
 /// What comes over the open request, one JSON object in each line, whenever any
@@ -399,7 +404,7 @@ pub struct ListenTogether {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TogetherNews {
-    /// The highest `seq` that everybody gets.
+    /// The highest `seq` of all that this player gets, except records for one player.
     #[ts(type = "number")]
     pub latest: u64,
     /// The highest `seq` among the records for one player.
@@ -446,4 +451,84 @@ pub struct PlayHere {
     pub story: Uuid,
     pub tab: Uuid,
     pub take: bool,
+}
+
+/// Reports one message. From here on the server can read this one, until the admin
+/// closes the report. Whoever has left the story can still report what they have.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportMessage {
+    /// Made at random by the page, the same for all that are reported together.
+    pub report: Uuid,
+    pub id: Uuid,
+    pub version: u32,
+    /// The message's own key, 32 bytes in base64. It opens nothing else.
+    #[ts(as = "String")]
+    pub key: Private<String>,
+    /// Base64, exactly as the server gave it out.
+    pub blob: String,
+    /// The picture that the message names, if it is to be reported too.
+    pub picture: Option<ReportPicture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportPicture {
+    /// The picture's own key, 32 bytes in base64.
+    #[ts(as = "String")]
+    pub key: Private<String>,
+    /// Base64.
+    pub blob: String,
+}
+
+/// For the admin: messages that somebody reported together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportedMessages {
+    pub report: Uuid,
+    /// The day of the report.
+    #[ts(type = "number")]
+    pub day: i64,
+    /// In the order in which they were reported.
+    pub messages: Vec<ReportedMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportedMessage {
+    pub id: Uuid,
+    /// Whose session sent it. Null if they have deleted their account since.
+    pub account: Option<Uuid>,
+    /// The admin has stopped this account from sharing.
+    pub stopped: bool,
+    #[ts(type = "number")]
+    pub sent_day: i64,
+    pub picture: bool,
+}
+
+/// What stands in a reported message. All of it is what its sender said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReportedContent {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// The name shown on it, such as the persona's.
+    #[ts(as = "Option<String>")]
+    pub name: Option<Private<String>>,
+    pub written_by: Option<WrittenBy>,
+    /// It names another player than the one whose session sent it. Trust the
+    /// account.
+    pub names_another: bool,
+}
+
+/// Who chose the words of a host's message, as the host's browser says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WrittenBy {
+    Person,
+    Ai,
+    /// An AI, and then the host changed it.
+    AiChanged,
 }

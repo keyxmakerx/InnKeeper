@@ -92,7 +92,8 @@ CREATE TABLE together_records (
     vault      BLOB    CHECK (length(vault) = 16),
     removed    INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1)),
     hash       BLOB    NOT NULL CHECK (length(hash) = 32),
-    -- NULL if the author deleted all they wrote.
+    -- NULL if the author deleted all they wrote, or if it was for one player who
+    -- has left.
     blob       BLOB,
     -- The host's half of a record for one player.
     host_hash  BLOB    CHECK (length(host_hash) = 32),
@@ -141,17 +142,43 @@ CREATE TABLE together_asks (
 ) STRICT;
 CREATE INDEX together_asks_user ON together_asks (user_id);
 
--- Who sent which locked record, so that a report can be believed. Removing a
--- record, ending a story or deleting an account does not remove these.
+-- Who sent which locked message, so that a report can be believed. They stay for
+-- 90 days, or until an ended story is deleted if that is sooner. Removing a message
+-- or deleting an account does not remove these.
 CREATE TABLE together_receipts (
     hash     BLOB    PRIMARY KEY NOT NULL CHECK (length(hash) = 32),
     -- NULL once the account is deleted.
     user_id  BLOB    REFERENCES users (id) ON DELETE SET NULL,
-    kind     TEXT    NOT NULL,
-    last_day INTEGER NOT NULL
+    -- Not a reference, because a story can go before its last day.
+    story    BLOB    NOT NULL CHECK (length(story) = 16),
+    -- Who they were in the story.
+    player   BLOB    NOT NULL CHECK (length(player) = 16),
+    day      INTEGER NOT NULL,
+    last_day INTEGER NOT NULL,
+    -- The admin has dealt with a report, so another one changes nothing.
+    closed   INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1))
 ) STRICT;
+CREATE INDEX together_receipts_story ON together_receipts (story);
 CREATE INDEX together_receipts_user ON together_receipts (user_id);
 CREATE INDEX together_receipts_day ON together_receipts (last_day);
+
+-- Reported messages, until the admin closes the report. Nothing here says who
+-- reported, and the message's key is not kept.
+CREATE TABLE together_reports (
+    id       BLOB    PRIMARY KEY NOT NULL CHECK (length(id) = 16),
+    -- The same for all messages that somebody reported together.
+    report   BLOB    NOT NULL CHECK (length(report) = 16),
+    hash     BLOB    NOT NULL UNIQUE CHECK (length(hash) = 32),
+    -- Who sent it. NULL if they have deleted their account.
+    user_id  BLOB    REFERENCES users (id) ON DELETE SET NULL,
+    sent_day INTEGER NOT NULL,
+    day      INTEGER NOT NULL,
+    -- What the admin gets to see, encrypted with the server secret.
+    content  BLOB    NOT NULL,
+    picture  BLOB
+) STRICT;
+CREATE INDEX together_reports_user ON together_reports (user_id);
+CREATE INDEX together_reports_report ON together_reports (report);
 
 -- What records and pictures take up, for the story and for whoever wrote them.
 -- Each row counts 200 bytes on top, as in a user's own store.
@@ -204,6 +231,8 @@ WHEN OLD.left_day IS NULL AND OLD.user_id IS NOT NULL
      AND (NEW.left_day IS NOT NULL OR NEW.user_id IS NULL)
 BEGIN
     DELETE FROM together_keys WHERE story = NEW.story AND player = NEW.id;
+    -- Their half of what was for them. The host keeps the other one.
+    UPDATE together_records SET blob = NULL WHERE story = NEW.story AND only_for = NEW.id;
     UPDATE together_stories SET waiting = 1 WHERE id = NEW.story;
     UPDATE together_stories SET last_day = (unixepoch() / 86400 + 30) * 86400
     WHERE id = NEW.story AND host = NEW.id AND last_day IS NULL;
@@ -212,4 +241,6 @@ CREATE TRIGGER together_story_ended AFTER UPDATE OF last_day ON together_stories
 WHEN OLD.last_day IS NULL AND NEW.last_day IS NOT NULL
 BEGIN
     DELETE FROM together_links WHERE story = NEW.id;
+    UPDATE together_receipts SET last_day = NEW.last_day
+    WHERE story = NEW.id AND last_day > NEW.last_day;
 END;

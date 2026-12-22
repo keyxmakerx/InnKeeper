@@ -3,8 +3,6 @@
 it chooses, chats do not mix, nothing it reads reaches its log or a file, and
 only InnKeeper's network reaches it. Downloads the model (1 GB) the first time
 and keeps it in the volume innkeeper-director-smoke_director-model.
-
-usage: smoke-director.py [scene-director | scene-director-vulkan]
 """
 
 import json
@@ -15,7 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SERVICE = sys.argv[1] if len(sys.argv) > 1 else "scene-director"
+SERVICE = "scene-director"
 PROJECT = "innkeeper-director-smoke"
 CLIENT = f"{PROJECT}-client"
 MARK = "ZQX"  # in everything we send, and nowhere it may turn up
@@ -30,7 +28,7 @@ def docker(*args, stdin=None, check=True):
 
 
 def compose(*args):
-    return docker("compose", "--project-name", PROJECT, "--profile", SERVICE, *args)
+    return docker("compose", "--project-name", PROJECT, *args)
 
 
 def expect(what, ok):
@@ -131,7 +129,7 @@ def check():
 
 
 os.chdir(Path(__file__).parent.parent)
-os.environ.setdefault("COMPOSE_FILE", "compose.yaml:compose.director.yaml")
+os.environ.setdefault("COMPOSE_FILE", "compose.director.yaml")
 try:
     check()
 finally:

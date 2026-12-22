@@ -284,13 +284,28 @@ impl Visitor {
         Ok(asks.collect())
     }
 
-    /// The link is used up all the same.
+    /// The host says no, or whoever asked takes it back. The link is used up all
+    /// the same.
     pub async fn refuse(&self, ask: &TogetherPlayer) -> Result<(), ApiError> {
-        let (mut db, me) = self.enter(ask.story).await?;
-        me.require_host()?;
-        take_ask(&mut db, me.story, ask.player).await?;
+        let mut db = self.session.write(&self.db).await?;
+        let own: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM together_asks JOIN together_links ON id = link \
+             WHERE story = ? AND player = ? AND user_id = ?)",
+        )
+        .bind(ask.story)
+        .bind(ask.player)
+        .bind(self.session.user)
+        .fetch_one(&mut *db)
+        .await?;
+        if !own {
+            drop(db);
+            let (inside, me) = self.enter(ask.story).await?;
+            me.require_host()?;
+            db = inside;
+        }
+        take_ask(&mut db, ask.story, ask.player).await?;
         db.commit().await?;
-        self.rooms.changed(me.story);
+        self.rooms.changed(ask.story);
         Ok(())
     }
 
@@ -692,6 +707,8 @@ async fn go(db: &mut SqliteConnection, story: Uuid, player: Uuid) -> Result<(), 
 
 /// Deletes the content of all that a player wrote, with its pictures. Their
 /// places stay, and the host's browser signs the removal when it is next open.
+/// Closings stay too: they hold nothing that anybody wrote, and without them
+/// nobody can read what the others did.
 async fn empty_all_by(
     db: &mut SqliteConnection,
     story: Uuid,
@@ -704,7 +721,8 @@ async fn empty_all_by(
         .await?;
     let written: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
         "SELECT id, only_for FROM together_records \
-         WHERE story = ? AND author = ? AND removed = 0 AND blob IS NOT NULL ORDER BY rowid",
+         WHERE story = ? AND author = ? AND kind <> 'closing' AND removed = 0 \
+         AND (blob IS NOT NULL OR host_blob IS NOT NULL) ORDER BY rowid",
     )
     .bind(story)
     .bind(player)

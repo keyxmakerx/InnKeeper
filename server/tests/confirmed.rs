@@ -91,9 +91,9 @@ async fn an_admin_s_change_does_not_outlive_the_session() {
 /// any other way than the one that looks at the session again.
 #[test]
 fn every_confirmed_change_looks_again() {
-    // These change nothing: a question whose answer brings the change, and a
-    // test message to the admin who asks.
-    const ONLY_ASK: [&str; 3] = ["add_start", "test", "start"];
+    // These change nothing: a question whose answer brings the change, a test
+    // message to the admin who asks, and a restore code that waits to be typed back.
+    const ONLY_ASK: [&str; 4] = ["add_start", "test", "start", "new_code"];
     let mut code = String::new();
     common::routes::sources(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),

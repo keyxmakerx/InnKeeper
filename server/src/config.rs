@@ -5,6 +5,13 @@ use std::{
 };
 
 use axum::http::Uri;
+use inn_protocol::Private;
+
+use crate::copies;
+
+/// Where `/admin` listens if it has an address of its own and the settings name no
+/// other place.
+const ADMIN_PORT: u16 = 8081;
 
 /// Settings, all read from environment variables at start.
 #[derive(Debug, Clone)]
@@ -12,11 +19,18 @@ pub struct Config {
     /// `INNKEEPER_BIND`: where the app listens.
     pub bind: SocketAddr,
     /// `INNKEEPER_ADMIN_BIND`: optional separate listener for `/admin`. When
-    /// set, the main listener no longer answers `/admin`.
+    /// set, the main listener no longer answers `/admin`. An admin address of its
+    /// own always gets one.
     pub admin_bind: Option<SocketAddr>,
     /// `INNKEEPER_ORIGIN`: the address people type, such as `https://inn.example`.
     pub origin: String,
-    /// `INNKEEPER_ADMIN_ORIGIN`: the same for `/admin`, if it has its own name.
+    /// Whether the settings name the origin. Otherwise it is the address the
+    /// server was set up at, see [`Config::found_at`].
+    pub origin_set: bool,
+    /// `INNKEEPER_SETUP_CODE`: what a new server asks for before it can be set
+    /// up. Not used again afterwards.
+    pub setup_code: Option<Private<String>>,
+    /// `INNKEEPER_ADMIN_ORIGIN`: the only address for `/admin`, if it has its own.
     pub admin_origin: String,
     /// `INNKEEPER_EXTRA_AI_ORIGINS`: addresses, separated by spaces, that
     /// browsers may call as a user's own AI service, on top of the built-in
@@ -33,6 +47,9 @@ pub struct Config {
     /// local disk, because SQLite's write-ahead log does not work on a network
     /// share.
     pub data_dir: PathBuf,
+    /// `INNKEEPER_BACKUP_DIR`: where the server keeps copies of the database. Best
+    /// on another disk than the database.
+    pub backup_dir: PathBuf,
     /// `INNKEEPER_USER_STORAGE_MB`: how much each user may store, in bytes here.
     pub user_storage: u64,
     /// `INNKEEPER_WEB_DIR`: the built web files.
@@ -42,6 +59,16 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> Result<Self, String> {
         Self::from_lookup(|name| env::var(name).ok())
+    }
+
+    /// Takes over the address that the server was set up at, unless the settings
+    /// name one.
+    pub fn found_at(&mut self, origin: &str) {
+        if !self.origin_set {
+            origin.clone_into(&mut self.origin);
+            // One of its own is accepted only together with `INNKEEPER_ORIGIN`.
+            origin.clone_into(&mut self.admin_origin);
+        }
     }
 
     fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
@@ -60,23 +87,29 @@ impl Config {
         let admin_bind = get("INNKEEPER_ADMIN_BIND")
             .map(|value| address("INNKEEPER_ADMIN_BIND", value))
             .transpose()?;
+        let named = get("INNKEEPER_ORIGIN");
+        let origin_set = named.is_some();
         let origin = origin(
             "INNKEEPER_ORIGIN",
-            &get("INNKEEPER_ORIGIN").unwrap_or_else(|| "http://localhost:8080".into()),
+            &named.unwrap_or_else(|| "http://localhost:8080".into()),
         )?;
         let admin_origin = match get("INNKEEPER_ADMIN_ORIGIN") {
             Some(value) => self::origin("INNKEEPER_ADMIN_ORIGIN", &value)?,
             None => origin.clone(),
         };
 
-        if admin_origin != origin && admin_bind.is_none() {
+        if get("INNKEEPER_ADMIN_ORIGIN").is_some() && !origin_set {
             return Err(
-                "INNKEEPER_ADMIN_ORIGIN differs from INNKEEPER_ORIGIN, so set \
-                 INNKEEPER_ADMIN_BIND too. Otherwise /admin would still answer on the \
-                 public address"
+                "INNKEEPER_ADMIN_ORIGIN is set, so set INNKEEPER_ORIGIN too: the address \
+                 people use for the app"
                     .into(),
             );
         }
+        // The app's listener must not answer for /admin then.
+        let admin_bind = admin_bind.or_else(|| {
+            let apart = admin_origin != origin;
+            apart.then(|| SocketAddr::new(bind.ip(), ADMIN_PORT))
+        });
         let extra_ai_origins = get("INNKEEPER_EXTRA_AI_ORIGINS")
             .unwrap_or_default()
             .split_whitespace()
@@ -107,11 +140,15 @@ impl Config {
             bind,
             admin_bind,
             origin,
+            origin_set,
+            setup_code: get("INNKEEPER_SETUP_CODE").map(Private::from),
             admin_origin,
             extra_ai_origins,
             trusted_proxy,
             secret_file: get("INNKEEPER_SECRET_FILE")
                 .map_or_else(|| data_dir.join("server.secret"), PathBuf::from),
+            backup_dir: get("INNKEEPER_BACKUP_DIR")
+                .map_or_else(|| copies::usual_folder(&data_dir), PathBuf::from),
             data_dir,
             user_storage: u64::from(user_storage) << 20,
             web_dir: get("INNKEEPER_WEB_DIR")
@@ -158,7 +195,7 @@ impl Network {
 }
 
 /// Checks an origin and returns it exactly as a browser would send it.
-fn origin(name: &str, value: &str) -> Result<String, String> {
+pub fn origin(name: &str, value: &str) -> Result<String, String> {
     let problem = || {
         format!(
             "{name} must be an https address with no path, such as https://inn.example \
@@ -240,8 +277,25 @@ mod tests {
     #[test]
     fn a_separate_admin_name_needs_a_separate_listener() {
         let name = ("INNKEEPER_ADMIN_ORIGIN", "https://desk.example");
-        assert!(load(&[name]).is_err());
-        assert!(load(&[name, ("INNKEEPER_ADMIN_BIND", "127.0.0.1:8081")]).is_ok());
+        let app = ("INNKEEPER_ORIGIN", "https://inn.example");
+        let listener = ("INNKEEPER_ADMIN_BIND", "127.0.0.1:8081");
+        let bind = ("INNKEEPER_BIND", "0.0.0.0:8080");
+        let config = load(&[name, app, bind]).unwrap();
+        assert_eq!(config.admin_bind, Some("0.0.0.0:8081".parse().unwrap()));
+        assert_eq!(load(&[app, bind]).unwrap().admin_bind, None);
+        assert!(load(&[name, listener]).is_err(), "where is the app?");
+        assert!(load(&[name, app, listener]).is_ok());
+    }
+
+    #[test]
+    fn an_address_in_the_settings_wins_over_the_one_found() {
+        let mut config = load(&[]).unwrap();
+        config.found_at("https://inn.example");
+        assert_eq!(config.origin, "https://inn.example");
+        assert_eq!(config.admin_origin, "https://inn.example");
+        let mut config = load(&[("INNKEEPER_ORIGIN", "https://other.example")]).unwrap();
+        config.found_at("https://inn.example");
+        assert_eq!(config.origin, "https://other.example");
     }
 
     #[test]
