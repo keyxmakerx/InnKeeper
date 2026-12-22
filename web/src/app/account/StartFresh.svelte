@@ -91,6 +91,7 @@
       You begin again with an empty InnKeeper. What you have now stays, locked, in case you find a way
       in after all.
     </p>
+    <p>If you play in a story with other people, you need a new link to come back to it.</p>
     <div><Button look="danger" onclick={() => (asking = true)}>Start fresh</Button></div>
   </div>
 {:else}
