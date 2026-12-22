@@ -1,6 +1,14 @@
 // @vitest-environment node
-import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeAll, expect, test } from "vitest";
+import { initSync } from "../../wasm/inn_wasm";
 import { playPlain } from "./testing";
+
+beforeAll(() => {
+  const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
+  initSync({ module: readFileSync(file) });
+});
 
 const words = (text: string) => ({ kind: "message" as const, seed: crypto.randomUUID(), content: { text } });
 
@@ -62,22 +70,22 @@ test("an older version never comes back, and nobody writes in somebody else's na
   await expect(tom.write([{ kind: "message", id: id!, content: { text: "mine" } }])).rejects.toThrow();
   const seed = "x";
   const [mine] = await tom.write([{ kind: "message", seed, content: { text: "me" } }]);
-  record.records.set(mine!, { ...record.records.get(mine!)!, author: host.me.player });
-  const again = await letIn("Una", "all");
+  record.records.set(mine!, { ...record.records.get(mine!)!, author: host.player });
+  const again = await letIn("Una", "from the beginning");
   await again.pull();
-  expect(again.get(mine!)?.author).toBe(tom.me.player);
+  expect(again.get(mine!)?.author).toBe(tom.player);
 });
 
 test("what is for one player is given to nobody else, and nobody notices", async () => {
   const { host, letIn, server } = await playPlain();
-  const [tom, una] = [await letIn("Tom"), await letIn("Una", "all")];
+  const [tom, una] = [await letIn("Tom"), await letIn("Una", "from the beginning")];
   await host.write([words("one")]);
   await Promise.all([tom.pull(), una.pull()]);
-  const before = JSON.stringify(await server.as("Una").changes(host.seat.story, 0));
-  await host.write([{ kind: "ledger", seed: "s", only: tom.me.player, content: { secret: "a key in the boot" } }]);
+  const before = JSON.stringify(await server.as("Una").changes({ story: host.seat.story, private: false, since: 0 }));
+  await host.write([{ kind: "ledger", seed: "s", only: tom.player, content: { secret: "a key in the boot" } }]);
   await tom.pull();
   expect(tom.all("ledger")).toMatchObject([{ state: "open", content: { secret: "a key in the boot" } }]);
-  const after = JSON.stringify(await server.as("Una").changes(host.seat.story, 0));
+  const after = JSON.stringify(await server.as("Una").changes({ story: host.seat.story, private: false, since: 0 }));
   expect(after).toBe(before);
   await una.pull();
   expect(una.all("ledger")).toEqual([]);

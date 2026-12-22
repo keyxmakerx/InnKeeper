@@ -64,7 +64,7 @@ export async function ask(
     const blob = toBase64(await together.sealAsk(me, link, opened, { name: called, about: agreed satisfies Agreed }));
     await server.ask({ find: await together.inviteFinder(link), player: player.player, blob });
   } catch (error) {
-    // Without an answer nobody knows whether it arrived. `isIn` finds out.
+    // Without an answer nobody knows whether it arrived. `whereAt` finds out.
     if (!(error instanceof ApiError && error.code === "offline")) await data.remove(book.id);
     throw error;
   }
@@ -75,16 +75,18 @@ export async function ask(
 export const codeFor = ({ link, story, host, me, called }: PlayerBook): Promise<string> =>
   together.codeOf(link, story, host, me, called);
 
-/** Whether the host has opened. */
-export async function isIn(server: Server, book: Bookmark<PlayerBook>): Promise<boolean> {
+/** Whether the host has opened. `gone`: they said no, the link ran out, or this person
+ * is no longer in it. */
+export async function whereAt(server: Server, book: Bookmark<PlayerBook>): Promise<"in" | "waiting" | "gone"> {
   const { story, me, state } = book.now;
-  const found = (await server.list()).some((one) => one.story === story && one.player === me.player);
-  if (found && state === "asking") await book.change((now) => ({ ...now, state: "in", link: "" }));
-  return found;
+  const { stories, asked } = await server.list();
+  if (!stories.some((one) => one.story === story && one.player === me.player)) return asked.includes(me.player) ? "waiting" : "gone";
+  if (state === "asking") await book.change((now) => ({ ...now, state: "in", link: "" }));
+  return "in";
 }
 
-/** Leaves at once. `forget` also takes away everything this person wrote. */
-export async function leave(server: Server, book: Bookmark<PlayerBook>, forget: boolean): Promise<void> {
-  await server.leave(book.now.story, forget);
+/** Leaves at once. `erase` also takes away everything this person wrote. */
+export async function leave(server: Server, book: Bookmark<PlayerBook>, erase: boolean): Promise<void> {
+  await server.leave({ story: book.now.story, erase });
   await book.change((now) => ({ ...now, state: "out" }));
 }

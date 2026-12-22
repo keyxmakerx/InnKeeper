@@ -2,25 +2,31 @@ import type { AskToJoin } from "../../../protocol/AskToJoin";
 import type { HandedKey } from "../../../protocol/HandedKey";
 import type { JoinAsk } from "../../../protocol/JoinAsk";
 import type { PlayerList } from "../../../protocol/PlayerList";
+import type { TogetherInfo } from "../../../protocol/TogetherInfo";
+import type { TogetherNews } from "../../../protocol/TogetherNews";
+import type { TogetherRecord } from "../../../protocol/TogetherRecord";
 import type { TogetherState } from "../../../protocol/TogetherState";
+import type { TogetherWrite } from "../../../protocol/TogetherWrite";
 import { ApiError } from "../../data";
-import { fromBase64 } from "../../vault";
-import type { Info, News, Server, WireRecord } from "../parts";
-import { findHash, pretendKeys } from "./keys";
+import { fromBase64, toBase64, vaultOf } from "../../vault";
+import type { Server } from "../parts";
 
 interface Seat {
   account: string;
   player: string;
   handed: HandedKey[];
+  /** The newest record for this player alone. */
+  latest: number;
 }
 
 interface Link {
   id: string;
   hash: string;
   blob: string;
-  used: boolean;
-  stopped: boolean;
 }
+
+/** `forHost`: the same, locked for the host. */
+type Row = TogetherRecord & { vault: string | null; forHost: string | null; hostSeq: number };
 
 interface Kept {
   id: string;
@@ -31,18 +37,25 @@ interface Kept {
   seats: Seat[];
   links: Link[];
   asks: (JoinAsk & { account: string })[];
-  left: string[];
   /** Newest state of each, by id. */
-  records: Map<string, WireRecord>;
+  records: Map<string, Row>;
+  /** The numbers of what everybody gets, and of what the host gets for one player. */
   seq: number;
+  hostSeq: number;
+  lastMessage: number;
   writing: Set<string>;
-  here: Map<string, number>;
+  goesOn: boolean;
+  /** Tabs that listen, with whose they are. */
+  tabs: Map<string, string>;
   plays: string | null;
   listeners: Set<() => void>;
 }
 
 const LAST_DAY = Math.floor(Date.now() / 86_400_000) * 86_400 + 7 * 86_400;
 const MOST = 6;
+
+const hashOf = async (base64: string): Promise<string> =>
+  toBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", fromBase64(base64))));
 
 /**
  * Stands in for the server in tests, with everybody's story in one place. It
@@ -58,7 +71,9 @@ export class PretendServer {
   /** Everything that an account was ever given. */
   readonly given: { account: string; what: unknown }[] = [];
   /** Changes that an account is not told of. */
-  hide: (account: string, record: WireRecord) => WireRecord | undefined = (_account, record) => record;
+  hide: (account: string, record: TogetherRecord) => TogetherRecord | undefined = (_account, record) => record;
+
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly page = 3) {}
 
@@ -67,14 +82,17 @@ export class PretendServer {
   }
 
   as(account: string): Server {
-    const call = <T>(name: string, what: unknown, answer: () => T): Promise<T> =>
-      Promise.resolve().then(() => {
-        if (this.offline.has(account)) throw new ApiError("offline");
-        this.sent.push({ account, call: name, what: structuredClone(what) });
-        const given = structuredClone(answer());
-        this.given.push({ account, what: given });
-        return given;
-      });
+    const call = async <T>(name: string, what: unknown, answer: () => T | Promise<T>): Promise<T> => {
+      await Promise.resolve();
+      if (this.offline.has(account)) throw new ApiError("offline");
+      this.sent.push({ account, call: name, what: structuredClone(what) });
+      // One after another, as in one database.
+      const done = this.queue.then(answer);
+      this.queue = done.catch(() => undefined);
+      const given = structuredClone(await done);
+      this.given.push({ account, what: given });
+      return given;
+    };
     const seat = (id: string): { story: Kept; seat: Seat; isHost: boolean } => {
       const story = this.stories.get(id);
       const mine = story?.seats.find((one) => one.account === account);
@@ -83,11 +101,11 @@ export class PretendServer {
     };
     const asHost = (id: string): Kept => {
       const { story, isHost } = seat(id);
-      if (!isHost) throw new ApiError("not_found");
+      if (!isHost) throw new ApiError("forbidden");
       return story;
     };
-    const infoOf = (id: string): Info => {
-      const { story, seat: mine, isHost } = seat(id);
+    const infoOf = (id: string): TogetherInfo => {
+      const { story, seat: mine } = seat(id);
       return {
         story: story.id,
         player: mine.player,
@@ -95,40 +113,86 @@ export class PretendServer {
         state: story.state,
         vault: story.vault,
         players: story.players,
+        still_in: story.seats.map(({ player }) => player),
         handed: mine.handed,
         last_day: story.state === "ended" ? LAST_DAY : null,
-        ...(isHost && { left: story.left }),
       };
     };
-    const linkBy = (find: string) => {
-      const hash = findHash(find);
+    const linkBy = async (find: string) => {
+      const hash = await hashOf(find);
       for (const story of this.stories.values()) {
-        const link = story.links.find((one) => one.hash === hash && !one.used && !one.stopped);
-        if (link) return { story, link };
+        const link = story.links.find((one) => one.hash === hash);
+        const asked = link && story.asks.find((one) => one.link === link.id);
+        if (link && story.state !== "ended" && (!asked || asked.account === account)) return { story, link, asked };
       }
       throw new ApiError("not_found");
     };
-    /** The host's list has to follow the one that is there. */
-    const replace = (story: Kept, players: PlayerList) => {
-      if (players.number <= story.players.number) throw new ApiError("conflict");
+    const replace = (story: Kept, replaces: number, players: PlayerList) => {
+      if (replaces !== story.players.number || players.number <= replaces) throw new ApiError("conflict");
       story.players = players;
     };
+    const admit = (story: Kept, player: string) => {
+      const asked = story.asks.find((one) => one.player === player);
+      if (!asked) throw new ApiError("not_found");
+      if (story.seats.length >= MOST) throw new ApiError("too_large");
+      story.asks = story.asks.filter((one) => one !== asked);
+      story.links = story.links.filter(({ id }) => id !== asked.link);
+      story.seats.push({ account: asked.account, player, handed: [], latest: 0 });
+    };
     const hand = (story: Kept, handed: HandedKey[]) => {
-      for (const one of handed) story.seats.find(({ player }) => player === one.player)?.handed.push(one);
+      for (const one of handed) story.seats.find(({ player }) => player === one.player)!.handed.push(one);
     };
     const cutOff = (story: Kept, player: string) => {
+      if (!story.seats.some((one) => one.player === player)) throw new ApiError("not_found");
       story.seats = story.seats.filter((one) => one.player !== player);
       story.writing.delete(player);
-      story.left.push(player);
       if (story.state === "open") story.state = "waits_for_host";
       this.tell(story);
+    };
+    const erase = (story: Kept, player: string) => {
+      for (const one of story.records.values()) {
+        if (one.author !== player || one.blob === null || one.removed) continue;
+        story.records.set(one.id, { ...one, blob: null, forHost: null, version: one.version + 1, ...next(story, one.only) });
+      }
+    };
+    const next = (story: Kept, only: string | null): { seq: number; hostSeq: number } => {
+      if (only === null) return { seq: ++story.seq, hostSeq: 0 };
+      const whose = story.seats.find(({ player }) => player === only);
+      return { seq: whose ? ++whose.latest : 0, hostSeq: ++story.hostSeq };
+    };
+    const put = async (story: Kept, mine: Seat, isHost: boolean, one: TogetherWrite) => {
+      const known = story.records.get(one.id);
+      if (known && known.author !== mine.player && !(isHost && one.removes)) throw new ApiError("forbidden");
+      if (known?.removed || (known?.version ?? 0) !== one.base_version) throw new ApiError("conflict");
+      if (known && (known.kind !== one.kind || known.only !== one.only)) throw new ApiError("bad_request");
+      if (known && known.vault !== null && known.vault !== story.vault && one.kind === "message" && !one.removes) throw new ApiError("forbidden");
+      const { seq, hostSeq } = next(story, one.only);
+      story.records.set(one.id, {
+        id: one.id, kind: one.kind, author: known?.author ?? mine.player, only: one.only, version: one.base_version + 1,
+        place: known?.place ?? seq, seq, hostSeq, removed: one.removes, hash: await hashOf(one.blob),
+        blob: one.blob, forHost: one.for_host, vault: one.only === null ? story.vault : null,
+      });
+      if (one.kind === "message" && !known) story.lastMessage = seq;
+    };
+    const mayWrite = ({ kind, only }: TogetherWrite, mine: Seat, isHost: boolean): boolean => {
+      if (kind === "message") return only === null;
+      if (kind === "wish") return !isHost && only === null;
+      if (kind === "persona" || kind === "yes") return !isHost && only === mine.player;
+      if (kind === "story") return isHost && only === null;
+      return kind !== "closing" && isHost && only !== mine.player;
+    };
+    const checkVault = async ({ only, blob, for_host }: TogetherWrite, vault: string) => {
+      if ((only === null) !== (for_host === null)) throw new ApiError("bad_request");
+      if (only === null && (await vaultOf(fromBase64(blob))) !== vault) throw new ApiError("bad_request");
     };
 
     return {
       list: () =>
-        call("list", null, () =>
-          [...this.stories.values()].filter(({ seats }) => seats.some((one) => one.account === account)).map(({ id }) => infoOf(id)),
-        ),
+        call("list", null, () => ({
+          stories: [...this.stories.values()].filter(({ seats }) => seats.some((one) => one.account === account)).map(({ id }) => infoOf(id)),
+          asked: [...this.stories.values()].flatMap(({ asks }) => asks.filter((one) => one.account === account).map(({ player }) => player)),
+          left: [],
+        })),
       start: (what) =>
         call("start", what, () => {
           this.stories.set(what.story, {
@@ -137,156 +201,156 @@ export class PretendServer {
             state: "open",
             vault: what.vault,
             players: what.players,
-            seats: [{ account, player: what.player, handed: [] }],
+            seats: [{ account, player: what.player, handed: [], latest: 0 }],
             links: [],
             asks: [],
-            left: [],
             records: new Map(),
             seq: 0,
+            hostSeq: 0,
+            lastMessage: 0,
             writing: new Set(),
-            here: new Map(),
+            goesOn: false,
+            tabs: new Map(),
             plays: null,
             listeners: new Set(),
           });
           return infoOf(what.story);
         }),
-      changes: (id, since) =>
-        call("changes", { id, since }, () => {
-          const { story, seat: mine, isHost } = seat(id);
+      changes: (query) =>
+        call("changes", query, () => {
+          const { story, seat: mine, isHost } = seat(query.story);
+          const has = (vault: string | null) => isHost || mine.handed.some((one) => one.vault === vault);
           const all = [...story.records.values()]
-            .filter(({ seq, only }) => seq > since && (only === null || isHost || only === mine.player))
+            .filter(({ only, vault }) => (query.private ? only !== null && (isHost || only === mine.player) : only === null && has(vault)))
+            .map(({ vault: _, forHost, hostSeq, ...one }): TogetherRecord =>
+              query.private && isHost ? { ...one, blob: forHost, seq: hostSeq, place: hostSeq } : one,
+            )
+            .filter(({ seq }) => seq > query.since)
             .sort((a, b) => a.seq - b.seq);
           const records = all.slice(0, this.page);
           return {
             records: records.flatMap((one) => this.hide(account, one) ?? []),
             next: all.length > records.length ? records.at(-1)!.seq : null,
-            // Nobody learns that there is something for somebody else alone.
-            latest: Math.max(since, all.at(-1)?.seq ?? 0),
+            latest: latestOf(story, mine, isHost)[query.private ? "private" : "latest"],
           };
         }),
       write: (batch) =>
-        call("write", batch, () => {
+        call("write", batch, async () => {
           const { story, seat: mine, isHost } = seat(batch.story);
-          if (story.state !== "open") throw new ApiError("conflict");
-          const newest = Math.max(0, ...[...story.records.values()].filter(({ kind }) => kind === "message").map(({ place }) => place));
-          const isNewMessage = batch.writes.some(({ kind, base_version }) => kind === "message" && base_version === 0);
-          if (isNewMessage && newest > batch.seen) throw new ApiError("conflict");
+          if (story.state !== "open" || batch.vault !== story.vault) throw new ApiError("story_closed");
           for (const one of batch.writes) {
-            const known = story.records.get(one.id);
-            if ((known?.version ?? 0) !== one.base_version) throw new ApiError("conflict");
-            const vault = one.only === null && one.blob ? pretendKeys.vaultOf(fromBase64(one.blob)) : story.vault;
-            if (vault !== story.vault) throw new ApiError("conflict");
-            if (!isHost && !["message", "persona", "wish"].includes(one.kind)) throw new ApiError("forbidden");
-            if (known && !isHost && known.author !== mine.player) throw new ApiError("forbidden");
+            await checkVault(one, batch.vault);
+            if (!one.removes && !mayWrite(one, mine, isHost)) throw new ApiError("forbidden");
           }
-          const written = batch.writes.map((one): WireRecord => {
-            const known = story.records.get(one.id);
-            const seq = ++story.seq;
-            return {
-              id: one.id,
-              kind: one.kind,
-              only: one.only,
-              author: known?.author ?? mine.player,
-              version: one.base_version + 1,
-              seq,
-              place: known?.place ?? seq,
-              blob: one.blob,
-            };
-          });
-          for (const one of written) story.records.set(one.id, one);
+          const isNewMessage = batch.writes.some(({ kind, base_version }) => kind === "message" && base_version === 0);
+          if (isNewMessage && batch.seen !== story.lastMessage) throw new ApiError("conflict");
+          // All of them or none.
+          const before = { records: new Map(story.records), lastMessage: story.lastMessage };
+          try {
+            for (const one of batch.writes) await put(story, mine, isHost, one);
+          } catch (error) {
+            Object.assign(story, before);
+            throw error;
+          }
           this.tell(story);
-          return written;
         }),
-      news: (id, signal, window) => this.newsFor(() => seat(id), account, signal, window),
-      writing: (id, writing) =>
-        call("writing", { id, writing }, () => {
-          const { story, seat: mine } = seat(id);
-          if (writing) story.writing.add(mine.player);
+      news: ({ story, tab }, signal) => this.newsFor(() => seat(story), account, signal, tab),
+      doing: (what) =>
+        call("doing", what, () => {
+          const { story, seat: mine, isHost } = seat(what.story);
+          if (what.what === "playing" && !isHost) throw new ApiError("forbidden");
+          if (what.what === "playing") story.goesOn = what.on;
+          else if (what.on) story.writing.add(mine.player);
           else story.writing.delete(mine.player);
           this.tell(story);
         }),
-      play: (id, window, take) =>
-        call("play", { id, window, take }, () => {
+      play: ({ story: id, tab, take }) =>
+        call("play", { id, tab, take }, () => {
           const story = asHost(id);
-          if (story.plays === null || take) story.plays = window;
+          if (!story.tabs.has(tab)) throw new ApiError("not_found");
+          if (story.plays !== null && story.plays !== tab && !take) throw new ApiError("conflict");
+          story.plays = tab;
           this.tell(story);
-          return story.plays === window;
         }),
       newLink: ({ story: id, find_hash, blob }) =>
         call("newLink", { id, find_hash, blob }, () => {
-          const link: Link = { id: crypto.randomUUID(), hash: find_hash, blob, used: false, stopped: false };
+          const link: Link = { id: crypto.randomUUID(), hash: find_hash, blob };
           asHost(id).links.push(link);
           return { id: link.id, last_day: LAST_DAY, used: false };
         }),
       links: (id) =>
-        call("links", id, () =>
-          asHost(id).links.filter(({ stopped }) => !stopped).map((one) => ({ id: one.id, last_day: LAST_DAY, used: one.used })),
-        ),
-      stopLink: (id, link) =>
-        call("stopLink", { id, link }, () => {
-          for (const one of asHost(id).links) if (one.id === link) one.stopped = true;
+        call("links", id, () => {
+          const { links, asks } = asHost(id);
+          return links.map((one) => ({ id: one.id, last_day: LAST_DAY, used: asks.some(({ link }) => link === one.id) }));
         }),
-      openLink: (find) => call("openLink", null, () => linkBy(find).link.blob),
+      stopLink: ({ story: id, id: link }) =>
+        call("stopLink", { id, link }, () => {
+          const story = asHost(id);
+          story.links = story.links.filter((one) => one.id !== link);
+          story.asks = story.asks.filter((one) => one.link !== link);
+        }),
+      openLink: (find) => call("openLink", null, async () => (await linkBy(find)).link.blob),
       ask: ({ find, player, blob }: AskToJoin) =>
-        call("ask", { player, blob }, () => {
-          const { story, link } = linkBy(find);
-          if (story.state === "ended") throw new ApiError("not_found");
-          if (story.seats.some((one) => one.account === account)) throw new ApiError("conflict");
-          link.used = true;
+        call("ask", { player, blob }, async () => {
+          const { story, link, asked } = await linkBy(find);
+          if (asked?.player === player) return;
+          if (asked || story.seats.some((one) => one.account === account)) throw new ApiError("conflict");
           story.asks.push({ link: link.id, player, blob, account });
           this.tell(story);
         }),
-      asks: (id) =>
-        call("asks", id, () => asHost(id).asks.map(({ link, player, blob }) => ({ link, player, blob }))),
-      refuse: (id, player) =>
+      asks: (id) => call("asks", id, () => asHost(id).asks.map(({ link, player, blob }) => ({ link, player, blob }))),
+      refuse: ({ story: id, player }) =>
         call("refuse", { id, player }, () => {
           const story = asHost(id);
-          story.asks = story.asks.filter((one) => one.player !== player);
+          const asked = story.asks.find((one) => one.player === player);
+          story.links = story.links.filter((one) => one.id !== asked?.link);
+          story.asks = story.asks.filter((one) => one !== asked);
           this.tell(story);
         }),
       letIn: (what) =>
         call("letIn", what, () => {
           const story = asHost(what.story);
-          const asked = story.asks.find((one) => one.player === what.player);
-          if (!asked || story.state !== "open") throw new ApiError("not_found");
-          if (story.seats.length >= MOST) throw new ApiError("too_large");
-          replace(story, what.players);
-          story.asks = story.asks.filter((one) => one !== asked);
-          story.seats.push({ account: asked.account, player: asked.player, handed: [] });
+          if (story.state !== "open") throw new ApiError("story_closed");
+          if (!what.handed.some(({ vault }) => vault === story.vault)) throw new ApiError("bad_request");
+          replace(story, what.replaces, what.players);
+          admit(story, what.player);
           hand(story, what.handed);
           this.tell(story);
           return infoOf(what.story);
         }),
-      takeOut: (id, player) =>
+      newKey: (what) =>
+        call("newKey", what, async () => {
+          const story = asHost(what.story);
+          if (story.state === "ended") throw new ApiError("story_closed");
+          if (what.seen !== story.lastMessage) throw new ApiError("conflict");
+          const own = story.seats.find((one) => one.account === account)!;
+          for (const one of what.closing) {
+            await checkVault(one, story.vault);
+            await put(story, own, true, one);
+          }
+          replace(story, what.replaces, what.players);
+          if (what.lets_in !== null) admit(story, what.lets_in);
+          const others = story.seats.filter(({ player }) => player !== story.host).map(({ player }) => player);
+          if (others.sort().join() !== what.handed.map(({ player }) => player).sort().join()) throw new ApiError("conflict");
+          hand(story, what.handed);
+          Object.assign(story, { vault: what.vault, state: "open", lastMessage: 0 });
+          this.tell(story);
+          return infoOf(what.story);
+        }),
+      takeOut: ({ story: id, player }) =>
         call("takeOut", { id, player }, () => {
           const story = asHost(id);
           if (player === story.host) throw new ApiError("forbidden");
           cutOff(story, player);
         }),
-      leave: (id, forget) =>
-        call("leave", { id, forget }, () => {
-          const { story, seat: mine, isHost } = seat(id);
-          if (isHost) throw new ApiError("forbidden");
-          if (forget) {
-            for (const one of story.records.values()) {
-              if (one.author !== mine.player || one.blob === null) continue;
-              story.records.set(one.id, { ...one, blob: null, version: one.version + 1, seq: ++story.seq });
-            }
-          }
+      leave: (what) =>
+        call("leave", what, () => {
+          const { story, seat: mine, isHost } = seat(what.story);
+          if (isHost && story.state !== "ended") throw new ApiError("forbidden");
+          if (what.erase) erase(story, mine.player);
           cutOff(story, mine.player);
         }),
-      newKey: (what) =>
-        call("newKey", what, () => {
-          const story = asHost(what.story);
-          if (story.state === "ended") throw new ApiError("not_found");
-          replace(story, what.players);
-          story.vault = what.vault;
-          story.state = "open";
-          story.left = [];
-          hand(story, what.handed);
-          this.tell(story);
-          return infoOf(what.story);
-        }),
+      erase: ({ story: id, player }) => call("erase", { id, player }, () => erase(seat(id).story, player)),
       end: (id) =>
         call("end", id, () => {
           const story = asHost(id);
@@ -300,29 +364,30 @@ export class PretendServer {
     find: () => { story: Kept; seat: Seat; isHost: boolean },
     account: string,
     signal: AbortSignal,
-    window?: string,
-  ): AsyncGenerator<News> {
+    tab: string,
+  ): AsyncGenerator<TogetherNews> {
     if (this.offline.has(account)) throw new ApiError("offline");
     const { story, seat: mine, isHost } = find();
     let wake = () => {};
     const listener = () => wake();
     story.listeners.add(listener);
     signal.addEventListener("abort", listener);
-    story.here.set(mine.player, (story.here.get(mine.player) ?? 0) + 1);
+    story.tabs.set(tab, mine.player);
     this.tell(story);
     try {
       let last = "";
       while (!signal.aborted) {
         if (this.offline.has(account)) throw new ApiError("offline");
         if (!story.seats.includes(mine)) throw new ApiError("not_found");
-        const news: News = {
-          latest: Math.max(0, ...[...story.records.values()].filter(({ only }) => only === null || isHost || only === mine.player).map(({ seq }) => seq)),
+        const news: TogetherNews = {
+          ...latestOf(story, mine, isHost),
           state: story.state,
           players: story.players.number,
           asks: isHost ? story.asks.length : 0,
-          here: [...story.here.keys()],
+          here: [...new Set(story.tabs.values())],
           writing: [...story.writing],
-          ...(isHost && { plays: story.plays }),
+          goes_on: story.goesOn,
+          plays: isHost ? story.plays : null,
         };
         const next = JSON.stringify(news);
         const changed = new Promise<void>((done) => (wake = done));
@@ -335,12 +400,15 @@ export class PretendServer {
       }
     } finally {
       story.listeners.delete(listener);
-      const left = (story.here.get(mine.player) ?? 1) - 1;
-      if (left > 0) story.here.set(mine.player, left);
-      else story.here.delete(mine.player);
-      story.writing.delete(mine.player);
-      if (window !== undefined && story.plays === window) story.plays = null;
+      story.tabs.delete(tab);
+      if (![...story.tabs.values()].includes(mine.player)) story.writing.delete(mine.player);
+      if (story.plays === tab) story.plays = null;
       this.tell(story);
     }
   }
 }
+
+const latestOf = (story: Kept, mine: Seat, isHost: boolean): Pick<TogetherNews, "latest" | "private"> => ({
+  latest: story.seq,
+  private: isHost ? story.hostSeq : mine.latest,
+});

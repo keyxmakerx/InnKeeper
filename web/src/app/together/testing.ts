@@ -1,85 +1,83 @@
+import { webcrypto } from "node:crypto";
 import type { SavedMessage } from "../../protocol/SavedMessage";
-import { newPersona } from "../characters/personas";
-import { playInn, pretendData } from "../chat/testing";
 import type { ServiceRef } from "../../protocol/ServiceRef";
+import { newPersona } from "../characters/personas";
+import type { Story } from "../chat/story.svelte";
+import { playInn, pretendData } from "../chat/testing";
 import type { Data } from "../data";
-import { toBase64 } from "../vault";
-import { Bookmark, type HostBook, type PlayerBook } from "./book";
-import { Desk, openTable } from "./desk";
+import { OpenVault } from "../vault/vault";
+import { Desk, type NewTable, openTable, type Since } from "./desk";
 import { HostStore } from "./host";
-import { ask, readInvite } from "./join";
-import type { Agreed, Member, Players, PlayerSecrets } from "./parts";
+import { ask, readInvite, whereAt } from "./join";
+import type { Invitation } from "./parts";
 import { PlayerStore } from "./player";
-import { pretendKeys as keys } from "./pretend/keys";
-import { pretendRules as rules, useTemplate } from "./pretend/rules";
 import { PretendServer } from "./pretend/server";
 import { Shared } from "./shared";
 
-/** Opens the inn story to Tom and Una, with a pretend server, keys and AI. */
-export async function playTogether(answers: Parameters<typeof playInn>[0] = [], names = ["Tom", "Una"]) {
-  const inn = await playInn(answers);
-  const { data, model, playing } = inn;
-  const chat = playing.story.saved!;
-  useTemplate(chat);
-  const server = new PretendServer();
-  const story = crypto.randomUUID();
-  const make = async () => ({ player: crypto.randomUUID(), ...(await keys.newPlayer()) });
-  const host = await make();
-  const others = await Promise.all(names.map(async (name) => ({ name, ...(await make()) })));
-  const first = keys.newStoryKey();
-  const me = await keys.usePlayer(host, host.secrets);
-  const listOf = (number: number, who: { player: string; keys: Member["keys"] }[]): Omit<Players, "hash"> => ({
-    story,
-    host: host.player,
-    number,
-    players: who.map((one) => ({ id: one.player, keys: one.keys, vaults: [first.vault] })),
-    vaults: [{ id: first.vault, start: START }],
-  });
-  const START = keys.newStart();
-  const sealed = async (number: number, who: Parameters<typeof listOf>[1]) => ({
-    number,
-    blob: toBase64(await keys.sealPlayers(first, listOf(number, who), me)),
-  });
-  await server.as("host").start({ story, vault: first.vault, player: host.player, players: await sealed(1, [host]) });
-  const record = server.stories.get(story)!;
-  record.players = await sealed(2, [host, ...others]);
-  for (const { name, player, keys: its } of others) {
-    const blob = toBase64(await keys.hand([first], story, 2, { player, keys: its }, me));
-    record.seats.push({ account: name, player, handed: [{ player, vault: first.vault, blob }] });
-  }
-
-  const seat = ({ player, keys: its, secrets }: { player: string; keys: Member["keys"]; secrets: PlayerSecrets }) => ({
-    story, player, keys: its, secrets, host: { player: host.player, keys: host.keys }, list: null, story_keys: [],
-  });
-  const describe = (service: ServiceRef) => ({ name: "own" in service ? "Attic" : "House", local: true });
-  const agreed: Agreed = { services: [await keys.ownId(story, host.keys, `service/${JSON.stringify(model.ref.service)}`)], explicit: false };
-
-  const hostBook = await Bookmark.create<HostBook>(data, {
-    ...seat(host), story_keys: [first], role: "host", chat: chat.id, from: null, so_far: "", explicit: false, wants_explicit: false,
-    wanted: [], met: [], taken: 0, links: [],
-    people: others.map(({ player, name, keys: its }) => ({ player, name, member: { player, keys: its }, vaults: [first.vault], agreed, persona: null, gone: false })),
-  });
-  const shared = await Shared.open(keys, server.as("host"), hostBook.now, hostBook.remember);
-  const store = new HostStore({ data, book: hostBook, shared, rules, describe, plays: () => true });
-
-  const join = async (name: string, own = pretendData()) => {
-    const who = others.find((one) => one.name === name)!;
-    const book = await Bookmark.create<PlayerBook>(own.data, {
-      ...seat(who), role: "player", name: "The inn", state: "in", called: name, link: "",
-      terms: { services: [], explicit: false }, agreed, persona: { ...newPersona(name, `${name} wears a hat.`), age: 30 },
-    });
-    const its = await Shared.open(keys, server.as(name), book.now, book.remember);
-    const table = await PlayerStore.open(own.data, book, its, rules);
-    await its.pull();
-    await table.bring();
-    return { name, book, shared: its, store: table, own, player: who.player };
-  };
-  const desk = new Desk(keys, server.as("host"), hostBook, shared);
-  return { ...inn, desk, server, record, shared, store, book: hostBook, join, host, story, first, agreed, describe };
+/** Somebody's own vault, which only has to lock. */
+async function anyVault(): Promise<OpenVault> {
+  if (!crypto.subtle) Object.defineProperty(globalThis, "crypto", { value: webcrypto });
+  const mac: HmacKeyGenParams = { name: "HMAC", hash: "SHA-256" };
+  const browser = await crypto.subtle.generateKey(mac, false, ["sign"]);
+  const session = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["wrapKey", "unwrapKey"]);
+  return new OpenVault(crypto.randomUUID(), { browser, session });
 }
 
-type Table = Awaited<ReturnType<typeof playTogether>>;
-export type Guest = Awaited<ReturnType<Table["join"]>>;
+export const personaOf = (name: string, age: number | null = 30) => ({ ...newPersona(name, `${name} wears a hat.`), age });
+const TITLE = "The inn at the ford";
+
+/** The inn story, opened to others with a pretend server. */
+export async function openInn(answers: Parameters<typeof playInn>[0] = [], before: (own: Story) => Promise<Partial<NewTable>> = async () => ({})) {
+  const inn = await playInn(answers);
+  const { data, playing } = inn;
+  const { story: own } = playing;
+  const more = await before(own);
+  const server = new PretendServer();
+  const vault = await anyVault();
+  const what: NewTable = { chat: own.id, from: null, opened: own.saved!.newest, so_far: "", explicit: false, ...more };
+  const book = await openTable(data, server.as("host"), vault, what);
+  const shared = await Shared.open(server.as("host"), book.now, vault, book.remember);
+  const desk = new Desk(server.as("host"), vault, book, shared);
+  const describe = (service: ServiceRef) => ({ name: "own" in service ? "Attic" : "House", local: true });
+  const store = new HostStore({ data, book, shared, describe, plays: () => true });
+  await store.meet();
+  const says = async (): Promise<Invitation> => ({
+    name: TITLE,
+    services: await Promise.all(own.saved!.readers.map((one) => store.show(one))),
+    explicit: what.explicit,
+  });
+  const record = server.stories.get(book.now.story)!;
+
+  /** Somebody opens a link and asks. */
+  const knock = async (name: string, age: number | null = 30) => {
+    const { link } = await desk.invite(`for ${name}`, await says());
+    const mine = pretendData();
+    const at = { own: mine, vault: await anyVault(), server: server.as(name) };
+    const invite = await readInvite(at.server, link);
+    return { ...at, invite, book: await ask(mine.data, at.server, at.vault, invite, name, personaOf(name, age)) };
+  };
+  type Knocked = Omit<Awaited<ReturnType<typeof knock>>, "invite">;
+  /** Opens the story on one of a player's devices. */
+  const sitDown = async (name: string, at: Knocked) => {
+    const its = await Shared.open(at.server, at.book.now, at.vault, at.book.remember);
+    const table = new PlayerStore(at.own.data, at.book, its);
+    await its.pull();
+    await table.bring();
+    return { ...at, name, shared: its, store: table, player: its.player };
+  };
+  const join = async (name: string, since: Since = "from the beginning") => {
+    const at = await knock(name);
+    const who = (await desk.knocks()).find((one) => one.name === name)!;
+    await desk.letIn(who, since);
+    await store.meet();
+    if ((await whereAt(at.server, at.book)) !== "in") throw new Error(`${name} is not in`);
+    return sitDown(name, at);
+  };
+  return { ...inn, own, vault, server, book, shared, desk, store, record, says, knock, sitDown, join, story: book.now.story };
+}
+
+export type Inn = Awaited<ReturnType<typeof openInn>>;
+export type Guest = Awaited<ReturnType<Inn["join"]>>;
 
 /** What somebody's screen shows, as "name: words". */
 export async function reads(store: { list: Data["list"] }, chat: { id: string; newest: string | null }): Promise<string[]> {
@@ -92,27 +90,27 @@ export async function reads(store: { list: Data["list"] }, chat: { id: string; n
   return lines;
 }
 
-
 /** A shared story without anything to play in it: only its records. */
 export async function playPlain() {
   const server = new PretendServer();
-  const nowhere = pretendData().data;
-  const book = await openTable(nowhere, { keys, server: server.as("host") }, { chat: crypto.randomUUID(), from: null, so_far: "", explicit: false });
-  const host = await Shared.open(keys, server.as("host"), book.now, book.remember);
-  const desk = new Desk(keys, server.as("host"), book, host);
-  const letIn = async (name: string, how: "all" | "now" = "now") => {
-    const doors = { keys, server: server.as(name) };
+  const vault = await anyVault();
+  const what = { chat: crypto.randomUUID(), from: null, opened: null, so_far: "", explicit: false };
+  const book = await openTable(pretendData().data, server.as("host"), vault, what);
+  const host = await Shared.open(server.as("host"), book.now, vault, book.remember);
+  const desk = new Desk(server.as("host"), vault, book, host);
+  const letIn = async (name: string, since: Since = "from here on") => {
+    const own = await anyVault();
     const { link } = await desk.invite(name, { name: "", services: [], explicit: false });
-    const own = pretendData().data;
-    const { book: its } = await ask(own, doors, await readInvite(doors, link), name, newPersona(name, ""), { services: [], explicit: false });
+    const its = await ask(pretendData().data, server.as(name), own, await readInvite(server.as(name), link), name, personaOf(name));
     const who = (await desk.knocks()).find((one) => one.name === name)!;
-    await desk.letIn(who, how === "all" ? "from the beginning" : "from here on");
-    return Shared.open(keys, doors.server, its.now, its.remember);
+    await desk.letIn(who, since);
+    return Shared.open(server.as(name), its.now, own, its.remember);
   };
+  const record = server.stories.get(host.seat.story)!;
   /** A new key, as when somebody has left. */
   const rekey = async () => {
-    server.stories.get(host.seat.story)!.state = "waits_for_host";
+    record.state = "waits_for_host";
     await desk.mend();
   };
-  return { server, host, desk, letIn, rekey, record: server.stories.get(host.seat.story)! };
+  return { server, host, desk, letIn, rekey, record };
 }

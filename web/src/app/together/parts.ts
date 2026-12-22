@@ -5,60 +5,56 @@
 import type { AskToJoin } from "../../protocol/AskToJoin";
 import type { JoinAsk } from "../../protocol/JoinAsk";
 import type { JoinLinkInfo } from "../../protocol/JoinLinkInfo";
+import type { LeaveTogether } from "../../protocol/LeaveTogether";
 import type { LedgerChange } from "../../protocol/LedgerChange";
 import type { LetIn } from "../../protocol/LetIn";
+import type { ListenTogether } from "../../protocol/ListenTogether";
 import type { NewJoinLink } from "../../protocol/NewJoinLink";
 import type { NewTogetherKey } from "../../protocol/NewTogetherKey";
+import type { NowDoing } from "../../protocol/NowDoing";
+import type { PlayHere } from "../../protocol/PlayHere";
 import type { StartTogether } from "../../protocol/StartTogether";
+import type { StopJoinLink } from "../../protocol/StopJoinLink";
 import type { TogetherBatch } from "../../protocol/TogetherBatch";
 import type { TogetherCast } from "../../protocol/TogetherCast";
 import type { TogetherInfo } from "../../protocol/TogetherInfo";
+import type { TogetherList } from "../../protocol/TogetherList";
 import type { TogetherMessage } from "../../protocol/TogetherMessage";
 import type { TogetherNews } from "../../protocol/TogetherNews";
 import type { TogetherNotes } from "../../protocol/TogetherNotes";
 import type { TogetherPage } from "../../protocol/TogetherPage";
-import type { TogetherRecord } from "../../protocol/TogetherRecord";
+import type { TogetherPlayer } from "../../protocol/TogetherPlayer";
+import type { TogetherQuery } from "../../protocol/TogetherQuery";
 import type { TogetherStory } from "../../protocol/TogetherStory";
-import type { TogetherWrite } from "../../protocol/TogetherWrite";
 import type { Data } from "../data";
 
-// The server
-
-/** `place` never changes, also when the record does. */
-export type WireRecord = TogetherRecord & { place: number };
-/** `host_blob` is the host's half of a record for one player alone. */
-export type WireWrite = TogetherWrite & { host_blob?: string };
-/** `left` are those who left or were cut off since the host last made a key. For the
- * host only. */
-export type Info = TogetherInfo & { left?: string[] };
-/** `plays` is the window of the host that plays. For the host only. */
-export type News = TogetherNews & { plays?: string | null };
-/** The last word on the key before comes in one piece with the new one. */
-export type NewKey = NewTogetherKey & { closing: { id: string; blob: string }[] };
-
-/** Throws `ApiError`. The server is never given anybody's public keys. */
+/** The routes below `/api/together`. Throws `ApiError`. */
 export interface Server {
-  list(): Promise<Info[]>;
-  start(story: Omit<StartTogether, "keys">): Promise<Info>;
-  changes(story: string, since: number): Promise<TogetherPage & { records: WireRecord[] }>;
-  /** `conflict`: a newer message is there, or another version of a record. */
-  write(batch: Omit<TogetherBatch, "writes"> & { writes: WireWrite[] }): Promise<WireRecord[]>;
+  list(): Promise<TogetherList>;
+  start(story: StartTogether): Promise<TogetherInfo>;
+  changes(query: TogetherQuery): Promise<TogetherPage>;
+  /** `conflict`: a newer message is there, or another version of a record.
+   * `story_closed`: another key by now, none yet, or the end. */
+  write(batch: TogetherBatch): Promise<void>;
   /** Ends when the signal says so, and throws if it breaks. */
-  news(story: string, signal: AbortSignal, window?: string): AsyncIterable<News>;
-  writing(story: string, writing: boolean): Promise<void>;
-  /** Makes this window the one that plays, if none does or if `take` is set. */
-  play(story: string, window: string, take: boolean): Promise<boolean>;
+  news(ask: ListenTogether, signal: AbortSignal): AsyncIterable<TogetherNews>;
+  doing(what: NowDoing): Promise<void>;
+  /** `conflict` if another tab plays. */
+  play(here: PlayHere): Promise<void>;
   newLink(link: NewJoinLink): Promise<JoinLinkInfo>;
   links(story: string): Promise<JoinLinkInfo[]>;
-  stopLink(story: string, id: string): Promise<void>;
+  stopLink(link: StopJoinLink): Promise<void>;
+  /** What it opens, in base64. */
   openLink(find: string): Promise<string>;
   ask(ask: AskToJoin): Promise<void>;
   asks(story: string): Promise<JoinAsk[]>;
-  refuse(story: string, player: string): Promise<void>;
-  letIn(what: Omit<LetIn, "keys">): Promise<Info>;
-  takeOut(story: string, player: string): Promise<void>;
-  leave(story: string, forget: boolean): Promise<void>;
-  newKey(what: NewKey): Promise<Info>;
+  refuse(who: TogetherPlayer): Promise<void>;
+  letIn(what: LetIn): Promise<TogetherInfo>;
+  newKey(what: NewTogetherKey): Promise<TogetherInfo>;
+  takeOut(who: TogetherPlayer): Promise<void>;
+  leave(what: LeaveTogether): Promise<void>;
+  /** Deletes all that this person wrote, also for a while after they left. */
+  erase(who: TogetherPlayer): Promise<void>;
   end(story: string): Promise<void>;
 }
 
@@ -109,13 +105,13 @@ export interface CastRecord {
  * picked: then only its place is left. */
 export type HostMessage = { message: TogetherMessage; notes: TogetherNotes } | null;
 
-/** A record `notes`, about a message by somebody else than the host. */
+/** A record `ledger`, about a message by somebody else than the host. */
 export interface NotesRecord {
   message: string;
   notes: TogetherNotes;
 }
 
-/** A record `notes` for one player alone: lines that only they may know. */
+/** A record `ledger` for one player alone: lines that only they may know. */
 export interface SecretRecord {
   message: string;
   ledger: LedgerChange[];

@@ -1,11 +1,13 @@
 import type { Audience } from "../../protocol/Audience";
 import type { ServiceRef } from "../../protocol/ServiceRef";
+import type { Doing } from "../../protocol/Doing";
+import type { TogetherNews } from "../../protocol/TogetherNews";
 import type { TogetherState } from "../../protocol/TogetherState";
 import { ApiError } from "../data";
 import type { Bookmark, HostBook, PlayerBook } from "./book";
 import type { Desk } from "./desk";
 import type { HostStore, Unanswered } from "./host";
-import type { News, Server } from "./parts";
+import type { Server } from "./parts";
 import type { PlayerStore, Trouble } from "./player";
 import type { Shared } from "./shared";
 
@@ -24,11 +26,16 @@ export interface Seated {
 }
 
 /** Why nothing goes on. */
-export type Waiting = "host away" | "new key" | "ended" | "out";
+export type Waiting =
+  | "host away"
+  | "new key"
+  /** The server does not give out the newest list of players. */
+  | "held back"
+  | "ended";
 
 /** Nobody has been writing for so long before a round begins. */
 const QUIET_MS = 5000;
-/** The server forgets that somebody writes after a while, so it is told again. */
+/** The server forgets what somebody does after 10 seconds, so it is told again. */
 const STILL_WRITING_MS = 4000;
 const NO_LONGER_WRITING_MS = 6000;
 /** Rounds in an hour that others set off with the host's AI. */
@@ -48,7 +55,7 @@ abstract class Table {
   /** Nobody else is writing, nor was a moment ago. */
   quiet = $state(true);
 
-  protected news: News | undefined;
+  protected news: TogetherNews | undefined;
   protected readonly stop = new AbortController();
   private loud: ReturnType<typeof setTimeout> | undefined;
   private told = 0;
@@ -57,23 +64,28 @@ abstract class Table {
   constructor(
     protected readonly shared: Shared,
     protected readonly server: Server,
-    /** Names this window for the server, so that only one of the host's plays. */
-    readonly window = crypto.randomUUID() as string,
+    /** Names this tab for the server, so that only one of the host's plays. */
+    readonly tab = crypto.randomUUID() as string,
   ) {}
 
   /** Follows the story until `close`. */
   async follow(): Promise<void> {
-    await this.shared.follow((news) => this.hear(news), this.stop.signal, this.window);
+    await this.shared.follow((news) => this.hear(news), this.stop.signal, this.tab);
   }
 
-  close(): void {
+  /** Ends the open request. The story itself stays open. */
+  stopFollowing(): void {
     this.stop.abort();
     clearTimeout(this.loud);
     clearTimeout(this.silent);
+  }
+
+  close(): void {
+    this.stopFollowing();
     this.shared.close();
   }
 
-  protected hear(news: News | undefined): void {
+  protected hear(news: TogetherNews | undefined): void {
     this.alone = news === undefined;
     this.news = news;
     const writing = (news?.writing ?? []).some((player) => player !== this.shared.player);
@@ -94,6 +106,7 @@ abstract class Table {
 
   protected waits(state: TogetherState, isHere: (player: string) => boolean): Waiting | undefined {
     if (state === "ended") return "ended";
+    if (this.shared.isHeldBack) return "held back";
     if (state === "waits_for_host") return "new key";
     return this.news && !isHere(this.shared.host) ? "host away" : undefined;
   }
@@ -104,7 +117,7 @@ abstract class Table {
     this.silent = setTimeout(() => this.stopTyping(), NO_LONGER_WRITING_MS);
     if (Date.now() - this.told < STILL_WRITING_MS) return;
     this.told = Date.now();
-    this.say(true);
+    this.say("writing", true);
   }
 
   /** Call it when the message is sent or the field is empty. */
@@ -112,12 +125,12 @@ abstract class Table {
     clearTimeout(this.silent);
     if (this.told === 0) return;
     this.told = 0;
-    this.say(false);
+    this.say("writing", false);
   }
 
-  private say(writing: boolean): void {
+  protected say(what: Doing, on: boolean): void {
     // Nobody misses it if it does not arrive.
-    this.server.writing(this.shared.seat.story, writing).catch((error: unknown) => {
+    this.server.doing({ story: this.shared.seat.story, what, on }).catch((error: unknown) => {
       if (!(error instanceof ApiError)) throw error;
     });
   }
@@ -134,6 +147,8 @@ export class HostTable extends Table {
   /** Players whose wishes are not heard, and whose words start no round. */
   paused = $state.raw<ReadonlySet<string>>(new Set());
 
+  /** The server has said that this tab plays. */
+  private seated = false;
   private readonly wishes = new Set<(wish: Wish, persona: string) => void>();
   private rounds: number[] = [];
   private mending: Promise<void> | undefined;
@@ -144,21 +159,21 @@ export class HostTable extends Table {
     private readonly store: HostStore,
     private readonly desk: Desk,
     private readonly book: Bookmark<HostBook>,
-    window?: string,
+    tab?: string,
   ) {
-    super(shared, server, window);
+    super(shared, server, tab);
     store.onchange(() => this.look());
   }
 
-  /** Whether this window is the one that plays. */
+  /** Whether this tab is the one that plays. Without a connection the host goes on
+   * alone, and the stories come together later. */
   get plays(): boolean {
-    return !this.elsewhere;
+    return !this.elsewhere && (this.seated || this.alone);
   }
 
-  override async follow(): Promise<void> {
-    await this.sit(false);
-    await this.forgetWishes();
-    await super.follow();
+  override stopFollowing(): void {
+    super.stopFollowing();
+    clearInterval(this.working);
   }
 
   /** Plays here from now on, and the other window only shows it. */
@@ -169,19 +184,37 @@ export class HostTable extends Table {
 
   private async sit(take: boolean): Promise<void> {
     try {
-      this.elsewhere = !(await this.server.play(this.shared.seat.story, this.window, take));
+      await this.server.play({ story: this.shared.seat.story, tab: this.tab, take });
+      this.elsewhere = false;
+      if (this.seated) return;
+      this.seated = true;
+      await this.forgetWishes();
+      this.store.kick();
     } catch (error) {
-      // Without a connection nobody else hears of it anyway.
       if (!(error instanceof ApiError)) throw error;
+      // Without a connection nobody else hears of it anyway.
+      if (error.code === "conflict") this.elsewhere = true;
     }
   }
 
-  protected override hear(news: News | undefined): void {
-    const was = this.elsewhere;
-    if (news?.plays) this.elsewhere = news.plays !== this.window;
-    else if (news && news.plays === null) void this.sit(false).then(() => this.store.kick());
+  private working: ReturnType<typeof setInterval> | undefined;
+  /** The AI writes here, or no longer does. The others see that it goes on. */
+  goesOn(on: boolean): void {
+    if (on === (this.working !== undefined)) return;
+    clearInterval(this.working);
+    this.working = on ? setInterval(() => this.say("playing", true), STILL_WRITING_MS) : undefined;
+    this.say("playing", on);
+  }
+
+  protected override hear(news: TogetherNews | undefined): void {
+    if (news?.plays) {
+      this.elsewhere = news.plays !== this.tab;
+      this.seated = !this.elsewhere;
+    } else if (news?.state === "open" || news?.state === "waits_for_host") {
+      this.seated = false;
+      void this.sit(false);
+    }
     this.knocking = news?.asks ?? 0;
-    if (was && !this.elsewhere) this.store.kick();
     if (news?.state === "waits_for_host" && this.plays) this.mend();
     super.hear(news);
     this.hearWishes();
@@ -231,7 +264,8 @@ export class HostTable extends Table {
   private async forgetWishes(): Promise<void> {
     if (!this.plays) return;
     const old = this.shared.all("wish").filter(({ state }) => state === "open");
-    await this.done(old.map(({ id, only }) => ({ id, only })));
+    for (const { id } of old) this.heard.add(id);
+    await this.done(old.map(({ id }) => id));
   }
 
   private readonly heard = new Set<string>();
@@ -244,16 +278,18 @@ export class HostTable extends Table {
       const person = this.book.now.people.find(({ player, gone }) => player === author && !gone);
       const wish = wishFrom(content);
       if (!person?.persona || !wish || this.paused.has(author)) continue;
+      // Somebody has written since, or the server kept it back until now.
+      if (wish !== "stop" && !this.shared.isAboutNow(id)) continue;
       // Stopping costs nothing.
       if (wish !== "stop" && !this.mayStart(author)) continue;
       for (const take of [...this.wishes]) take(wish, person.persona.id);
     }
-    void this.done(fresh.map(({ id, only }) => ({ id, only })));
+    void this.done(fresh.map(({ id }) => id));
   }
 
-  private async done(wishes: readonly { id: string; only: string | null }[]): Promise<void> {
+  private async done(wishes: readonly string[]): Promise<void> {
     try {
-      await this.shared.write(wishes.map((one) => ({ kind: "wish", content: undefined, ...one })));
+      await this.shared.write(wishes.map((id) => ({ kind: "wish", id, content: undefined })));
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
     }
@@ -283,15 +319,17 @@ export class HostTable extends Table {
 export class PlayerTable extends Table {
   readonly role = "player";
   troubles = $state.raw<readonly Trouble[]>([]);
+  /** The host's AI is writing. */
+  goesOn = $state(false);
 
   constructor(
     shared: Shared,
     server: Server,
     readonly store: PlayerStore,
     readonly book: Bookmark<PlayerBook>,
-    window?: string,
+    tab?: string,
   ) {
-    super(shared, server, window);
+    super(shared, server, tab);
     store.subscribe(() => this.look());
   }
 
@@ -299,22 +337,23 @@ export class PlayerTable extends Table {
     const { news, shared } = this;
     const here = new Set(news?.here);
     const writing = new Set(news?.writing);
-    this.people = this.store.cast.flatMap(({ id, player, name }) =>
+    this.people = this.store.cast.flatMap(({ cast: { id, name }, player }) =>
       player === null || player === shared.player || !this.isSeated(player)
         ? []
         : [{ player, persona: id, name, host: player === shared.host, here: here.has(player), writing: writing.has(player) }],
     );
     this.waiting = this.waits(shared.state, (player) => here.has(player));
     this.troubles = this.store.troubles;
+    this.goesOn = news?.goes_on ?? false;
   }
 
   private isSeated(player: string): boolean {
-    return this.shared.players.players.some(({ id }) => id === player);
+    return this.shared.info.still_in.includes(player) && this.shared.member(player) !== undefined;
   }
 
   /** Asks the host's browser for something. It may say no without a word. */
   async wish(what: Wish): Promise<void> {
-    await this.shared.write([{ kind: "wish", seed: `wish/${crypto.randomUUID()}`, only: me.player, content: what }]);
+    await this.shared.write([{ kind: "wish", seed: `wish/${crypto.randomUUID()}`, content: what }]);
   }
 }
 

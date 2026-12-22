@@ -341,7 +341,8 @@ impl Visitor {
             }
             hand_over(&mut db, me.story, key).await?;
         }
-        sqlx::query("UPDATE together_stories SET vault = ?, waiting = 0 WHERE id = ?")
+        // Whoever comes in with this key cannot know of a message from before it.
+        sqlx::query("UPDATE together_stories SET vault = ?, waiting = 0, last_message = 0 WHERE id = ?")
             .bind(ask.vault)
             .bind(me.story)
             .execute(&mut *db)

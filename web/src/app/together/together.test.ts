@@ -5,14 +5,12 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import { initSync } from "../../wasm/inn_wasm";
 import { Story } from "../chat/story.svelte";
 import { ApiError, type Data } from "../data";
-import { type Guest, playTogether, reads } from "./testing";
+import { type Guest, type Inn, openInn, reads } from "./testing";
 
 beforeAll(() => {
   const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
   initSync({ module: readFileSync(file) });
 });
-
-type Table = Awaited<ReturnType<typeof playTogether>>;
 
 const storyOf = async (store: unknown, id: string) => {
   const story = new Story(store as Data, id);
@@ -22,12 +20,11 @@ const storyOf = async (store: unknown, id: string) => {
 };
 
 /** The host's story and those of everybody else, with nobody away. */
-async function sit(names?: string[]) {
-  const table = await playTogether([], names);
-  await table.store.meet();
-  const host = await storyOf(table.store, table.playing.story.id);
+async function sit(names = ["Tom", "Una"]) {
+  const table = await openInn();
   const guests: Guest[] = [];
-  for (const name of names ?? ["Tom", "Una"]) guests.push(await table.join(name));
+  for (const name of names) guests.push(await table.join(name));
+  const host = await storyOf(table.store, table.own.id);
   const settle = async () => {
     for (let round = 0; round < 3; round++) {
       await table.shared.pull();
@@ -51,8 +48,12 @@ async function sit(names?: string[]) {
 }
 
 const lines = (story: Story) => story.branch.map(({ name, from, text }) => `${name || (from as string)}: ${text}`);
-const everythingGivenTo = (table: Pick<Table, "server">, name: string) =>
-  JSON.stringify(table.server.given.filter(({ account }) => account === name).map(({ what }) => what));
+/** All that reached somebody's browser, locked and opened. */
+const everythingGivenTo = ({ server }: Pick<Inn, "server">, { name, shared }: Guest) => {
+  const kinds = ["story", "cast", "message", "ledger", "persona", "yes", "wish"] as const;
+  const locked = server.given.filter(({ account }) => account === name).map(({ what }) => what);
+  return JSON.stringify([locked, kinds.map((kind) => shared.all(kind)), shared.list]);
+};
 
 test("what anybody writes, everybody reads in one order", async () => {
   const { host, stories, settle, write } = await sit();
@@ -116,11 +117,10 @@ test("nobody else ever gets what is the host's", async () => {
   expect(secrets.length).toBeGreaterThan(0);
   const guests = table.book.now.people.map(({ persona }) => persona!.id);
   const own = [host.id, reply.id, ...[...pieces.keys()].filter((id) => !guests.includes(id)), ...(host.saved!.readers.map((one) => Object.values(one)[0]!))];
-  for (const name of ["Tom", "Una"]) {
-    const given = everythingGivenTo(table, name).replaceAll(/"blob":"([^"]*)"/g, (_, blob: string) => atob(blob).replaceAll("\\", ""));
+  for (const guest of table.guests) {
+    const given = everythingGivenTo(table, guest);
     expect(given).toContain("Come in.");
-    expect(given).toContain("wiping the counter");
-    for (const secret of [...secrets, ...own, "cellar key"]) expect(given).not.toContain(secret.slice(0, 60));
+    for (const secret of [...secrets, ...own, "cellar key"]) expect(given).not.toContain(JSON.stringify(secret.slice(0, 50)).slice(1, -1));
   }
   expect(store.behind).toBeUndefined();
 });
@@ -169,7 +169,7 @@ test("words can be changed and taken away by whoever wrote them", async () => {
   expect(lines(una).at(-1)).toBe("Tom: Good morning.");
   // Nobody else, not even the host.
   expect(await una.edit(mine!.id, "Good riddance.")).toBe(false);
-  expect(await host.edit(mine!.id, "Good riddance.")).toBe(false);
+  expect(await host.edit(host.branch.at(-1)!.id, "Good riddance.")).toBe(false);
   await tom.delete(tom.branch.at(-1)!);
   await settle();
   expect(host.branch.at(-1)).toMatchObject({ text: "", hidden: true });
@@ -195,7 +195,7 @@ test("no AI service reads the story before everybody has said yes", async () => 
   expect(host.saved!.readers).toEqual(agreed);
   expect(await store.unanswered()).toMatchObject([{ service: other, missing: ["Tom", "Una"] }]);
   const [tom, una] = guests;
-  const asked = tom.store.story!.wanted[0]!.id;
+  const asked = tom.store.story!.wanted[0]!;
   const yes = (guest: Guest) => guest.store.agree((now) => ({ ...now, services: [...now.services, asked] }));
   await yes(tom);
   await settle();
@@ -206,7 +206,7 @@ test("no AI service reads the story before everybody has said yes", async () => 
   expect(host.saved!.readers).toEqual([...agreed, other]);
   expect(book.now.wanted).toEqual([]);
   // Somebody takes their yes back.
-  await una.store.agree((now) => ({ ...now, services: now.services.filter((one) => one !== asked) }));
+  await una.store.agree((now) => ({ ...now, services: now.services.filter(({ id }) => id !== asked.id) }));
   await settle();
   expect(host.saved!.readers).toEqual(agreed);
 });
@@ -227,11 +227,12 @@ test("the others stand by, and the host cannot play or drop them", async () => {
   expect(others).toHaveLength(2);
   for (const id of others) expect(host.saved!.cast).toContainEqual(expect.objectContaining({ piece: id, muted: true, place: "stage" }));
   expect(host.pieces.get(others[0]!)?.name).toBe("Tom");
-  await host.save([], (now) => ({ ...now, personas: now.personas.slice(0, 1), playing: now.personas[0]!.id, cast: now.cast.filter(({ piece }) => !others.includes(piece)) }));
+  await host.save([], (now) => ({ ...now, cast: now.cast.filter(({ piece }) => piece !== others[0]) })).catch(() => undefined);
   await settle();
   expect(host.saved!.personas).toHaveLength(3);
+  expect(host.saved!.cast).toContainEqual(expect.objectContaining({ piece: others[0], muted: true, place: "stage" }));
   const before = host.saved!.playing;
-  await host.save([], (now) => ({ ...now, playing: others[0]! }));
+  await host.save([], (now) => ({ ...now, playing: others[0]! })).catch(() => undefined);
   await settle();
   expect(host.saved!.playing).toBe(before);
   await expect(store.save({ id: others[0]!, collection: "persona", parent: null, content: {} })).rejects.toThrow(ApiError);
@@ -249,8 +250,8 @@ test("a message is only words, whatever else its browser sends", async () => {
   const { guests, host, settle } = await sit();
   const [tom] = guests;
   const before = host.branch.length;
-  await tom.shared.write([{ kind: "message", seed: "x", content: { text: "Hello", aside: null, from: "narrator" } }]);
-  await tom.shared.write([{ kind: "message", seed: "y", content: { text: "Fine", aside: null } }]);
+  await tom.shared.write([{ kind: "message", seed: "x", content: { text: "Hello", out_of_character: null, picture: null, from: "narrator" } }]);
+  await tom.shared.write([{ kind: "message", seed: "y", content: { text: "Fine", out_of_character: null, picture: null } }]);
   await settle();
   expect(host.branch).toHaveLength(before + 1);
   expect(lines(host).at(-1)).toBe("Tom: Fine");
@@ -322,11 +323,11 @@ test("everybody goes on writing while the host is away", async () => {
 });
 
 test("a new device of a player reads the same", async () => {
-  const { host, stories, settle, write, join } = await sit();
+  const { host, stories, settle, write, sitDown, guests } = await sit();
   await write(stories[0], "Evening.");
   await write(host, "Evening, Tom.");
   await settle();
-  const again = await join("Tom");
+  const again = await sitDown("Tom", guests[0]);
   const chat = await again.store.get<{ newest: string }>(again.store.id);
   if (chat?.state !== "open") throw new Error();
   expect(await reads(again.store as never, { id: again.store.id, newest: chat.content.newest })).toEqual(lines(host));

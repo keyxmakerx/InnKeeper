@@ -119,7 +119,7 @@ export class PlayerStore implements StoryStore {
 
     const notes = new Map<string, TogetherNotes>();
     const secrets = new Map<string, SecretRecord["ledger"]>();
-    for (const { only, content } of shared.all("notes").filter(({ state }) => state === "open")) {
+    for (const { only, content } of shared.all("ledger").filter(({ state }) => state === "open")) {
       if (only === null) notes.set((content as NotesRecord).message, (content as NotesRecord).notes);
       else secrets.set((content as SecretRecord).message, (content as SecretRecord).ledger);
     }
@@ -159,14 +159,18 @@ export class PlayerStore implements StoryStore {
     }
     if (shared.isCut) troubles.push({ after, what: "gap", name: undefined });
 
-    const { roleplay, pieces } = viewStory({
-      id: this.id,
-      story: record.story,
-      cast: people.map(({ cast }) => cast),
-      playing: mine,
-      persona: this.persona(),
-      newest: after,
-    });
+    let view: ReturnType<typeof viewStory>;
+    try {
+      const cast = people.map((one) => one.cast);
+      view = viewStory({ id: this.id, story: record.story, cast, playing: mine, persona: this.persona(), newest: after });
+    } catch (error) {
+      // The host's browser has sent something that no story can be made of.
+      if (!(error instanceof EngineError)) throw error;
+      this.troubles = [{ after: null, what: "unreadable", name: undefined }];
+      this.tell([]);
+      return;
+    }
+    const { roleplay, pieces } = view;
     next.set(this.id, this.item("chat", this.id, roleplay));
     for (const piece of pieces) next.set(piece.id, this.item("persona", piece.id, piece));
 

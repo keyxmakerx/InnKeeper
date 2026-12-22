@@ -247,8 +247,18 @@ export class HostStore implements StoryStore {
 
   /** Whether the story holds sexual content. If it does from now on, everybody is asked. */
   async stateExplicit(explicit: boolean): Promise<void> {
+    if (explicit && (await this.withoutAge()).length > 0) throw new ApiError("forbidden");
     await this.book.change((now) => ({ ...now, wants_explicit: explicit, explicit: explicit && now.explicit }));
     this.kick();
+  }
+
+  /** Names of the host's own personas and characters that are part of the story and are
+   * not stated to be 18 or older. In a story with sexual content nobody gets them. */
+  async withoutAge(): Promise<string[]> {
+    const story = await this.story();
+    const own = story?.personas.map(({ id }) => id).filter((id) => !this.personOf(id)) ?? [];
+    const pieces = await Promise.all([...new Set([...own, ...this.book.now.met])].map((id) => this.get<Piece>(id)));
+    return pieces.flatMap((item) => (item?.state === "open" && !isOldEnough(item.content) ? [item.content.name] : []));
   }
 
   async unanswered(): Promise<Unanswered[]> {
@@ -263,7 +273,8 @@ export class HostStore implements StoryStore {
   /** Takes up what everybody has agreed to by now, and stops what somebody has not. */
   private async settle(): Promise<void> {
     const { wants_explicit, explicit, people, chat, wanted } = this.book.now;
-    if (wants_explicit && !explicit && people.every(({ gone, agreed }) => gone || agreed.explicit)) {
+    const isAgreed = wants_explicit && !explicit && people.every(({ gone, agreed }) => gone || agreed.explicit);
+    if (isAgreed && (await this.withoutAge()).length === 0) {
       await this.book.change((now) => ({ ...now, explicit: true }));
     }
     const item = await this.data.get<SavedRoleplay>(chat);
@@ -471,7 +482,8 @@ export class HostStore implements StoryStore {
     if (entry.state === "removed" || (entry.state === "emptied" && person.gone)) return emptyMessage(own);
     if (entry.state !== "open") return undefined;
     try {
-      const { text } = takeMessage(entry.content, person.persona!.id, own.name, own, own.present);
+      const { id, after, written, name, present } = own;
+      const { text } = takeMessage(entry.content, person.persona!.id, name, { id, after, written }, present);
       return text === own.text ? undefined : reworded(own, text);
     } catch (error) {
       if (!(error instanceof EngineError)) throw error;
@@ -541,7 +553,7 @@ export class HostStore implements StoryStore {
 
   /** What stands in the shared story and should not, or the other way round. */
   private async toWrite(): Promise<Write[]> {
-    const { book, shared, tree } = this;
+    const { shared, tree } = this;
     const { vault } = shared;
     const story = await this.story();
     if (!story) return [];
@@ -648,7 +660,7 @@ export class HostStore implements StoryStore {
         made.set(message.id, {
           write: async () => {
             if (this.isFromOthers(message)) {
-              if (one) await this.put(writes, "notes", `notes/${name}`, { message: name, notes: one.notes } satisfies NotesRecord);
+              if (one) await this.put(writes, "ledger", `notes/${name}`, { message: name, notes: one.notes } satisfies NotesRecord);
             } else {
               const content: HostMessage = one?.message ? { message: one.message, notes: one.notes } : null;
               await this.put(writes, "message", `message/${message.id}`, content);
@@ -657,7 +669,7 @@ export class HostStore implements StoryStore {
               if (!persona || gone) continue;
               const ledger = one?.secrets.find((secret) => secret.persona === persona.id)?.ledger ?? [];
               const lines = ledger.length > 0 ? ({ message: name, ledger } satisfies SecretRecord) : undefined;
-              await this.put(writes, "notes", `secret/${player}/${name}`, lines, player);
+              await this.put(writes, "ledger", `secret/${player}/${name}`, lines, player);
             }
           },
         });

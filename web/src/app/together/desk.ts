@@ -55,7 +55,8 @@ export async function openTable(data: Data, server: Server, own: OpenVault, what
     host: player,
     seen: null,
     story_keys: [first],
-    explicit,
+    // Once everybody's age is known.
+    explicit: false,
     wants_explicit: explicit,
     wanted: [],
     met: [],
@@ -112,7 +113,7 @@ export class Desk {
   async stopLink(id: string): Promise<void> {
     // Here first: an ask by this link is ignored from now on, whatever the server does.
     await this.markLink(id, "stopped");
-    await this.server.stopLink(this.shared.seat.story, id);
+    await this.server.stopLink({ story: this.shared.seat.story, id });
   }
 
   private markLink(id: string, state: OpenLink["state"]): Promise<HostBook> {
@@ -132,7 +133,7 @@ export class Desk {
       try {
         const ask = await together.openAsk(me, seat.story, link.link, fromBase64(blob));
         const name = ask.name.trim();
-        if (ask.player.player !== player || name === "" || name.length > LONGEST_NAME) continue;
+        if (ask.player.player !== player || this.isTaken(player) || name === "" || name.length > LONGEST_NAME) continue;
         const agreed = agreedFrom(ask.about);
         const code = await together.codeOf(link.link, seat.story, seat.host, ask.player, ask.name);
         found.push({ member: ask.player, name, agreed, link: id, label: link.label, code });
@@ -144,47 +145,62 @@ export class Desk {
     return found;
   }
 
+  /** Nobody comes in under an id that somebody has had, also after they left. */
+  private isTaken(player: string): boolean {
+    return this.shared.member(player) !== undefined || this.book.now.people.some((one) => one.player === player);
+  }
+
   async refuse({ member }: Knock): Promise<void> {
-    await this.server.refuse(this.shared.seat.story, member.player);
+    await this.server.refuse({ story: this.shared.seat.story, player: member.player });
   }
 
   /** Lets somebody in whose code is the same. Call it only once the host has said so. */
   letIn({ member, name, agreed, link }: Knock, since: Since): Promise<void> {
     return this.inTurn(async () => {
-      const { shared, book, server } = this;
+      const { shared, book } = this;
       const { story } = shared.seat;
       const { player } = member;
       const { explicit, wants_explicit } = book.now;
       if ((explicit || wants_explicit) && !agreed.explicit) throw new ApiError("forbidden");
       await shared.pull();
-      // Whoever comes in now must not open what was written before.
-      const isNew = since === "from here on";
-      if (isNew && shared.messages().length > 0) await this.newKey([]);
-      const number = together.nextNumber(shared.list.number);
-      const keys = shared.seat.story_keys.filter(({ vault }) => !isNew || vault === shared.vault);
-      const handed = await Promise.all(keys.map((key) => this.hand(key, number, member)));
-      const players = await this.seal(shared.vault, { ...shared.list, number, players: [...shared.list.players, member] });
+      if (this.isTaken(player)) throw new ApiError("conflict");
       // Before the server does it, so that no AI reads on without their yes.
       const person: Person = { player, name, member, agreed, persona: null, gone: false };
-      const without = (now: HostBook) => now.people.filter((one) => one.player !== player);
-      await book.change((now) => ({ ...now, people: [...without(now), person] }));
+      await book.change((now) => ({ ...now, people: [...now.people, person] }));
       try {
-        await server.letIn({ story, player, players, handed });
+        // Whoever comes in now must not open what was written before.
+        if (since === "from here on" && shared.all("closing").length + shared.messages().length > 0) await this.newKey(member);
+        else await this.admit(story, member);
       } catch (error) {
-        await book.change((now) => ({ ...now, people: without(now) }));
-        throw error;
+        await shared.refresh().catch(() => undefined);
+        // An answer can get lost.
+        if (!shared.member(player)) {
+          await book.change((now) => ({ ...now, people: now.people.filter((one) => one.player !== player) }));
+          throw error;
+        }
       }
       await this.markLink(link, "used");
       await shared.refresh();
     });
   }
 
+  /** With all the keys that there are. */
+  private async admit(story: string, member: Player): Promise<void> {
+    const { shared, server } = this;
+    const { player } = member;
+    const replaces = shared.list.number;
+    const number = together.nextNumber(replaces);
+    const handed = await Promise.all(shared.keys.map((key) => this.hand(key, number, member)));
+    const players = await this.seal(shared.vault, { ...shared.list, number, players: [...shared.list.players, member] });
+    await server.letIn({ story, player, replaces, players, handed });
+  }
+
   // Leaving
 
   takeOut(player: string): Promise<void> {
     return this.inTurn(async () => {
-      await this.server.takeOut(this.shared.seat.story, player);
-      await this.newKey([player]);
+      await this.server.takeOut({ story: this.shared.seat.story, player });
+      await this.newKey();
     });
   }
 
@@ -192,7 +208,7 @@ export class Desk {
   mend(): Promise<void> {
     return this.inTurn(async () => {
       await this.shared.refresh();
-      if (this.shared.state === "waits_for_host") await this.newKey(this.shared.info.left ?? []);
+      if (this.shared.state === "waits_for_host") await this.newKey();
     });
   }
 
@@ -217,23 +233,28 @@ export class Desk {
     return { player: to.player, vault: key.vault, blob: toBase64(await together.handOver(me, seat.story, key, number, to)) };
   }
 
-  /** A new key for everybody but `gone`, and the last word on the one before. */
-  private async newKey(gone: readonly string[]): Promise<void> {
+  /** A new key for everybody who is still in it, and for whoever comes in with it.
+   * With it goes the last word on the one before. */
+  private async newKey(comes?: Player): Promise<void> {
     const { shared, book, server } = this;
     const { story } = shared.seat;
-    await shared.pull();
-    const { parts, hash } = await shared.closeVault();
+    await shared.refresh();
+    const { closing, hash, seen } = await shared.closeVault();
     const fresh = together.newStoryKey();
     // Kept first, so that nothing is locked with a key that nobody has.
     await shared.keep(fresh);
-    const number = together.nextNumber(shared.list.number);
-    const players = shared.list.players.filter(({ player }) => !gone.includes(player));
+    const { still_in } = shared.info;
+    const replaces = shared.list.number;
+    const number = together.nextNumber(replaces);
+    const stay = shared.list.players.filter(({ player }) => still_in.includes(player));
+    const players = comes ? [...stay, comes] : stay;
     const list = await this.seal(fresh.vault, { number, closing: hash, holds: book.now.explicit, players });
     const others = players.filter(({ player }) => player !== shared.player);
     const handed = await Promise.all(others.map((one) => this.hand(fresh, number, one)));
-    const closing = parts.map(({ id, blob }) => ({ id, blob: toBase64(blob) }));
-    await server.newKey({ story, vault: fresh.vault, players: list, handed, closing });
-    await book.change((now) => ({ ...now, people: now.people.map((one) => (gone.includes(one.player) ? { ...one, gone: true } : one)) }));
+    const lets_in = comes?.player ?? null;
+    await server.newKey({ story, vault: fresh.vault, replaces, players: list, lets_in, handed, seen, closing });
+    const isGone = ({ player }: Person) => !players.some((one) => one.player === player);
+    await book.change((now) => ({ ...now, people: now.people.map((one) => (isGone(one) ? { ...one, gone: true } : one)) }));
     await shared.refresh();
   }
 }
