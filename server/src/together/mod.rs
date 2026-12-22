@@ -36,6 +36,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    answers::Answers,
     auth::sessions::{CurrentSession, in_background},
     error::ApiError,
     input::Input,
@@ -235,9 +236,12 @@ async fn end(visitor: Visitor, Input(story): Input<TogetherId>) -> Result<Status
 
 async fn changes(
     visitor: Visitor,
+    answers: Answers,
     Input(query): Input<TogetherQuery>,
-) -> Result<Json<TogetherPage>, ApiError> {
-    Ok(Json(visitor.changes(&query).await?))
+) -> Result<Response, ApiError> {
+    let answer = answers.page().await?;
+    let page: TogetherPage = visitor.changes(&query).await?;
+    answer.json(&page)
 }
 
 async fn write(visitor: Visitor, body: JsonUpload<TogetherBatch>) -> Result<StatusCode, ApiError> {
@@ -274,10 +278,12 @@ async fn put_picture(
 
 async fn get_picture(
     visitor: Visitor,
+    answers: Answers,
     Input(picture): Input<TogetherPicture>,
-) -> Result<([(HeaderName, &'static str); 1], Vec<u8>), ApiError> {
+) -> Result<Response, ApiError> {
+    let answer = answers.place().await?;
     let data = visitor.get_picture(&picture).await?;
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data))
+    Ok(answer.bytes("application/octet-stream", data))
 }
 
 async fn delete_picture(
