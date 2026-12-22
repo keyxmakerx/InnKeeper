@@ -7,6 +7,8 @@
     title: string;
     /** A person stands in an arch, and a place or a moment in a rectangle. */
     shape: "arch" | "wide";
+    /** The picture it has now. */
+    now?: string;
     /** Has an AI that writes describe it. Throws `NotAdjusted` with the reason. */
     describe: (signal: AbortSignal) => Promise<string>;
   }
@@ -165,6 +167,7 @@
       shape={subject.shape}
       {made}
       {shown}
+      now={subject.now}
       working={painting || saving ? "waiting" : undefined}
       onshow={(src) => (shown = src)}
       onstop={stopPainting}
@@ -218,13 +221,6 @@
             <Button small onclick={() => paint(true)}>Paint it anyway</Button>
           </Notice>
         {/if}
-        {#if !shown || painting}
-          <div>
-            <Button look="main" busy={!!painting} onclick={() => paint()}>
-              {known ? "Paint it with" : "Allow and paint with"} {painter.service}
-            </Button>
-          </div>
-        {/if}
       {:else if models.ready}
         <p>
           An AI can paint one for you once you have a service that makes pictures.
@@ -236,6 +232,11 @@
   </div>
   {#snippet actions()}
     <Button onclick={() => (open = false)}>Close</Button>
+    {#if painter && (!shown || painting)}
+      <Button look="main" icon="picture" busy={!!painting} onclick={() => paint()}>
+        {known ? "Paint it with" : "Allow and paint with"} {painter.service}
+      </Button>
+    {/if}
   {/snippet}
 </Dialog>
 

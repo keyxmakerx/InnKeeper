@@ -7,6 +7,12 @@
   import { type IconName, icons } from "../../src/ui/icons";
   import type { NavItem } from "../../src/ui/nav";
   import Notice from "../../src/ui/Notice.svelte";
+  import Banner from "../../src/ui/Banner.svelte";
+  import Empty from "../../src/ui/Empty.svelte";
+  import LinkTicket from "../../src/ui/LinkTicket.svelte";
+  import Panel from "../../src/ui/Panel.svelte";
+  import Parcel from "../../src/ui/Parcel.svelte";
+  import { art } from "./faces";
   import SearchField from "../../src/ui/SearchField.svelte";
   import Segments from "../../src/ui/Segments.svelte";
   import Select from "../../src/ui/Select.svelte";
@@ -42,6 +48,17 @@
     { id: "people", label: "People", icon: "people", href: "#tools" },
     { id: "services", label: "AI services", icon: "key", href: "#tools" },
     { id: "back", label: "Back to parts", icon: "back", href: "#home" },
+  ];
+  const guests = [
+    { name: "Ottoline", src: art.ottoline, accent: "purple" },
+    { name: "Tam", src: art.tam, accent: "green" },
+    { name: "Wren", accent: "orange" },
+  ] as const;
+  const along = [
+    { text: "3 characters", on: true },
+    { text: "The lorebook House rules", on: true },
+    { text: "12 messages so far", on: false },
+    { text: "The name you play, Wren", on: false },
   ];
   const themes = [
     { value: "system", label: "Device" },
@@ -190,6 +207,35 @@
         <Notice look="problem" title="Could not sign in">Check the password and try again.</Notice>
       </section>
 
+      <section class="form">
+        <h2>Things that belong together</h2>
+        <Panel title="What goes along" icon="box" line="Only what you switch on leaves this device.">
+          <Switch label="The messages so far" hint="12 messages." bind:checked={notify} />
+        </Panel>
+        <Empty icon="people" title="No characters yet." line="Make one, or bring in cards from another program.">
+          <Button look="main" icon="add">New character</Button>
+          <Button icon="share">Bring in cards</Button>
+        </Empty>
+      </section>
+
+      <section>
+        <h2>Where a picture will be</h2>
+        <div class="wide">
+          <Banner level="h3" kind="A story to try" title="The Last Room at the Lantern" line="A crooked inn, a storm, one room left." src={inn}>
+            <Button look="main" icon="play">Begin the story</Button>
+          </Banner>
+          <Banner level="h3" kind="A story of yours" title="Slack Tide" line="No picture yet: a dark room with one lamp lit." />
+        </div>
+        <div class="row tickets">
+          <Parcel kind="A story" title="The Last Room at the Lantern" src={inn} cast={guests} lines={along} facts={["Opens once", "Ends after 7 days"]} />
+          <Parcel kind="A character" title="Wren Aldous" cast={guests.slice(2)} lines={along.slice(1, 3)} />
+          <Parcel kind="A story" title="Waiting to be opened" lines={[]} facts={["Opens once"]} sealed />
+        </div>
+        <LinkTicket title="Slack Tide" cast={guests} link="inn.example/#share=q7Vt…9fKe" ends="Ends on 29 December">
+          <Button look="main" icon="copy">Copy link</Button>
+        </LinkTicket>
+      </section>
+
       <section>
         <h2>Character colours</h2>
         <ul class="row">
@@ -246,6 +292,18 @@
     display: grid;
     gap: 14px;
     min-width: 0;
+  }
+  .wide {
+    display: grid;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .tickets {
+    align-items: start;
+    margin-bottom: 16px;
+  }
+  .tickets > :global(*) {
+    width: min(100%, 300px);
   }
   .form {
     gap: 20px;

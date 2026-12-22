@@ -5,7 +5,7 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import type { SceneOpening } from "../../protocol/SceneOpening";
-import type { Draft } from "../data";
+import type { Data, Draft } from "../data";
 import { newSeed } from "./scene";
 import { withStarts } from "./starts";
 
@@ -93,4 +93,25 @@ export function draftsOf({ roleplay, first }: ReturnType<typeof beginFrom>): Dra
   if (!first) return [chat];
   const content = JSON.parse(saveMessage(first)) as unknown;
   return [chat, { id: first.id, collection: "message", parent: id, content }];
+}
+
+/**
+ * Gives a new story a copy of its scene's picture, because a picture belongs to
+ * one record. Never fails: without a connection the story begins without one,
+ * and a picture can be chosen on its page.
+ */
+export async function takePicture(
+  data: Pick<Data, "loadPicture" | "savePicture" | "get" | "save">,
+  from: string,
+  roleplay: SavedRoleplay,
+): Promise<void> {
+  try {
+    const picture = await data.savePicture(roleplay.id, await data.loadPicture(from));
+    // As it is saved now: the first reply may have changed it meanwhile.
+    const kept = await data.get<SavedRoleplay>(roleplay.id);
+    if (kept?.state !== "open" || kept.content.picture) return;
+    await data.save({ id: roleplay.id, collection: "chat", parent: null, content: { ...kept.content, picture } });
+  } catch {
+    // It can be chosen again.
+  }
 }

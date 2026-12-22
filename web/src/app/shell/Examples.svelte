@@ -20,6 +20,25 @@
   let opening = $state<string>();
   let failed = $state(false);
 
+  /** Saves the cover with the copied scene. Without a connection the copy has none. */
+  async function takeCover(scene: string, cover: string | undefined) {
+    if (!cover) return;
+    try {
+      // All of them, like the stories: a proxy's log must not tell which one was opened.
+      const all = await Promise.all(
+        Object.values(pictures).map(async (one) => [one, await (await fetch(one)).arrayBuffer()] as const),
+      );
+      const bytes = new Uint8Array(all.find(([one]) => one === cover)![1]);
+      const picture = await data.savePicture(scene, bytes);
+      // As it is saved now: after a slow connection the person may have changed it meanwhile.
+      const kept = await data.get<{ picture?: string | null }>(scene);
+      if (kept?.state !== "open" || kept.content.picture) return;
+      await data.save({ id: scene, collection: "scene", parent: null, content: { ...kept.content, picture } });
+    } catch {
+      // It can be chosen on the story's page.
+    }
+  }
+
   /** Makes a copy that belongs to the person, and leads to its beginning. */
   async function open(example: Example) {
     if (opening) return;
@@ -31,9 +50,14 @@
       const kinds = (await data.list<Kind>("kind")).flatMap((kind) =>
         kind.state === "open" ? [kind.content] : [],
       );
-      const ids = await data.saveAll(recordsOf(await copyExample(example, kinds)));
+      const records = recordsOf(await copyExample(example, kinds));
+      const ids = await data.saveAll(records);
       // The scene comes last.
-      location.hash = address.begin(ids.at(-1)!);
+      const scene = ids.at(-1)!;
+      // Its cover goes along, so that the copy looks like what was picked. Worth a short wait.
+      const waited = new Promise((resolve) => setTimeout(resolve, 4000));
+      await Promise.race([takeCover(scene, pictures[example.id]), waited]);
+      location.hash = address.begin(scene);
     } catch {
       failed = true;
     } finally {
