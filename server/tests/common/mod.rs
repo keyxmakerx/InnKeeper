@@ -6,6 +6,7 @@ pub mod routes;
 use std::{
     collections::BTreeMap,
     fs,
+    net::SocketAddr,
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -13,6 +14,7 @@ use std::{
 use axum::{
     Router,
     body::Body,
+    extract::ConnectInfo,
     http::{HeaderMap, HeaderValue, Method, Request, header},
     middleware::map_request,
 };
@@ -21,7 +23,7 @@ use http_body_util::BodyExt;
 use innkeeper_server::{
     AppState,
     auth::{Auth, admin, invites},
-    config::Config,
+    config::{Config, Network},
     db, routers,
     secret::ServerSecret,
 };
@@ -85,6 +87,7 @@ pub async fn inn(separate_admin: bool) -> Inn {
         origin: ORIGIN.into(),
         admin_origin: ADMIN_ORIGIN.into(),
         extra_ai_origins: vec!["https://llm.example".into()],
+        trusted_proxy: vec![Network::parse("172.16.0.0/12").unwrap()],
         secret_file: data_dir.join("server.secret"),
         data_dir: data_dir.clone(),
         user_storage: USER_STORAGE,
@@ -135,6 +138,10 @@ pub fn sign_up_body(invite: &str, email: &str) -> Value {
 pub struct Browser {
     router: Router,
     origin: &'static str,
+    /// The visitor's address as the proxy reports it. None: not known.
+    pub address: Option<String>,
+    /// Whether to mark requests as made by the page itself.
+    pub background: bool,
     pub cookies: BTreeMap<String, String>,
     pub last_headers: HeaderMap,
 }
@@ -144,6 +151,8 @@ impl Browser {
         Self {
             router: inn.app.clone(),
             origin: ORIGIN,
+            address: None,
+            background: false,
             cookies: BTreeMap::new(),
             last_headers: HeaderMap::new(),
         }
@@ -180,13 +189,23 @@ impl Browser {
     }
 
     async fn send(&mut self, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
-        let request = Request::builder()
+        let mut request = Request::builder()
             .method(method)
             .uri(path)
             .header(header::ORIGIN, self.origin)
             .header(header::COOKIE, self.cookies())
             .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
             .unwrap();
+        if let Some(address) = &self.address {
+            let proxy = SocketAddr::from(([172, 18, 0, 1], 443));
+            request.extensions_mut().insert(ConnectInfo(proxy));
+            let value = address.parse().unwrap();
+            request.headers_mut().insert("x-forwarded-for", value);
+        }
+        if self.background {
+            let one = HeaderValue::from_static("1");
+            request.headers_mut().insert("x-innkeeper-background", one);
+        }
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         self.last_headers = response.headers().clone();

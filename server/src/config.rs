@@ -1,4 +1,8 @@
-use std::{env, net::SocketAddr, path::PathBuf};
+use std::{
+    env,
+    net::{IpAddr, SocketAddr},
+    path::PathBuf,
+};
 
 use axum::http::Uri;
 
@@ -18,6 +22,11 @@ pub struct Config {
     /// browsers may call as a user's own AI service, on top of the built-in
     /// ones.
     pub extra_ai_origins: Vec<String>,
+    /// `INNKEEPER_TRUSTED_PROXY`: addresses or ranges of your reverse proxy,
+    /// separated by spaces, such as `172.16.0.0/12`. With it, password guessing
+    /// is limited per visitor. The proxy must set `X-Forwarded-For`. Name only
+    /// the proxy, because these addresses are believed about where a visitor is.
+    pub trusted_proxy: Vec<Network>,
     /// `INNKEEPER_SECRET_FILE`: the server's own secret, made on first start.
     pub secret_file: PathBuf,
     /// `INNKEEPER_DATA_DIR`: the database and encrypted files. Must be on a
@@ -73,6 +82,17 @@ impl Config {
             .split_whitespace()
             .map(|value| self::origin("INNKEEPER_EXTRA_AI_ORIGINS", value))
             .collect::<Result<_, _>>()?;
+        let trusted_proxy = get("INNKEEPER_TRUSTED_PROXY")
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(|value| {
+                Network::parse(value).ok_or_else(|| {
+                    "INNKEEPER_TRUSTED_PROXY must hold addresses such as 172.18.0.1 \
+                     or ranges such as 172.16.0.0/12"
+                        .to_owned()
+                })
+            })
+            .collect::<Result<_, _>>()?;
         let data_dir: PathBuf = get("INNKEEPER_DATA_DIR")
             .unwrap_or_else(|| "data".into())
             .into();
@@ -89,6 +109,7 @@ impl Config {
             origin,
             admin_origin,
             extra_ai_origins,
+            trusted_proxy,
             secret_file: get("INNKEEPER_SECRET_FILE")
                 .map_or_else(|| data_dir.join("server.secret"), PathBuf::from),
             data_dir,
@@ -97,6 +118,42 @@ impl Config {
                 .unwrap_or_else(|| "web/dist".into())
                 .into(),
         })
+    }
+}
+
+/// An address range, such as `172.16.0.0/12`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Network {
+    address: IpAddr,
+    prefix: u32,
+}
+
+impl Network {
+    /// Reads a range, or a single address.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (address, prefix) = match text.split_once('/') {
+            Some((address, prefix)) => (address, Some(prefix.parse().ok()?)),
+            None => (text, None),
+        };
+        let address: IpAddr = address.parse().ok()?;
+        let longest = if address.is_ipv4() { 32 } else { 128 };
+        let prefix = prefix.unwrap_or(longest);
+        // Zero would trust everyone.
+        (1..=longest)
+            .contains(&prefix)
+            .then_some(Self { address, prefix })
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        match (self.address, ip) {
+            (IpAddr::V4(a), IpAddr::V4(b)) => {
+                (a.to_bits() ^ b.to_bits()) >> (32 - self.prefix) == 0
+            }
+            (IpAddr::V6(a), IpAddr::V6(b)) => {
+                (a.to_bits() ^ b.to_bits()) >> (128 - self.prefix) == 0
+            }
+            _ => false,
+        }
     }
 }
 
@@ -164,6 +221,20 @@ mod tests {
     fn origins_are_written_the_way_browsers_send_them() {
         let config = load(&[("INNKEEPER_ORIGIN", "https://Inn.Example:443/")]).unwrap();
         assert_eq!(config.origin, "https://inn.example");
+    }
+
+    #[test]
+    fn proxy_ranges_are_read_and_matched() {
+        let config = load(&[("INNKEEPER_TRUSTED_PROXY", "172.16.0.0/12 ::1")]).unwrap();
+        let trusted = |ip: &str| {
+            let ip = ip.parse().unwrap();
+            config.trusted_proxy.iter().any(|n| n.contains(ip))
+        };
+        assert!(trusted("172.31.255.255") && trusted("::1"));
+        assert!(!trusted("172.32.0.0") && !trusted("::2"));
+        for bad in ["0.0.0.0/0", "10.0.0.0/33", "proxy", "10.0.0.0/"] {
+            assert!(load(&[("INNKEEPER_TRUSTED_PROXY", bad)]).is_err(), "{bad}");
+        }
     }
 
     #[test]
