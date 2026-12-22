@@ -6,17 +6,20 @@
     text: string;
     /** Copies an address. Without it, addresses are only text. */
     oncopy?: (address: string) => void;
+    /** Still being written. New words then come out of the page like wet ink. */
+    arriving?: boolean;
   };
 
-  let { text, oncopy }: Props = $props();
+  let { text, oncopy, arriving = false }: Props = $props();
   const paragraphs = $derived(readSpeech(text));
 </script>
 
+{#snippet ink(text: string)}{#if arriving}{#each text.split(/(?<=\s)/) as word, index (index)}<span class="ink">{word}</span>{/each}{:else}{text}{/if}{/snippet}
 {#snippet words(run: Run)}
-  {#if run.strong && run.em}<strong><em>{run.text}</em></strong>
-  {:else if run.strong}<strong>{run.text}</strong>
-  {:else if run.em}<em>{run.text}</em>
-  {:else}{run.text}{/if}
+  {#if run.strong && run.em}<strong><em>{@render ink(run.text)}</em></strong>
+  {:else if run.strong}<strong>{@render ink(run.text)}</strong>
+  {:else if run.em}<em>{@render ink(run.text)}</em>
+  {:else}{@render ink(run.text)}{/if}
 {/snippet}
 
 <div class="text">
@@ -42,6 +45,9 @@
   }
   p + p {
     margin-top: 0.7em;
+  }
+  .ink {
+    animation: fade 0.45s ease-out;
   }
   .speech {
     color: var(--voice, var(--acc));

@@ -1,13 +1,10 @@
 name: CI
 
-# Three workflows check a change: this one, `image.yml` and `secrets.yml`. Which
-# of them a pull request needs is decided by the paths below, before any machine
-# is asked for. On main all three always run.
+# Three workflows check a change: this one, `image.yml` and `secrets.yml`. On main
+# all three always run.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    # Nothing here reads these. A change to anything else as well runs it all.
-    paths-ignore: ["docs/**", "*.md"]
   push:
     branches: [main]
 
@@ -23,9 +20,34 @@ env:
 
 # A draft gets only the secret scan. The rest runs once it is marked ready.
 jobs:
+  # A change to documents alone needs none of the jobs below. They are skipped
+  # here and not left out by a path filter, because the rules for main wait for
+  # "Web" and "Rust and dependency audit", and a skipped job counts as passed.
+  changes:
+    name: What to check
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - id: files
+        run: |
+          code=true
+          # For a pull request the first parent of what is checked out is main.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            grep -qvE '^(docs/.*|[^/]*\.md)$' <<< "$files" || code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # "not false": if the job above fails, everything runs.
   rust:
     name: Rust and dependency audit
-    if: ${{ !github.event.pull_request.draft }}
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -52,7 +74,8 @@ jobs:
 
   web-units:
     name: Web types and unit tests
-    if: ${{ !github.event.pull_request.draft }}
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -79,7 +102,8 @@ jobs:
   # may build on each other, but never on another file.
   web-browser:
     name: Browser tests (${{ matrix.part }} of 3)
-    if: ${{ !github.event.pull_request.draft }}
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -114,8 +138,8 @@ jobs:
   # cancelled or skipped, because without it nobody would see that as a failure.
   web:
     name: Web
-    needs: [web-units, web-browser]
-    if: ${{ always() && !github.event.pull_request.draft }}
+    needs: [changes, web-units, web-browser]
+    if: ${{ always() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

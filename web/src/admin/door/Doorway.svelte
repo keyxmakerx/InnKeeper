@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
+  import SourceLink from "../../ui/SourceLink.svelte";
   import TopFrame from "../../ui/TopFrame.svelte";
 
   let { title, children }: { title: string; children: Snippet } = $props();
@@ -15,6 +16,7 @@
   <div class="door">
     <h1 bind:this={heading} tabindex="-1">{title}</h1>
     {@render children()}
+    <SourceLink />
   </div>
 </TopFrame>
 

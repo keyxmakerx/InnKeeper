@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dissolve } from "./motion";
   import { toasts } from "./toasts.svelte.ts";
 
   let held = $state(false);
@@ -25,6 +26,7 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="toast"
+        out:dissolve
         onpointerenter={() => (held = true)}
         onpointerleave={() => (held = false)}
         onfocusin={() => (held = true)}
@@ -57,7 +59,8 @@
     background: var(--ink);
     color: var(--bg);
     font-weight: 600;
-    animation: drop 0.2s ease-out;
+    box-shadow: var(--high);
+    animation: drop 0.32s var(--ease);
   }
   button {
     min-height: 36px;

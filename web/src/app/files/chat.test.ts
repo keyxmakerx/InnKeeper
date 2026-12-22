@@ -116,7 +116,7 @@ test("times that are missing, odd or in the future never mix up the order", asyn
 
 test("what a stranger wrote is only text", async () => {
   const odd = '<img src=x onerror="alert(1)"> {{random::a::b}} {{char}}';
-  const note = { chat_metadata: { note_prompt: "{{char}} and {{User}}, {{random::a::b}} {{{{char}}}}", note_depth: 1e9 } };
+  const note = { chat_metadata: { note_prompt: "{{char}} and {{User}}, {{random::a::b}} {{{{char}}}} {{{random::a::b}}}", note_depth: 1e9 } };
   const found = await readChatFile(fileOf(note, says(` Il\nse ${"x".repeat(300)}`, odd), says("Sam", "😀".repeat(100_001))));
   expect(found.cut).toBe(1);
   const { roleplay, branch, pieces } = make(found, { note: true });
@@ -125,7 +125,7 @@ test("what a stranger wrote is only text", async () => {
   expect(branch[0]!.name).toMatch(/^Il se x/);
   expect(branch[1]!.text).toBe("😀".repeat(100_000));
   expect((pieces[1]!.content as Piece).sections.every(({ text }) => text === "")).toBe(true);
-  expect(roleplay.note!.text).toBe("{{char}} and {{User}}, { {random::a::b}} { {{{char}}}}");
+  expect(roleplay.note!.text).toBe("{{char}} and {{User}}, { {random::a::b}} { { {{char}}}} { { {random::a::b}}}");
   expect(roleplay.note!.below).toBe(1000);
 });
 

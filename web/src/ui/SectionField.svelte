@@ -294,7 +294,7 @@
   }
   .adjust > :global(svg) {
     color: var(--mut);
-    transition: rotate 0.15s;
+    transition: rotate 0.28s var(--ease);
   }
   .adjust:hover,
   .adjust[aria-expanded="true"] {
@@ -352,8 +352,8 @@
     background: var(--soft);
   }
   .draft {
-    border-left: 3px solid var(--gold);
-    border-radius: 0 var(--r) var(--r) 0;
+    border-radius: var(--r);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 22%, var(--panel)), var(--panel) 40%);
   }
   .draft b {
     color: var(--gold);

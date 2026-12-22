@@ -45,18 +45,18 @@
     grid-template-columns: 18px minmax(0, 1fr);
     align-content: start;
     gap: 2px 12px;
-    padding: 12px 14px 13px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
+    padding: 14px 16px 15px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--panel) 72%, #0000);
+    box-shadow: var(--low);
     cursor: pointer;
   }
   label:hover {
     background: var(--soft);
   }
   label:has(:checked) {
-    border-color: var(--acc);
-    background: var(--panel);
-    box-shadow: inset 0 0 0 1px var(--acc);
+    background: linear-gradient(100deg, color-mix(in srgb, var(--acc) 15%, var(--panel)), var(--panel) 70%);
+    box-shadow: inset 0 0 0 1.5px var(--acc), var(--low);
   }
   label:has(:focus-visible) {
     outline: 2px solid var(--acc);
@@ -76,6 +76,9 @@
   input:checked {
     border: 5.5px solid var(--acc);
     background: var(--onacc);
+  }
+  input {
+    transition: border-width var(--quick) var(--ease), border-color var(--quick);
   }
   .name {
     font-weight: 700;
