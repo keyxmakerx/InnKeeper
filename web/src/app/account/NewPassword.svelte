@@ -3,13 +3,14 @@
   import { type PasswordStrength, passwordStrength, SHORTEST_PASSWORD } from "../vault";
 
   type Props = {
+    label?: string;
     value?: string;
     /** Words an attacker would try first, such as the email address. */
     personal: readonly string[];
     error?: string;
   };
 
-  let { value = $bindable(""), personal, error }: Props = $props();
+  let { label = "Password", value = $bindable(""), personal, error }: Props = $props();
   let strength = $state.raw<PasswordStrength>();
 
   $effect(() => {
@@ -39,7 +40,7 @@
 
 <div>
   <TextField
-    label="Password"
+    {label}
     type="password"
     autocomplete="new-password"
     hint="At least {SHORTEST_PASSWORD} characters. Four or five unrelated words work well."

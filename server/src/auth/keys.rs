@@ -155,6 +155,35 @@ pub async fn retire(db: &mut SqliteConnection, user: Uuid, id: Uuid) -> Result<(
     Ok(())
 }
 
+/// Takes every key of a vault out of use. All of them stay for a while: whoever
+/// got in with an emailed reset could otherwise destroy the owner's ways back.
+pub async fn retire_all(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    vault: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE wrapped_keys SET replaced_at = COALESCE(replaced_at, ?)
+         WHERE user_id = ? AND vault = ?",
+    )
+    .bind(now())
+    .bind(user)
+    .bind(vault)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Whether this vault already has keys. A new one must be new.
+pub async fn is_used(db: &mut SqliteConnection, user: Uuid, vault: Uuid) -> Result<bool, ApiError> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM wrapped_keys WHERE user_id = ? AND vault = ?)";
+    Ok(sqlx::query_scalar(sql)
+        .bind(user)
+        .bind(vault)
+        .fetch_one(db)
+        .await?)
+}
+
 pub(super) async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM wrapped_keys WHERE replaced_at <= ?")
         .bind(now() - KEPT_FOR)

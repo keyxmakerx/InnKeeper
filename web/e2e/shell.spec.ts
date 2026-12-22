@@ -115,8 +115,9 @@ const copies = (page: Page) =>
   );
 
 test("changes that have not been sent are not lost by signing out", async ({ context, page }) => {
-  await join(page);
+  // Before anything is saved, so that only one change waits.
   await context.route("**/api/records/**", (route) => route.abort());
+  await join(page);
   await link(page, "Settings").click();
   await addUnsent(page);
   await button(page, "Sign out").click();
@@ -176,9 +177,9 @@ test("a browser without storage says what to do", async ({ page }) => {
 });
 
 test("signing out does not wait for a server that never answers", async ({ context, page }) => {
+  await context.route("**/api/records/**", () => {});
   await join(page);
   await link(page, "Settings").click();
-  await context.route("**/api/records/**", () => {});
   await button(page, "Sign out").click();
   await expect(heading(page, "Sign in")).toBeVisible({ timeout: 9000 });
 });
