@@ -128,10 +128,10 @@ export const cameOut = (scene: Roleplay, said: string | null) =>
   said === null ? null : answer<Over | null>(() => core.cameOut(json(scene), said));
 
 /**
- * Whether a new reply, after `tidyReply`, repeats one just before it. `scene` is
- * the one it was written for. In "Let them talk", set `again` in the scene and ask
- * the same speaker once more. What comes then takes its place, unless it has no
- * words. Do this once: a second repeat stands, and `nextTurn` stops.
+ * Whether a new reply, after `tidyReply`, repeats one just before it or opens with
+ * a long stretch of one. `scene` is the one it was written for. In "Let them talk",
+ * set `again` in the scene and ask the same speaker once more. What comes then takes
+ * its place, unless it has no words. Do this once: a second repeat stands.
  */
 export const saysItAgain = (scene: Roleplay, reply: string) =>
   run(() => core.saysItAgain(json(scene), reply));
@@ -305,9 +305,13 @@ export const pictureOfTheMoment = (story: Story, intimate: boolean) =>
 export const pictureOfThePlace = (story: Story) =>
   answer<PictureQuestion>(() => core.pictureOfThePlace(json(story)));
 
-/** The same for a portrait, or a picture of a place or a thing. */
-export const pictureOfAPiece = (piece: Piece, intimate: boolean) =>
-  answer<PictureQuestion>(() => core.pictureOfAPiece(json(piece), intimate));
+/**
+ * The same for a portrait, or a picture of a place or a thing. `others` are all
+ * the user's characters and personas: an intimate portrait is refused if the
+ * page names one of them without a stated age of 18 or over.
+ */
+export const pictureOfAPiece = (piece: Piece, others: Piece[], intimate: boolean) =>
+  answer<PictureQuestion>(() => core.pictureOfAPiece(json(piece), json(others), intimate));
 
 /** Null if the answer holds no description. */
 export const readDescription = (reply: string) => core.readDescription(reply) ?? null;
