@@ -8,7 +8,7 @@ use axum::{
     response::{AppendHeaders, IntoResponse, Response},
 };
 use inn_protocol::{EndSession, ErrorCode, Private, SaveSessionKey, SessionInfo};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::{Auth, CurrentUser, Side, keys::MAX_BLOB, now, token};
@@ -63,8 +63,46 @@ impl<S: Sync> FromRequestParts<S> for CurrentSession {
     }
 }
 
+impl CurrentSession {
+    /// Opens a transaction for a change. A request can wait while its session is
+    /// ended somewhere else, so this looks again. Nothing can end it after that
+    /// until the change is made.
+    pub(super) async fn write(
+        &self,
+        db: &SqlitePool,
+    ) -> Result<Transaction<'static, Sqlite>, ApiError> {
+        Ok(write(db, self.id).await?.0)
+    }
+}
+
+/// Returns when the session was last confirmed, too.
+async fn write(
+    db: &SqlitePool,
+    session: Uuid,
+) -> Result<(Transaction<'static, Sqlite>, i64), ApiError> {
+    let mut db = db.begin_with("BEGIN IMMEDIATE").await?;
+    let confirmed_at: Option<i64> = sqlx::query_scalar(
+        "SELECT confirmed_at FROM sessions JOIN users ON users.id = user_id
+         WHERE sessions.id = ? AND users.disabled = 0",
+    )
+    .bind(session)
+    .fetch_optional(&mut *db)
+    .await?;
+    let confirmed_at = confirmed_at.ok_or(ApiError(ErrorCode::Unauthorized))?;
+    Ok((db, confirmed_at))
+}
+
+const fn recent(confirmed_at: i64, now: i64) -> Result<(), ApiError> {
+    if now - confirmed_at < CONFIRMED_FOR {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::ConfirmNeeded))
+    }
+}
+
 /// A session whose owner proved who they are within the last few minutes.
-/// Anything that changes how an account is protected takes this.
+/// Anything that changes how an account is protected takes this, and makes the
+/// change in a transaction from [`ConfirmedSession::write`].
 #[derive(Debug, Clone, Copy)]
 pub struct ConfirmedSession {
     pub id: Uuid,
@@ -76,14 +114,23 @@ impl<S: Sync> FromRequestParts<S> for ConfirmedSession {
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
         let session = CurrentSession::from_request_parts(parts, state).await?;
-        if now() - session.confirmed_at < CONFIRMED_FOR {
-            Ok(Self {
-                id: session.id,
-                user: session.user,
-            })
-        } else {
-            Err(ApiError(ErrorCode::ConfirmNeeded))
-        }
+        recent(session.confirmed_at, now())?;
+        Ok(Self {
+            id: session.id,
+            user: session.user,
+        })
+    }
+}
+
+impl ConfirmedSession {
+    /// Like [`CurrentSession::write`], and the proof must still be recent.
+    pub(super) async fn write(
+        &self,
+        db: &SqlitePool,
+    ) -> Result<Transaction<'static, Sqlite>, ApiError> {
+        let (db, confirmed_at) = write(db, self.id).await?;
+        recent(confirmed_at, now())?;
+        Ok(db)
     }
 }
 
@@ -196,14 +243,20 @@ pub(super) async fn start(
     Ok(NewSession { id, token })
 }
 
-/// Notes that the person has just proved again who they are.
+/// Notes that the person has just proved again who they are. Fails if the session
+/// has ended since, as it does when the password changes.
 pub(super) async fn confirm(db: &SqlitePool, session: Uuid) -> Result<(), ApiError> {
-    sqlx::query("UPDATE sessions SET confirmed_at = ? WHERE id = ?")
+    let confirmed = sqlx::query("UPDATE sessions SET confirmed_at = ? WHERE id = ?")
         .bind(now())
         .bind(session)
         .execute(db)
-        .await?;
-    Ok(())
+        .await?
+        .rows_affected();
+    if confirmed == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::Unauthorized))
+    }
 }
 
 /// Ends every session of a user apart from one.
@@ -278,12 +331,14 @@ pub(super) async fn end_one(
     session: CurrentSession,
     Input(input): Input<EndSession>,
 ) -> Result<StatusCode, ApiError> {
+    let mut db = session.write(&state.db).await?;
     let ended = sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id = ?")
         .bind(session.user)
         .bind(input.id)
-        .execute(&state.db)
+        .execute(&mut *db)
         .await?
         .rows_affected();
+    db.commit().await?;
     if ended == 1 {
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -295,8 +350,9 @@ pub(super) async fn end_others(
     State(state): State<AppState>,
     session: CurrentSession,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.acquire().await?;
+    let mut db = session.write(&state.db).await?;
     end_all_but(&mut db, session.user, session.id).await?;
+    db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

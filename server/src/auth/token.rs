@@ -37,7 +37,7 @@ pub fn hash(token: &str) -> Option<Hash> {
 /// Starts a keyed hash. `verify_slice` on it compares in constant time.
 pub fn keyed(key: &[u8; 32], parts: [&[u8]; 2]) -> Hmac<Sha256> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
-    // The first part has a fixed length in every use, so the two cannot be
+    // The first part has a fixed length for each key's use, so the two cannot be
     // confused with each other.
     mac.update(parts[0]);
     mac.update(parts[1]);

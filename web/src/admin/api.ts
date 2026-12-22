@@ -3,6 +3,7 @@ import type { AddService } from "../protocol/AddService";
 import type { AdminAccount } from "../protocol/AdminAccount";
 import type { AdminConfirm } from "../protocol/AdminConfirm";
 import type { AdminInfo } from "../protocol/AdminInfo";
+import type { AdminPasskeyInfo } from "../protocol/AdminPasskeyInfo";
 import type { AdminSetup } from "../protocol/AdminSetup";
 import type { AdminSetupStart } from "../protocol/AdminSetupStart";
 import type { AdminSignIn } from "../protocol/AdminSignIn";
@@ -13,9 +14,12 @@ import type { ErrorBody } from "../protocol/ErrorBody";
 import type { ErrorCode } from "../protocol/ErrorCode";
 import type { InviteInfo } from "../protocol/InviteInfo";
 import type { NewInvite } from "../protocol/NewInvite";
+import type { PasskeyAdded } from "../protocol/PasskeyAdded";
+import type { PasskeyStart } from "../protocol/PasskeyStart";
 import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
 import type { UserInfo } from "../protocol/UserInfo";
+import { makePasskey, usePasskey } from "./passkey";
 
 /** `offline` means that no answer came. */
 export type FailureCode = ErrorCode | "offline";
@@ -68,6 +72,15 @@ export const signIn = (proof: AdminSignIn) =>
   send<AdminAccount>("auth/sign-in", { ...proof, totp: digits(proof.totp) });
 export const confirm = (proof: AdminConfirm) =>
   tell("auth/confirm", { ...proof, totp: digits(proof.totp) });
+const ask = (path: string) => send<PasskeyStart>(`auth/${path}/start`, {});
+export const signInWithPasskey = async () =>
+  send<AdminAccount>("auth/passkey/sign-in", await usePasskey(await ask("passkey/sign-in")));
+export const confirmWithPasskey = async () =>
+  tell("auth/confirm/passkey", await usePasskey(await ask("confirm/passkey")));
+export const passkeys = () => read<AdminPasskeyInfo[]>("auth/passkeys");
+export const addPasskey = async () =>
+  send<PasskeyAdded>("auth/passkeys/add/finish", await makePasskey(await ask("passkeys/add")));
+export const removePasskey = (id: string) => tell("auth/passkeys/remove", { id });
 export const signOut = () => tell("auth/sign-out");
 export const account = () => read<AdminAccount>("auth/session");
 export const noticesRead = (upTo: number) => tell("auth/notices/read", { up_to: upTo });

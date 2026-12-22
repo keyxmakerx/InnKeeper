@@ -192,8 +192,8 @@
   }
   .scene {
     position: absolute;
+    top: 10px;
     right: 16px;
-    bottom: 88px;
     z-index: 2;
     display: flex;
     align-items: center;
@@ -212,12 +212,6 @@
   }
   .short {
     display: none;
-  }
-  @media (max-width: 1080px) {
-    .scene {
-      top: 10px;
-      bottom: auto;
-    }
   }
   @media (max-width: 640px) {
     .read {

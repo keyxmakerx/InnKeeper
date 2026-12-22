@@ -6,6 +6,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use innkeeper_server::logging;
+
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
@@ -24,10 +26,8 @@ impl Write for Captured {
 fn a_crash_is_logged_by_place_only() {
     let log = Captured::default();
     let writer = log.clone();
-    tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .init();
-    innkeeper_server::logging::install_panic_hook();
+    logging::start(move || writer.clone());
+    logging::install_panic_hook();
 
     let crash = std::panic::catch_unwind(|| panic!("zebra-marker-7731"));
 
