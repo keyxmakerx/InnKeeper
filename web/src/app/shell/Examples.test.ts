@@ -17,9 +17,9 @@ beforeAll(() => {
 let stop = () => {};
 afterEach(() => stop());
 
-function show(saveAll: (records: NewRecord[]) => Promise<string[]>) {
+function show(saveAll: (records: NewRecord[]) => Promise<string[]>, more: object = {}) {
   location.hash = "";
-  const data = { list: async () => [], saveAll };
+  const data = { list: async () => [], saveAll, ...more };
   const page = mount(Examples, {
     target: document.body,
     props: { data } as unknown as Inside,
@@ -42,6 +42,31 @@ test("opening an example saves a copy and leads to its beginning", async () => {
   const scene = saveAll.mock.calls[0]![0].at(-1)!;
   expect(scene.collection).toBe("scene");
   expect(screenAt(location.hash)).toEqual({ name: "begin", scene: scene.id });
+});
+
+test("the copy keeps the example's cover, and every cover is fetched", async () => {
+  const fetched = vi.fn(async () => new Response(new Uint8Array([7])));
+  vi.stubGlobal("fetch", fetched);
+  const savePicture = vi.fn(async () => "cover");
+  const save = vi.fn(async () => {});
+  const get = vi.fn(async () => ({ state: "open", content: { name: "Snowed In at the Lantern" } }));
+  const saveAll = vi.fn(async (records: NewRecord[]) => records.map(({ id }) => id));
+  try {
+    show(saveAll, { savePicture, save, get }).click();
+    await vi.waitFor(() => expect(location.hash).not.toBe(""));
+    const scene = saveAll.mock.calls[0]![0].at(-1)!.id;
+    // Which one was opened cannot be told from what was fetched.
+    expect(fetched).toHaveBeenCalledTimes(examples.length);
+    expect(savePicture).toHaveBeenCalledWith(scene, new Uint8Array([7]));
+    expect(save).toHaveBeenCalledWith({
+      id: scene,
+      collection: "scene",
+      parent: null,
+      content: { name: "Snowed In at the Lantern", picture: "cover" },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("an example that cannot be saved says so and stays", async () => {
