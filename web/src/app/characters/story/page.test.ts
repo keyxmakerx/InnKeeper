@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Piece } from "../../../protocol/Piece";
+import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { Section } from "../../../protocol/Section";
 import { Data } from "../../data";
 import { Device, type Person, TestServer } from "../../data/testing";
@@ -83,6 +84,55 @@ test("someone new and new lore can be taken back", async () => {
   expect(await stored(data, person)).toBeUndefined();
   expect(await stored(data, place)).toBeUndefined();
   expect(page.cast).toHaveLength(people);
+  page.close();
+});
+
+test("somebody who arrives while a change waits to be saved is not deleted", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const guest = { ...page.cast[0]!.piece, id: crypto.randomUUID(), name: "Guest", picture: null };
+  // Another tab brings a guest in. This page is held up before it reads them,
+  // and again while it reads the lore.
+  const list = data.list.bind(data);
+  const get = data.get.bind(data);
+  let arrive = () => {};
+  let go = () => {};
+  const arrives = new Promise<void>((resolve) => (arrive = resolve));
+  const lore = new Promise<void>((resolve) => (go = resolve));
+  let asked = false;
+  const story = (await stored(data, id)) as unknown as SavedRoleplay;
+  const member = { ...story.cast[0]!, piece: guest.id };
+  const book = { ...page.books[0]!.book, id: crypto.randomUUID() };
+  vi.spyOn(data, "list").mockImplementation(async (...all) => {
+    if (all[0] === "lore") await lore;
+    return list(...all) as never;
+  });
+  vi.spyOn(data, "get").mockImplementation(async (one) => {
+    if (one === guest.id) {
+      asked = true;
+      await arrives;
+    }
+    return get(one) as never;
+  });
+  await data.saveAll([
+    { id: guest.id, collection: "character", content: guest },
+    { id: book.id, collection: "lorebook", content: book },
+    { id, collection: "chat", content: { ...story, cast: [...story.cast, member], books: [...story.books, book.id] } },
+  ]);
+  await vi.waitFor(() => expect(asked).toBe(true));
+  // Asked for before the guest is on the page, so it knows nothing of them.
+  page.edit("front", { summary: "Snow." });
+  const saving = page.flush();
+  expect(page.piece(guest.id)).toBeUndefined();
+  arrive();
+  await vi.waitFor(() => expect(page.piece(guest.id)).toBeDefined());
+  page.editPiece(guest.id, `${guest.id}/name`, { name: "Guest of honour" }, true);
+  go();
+  await saving;
+  expect(await stored(data, guest.id)).toBeDefined();
+  await page.flush();
+  expect(await stored(data, guest.id)).toMatchObject({ name: "Guest of honour" });
   page.close();
 });
 

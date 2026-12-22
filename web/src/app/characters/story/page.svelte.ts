@@ -86,6 +86,8 @@ export class StoryPage {
   private stored = new Map<string, Content>();
   /** Not in the store yet. */
   private readonly dirty = new Set<string>();
+  /** Taken back with Undo. Only these are ever deleted. */
+  private readonly undone = new Set<string>();
   /** How many stories use a character or a lorebook, by its id. */
   private uses = $state.raw<ReadonlyMap<string, number>>(new Map());
 
@@ -420,6 +422,7 @@ export class StoryPage {
     const before = this.history.undo();
     if (!before) return;
     this.set(before);
+    for (const [id, held] of before) if (!held) this.undone.add(id);
     this.changed([...before.keys()], false);
   }
 
@@ -517,10 +520,10 @@ export class StoryPage {
   flush(): Promise<void> {
     clearTimeout(this.timer);
     // As it is now, because closing empties the page.
-    const records = this.records;
+    const [records, changed] = [this.records, [...this.dirty]];
     return this.inTurn(async () => {
       try {
-        await this.write(records);
+        await this.write(records, changed);
         this.failed = false;
       } catch {
         // The changes stay on the page, and go with the next one.
@@ -529,16 +532,17 @@ export class StoryPage {
     });
   }
 
-  private async write(records: Records): Promise<void> {
+  private async write(records: Records, changed: readonly string[]): Promise<void> {
     const refused = new Map(this.refused);
     const drafts: [string, Held][] = [];
     const removed: string[] = [];
-    for (const id of this.dirty) {
+    for (const id of changed) {
       refused.delete(id);
       let held = records.get(id);
       const base = this.stored.get(id);
       if (!held) {
-        removed.push(id);
+        // One that arrived since is not removed: the next turn saves it.
+        if (this.undone.has(id)) removed.push(id);
         continue;
       }
       const item = base && (await this.data.get(id));
@@ -573,6 +577,7 @@ export class StoryPage {
     }
     for (const id of removed) {
       this.stored.delete(id);
+      this.undone.delete(id);
       if (!this.records.has(id)) this.dirty.delete(id);
       this.unsent.delete(id);
     }
