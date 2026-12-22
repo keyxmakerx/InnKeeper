@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import type { AdminInfo } from "../../protocol/AdminInfo";
   import Button from "../../ui/Button.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import TextField from "../../ui/TextField.svelte";
@@ -52,8 +53,7 @@
 </script>
 
 <h1>Admins</h1>
-<section aria-labelledby="who">
-  <h2 id="who">Who can open these pages</h2>
+<Panel title="Who can open these pages" icon="shield">
   {#if loading.problem}
     <Notice look="problem">{loading.problem}</Notice>
     <p><Button icon="retry" onclick={load}>Try again</Button></p>
@@ -81,12 +81,11 @@
     <p>Run this on the machine that InnKeeper runs on, and open the link it prints.</p>
     <Command text={ADMIN_CODE} />
   </details>
-</section>
+</Panel>
 
 <Passkeys />
 
-<section aria-labelledby="password">
-  <h2 id="password">Your password</h2>
+<Panel title="Your password" icon="lock">
   <form onsubmit={(event) => change.run(event, changePassword)}>
     {#if change.problem}<Notice look="problem">{change.problem}</Notice>{/if}
     <TextField
@@ -100,10 +99,9 @@
     />
     <div><Button type="submit" busy={change.busy}>Change password</Button></div>
   </form>
-</section>
+</Panel>
 
-<section aria-labelledby="sessions">
-  <h2 id="sessions">Signed in somewhere else?</h2>
+<Panel title="Signed in somewhere else?" icon="computer">
   <p>This signs you out everywhere but here.</p>
   {#if ending.problem}<Notice look="problem">{ending.problem}</Notice>{/if}
   <div>
@@ -111,7 +109,7 @@
       End other sessions
     </Button>
   </div>
-</section>
+</Panel>
 
 <Dialog
   title="Remove this admin?"
@@ -129,7 +127,6 @@
 </Dialog>
 
 <style>
-  section,
   form {
     display: grid;
     gap: 14px;

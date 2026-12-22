@@ -5,6 +5,7 @@
   import type { BackupSettings } from "../../protocol/BackupSettings";
   import type { BackupTrouble } from "../../protocol/BackupTrouble";
   import Button from "../../ui/Button.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import NumberField from "../../ui/NumberField.svelte";
@@ -126,21 +127,19 @@
 {/if}
 {#if found}
   {#if !found.has_code}
-    <section aria-labelledby="begin">
-      <h2 id="begin">Turn on backups</h2>
+    <Panel title="Turn on backups" icon="box">
       <p>
         First you get a restore code to write down. From then on InnKeeper makes a copy every night.
       </p>
       <div><Button look="main" icon="key" onclick={() => (making = true)}>Make a restore code</Button></div>
-    </section>
+    </Panel>
   {:else}
     {#if found.failed}
       <Notice look="problem" title="The last backup did not work ({moment(found.failed.at)})">
         {TROUBLES[found.failed.why]}
       </Notice>
     {/if}
-    <section aria-labelledby="nightly">
-      <h2 id="nightly">Every night</h2>
+    <Panel title="Every night" icon="moon">
       {#if saving.problem}<Notice look="problem">{saving.problem}</Notice>{/if}
       <Switch
         label="Make a copy every night"
@@ -167,9 +166,8 @@
           days
         </p>
       {/if}
-    </section>
-    <section aria-labelledby="copies">
-      <h2 id="copies">Your copies</h2>
+    </Panel>
+    <Panel title="Your copies" icon="copy">
       {#if working.problem}<Notice look="problem">{working.problem}</Notice>{/if}
       <div role="status">{#if found.working}<p>A copy is being made…</p>{/if}</div>
       {#if copies.length}
@@ -198,24 +196,22 @@
         These copies are on the same machine as the inn. Download one now and then and keep it
         somewhere else, in case the whole disk breaks.
       </Notice>
-    </section>
-    <section aria-labelledby="code">
-      <h2 id="code">Restore code</h2>
+    </Panel>
+    <Panel title="Restore code" icon="key">
       <p>
         Lost yours? It cannot be shown again, but you can make a new one. Copies made before still
         need the old code.
       </p>
       <div><Button icon="key" onclick={() => (making = true)}>Make a new restore code</Button></div>
-    </section>
+    </Panel>
   {/if}
-  <section aria-labelledby="back">
-    <h2 id="back">Bringing one back</h2>
+  <Panel title="Bringing one back" icon="retry">
     <p>
       That happens on a new, empty server: its setup page asks whether you have a backup. To go back
       on this server, stop the inn without deleting it, start a new one beside it under another name,
       and bring the copy back there. Delete the old one only once all is well.
     </p>
-  </section>
+  </Panel>
 {/if}
 
 <NewCode bind:open={making} done={confirmed} />
@@ -232,11 +228,6 @@
 </Dialog>
 
 <style>
-  section {
-    display: grid;
-    gap: 14px;
-    max-width: 620px;
-  }
   .quiet {
     max-width: 620px;
     color: var(--mut);

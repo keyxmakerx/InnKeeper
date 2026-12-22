@@ -187,9 +187,22 @@
     justify-content: space-between;
     gap: 10px 16px;
   }
+  /* Each service on a surface of its own, like a Panel, with its buttons in the title's line. */
   section {
     display: grid;
     gap: 14px;
+    padding: 20px 22px 22px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+  h2 {
+    font-size: 23px;
+  }
+  @media (max-width: 640px) {
+    section {
+      padding: 16px 16px 18px;
+    }
   }
   header > :first-child {
     flex: 1 1 260px;
