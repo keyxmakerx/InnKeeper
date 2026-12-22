@@ -39,6 +39,21 @@ test("texts come under their own titles, without the settings", () => {
   ]);
 });
 
+test("a ready-made word is somebody's own where nothing offers it", () => {
+  const story = {
+    tags: ["minor", "young woman", 15], themes: ["minor"], name: "minor", importance: "minor",
+    sections: [{ title: "minor", text: "red", reader: "everyone" }], stamp: { time: "never", place: "minor" },
+    usage: { words: { any: ["minor"], also_rule: "any" } },
+    adults_in_messages: false,
+  };
+  const texts = textsOf(linesOf(story, "Story")).slice(1);
+  expect(texts.map(({ label, text }) => [label, text])).toEqual([
+    ["Tags 1", "minor"], ["Tags 2", "young woman"], ["Tags 3", "15"], ["Themes 1", "minor"], ["Name", "minor"],
+    ["minor", "red"], ["Time", "never"], ["Place", "minor"], ["Any 1", "minor"],
+    ["Adults in messages", "false"],
+  ]);
+});
+
 test("nothing that somebody made up counts as a setting", () => {
   const texts = textsOf(
     linesOf(

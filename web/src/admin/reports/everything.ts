@@ -13,7 +13,7 @@ export type Line = {
   aside?: boolean;
 };
 
-import { CHOICES, FIELDS, TELLING } from "./settings";
+import { CHOICES, FIELDS, NUMBERS } from "./settings";
 
 /** Longer text takes several lines, so that a page can show it in steps. */
 const LONGEST = 2000;
@@ -23,7 +23,7 @@ const LONGEST_NAME = 120;
 const DEEP = 20;
 
 /** Something that is being gone through. */
-type Open = { label: string; depth: number; known: boolean; keys?: string[]; values: unknown[]; at: number };
+type Open = { label: string; depth: number; known: boolean; key?: string; keys?: string[]; values: unknown[]; at: number };
 
 const isEmpty = (value: unknown): boolean =>
   value === null ||
@@ -51,10 +51,10 @@ export function linesOf(content: unknown, title: string): Line[] {
       return;
     }
     lines.push({ depth, label, ...(known && { aside: true }) });
-    if (Array.isArray(value)) open.push({ label, depth, known, values: value, at: 0 });
+    if (Array.isArray(value)) open.push({ label, depth, known, key, values: value, at: 0 });
     else {
       const keys = Object.keys(value!);
-      open.push({ label, depth, known, keys, values: Object.values(value!), at: 0 });
+      open.push({ label, depth, known, key, keys, values: Object.values(value!), at: 0 });
       // The names were written by somebody too.
       const empty = keys.filter((key) => isEmpty((value as Record<string, unknown>)[key]));
       if (empty.length) say(depth + 1, "Left empty", empty.map(words).join(", "), empty.every((key) => FIELDS.has(key)));
@@ -78,14 +78,14 @@ export function linesOf(content: unknown, title: string): Line[] {
       label = "What has the long name";
     }
     // What stands in a list belongs to the name of the list.
-    enter(now.values[at], label, depth, key === undefined ? now.known : FIELDS.has(key), key);
+    enter(now.values[at], label, depth, key === undefined ? now.known : FIELDS.has(key), key ?? now.key);
   }
   return lines;
 }
 
 function isSetting(value: unknown, key = ""): boolean {
-  if (typeof value === "string") return CHOICES.has(value) || UUID.test(value);
-  return !TELLING.has(key);
+  if (typeof value !== "string") return NUMBERS.has(key);
+  return CHOICES.get(key)?.has(value) || (NUMBERS.has(key) && UUID.test(value));
 }
 
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;

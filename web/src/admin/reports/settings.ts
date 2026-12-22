@@ -1,6 +1,5 @@
-/** What InnKeeper itself calls the fields of a story, and its ready-made choices.
-    Everything that is not here stands among the texts, so a field that is missing
-    in these lists is never hidden. */
+/** What InnKeeper itself calls the fields of a story. Whatever is missing from the
+    lists in this file stands among the texts, so a gap never hides anything. */
 export const FIELDS = new Set(
   `
   accent adults_in_messages after_event after_messages after_pause again age also
@@ -16,18 +15,34 @@ export const FIELDS = new Set(
   `.match(/\w+/g),
 );
 
-/** Harmless words, whoever wrote them. */
-export const CHOICES = new Set(
-  `
-  after_characters all any auto away banner before_characters blue book box character
-  coin critical crown divider dot end event everyone eye faction few_words
-  first_each_round flame gold gone gray green heart hourglass important instructions key
-  last_each_round leaf list lorebook manual minor moon narrator natural nearby never
-  none not_all orange other paw person pink place plot pooled purple red rule scenario
-  scroll shield skull stage standard star supporting sword talkative teal thing thread
-  usual voices_everyone when_asked when_needed
-  `.match(/\w+/g),
+const set = (words: string) => new Set(words.split(" "));
+
+/** The ready-made words of each field that offers a choice. Anywhere else the same
+    word is somebody's own, such as the tag "minor". */
+export const CHOICES = new Map(
+  Object.entries({
+    accent: "gray red orange gold green teal blue purple pink",
+    again: "never",
+    also_rule: "any all not_all none",
+    blocks: "divider",
+    body: "lorebook",
+    built_in: "person place faction thing event rule plot other",
+    from: "gone narrator",
+    icon: "person place banner box hourglass scroll thread dot heart star moon flame leaf paw crown sword shield key coin book eye skull",
+    importance: "minor supporting standard important critical",
+    order: "natural list pooled manual",
+    place: "auto instructions before_characters after_characters scenario end stage nearby away",
+    present: "gone narrator",
+    reader: "everyone character narrator",
+    speaks: "when_needed first_each_round last_each_round when_asked",
+    style: "none voices_everyone",
+    wordiness: "few_words usual talkative",
+  }).map(([field, words]) => [field, set(words)]),
 );
 
-/** Settings that matter for judging something. */
-export const TELLING = new Set(["age", "explicit", "picture"]);
+/** Fields that hold a number, a yes or no, or an id. Not here, because they matter
+    for judging something: the age, the picture and what the sender said about ages
+    and sexual content. */
+export const NUMBERS = set(
+  "always below chance character enabled event exact_case group id lasts links look_back messages most number order outcome own owner patterns people percent person piece playable repeat speaker spoiler stage talkativeness unnoticed watched when_it_fits when_linked whole_words",
+);
