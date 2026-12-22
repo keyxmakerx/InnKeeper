@@ -105,6 +105,8 @@ services:
   # begin with "# voice". They need 2 GB of free memory and 2 GB of disk. The first
   # start downloads the voices, about 350 MB. After that nothing goes out, and nothing
   # that is read aloud is kept or logged.
+  # They use 4 processor threads. On a machine with fewer, INNKEEPER_VOICE_CPUS has to
+  # be as many as it has, or Docker refuses to start them.
   # voice-helper:
   #   image: ghcr.io/keyxmakerx/innkeeper-voices:${INNKEEPER_VERSION:-latest}
   #   restart: unless-stopped

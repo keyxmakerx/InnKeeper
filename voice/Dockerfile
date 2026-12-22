@@ -11,6 +11,7 @@ RUN grep -A3 '^setuptools==' /requirements.txt > /first.txt \
     --only-binary :all: --no-binary jieba,docopt -r /requirements.txt \
  && /venv/bin/pip uninstall --yes pip
 COPY licences.py /
+COPY licences /licences
 RUN /venv/bin/python /licences.py > /licences.txt
 
 FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14

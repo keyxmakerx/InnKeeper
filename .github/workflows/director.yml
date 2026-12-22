@@ -48,9 +48,14 @@ jobs:
       - run: scripts/smoke-maple.py
 
   voices:
-    name: Voices
+    name: Voices (${{ matrix.runner }})
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The release makes an image for both kinds of processor.
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

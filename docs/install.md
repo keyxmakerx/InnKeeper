@@ -263,8 +263,9 @@ and nothing that is read aloud is kept or logged.
 
 To switch it on, open the compose file, find the note about the voices, and take the
 `# ` away from the lines that it names. Start the stack, and add "Voices on this
-server" in `/admin` under AI services. It uses 4 processor threads. For another number,
-set `INNKEEPER_VOICE_CPUS`. With fewer, people wait longer for the first words.
+server" in `/admin` under AI services. It uses 4 processor threads. **On a machine with
+fewer, set `INNKEEPER_VOICE_CPUS`** to as many as it has, or Docker refuses to start the
+voices. With fewer threads, people wait longer for the first words.
 
 People can also use a service of their own that reads aloud in OpenAI's format, or the
 voices of their device. For those, nothing has to be switched on here.
