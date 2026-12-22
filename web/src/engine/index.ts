@@ -333,6 +333,14 @@ export const pictureOfAPiece = (piece: Piece, others: Piece[], intimate: boolean
 /** Null if the answer holds no description. */
 export const readDescription = (reply: string) => core.readDescription(reply) ?? null;
 
+/**
+ * Which of these characters and personas a description names, by id. The picture
+ * service would learn the name, so point it out to the user, also after they have
+ * changed the text. Never refuse because of it: "Rose" can be a flower.
+ */
+export const namedInADescription = (description: string, people: Piece[]) =>
+  answer<string[]>(() => core.namedInADescription(description, json(people)));
+
 /** Fills in `{{user}}` and the like, for a greeting that becomes a message. */
 export const fillPlaceholders = (text: string, char: string, user: string, chatSeed: number) =>
   core.fillPlaceholders(text, char, user, chatSeed);

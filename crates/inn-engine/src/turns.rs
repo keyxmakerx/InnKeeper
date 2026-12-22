@@ -19,9 +19,7 @@ mod direct;
 
 pub(crate) use ask::{MOST_QUIET, quiet_for_a_while};
 pub use ask::{NextQuestion, ask_who_is_next, read_who_is_next};
-pub use direct::{
-    Asked, AskedOption, Direction, DirectorQuestion, ask_the_director, read_the_director,
-};
+pub use direct::{Direction, DirectorQuestion, ask_the_director, read_the_director};
 
 /// The limits that a user can set for "Let them talk".
 const SHORTEST_TALK: u32 = 5;
@@ -831,14 +829,18 @@ fn pieces(text: &str) -> HashSet<[char; 3]> {
     letters.windows(3).map(|w| [w[0], w[1], w[2]]).collect()
 }
 
-/// Words of a name that can stand for all of it.
+/// Words of a name that can stand for all of it, in any case.
 pub(crate) fn name_words(name: &str) -> impl Iterator<Item = &str> {
-    const TOO_COMMON: [&str; 9] = [
-        "the", "and", "for", "von", "van", "der", "del", "his", "her",
+    // So "Les" alone finds Les Miller only if that is what they are called.
+    const TOO_COMMON: [&str; 14] = [
+        "the", "and", "for", "von", "van", "der", "die", "das", "del", "les", "los", "las", "his",
+        "her",
     ];
     name.split_whitespace()
         .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
-        .filter(|word| word.chars().count() > 2 && !TOO_COMMON.contains(word))
+        .filter(|word| {
+            word.chars().count() > 2 && !TOO_COMMON.contains(&word.to_lowercase().as_str())
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
