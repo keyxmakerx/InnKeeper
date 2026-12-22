@@ -210,11 +210,11 @@
   </div>
 {:else}
   <article>
-    <header class={["darkroom", { face: entry.kind === "character" && library.picture(entry.picture) }]}>
-      <div class="view melts">
-        {#if library.picture(entry.picture)}
-          <img src={library.picture(entry.picture)} alt="" class={entry.kind} />
-        {/if}
+    {const top = $derived(isMap ? undefined : library.picture(entry.picture))}
+    <header class={["darkroom", { face: entry.kind === "character" && top }]}>
+      <!-- A map is drawn right below, so its small picture would only say it twice. -->
+      <div class={["view", "melts", top ? "shaded" : "unlit"]}>
+        {#if top}<img src={top} alt="" class={entry.kind} />{/if}
       </div>
       <div class="over">
         <a class="back" href={address.library}><Icon name="back" size={18} />Library</a>
@@ -419,9 +419,11 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
+  }
+  .shaded {
     background: var(--wine);
   }
-  .view::after {
+  .shaded::after {
     position: absolute;
     inset: 0;
     background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 48%, #1a0a1000 80%);

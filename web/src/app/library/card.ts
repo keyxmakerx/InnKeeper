@@ -5,6 +5,10 @@ import PublicMap from "./PublicMap.svelte";
 
 const WIDE = 960;
 const HIGH = 540;
+/** How much of the picture stays free around the map. */
+const ROOM = 0.06;
+/** So that a map of one small place still looks like a place on a map. */
+const CLOSEST = 2.5;
 /** What a drawing without its page needs written out. */
 const LOOKS = [
   "display",
@@ -40,7 +44,7 @@ const frame = () =>
 
 /**
  * A small picture of a published map, for its card. Drawn from the item alone and
- * without its spoilers or names. Undefined if this browser cannot do it: the card
+ * without its spoilers or names: each place has a plain sign. Undefined if this browser cannot do it: the card
  * is a plain one then.
  */
 export async function pictureOf(story: PublicStory): Promise<Uint8Array<ArrayBuffer> | undefined> {
@@ -55,7 +59,7 @@ export async function pictureOf(story: PublicStory): Promise<Uint8Array<ArrayBuf
     for (let at = 0; at < 4; at++) await frame();
     const from = stage.querySelector<SVGSVGElement>(".earth > svg");
     if (!from) return undefined;
-    return await painted(from, backOf(stage));
+    return await painted(from, backOf(stage), signsOf(stage));
   } catch {
     return undefined;
   } finally {
@@ -73,7 +77,50 @@ function backOf(stage: HTMLElement): string {
   return color;
 }
 
-async function painted(from: SVGSVGElement, back: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
+interface Point {
+  x: number;
+  y: number;
+}
+interface Box extends Point {
+  wide: number;
+  high: number;
+}
+
+/** Where the places stand. The rooms of a building have no sign, on the map either. */
+function signsOf(stage: HTMLElement): Point[] {
+  const { left, top } = stage.getBoundingClientRect();
+  return [...stage.querySelectorAll("[data-mark] .sign")].map((sign) => {
+    const box = sign.getBoundingClientRect();
+    return { x: box.left + box.width / 2 - left, y: box.top + box.height / 2 - top };
+  });
+}
+
+/** The part of the drawing that has the whole map in it, in the shape of the picture. */
+function cropOf(paper: CanvasRenderingContext2D, signs: readonly Point[]): Box {
+  const { data } = paper.getImageData(0, 0, WIDE, HIGH);
+  let [left, top, right, bottom] = [WIDE, HIGH, 0, 0];
+  const take = (x: number, y: number, round = 0) => {
+    [left, top] = [Math.min(left, x - round), Math.min(top, y - round)];
+    [right, bottom] = [Math.max(right, x + round), Math.max(bottom, y + round)];
+  };
+  // The corner has the colour of nothing. A soft edge hardly differs from it.
+  const differs = (at: number) =>
+    Math.abs(data[at]! - data[0]!) + Math.abs(data[at + 1]! - data[1]!) + Math.abs(data[at + 2]! - data[2]!) > 30;
+  for (let y = 0; y < HIGH; y += 2) for (let x = 0; x < WIDE; x += 2) if (differs((y * WIDE + x) * 4)) take(x, y);
+  for (const { x, y } of signs) take(x, y, 20);
+  if (right <= left || bottom <= top) return { x: 0, y: 0, wide: WIDE, high: HIGH };
+  const share = Math.max((right - left) / WIDE, (bottom - top) / HIGH) / (1 - 2 * ROOM);
+  const part = Math.min(1, Math.max(1 / CLOSEST, share));
+  const [wide, high] = [WIDE * part, HIGH * part];
+  const within = (middle: number, size: number, all: number) => Math.min(all - size, Math.max(0, middle - size / 2));
+  return { x: within((left + right) / 2, wide, WIDE), y: within((top + bottom) / 2, high, HIGH), wide, high };
+}
+
+async function painted(
+  from: SVGSVGElement,
+  back: string,
+  signs: readonly Point[],
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const copy = from.cloneNode(true) as SVGSVGElement;
   const [before, after] = [from, copy].map((one) => [...one.querySelectorAll<SVGElement>("*")]) as [
     SVGElement[],
@@ -98,21 +145,39 @@ async function painted(from: SVGSVGElement, back: string): Promise<Uint8Array<Ar
   copy.append(moved);
   copy.removeAttribute("class");
 
-  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml" }));
-  try {
-    const image = new Image(WIDE, HIGH);
-    image.src = url;
-    await image.decode();
-    const canvas = document.createElement("canvas");
-    [canvas.width, canvas.height] = [WIDE, HIGH];
-    const paper = canvas.getContext("2d")!;
-    paper.fillStyle = back;
-    paper.fillRect(0, 0, WIDE, HIGH);
-    paper.drawImage(image, 0, 0);
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", 0.86));
-    const clean = blob && cleanPicture(new Uint8Array(await blob.arrayBuffer()));
-    return clean ? new Uint8Array(clean) : undefined;
-  } finally {
-    URL.revokeObjectURL(url);
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [WIDE, HIGH];
+  const paper = canvas.getContext("2d", { willReadFrequently: true })!;
+  const draw = async () => {
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml" }));
+    try {
+      const image = new Image(WIDE, HIGH);
+      image.src = url;
+      await image.decode();
+      paper.fillStyle = back;
+      paper.fillRect(0, 0, WIDE, HIGH);
+      paper.drawImage(image, 0, 0);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  await draw();
+  // Drawn again closer, and not only made larger, so that it stays sharp.
+  const { x, y, wide, high } = cropOf(paper, signs);
+  copy.setAttribute("viewBox", `${x} ${y} ${wide} ${high}`);
+  await draw();
+  // Many places need smaller signs.
+  const round = signs.length > 24 ? 11 : 18;
+  for (const sign of signs) {
+    paper.beginPath();
+    paper.arc(((sign.x - x) * WIDE) / wide, ((sign.y - y) * HIGH) / high, round, 0, 2 * Math.PI);
+    paper.fillStyle = "#4a1524";
+    paper.fill();
+    paper.lineWidth = round / 4;
+    paper.strokeStyle = "#fbf7f4";
+    paper.stroke();
   }
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", 0.86));
+  const clean = blob && cleanPicture(new Uint8Array(await blob.arrayBuffer()));
+  return clean ? new Uint8Array(clean) : undefined;
 }
