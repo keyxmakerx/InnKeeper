@@ -31,6 +31,7 @@
   import painted from "./art/map.webp";
   import Share from "./Share.svelte";
   import Together from "./Together.svelte";
+  import Uses from "./Uses.svelte";
 
   /** Only the newest ones. */
   let { fresh = false }: { fresh?: boolean } = $props();
@@ -66,6 +67,7 @@
     { id: "ended", title: "The end of a shared story", about: "Everyone can keep a copy of what they could read.", at: "stories", src: things[3]!.src! },
   ];
   const older: Screen[] = [
+    { id: "uses", title: "How much of an AI service is used", about: "One line for each. A tap shows the rest.", at: "settings", src: things[12]!.src! },
     { id: "library", title: "The library", about: "Browse and search what others published, and choose what you want to see.", at: "library", src: things[5]!.src! },
     { id: "item-circus", title: "One thing in it", about: "What it is, who is in it, making it yours, updates and reports.", at: "library", src: things[0]!.src! },
     { id: "gate-manor", title: "Something you chose not to see", about: "What a link to it shows first.", at: "library", src: things[9]!.src! },
@@ -83,7 +85,7 @@
     { id: "clothes", title: "Clothes on a character’s page", about: "Outfits by name, and how someone begins a new story.", at: "people", src: faces.wren.src, tall: true },
   ];
   const all = $derived(fresh ? newest : [...newest, ...older]);
-  const simple: Record<string, Component> = { "map-shapes": Shapes, invite: Invite, join: Join, ended: Ended, moving: Moving, library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes };
+  const simple: Record<string, Component> = { "map-shapes": Shapes, invite: Invite, join: Join, ended: Ended, moving: Moving, library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes, uses: Uses };
 
   const read = () => decodeURIComponent(location.hash.slice(1)) || "list";
   let page = $state(read());

@@ -55,9 +55,9 @@
         <div class="many">
           {#each things as { kind, label } (kind)}
             {const has = $derived(brush.mix.find((one) => one.kind === kind))}
-            <button type="button" aria-pressed={!!has} aria-label="{label}: {has ? (has.many ? 'many' : 'some') : 'none'}" onclick={() => step(kind)}>
+            <button type="button" aria-pressed={!!has} onclick={() => step(kind)}>
               <svg viewBox="-36 -30 72 56" aria-hidden="true"><MapThing {kind} tree={theme.tree} house={theme.house} /></svg>
-              <span>{label}</span><small>{has ? (has.many ? "many" : "some") : " "}</small>
+              <span>{label}</span><small>{#if has}{has.many ? "many" : "some"}{:else}<span class="unseen">none</span>&nbsp;{/if}</small>
             </button>
           {/each}
         </div>

@@ -3,7 +3,8 @@ import { expectAccessible, open, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8091" });
 
-const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent", "ledger", "clothes"];
+const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent", "ledger", "clothes", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-away", "together-left", "together-asks", "together-host",
+  "map-drawn", "map-solid", "map-picture", "map-change", "map-paint", "map-floors", "map-floors-solid", "map-desert", "map-city", "map-world", "map-everyone"];
 const go = (page: Page, screen: string) => open(page, `/?screens#${screen}`);
 
 for (const [size, viewport] of Object.entries(sizes)) {
@@ -291,4 +292,121 @@ test("a hidden piece stays on under an outfit, and out of a saved one", async ({
   await page.getByRole("textbox", { name: "Save what Ivo wears now as" }).fill("Tonight");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Put on Tonight" }) }).last()).toHaveText(/TonightWhite shirt, black waistcoat, long coat, leather gloves\s*Put on/);
+});
+
+test("a line about an AI service unfolds by keyboard, and is asked again", async ({ page }) => {
+  await go(page, "uses");
+  const line = page.getByRole("button", { name: /^RedPill/ });
+  await line.focus();
+  await page.keyboard.press("Enter");
+  await expect(line).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Starts again on Monday at 02:00")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: /^Checked 2 minutes ago/ }).click();
+  await expect(page.getByRole("button", { name: /^Checked just now/ })).toBeVisible();
+});
+
+test("a place opens by keyboard, and the list says the same as the map", async ({ page }) => {
+  await go(page, "map-drawn");
+  const place = page.getByRole("button", { name: /^The Lantern\b.*with a map of its own/ });
+  await place.focus();
+  await page.keyboard.press("Enter");
+  await expect(place).toHaveAttribute("aria-expanded", "true");
+  await expectAccessible(page);
+  await page.getByRole("radio", { name: "List" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("listitem").filter({ hasText: "The Lantern" }).first()).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("only what is picked moves with the arrow keys, and Undo puts it back", async ({ page }) => {
+  await go(page, "map-change");
+  const place = page.locator("[data-mark=lantern]");
+  const left = () => place.evaluate((mark: HTMLElement) => Number.parseFloat(mark.style.left) - Number.parseFloat((mark.parentElement!.querySelector("[data-mark=harbour]") as HTMLElement).style.left));
+  const before = await left();
+  await place.focus();
+  await page.keyboard.press("ArrowRight");
+  expect(await left()).toBeCloseTo(before);
+  await page.keyboard.press("Enter");
+  await expect(place).toHaveAttribute("aria-pressed", "true");
+  await expectAccessible(page);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(left).toBeGreaterThan(before + 5);
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(left).toBeCloseTo(before);
+});
+
+test("a stroke of the brush puts things down, and Undo takes all of them away", async ({ page }) => {
+  await go(page, "map-paint");
+  const things = page.locator(".thing");
+  const before = await things.count();
+  const map = (await page.locator(".view").boundingBox())!;
+  await page.mouse.move(map.x + 80, map.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(map.x + 260, map.y + 240, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(() => things.count()).toBeGreaterThan(before + 1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(things).toHaveCount(before);
+  await page.getByRole("button", { name: /^Paints / }).click();
+  await expectAccessible(page);
+});
+
+test("a draft of the map is only kept when somebody says so", async ({ page }) => {
+  await go(page, "map-change");
+  const things = page.locator(".thing");
+  const before = await things.count();
+  for (const answer of ["Undo", "Keep"]) {
+    await page.getByRole("button", { name: "Say what to change" }).click();
+    await page.getByRole("textbox", { name: "Say what to change" }).fill("Put a wood around the chapel");
+    await page.keyboard.press("Enter");
+    const draft = page.getByRole("region", { name: "What Keeper would change" });
+    await expect(draft).toBeVisible();
+    await expectAccessible(page);
+    await draft.getByRole("button", { name: answer }).click();
+    await expect(draft).toBeHidden();
+    if (answer === "Undo") await expect(things).toHaveCount(before);
+    else expect(await things.count()).toBeGreaterThan(before);
+  }
+});
+
+test("going somewhere is written in the message, and can be called off", async ({ page }) => {
+  await go(page, "moving");
+  const message = page.getByRole("textbox").first();
+  await page.getByRole("button", { name: /Lantern/ }).first().click();
+  const here = page.getByRole("dialog", { name: "Here" });
+  await expect(here).toBeVisible();
+  await expectAccessible(page);
+  await here.getByRole("button", { name: /harbour/i }).first().click();
+  await expect(here).toBeHidden();
+  await expect(message).not.toHaveValue("");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Stay here" }).click();
+  await expect(message).toHaveValue("");
+});
+
+test("joining a story waits until every question is answered", async ({ page }) => {
+  await go(page, "join");
+  const join = page.getByRole("button", { name: /^(Ask to join|Join)/ });
+  await expect(join).toBeDisabled();
+  const who = page.getByRole("radiogroup", { name: "Who do you play?" }).getByRole("radio").first();
+  await who.focus();
+  await page.keyboard.press("Space");
+  await expect(join).toBeDisabled();
+  await page.getByRole("checkbox", { name: "Harbour Large may read what I write here" }).check();
+  await expect(join).toBeDisabled();
+  await page.getByRole("checkbox", { name: /^I am 18 or older/ }).check();
+  await expect(join).toBeDisabled();
+  await page.getByRole("textbox", { name: "What the others call you" }).fill("Sam");
+  await expect(join).toBeEnabled();
+});
+
+test("a scene you were not in stays covered until you open it", async ({ page }) => {
+  await go(page, "together-covered");
+  const secret = page.getByText("You will tell Mara that the door was");
+  await expect(secret).toHaveCount(0);
+  await page.getByRole("button", { name: /^(Open|Uncover|Read)/ }).first().click();
+  await expect(secret.first()).toBeVisible();
+  await expectAccessible(page);
 });

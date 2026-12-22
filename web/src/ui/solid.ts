@@ -204,11 +204,8 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
   };
 
   // The land: a disc under each place and a dam under each way, all as high as each other.
-  const disc = (x: number, y: number, wide: number, sides: number) => {
-    // The side ends a little lower, or it would show through the land next to it.
-    solid(x, y, -0.2, -0.006, wide * 1.08, wide * 1.002, sides, paint.side, paint.land);
-    face(Array.from({ length: sides }, (_, i): P => [x + wide * Math.cos((i * 2 * Math.PI) / sides), y + wide * Math.sin((i * 2 * Math.PI) / sides), 0]), paint.land);
-  };
+  const discs: (Spot & { wide: number; sides: number })[] = [];
+  const disc = (x: number, y: number, wide: number, sides: number) => discs.push({ x, y, wide, sides });
   if (!indoors) {
     for (const { x, y } of places) disc(x, y, 0.56, large ? 10 : 24);
     for (const { x, y } of scenery.filter((one) => !one.sown)) disc(x, y, 0.4, large ? 7 : 16);
@@ -221,7 +218,21 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
   }
   // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
   for (const one of rooms) if (one.ground && one.ground !== "colour") for (const [spot, wide] of cover(one)) disc(spot.x, spot.y, wide, 9);
-  for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.7)) disc(x, y, one.wide / 2 + 0.08, 9);
+  for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.35)) disc(x, y, one.wide / 2 + 0.08, 9);
+  // Sides that lie under other land are left out: they cost time, and would show through as thin dark lines.
+  const hidden = (spot: Spot, own: Spot) => discs.some((one) => one !== own && Math.hypot(spot.x - one.x, spot.y - one.y) < one.wide * Math.cos(Math.PI / one.sides));
+  for (const one of discs) {
+    const ring = (wide: number, high: number) => Array.from({ length: one.sides }, (_, i): P => [one.x + wide * Math.cos((i * 2 * Math.PI) / one.sides), one.y + wide * Math.sin((i * 2 * Math.PI) / one.sides), high]);
+    // The side begins a little lower, or it would show through the land next to it.
+    const [under, over] = [ring(one.wide * 1.08, -0.2), ring(one.wide * 1.012, -0.03)];
+    const covered = under.map(([x, y]) => hidden({ x, y }, one));
+    under.forEach((corner, i) => {
+      const next = (i + 1) % one.sides;
+      if (!covered[i] || !covered[next]) face([corner, under[next]!, over[next]!, over[i]!], paint.side);
+    });
+    if (covered.includes(false)) face(over, paint.land);
+    face(ring(one.wide, 0), paint.land);
+  }
   for (const one of places) {
     drafts(one.id);
     if (one.loose || indoors) continue;
@@ -329,13 +340,13 @@ function spaced(line: readonly Spot[], apart: number): Spot[] {
   }
   return out;
 }
-/** Circles that cover some ground, about as many for a large piece as for a small one. */
-function cover(room: Room): [Spot, number][] {
+/** Circles that leave no gap over some ground, about as many for a large piece as for a small one. */
+export function cover(room: Room): [Spot, number][] {
   if (room.line !== undefined) return outlines(room).flatMap((edge) => spaced(edge, 0.3).map((spot): [Spot, number] => [spot, room.line! / 2 + 0.16]));
   const step = Math.max(0.26, Math.sqrt((room.wide * room.deep) / 60));
-  const spots: Spot[] = outlines(room).flatMap((edge) => (edge.length ? spaced([...edge, edge[0]!], step * 0.9) : []));
+  const spots: Spot[] = outlines(room).flatMap((edge) => (edge.length ? spaced([...edge, edge[0]!], step * 0.45) : []));
   for (let x = room.x + step / 2; x < room.x + room.wide; x += step) for (let y = room.y + step / 2; y < room.y + room.deep; y += step) if (inside(room, { x, y })) spots.push({ x, y });
-  return spots.map((spot) => [spot, step * 0.78]);
+  return spots.map((spot) => [spot, step * 0.8]);
 }
 
 export type Sheet = { image: HTMLCanvasElement; x: number; y: number; wide: number; deep: number };

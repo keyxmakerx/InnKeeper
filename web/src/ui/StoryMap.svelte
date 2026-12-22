@@ -593,7 +593,7 @@
 {/snippet}
 
 {#snippet own(place: MapPlace)}
-  {#if place.map}<span class="own"><Icon name="map" size={14} />{place.map.inside || ""}</span>{/if}
+  {#if place.map}<span class="own" aria-hidden="true"><Icon name="map" size={14} />{place.map.inside || ""}</span>{/if}
 {/snippet}
 
 {#if list}
@@ -717,21 +717,20 @@
           style:--rise="{solid ? low.y - px(spot, indoors ? high(spot) + 0.3 : place.loose || !place.building || place.building === "open" ? 0.2 : place.building === "tower" ? 0.86 : 0.5).y : 0}px"
           aria-expanded={editing ? undefined : place.id === open}
           aria-pressed={editing ? picked === place.id : undefined}
-          aria-label="{place.name}{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ''}"
           onclick={() => pick(place.id)}
           onkeydown={(event) => nudge(event, place.id, spot)}
           onfocus={(event) => reached(event, spot)}
         >
           {#if solid}
-            <span class="name">{place.name}{@render own(place)}</span>
+            <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
             <span class="room"></span>
           {:else}
             {#if !indoors}<span class="sign">
               {#if place.src}<img src={place.src} alt="" draggable="false" />{:else}<Icon name={place.icon ?? "place"} size={22} />{/if}
             </span>{/if}
-            <span class="name">{place.name}{@render own(place)}</span>
+            <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
           {/if}
-          {#if crowd.length}<span class="crowd">{@render faces(crowd)}</span>{/if}
+          {#if crowd.length}<span class="crowd" aria-hidden="true">{@render faces(crowd)}</span>{/if}
         </button>
       {/each}
       <!-- The places say in words who is on the way. -->
