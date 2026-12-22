@@ -430,7 +430,7 @@ export class StoryPage {
   addPerson(name: string): string {
     const piece = { ...newPiece({ built_in: "person" }, this.kinds), name };
     const cast = [
-      { piece: piece.id, place: "stage", muted: false, group: null, voice: { model: null, length: null } },
+      { piece: piece.id, place: "stage", muted: false, group: null, voice: { model: null, length: null, settings: {} } },
       ...this.story!.cast,
     ] satisfies SavedRoleplay["cast"];
     this.change("people", [

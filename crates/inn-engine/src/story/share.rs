@@ -252,6 +252,7 @@ fn scene_of(story: &SavedRoleplay) -> Scene {
         // The receiver's own choice.
         talk: _,
         ledger: _,
+        memory: _,
         stamps: _,
         nudges: _,
         // Only if they are ticked, apart from the scene.
@@ -667,6 +668,7 @@ fn copy_play(
         newest: messages.last().map(|message| message.id),
         director: SceneDirector::default(),
         nudges: Vec::new(),
+        memory: MemoryUse::default(),
     };
     CopiedPlay {
         personas,
@@ -718,7 +720,7 @@ mod tests {
 
     fn model() -> Option<ModelRef> {
         Some(ModelRef {
-            service: id(900),
+            service: ServiceRef::Own(id(900)),
             model: private("SECRET"),
         })
     }
@@ -763,7 +765,14 @@ mod tests {
     fn example() -> Example {
         let voiced = |number, name| {
             let mut one = person(number, name);
-            one.voice = Some(Voice::default());
+            let ledger = serde_json::json!({
+                "lines": [{"line": {"other": "SECRET"}, "now": "SECRET", "secret": true}],
+                "outfits": [{"id": id(number + 300), "name": "SECRET", "pieces": []}],
+            });
+            one.voice = Some(Voice {
+                ledger: serde_json::from_value(ledger).unwrap(),
+                ..Voice::default()
+            });
             one
         };
         let robin = person(ROBIN, "Robin Vale");
@@ -873,7 +882,7 @@ mod tests {
             outside_voice: VoiceSettings::default(),
             voice: VoiceSettings::default(),
             background_model: model(),
-            readers: vec![id(900)],
+            readers: vec![ServiceRef::Own(id(900))],
             turns: Turns::default(),
             talk: Talk::default(),
             ledger: LedgerSettings::default(),
@@ -891,6 +900,7 @@ mod tests {
                 ..SceneDirector::default()
             },
             nudges: vec![private("SECRET")],
+            memory: MemoryUse::default(),
         };
         Example {
             story,

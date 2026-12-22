@@ -221,7 +221,7 @@ export function putInGroup(
   let groups = roleplay.groups;
   let group = wanted ? groups.find((one) => one.name === wanted) : undefined;
   if (wanted && !group) {
-    group = { id: crypto.randomUUID(), name: wanted, voice: { model: null, length: null } };
+    group = { id: crypto.randomUUID(), name: wanted, voice: { model: null, length: null, settings: {} } };
     groups = [...groups, group];
   }
   const cast = roleplay.cast.map((member) =>

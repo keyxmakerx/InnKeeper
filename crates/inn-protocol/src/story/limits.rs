@@ -246,17 +246,6 @@ impl Meter {
         Ok(())
     }
 
-    pub fn scene_openings(&mut self, openings: &[SceneOpening]) -> Checked {
-        count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
-        unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;
-        for opening in openings {
-            self.titled(StoryPart::Openings, &opening.title, &opening.text)?;
-            self.stamp(opening.stamp.as_ref())?;
-            count(StoryPart::Cast, opening.stage.len(), STORY_LIMITS.cast)?;
-        }
-        Ok(())
-    }
-
     pub fn triggers(&mut self, triggers: &Triggers) -> Checked {
         look_back(triggers.look_back)?;
         for words in [&triggers.any, &triggers.also] {

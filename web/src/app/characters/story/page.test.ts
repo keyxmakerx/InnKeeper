@@ -103,7 +103,7 @@ test("somebody who arrives while a change waits to be saved is not deleted", asy
   let asked = false;
   const story = (await stored(data, id)) as unknown as SavedRoleplay;
   const member = { ...story.cast[0]!, piece: guest.id };
-  const book = { ...page.books[0]!.book, id: crypto.randomUUID() };
+  const book = { ...(await stored(data, story.books[0]!))!, id: crypto.randomUUID() };
   vi.spyOn(data, "list").mockImplementation(async (...all) => {
     if (all[0] === "lore") await lore;
     return list(...all) as never;

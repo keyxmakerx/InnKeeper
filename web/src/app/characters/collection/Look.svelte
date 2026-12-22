@@ -217,6 +217,11 @@
         />
       {/each}
     {/if}
+    {#if piece?.voice && (piece.voice.ledger.lines.length || piece.voice.ledger.outfits.length)}
+      <Notice title="Stays with you">
+        What they begin a new story with in the Ledger, and their outfits. The file does not hold it.
+      </Notice>
+    {/if}
     {#if moreBooks}
       <Notice>They have more than one lorebook, and a file has room for one. Save the others by themselves.</Notice>
     {/if}
