@@ -311,3 +311,29 @@ test("what the person wrote in a draft stays when Keeper writes it again", async
   await expect(draft).toContainText(/flour on a grey habit[^]*A scar on one hand/);
   await expect(draft).not.toContainText("leaves out most");
 });
+
+for (const size of ["computer", "phone"] as const) {
+  test(`it opens from the message box while a story is played, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.goto(page.url().replace(/\/write$/, ""));
+    const box = page.getByRole("textbox", { name: "Your message" });
+    await expect(button(page, "Ask Keeper")).toHaveCount(1);
+    await button(page, "Ask Keeper").click();
+    ai.moves = ["Offer her tea."];
+    await ask(page, "What could I do next?");
+    await expect(panel(page)).toContainText("Offer her tea.");
+    if (size === "computer") {
+      // The story goes on beside it.
+      await box.fill("I pour the tea.");
+      await button(page, "Send").click({ trial: true });
+      await box.fill("");
+    }
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/playing-${size}.png` });
+    await button(page, "Close Keeper").click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(button(page, "Ask Keeper")).toBeFocused();
+    await expect(box).toHaveValue("");
+  });
+}
