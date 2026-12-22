@@ -11,7 +11,7 @@
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
-  import { beginFrom, draftsOf, takePicture } from "./begin";
+  import { beginFrom, draftsOf, copyPicture } from "./begin";
   import { Pictures } from "./pictures.svelte";
 
   let { data, scene: id }: { data: Data; scene: string } = $props();
@@ -87,8 +87,11 @@
       await data.saveAll(draftsOf(made));
       // The story begins with the scene's picture. It is worth a short wait, not a long one.
       if (scene.picture) {
+        const wait = new AbortController();
         const waited = new Promise((resolve) => setTimeout(resolve, 4000));
-        await Promise.race([takePicture(data, scene.picture, made.roleplay), waited]);
+        await Promise.race([copyPicture(data, scene.picture, made.roleplay, wait.signal), waited]);
+        // From here on the story's own page saves it.
+        wait.abort();
       }
       // Whoever has left meanwhile stays where they are. The story is in their list.
       if (!closed) location.hash = address.play(made.roleplay.id);

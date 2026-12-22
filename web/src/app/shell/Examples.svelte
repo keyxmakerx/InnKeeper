@@ -20,8 +20,11 @@
   let opening = $state<string>();
   let failed = $state(false);
 
-  /** Saves the cover with the copied scene. Without a connection the copy has none. */
-  async function takeCover(scene: string, cover: string | undefined) {
+  /**
+   * Saves the cover with the copied scene. Without a connection the copy has
+   * none. After `given` nothing is saved: the next page has the scene by then.
+   */
+  async function takeCover(scene: string, cover: string | undefined, given: AbortSignal) {
     if (!cover) return;
     try {
       // All of them, like the stories: a proxy's log must not tell which one was opened.
@@ -29,10 +32,10 @@
         Object.values(pictures).map(async (one) => [one, await (await fetch(one)).arrayBuffer()] as const),
       );
       const bytes = new Uint8Array(all.find(([one]) => one === cover)![1]);
+      if (given.aborted) return;
       const picture = await data.savePicture(scene, bytes);
-      // As it is saved now: after a slow connection the person may have changed it meanwhile.
       const kept = await data.get<{ picture?: string | null }>(scene);
-      if (kept?.state !== "open" || kept.content.picture) return;
+      if (given.aborted || kept?.state !== "open" || kept.content.picture) return;
       await data.save({ id: scene, collection: "scene", parent: null, content: { ...kept.content, picture } });
     } catch {
       // It can be chosen on the story's page.
@@ -55,8 +58,10 @@
       // The scene comes last.
       const scene = ids.at(-1)!;
       // Its cover goes along, so that the copy looks like what was picked. Worth a short wait.
+      const wait = new AbortController();
       const waited = new Promise((resolve) => setTimeout(resolve, 4000));
-      await Promise.race([takeCover(scene, pictures[example.id]), waited]);
+      await Promise.race([takeCover(scene, pictures[example.id], wait.signal), waited]);
+      wait.abort();
       location.hash = address.begin(scene);
     } catch {
       failed = true;

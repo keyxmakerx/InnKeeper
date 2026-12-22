@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
 import { openRoleplay } from "../../engine/saved";
 import { initSync } from "../../wasm/inn_wasm";
-import { beginFrom, draftsOf, takePicture } from "./begin";
+import { beginFrom, draftsOf, copyPicture } from "./begin";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -40,10 +40,11 @@ test("a story takes a copy of its scene's picture, unless it has one by then", a
     get: vi.fn(async () => ({ state, content })),
     save: vi.fn(async () => {}),
   });
-  type Store = Parameters<typeof takePicture>[0];
+  type Store = Parameters<typeof copyPicture>[0];
+  const waiting = new AbortController().signal;
 
   const plain = store(made);
-  await takePicture(plain as unknown as Store, "of-the-scene", made);
+  await copyPicture(plain as unknown as Store, "of-the-scene", made, waiting);
   expect(plain.loadPicture).toHaveBeenCalledWith("of-the-scene");
   // The copy belongs to the story, so the scene can lose its own.
   expect(plain.savePicture).toHaveBeenCalledWith(made.id, bytes);
@@ -52,16 +53,26 @@ test("a story takes a copy of its scene's picture, unless it has one by then", a
   );
 
   const chosen = store({ ...made, picture: "theirs" });
-  await takePicture(chosen as unknown as Store, "of-the-scene", made);
+  await copyPicture(chosen as unknown as Store, "of-the-scene", made, waiting);
   expect(chosen.save).not.toHaveBeenCalled();
 
   const locked = store(made, "locked");
-  await takePicture(locked as unknown as Store, "of-the-scene", made);
+  await copyPicture(locked as unknown as Store, "of-the-scene", made, waiting);
   expect(locked.save).not.toHaveBeenCalled();
+
+  // Once the wait is over the story is being played, and its page saves it.
+  const late = store(made);
+  const over = new AbortController();
+  late.get.mockImplementation(async () => {
+    over.abort();
+    return { state: "open", content: made };
+  });
+  await copyPicture(late as unknown as Store, "of-the-scene", made, over.signal);
+  expect(late.save).not.toHaveBeenCalled();
 
   // A picture that does not load leaves the story as it was.
   const gone = store(made);
   gone.loadPicture.mockRejectedValue(new Error("gone"));
-  await expect(takePicture(gone as unknown as Store, "of-the-scene", made)).resolves.toBeUndefined();
+  await expect(copyPicture(gone as unknown as Store, "of-the-scene", made, waiting)).resolves.toBeUndefined();
   expect(gone.save).not.toHaveBeenCalled();
 });
