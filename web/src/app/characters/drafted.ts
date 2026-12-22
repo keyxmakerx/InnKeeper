@@ -4,6 +4,7 @@ import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Stamp } from "../../protocol/Stamp";
 import type { Data } from "../data";
 import { same } from "./story/merge";
 
@@ -18,6 +19,9 @@ function open(collection: Collection, saved: unknown): Marked["content"] {
   if (collection === "chat") return openRoleplay(JSON.stringify(saved));
   return collection === "lorebook" ? openBook(saved) : openPiece(saved);
 }
+
+export const stampText = (stamp: Stamp | null): string =>
+  [stamp?.time, stamp?.place].filter(Boolean).join(", ");
 
 /** Those that the assistant drafted after reading private things. */
 export const marked = (all: readonly Marked[]) =>

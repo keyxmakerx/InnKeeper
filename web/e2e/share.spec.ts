@@ -160,6 +160,29 @@ test("what the assistant wrote after reading private things is read over first",
   expect((await download).suggestedFilename()).toMatch(/\.json$/);
 });
 
+test("what changes while something is read over goes along as it is now", async ({ browser }) => {
+  const page = await person(browser);
+  await writeStory(page, "Write a story with the assistant");
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await button(page, "Share privately").click();
+  await answer(page, "No").check();
+  await button(page, "See what they get").click();
+  const read = button(page, "I have read it, nothing private is in it");
+  await expect(read).toHaveCount(3);
+
+  const line = "Nobody has crossed the pass since Tuesday.";
+  await other.getByRole("textbox", { name: "In a few words" }).fill(line);
+  // This saves it first.
+  await button(other, "Share privately").click();
+  await expect(heading(other, "Share with one person")).toBeVisible();
+  await expect(main(page)).not.toContainText(line);
+  await read.first().click();
+  await expect(read).toHaveCount(2);
+  const inside = page.locator("section", { has: page.getByRole("heading", { name: "Everything in it" }) });
+  await expect(inside).toContainText(line);
+});
+
 test("sexual content needs an age, which is then kept with the character", async ({ browser }) => {
   const page = await person(browser);
   await page.goto("/#/collection");

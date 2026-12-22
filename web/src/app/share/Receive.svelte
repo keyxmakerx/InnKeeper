@@ -134,11 +134,14 @@
       reporting = false;
       toast("Reported");
     } catch (error) {
-      const full = error instanceof ApiError && error.code === "rate_limited";
+      const code = error instanceof ApiError ? error.code : undefined;
       // Nothing about who else reported something.
-      refused = full
-        ? "Whoever runs this server has many reports waiting. Try again in a few days."
-        : why(error);
+      refused =
+        code === "rate_limited"
+          ? "Whoever runs this server has many reports waiting. Try again in a few days."
+          : code === "not_found"
+            ? "This copy can no longer be reported."
+            : why(error);
     } finally {
       busy = false;
     }

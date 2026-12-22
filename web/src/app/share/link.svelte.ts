@@ -13,7 +13,18 @@ export const followed = $state<{
 
 export const isFollowed = (): boolean => !!followed.secret || !!followed.kept || followed.broken;
 
+/** Who is or was signed in here since the link was followed. */
+let owner: string | undefined;
+
+/** Call it for whoever is signed in. A link followed by somebody else is not theirs. */
+export function offerTo(user: string): void {
+  if (!isFollowed()) return;
+  if (owner !== undefined && owner !== user) return putAside();
+  owner = user;
+}
+
 export function putAside(): void {
+  owner = undefined;
   followed.secret = undefined;
   followed.kept = undefined;
   followed.broken = false;
@@ -25,6 +36,7 @@ function look(): void {
     history.replaceState(null, "", location.href.replace(/#share%3d/i, "#share="));
   }
   if (!location.hash.startsWith("#share=")) return;
+  owner = undefined;
   followed.kept = undefined;
   followed.secret = takeShareFromAddress();
   followed.broken = !followed.secret;

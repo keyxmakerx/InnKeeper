@@ -139,6 +139,28 @@
     top?.focus({ preventScroll: true });
   }
 
+  /** With everything as it is now. */
+  async function packUp() {
+    await read();
+    shared = put(all!, chosen);
+    packed = await pack(data, shared);
+    pictures?.close();
+    pictures = new SharePictures(packed.share);
+  }
+
+  /** What was read over may have changed, so the copy of before must not go. */
+  async function packAgain() {
+    busy = true;
+    try {
+      await packUp();
+    } catch (error) {
+      await go("choose");
+      problem = why(error);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function lookOver() {
     problem = "";
     unanswered = !sexual;
@@ -154,11 +176,7 @@
     busy = true;
     try {
       await saveAges();
-      await read();
-      shared = put(all!, chosen);
-      packed = await pack(data, shared);
-      pictures?.close();
-      pictures = new SharePictures(packed.share);
+      await packUp();
       await go("look");
     } catch (error) {
       problem = why(error);
@@ -358,7 +376,8 @@
       <section class="end">
         <Notice>
           The link works once and ends after 7 days. The person who gets the copy can report it for
-          90 days. If they do, whoever runs this server can read this one copy.
+          90 days. If they do, whoever runs this server can read this one copy, and see that
+          it came from you.
         </Notice>
         {#if problem}<Notice look="problem">{problem}</Notice>{/if}
         <div><Button look="main" {busy} onclick={lookOver}>See what they get</Button></div>
@@ -395,7 +414,7 @@
           <ul class="dots">{#each leftOut as one}<li><Shown text={one} /></li>{/each}</ul>
         </Notice>
       {/if}
-      <Drafted {data} {unread} onread={read} />
+      <Drafted {data} {unread} onread={packAgain} />
       <p>Whoever uses the link first gets the copy, and can pass on what they got.</p>
       {#if problem}<Notice look="problem">{problem}</Notice>{/if}
       <div class="row">

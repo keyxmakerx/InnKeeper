@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Piece } from "../../protocol/Piece";
   import { readerNames } from "../../ui/readers";
+  import { stampText } from "./drafted";
   import Shown from "./Shown.svelte";
 
   let { piece }: { piece: Piece } = $props();
@@ -12,7 +13,7 @@
 {#snippet section(title: string, reader: string, text: string)}
   <section>
     <h3><Shown text={title || "Untitled"} /></h3>
-    <p class="note">{reader}</p>
+    {#if reader}<p class="note"><Shown text={reader} /></p>{/if}
     <p class="text"><Shown {text} /></p>
   </section>
 {/snippet}
@@ -45,8 +46,9 @@
 {#if piece.voice?.examples}
   {@render section("Lines that show how they talk", readerNames.character, piece.voice.examples)}
 {/if}
-{#each piece.voice?.openings ?? [] as { id, title, text } (id)}
-  {@render section(title || "First message", "Shown when a story begins", text)}
+{#each piece.voice?.openings ?? [] as { id, title, text, stamp } (id)}
+  {const when = $derived(["Shown when a story begins", stampText(stamp)].filter(Boolean).join(", "))}
+  {@render section(title || "First message", when, text)}
 {/each}
 
 <style>

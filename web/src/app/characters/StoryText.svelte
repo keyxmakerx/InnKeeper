@@ -1,19 +1,21 @@
 <script lang="ts">
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import { readerNames } from "../../ui/readers";
+  import { stampText } from "./drafted";
   import Shown from "./Shown.svelte";
 
   let { story }: { story: SavedRoleplay } = $props();
 </script>
 
 {#snippet part(title: string, note: string, text: string)}
-  {#if text}
-    <section>
-      <h3><Shown text={title} /></h3>
-      {#if note}<p class="note"><Shown text={note} /></p>{/if}
-      <p class="text"><Shown {text} /></p>
-    </section>
-  {/if}
+  <section>
+    <h3><Shown text={title} /></h3>
+    {#if note}<p class="note"><Shown text={note} /></p>{/if}
+    <p class="text"><Shown {text} /></p>
+  </section>
+{/snippet}
+{#snippet filled(title: string, note: string, text: string)}
+  {#if text}{@render part(title, note, text)}{/if}
 {/snippet}
 
 <!-- Every text of a story's own after its name and summary. Not its characters, lore or messages. -->
@@ -21,13 +23,14 @@
   {@render part(title || "Untitled", readerNames[reader], text)}
 {/each}
 {#each story.openings as { id, title, stamp, text } (id)}
-  {@render part(title || "A way in", [stamp?.time, stamp?.place].filter(Boolean).join(", "), text)}
+  {@render part(title || "A way in", stampText(stamp), text)}
 {/each}
-{@render part("How the narrator tells it", readerNames.narrator, story.narrator.instructions)}
-{@render part("Author’s note", readerNames.everyone, story.note?.text ?? "")}
-{@render part("Your own instructions, at the start", readerNames.everyone, story.instructions)}
-{@render part("Your own instructions, at the end", readerNames.everyone, story.closing)}
-{@render part("Groups", "", story.groups.map(({ name }) => name).join(", "))}
+{@render filled("How the narrator tells it", readerNames.narrator, story.narrator.instructions)}
+{@render filled("Author’s note", readerNames.everyone, story.note?.text ?? "")}
+{@render filled("Your own instructions, at the start", readerNames.everyone, story.instructions)}
+{@render filled("Your own instructions, at the end", readerNames.everyone, story.closing)}
+{@render filled("Your own nudges", "", story.nudges.join(", "))}
+{@render filled("Groups", "", story.groups.map(({ name }) => name).join(", "))}
 
 <style>
   h3 {
