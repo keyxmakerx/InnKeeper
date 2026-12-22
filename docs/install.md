@@ -246,8 +246,9 @@ versions too.
 To switch it on, open the stack and put all of
 [compose.director.yaml](../compose.director.yaml) in the place of what is there.
 It is the same file with the scene director beside it, so your data and your
-environment variables stay. What you wrote into the file itself, such as your
-proxy's network, has to be added again. How to use a graphics chip, and what to do
+environment variables stay. **What you changed in the file itself does not.** Carry
+those lines over, such as your proxy's network and above all
+`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How to use a graphics chip, and what to do
 without internet access, stands in the file. Then start the stack, and press "Look
 for it" in `/admin` under AI services.
 

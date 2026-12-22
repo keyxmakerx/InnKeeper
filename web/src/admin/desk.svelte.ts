@@ -9,11 +9,15 @@ type Place =
   | { at: "door"; ended: boolean }
   | { at: "desk"; account: AdminAccount };
 
+/** A little less than on the server. */
+const PROOF_LASTS = 8 * 60_000;
+
 /** Who is signed in, and the question for proof before a risky change. */
 class Desk {
   place = $state.raw<Place>({ at: "opening" });
   /** Set while the page asks for the password and a code. */
   asking = $state.raw<{ answer: (confirmed: boolean) => void }>();
+  #proved = 0;
 
   async open(): Promise<void> {
     this.place = { at: "opening" };
@@ -36,6 +40,7 @@ class Desk {
 
   async leave(): Promise<void> {
     await api.signOut();
+    this.#proved = 0;
     this.place = { at: "door", ended: false };
   }
 
@@ -57,7 +62,14 @@ class Desk {
   /** The session ran out, which only says so once someone does something. */
   #ended(): void {
     this.asking = undefined;
+    this.#proved = 0;
     this.place = { at: "door", ended: true };
+  }
+
+  /** For what the browser does by itself, such as a download, where the server
+      cannot ask first. False if the person thinks better of it. */
+  async prove(): Promise<boolean> {
+    return Date.now() - this.#proved < PROOF_LASTS || this.#confirmed();
   }
 
   #confirmed(): Promise<boolean> {
@@ -65,6 +77,7 @@ class Desk {
       this.asking = {
         answer: (confirmed) => {
           this.asking = undefined;
+          if (confirmed) this.#proved = Date.now();
           answer(confirmed);
         },
       };

@@ -52,9 +52,17 @@ pub fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
+/// Left free on a disk, whatever is written.
+const SPARE: u64 = 64 << 20;
+
+/// Whether that many bytes fit and leave some room. Yes if the system does not say.
+pub fn has_room(folder: &Path, bytes: u64) -> bool {
+    free_space(folder).is_none_or(|free| free >= bytes.saturating_add(SPARE))
+}
+
 /// How many bytes this program may still write there. None if the system does
 /// not say.
-pub fn free_space(folder: &Path) -> Option<u64> {
+fn free_space(folder: &Path) -> Option<u64> {
     #[cfg(unix)]
     {
         let found = rustix::fs::statvfs(folder).ok()?;

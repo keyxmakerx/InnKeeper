@@ -1,5 +1,7 @@
 //! The setup's other way to end: with a backup from an earlier server.
 
+use std::time::Instant;
+
 use axum::{
     Json, Router,
     body::Bytes,
@@ -9,7 +11,7 @@ use axum::{
 };
 use inn_protocol::{ErrorCode, RestoreCode, RestoreState, StartRestore};
 
-use super::{SettingUp, Setup};
+use super::{SettingUp, Setup, VALID_FOR};
 use crate::{error::ApiError, input::Input};
 
 /// Small enough for a reverse proxy that nobody has told anything.
@@ -42,7 +44,7 @@ async fn start(
 
 async fn piece(
     State(setup): State<Setup>,
-    _: SettingUp,
+    who: SettingUp,
     Path(offset): Path<String>,
     piece: Result<Bytes, axum::extract::rejection::BytesRejection>,
 ) -> Result<StatusCode, ApiError> {
@@ -56,6 +58,10 @@ async fn piece(
         }
     })?;
     setup.app().restore.piece(offset, &piece)?;
+    // A big file over a slow line takes longer than the hour.
+    setup.begun(&who.token, &who.origin, |begun| {
+        begun.until = Instant::now() + VALID_FOR;
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 

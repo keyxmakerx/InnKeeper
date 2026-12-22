@@ -408,7 +408,7 @@ and users can connect their own, which the browser calls directly.
   restore code (X25519, HKDF, AES-256-GCM). The server keeps only the public half,
   so it can make copies every night and never open one. The code is shown once and
   typed back. A new code, a download and a deletion take a fresh proof, and other
-  admins are told of the first two. A backup comes back only while a new server is
+  admins are told, also when the nightly copies are switched off. A backup comes back only while a new server is
   set up, never over accounts. The file counts as hostile until all of it was
   checked: its tables and triggers must be exactly those our migrations make.
 - The admin app is its own bundle with its own session cookie. For the strongest
@@ -433,13 +433,14 @@ and users can connect their own, which the browser calls directly.
   out of it. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
   names the proxy that reports them, and they stay in memory.
 - Global API keys are encrypted at rest with the server secret, and are never
-  shown again after saving. The secret is a file on its own volume, to be backed
-  up apart from the database.
+  shown again after saving. The secret is a file on its own volume, and leaves
+  the server only inside a locked backup.
 - A new server is set up in the browser, and does nothing else until then: every
   page leads to the setup, and other routes answer 404. It asks for the setup
   code from `INNKEEPER_SETUP_CODE`, or for one that the server makes at each
-  start and logs, which is the only secret ever logged. All guesses are counted
-  together. A right code gives a token for an hour, which the page sends in a
+  start and logs, which is the only secret ever logged. Guesses at a code from
+  the settings are counted together; one that the server made is too long to
+  guess. A right code gives a token for an hour, which the page sends in a
   header and never as a cookie, and which works only at the address where the
   code was entered.
 - Making the first admin ends the setup for good, with a mark of its own in the

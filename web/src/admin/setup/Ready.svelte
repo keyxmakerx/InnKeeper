@@ -23,6 +23,12 @@
       name: "Set up email",
       about: "So that people can choose a new password when they forget theirs.",
     },
+    {
+      icon: "box",
+      href: "#backups",
+      name: "Turn on backups",
+      about: "A locked copy every night, so that a broken disk loses nothing.",
+    },
   ];
 </script>
 

@@ -14,7 +14,9 @@ use common::{
     set_up_server, totp, user,
 };
 use inn_protocol::{ErrorCode, RestoreState, RestoreTrouble};
-use innkeeper_server::{auth::setup, backup, db, error::ApiError, locked, restore::bring_in};
+use innkeeper_server::{
+    auth::setup, backup, copies, db, error::ApiError, locked, restore::bring_in,
+};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
@@ -322,7 +324,9 @@ async fn a_file_that_is_not_exactly_ours_is_refused() {
     let (code, public) = locked::new_code().unwrap();
     let new = inn(true).await;
 
-    let whole = changed(&plain, &secret, &public, "SELECT 1").await;
+    // An account without an address is one of ours too.
+    let whole = "INSERT INTO users (id, created_at) VALUES (randomblob(16), 1)";
+    let whole = changed(&plain, &secret, &public, whole).await;
     hand_over(&new, &whole);
     new.state.restore.open(&code).unwrap().await.unwrap();
     assert!(matches!(
@@ -330,15 +334,25 @@ async fn a_file_that_is_not_exactly_ours_is_refused() {
         RestoreState::Ready { .. }
     ));
 
+    // SQLite lets a trigger have the name of a table that comes after it.
+    let hidden = format!(
+        "CREATE TRIGGER backup_settings AFTER INSERT ON users BEGIN DELETE FROM admins; END;
+         DROP TABLE backup_settings; {}",
+        include_str!("../migrations/20261222150512_backup_settings.sql")
+    );
     for sql in [
         "CREATE TRIGGER more AFTER INSERT ON users BEGIN DELETE FROM admins; END",
         "CREATE VIEW more AS SELECT 1",
+        &hidden,
         "CREATE TABLE more (a)",
         "DROP INDEX shares_user",
         "DROP TABLE _sqlx_migrations",
         "UPDATE _sqlx_migrations SET checksum = x'00' WHERE version = 20261221000001",
         "DELETE FROM _sqlx_migrations WHERE version = 20261222060000",
         "DELETE FROM admins",
+        "UPDATE admins SET email = char(0x200B)",
+        "UPDATE admins SET email = 'Keeper@desk.example'",
+        "UPDATE users SET email = 'wren' || char(0x200B) || '@inn.example'",
     ] {
         let file = changed(&plain, &secret, &public, sql).await;
         assert_eq!(
@@ -394,4 +408,62 @@ async fn a_cut_off_change_goes_on_at_the_next_start() {
 fn data_dir(data: &Path) -> std::path::PathBuf {
     fs::create_dir_all(data).unwrap();
     data.to_owned()
+}
+
+#[tokio::test]
+async fn later_backups_open_with_the_code_that_was_typed() {
+    let (old, ..) = used().await;
+    let data = old.dir.path().join("data");
+    let plain = old.dir.path().join("plain.db");
+    backup::to_file(&data, &plain).await.unwrap();
+    let secret = fs::read(data.join("server.secret")).unwrap();
+    let (code, public) = locked::new_code().unwrap();
+    // The key of a code that whoever brings it back does not have.
+    let sql = "INSERT INTO backup_settings VALUES (1, 1, 4, 7, zeroblob(32))";
+    let file = changed(&plain, &secret, &public, sql).await;
+
+    let new = new_inn(false, |_| {}).await;
+    hand_over(&new, &file);
+    new.state.restore.open(&code).unwrap().await.unwrap();
+    accept(&new).await.unwrap();
+    let new = started_again(new).await;
+    let mut db = new.db.acquire().await.unwrap();
+    assert_eq!(copies::public(&mut db).await.unwrap(), Some(public));
+    let kept = copies::settings(&new.db).await.unwrap();
+    assert_eq!((kept.nightly, kept.hour, kept.keep_days), (true, 4, 7));
+}
+
+#[tokio::test]
+async fn nobody_fills_the_disk_or_takes_backups_away_unseen() {
+    let (inn, mut desk, _) = used().await;
+    let mut other = Browser::admin(&inn);
+    set_up_admin(&inn, &mut other, "other@desk.example").await;
+    new_code(&mut desk).await;
+    let save = format!("{BACKUPS}/settings");
+    for nightly in [true, false] {
+        let settings = json!({ "nightly": nightly, "hour": 3, "keep_days": 7 });
+        assert_eq!(desk.post(&save, settings).await.0, 204);
+    }
+    let copies = made(&mut desk).await;
+    let remove = format!("{BACKUPS}/remove");
+    let name = json!({ "name": copies[0]["name"] });
+    assert_eq!(desk.post(&remove, name).await.0, 204);
+    let told = other.get("/admin/api/auth/session").await.1["notices"].clone();
+    let told: Vec<_> = told.as_array().unwrap().iter().collect();
+    for kind in ["nightly_backups_off", "backup_deleted"] {
+        let times = told.iter().filter(|notice| notice["kind"] == kind);
+        assert_eq!(times.count(), 1, "{kind}");
+    }
+
+    let folder = inn.dir.path().join("backups");
+    let today: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%d-%H%M', 'now')")
+        .fetch_one(&inn.db)
+        .await
+        .unwrap();
+    for second in 10..20 {
+        let name = format!("innkeeper-{today}{second}.backup");
+        fs::write(folder.join(name), "one").unwrap();
+    }
+    let make = format!("{BACKUPS}/make");
+    assert_eq!(desk.post(&make, json!({})).await.0, 429);
 }

@@ -79,7 +79,9 @@ async fn set(
     Input(input): Input<BackupSettings>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = admin.write(&state.db).await?;
-    copies::set(&mut db, input).await?;
+    if copies::set(&mut db, input).await? {
+        admin::tell_others(&mut db, AdminNoticeKind::NightlyBackupsOff, admin.id).await?;
+    }
     db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -94,9 +96,10 @@ async fn remove(
     admin: ConfirmedAdmin,
     Input(input): Input<RemoveBackup>,
 ) -> Result<StatusCode, ApiError> {
-    // Changes nothing in the database, but looks at the session again.
-    let _db = admin.write(&state.db).await?;
+    let mut db = admin.write(&state.db).await?;
+    admin::tell_others(&mut db, AdminNoticeKind::BackupDeleted, admin.id).await?;
     state.copies.remove(&input.name)?;
+    db.commit().await?;
     tracing::info!("a backup was deleted");
     Ok(StatusCode::NO_CONTENT)
 }

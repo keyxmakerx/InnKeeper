@@ -5,7 +5,6 @@
 //! because whoever has both can read the global AI keys.
 
 use std::{
-    collections::BTreeMap,
     error::Error,
     ffi::OsString,
     fmt,
@@ -168,7 +167,7 @@ pub(crate) async fn check(file: &Path) -> Result<(), Failure> {
     let looked: Result<Found, sqlx::Error> = async {
         let mut db = SqliteConnection::connect_with(&options).await?;
         let found = shape(&mut db).await?;
-        if !found.contains_key("_sqlx_migrations") {
+        if !found.iter().any(|(name, ..)| name == "_sqlx_migrations") {
             return Ok(Found::Damaged);
         }
         // In the order in which they ran, which is not always that of their dates.
@@ -205,16 +204,14 @@ enum Found {
     Damaged,
 }
 
-/// Every table, index, trigger and view by its name, with how it was made.
-type Shape = BTreeMap<String, (String, String, Option<String>)>;
+/// Every table, index, trigger and view, with how it was made. A list, because a
+/// trigger may have the same name as a table.
+type Shape = Vec<(String, String, String, Option<String>)>;
 
 async fn shape(db: &mut SqliteConnection) -> Result<Shape, sqlx::Error> {
-    let all: Vec<(String, String, String, Option<String>)> =
-        sqlx::query_as("SELECT name, type, tbl_name, sql FROM sqlite_schema")
-            .fetch_all(db)
-            .await?;
-    let one = |(name, kind, table, sql)| (name, (kind, table, sql));
-    Ok(all.into_iter().map(one).collect())
+    sqlx::query_as("SELECT name, type, tbl_name, sql FROM sqlite_schema ORDER BY 1, 2, 3, 4")
+        .fetch_all(db)
+        .await
 }
 
 /// What a database of ours looks like after these migrations. None if one of
@@ -230,6 +227,15 @@ async fn shape_after(ran: &[i64]) -> Result<Option<Shape>, sqlx::Error> {
         sqlx::raw_sql(one.sql.clone()).execute(&mut db).await?;
     }
     shape(&mut db).await.map(Some)
+}
+
+/// How much room the database takes, with what waits beside it.
+pub(crate) fn size(data_dir: &Path) -> io::Result<u64> {
+    let database = db::file(data_dir);
+    let mut waiting = OsString::from(&database);
+    waiting.push("-wal");
+    let waiting = fs::metadata(waiting).map_or(0, |found| found.len());
+    Ok(fs::metadata(database)?.len().saturating_add(waiting))
 }
 
 /// Makes a copy that only the restore code of `public` opens, with the server

@@ -30,7 +30,11 @@
 <svelte:window onhashchange={() => (hash = location.hash)} />
 
 {#if desk.place.at === "setup"}
-  <Welcome only={desk.place.only} done={(account) => made(account, "#ready")} />
+  <Welcome
+    only={desk.place.only}
+    done={(account) => made(account, "#ready")}
+    restored={() => desk.open()}
+  />
 {:else if setup !== undefined && desk.place.at !== "opening" && desk.place.at !== "unreachable"}
   {#key setup}
     <SetUp code={setup} done={(account) => made(account, location.pathname)} />

@@ -11,10 +11,11 @@
   type Props = {
     /** Which of the steps this is, from 0. Past the last one, all are done. */
     step: number;
+    steps?: readonly string[];
     title: string;
     children: Snippet;
   };
-  let { step, title, children }: Props = $props();
+  let { step, steps = STEPS, title, children }: Props = $props();
 
   const inn = scenes[0]!;
   let heading: HTMLElement;
@@ -31,10 +32,10 @@
       <Brand note="Setting up" />
       <nav aria-label="Steps">
         <p class="where">
-          {step < STEPS.length ? `Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}` : "All done"}
+          {step < steps.length ? `Step ${step + 1} of ${steps.length}: ${steps[step]}` : "All done"}
         </p>
         <ol>
-          {#each STEPS as label, index (label)}
+          {#each steps as label, index (label)}
             <li class={{ done: index < step }} aria-current={index === step ? "step" : undefined}>
               <span class="mark" aria-hidden="true">
                 {#if index < step}<Icon name="done" size={15} />{:else}{index + 1}{/if}

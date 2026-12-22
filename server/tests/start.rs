@@ -119,6 +119,12 @@ fn a_new_server_is_set_up_and_goes_on_without_a_command() {
     let (status, page) = send(port, "GET", "/", "", "").unwrap();
     assert_eq!(status, 307, "{page}");
 
+    // Nobody can guess a code that the server made, so guesses hold up nobody.
+    for _ in 0..20 {
+        let guess = json!({ "code": "seven brass kettles" }).to_string();
+        let answer = send(port, "POST", "/admin/api/setup/begin", "", &guess).unwrap();
+        assert_eq!(answer.0, 401);
+    }
     let begin = json!({ "code": code.unwrap() }).to_string();
     let (status, begun) = send(port, "POST", "/admin/api/setup/begin", "", &begin).unwrap();
     assert_eq!(status, 200, "{begun}");

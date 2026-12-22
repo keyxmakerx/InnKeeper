@@ -1,5 +1,7 @@
 import { PASSWORD, totp } from "./account/people";
 
+export const SETUP_CODE = "seven brass kettles";
+
 /** Until a server has its first admin it does nothing but ask for one. This goes
     through that at every server but the one on which a test does it. */
 export default async function setUpServers() {
@@ -7,7 +9,7 @@ export default async function setUpServers() {
   await Promise.all(ports.map((port) => setUp(`http://localhost:${port}`)));
 }
 
-async function setUp(origin: string) {
+export async function setUp(origin: string) {
   const api = `${origin}/admin/api/setup`;
   const isDone = async () => ((await (await fetch(api)).json()) as { done: boolean }).done;
   if (await isDone()) return;
@@ -21,7 +23,7 @@ async function setUp(origin: string) {
     if (!answer.ok) throw new Error(`${path} answered ${answer.status} at ${origin}`);
     return (await answer.json()) as Record<string, string>;
   };
-  token = (await post("begin", { code: "seven brass kettles" })).token!;
+  token = (await post("begin", { code: SETUP_CODE })).token!;
   const { secret } = await post("account/start", {});
   const admin = { email: "first@desk.example", password: PASSWORD, totp: totp(secret!) };
   await post("account/finish", admin);

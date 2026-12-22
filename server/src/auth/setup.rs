@@ -40,6 +40,8 @@ use crate::{
 };
 
 const VALID_FOR: Duration = Duration::from_secs(60 * 60);
+/// Between two log entries about guesses, which could otherwise fill the log.
+const SAID_FOR: Duration = Duration::from_secs(60);
 const MIN_CODE: usize = 12;
 /// What guides and examples write where a code belongs.
 const NOT_CODES: [&str; 8] = [
@@ -112,7 +114,11 @@ struct Inner {
     key: [u8; 32],
     code: token::Hash,
     /// One count for the whole server: where a visitor is cannot be known yet.
-    limits: Limits,
+    /// Whoever asks most often then holds up everybody else, so a code that the
+    /// server made has none. Nobody can guess that one.
+    limits: Option<Limits>,
+    /// When a guess was last logged.
+    said: Mutex<Option<Instant>>,
     begun: Mutex<Option<Begun>>,
 }
 
@@ -151,6 +157,7 @@ impl Setup {
                 code.into_inner()
             }
         };
+        let limits = config.setup_code.is_some().then(Limits::default);
         let key = token::random().map_err(no_random)?;
         Ok(Self(Arc::new(Inner {
             app,
@@ -160,7 +167,8 @@ impl Setup {
                 .finalize()
                 .into_bytes()
                 .into(),
-            limits: Limits::default(),
+            limits,
+            said: Mutex::new(None),
             begun: Mutex::new(None),
         })))
     }
@@ -174,6 +182,16 @@ impl Setup {
         token::keyed(&self.0.key, [b"", code.expose().trim().as_bytes()])
             .verify_slice(&self.0.code)
             .is_ok()
+    }
+
+    /// Whether to log a guess: once a minute.
+    fn worth_saying(&self) -> bool {
+        let mut said = self.0.said.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = said.is_none_or(|said| said.elapsed() >= SAID_FOR);
+        if due {
+            *said = Some(Instant::now());
+        }
+        due
     }
 
     /// Looks at what was begun, if this token and address belong to it.
@@ -341,15 +359,20 @@ async fn begin(
         familiar: false,
         address: None,
     };
-    if let Err(wait) = setup.0.limits.attempt(everyone).await {
-        tracing::warn!("setup codes slowed down");
+    if let Some(limits) = &setup.0.limits
+        && let Err(wait) = limits.attempt(everyone).await
+    {
         return Ok(limits::too_soon(wait));
     }
     if !setup.fits(&input.code) {
-        tracing::warn!("a wrong setup code");
+        if setup.worth_saying() {
+            tracing::warn!("a wrong setup code");
+        }
         return Err(ApiError(ErrorCode::Unauthorized));
     }
-    setup.0.limits.succeeded(everyone);
+    if let Some(limits) = &setup.0.limits {
+        limits.succeeded(everyone);
+    }
     let (token, hash) = token::create()?;
     *setup.0.begun.lock().unwrap_or_else(PoisonError::into_inner) = Some(Begun {
         token: hash,

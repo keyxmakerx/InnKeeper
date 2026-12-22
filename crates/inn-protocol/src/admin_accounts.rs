@@ -109,6 +109,10 @@ pub enum AdminNoticeKind {
     BackupDownloaded,
     /// Another admin made a new restore code. Later backups open only with it.
     RestoreCodeChanged,
+    /// Another admin deleted a backup.
+    BackupDeleted,
+    /// Another admin switched the nightly backups off.
+    NightlyBackupsOff,
 }
 
 /// An admin, as other admins see them.

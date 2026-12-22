@@ -20,21 +20,19 @@ use tokio::{
 };
 
 use crate::{
-    auth::setup,
+    auth::{email, setup},
     backup::{self, Damaged, Failure, Newer, Unfinished},
     config::Config,
-    db,
+    copies, db,
     error::ApiError,
     files,
-    locked::{self, Refused},
+    locked::{self, Public, Refused},
     restart::Restart,
     secret::ServerSecret,
 };
 
 /// A backup that takes the database's place at the next start.
 const READY: &str = "restored.db";
-/// Left free on the disk, whatever arrives.
-const SPARE: u64 = 64 << 20;
 
 #[derive(Clone)]
 pub struct Restore(Arc<Inner>);
@@ -64,6 +62,8 @@ struct Arriving {
 
 struct Checked {
     database: Unfinished,
+    /// Of the code that opened it.
+    public: Public,
     secret: [u8; 32],
     made_at: i64,
     admins: Vec<Private<String>>,
@@ -120,8 +120,7 @@ impl Restore {
         // Deletes the last one first, because the room may be needed.
         *step = Step::Nothing;
         // Once as it arrives, and once opened.
-        let needed = bytes.saturating_mul(2).saturating_add(SPARE);
-        if files::free_space(&self.0.data_dir).is_some_and(|free| free < needed) {
+        if !files::has_room(&self.0.data_dir, bytes.saturating_mul(2)) {
             return Err(ApiError(ErrorCode::StorageFull));
         }
         let at = Unfinished::new(backup::new_name(&self.0.data_dir)).map_err(|_| INTERNAL)?;
@@ -180,6 +179,7 @@ impl Restore {
                 return Err(CONFLICT);
             }
         };
+        let public = locked::public_of(code).ok_or(INTERNAL)?;
         let Step::Receiving(arriving) = std::mem::replace(&mut *step, Step::Checking) else {
             unreachable!("looked at above, under the same lock");
         };
@@ -187,7 +187,7 @@ impl Restore {
         let this = self.clone();
         let server = Handle::current();
         Ok(spawn_blocking(move || {
-            let checked = server.block_on(look_inside(&this.0.data_dir, opened));
+            let checked = server.block_on(look_inside(&this.0.data_dir, opened, public));
             drop(arriving);
             *this.step() = match checked {
                 Ok(checked) => {
@@ -247,6 +247,11 @@ impl Restore {
         let new = db::open_file(&checked.database.0).await?;
         let mut moved = new.acquire().await?;
         setup::moved_to(&mut moved, origin).await.map_err(gone)?;
+        // The next backups open with the code that was just typed, whatever the file
+        // says: it may be from before a change, or from somebody else.
+        copies::set_public(&mut moved, checked.public)
+            .await
+            .map_err(|_| "the key for backups was not kept")?;
         drop(moved);
         new.close().await;
         File::open(&checked.database.0)?.sync_all()?;
@@ -273,7 +278,11 @@ impl Restore {
 
 /// Everything in the file may have been made to do harm, so nothing of it is used
 /// before all of it was read and checked.
-async fn look_inside(data_dir: &Path, mut opened: impl Read) -> Result<Checked, Failure> {
+async fn look_inside(
+    data_dir: &Path,
+    mut opened: impl Read,
+    public: Public,
+) -> Result<Checked, Failure> {
     let mut secret = [0; 32];
     let mut made_at = [0; 8];
     opened.read_exact(&mut secret)?;
@@ -295,6 +304,9 @@ async fn look_inside(data_dir: &Path, mut opened: impl Read) -> Result<Checked, 
     let admins: Vec<String> = sqlx::query_scalar("SELECT email FROM admins ORDER BY created_at")
         .fetch_all(&mut db)
         .await?;
+    let users: Vec<String> = sqlx::query_scalar("SELECT email FROM users WHERE email IS NOT NULL")
+        .fetch_all(&mut db)
+        .await?;
     let (people, passkey_only) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE id NOT IN (SELECT user_id FROM passwords))
          FROM users",
@@ -306,8 +318,15 @@ async fn look_inside(data_dir: &Path, mut opened: impl Read) -> Result<Checked, 
     if admins.is_empty() {
         return Err(Damaged.into());
     }
+    // Whoever brings it back decides by these names, so none may be one that cannot
+    // be seen or that looks like another.
+    let plain = |address: &String| email::parse(address).is_ok_and(|same| same == *address);
+    if !admins.iter().chain(&users).all(plain) {
+        return Err(Damaged.into());
+    }
     Ok(Checked {
         database,
+        public,
         secret,
         made_at: i64::from_be_bytes(made_at),
         admins: admins.into_iter().map(Private::new).collect(),

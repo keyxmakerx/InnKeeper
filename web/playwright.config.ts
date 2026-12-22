@@ -9,8 +9,18 @@ const server = {
 /** The code that `e2e/servers.ts` sets each server up with. */
 const known = { INNKEEPER_SETUP_CODE: "seven brass kettles" };
 
-/** A new server at each run, for the test that sets one up. */
-const NEW = "target/e2e-new-data";
+/** New servers at each run, for the tests that set one up. */
+const newServer = (port: number, data: string) => ({
+  ...server,
+  command: `rm -rf ${data} && ${server.command}`,
+  url: `http://localhost:${port}/api/health`,
+  env: {
+    INNKEEPER_BIND: `127.0.0.1:${port}`,
+    INNKEEPER_DATA_DIR: data,
+    ...known,
+    INNKEEPER_WEB_DIR: "web/dist",
+  },
+});
 
 /** Runs against the real server and the built pages, content policy included. */
 export default defineConfig({
@@ -117,16 +127,7 @@ export default defineConfig({
         INNKEEPER_WEB_DIR: "target/e2e-chat-web",
       },
     },
-    {
-      ...server,
-      command: `rm -rf ${NEW} && ${server.command}`,
-      url: "http://localhost:8098/api/health",
-      env: {
-        INNKEEPER_BIND: "127.0.0.1:8098",
-        INNKEEPER_DATA_DIR: NEW,
-        ...known,
-        INNKEEPER_WEB_DIR: "web/dist",
-      },
-    },
+    newServer(8098, "target/e2e-new-data"),
+    newServer(8099, "target/e2e-restored-data"),
   ],
 });

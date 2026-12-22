@@ -33,6 +33,8 @@ const DAY: i64 = 24 * 60 * 60;
 const TRY_AGAIN: i64 = 60 * 60;
 const LOOK_EVERY: Duration = Duration::from_secs(5 * 60);
 const LONGEST_KEPT: u16 = 365;
+/// By hand and at night together, so that nobody fills the disk by pressing.
+const MOST_A_DAY: usize = 10;
 const CODE_WAITS: Duration = Duration::from_secs(60 * 60);
 
 /// Until an admin chooses.
@@ -165,6 +167,11 @@ impl Copies {
 
     /// Makes one in the background, because a proxy may not wait for a big one.
     pub async fn start(&self, db: &SqlitePool) -> Result<(), ApiError> {
+        let copies = self.list(db).await?;
+        let today = copies.iter().filter(|copy| copy.made_at > now() - DAY);
+        if today.count() >= MOST_A_DAY {
+            return Err(ApiError(ErrorCode::RateLimited));
+        }
         let mut db = db.acquire().await?;
         if public(&mut db).await?.is_none() {
             return Err(ApiError(ErrorCode::Conflict));
@@ -201,6 +208,14 @@ impl Copies {
     async fn try_make(&self, db: &mut SqliteConnection) -> Result<(), Failure> {
         files::private_dir(&self.0.folder)?;
         backup::clear_unfinished(&self.0.folder)?;
+        // Once as it is copied, and once locked. Often that is the same disk.
+        let needed = backup::size(&self.0.data_dir)?.saturating_mul(2);
+        if ![&self.0.data_dir, &self.0.folder]
+            .into_iter()
+            .all(|folder| files::has_room(folder, needed))
+        {
+            return Err(io::Error::from(io::ErrorKind::StorageFull).into());
+        }
         let public = public(&mut *db)
             .await
             .map_err(|_| "the database did not answer")?;
@@ -275,21 +290,22 @@ pub async fn settings(db: &SqlitePool) -> Result<BackupSettings, ApiError> {
     )
 }
 
-pub async fn set(db: &mut SqliteConnection, settings: BackupSettings) -> Result<(), ApiError> {
+/// Answers whether this switched the nightly copies off.
+pub async fn set(db: &mut SqliteConnection, settings: BackupSettings) -> Result<bool, ApiError> {
     if settings.hour > 23 || !(1..=LONGEST_KEPT).contains(&settings.keep_days) {
         return Err(ApiError(ErrorCode::BadRequest));
     }
-    let changed = sqlx::query("UPDATE backup_settings SET nightly = ?, hour = ?, keep_days = ?")
+    let before: Option<bool> = sqlx::query_scalar("SELECT nightly FROM backup_settings")
+        .fetch_optional(&mut *db)
+        .await?;
+    let before = before.ok_or(ApiError(ErrorCode::Conflict))?;
+    sqlx::query("UPDATE backup_settings SET nightly = ?, hour = ?, keep_days = ?")
         .bind(settings.nightly)
         .bind(settings.hour)
         .bind(settings.keep_days)
         .execute(db)
-        .await?
-        .rows_affected();
-    match changed {
-        0 => Err(ApiError(ErrorCode::Conflict)),
-        _ => Ok(()),
-    }
+        .await?;
+    Ok(before && !settings.nightly)
 }
 
 /// What locks the copies. None until an admin has a restore code.

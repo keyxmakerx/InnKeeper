@@ -94,8 +94,9 @@
       </li>
       <li>
         <p>
-          Put it in the place of InnKeeper’s own compose file. Your data stays. If you wrote values
-          into the old file, write them into this one too.
+          Put it in the place of InnKeeper’s own compose file. Your data stays. If you changed
+          lines in the old file, change them here too, above all the address for /admin: without it,
+          these pages answer at the app’s own address again.
         </p>
       </li>
       <li>

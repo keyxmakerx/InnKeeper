@@ -4,7 +4,9 @@
 #
 # To switch it on, put this file in the place of the other one, under the same
 # name in the same program, and start it again. Your data and your environment
-# variables stay. To switch it off, put the other file back.
+# variables stay. What you changed in the file itself does not: carry those lines
+# over, above all INNKEEPER_ADMIN_ORIGIN. Without it, /admin answers at the app's
+# address again. To switch the director off, do the same with the other file.
 # The first start downloads the model, about 1 GB. InnKeeper then finds it at
 # http://scene-director:8080. Nothing else can reach it.
 #
@@ -94,7 +96,8 @@ services:
     user: "65532:65532"
     # To use a graphics chip through Vulkan (Linux), delete the three lines above
     # and take the # away from these. "0:0" opens the chip without a number to
-    # look up. All other rights of that user are taken away below.
+    # look up. All other rights of that user are taken away below. Still, a flaw in
+    # the graphics driver would then be met as root and not as nobody.
     # environment:
     #   LLAMA_ARG_DEVICE: Vulkan0
     #   LLAMA_ARG_N_GPU_LAYERS: "99"
