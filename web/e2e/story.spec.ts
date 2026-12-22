@@ -165,8 +165,9 @@ test("a blank name is not saved, and the page says why", async ({ page }) => {
 test("a picture is drawn anew, saved and shown", async ({ page }) => {
   await write(page);
   await row(page, "Marta Quill").click();
-  const asked = page.waitForEvent("filechooser");
   await button(page, "Choose a picture").click();
+  const asked = page.waitForEvent("filechooser");
+  await page.getByRole("dialog").getByText("Use a picture of your own").click();
   await (await asked).setFiles(resolve(import.meta.dirname, "gallery/art/wren.webp"));
   const portrait = page.locator("[data-open] img").first();
   await expect(portrait).toHaveAttribute("src", /^blob:/);
@@ -184,8 +185,9 @@ test("a photo loses where it was taken, and stands upright", async ({ page }) =>
   });
   await write(page);
   await row(page, "Marta Quill").click();
-  const asked = page.waitForEvent("filechooser");
   await button(page, "Choose a picture").click();
+  const asked = page.waitForEvent("filechooser");
+  await page.getByRole("dialog").getByText("Use a picture of your own").click();
   const buffer = await photo(page);
   expect(buffer.toString("latin1")).toMatch(/Exif[^]*PHONE[^]*XMPNOTE[^]*COMMENT/);
   await (await asked).setFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer });

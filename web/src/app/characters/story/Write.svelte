@@ -7,8 +7,6 @@
   import type { SceneOpening } from "../../../protocol/SceneOpening";
   import Button from "../../../ui/Button.svelte";
   import Fold from "../../../ui/Fold.svelte";
-  import type { Linkable } from "../../../ui/LinkPicker.svelte";
-  import Notice from "../../../ui/Notice.svelte";
   import OnePage, { type PageLink } from "../../../ui/OnePage.svelte";
   import OptionCards from "../../../ui/OptionCards.svelte";
   import PagePart from "../../../ui/PagePart.svelte";
@@ -21,14 +19,12 @@
   import StoryFront from "../../../ui/StoryFront.svelte";
   import TextArea from "../../../ui/TextArea.svelte";
   import TextField from "../../../ui/TextField.svelte";
-  import { toast } from "../../../ui/toasts.svelte.ts";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WaysIn from "../../../ui/WaysIn.svelte";
   import { Models } from "../../ai/mine.svelte";
   import type { Conflict } from "../../data";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
-  import SyncNotice from "../../shell/SyncNotice.svelte";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
   import { sortOf } from "../kinds/values";
@@ -37,21 +33,24 @@
   import { Assistant } from "./assistant.svelte";
   import FromCollection from "./FromCollection.svelte";
   import GoesTo from "./GoesTo.svelte";
+  import ModelField from "./ModelField.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
-  import { NotAPicture, Pictures, redraw } from "../pictures.svelte";
+  import PageNotices from "../PageNotices.svelte";
+  import Paint, { type Subject } from "../Paint.svelte";
+  import { Pictures } from "../pictures.svelte";
   import { inherited, rows, settingsOf, toSettings } from "./settings";
   import {
     adjust,
     importanceIn,
     isPerson,
-    lookOf,
+    linkableOf,
     partOf,
     placeOf,
+    rowOf,
     toSections,
     usageIn,
   } from "./values";
-  import { whyNot } from "./words";
 
   let { data, story: id }: Inside & { story: string } = $props();
 
@@ -97,20 +96,10 @@
 
   // Rows
 
-  function lineOf(piece: Piece): PieceLine {
-    const look = lookOf(piece, page.kinds);
-    const person = isPerson(piece, page.kinds) || piece.voice !== null;
-    return {
-      id: piece.id,
-      name: piece.name,
-      line: piece.summary,
-      accent: piece.accent ?? look.accent,
-      person,
-      src: pictures.get(piece.picture),
-      kind: person ? undefined : look,
-      importance: story ? importanceIn(story, piece) : piece.importance,
-    };
-  }
+  const lineOf = (piece: Piece): PieceLine => ({
+    ...rowOf(piece, page.kinds, pictures.get(piece.picture)),
+    importance: story ? importanceIn(story, piece) : piece.importance,
+  });
   const withSwitch = (piece: Piece): PieceLine => ({
     ...lineOf(piece),
     on: story && usageIn(story, piece).enabled,
@@ -160,12 +149,8 @@
     });
   });
 
-  const linkable = $derived<Linkable[]>(
-    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => {
-      const look = lookOf(piece, page.kinds);
-      const accent = piece.accent ?? look.accent;
-      return { id: piece.id, name: piece.name, kind: { ...look, accent } };
-    }),
+  const linkable = $derived(
+    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => linkableOf(piece, page.kinds)),
   );
 
   function visit(id: string | undefined) {
@@ -205,32 +190,31 @@
 
   // Pictures
 
-  let chooser: HTMLInputElement;
-  let choosingFor = "";
-  let uploading = $state(false);
+  /** Whose picture is being chosen: the story itself, or a piece. */
+  let painting = $state<string>();
 
-  function choose(id: string) {
-    choosingFor = id;
-    chooser.value = "";
-    chooser.click();
+  function subjectOf(of: string): Subject {
+    const piece = page.piece(of);
+    if (!piece) {
+      return {
+        title: "A picture for the story",
+        shape: "wide",
+        now: pictures.get(page.story?.picture ?? null),
+        describe: (signal) => assistant.describe(undefined, signal),
+      };
+    }
+    const person = piece.voice !== null || isPerson(piece, page.kinds);
+    return {
+      title: `A picture for ${piece.name || "this"}`,
+      shape: person ? "arch" : "wide",
+      now: pictures.get(piece.picture),
+      describe: (signal) => assistant.describe(of, signal),
+    };
   }
 
-  async function chosen() {
-    const [file] = chooser.files ?? [];
-    if (!file) return;
-    uploading = true;
-    try {
-      await page.savePicture(choosingFor, await redraw(file));
-      pictures.want(page.piece(choosingFor)?.picture ?? null);
-    } catch (error) {
-      toast(
-        error instanceof NotAPicture
-          ? "This file is not a picture that your browser can open."
-          : "The picture could not be saved. It needs a connection.",
-      );
-    } finally {
-      uploading = false;
-    }
+  async function keep(of: string, picture: Uint8Array) {
+    await page.savePicture(of, picture);
+    pictures.want((of === id ? page.story : page.piece(of))?.picture ?? null);
   }
 
   // Ways in
@@ -294,7 +278,7 @@
       member={story?.cast.find((one) => one.piece === line.id)}
       persona={you.some((one) => one.id === line.id)}
       {linkable}
-      onpicture={choose}
+      onpicture={(id) => (painting = id)}
       onvisit={visit}
       onopen={visit}
     />
@@ -311,14 +295,6 @@
     opened={unfold}
   />
 {/snippet}
-
-<input
-  bind:this={chooser}
-  type="file"
-  accept="image/png,image/jpeg,image/webp"
-  hidden
-  onchange={chosen}
-/>
 
 {#if page.state === "opening"}
   <p class="unseen" role="status">Opening the story…</p>
@@ -339,37 +315,7 @@
       {/if}
     {/snippet}
 
-    <div class="notices">
-      <SyncNotice {data} {problem} />
-      {#if page.failed}
-        <Notice look="problem" title="Your last change is only on this page">
-          <p>Your browser did not let InnKeeper keep it. Do not close the page yet.</p>
-          <Button small onclick={() => page.flush()}>Try again</Button>
-        </Notice>
-      {/if}
-      {#if page.refused.has(id)}
-        <Notice look="warning" title="Changes to the story itself are not saved">
-          {whyNot(page.refused.get(id)!)}
-        </Notice>
-      {/if}
-      {#if page.unreadable}
-        <Notice look="warning">
-          {page.unreadable === 1 ? "One thing" : `${page.unreadable} things`} in this story could not be
-          opened and {page.unreadable === 1 ? "is" : "are"} not shown. If InnKeeper was just updated,
-          loading this page again may help.
-        </Notice>
-      {/if}
-      {#each page.conflicts as conflict (conflict.id)}
-        <Notice look="warning" title="{nameOf(conflict)} was changed on two devices">
-          <p>Choose which one this story uses. The other is kept as a separate copy.</p>
-          <div class="row">
-            <Button small onclick={() => page.settle(conflict, "mine")}>Keep the one from here</Button>
-            <Button small onclick={() => page.settle(conflict, "theirs")}>Use the other one</Button>
-          </div>
-        </Notice>
-      {/each}
-    </div>
-    {#if uploading}<p class="unseen" role="status">Saving the picture…</p>{/if}
+    <PageNotices {data} {page} {problem} {id} what="story" {nameOf} />
 
     <StoryFront
       title={story.name}
@@ -377,7 +323,7 @@
       src={pictures.get(story.picture)}
       ontitle={(name) => page.edit("front", { name }, true)}
       online={(summary) => page.edit("front", { summary }, true)}
-      onpicture={() => choose(id)}
+      onpicture={() => (painting = id)}
     >
       {#snippet undo()}{@render back("front", "the front page")}{/snippet}
       <Button look="main" href={address.play(id)}>
@@ -553,6 +499,15 @@
       {/if}
       {#if styleName !== "none"}
         <div class="steps">
+          <ModelField
+            {page}
+            {models}
+            label="The narrator writes with"
+            voice="narrator"
+            value={story.narrator_voice.model}
+            onchange={(model) =>
+              page.edit("narrator", { narrator_voice: { ...story.narrator_voice, model } })}
+          />
           <TextArea
             label="How the narrator tells it"
             hint="Added to InnKeeper's own instructions. Only the narrator reads it."
@@ -568,6 +523,14 @@
     <PagePart id="writes" title="How it writes">
       {#snippet action()}{@render back("writes", "how it writes")}{/snippet}
       <div class="writes">
+        <ModelField
+          {page}
+          {models}
+          label="AI model of this story"
+          about="For everyone who has none of their own."
+          value={story.voice.model}
+          onchange={(model) => page.edit("writes", { voice: { ...story.voice, model } })}
+        />
         <SettingsForm
           {rows}
           {inherited}
@@ -584,9 +547,40 @@
               page.edit("writes", { note: text ? { below: 4, ...story.note, text } : null }, true)
           }
         />
+        <ModelField
+          {page}
+          {models}
+          label="Answers outside of the story"
+          about="When you ask something out of character."
+          voice="outside"
+          value={story.outside_voice.model}
+          onchange={(model) => page.edit("writes", { outside_voice: { ...story.outside_voice, model } })}
+        />
+        <ModelField
+          {page}
+          {models}
+          label="Works in the background"
+          about="Writes memories and keeps the Ledger. A small and cheap one is often enough."
+          voice="narrator"
+          value={story.background_model}
+          onchange={(background_model) => page.edit("writes", { background_model })}
+        />
       </div>
     </PagePart>
   </OnePage>
+  {#if painting}
+    <Paint
+      subject={subjectOf(painting)}
+      {models}
+      readers={story.readers}
+      inStory
+      onallow={(service) => page.allow(service)}
+      onkeep={(picture) => keep(painting!, picture)}
+      onclose={() => (painting = undefined)}
+    >
+      {#snippet writes()}<GoesTo {assistant} />{/snippet}
+    </Paint>
+  {/if}
   <AskAi {assistant} {page} />
   {#if bringing}
     {const what = $derived(bringing)}
@@ -635,14 +629,6 @@
 {/if}
 
 <style>
-  .notices {
-    display: grid;
-    gap: 10px;
-    padding-top: 10px;
-  }
-  .notices:not(:has(*)) {
-    display: none;
-  }
   .now {
     margin-bottom: 2px;
     color: var(--mut);
@@ -670,8 +656,9 @@
     align-items: center;
     gap: 8px 16px;
   }
-  .notices .row {
-    margin-top: 8px;
+  .steps:not(.row) {
+    display: grid;
+    gap: 18px;
   }
   .steps {
     margin-top: 18px;

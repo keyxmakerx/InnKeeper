@@ -1,9 +1,13 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Portrait from "./Portrait.svelte";
+  import type { Accent } from "./theme";
 
   type Props = {
     title: string;
     src?: string;
+    /** Who is in it, for a ticket without a picture. The first three are shown. */
+    cast?: readonly { name: string; src?: string; accent?: Accent }[];
     /** Shortened: the secret is in it, and somebody may be looking on. */
     link: string;
     /** Such as "Ends on 29 December". */
@@ -14,12 +18,19 @@
     children: Snippet;
   };
 
-  let { title, src, link, ends, stopped = false, children }: Props = $props();
+  let { title, src, cast = [], link, ends, stopped = false, children }: Props = $props();
 </script>
 
 <!-- A link that opens once. -->
 <div class={["ticket", { stopped }]}>
-  <div class="view">{#if src}<img {src} alt="" />{/if}</div>
+  <div class="view unlit">
+    {#if src}<img {src} alt="" />
+    {:else}
+      <span class="cast">
+        {#each cast.slice(0, 3) as one, index (index)}<Portrait {...one} size="medium" />{/each}
+      </span>
+    {/if}
+  </div>
   <div class="stub">
     <h2>{title}</h2>
     {#if stopped}<p>Stopped. The link leads nowhere now.</p>
@@ -41,8 +52,16 @@
     background: var(--panel);
   }
   .view {
+    display: grid;
+    place-items: center;
     min-height: 150px;
-    background: var(--wine);
+  }
+  .cast {
+    display: flex;
+    gap: 6px;
+  }
+  .stopped .cast {
+    filter: grayscale(1) brightness(0.7);
   }
   img {
     width: 100%;
