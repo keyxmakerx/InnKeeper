@@ -4,12 +4,11 @@ import type { JoinAsk } from "../../../protocol/JoinAsk";
 import type { PlayerList } from "../../../protocol/PlayerList";
 import type { TogetherInfo } from "../../../protocol/TogetherInfo";
 import type { TogetherNews } from "../../../protocol/TogetherNews";
-import type { TogetherRecord } from "../../../protocol/TogetherRecord";
 import type { TogetherState } from "../../../protocol/TogetherState";
 import type { TogetherWrite } from "../../../protocol/TogetherWrite";
 import { ApiError } from "../../data";
 import { fromBase64, toBase64, vaultOf } from "../../vault";
-import type { Server } from "../parts";
+import type { Server, WireRecord } from "../parts";
 
 interface Seat {
   account: string;
@@ -26,7 +25,7 @@ interface Link {
 }
 
 /** `forHost`: the same, locked for the host. */
-type Row = TogetherRecord & { vault: string | null; forHost: string | null; hostSeq: number };
+type Row = WireRecord & { forHost: string | null; hostSeq: number };
 
 interface Kept {
   id: string;
@@ -71,7 +70,7 @@ export class PretendServer {
   /** Everything that an account was ever given. */
   readonly given: { account: string; what: unknown }[] = [];
   /** Changes that an account is not told of. */
-  hide: (account: string, record: TogetherRecord) => TogetherRecord | undefined = (_account, record) => record;
+  hide: (account: string, record: WireRecord) => WireRecord | undefined = (_account, record) => record;
 
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -165,23 +164,25 @@ export class PretendServer {
       if (known && known.author !== mine.player && !(isHost && one.removes)) throw new ApiError("forbidden");
       if (known?.removed || (known?.version ?? 0) !== one.base_version) throw new ApiError("conflict");
       if (known && (known.kind !== one.kind || known.only !== one.only)) throw new ApiError("bad_request");
-      if (known && known.vault !== null && known.vault !== story.vault && one.kind === "message" && !one.removes) throw new ApiError("forbidden");
+      if (known && known.vault !== null && known.vault !== story.vault && !one.removes) throw new ApiError("forbidden");
       const { seq, hostSeq } = next(story, one.only);
+      const place = one.kind === "message" ? story.lastMessage + 1 : 0;
       story.records.set(one.id, {
         id: one.id, kind: one.kind, author: known?.author ?? mine.player, only: one.only, version: one.base_version + 1,
-        place: known?.place ?? seq, seq, hostSeq, removed: one.removes, hash: await hashOf(one.blob),
-        blob: one.blob, forHost: one.for_host, vault: one.only === null ? story.vault : null,
+        place: known?.place ?? place, seq, hostSeq, removed: one.removes, hash: await hashOf(one.blob),
+        blob: one.blob, forHost: one.for_host, vault: known ? known.vault : one.only === null ? story.vault : null,
       });
-      if (one.kind === "message" && !known) story.lastMessage = seq;
+      if (one.kind === "message" && !known) story.lastMessage = place;
     };
     const mayWrite = ({ kind, only }: TogetherWrite, mine: Seat, isHost: boolean): boolean => {
       if (kind === "message") return only === null;
       if (kind === "wish") return !isHost && only === null;
       if (kind === "persona" || kind === "yes") return !isHost && only === mine.player;
-      if (kind === "story") return isHost && only === null;
+      if (kind === "story" || kind === "cast") return isHost && only === null;
       return kind !== "closing" && isHost && only !== mine.player;
     };
-    const checkVault = async ({ only, blob, for_host }: TogetherWrite, vault: string) => {
+    const checkVault = async ({ id, only, blob, for_host, removes }: TogetherWrite, story: Kept) => {
+      const vault = (removes ? story.records.get(id)?.vault : undefined) ?? story.vault;
       if ((only === null) !== (for_host === null)) throw new ApiError("bad_request");
       if (only === null && (await vaultOf(fromBase64(blob))) !== vault) throw new ApiError("bad_request");
     };
@@ -222,8 +223,8 @@ export class PretendServer {
           const has = (vault: string | null) => isHost || mine.handed.some((one) => one.vault === vault);
           const all = [...story.records.values()]
             .filter(({ only, vault }) => (query.private ? only !== null && (isHost || only === mine.player) : only === null && has(vault)))
-            .map(({ vault: _, forHost, hostSeq, ...one }): TogetherRecord =>
-              query.private && isHost ? { ...one, blob: forHost, seq: hostSeq, place: hostSeq } : one,
+            .map(({ forHost, hostSeq, ...one }): WireRecord =>
+              query.private && isHost ? { ...one, blob: forHost, seq: hostSeq } : one,
             )
             .filter(({ seq }) => seq > query.since)
             .sort((a, b) => a.seq - b.seq);
@@ -237,9 +238,10 @@ export class PretendServer {
       write: (batch) =>
         call("write", batch, async () => {
           const { story, seat: mine, isHost } = seat(batch.story);
-          if (story.state !== "open" || batch.vault !== story.vault) throw new ApiError("story_closed");
+          const isOpen = story.state === "open" && batch.vault === story.vault;
+          if (!isOpen && (story.state === "ended" || !batch.writes.every(({ removes }) => removes))) throw new ApiError("story_closed");
           for (const one of batch.writes) {
-            await checkVault(one, batch.vault);
+            await checkVault(one, story);
             if (!one.removes && !mayWrite(one, mine, isHost)) throw new ApiError("forbidden");
           }
           const isNewMessage = batch.writes.some(({ kind, base_version }) => kind === "message" && base_version === 0);
@@ -325,7 +327,7 @@ export class PretendServer {
           if (what.seen !== story.lastMessage) throw new ApiError("conflict");
           const own = story.seats.find((one) => one.account === account)!;
           for (const one of what.closing) {
-            await checkVault(one, story.vault);
+            await checkVault(one, story);
             await put(story, own, true, one);
           }
           replace(story, what.replaces, what.players);

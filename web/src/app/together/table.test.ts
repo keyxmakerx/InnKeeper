@@ -89,7 +89,7 @@ test("a wish is heard once, and not when it is about something older", async () 
   isHeld = false;
   const late = [...inn.record.records.values()].findLast(({ kind }) => kind === "wish")!;
   inn.record.records.set(late.id, { ...late, seq: ++inn.record.seq });
-  await inn.shared.pull();
+  inn.server.tell(inn.record);
   await vi.waitFor(() => expect(inn.shared.get(late.id)?.state).toBe("removed"));
   expect(heard).toEqual(["talk"]);
 });

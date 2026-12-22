@@ -30,6 +30,16 @@ export interface Person {
   gone: boolean;
 }
 
+/** By the host's ids. `until` in `earlier` is the last message of the shared story that
+ * left with these. */
+export interface Known {
+  /** Those of the cast whom somebody's persona has met, or whom the host has shown. */
+  met: string[];
+  /** Those whom the host does not show yet, such as somebody behind the curtain. It
+   * wins over `met` and over the stage. */
+  unseen: string[];
+}
+
 export interface HostBook extends Seat {
   role: "host";
   /** The host's own story. */
@@ -46,16 +56,18 @@ export interface HostBook extends Seat {
   /** The newest message when the story was opened. What was said out of character
    * until then stays, also if the rest is shared. */
   opened: string | null;
-  /** Whom of the cast the others know, by the host's ids. */
-  met: string[];
-  /** Whom the host does not show yet, such as somebody behind the curtain. */
-  hidden: string[];
+  /** Whom the others know by now. */
+  known: Known;
+  /** Whom they knew earlier, the oldest first. What has left stays as it left, and if
+   * the host edits it, it is made with the same names again. */
+  earlier: (Known & { until: string })[];
   /** Messages since then that stay with the host for good. */
   stays: string[];
-  /** Answers of the AI to the host that the host shares all the same. */
-  answers: string[];
+  /** Messages that would stay and that the host shares all the same: an answer of the
+   * AI's to the host, or a scene without any persona. */
+  by_hand: string[];
   /** The newest message of the shared story that the host's story has taken in. */
-  taken: number;
+  taken: string | null;
   links: OpenLink[];
   people: Person[];
 }

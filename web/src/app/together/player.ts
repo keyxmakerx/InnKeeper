@@ -1,15 +1,15 @@
 import { EngineError, personaToSend, takeMessage, viewMessage, viewStory, withNotes } from "../../engine";
 import { openRoleplay } from "../../engine/saved";
 import type { Arrived } from "../../engine/types/Arrived";
+import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { isDeleted, isPerson } from "../chat/story.svelte";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import type { Bookmark, PlayerBook } from "./book";
-import type { PlayerMessage } from "../../protocol/PlayerMessage";
 import type { TogetherCast } from "../../protocol/TogetherCast";
 import type { TogetherNotes } from "../../protocol/TogetherNotes";
-import type { Agreed, CastRecord, HostMessage, NotesRecord, SecretRecord, StoryRecord, StoryStore } from "./parts";
+import type { Agreed, CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, StoryRecord, StoryStore } from "./parts";
 import type { Entry, Shared, Write } from "./shared";
 
 /** Something in the story that this browser cannot show. */
@@ -110,7 +110,7 @@ export class PlayerStore implements StoryStore {
     const isNow = ({ state, vault }: Entry) => state === "open" && vault === shared.vault;
     const record = shared.all("story").find(isNow)?.content as StoryRecord | undefined;
     if (!record) return;
-    const people = shared.all("cast").filter(isNow).map(({ content }) => content as CastRecord);
+    const people = shared.all("cast").filter((one) => isNow(one) && one.content !== null).map(({ content }) => content as CastRecord);
     const mine = people.find(({ player }) => player === shared.player)?.cast.id;
     // The host's browser has not sat this person down yet.
     if (!mine) return;
@@ -119,10 +119,12 @@ export class PlayerStore implements StoryStore {
 
     const notes = new Map<string, TogetherNotes>();
     const secrets = new Map<string, SecretRecord["ledger"]>();
-    for (const { only, content } of shared.all("ledger").filter(({ state }) => state === "open")) {
-      if (only === null) notes.set((content as NotesRecord).message, (content as NotesRecord).notes);
-      else secrets.set((content as SecretRecord).message, (content as SecretRecord).ledger);
+    const isOpen = ({ state }: Entry) => state === "open";
+    for (const { content } of shared.all("notes").filter(isOpen)) notes.set((content as NotesRecord).message, (content as NotesRecord).notes);
+    for (const { only, content } of shared.all("ledger").filter(isOpen)) {
+      if (only !== null) secrets.set((content as SecretRecord).message, (content as SecretRecord).ledger);
     }
+    const hosts = people.filter(({ player }) => player === shared.host).map(({ cast }) => cast.id);
     // Until the host's browser has said who was there, nothing is covered.
     const everybody = people.filter(({ player }) => player !== null).map(({ cast }) => cast.id);
 
@@ -131,8 +133,8 @@ export class PlayerStore implements StoryStore {
     const troubles: Trouble[] = [];
     const off = new Set(record.off);
     let after: string | null = null;
-    for (const one of shared.messages()) {
-      const { id, state, author, content, place } = one;
+    for (const [at, one] of shared.messages().entries()) {
+      const { id, state, author, content } = one;
       const by = people.find(({ player }) => player === author)?.cast;
       if (shared.isGapBefore(id)) troubles.push({ after, what: "gap", name: undefined });
       if (state === "unreadable") troubles.push({ after, what: "unreadable", name: by?.name });
@@ -143,9 +145,9 @@ export class PlayerStore implements StoryStore {
       const from = JSON.stringify([after, by?.id, by?.name, its, secret, its ? null : everybody]);
       let known = this.made.get(id);
       if (known?.entry !== one || known.from !== from) {
-        const arrived = { id, after, written: place };
+        const arrived = { id, after, written: at };
         try {
-          const message = author === shared.host ? asHosts(content, arrived, secret) : asPlayers(content, by, author, arrived, everybody, its, secret);
+          const message = author === shared.host ? asHosts(content, arrived, secret, hosts) : asPlayers(content, by, author, arrived, everybody, its, secret);
           known = { from, entry: one, message };
         } catch (error) {
           if (!(error instanceof EngineError || error instanceof TypeError)) throw error;
@@ -220,13 +222,13 @@ export class PlayerStore implements StoryStore {
     const entry = this.shared.get(id);
     if (!entry) {
       if (!isPerson(message.from)) return refuse();
-      return [{ kind: "message", seed: `message/${id}`, content: asWords(message) }];
+      return [{ kind: "message", seed: `message/${id}`, content: asWords(message, this.book.now.persona) }];
     }
     if (entry.author !== this.shared.player || entry.state !== "open") return refuse();
     if (isDeleted(message)) return [{ kind: "message", id, content: undefined }];
     // Under a key that is no longer used, words can only be taken away.
     if (entry.vault !== this.shared.vault) return refuse();
-    return [{ kind: "message", id, content: { ...(entry.content as PlayerMessage), text: message.text } }];
+    return [{ kind: "message", id, content: { ...(entry.content as OthersMessage), text: message.text } }];
   }
 
   async remove(id: string): Promise<void> {
@@ -255,8 +257,11 @@ export class PlayerStore implements StoryStore {
   }
 }
 
-const asHosts = (content: unknown, arrived: Arrived, secret: SecretRecord["ledger"]): SavedMessage => {
-  const { message, notes } = content as NonNullable<HostMessage>;
+const asHosts = (content: unknown, arrived: Arrived, secret: SecretRecord["ledger"], hosts: readonly string[]): SavedMessage => {
+  const { notes, ...message } = content as NonNullable<HostMessage>;
+  const { from } = message;
+  // The host cannot speak as somebody else's persona.
+  if (typeof from === "object" && "persona" in from && !hosts.includes(from.persona)) throw new TypeError("Not the host's");
   return withNotes(viewMessage(message, arrived), notes, secret);
 };
 
@@ -269,7 +274,8 @@ function asPlayers(
   notes: TogetherNotes | undefined,
   secret: SecretRecord["ledger"],
 ): SavedMessage {
-  const message = takeMessage(content, by?.id ?? author, by?.name ?? "Someone", arrived, { known: everybody });
+  const { name: _, ...words } = content as OthersMessage;
+  const message = takeMessage(words, by?.id ?? author, by?.name ?? "Someone", arrived, { known: everybody });
   return notes ? withNotes(message, notes, secret) : message;
 }
 
@@ -281,9 +287,9 @@ function refuse(): never {
 }
 
 /** All that leaves the browser of whoever wrote it. */
-function asWords({ text, out_of_character }: SavedMessage): PlayerMessage {
+function asWords({ text, out_of_character }: SavedMessage, { name }: Piece): OthersMessage {
   const reader = out_of_character?.reader;
   // A character does not answer out of character for one person alone.
   const to = reader === undefined ? null : reader === "everyone" ? reader : reader.only === "narrator" ? "narrator" : "outside";
-  return { text, out_of_character: to, picture: null };
+  return { text, out_of_character: to, picture: null, name };
 }

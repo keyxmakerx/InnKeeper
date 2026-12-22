@@ -13,6 +13,7 @@ import type { NewJoinLink } from "../../protocol/NewJoinLink";
 import type { NewTogetherKey } from "../../protocol/NewTogetherKey";
 import type { NowDoing } from "../../protocol/NowDoing";
 import type { PlayHere } from "../../protocol/PlayHere";
+import type { PlayerMessage } from "../../protocol/PlayerMessage";
 import type { StartTogether } from "../../protocol/StartTogether";
 import type { StopJoinLink } from "../../protocol/StopJoinLink";
 import type { TogetherBatch } from "../../protocol/TogetherBatch";
@@ -25,14 +26,18 @@ import type { TogetherNotes } from "../../protocol/TogetherNotes";
 import type { TogetherPage } from "../../protocol/TogetherPage";
 import type { TogetherPlayer } from "../../protocol/TogetherPlayer";
 import type { TogetherQuery } from "../../protocol/TogetherQuery";
+import type { TogetherRecord } from "../../protocol/TogetherRecord";
 import type { TogetherStory } from "../../protocol/TogetherStory";
 import type { Data } from "../data";
+
+/** `vault` is the one that it was first written for. None for a record for one player. */
+export type WireRecord = TogetherRecord & { vault: string | null };
 
 /** The routes below `/api/together`. Throws `ApiError`. */
 export interface Server {
   list(): Promise<TogetherList>;
   start(story: StartTogether): Promise<TogetherInfo>;
-  changes(query: TogetherQuery): Promise<TogetherPage>;
+  changes(query: TogetherQuery): Promise<TogetherPage & { records: WireRecord[] }>;
   /** `conflict`: a newer message is there, or another version of a record.
    * `story_closed`: another key by now, none yet, or the end. */
   write(batch: TogetherBatch): Promise<void>;
@@ -94,7 +99,7 @@ export interface StoryRecord {
   off: string[];
 }
 
-/** A record `cast`. */
+/** A record `cast`. None if the host no longer shows them. */
 export interface CastRecord {
   cast: TogetherCast;
   /** Whose persona it is. None for a character. */
@@ -102,10 +107,14 @@ export interface CastRecord {
 }
 
 /** A record `message` of the host's. None if it is hidden, or another version was
- * picked: then only its place is left. */
-export type HostMessage = { message: TogetherMessage; notes: TogetherNotes } | null;
+ * picked: then only its place is left. The server reads `text`, `name`, `written_by`
+ * and `picture` of one that somebody reports, and nothing else. */
+export type HostMessage = (TogetherMessage & { notes: TogetherNotes }) | null;
 
-/** A record `ledger`, about a message by somebody else than the host. */
+/** A record `message` of a player's. The name is their persona's, for a report. */
+export type OthersMessage = PlayerMessage & { name: string };
+
+/** A record `notes`, about a message by somebody else than the host. */
 export interface NotesRecord {
   message: string;
   notes: TogetherNotes;

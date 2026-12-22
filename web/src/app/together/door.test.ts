@@ -247,7 +247,7 @@ test("what somebody writes with an old key after they left does not count", asyn
   const seq = ++inn.record.seq;
   // The server helps.
   inn.record.records.set(own.id, {
-    id: own.id, kind: "message", author: tom.player, only: null, version: 1, seq, place: seq, blob,
+    id: own.id, kind: "message", author: tom.player, only: null, version: 1, seq, place: 1, blob,
     removed: false, hash: "", vault: key.id, forHost: null, hostSeq: 0,
   });
   await settle(inn, [una]);
