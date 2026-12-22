@@ -7,8 +7,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use inn_protocol::ErrorCode;
-use sqlx::SqlitePool;
+use inn_protocol::{Allowance, ErrorCode, OwnAllowance};
+use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -78,28 +78,43 @@ pub struct Tokens {
 }
 
 /// Sets how many tokens may be spent in a day: for one user, or with no user
-/// for everyone who has no number of their own. `None` means no limit.
+/// for everyone who has no number of their own. `None` means no limit. Call it
+/// in a transaction, because it takes two steps.
 pub async fn set_allowance(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     user: Option<Uuid>,
     daily_tokens: Option<u32>,
 ) -> Result<(), ApiError> {
-    let mut change = db.begin().await?;
     sqlx::query("DELETE FROM token_allowances WHERE user_id IS ?")
         .bind(user)
-        .execute(&mut *change)
+        .execute(&mut *db)
         .await?;
     sqlx::query("INSERT INTO token_allowances (user_id, daily_tokens) VALUES (?, ?)")
         .bind(user)
         .bind(daily_tokens)
-        .execute(&mut *change)
+        .execute(db)
         .await?;
-    change.commit().await?;
     Ok(())
 }
 
+/// The numbers above, with none for everyone if none was ever set.
+pub async fn allowances(db: &SqlitePool) -> Result<Allowance, ApiError> {
+    let rows: Vec<(Option<Uuid>, Option<u32>)> =
+        sqlx::query_as("SELECT user_id, daily_tokens FROM token_allowances ORDER BY user_id")
+            .fetch_all(db)
+            .await?;
+    let everyone = rows.iter().find(|(user, _)| user.is_none());
+    Ok(Allowance {
+        everyone: everyone.and_then(|(_, daily)| *daily),
+        own: rows
+            .iter()
+            .filter_map(|&(user, daily)| user.map(|user| OwnAllowance { user, daily }))
+            .collect(),
+    })
+}
+
 /// Puts a user back on the allowance for everyone.
-pub async fn clear_allowance(db: &SqlitePool, user: Uuid) -> Result<(), ApiError> {
+pub async fn clear_allowance(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM token_allowances WHERE user_id = ?")
         .bind(user)
         .execute(db)

@@ -15,6 +15,7 @@ use innkeeper_server::{
     db,
     error::ApiError,
     files, library, logging,
+    mail::Mail,
     relay::Relay,
     routers,
     secret::ServerSecret,
@@ -95,6 +96,7 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
     Ok(AppState {
         db: db::open(&config.data_dir).await?,
         auth: Auth::new(config, &secret),
+        mail: Mail::new(config, &secret),
         uploads: Uploads::default(),
         secret,
         relay: Relay::new()?,

@@ -3,13 +3,21 @@
 #[allow(dead_code)]
 mod common;
 
-use common::{Browser, ORIGIN, inn, set_up_admin, sign_up_body};
+use common::{Browser, Inn, ORIGIN, blob, inn, set_up_admin, sign_up_body, totp};
+use inn_protocol::SEALED_OVERHEAD;
 use serde_json::{Value, json};
+use sqlx::AssertSqlSafe;
+use uuid::Uuid;
 
 const INVITES: &str = "/admin/api/invites";
 const CANCEL: &str = "/admin/api/invites/cancel";
 const USERS: &str = "/admin/api/users";
+const SWITCH: &str = "/admin/api/users/switch";
+const REMOVE: &str = "/admin/api/users/remove";
+const REMOVE_CODES: &str = "/admin/api/users/remove-codes";
 const SIGN_UP: &str = "/api/auth/sign-up";
+const SIGN_IN: &str = "/api/auth/password/sign-in";
+const SESSION: &str = "/api/auth/session";
 
 async fn invite(desk: &mut Browser, note: &str) -> String {
     let (status, made) = desk.post(INVITES, json!({ "note": note })).await;
@@ -46,7 +54,7 @@ async fn an_admin_invites_someone_who_then_joins() {
     fields.sort();
     assert_eq!(
         fields,
-        ["created_at", "email", "id"],
+        ["authenticator", "created_at", "email", "id", "off"],
         "nothing more is told"
     );
 }
@@ -101,4 +109,169 @@ async fn inn_user(inn: &common::Inn) -> Browser {
     let mut desk = Browser::admin(inn);
     desk.cookies = user.cookies;
     desk
+}
+
+/// Signs somebody up and returns their browser and their id.
+async fn guest(inn: &Inn, desk: &mut Browser, email: &str) -> (Browser, Value) {
+    let token = invite(desk, "").await;
+    let mut browser = Browser::new(inn);
+    let answer = browser.post(SIGN_UP, sign_up_body(&token, email)).await.1;
+    (browser, answer["account"]["user"].clone())
+}
+
+fn password(email: &str) -> Value {
+    json!({ "email": email, "proof": blob(1, 32), "trust_device": false })
+}
+
+#[tokio::test]
+async fn an_admin_switches_an_account_off_and_on() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    let (mut wren, id) = guest(&inn, &mut desk, "wren@inn.example").await;
+    let (mut ilse, _) = guest(&inn, &mut desk, "ilse@inn.example").await;
+    let switch = |off| json!({ "id": id, "off": off });
+    let link = "INSERT INTO email_links SELECT randomblob(32), id, 'confirm', email, id, 1, 9
+                FROM users WHERE email = 'wren@inn.example'";
+    sqlx::query(link).execute(&inn.db).await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(desk.post(SWITCH, switch(true)).await.0, 204);
+    }
+    assert_eq!(wren.get(SESSION).await.0, 401);
+    assert_eq!(ilse.get(SESSION).await.0, 200);
+    let refused = wren.post(SIGN_IN, password("wren@inn.example")).await;
+    assert_eq!(refused, (403, json!({ "code": "forbidden" })));
+    let users = desk.get(USERS).await.1;
+    let users = users.as_array().unwrap();
+    assert_eq!(users.iter().filter(|u| u["off"] == true).count(), 1);
+
+    assert_eq!(desk.post(SWITCH, switch(false)).await.0, 204);
+    let live = "SELECT count(*) FROM email_links WHERE expires_at > 0";
+    let live: i64 = sqlx::query_scalar(live).fetch_one(&inn.db).await.unwrap();
+    assert_eq!(live, 0, "links that were on their way are void");
+    assert_eq!(wren.get(SESSION).await.0, 401, "old sessions stay ended");
+    let answer = wren.post(SIGN_IN, password("wren@inn.example")).await.1;
+    // Everything is still there, and the person learns of it, once.
+    assert_eq!(answer["keys"].as_array().unwrap().len(), 2);
+    let notices = answer["account"]["notices"].as_array().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0]["kind"], "switched_off_by_admin");
+}
+
+#[tokio::test]
+async fn an_admin_removes_an_account_with_all_it_holds() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    let (mut wren, id) = guest(&inn, &mut desk, "wren@inn.example").await;
+    guest(&inn, &mut desk, "ilse@inn.example").await;
+    let write = json!({ "writes": [{
+        "id": Uuid::new_v4(), "collection": "chat", "parent": null, "base_version": 0,
+        "blob": blob(0x21, SEALED_OVERHEAD + 256),
+    }]});
+    assert_eq!(wren.post("/api/records/batch", write).await.0, 204);
+    let gone = json!({ "id": id });
+    assert_eq!(desk.post(REMOVE, gone.clone()).await.0, 204);
+    assert_eq!(desk.post(REMOVE, gone).await.0, 404);
+    assert_eq!(wren.get(SESSION).await.0, 401);
+    let refused = wren.post(SIGN_IN, password("wren@inn.example")).await.0;
+    assert_eq!(refused, 401, "as for any unknown address");
+    // Every table that names a user, now and in later versions.
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT m.name FROM sqlite_master AS m JOIN pragma_table_info(m.name) AS c
+         WHERE m.type = 'table' AND c.name = 'user_id'",
+    )
+    .fetch_all(&inn.db)
+    .await
+    .unwrap();
+    assert!(tables.len() > 8);
+    let user: Uuid = serde_json::from_value(id).unwrap();
+    for table in tables {
+        let sql = format!("SELECT COUNT(*) FROM {table} WHERE user_id = ?");
+        let left: i64 = sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(user)
+            .fetch_one(&inn.db)
+            .await
+            .unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+    assert_eq!(desk.get(USERS).await.1.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_admin_takes_away_lost_codes_but_not_the_password() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    let (mut wren, id) = guest(&inn, &mut desk, "wren@inn.example").await;
+    let remove = json!({ "id": id });
+    assert_eq!(desk.post(REMOVE_CODES, remove.clone()).await.0, 404);
+    let path = "/api/auth/authenticator";
+    let start = wren.post(&format!("{path}/start"), json!({})).await.1;
+    let code = totp(start["secret"].as_str().unwrap(), 0);
+    let finish = json!({ "ticket": start["ticket"], "code": code });
+    assert_eq!(wren.post(&format!("{path}/finish"), finish).await.0, 200);
+    assert_eq!(desk.get(USERS).await.1[0]["authenticator"], true);
+
+    assert_eq!(desk.post(REMOVE_CODES, remove).await.0, 204);
+    let mut wrong = password("wren@inn.example");
+    wrong["proof"] = blob(9, 32).into();
+    assert_eq!(wren.post(SIGN_IN, wrong).await.0, 401);
+    let answer = wren.post(SIGN_IN, password("wren@inn.example")).await.1;
+    assert_eq!(answer["status"], "signed_in");
+    let notice = &answer["account"]["notices"][0]["kind"];
+    assert_eq!(notice, "authenticator_removed_by_admin");
+}
+
+#[tokio::test]
+async fn changes_to_accounts_need_a_fresh_proof() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    sqlx::query("UPDATE admin_sessions SET confirmed_at = confirmed_at - 600")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let needed = (403, json!({ "code": "confirm_needed" }));
+    for path in [SWITCH, REMOVE, REMOVE_CODES] {
+        assert_eq!(desk.post(path, json!({})).await, needed, "{path}");
+        assert_eq!(Browser::admin(&inn).post(path, json!({})).await.0, 401);
+    }
+}
+
+#[tokio::test]
+async fn an_admin_sets_how_much_people_may_use() {
+    const LIST: &str = "/admin/api/allowances";
+    const SET: &str = "/admin/api/allowances/tokens";
+    const CLEAR: &str = "/admin/api/allowances/tokens/clear";
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    let token = invite(&mut desk, "").await;
+    let body = sign_up_body(&token, "wren@inn.example");
+    assert_eq!(Browser::new(&inn).post(SIGN_UP, body).await.0, 200);
+    let wren = desk.get(USERS).await.1[0]["id"].clone();
+    let shown = |everyone: Value, own: Value| {
+        (
+            200,
+            json!({ "tokens": { "everyone": everyone, "own": own } }),
+        )
+    };
+    assert_eq!(desk.get(LIST).await, shown(Value::Null, json!([])));
+
+    for body in [
+        json!({ "user": null, "daily": 5000 }),
+        json!({ "user": wren, "daily": 900 }),
+        json!({ "user": wren, "daily": null }),
+    ] {
+        assert_eq!(desk.post(SET, body).await.0, 204);
+    }
+    let own = json!([{ "user": wren, "daily": null }]);
+    assert_eq!(desk.get(LIST).await, shown(json!(5000), own));
+    let nobody = json!({ "user": Uuid::new_v4(), "daily": 1 });
+    assert_eq!(desk.post(SET, nobody).await.0, 404);
+    let below = json!({ "user": wren, "daily": -1 });
+    assert_eq!(desk.post(SET, below).await.0, 400);
+    assert_eq!(desk.post(CLEAR, json!({ "id": wren })).await.0, 204);
+    assert_eq!(desk.get(LIST).await, shown(json!(5000), json!([])));
 }
