@@ -53,6 +53,21 @@ export async function enterPassword(
 }
 
 /**
+ * After an emailed reset, the password signs in but opens nothing yet. This lets
+ * the keys that `enterPassword` made from it get a copy, under the same rule as
+ * for a new password. False if it is too weak.
+ */
+export async function acceptEntered(
+  { unlocker }: PasswordKeys,
+  password: string,
+  personal: readonly string[] = [],
+): Promise<boolean> {
+  const { strong } = await passwordStrength(password, personal);
+  if (strong) acceptPassword(unlocker);
+  return strong;
+}
+
+/**
  * For opening a copy made with an earlier password, such as after an emailed
  * reset. Its salt is inside the copy.
  */

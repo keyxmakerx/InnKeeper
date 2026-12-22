@@ -71,7 +71,7 @@ export async function passwordStrength(
 
 const accepted = new WeakSet<Unlocker>();
 
-/** Only `newPassword` calls this, after the check. Not exported from the vault. */
+/** Only for `password.ts`, after the check. Not exported from the vault. */
 export function acceptPassword(unlocker: Unlocker): void {
   accepted.add(unlocker);
 }

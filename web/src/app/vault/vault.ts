@@ -51,18 +51,19 @@ export class OpenVault {
   readonly id: string;
   #keys: VaultKeys | undefined;
 
-  constructor(id: string, keys: VaultKeys) {
+  /** `beside`: the vault in use, for an older one that opens and locks with it. */
+  constructor(id: string, keys: VaultKeys, beside?: string) {
     if (keys.browser.extractable || keys.session.extractable) {
       throw new Error("An open vault must not hold readable keys");
     }
     this.id = id;
     this.#keys = keys;
     const stop = onLock((vaults) => {
-      if (vaults && !vaults.includes(id)) return;
+      if (vaults && !vaults.includes(beside ?? id)) return;
       this.#keys = undefined;
       stop();
     });
-    announceOpen(id);
+    if (beside === undefined) announceOpen(id);
   }
 
   get locked(): boolean {
@@ -227,6 +228,53 @@ export async function addUnlocker(
   const { parts, under } = await fit(copy, using);
   const root = await unwrapKey(parts, copy.method, under, AES, true, ["encrypt"]);
   return wrapFor(parts.vault, root, added);
+}
+
+const KEY_BYTES = 32;
+
+/**
+ * For "change my vault key" only: the key itself, to be sealed as content of the
+ * new vault. By then it counts as known to others, so it protects nothing new.
+ */
+export async function takeOutKey(copy: WrappedCopy, using: Unlocker): Promise<string> {
+  const { parts, under } = await fit(copy, using);
+  const root = await unwrapKey(parts, copy.method, under, AES, true, ["encrypt"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", root));
+  const key = toBase64(raw);
+  raw.fill(0);
+  return key;
+}
+
+/** Opens a vault that was in use before `beside`, with what `takeOutKey` gave. */
+export async function openOldVault(
+  id: string,
+  key: string,
+  beside: OpenVault,
+): Promise<OpenVault> {
+  const before = lockCount();
+  let raw: Bytes;
+  try {
+    raw = fromBase64(key);
+  } catch {
+    throw new VaultError("damaged");
+  }
+  if (raw.length !== KEY_BYTES || !UUID.test(id)) throw new VaultError("damaged");
+  const source = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
+  raw.fill(0);
+  const keys = await vaultKeys(id, source);
+  if (beside.locked || lockCount() !== before) throw new VaultError("locked");
+  return new OpenVault(id, keys, beside.id);
+}
+
+const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
+
+/** The vault that a record or picture says it was sealed for. */
+export async function vaultOf(blob: Uint8Array): Promise<string> {
+  const wasm = await core();
+  const parts = checked(() => new wasm.RecordParts(blob));
+  const { vault } = parts;
+  parts.free();
+  return vault;
 }
 
 /** The salt inside a password copy. */

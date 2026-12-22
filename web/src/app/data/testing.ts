@@ -7,8 +7,18 @@ import { promisify } from "node:util";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { initSync } from "../../wasm/inn_wasm";
 import type { Account } from "../../protocol/Account";
+import type { ChangeVault } from "../../protocol/ChangeVault";
 import type { SignUp } from "../../protocol/SignUp";
-import { createVault, newRecoveryCode, type OpenVault, type PasswordKeys, toBase64 } from "../vault";
+import {
+  createVault,
+  newRecoveryCode,
+  type OpenVault,
+  type PasswordKeys,
+  takeOutKey,
+  toBase64,
+  type Unlocker,
+  type WrappedCopy,
+} from "../vault";
 import { acceptPassword } from "../vault/strength";
 import { unlocker } from "../vault/unlocker";
 import { Data } from "./index";
@@ -34,6 +44,16 @@ export interface Person {
   /** `fetch` as their page would see it. */
   fetch: typeof fetch;
   recoveryCode: string;
+  /** What the recovery code opens, for a change of the vault key. */
+  recovery: { copy: WrappedCopy; unlocker: Unlocker };
+}
+
+export interface NewLock {
+  /** The same person once the change is done. */
+  next: Person;
+  /** The old key. */
+  key: string;
+  change: (seq: number) => Promise<number>;
 }
 
 /** Stands in for a password where a test is not about it. The real one is slow. */
@@ -102,8 +122,8 @@ export class TestServer {
       email: `${crypto.randomUUID()}@inn.example`,
       adult: true,
       password: { kdf, salt, proof: signIn },
-      keys: copies.map(({ method, ...copy }) => ({ id: method, ...copy })),
       passkey: null,
+      keys: copies.map(({ method, ...copy }) => ({ id: method, ...copy })),
       trust_device: false,
     };
     const response = await this.fetchWith("")("/api/auth/sign-up", {
@@ -113,7 +133,41 @@ export class TestServer {
     if (!response.ok) throw new Error(`Signing up answered ${response.status}`);
     const cookies = response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]);
     const { user } = (await response.json()) as Account;
-    return { user, vault, fetch: this.fetchWith(cookies.join("; ")), recoveryCode: recovery.code };
+    return {
+      user,
+      vault,
+      fetch: this.fetchWith(cookies.join("; ")),
+      recoveryCode: recovery.code,
+      recovery: { copy: copies[1]!, unlocker: recovery.unlocker },
+    };
+  }
+
+  /** What is needed to move someone to a new vault, and the call that does it. */
+  async newLock(person: Person): Promise<NewLock> {
+    const { salt, kdf, signIn, unlocker } = await quickPassword();
+    const recovery = await newRecoveryCode();
+    const { vault, copies } = await createVault([unlocker, recovery.unlocker]);
+    const before = person.recovery;
+    return {
+      next: {
+        ...person,
+        vault,
+        recoveryCode: recovery.code,
+        recovery: { copy: copies[1]!, unlocker: recovery.unlocker },
+      },
+      key: await takeOutKey(before.copy, before.unlocker),
+      change: async (seq) => {
+        const body: ChangeVault = {
+          from: person.vault.id,
+          seq,
+          password: { kdf, salt, proof: signIn },
+          keys: copies.map(({ method, ...copy }) => ({ id: method, ...copy })),
+          passkeys: [],
+        };
+        const init = { method: "POST", body: JSON.stringify(body) };
+        return (await person.fetch("/api/auth/vault/change", init)).status;
+      },
+    };
   }
 
   async stop(): Promise<void> {
