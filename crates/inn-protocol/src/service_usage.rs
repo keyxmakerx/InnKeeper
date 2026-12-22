@@ -64,7 +64,6 @@ pub enum Moment {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct DollarsSpent {
-    pub day: f64,
     pub week: f64,
     pub month: f64,
 }

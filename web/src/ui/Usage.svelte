@@ -17,8 +17,9 @@
     span?: string;
     /** Whose use it is and who sees it, in one line. */
     note?: string;
-    /** When the service was last asked, such as "2 minutes ago". */
+    /** When the service last answered, such as "2 minutes ago". */
     asked?: string;
+    /** Leave out for a service that says nothing about it. */
     onask?: () => void;
     asking?: boolean;
     /** The service was asked and gave no answer. */
@@ -53,7 +54,7 @@
       <span class={["value", { low }]}>{#if low || failed}<Icon name="warning" size={14} />{/if}{percent(first)}</span>
     {:else if balance}
       <span class={["value", { low }]}>{#if low || failed}<Icon name="warning" size={14} />{/if}{balance.left} left</span>
-    {:else}
+    {:else if counts.length}
       <span class="spark" aria-hidden="true">{#each counts as one, index (index)}<span class={{ none: !one.count }} style:height="{(one.count / most) * 100}%"></span>{/each}</span>
       <span class="value">{number.format(total)} {unit}</span>
     {/if}
@@ -83,9 +84,9 @@
         {/if}
         <div class="foot">
           <p class="mut">
-            {#if failed}<span class="low">It gave no answer just now, so this may be old.</span>{:else if !first && !balance}The service doesn’t say how much is left.{/if}
+            {#if failed}<span class="low">It gave no answer just now, so this may be old.</span>{:else if !first && !balance && (asked || !onask)}The service doesn’t say how much is left.{/if}
             {note}
-            {#if onask && (first || balance)}<button class="ask" type="button" disabled={asking} onclick={onask}>{asking ? "Checking…" : `Checked ${asked ?? "earlier"}`}<span class="unseen">. Check again</span><Icon name="retry" size={13} /></button>{/if}
+            {#if onask}<button class="ask" type="button" disabled={asking} onclick={onask}>{asking ? "Checking…" : asked ? `Checked ${asked}` : "Check how much is left"}{#if asked}<span class="unseen">. Check again</span>{/if}<Icon name="retry" size={13} /></button>{/if}
           </p>
           {@render children?.()}
         </div>

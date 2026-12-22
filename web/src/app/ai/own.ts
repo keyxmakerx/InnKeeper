@@ -5,6 +5,7 @@ import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { Picture } from "../../protocol/Picture";
 import type { PictureSetup } from "../../protocol/PictureSetup";
 import type { Question } from "../../protocol/Question";
+import type { ServiceUsage } from "../../protocol/ServiceUsage";
 import type { WorkflowParts } from "../../protocol/WorkflowParts";
 import { comfyPicture } from "./comfy";
 import { core } from "./core";
@@ -181,6 +182,29 @@ export async function listOwnModels(
     const models = body && readable(() => readModels(json, body));
     if (models === undefined) throw new AiError("service_failed");
     return JSON.parse(models) as ModelInfo[];
+  } finally {
+    time.stop();
+  }
+}
+
+/**
+ * What the service says was used of the account. `null` if it is none that says.
+ * It needs the key, so it also shows whether that is right.
+ */
+export async function askUsage(
+  service: OwnService,
+  signal?: AbortSignal,
+): Promise<ServiceUsage | null> {
+  const { usageCall, readUsage } = await core();
+  const json = toJson(service);
+  const request = readable(() => usageCall(json));
+  if (request === undefined) return null;
+  const time = limitTime(LIST_TIME, signal);
+  try {
+    const body = await readAll(await call(request, time.signal), MAX_DECISION_BYTES, time.signal);
+    const usage = body && readable(() => readUsage(json, body));
+    if (usage === undefined) throw new AiError("service_failed");
+    return JSON.parse(usage) as ServiceUsage;
   } finally {
     time.stop();
   }

@@ -53,7 +53,7 @@ async fn list(
         ServiceInfo {
             id: service.id,
             has_key: service.has_key,
-            weeks: totals.remove(&service.id).unwrap_or_default().into(),
+            weeks: totals.take(service.id),
             models: on_it
                 .map(|model| ServiceModel {
                     id: model.id,

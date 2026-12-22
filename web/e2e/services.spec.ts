@@ -59,8 +59,14 @@ test("a service with a monthly price says what it promises, and is asked to keep
   const asked: string[] = [];
   await page.route("https://api.redpill.ai/**", async (route) => {
     asked.push(route.request().url());
+    const right = route.request().headers()["authorization"] === "Bearer sk-walrus";
+    const headers = { "access-control-allow-origin": "*" };
+    const status = right || !route.request().url().endsWith("/usage") ? 200 : 401;
+    const limit = { window: "7d", limit: 100, used: 34, reset_at: new Date(Date.now() + 2 * 864e5) };
+    const usage = { isValid: true, planName: "Lite", rate_limits: [limit] };
     const data = [{ id: "a/tale", name: "Tale", output_modalities: ["text"] }];
-    await route.fulfill({ json: { data }, headers: { "access-control-allow-origin": "*" } });
+    // The list is public, so only the question about the plan shows a wrong key.
+    await route.fulfill({ status, json: { data, ...usage }, headers });
   });
   await join(page);
   await open(page);
@@ -82,10 +88,21 @@ test("a service with a monthly price says what it promises, and is asked to keep
   await keeps.uncheck();
   await service.selectOption("RedPill");
   await expect(keeps).toBeChecked();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-otter");
+  await button(page, "Connect").click();
+  await expect(page.getByText("did not accept the key")).toBeVisible();
   await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
   await button(page, "Connect").click();
   await expect(page.getByRole("checkbox", { name: "Tale" })).toBeVisible();
-  expect(asked).toEqual(["https://api.redpill.ai/v1/models?tee=true&zdr=true"]);
+  const redpill = page.getByRole("article", { name: "RedPill" });
+  await expect(redpill.getByRole("button", { name: "RedPill 66% left" })).toBeVisible();
+  await expect(redpill).toContainText("Starts again on");
+  expect(new Set(asked)).toEqual(
+    new Set([
+      "https://api.redpill.ai/v1/models?tee=true&zdr=true",
+      "https://api.redpill.ai/v1/usage",
+    ]),
+  );
 });
 
 test("Lebrel shows the models it runs itself, and others only when asked", async ({ page }) => {

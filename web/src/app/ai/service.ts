@@ -108,6 +108,12 @@ export function purposesAt(kind: ProviderKind, address: string): readonly ModelP
   return PURPOSES[kind].filter((purpose) => !none || purpose !== "pictures");
 }
 
+/** Whether the service says how much was used. `usage_call` in Rust knows how to ask. */
+export function saysUsage(kind: ProviderKind, address: string): boolean {
+  const known = ["redpill.ai", "nano-gpt.com", "openrouter.ai"];
+  return kind === "openai_compatible" && isAt(address, known);
+}
+
 /** Whether the service at this address decides itself how to make a picture. */
 export function decidesPictures(kind: ProviderKind, address: string): boolean {
   if (kind === "gemini") return true;

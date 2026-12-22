@@ -1,13 +1,17 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import type { ModelPurpose } from "../../protocol/ModelPurpose";
+  import type { ServiceUsage } from "../../protocol/ServiceUsage";
   import type { Tuning } from "../../protocol/Tuning";
   import Button from "../../ui/Button.svelte";
   import Choice from "../../ui/Choice.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import IconButton from "../../ui/IconButton.svelte";
+  import type { UsageCount } from "../../ui/usage";
+  import Usage from "../../ui/Usage.svelte";
   import HowItWrites from "./HowItWrites.svelte";
-  import { decide, keepsRecord, readerOf, stream } from "./index";
+  import { askUsage, decide, keepsRecord, readerOf, stream } from "./index";
+  import { clockAt, meterOf, unitOf } from "./meter";
   import { type MyService, ownTarget } from "./mine.svelte";
   import PictureSetup from "./PictureSetup.svelte";
   import ModelFinder from "./ModelFinder.svelte";
@@ -15,12 +19,14 @@
   import { AiError, explain } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import ServiceForm from "./ServiceForm.svelte";
-  import { decidesPictures, GOOGLE_READS, isLocal, purposesAt } from "./service";
+  import { decidesPictures, GOOGLE_READS, isLocal, purposesAt, saysUsage } from "./service";
 
   type Props = {
     service: MyService;
     /** Its models as just seen while connecting. Opens the list to pick from. */
     seen?: ModelInfo[];
+    /** What was counted here in the last days. */
+    counts: UsageCount[];
     /** What the user has set for one of its models. */
     tuning: (model: string) => Tuning | null;
     ontune: (model: string, tuning: Tuning) => void;
@@ -28,11 +34,13 @@
     onremove: () => void;
   };
 
-  let { service, seen, tuning, ontune, onchange, onremove }: Props = $props();
+  let { service, seen, counts, tuning, ontune, onchange, onremove }: Props = $props();
 
   // Only the first value matters: it opens the list right after adding.
   // svelte-ignore state_referenced_locally
   let found = $state.raw(seen);
+  // svelte-ignore state_referenced_locally
+  let open = $state(!!seen || service.models.length === 0);
   let changing = $state(false);
   let removing = $state(false);
   let looking = $state(false);
@@ -43,6 +51,31 @@
   const local = $derived(isLocal(service.base_url));
   const stop = new AbortController();
   onDestroy(() => stop.abort());
+
+  /** What the service itself last said about the account. */
+  let said = $state.raw<{ usage: ServiceUsage; at: string }>();
+  let asking = $state(false);
+  let silent = $state(false);
+  const meter = $derived(said && meterOf(said.usage));
+  const painter = $derived(
+    service.models.length > 0 && service.models.every(({ purpose }) => purpose === "pictures"),
+  );
+  const note = $derived([meter?.note, "Only you see this."].filter(Boolean).join(" "));
+
+  async function check(at: MyService) {
+    if (!saysUsage(at.kind, at.base_url)) return;
+    asking = true;
+    try {
+      const usage = await askUsage(ownTarget(at, ""), stop.signal);
+      said = usage ? { usage, at: `at ${clockAt(new Date())}` } : undefined;
+      silent = false;
+    } catch {
+      silent = true;
+    } finally {
+      asking = false;
+    }
+  }
+  onMount(() => void check(service));
 
   function failed(thrown: unknown) {
     if (stop.signal.aborted) return;
@@ -126,22 +159,40 @@
     changing = false;
     failure = undefined;
     if (found) found = models;
+    // Perhaps another account now.
+    said = undefined;
+    void check(next);
     onchange(next);
   }
 </script>
 
 <article aria-label={service.name}>
-  <header>
-    <div>
-      <h3>{service.name}</h3>
-      <p class="quiet">{URL.parse(service.base_url)?.host}</p>
-    </div>
+  <Usage
+    name={service.name}
+    shares={meter?.shares}
+    balance={meter?.balance}
+    {counts}
+    unit={unitOf(counts, painter)}
+    {note}
+    asked={said?.at}
+    onask={saysUsage(service.kind, service.base_url) ? () => check(service) : undefined}
+    {asking}
+    failed={silent}
+    bind:open
+  />
+  {#if open}
+    <div class="more">{@render more()}</div>
+  {/if}
+</article>
+
+{#snippet more()}
+  <div class="top">
+    <p class="quiet">{URL.parse(service.base_url)?.host}</p>
     <div class="buttons">
       <Button small icon="edit" onclick={() => (changing = !changing)}>Change</Button>
       <Button small icon="remove" onclick={() => (removing = true)}>Remove</Button>
     </div>
-  </header>
-
+  </div>
   {#if local}
     <p class="quiet">
       This AI runs on a computer of yours, and only a browser on that computer can reach it. Your
@@ -261,7 +312,7 @@
       <div><Button icon="add" busy={looking} onclick={look}>Pick models</Button></div>
     {/if}
   {/if}
-</article>
+{/snippet}
 
 <Dialog title="Remove {service.name}?" bind:open={removing}>
   <p>
@@ -283,23 +334,17 @@
 </Dialog>
 
 <style>
-  article {
+  .more {
     display: grid;
     gap: 14px;
-    padding: 18px 20px 20px;
-    border-radius: var(--r);
-    background: var(--panel);
+    padding: 10px 12px 18px;
   }
-  header {
+  .top {
     display: flex;
     flex-wrap: wrap;
-    align-items: start;
+    align-items: center;
     justify-content: space-between;
     gap: 10px;
-  }
-  h3 {
-    font-size: 22px;
-    overflow-wrap: anywhere;
   }
   .buttons {
     display: flex;
@@ -329,8 +374,8 @@
     border-bottom: 1px solid var(--line);
   }
   .model {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 140px;
+    min-width: min(140px, 100%);
     font-weight: 600;
     overflow-wrap: anywhere;
   }

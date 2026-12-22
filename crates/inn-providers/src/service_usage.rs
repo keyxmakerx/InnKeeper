@@ -15,6 +15,8 @@ use crate::{Caller, HttpCall, Method, Service};
 
 /// Longer than any plan's name or any written time.
 const LONGEST: usize = 60;
+/// More than any plan has.
+const MOST_LIMITS: usize = 10;
 
 #[derive(Clone, Copy)]
 enum Teller {
@@ -76,6 +78,7 @@ fn redpill(body: &Value) -> Option<ServiceUsage> {
                 used: share(&limit["used"], &limit["limit"]),
                 starts_again: text(&limit["reset_at"]).map(Moment::Written),
             })
+            .take(MOST_LIMITS)
             .collect(),
         dollars_left: number(&body["remaining"]).or_else(|| number(&body["balance"])),
         dollars_spent: None,
@@ -111,7 +114,6 @@ fn nanogpt(body: &Value) -> Option<ServiceUsage> {
 
 fn openrouter(key: &Value) -> Option<ServiceUsage> {
     let spent = DollarsSpent {
-        day: number(&key["usage_daily"])?,
         week: number(&key["usage_weekly"])?,
         month: number(&key["usage_monthly"])?,
     };
@@ -205,6 +207,9 @@ mod tests {
             }]
         );
         assert_eq!(plan.dollars_left, None);
+        let many = vec![json!({ "window": "7d" }); 5000];
+        let many = json!({ "isValid": true, "rate_limits": many });
+        assert_eq!(read(REDPILL, many).unwrap().limits.len(), MOST_LIMITS);
 
         let balance = json!({
             "mode": "quota_limited", "isValid": true, "status": "active", "planName": "Balance",

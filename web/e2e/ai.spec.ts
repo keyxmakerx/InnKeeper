@@ -182,8 +182,15 @@ for (const [size, viewport] of Object.entries(sizes)) {
     const picker = page.getByLabel("Default model");
     await expect(picker.locator("option:checked")).toHaveText("large, Ollama");
     await picker.selectOption({ label: "small, Ollama" });
+    // The test before counts, also after a reload. The rest is folded away.
+    await expect(service).toContainText("1 reply");
     await page.reload();
     await expect(picker.locator("option:checked")).toHaveText("small, Ollama");
+    const line = service.getByRole("button", { name: "Ollama 1 reply" });
+    await expectAccessible(page);
+    await line.click();
+    await expect(service).toContainText("The service doesn’t say how much is left.");
+    await service.getByRole("button", { name: "Today: 1" }).click();
 
     const tune = service.getByRole("button", { name: "How it writes: small" });
     await tune.click();
@@ -196,6 +203,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
     // Closing it saves at once.
     await tune.click();
     await page.reload();
+    await line.click();
     await tune.click();
     await expect(temperature).toHaveValue("0.9");
     await service.getByRole("button", { name: "Use the usual setting: Temperature" }).click();
@@ -223,6 +231,84 @@ for (const [size, viewport] of Object.entries(sizes)) {
   });
 }
 
+/** Three services of their own, two of which say how much is used. */
+async function useSome(page: Page) {
+  const own = (id: string, name: string, base_url: string) => ({
+    id,
+    collection: "provider",
+    state: "open",
+    content: {
+      name,
+      kind: "openai_compatible",
+      base_url,
+      key: "sk-walrus",
+      no_retention: true,
+      models: [{ id: "small", name: "small", context_tokens: null }],
+    },
+  });
+  const day = (ago: number) => new Date(Date.now() - ago * 864e5).toLocaleDateString("en-CA");
+  const counts = [37, 23, 58, 66, 0, 12, 41];
+  const days = counts.map((count, ago) => [
+    day(ago),
+    { "own redpill": count, "own router": count >> 1, "own arli": count >> 2, "offered m1": count >> 3 },
+  ]);
+  const use = { about: "ai_use", browser: "attic", days: Object.fromEntries(days) };
+  const items = [
+    own("redpill", "RedPill", "https://api.redpill.ai/v1"),
+    own("router", "OpenRouter", "https://openrouter.ai/api/v1"),
+    own("arli", "Arli AI", "https://api.arliai.com/v1"),
+    { id: "use", collection: "settings", state: "open", content: use },
+  ];
+  await page.addInitScript((records) => {
+    sessionStorage.setItem("records", records);
+  }, JSON.stringify(items.map((item) => [item.id, item])));
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  const limit = { window: "7d", limit: 100, used: 46, reset_at: new Date(Date.now() + 4 * 864e5) };
+  await page.route("https://api.redpill.ai/v1/usage", (route) =>
+    route.fulfill({ headers, json: { isValid: true, planName: "Lite", rate_limits: [limit] } }),
+  );
+  const spent = { usage_daily: 0.2, usage_weekly: 6.35, usage_monthly: 9 };
+  await page.route("https://openrouter.ai/api/v1/key", (route) =>
+    route.fulfill({ headers, json: { data: { ...spent, limit_remaining: 1.9 } } }),
+  );
+  await page.route("/api/relay/usage", (route) =>
+    route.fulfill({ json: { tokens: { used: 74_000, daily: 80_000 }, pictures: null } }),
+  );
+}
+
+for (const [size, viewport] of Object.entries(sizes)) {
+  test(`each service shows how much is used, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await useSome(page);
+    const problems = await openPage(page, [offered]);
+    const line = (name: string) => page.getByRole("button", { name, exact: true });
+    await expect(line("RedPill 54% left")).toBeVisible();
+    await expect(line("OpenRouter $1.90 left")).toBeVisible();
+    await expect(line("Arli AI 57 replies")).toBeVisible();
+    await expect(line("Your daily limit 7% left")).toBeVisible();
+    await expect(line("House model 27 replies")).toBeVisible();
+    await expectAccessible(page);
+    const picture = async (name: string) => {
+      const folder = process.env.USAGE_PICTURES;
+      if (folder) await page.screenshot({ path: `${folder}/${name}-${size}.png`, fullPage: true });
+    };
+    await picture("closed");
+    await line("RedPill 54% left").click();
+    await expect(page.getByRole("article", { name: "RedPill" })).toContainText("237 replies in 7 days");
+    await line("Arli AI 57 replies").click();
+    await expect(page.getByText("The service doesn’t say how much is left.")).toBeVisible();
+    await line("Your daily limit 7% left").click();
+    await expect(page.getByText("Whoever runs it could look that up.")).toBeVisible();
+    await line("House model 27 replies").click();
+    await expect(page.getByRole("button", { name: "How it writes: House model" })).toBeVisible();
+    await expectAccessible(page);
+    await picture("open");
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(wide).toBeLessThanOrEqual(viewport.width);
+    expect(problems).toEqual([]);
+  });
+}
+
 test("a picture program that writes things down is told apart", async ({ page }) => {
   await openPage(page);
   await page.getByRole("button", { name: "Add a service" }).click();
@@ -244,6 +330,7 @@ test("a picture program that writes things down is told apart", async ({ page })
   await expect(service.getByLabel("Steps")).toHaveValue("150");
   await expectAccessible(page);
   await page.reload();
+  await service.getByRole("button", { name: "AUTOMATIC1111" }).click();
   await service.getByRole("button", { name: "Set up" }).click();
   await expect(service.getByLabel("Size it was made for")).toHaveValue("512");
   await expect(service.getByLabel("Steps")).toHaveValue("150");
@@ -279,6 +366,7 @@ test("ComfyUI is set up with a workflow and sends its picture over a socket", as
   await service.getByLabel("Seed").selectOption("As in the workflow");
   await expectAccessible(page);
   await page.reload();
+  await service.getByRole("button", { name: "ComfyUI" }).click();
   await service.getByRole("button", { name: "Set up" }).click();
   await expect(goes.locator("option:checked")).toHaveText("Good: text (a cat)");
   await expect(service.getByLabel("Seed").locator("option:checked")).toHaveText("As in the workflow");

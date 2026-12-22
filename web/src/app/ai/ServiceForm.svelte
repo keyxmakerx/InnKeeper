@@ -7,7 +7,7 @@
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { type MyService, ownTarget } from "./mine.svelte";
-  import { listOwnModels, type ModelInfo } from "./own";
+  import { askUsage, listOwnModels, type ModelInfo } from "./own";
   import { AiError, explain, LOCAL_HELP } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import {
@@ -117,12 +117,24 @@
     if (!wanted) return;
     busy = true;
     try {
-      onsave(wanted, await listOwnModels(ownTarget(wanted, ""), stop.signal));
+      const found = await listOwnModels(ownTarget(wanted, ""), stop.signal);
+      await checkKey(wanted);
+      onsave(wanted, found);
     } catch (thrown) {
       if (stop.signal.aborted) return;
       failure = thrown instanceof AiError ? thrown : new AiError("service_failed");
     } finally {
       busy = false;
+    }
+  }
+
+  /** Some lists of models are public. This question needs the key, where it exists. */
+  async function checkKey(wanted: MyService) {
+    try {
+      await askUsage(ownTarget(wanted, ""), stop.signal);
+    } catch (thrown) {
+      if (stop.signal.aborted) throw thrown;
+      if (thrown instanceof AiError && thrown.problem === "bad_credentials") throw thrown;
     }
   }
 

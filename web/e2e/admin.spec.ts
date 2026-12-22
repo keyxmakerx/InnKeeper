@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { type AddressInfo, createServer as listen } from "node:net";
 import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import type { ServiceInfo } from "../src/protocol/ServiceInfo";
 import { WORKFLOW } from "../src/app/ai/comfy.fake";
 import { sealShare, shareFinder } from "../src/app/vault/share";
 import { expectAccessible, sizes } from "./gallery/checks";
@@ -266,6 +267,8 @@ async function addService(page: Page, name: string, address: string, key: string
 }
 
 async function removeService(page: Page, name: string) {
+  const line = page.getByRole("region", { name }).getByRole("button").first();
+  if ((await line.getAttribute("aria-expanded")) === "false") await line.click();
   await page.getByRole("button", { name: `Remove ${name}`, exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("region", { name })).toHaveCount(0);
@@ -316,6 +319,40 @@ test("an admin adds an AI service, corrects its key and offers a model", async (
   const list = page.getByRole("list", { name: `Models on ${name}` });
   await expect(list.getByText("Storyteller")).toBeVisible();
   await expect(list.getByText("In use")).toBeVisible();
+
+  // A program at home says nothing about its use, and other services do.
+  const region = page.getByRole("region", { name });
+  await expect(region).toContainText("once three people have joined");
+  await expect(region).toContainText("The service doesn’t say how much is left.");
+  const limit = { of: "all", every: "week", used: 0.71, starts_again: Date.now() + 3 * 864e5 };
+  const usage = { plan: "Lite", active: true, limits: [limit], dollars_left: null, dollars_spent: null };
+  await page.route("**/admin/api/services/usage", (route) =>
+    route.fulfill({ json: { type: "said", usage } }),
+  );
+  await page.route("**/admin/api/services", async (route) => {
+    const response = await route.fetch();
+    const services = (await response.json()) as ServiceInfo[];
+    for (const service of services) {
+      service.settings.base_url = "https://api.redpill.ai/v1";
+      service.weeks = [640, 910, 720, 1180];
+    }
+    await route.fulfill({ response, json: services });
+  });
+  await page.reload();
+  await expect(list).toHaveCount(0);
+  await region.getByRole("button", { name: `${name} 3,450 replies` }).click();
+  // Nobody is asked before that.
+  await region.getByRole("button", { name: "Check how much is left" }).click();
+  await expect(region.getByRole("button", { name: `${name} 29% left` })).toBeVisible();
+  await expect(region).toContainText("you may be able to guess who used what");
+  await expect(region).toContainText("3,450 replies in 4 weeks");
+  for (const viewport of Object.values(sizes)) {
+    await page.setViewportSize(viewport);
+    await expectAccessible(page);
+    const folder = process.env.ADMIN_PICTURES;
+    const path = `${folder}/meter-${viewport.width}.png`;
+    if (folder) await page.screenshot({ path, fullPage: true });
+  }
 
   const question = page.getByRole("dialog", { name: "Remove Storyteller?" });
   await list.getByRole("button", { name: "Remove Storyteller" }).click();

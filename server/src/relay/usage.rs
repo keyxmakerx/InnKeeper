@@ -107,9 +107,9 @@ pub async fn set_allowance(
     sqlx::query("INSERT INTO token_allowances (user_id, daily_tokens) VALUES (?, ?)")
         .bind(user)
         .bind(daily_tokens)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
-    Ok(())
+    forget_tokens(db).await
 }
 
 /// The numbers above, with none for everyone if none was ever set.
@@ -136,8 +136,21 @@ fn allowance(rows: &[(Option<Uuid>, Option<u32>)]) -> Allowance {
 pub async fn clear_allowance(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM token_allowances WHERE user_id = ?")
         .bind(user)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
+    forget_tokens(db).await
+}
+
+/// Deletes today's count of everyone who has no limit now. A number of their own
+/// goes before the one for everyone.
+async fn forget_tokens(db: &mut SqliteConnection) -> Result<(), ApiError> {
+    sqlx::query(
+        "DELETE FROM token_usage WHERE (SELECT daily_tokens FROM token_allowances a \
+         WHERE a.user_id = token_usage.user_id OR a.user_id IS NULL \
+         ORDER BY a.user_id IS NULL LIMIT 1) IS NULL",
+    )
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -175,7 +188,6 @@ pub(super) async fn record(
     service: Uuid,
     tokens: Tokens,
 ) -> Result<(), ApiError> {
-    count_for_all(db, service).await?;
     sqlx::query(
         "INSERT INTO token_usage (user_id, day, input_tokens, output_tokens) \
          SELECT ?1, ?2, ?3, ?4 WHERE (SELECT daily_tokens FROM token_allowances \
@@ -190,7 +202,7 @@ pub(super) async fn record(
     .bind(tokens.output)
     .execute(db)
     .await?;
-    Ok(())
+    count_for_all(db, service).await
 }
 
 /// Sets how many pictures may be asked for in a day, like [`set_allowance`].
@@ -206,9 +218,9 @@ pub async fn set_picture_allowance(
     sqlx::query("INSERT INTO picture_allowances (user_id, daily_pictures) VALUES (?, ?)")
         .bind(user)
         .bind(daily_pictures)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
-    Ok(())
+    forget_pictures(db).await
 }
 
 /// The same as [`allowances`], for pictures.
@@ -227,8 +239,21 @@ pub async fn clear_picture_allowance(
 ) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM picture_allowances WHERE user_id = ?")
         .bind(user)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
+    forget_pictures(db).await
+}
+
+/// Deletes today's count of everyone who has no limit now. A number of their own
+/// goes before the one for everyone.
+async fn forget_pictures(db: &mut SqliteConnection) -> Result<(), ApiError> {
+    sqlx::query(
+        "DELETE FROM picture_usage WHERE (SELECT daily_pictures FROM picture_allowances a \
+         WHERE a.user_id = picture_usage.user_id OR a.user_id IS NULL \
+         ORDER BY a.user_id IS NULL LIMIT 1) IS NULL",
+    )
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -262,7 +287,6 @@ pub(super) async fn record_picture(
     user: Uuid,
     service: Uuid,
 ) -> Result<(), ApiError> {
-    count_for_all(db, service).await?;
     sqlx::query(
         "INSERT INTO picture_usage (user_id, day, pictures) \
          SELECT ?1, ?2, 1 WHERE (SELECT daily_pictures FROM picture_allowances \
@@ -273,10 +297,11 @@ pub(super) async fn record_picture(
     .bind(today())
     .execute(db)
     .await?;
-    Ok(())
+    count_for_all(db, service).await
 }
 
-/// Adds one to this week's number, unless the service was removed meanwhile.
+/// Adds one to this week's number, unless the service was removed meanwhile. Always
+/// after the row that a limit needs, which has to be there even if this fails.
 async fn count_for_all(db: &SqlitePool, service: Uuid) -> Result<(), ApiError> {
     sqlx::query(
         "INSERT INTO service_totals (service_id, week, requests) \
@@ -294,23 +319,56 @@ async fn count_for_all(db: &SqlitePool, service: Uuid) -> Result<(), ApiError> {
 /// watching it grow would show who is here.
 const WEEKS: i64 = 4;
 
-/// How often each service was asked in the last finished weeks, the oldest first.
-/// Rounded up to tens, for the same reason.
-pub async fn totals(db: &SqlitePool) -> Result<HashMap<Uuid, [u32; WEEKS as usize]>, ApiError> {
-    let first = week_of(today()) - WEEKS;
+/// With fewer people, the total would say what one of them does.
+const ENOUGH_PEOPLE: i64 = 3;
+
+/// How often each service was asked.
+pub struct Totals {
+    weeks: usize,
+    services: HashMap<Uuid, Vec<u32>>,
+}
+
+impl Totals {
+    /// The numbers of one service, the oldest first. `None` if no week may be shown.
+    pub fn take(&mut self, service: Uuid) -> Option<Vec<u32>> {
+        let none = || vec![0; self.weeks];
+        (self.weeks > 0).then(|| self.services.remove(&service).unwrap_or_else(none))
+    }
+}
+
+/// How often each service was asked in the last finished weeks, rounded up to tens
+/// for the same reason. A week counts only if enough of the people who are here now
+/// had joined before it began, which is worked out anew each time.
+pub async fn totals(db: &SqlitePool) -> Result<Totals, ApiError> {
+    let this_week = week_of(today());
+    let joined: Vec<i64> = sqlx::query_scalar(
+        "SELECT created_at FROM users WHERE disabled = 0 ORDER BY created_at LIMIT ?",
+    )
+    .bind(ENOUGH_PEOPLE)
+    .fetch_all(db)
+    .await?;
+    let enough = |week: &i64| {
+        let begins = (week * 7 - 3) * 86_400;
+        joined.iter().filter(|joined| **joined < begins).count() as i64 >= ENOUGH_PEOPLE
+    };
+    let first = (this_week - WEEKS..this_week)
+        .find(enough)
+        .unwrap_or(this_week);
+    let weeks = usize::try_from(this_week - first).unwrap_or_default();
     let rows: Vec<(Uuid, i64, u32)> = sqlx::query_as(
         "SELECT service_id, week, requests FROM service_totals WHERE week >= ? AND week < ?",
     )
     .bind(first)
-    .bind(first + WEEKS)
+    .bind(this_week)
     .fetch_all(db)
     .await?;
-    let mut totals = HashMap::<_, [u32; WEEKS as usize]>::new();
+    let mut services = HashMap::<_, Vec<u32>>::new();
     for (service, week, requests) in rows {
         let at = usize::try_from(week - first).unwrap_or_default();
-        totals.entry(service).or_default()[at] = requests.div_ceil(10).saturating_mul(10);
+        let counts = services.entry(service).or_insert_with(|| vec![0; weeks]);
+        counts[at] = requests.div_ceil(10).saturating_mul(10);
     }
-    Ok(totals)
+    Ok(Totals { weeks, services })
 }
 
 /// What a user has used today of each limit they have.

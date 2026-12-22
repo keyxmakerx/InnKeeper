@@ -1,22 +1,51 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import type { OwnUse } from "../../protocol/OwnUse";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Select from "../../ui/Select.svelte";
+  import Usage from "../../ui/Usage.svelte";
   import HowItWrites from "./HowItWrites.svelte";
   import type { Models, MyService } from "./mine.svelte";
+  import { limitsUsed } from "./index";
+  import { clockAt, limitsHere, unitOf } from "./meter";
   import type { ModelInfo } from "./own";
   import { explain } from "./problem";
   import ServiceForm from "./ServiceForm.svelte";
   import ServiceRow from "./ServiceRow.svelte";
+  import { offeredKey, ownKey, type Uses } from "./uses.svelte";
 
-  let { models }: { models: Models } = $props();
+  let { models, uses }: { models: Models; uses: Uses } = $props();
 
   const DOES = { chat: "", decisions: ", only directs scenes", pictures: ", makes pictures" };
 
   let adding = $state(false);
   /** The offered model whose settings are open. */
   let setting = $state<string>();
+  /** The offered model whose details are open. */
+  let shown = $state<string>();
   let added = $state.raw<{ id: string; seen: ModelInfo[] }>();
+
+  let limits = $state.raw<{ use: OwnUse; at: string }>();
+  let asking = $state(false);
+  let silent = $state(false);
+  const shares = $derived(limits ? limitsHere(limits.use) : []);
+
+  async function askLimits() {
+    asking = true;
+    try {
+      limits = { use: await limitsUsed(), at: `at ${clockAt(new Date())}` };
+      silent = false;
+    } catch {
+      silent = true;
+    }
+    asking = false;
+  }
+  // Limits are about these models only.
+  const shared = $derived(models.offered.length > 0);
+  $effect(() => {
+    if (shared) void untrack(askLimits);
+  });
 
   // A model's name can hold anything, so its place in the list is the value.
   const current = $derived(models.choices.findIndex(({ ref }) => ref === models.default));
@@ -71,20 +100,25 @@
         in this browser. Reload the page. If that does not help, add it again.
       </Notice>
     {/if}
-    {#each models.services as service (service.id)}
-      <ServiceRow
-        {service}
-        seen={added?.id === service.id ? added.seen : undefined}
-        onchange={(next) => {
-          if (next.id === service.id) return models.put(next);
-          models.move(service.id, next);
-          added = undefined;
-        }}
-        onremove={() => models.remove(service.id)}
-        tuning={(model) => models.tuningOf({ service: { own: service.id }, model })}
-        ontune={(model, tuning) => models.tune({ service: { own: service.id }, model }, tuning)}
-      />
-    {/each}
+    {#if models.services.length > 0}
+      <div class="list">
+        {#each models.services as service (service.id)}
+          <ServiceRow
+            {service}
+            counts={uses.of(ownKey(service.id))}
+            seen={added?.id === service.id ? added.seen : undefined}
+            onchange={(next) => {
+              if (next.id === service.id) return models.put(next);
+              models.move(service.id, next);
+              added = undefined;
+            }}
+            onremove={() => models.remove(service.id)}
+            tuning={(model) => models.tuningOf({ service: { own: service.id }, model })}
+            ontune={(model, tuning) => models.tune({ service: { own: service.id }, model }, tuning)}
+          />
+        {/each}
+      </div>
+    {/if}
     {#if adding}
       <div class="new">
         <h3>Add a service</h3>
@@ -117,35 +151,60 @@
     {:else}
       <p class="quiet">
         These work on all your devices. What you send passes through this server on the way and is
-        not kept here.
+        not kept here. Whoever runs this server can see how much is used in all, never who used
+        it. With only a few people here, they may guess.
       </p>
-      <ul>
+      {#if shares.length > 0}
+        <div class="list">
+          <Usage
+            name="Your daily limit"
+            {shares}
+            note="While a daily limit is on, the server keeps today’s count. Whoever runs it could look that up. It is deleted the next day."
+            asked={limits?.at}
+            onask={askLimits}
+            {asking}
+            failed={silent}
+          />
+        </div>
+      {/if}
+      <ul class="list">
         {#each models.offered as model (model.id)}
           {const ref = $derived({ service: { global: model.reader }, model: model.id })}
-          <li>
-            <strong>{model.name}</strong>
-            <span class="quiet">
-              {model.service_name}{DOES[model.purpose]}{model.local ? ", run by whoever runs this server" : ""}
-            </span>
-            {#if model.purpose === "chat"}
-              <Button
-                small
-                aria-label="How it writes: {model.name}"
-                aria-expanded={setting === model.id}
-                onclick={() => (setting = setting === model.id ? undefined : model.id)}
-              >
-                How it writes
-              </Button>
-              {#if setting === model.id}
-                <div class="setup">
-                  <HowItWrites
-                    target={{ global: model }}
-                    context={model.context_tokens}
-                    tuning={models.tuningOf(ref)}
-                    onchange={(tuning) => models.tune(ref, tuning)}
-                  />
-                </div>
-              {/if}
+          {const counts = $derived(uses.of(offeredKey(model.id)))}
+          <li aria-label={model.name}>
+            <Usage
+              name={model.name}
+              {counts}
+              unit={unitOf(counts, model.purpose === "pictures")}
+              note="This is your own use. InnKeeper shows it to nobody else."
+              bind:open={() => shown === model.id, (open) => (shown = open ? model.id : undefined)}
+            />
+            {#if shown === model.id}
+              <div class="more">
+                <p class="quiet">
+                  {model.service_name}{DOES[model.purpose]}{model.local ? ", run by whoever runs this server" : ""}
+                </p>
+                {#if model.purpose === "chat"}
+                  <Button
+                    small
+                    aria-label="How it writes: {model.name}"
+                    aria-expanded={setting === model.id}
+                    onclick={() => (setting = setting === model.id ? undefined : model.id)}
+                  >
+                    How it writes
+                  </Button>
+                  {#if setting === model.id}
+                    <div class="setup">
+                      <HowItWrites
+                        target={{ global: model }}
+                        context={model.context_tokens}
+                        tuning={models.tuningOf(ref)}
+                        onchange={(tuning) => models.tune(ref, tuning)}
+                      />
+                    </div>
+                  {/if}
+                {/if}
+              </div>
             {/if}
           </li>
         {/each}
@@ -188,12 +247,22 @@
     flex-basis: 100%;
     padding: 8px 0 12px;
   }
-  li {
+  .list {
+    min-width: 0;
+    padding: 4px;
+    background: var(--panel);
+    border-radius: 16px;
+  }
+  .list > :global(* + *) {
+    border-top: 1px solid color-mix(in srgb, var(--line) 60%, #0000);
+  }
+  .more {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 12px;
-    padding: 9px 0;
-    border-top: 1px solid var(--line);
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 8px 12px 14px;
     overflow-wrap: anywhere;
   }
 </style>

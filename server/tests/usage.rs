@@ -134,11 +134,33 @@ async fn an_admin_sees_finished_weeks_of_everyone_together() {
             .await
             .unwrap();
     }
+    // With one person, everyone together is that person.
     let (status, services) = desk.get("/admin/api/services").await;
-    assert_eq!(
-        (status, &services[0]["weeks"]),
-        (200, &json!([0, 10, 0, 20]))
-    );
+    assert_eq!((status, &services[0]["weeks"]), (200, &Value::Null));
+    let others = [common::user(&inn).await.id, common::user(&inn).await.id];
+    let mut weeks = async |change: &str| {
+        let query = sqlx::AssertSqlSafe(change.to_owned());
+        sqlx::query(query).execute(&inn.db).await.unwrap();
+        desk.get("/admin/api/services").await.1[0]["weeks"].clone()
+    };
+    // The first moment of this week, in seconds.
+    let begins = format!("(({WEEK}) * 7 - 3) * 86400");
+    let joined = |ago: u32, at: &str| {
+        format!("UPDATE users SET created_at = {begins} - {ago} * 604800 {at}")
+    };
+    assert_eq!(weeks(&joined(0, "- 1")).await, Value::Null);
+    assert_eq!(weeks(&joined(1, "")).await, Value::Null);
+    assert_eq!(weeks(&joined(1, "- 1")).await, json!([20]));
+    assert_eq!(weeks(&joined(3, "- 1")).await, json!([10, 0, 20]));
+    assert_eq!(weeks(&joined(9, "")).await, json!([0, 10, 0, 20]));
+    // One who comes later hides nothing, and one who is switched off does not count.
+    let one = |change: &str| {
+        let id = others[0].simple();
+        format!("UPDATE users SET {change} WHERE id = x'{id}'")
+    };
+    assert_eq!(weeks(&one("disabled = 1")).await, Value::Null);
+    let back = format!("disabled = 0, created_at = {begins} - 604801");
+    assert_eq!(weeks(&one(&back)).await, json!([20]));
 
     let ask = json!({ "id": services[0]["id"] });
     let (status, meter) = desk.post("/admin/api/services/usage", ask).await;
@@ -153,4 +175,70 @@ async fn an_admin_sees_finished_weeks_of_everyone_together() {
         assert!(!body.contains("used"), "{path}: {body}");
         assert!(path != "services" || !body.contains(&person));
     }
+}
+
+#[tokio::test]
+async fn a_limit_that_is_taken_away_takes_its_count_along() {
+    let inn = inn(false).await;
+    let (ada, ben) = (user(&inn).await.id, user(&inn).await.id);
+    let mut db = inn.db.acquire().await.unwrap();
+    usage::set_allowance(&mut db, None, Some(100))
+        .await
+        .unwrap();
+    usage::set_picture_allowance(&mut db, None, Some(5))
+        .await
+        .unwrap();
+    usage::set_allowance(&mut db, Some(ben), Some(50))
+        .await
+        .unwrap();
+    for person in [ada, ben] {
+        let day = "CAST(strftime('%s', 'now') AS INTEGER) / 86400";
+        let tokens = format!("INSERT INTO token_usage VALUES (?, {day}, 3, 4)");
+        let pictures = format!("INSERT INTO picture_usage VALUES (?, {day}, 1)");
+        for insert in [tokens, pictures] {
+            let insert = sqlx::query(sqlx::AssertSqlSafe(insert)).bind(person);
+            insert.execute(&mut *db).await.unwrap();
+        }
+    }
+    usage::set_allowance(&mut db, None, None).await.unwrap();
+    assert_eq!(number(&inn, "SELECT count(*) FROM token_usage").await, 1);
+    assert_eq!(number(&inn, "SELECT count(*) FROM picture_usage").await, 2);
+    usage::clear_allowance(&mut db, ben).await.unwrap();
+    usage::set_picture_allowance(&mut db, None, None)
+        .await
+        .unwrap();
+    assert_eq!(number(&inn, "SELECT count(*) FROM token_usage").await, 0);
+    assert_eq!(number(&inn, "SELECT count(*) FROM picture_usage").await, 0);
+}
+
+#[tokio::test]
+async fn a_limit_holds_when_the_total_cannot_be_written() {
+    let inn = inn(false).await;
+    let ada = &user(&inn).await;
+    let fake = service::start(200, REPLY.into()).await;
+    let model = offer(&inn, &fake, "sk-test").await;
+    let mut db = inn.db.acquire().await.unwrap();
+    usage::set_allowance(&mut db, Some(ada.id), Some(40))
+        .await
+        .unwrap();
+    sqlx::query("DROP TABLE service_totals")
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    drop(db);
+    let ask = async || {
+        let asked = request(ada, chat_body(&model, "tea"));
+        let response = inn.app.clone().oneshot(asked).await.unwrap();
+        let status = response.status();
+        response.into_body().collect().await.unwrap();
+        status
+    };
+    assert_eq!(ask().await, 200);
+    for _ in 0..200 {
+        if number(&inn, "SELECT count(*) FROM token_usage").await > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(ask().await, 429);
 }

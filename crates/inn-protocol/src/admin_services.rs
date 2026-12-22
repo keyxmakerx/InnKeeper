@@ -65,9 +65,10 @@ pub struct ServiceInfo {
     pub settings: ServiceSettings,
     pub has_key: bool,
     pub models: Vec<ServiceModel>,
-    /// How often everyone together asked it, in each of the last four finished weeks,
-    /// the oldest first. They begin on Mondays, UTC. Rounded up to tens.
-    pub weeks: Vec<u32>,
+    /// How often everyone together asked it, in each of the last finished weeks, the
+    /// oldest first and at most four. They begin on Mondays, UTC. Rounded up to tens.
+    /// Nothing while there are too few people for that.
+    pub weeks: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
