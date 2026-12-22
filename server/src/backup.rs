@@ -19,8 +19,13 @@ use crate::{auth::admin, db, files, secret::ServerSecret};
 
 type Failure = Box<dyn Error>;
 
-/// Anything with this ending was cut short and is of no use.
-const UNFINISHED: &str = "unfinished";
+/// Anything with this in its name was cut short and is of no use. SQLite adds
+/// endings of its own.
+const UNFINISHED: &str = ".unfinished";
+
+/// What SQLite keeps beside a database. It applies what it finds there to
+/// whatever database has that name, so none may be left from an earlier one.
+const BESIDE: [&str; 3] = ["-wal", "-shm", "-journal"];
 
 /// Emptied when a copy is brought back. Otherwise it would let someone in who
 /// was signed out since, or make a used invite work again. A test asks for a
@@ -55,8 +60,9 @@ fn lock_file(data_dir: &Path) -> io::Result<File> {
 pub fn clear_unfinished(data_dir: &Path) -> io::Result<()> {
     for entry in fs::read_dir(data_dir)? {
         let path = entry?.path();
-        if path.extension().is_some_and(|ending| ending == UNFINISHED) {
-            fs::remove_file(path)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if name.contains(UNFINISHED) {
+            fs::remove_file(&path)?;
         }
     }
     Ok(())
@@ -69,7 +75,6 @@ pub async fn to_file(data_dir: &Path, target: &Path) -> Result<(), Failure> {
         return Err(format!("{} exists already. Choose another name", target.display()).into());
     }
     let mut name = target.file_name().ok_or("name a file")?.to_owned();
-    name.push(".");
     name.push(UNFINISHED);
     let unfinished = Unfinished::new(target.with_file_name(name))?;
     copy(data_dir, &unfinished.0).await?;
@@ -81,8 +86,7 @@ pub async fn to_file(data_dir: &Path, target: &Path) -> Result<(), Failure> {
 /// The same for a pipe, because a Docker image without a shell offers no better
 /// way out. Needs room for a second copy in the data folder while it works.
 pub async fn to_writer(data_dir: &Path, out: &mut impl Write) -> Result<(), Failure> {
-    let name = format!("backup-{}.{UNFINISHED}", Uuid::new_v4().simple());
-    let unfinished = Unfinished::new(data_dir.join(name))?;
+    let unfinished = Unfinished::new(new_name(data_dir))?;
     copy(data_dir, &unfinished.0).await?;
     io::copy(&mut File::open(&unfinished.0)?, out)?;
     out.flush()?;
@@ -153,7 +157,7 @@ pub async fn restore(
         );
     }
 
-    let unfinished = Unfinished::new(data_dir.join(format!("restore.{UNFINISHED}")))?;
+    let unfinished = Unfinished::new(new_name(data_dir))?;
     let mut file = files::private(&unfinished.0, true)?;
     io::copy(source, &mut file)?;
     file.sync_all()?;
@@ -183,11 +187,7 @@ pub async fn restore(
 
     // What is left of the old database must not be applied to the new one.
     let database = db::file(data_dir);
-    for ending in ["-wal", "-shm"] {
-        let mut name: OsString = database.clone().into();
-        name.push(ending);
-        remove(Path::new(&name))?;
-    }
+    remove_beside(&database)?;
     fs::rename(&unfinished.0, &database)?;
     files::sync_folder_of(&database)?;
     Ok(())
@@ -253,6 +253,7 @@ struct Unfinished(PathBuf);
 impl Unfinished {
     fn new(path: PathBuf) -> io::Result<Self> {
         remove(&path)?;
+        remove_beside(&path)?;
         Ok(Self(path))
     }
 }
@@ -260,7 +261,22 @@ impl Unfinished {
 impl Drop for Unfinished {
     fn drop(&mut self) {
         let _ = remove(&self.0);
+        let _ = remove_beside(&self.0);
     }
+}
+
+/// Never the same twice, so nothing can be waiting beside it.
+fn new_name(data_dir: &Path) -> PathBuf {
+    data_dir.join(format!("copy-{}{UNFINISHED}", Uuid::new_v4().simple()))
+}
+
+fn remove_beside(database: &Path) -> io::Result<()> {
+    for ending in BESIDE {
+        let mut name: OsString = database.into();
+        name.push(ending);
+        remove(Path::new(&name))?;
+    }
+    Ok(())
 }
 
 fn remove(path: &Path) -> io::Result<()> {

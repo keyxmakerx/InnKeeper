@@ -188,7 +188,11 @@ async fn restore(file: &str, replace: bool) -> Result<(), Box<dyn Error>> {
     let mut source = input(file)?;
     backup::restore(&config.data_dir, &config.secret_file, &mut source, replace).await?;
     if config.secret_file.exists() {
-        tracing::info!("the backup is in place. Everybody has to sign in again");
+        tracing::info!(
+            "the backup is in place. Everybody has to sign in again. Passwords, accounts and \
+             admins are as they were then: look through the lists in /admin before you let \
+             others in"
+        );
     } else {
         tracing::warn!("the backup is in place. Now bring back the server secret too");
     }

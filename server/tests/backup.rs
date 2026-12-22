@@ -193,6 +193,51 @@ async fn a_copy_made_by_a_newer_version_is_refused() {
     assert!(!db::exists(&new));
 }
 
+/// What a restore that was cut off leaves behind belongs to another copy, and
+/// SQLite would apply it to this one.
+#[tokio::test]
+async fn nothing_left_behind_gets_into_the_next_copy() {
+    let inn = used().await;
+    let data = inn.dir.path().join("data");
+    let good = works(run(&data, &["backup", "-"], b""));
+
+    // An earlier copy, cut off while its records were being deleted.
+    let half = inn.dir.path().join("half.db");
+    fs::write(&half, &good).unwrap();
+    let db = db::open_file(&half).await.unwrap();
+    sqlx::query("DELETE FROM records")
+        .execute(&db)
+        .await
+        .unwrap();
+    let left = fs::read(half.with_extension("db-wal")).unwrap();
+    assert!(!left.is_empty(), "the test proves nothing");
+
+    let new = inn.dir.path().join("new");
+    fs::create_dir(&new).unwrap();
+    let names = ["restore.unfinished", "copy-1.unfinished", "innkeeper.db"];
+    for name in names {
+        fs::write(new.join(format!("{name}-wal")), &left).unwrap();
+        fs::write(new.join(format!("{name}-journal")), &left).unwrap();
+    }
+    works(run(&new, &["restore", "-"], &good));
+    assert_eq!(count(&new, "records").await, 1);
+    let found = fs::read_dir(&new).unwrap().map(|e| e.unwrap().file_name());
+    let mut found: Vec<_> = found.collect();
+    found.sort();
+    assert_eq!(found, ["innkeeper.db", "innkeeper.lock"]);
+
+    // The same beside a file of one's own choice.
+    let target = inn.dir.path().join("copy.db");
+    let beside = inn.dir.path().join("copy.db.unfinished-wal");
+    fs::write(&beside, &left).unwrap();
+    works(run(&data, &["backup", target.to_str().unwrap()], b""));
+    assert!(!beside.exists());
+    let copied = fs::read(&target).unwrap();
+    let newer = inn.dir.path().join("newer");
+    works(run(&newer, &["restore", "-"], &copied));
+    assert_eq!(count(&newer, "records").await, 1);
+}
+
 /// For a new table: does an old copy of it let someone in, or let something be
 /// used twice? Then it belongs in `FORGOTTEN` in `server/src/backup.rs`. If
 /// not, it belongs here.
