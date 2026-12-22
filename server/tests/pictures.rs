@@ -291,7 +291,7 @@ async fn an_allowance_counts_pictures_and_other_requests_are_refused() {
 
 /// Waits until the pretend ComfyUI holds nothing anymore.
 async fn cleaned(comfy: &comfy::Comfy) {
-    timeout(Duration::from_secs(5), async {
+    timeout(Duration::from_secs(10), async {
         while !comfy.is_clean() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -336,7 +336,7 @@ async fn comfyui_sends_the_finished_picture_and_keeps_nothing() {
 #[tokio::test]
 async fn hanging_up_stops_and_deletes_a_job_at_comfyui() {
     let inn = inn(false).await;
-    for mood in [Mood::Hangs, Mood::Busy] {
+    for mood in [Mood::Hangs, Mood::Busy, Mood::Late] {
         let user = &user(&inn).await;
         let comfy = comfy::start(mood, PNG).await;
         let model = comfy::offer(&inn, &comfy.address, &workflow()).await;

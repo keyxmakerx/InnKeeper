@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeSet, HashMap},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
@@ -31,6 +32,8 @@ pub enum Mood {
     Hangs,
     /// Has somebody else's job first.
     Busy,
+    /// Has begun when it is told to stop, and first ends a step of three seconds.
+    Late,
     Refuses,
 }
 
@@ -128,7 +131,7 @@ async fn prompt(State(comfy): State<Comfy>, Json(body): Json<Value>) -> Response
         return (StatusCode::BAD_REQUEST, Json(error)).into_response();
     }
     lists.jobs.push((id.clone(), client.clone()));
-    if comfy.mood == Mood::Busy {
+    if matches!(comfy.mood, Mood::Busy | Mood::Late) {
         lists.waiting.insert(id);
         return Json(json!({})).into_response();
     }
@@ -187,6 +190,15 @@ impl Comfy {
 }
 
 async fn queue(State(comfy): State<Comfy>, Json(body): Json<Value>) {
+    if comfy.mood == Mood::Late {
+        let mut lists = comfy.lists.lock().unwrap();
+        if let Some(id) = lists.waiting.pop_first() {
+            let (_, client) = lists.jobs.iter().find(|(job, _)| *job == id).unwrap();
+            let start = text("execution_start", json!({ "prompt_id": id }));
+            let _ = lists.sockets[client].send(start);
+            lists.running.insert(id);
+        }
+    }
     comfy.delete(&body, |lists| &mut lists.waiting);
 }
 
@@ -196,7 +208,17 @@ async fn history(State(comfy): State<Comfy>, Json(body): Json<Value>) {
 
 async fn interrupt(State(comfy): State<Comfy>, Json(body): Json<Value>) {
     match body["prompt_id"].as_str() {
-        Some(id) => comfy.end(id),
+        Some(id) => {
+            if comfy.mood == Mood::Late {
+                let (comfy, id) = (comfy.clone(), id.to_owned());
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    comfy.end(&id);
+                });
+            } else {
+                comfy.end(id);
+            }
+        }
         None => comfy.lists.lock().unwrap().careless += 1,
     }
 }

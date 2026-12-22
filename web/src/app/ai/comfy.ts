@@ -10,6 +10,8 @@ const MAX_BYTES = 64 * 1024 * 1024;
 const STOPPING = 60_000;
 /** For a job that has not begun, and may just do so. */
 const BEGINNING = 2_000;
+/** Between two attempts, when the job may or may not be over. */
+const AGAIN = 15_000;
 const TIDYING = 10_000;
 
 /**
@@ -47,7 +49,9 @@ class Run {
   over = false;
   /** Then, or when the socket closes. */
   readonly ended: Promise<void>;
+  /** As far as anybody can tell. */
   private began = false;
+  private lost = false;
   private left = MAX_BYTES;
 
   constructor(
@@ -55,7 +59,10 @@ class Run {
     private readonly socket: WebSocket,
   ) {
     this.ended = new Promise((resolve) => {
-      socket.onclose = () => resolve();
+      socket.onclose = () => {
+        this.began = this.lost = true;
+        resolve();
+      };
       socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
         this.left -= typeof data === "string" ? data.length : data.byteLength;
         if (this.left < 0) return socket.close();
@@ -77,16 +84,27 @@ class Run {
     for (const request of [...this.job.stop(), ...this.job.forget()]) sendLast(request);
   };
 
+  private async forget(): Promise<void> {
+    for (const request of this.job.forget()) await quietly(request);
+  }
+
   async tidy(): Promise<void> {
     try {
       if (!this.over) {
         for (const request of this.job.stop()) await quietly(request);
-        const patience = wait(this.began ? STOPPING : BEGINNING);
-        await Promise.race([this.ended, patience]);
-        // The socket is gone, so nobody says when it is over.
-        if (!this.over) await wait(BEGINNING);
+        // It enters the history only when it is over. That it has begun can
+        // become known in here, and then it gets longer.
+        const start = Date.now();
+        while (!this.over && Date.now() - start < (this.began ? STOPPING : BEGINNING)) {
+          await Promise.race([this.ended, wait(BEGINNING)]);
+          if (!this.lost || this.over) continue;
+          // Nobody says when it is over.
+          await wait(BEGINNING);
+          await this.forget();
+          await wait(AGAIN);
+        }
       }
-      for (const request of this.job.forget()) await quietly(request);
+      await this.forget();
     } finally {
       globalThis.removeEventListener?.("pagehide", this.leave);
       this.socket.onmessage = null;

@@ -13,7 +13,7 @@ use inn_providers::{Caller, Chance, ComfyJob, Heard, HttpCall, Service, failure,
 use reqwest::Upgraded;
 use tokio::{
     sync::OwnedSemaphorePermit,
-    time::{sleep, timeout},
+    time::{Instant, sleep, timeout},
 };
 use tokio_tungstenite::{
     WebSocketStream,
@@ -181,24 +181,28 @@ impl Job {
         if !self.over {
             let stop = self.job.stop();
             self.send_all(stop).await;
-            // It enters the history only when it is over.
-            let patience = if self.began { STOPPING } else { BEGINNING };
-            let listening = async {
-                while !self.over {
-                    match self.next().await {
-                        Some(Message::Text(text)) => drop(self.hear(&text)),
-                        Some(_) => {}
-                        // The socket is gone, so nobody says when it is over.
-                        None => {
-                            sleep(BEGINNING).await;
-                            let forget = self.job.forget();
-                            self.send_all(forget).await;
-                            sleep(AGAIN).await;
-                        }
+            // It enters the history only when it is over. That it has begun can
+            // become known in here, and then it gets longer.
+            let start = Instant::now();
+            while !self.over {
+                let patience = if self.began { STOPPING } else { BEGINNING };
+                let Some(left) = patience.checked_sub(start.elapsed()) else {
+                    break;
+                };
+                match timeout(left, self.next()).await {
+                    Ok(Some(Message::Text(text))) => drop(self.hear(&text)),
+                    Ok(Some(_)) | Err(_) => {}
+                    // The socket is gone, so nobody says whether it has begun or
+                    // when it is over.
+                    Ok(None) => {
+                        self.began = true;
+                        sleep(BEGINNING).await;
+                        let forget = self.job.forget();
+                        self.send_all(forget).await;
+                        sleep(AGAIN).await;
                     }
                 }
-            };
-            let _ = timeout(patience, listening).await;
+            }
         }
         let forget = self.job.forget();
         self.send_all(forget).await;

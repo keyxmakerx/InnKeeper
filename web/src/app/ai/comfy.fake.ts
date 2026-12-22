@@ -8,7 +8,12 @@ export class FakeComfy {
   readonly seen: [string, Record<string, unknown>][] = [];
   readonly history = new Set<string>();
   running: string | undefined;
-  mood: "works" | "breaks" | "hangs" = "works";
+  /**
+   * "late" begins when it is told to stop, and "lost" then closes the socket. Both
+   * first end a step of three seconds.
+   */
+  mood: "works" | "breaks" | "hangs" | "late" | "lost" = "works";
+  waiting: string | undefined;
   private socket: Duplex | undefined;
 
   constructor(
@@ -43,16 +48,27 @@ export class FakeComfy {
     const body = JSON.parse(text) as Record<string, unknown>;
     this.seen.push([path, body]);
     if (path === "/api/prompt") this.run(body as { prompt_id: string });
-    if (path === "/api/interrupt" && body.prompt_id === this.running) this.end();
+    if (path === "/api/queue" && this.waiting) this.begin(this.waiting);
+    if (path === "/api/interrupt" && body.prompt_id === this.running) {
+      if (this.mood === "lost") this.socket?.destroy();
+      if (this.mood === "hangs") this.end();
+      else setTimeout(() => this.end(), 3_000);
+    }
     if (path === "/api/history") for (const id of body.delete as string[]) this.history.delete(id);
     return "{}";
   }
 
-  private run(body: { prompt_id: string }): void {
-    this.running = body.prompt_id;
+  private begin(id: string): void {
+    this.waiting = undefined;
+    this.running = id;
     this.executing("3");
+  }
+
+  private run(body: { prompt_id: string }): void {
+    if (this.mood === "late") return void (this.waiting = body.prompt_id);
+    this.begin(body.prompt_id);
     this.send(2, Buffer.concat([Buffer.from([0, 0, 0, 1, 0, 0, 0, 2]), this.picture, Buffer.from("preview")]));
-    if (this.mood === "hangs") return;
+    if (this.mood === "hangs" || this.mood === "lost") return;
     if (this.mood === "breaks") this.say("execution_error", { prompt_id: this.running, body });
     else {
       this.executing("9");
