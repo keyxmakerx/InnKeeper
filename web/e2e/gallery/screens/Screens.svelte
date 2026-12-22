@@ -49,6 +49,7 @@
     { id: "map-picture", title: "Map 3: painted", about: "A picture from your picture AI under the places. This one is a stand-in I drew.", at: "stories", src: painted, full: true },
     { id: "map-change", title: "Change a map", about: "Tap something, add something, paint, or say it in words.", at: "stories", src: pictures.change, full: true },
     { id: "map-paint", title: "Paint a map", about: "Things, ground or colour, with one finger. Two fingers move the map.", at: "stories", src: pictures.paint, full: true },
+    { id: "map-shapes", title: "Things for a map", about: "The first 30, each drawn flat, in 3D and in detailed 3D.", at: "stories", src: pictures.things },
     { id: "map-floors", title: "A building with floors", about: "A school, only as an example. You draw your own.", at: "stories", src: pictures.floors, full: true },
     { id: "map-floors-solid", title: "The same building in 3D", about: "Low walls, a raised platform, and the floor below.", at: "stories", src: pictures.inside, full: true },
     { id: "map-desert", title: "Another theme: desert", about: "The same town. Every colour and shape can be changed.", at: "stories", src: pictures.desert, full: true },
@@ -94,8 +95,8 @@
   let helping = $state(false);
   const item = $derived(things.find((one) => page === `item-${one.id}` || page === `gate-${one.id}`));
   const at = $derived(all.findIndex((one) => one.id === page || (one.id.startsWith("item") && item)));
-  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page.startsWith("map-usual") || page === "map-shapes" || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
-  const Shown = $derived(simple[page]);
+  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page.startsWith("map-usual") || page.startsWith("map-shapes") || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
+  const Shown = $derived(simple[page.startsWith("map-shapes") ? "map-shapes" : page]);
   const full = $derived(page === "personas" || !!now?.full);
   const map = $derived(({
     "map-picture": { look: "picture" }, "map-drawn": { look: "drawn" }, "map-solid": { look: "solid" }, "map-everyone": { look: "drawn", everyone: true },
@@ -131,7 +132,7 @@
   <main class="list">
     <h1>{fresh ? "Three maps, and playing together" : "Every screen that had no picture yet"}</h1>
     <p>Tap one and try it. The buttons work, the people and stories are made up, and nothing you type goes anywhere.</p>
-    {#if fresh}<p><b>Early draft.</b> Still to come: many more things to put on a map, your own 3D shapes, and the full round of tests.</p>{/if}
+    {#if fresh}<p><b>Early draft.</b> Still to come: more things to put on a map, your own 3D shapes, and the full round of tests.</p>{/if}
     <ul>
       {#each all as one (one.id)}
         <li><a href="#{one.id}"><img src={one.src} alt="" class={{ tall: one.tall }} /><span><b>{one.title}</b>{one.about}</span></a></li>

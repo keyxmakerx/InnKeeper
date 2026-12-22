@@ -4,7 +4,7 @@ import { expectAccessible, open, sizes } from "./gallery/checks";
 test.use({ baseURL: "http://localhost:8091" });
 
 const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent", "ledger", "clothes", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-apart", "together-away", "together-left", "together-asks", "together-host",
-  "map-drawn", "map-solid", "map-picture", "map-change", "map-paint", "map-floors", "map-floors-solid", "map-desert", "map-city", "map-world", "map-everyone"];
+  "map-drawn", "map-solid", "map-picture", "map-change", "map-paint", "map-floors", "map-floors-solid", "map-desert", "map-city", "map-world", "map-everyone", "map-shapes", "map-shapes-city-rich"];
 const go = (page: Page, screen: string) => open(page, `/?screens#${screen}`);
 
 for (const [size, viewport] of Object.entries(sizes)) {

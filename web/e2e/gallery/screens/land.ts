@@ -47,7 +47,8 @@ const saltmarsh: Kept = {
     ["hill", -0.5, -1.35], ["hill", 0.85, -1.4], ["hill", 1.45, -1.15], ["trees", -0.35, -0.75], ["trees", 2.95, -1.05], ["trees", -1.75, -0.45],
     ["house", 0.6, -0.62], ["house", 1.42, -0.78], ["house", 1.6, -0.1], ["house", -0.75, -0.2], ["house", -1.5, 0.75],
     ["water", -1.05, 1.12], ["water", -1.95, 0.42], ["water", 0.42, 1.75], ["water", -2.85, 0.05],
-  ] as const).map(([kind, x, y], index) => ({ id: `s${index}`, kind, x, y })),
+    ["boat", -1.72, 1.2], ["stall", 1.42, -0.42], ["flowers", 0.42, 0.28], ["sign", -0.62, 0.42], ["bench", 0.5, -0.3], ["barrel", -0.92, 0.62],
+  ] as const).map(([what, x, y], index) => ({ id: `s${index}`, ...(what === "trees" || what === "hill" || what === "house" || what === "water" ? { kind: what } : { kind: "other" as const, form: what }), x, y })),
 };
 
 const world: Kept = {
