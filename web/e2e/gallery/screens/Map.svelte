@@ -21,16 +21,16 @@
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import painted from "./art/map.webp";
   import { faces } from "./data";
-  import { addRooms, big, holds, type Kept, laid as crowded, maps, walkIn, withDoors } from "./land";
+  import { addRooms, big, holds, type Kept, laid as crowded, maps, usual, walkIn, withDoors } from "./land";
   import { personas } from "./players";
 
   type Look = "picture" | "drawn" | "solid";
-  type Props = { look?: Look; on?: string; editing?: boolean; everyone?: boolean; large?: "big" | "laid"; theme?: ThemeId; painting?: boolean };
+  type Props = { look?: Look; on?: string; editing?: boolean; everyone?: boolean; large?: "big" | "laid" | "usual"; theme?: ThemeId; painting?: boolean };
   let { look: begins = "drawn", on = "saltmarsh", editing: edits = false, everyone: shows = false, large, theme: dressed, painting: paints = false }: Props = $props();
 
   let all = $state.raw<Record<string, Kept>>(untrack(() => (dressed ? { ...maps, [on]: { ...maps[on]!, theme: dressed } } : maps)));
   let at = $state(untrack(() => on));
-  const kept = $derived(large ? { big, laid: crowded }[large] : all[at]!);
+  const kept = $derived(large ? { big, laid: crowded, usual }[large] : all[at]!);
   let before = $state.raw<Kept[]>([]);
   function change(next: Partial<Kept>, again = false) {
     if (!again) before = [...before.slice(-60), kept];

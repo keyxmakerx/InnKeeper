@@ -93,13 +93,13 @@
   let helping = $state(false);
   const item = $derived(things.find((one) => page === `item-${one.id}` || page === `gate-${one.id}`));
   const at = $derived(all.findIndex((one) => one.id === page || (one.id.startsWith("item") && item)));
-  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page === "map-shapes" || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
+  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page.startsWith("map-usual") || page === "map-shapes" || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
   const Shown = $derived(simple[page]);
   const full = $derived(page === "personas" || !!now?.full);
   const map = $derived(({
     "map-picture": { look: "picture" }, "map-drawn": { look: "drawn" }, "map-solid": { look: "solid" }, "map-everyone": { look: "drawn", everyone: true },
     "map-change": { look: "drawn", editing: true }, "map-paint": { look: "drawn", editing: true, painting: true }, "map-floors": { look: "drawn", on: "school" }, "map-floors-solid": { look: "solid", on: "school" }, "map-floors-change": { look: "drawn", on: "school", editing: true },
-    "map-world": { look: "drawn", on: "world" }, "map-desert": { look: "drawn", theme: "desert" }, "map-city": { look: "solid", theme: "city" }, "map-big": { look: "solid", large: "big" }, "map-laid": { look: "solid", large: "laid" }, "map-laid-flat": { look: "drawn", large: "laid" },
+    "map-world": { look: "drawn", on: "world" }, "map-desert": { look: "drawn", theme: "desert" }, "map-city": { look: "solid", theme: "city" }, "map-usual": { look: "solid", large: "usual" }, "map-usual-flat": { look: "drawn", large: "usual" }, "map-big": { look: "solid", large: "big" }, "map-laid": { look: "solid", large: "laid" }, "map-laid-flat": { look: "drawn", large: "laid" },
   } as const)[page]);
   const together = $derived(page.startsWith("together") ? ((page.slice(9) || "here") as "here") : undefined);
 </script>

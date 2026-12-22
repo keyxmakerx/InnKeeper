@@ -80,8 +80,8 @@ export type World = {
 /** How high one step of a raised part is. */
 export const rise = 0.05;
 
-/** Everything as triangles: place, direction and colour, nine numbers for each corner. */
-export function shape({ places, ways, scenery, rooms = [], stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean): Float32Array<ArrayBuffer> {
+/** Everything as triangles: place, direction and colour, nine numbers for each corner. `part` leaves out the things, or gives only those. */
+export function shape({ places, ways, scenery, rooms = [], stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean, part?: "land" | "things"): Float32Array<ArrayBuffer> {
   const paint = coloursOf(theme, dark);
   const out: number[] = [];
   /** Mixed into every colour while something of a draft is drawn. */
@@ -135,32 +135,6 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     for (const corners of ears(ring)) face(corners.map(({ x, y }): P => [x, y, high]), cap);
   }
 
-  const indoors = rooms.some(walled);
-  const faint = paint.back.map((part, index) => part * 0.72 + paint.side[index]! * 0.28) as unknown as Rgb;
-  if (indoors) for (const one of below.filter(walled)) for (const [a, b] of walls({ ...one, doors: [] })) line(a, b, 0.025, -0.624, -0.62, faint);
-  for (const one of rooms) {
-    drafts(one.id);
-    const own = one.colour && colourOf(one.colour) ? hex(paintIn(theme, dark, { colour: one.colour }).slice(1)) : undefined;
-    const [edge] = outlines(one);
-    if (!edge?.length) continue;
-    const high = one.high ?? 0;
-    if (walled(one)) {
-      upright(edge, -0.12, 0, paint.side, own ?? (one.place ? paint.room : paint.shade));
-      for (const [a, b] of walls(one)) line(a, b, 0.05, 0, 0.17, paint.wall, paint.side);
-    } else if (one.ground === "wall" || (one.ground === "building" && one.line !== undefined)) {
-      edge.slice(1).forEach((b, index) => line(edge[index]!, b, one.line ?? 0.06, 0, 0.14 + Math.max(0, high) * rise, own ?? paint.stone));
-    } else if (one.line !== undefined) continue;
-    else if (one.ground === "building") upright(edge, 0, 0.3 + Math.max(0, high) * rise, paint.wall, own ?? paint.roof);
-    else if (one.ground === "rise" || high > 0) upright(edge, 0, Math.max(high, one.ground === "rise" ? 2 : 0) * rise, one.ground ? (own ?? paint.hill) : paint.trunk, own ?? (one.ground ? paint.hill : paint.way));
-    // A hole would need a floor with a gap, so what is sunk is dark with a low rim.
-    else if (high < 0) upright(edge, 0, 0.004, paint.side);
-  }
-  for (const { id, x, y, up } of stairs) {
-    drafts(id);
-    if (up) for (let i = 0; i < 5; i++) box(x - 0.2 + i * 0.08, y - 0.13, 0.08, 0.26, 0, 0.05 + i * 0.05, paint.stone);
-    else for (let i = 0; i < 5; i++) box(x - 0.2 + i * 0.08, y - 0.13, 0.07, 0.26, 0, 0.005, i % 2 ? paint.side : paint.trunk);
-  }
-  soft = undefined;
   /** A dome, out of rings. */
   const dome = (x: number, y: number, wide: number, high: number, colour: Rgb) => {
     const rings = large ? 2 : 4;
@@ -203,49 +177,87 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     for (const u of [-0.36, 0.36]) patch(u, 0.2, 0.09, 0.4, paint.lamp);
   };
 
-  // The land: a disc under each place and a dam under each way, all as high as each other.
-  const discs: (Spot & { wide: number; sides: number })[] = [];
-  const disc = (x: number, y: number, wide: number, sides: number) => discs.push({ x, y, wide, sides });
-  if (!indoors) {
-    for (const { x, y } of places) disc(x, y, 0.56, large ? 10 : 24);
-    for (const { x, y } of scenery.filter((one) => !one.sown)) disc(x, y, 0.4, large ? 7 : 16);
-  }
-  for (const way of ways) {
-    way.forEach((spot, index) => {
-      if (index % (large ? 4 : 2) === 1) disc(spot.x, spot.y, 0.33, large ? 6 : 14);
-      if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.035, 0.035, large ? 4 : 6, paint.way);
-    });
-  }
-  // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
-  for (const one of rooms) if (one.ground && one.ground !== "colour") for (const [spot, wide] of cover(one)) disc(spot.x, spot.y, wide, 9);
-  for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.35)) disc(x, y, one.wide / 2 + 0.08, 9);
-  // Sides that lie under other land are left out: they cost time, and would show through as thin dark lines.
-  const hidden = (spot: Spot, own: Spot) => discs.some((one) => one !== own && Math.hypot(spot.x - one.x, spot.y - one.y) < one.wide * Math.cos(Math.PI / one.sides));
-  for (const one of discs) {
-    const ring = (wide: number, high: number) => Array.from({ length: one.sides }, (_, i): P => [one.x + wide * Math.cos((i * 2 * Math.PI) / one.sides), one.y + wide * Math.sin((i * 2 * Math.PI) / one.sides), high]);
-    // The side begins a little lower, or it would show through the land next to it.
-    const [under, over] = [ring(one.wide * 1.08, -0.2), ring(one.wide * 1.012, -0.03)];
-    const covered = under.map(([x, y]) => hidden({ x, y }, one));
-    under.forEach((corner, i) => {
-      const next = (i + 1) % one.sides;
-      if (!covered[i] || !covered[next]) face([corner, under[next]!, over[next]!, over[i]!], paint.side);
-    });
-    if (covered.includes(false)) face(over, paint.land);
-    face(ring(one.wide, 0), paint.land);
-  }
-  for (const one of places) {
-    drafts(one.id);
-    if (one.loose || indoors) continue;
-    // Behind its sign, so that people stand before it.
-    if (one.building === "house") house(one.x, one.y - 0.12, 0.34, 0, true);
-    if (one.building === "tower") {
-      shade(one.x + 0.05, one.y - 0.04, 0.24);
-      solid(one.x, one.y - 0.12, 0, 0.52, 0.17, 0.15, 10, paint.stone);
-      if (!plain) solid(one.x, one.y - 0.12, 0.52, 0.82, 0.21, 0, 10, paint.roof);
+
+  const indoors = rooms.some(walled);
+  if (part !== "things") {
+    const faint = paint.back.map((part, index) => part * 0.72 + paint.side[index]! * 0.28) as unknown as Rgb;
+    if (indoors) for (const one of below.filter(walled)) for (const [a, b] of walls({ ...one, doors: [] })) line(a, b, 0.025, -0.624, -0.62, faint);
+    for (const one of rooms) {
+      drafts(one.id);
+      const own = one.colour && colourOf(one.colour) ? hex(paintIn(theme, dark, { colour: one.colour }).slice(1)) : undefined;
+      const [edge] = outlines(one);
+      if (!edge?.length) continue;
+      const high = one.high ?? 0;
+      if (walled(one)) {
+        upright(edge, -0.12, 0, paint.side, own ?? (one.place ? paint.room : paint.shade));
+        for (const [a, b] of walls(one)) line(a, b, 0.05, 0, 0.17, paint.wall, paint.side);
+      } else if (one.ground === "wall" || (one.ground === "building" && one.line !== undefined)) {
+        edge.slice(1).forEach((b, index) => line(edge[index]!, b, one.line ?? 0.06, 0, 0.14 + Math.max(0, high) * rise, own ?? paint.stone));
+      } else if (one.line !== undefined) continue;
+      else if (one.ground === "building") upright(edge, 0, 0.3 + Math.max(0, high) * rise, paint.wall, own ?? paint.roof);
+      else if (one.ground === "rise" || high > 0) upright(edge, 0, Math.max(high, one.ground === "rise" ? 2 : 0) * rise, one.ground ? (own ?? paint.hill) : paint.trunk, own ?? (one.ground ? paint.hill : paint.way));
+      // A hole would need a floor with a gap, so what is sunk is dark with a low rim.
+      else if (high < 0) upright(edge, 0, 0.004, paint.side);
     }
-    if (one.building === "open" && !plain) for (let i = 0; i < 7; i++) solid(one.x + 0.36 * Math.cos((i * 2 * Math.PI) / 7 + 0.4), one.y + 0.32 * Math.sin((i * 2 * Math.PI) / 7 + 0.4), 0, 0.09, 0.05, 0.035, 5, paint.stone);
+    for (const { id, x, y, up } of stairs) {
+      drafts(id);
+      if (up) for (let i = 0; i < 5; i++) box(x - 0.2 + i * 0.08, y - 0.13, 0.08, 0.26, 0, 0.05 + i * 0.05, paint.stone);
+      else for (let i = 0; i < 5; i++) box(x - 0.2 + i * 0.08, y - 0.13, 0.07, 0.26, 0, 0.005, i % 2 ? paint.side : paint.trunk);
+    }
+    soft = undefined;
+    // The land: a disc under each place and a dam under each way, all as high as each other.
+    const discs: (Spot & { wide: number; sides: number })[] = [];
+    const disc = (x: number, y: number, wide: number, sides: number) => discs.push({ x, y, wide, sides });
+    if (!indoors) {
+      for (const { x, y } of places) disc(x, y, 0.56, large ? 10 : 24);
+      for (const { x, y } of scenery.filter((one) => !one.sown)) disc(x, y, 0.4, large ? 7 : 16);
+    }
+    for (const way of ways) {
+      way.forEach((spot, index) => {
+        if (index % (large ? 4 : 2) === 1) disc(spot.x, spot.y, 0.33, large ? 6 : 14);
+        if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.035, 0.035, large ? 4 : 6, paint.way);
+      });
+    }
+    // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
+    for (const one of rooms) if (one.ground && one.ground !== "colour") for (const [spot, wide] of cover(one)) disc(spot.x, spot.y, wide, 9);
+    for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.35)) disc(x, y, one.wide / 2 + 0.08, 9);
+    // Sides that lie under other land are left out: they cost time, and would show through as thin dark lines.
+    // Each square of one step knows the land that reaches into it, or a large map would take seconds here.
+    const squares = new Map<string, typeof discs>();
+    for (const one of discs) {
+      for (let x = Math.floor(one.x - one.wide); x <= one.x + one.wide; x++) for (let y = Math.floor(one.y - one.wide); y <= one.y + one.wide; y++) {
+        const [key, list] = [`${x} ${y}`, squares.get(`${x} ${y}`)];
+        if (list) list.push(one);
+        else squares.set(key, [one]);
+      }
+    }
+    const hidden = (spot: Spot, own: Spot) => !!squares.get(`${Math.floor(spot.x)} ${Math.floor(spot.y)}`)?.some((one) => one !== own && Math.hypot(spot.x - one.x, spot.y - one.y) < one.wide * Math.cos(Math.PI / one.sides));
+    for (const one of discs) {
+      const ring = (wide: number, high: number) => Array.from({ length: one.sides }, (_, i): P => [one.x + wide * Math.cos((i * 2 * Math.PI) / one.sides), one.y + wide * Math.sin((i * 2 * Math.PI) / one.sides), high]);
+      // The side begins a little lower, or it would show through the land next to it.
+      const [under, over] = [ring(one.wide * 1.08, -0.2), ring(one.wide * 1.012, -0.03)];
+      const covered = under.map(([x, y]) => hidden({ x, y }, one));
+      under.forEach((corner, i) => {
+        const next = (i + 1) % one.sides;
+        if (!covered[i] || !covered[next]) face([corner, under[next]!, over[next]!, over[i]!], paint.side);
+      });
+      if (covered.includes(false)) face(over, paint.land);
+      face(ring(one.wide, 0), paint.land);
+    }
+    for (const one of places) {
+      drafts(one.id);
+      if (one.loose || indoors) continue;
+      // Behind its sign, so that people stand before it.
+      if (one.building === "house") house(one.x, one.y - 0.12, 0.34, 0, true);
+      if (one.building === "tower") {
+        shade(one.x + 0.05, one.y - 0.04, 0.24);
+        solid(one.x, one.y - 0.12, 0, 0.52, 0.17, 0.15, 10, paint.stone);
+        if (!plain) solid(one.x, one.y - 0.12, 0.52, 0.82, 0.21, 0, 10, paint.roof);
+      }
+      if (one.building === "open" && !plain) for (let i = 0; i < 7; i++) solid(one.x + 0.36 * Math.cos((i * 2 * Math.PI) / 7 + 0.4), one.y + 0.32 * Math.sin((i * 2 * Math.PI) / 7 + 0.4), 0, 0.09, 0.05, 0.035, 5, paint.stone);
+    }
   }
-  for (const one of scenery) {
+  if (part !== "land") for (const one of scenery) {
     const { kind, x, y, id } = one;
     if (solidsOf(one, theme) || kind === "exit") continue;
     drafts(id);
@@ -490,9 +502,12 @@ void main() {
   colour = vec4(mix(shown, sky, fog), 1.0);
 }`;
 
+/** So many things of a large map are made at a time. */
+const portion = 400;
+
 export type Solid = { build: (world: World, dark: boolean) => void; draw: (camera: Camera, lamp?: Spot) => void; free: () => void; triangles: () => number };
 
-/** Nothing where the browser has no WebGL. Show the flat map then. `onback`: the device took the drawing away and gave it back, draw it again. */
+/** Nothing where the browser has no WebGL. Show the flat map then. `onback`: draw it again, because more of a large map is ready, or the device took the drawing away and gave it back. */
 export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | undefined {
   const context = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "low-power" });
   if (!context) return undefined;
@@ -505,6 +520,8 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
   let world: World | undefined;
   let isDark = false;
   let sky: Rgb = [0, 0, 0];
+  /** What a large map still has to come, one portion after the other. */
+  let later: ReturnType<typeof setTimeout> | undefined;
 
   function begin(): boolean {
     const fresh = gl.createProgram();
@@ -541,6 +558,9 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
     return { array, buffers, corners: mesh.length / 9, count };
   }
   function build(next: World, dark: boolean) {
+    clearTimeout(later);
+    later = undefined;
+    const first = !world;
     [world, isDark] = [next, dark];
     const theme = next.theme ?? themes.plain;
     sky = hex((dark ? theme.night : theme.day).back.slice(1));
@@ -562,12 +582,31 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
-    drawn = [{ mesh: shape(next, dark), copies: new Float32Array([0, 0, 1, 0, 0]), count: 1 }, ...batches(next, dark)].map(load);
+    const once = (mesh: Batch["mesh"]): Batch => ({ mesh, copies: new Float32Array([0, 0, 1, 0, 0]), count: 1 });
+    if (!first || next.scenery.length < portion) {
+      drawn = [once(shape(next, dark)), ...batches(next, dark)].map(load);
+      return;
+    }
+    // The first time a large map comes up, the page with its names is there at once. The land follows, then the things, those that brushes laid last.
+    drawn = [];
+    const things = [...next.scenery].sort((a, b) => Number(!!a.sown) - Number(!!b.sown));
+    const more = (from: number) => {
+      later = setTimeout(() => {
+        later = undefined;
+        if (!program) return;
+        const some = { ...next, scenery: things.slice(Math.max(0, from), from + portion) };
+        drawn.push(...(from < 0 ? [once(shape(next, dark, "land"))] : [once(shape(some, dark, "things")), ...batches(some, dark)]).filter(({ mesh }) => mesh.length).map(load));
+        if (from + portion < things.length) more(from + portion);
+        onback();
+      });
+    };
+    more(-portion);
   }
   if (!begin()) return undefined;
 
   const lost = (event: Event) => {
     event.preventDefault();
+    clearTimeout(later);
     program = undefined;
     sheet = undefined;
     drawn = [];
@@ -603,6 +642,7 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
       }
     },
     free() {
+      clearTimeout(later);
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", back);
       gl.getExtension("WEBGL_lose_context")?.loseContext();

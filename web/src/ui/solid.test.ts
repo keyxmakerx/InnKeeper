@@ -55,3 +55,13 @@ test("land lies under all of some ground, without a gap", () => {
   const least = Math.cos(Math.PI / 9);
   for (let x = 0; x <= 3; x += 0.05) for (let y = 0; y <= 2; y += 0.05) if (inside(lake, { x, y })) expect(circles.some(([spot, wide]) => Math.hypot(spot.x - x, spot.y - y) <= wide * least), `${x} ${y}`).toBe(true);
 });
+
+test("land and things apart are the same as both together", () => {
+  const world = {
+    places: [{ id: "inn", x: 0, y: 0, building: "house" as const }],
+    ways: [[{ x: 0.5, y: 0 }, { x: 0.7, y: 0 }]],
+    scenery: [{ id: "a", kind: "hill" as const, x: 2, y: 1 }, { id: "b", kind: "rock" as const, x: 1, y: 1, sown: true }],
+  };
+  const all = shape(world, false);
+  expect([...shape(world, false, "land"), ...shape(world, false, "things")]).toEqual([...all]);
+});

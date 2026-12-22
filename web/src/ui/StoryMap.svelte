@@ -107,6 +107,16 @@
   /** A mark under the finger, before it is let go. */
   let held = $state.raw<{ id: string; spot: Spot; corner?: boolean }>();
   let seenOnce = false;
+  /** Whether the page has been shown once. Many things come only after that, or a slow phone shows nothing for a second. */
+  let settled = $state(false);
+  onMount(() => {
+    let after: ReturnType<typeof setTimeout>;
+    const frame = requestAnimationFrame(() => (after = setTimeout(() => (settled = true))));
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(after);
+    };
+  });
 
   const solid = $derived(look === "solid" && !flatOnly);
   const picture = $derived(look === "picture" ? src : undefined);
@@ -119,7 +129,7 @@
   const drawn = (spot: Spot): Spot => ({ x: (spot.x - fromX) * scale + width / 2, y: (spot.y - fromY) * scale + height / 2 });
   /** Those in sight, the nearest last. Far out, only some of what brushes laid. */
   const visible = $derived.by(() => {
-    if (solid) return [];
+    if (solid || (!settled && things.length > 200)) return [];
     const beyond = 60 + slide / 2;
     const seen = things.filter((one) => { const { x, y } = drawn(one); return x > -beyond && x < width + beyond && y > -beyond && y < height + beyond; });
     const laid = seen.filter((one) => one.sown).length;
