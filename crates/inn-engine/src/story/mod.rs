@@ -24,6 +24,7 @@ mod publish;
 mod reading;
 mod scene;
 pub(crate) mod share;
+mod since;
 mod together;
 mod which;
 mod wording;
@@ -57,6 +58,7 @@ pub use share::{
     CopiedPlay, CopiedShare, Receiver, ShareChoice, Shared, WholeStory, copy_share, share_item,
     share_story,
 };
+pub use since::{LorePair, NewFact, PairAnswer, Writing, ask_about_lore, lore_since};
 pub use together::{
     Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
     Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, take_going,

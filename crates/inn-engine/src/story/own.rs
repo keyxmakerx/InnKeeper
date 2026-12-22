@@ -937,6 +937,14 @@ pub fn edit_own(branch: &[BranchStep], own: &[OwnPiece], edit: OwnEdit) -> Optio
     Some(version)
 }
 
+/// The [`OwnPiece::original`] for a new version of a piece as it is on this branch.
+pub(super) fn original_of(branch: &[BranchStep], own: &[OwnPiece], now: &Piece) -> Option<String> {
+    match Ranked::on(own, branch).holding(now.id) {
+        Some(version) => version.original.clone(),
+        None => Some(print_of(now)),
+    }
+}
+
 /// An original that is about to be deleted.
 #[derive(Clone, PartialEq, Deserialize, TS)]
 #[serde(deny_unknown_fields)]

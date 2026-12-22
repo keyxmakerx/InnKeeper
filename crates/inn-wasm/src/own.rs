@@ -2,8 +2,8 @@
 //! and `web/src/engine/own.ts` gives them types.
 
 use inn_engine::story::{
-    add_own, edit_own, keep_originals, messages_here, pieces_here, print_of, print_of_text,
-    settle_change, short_form,
+    add_own, ask_about_lore, edit_own, keep_originals, lore_since, messages_here, pieces_here,
+    print_of, print_of_text, settle_change, short_form,
 };
 use inn_protocol::{OwnPiece, SavedMessage};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -72,4 +72,24 @@ pub fn print_text(text: &str) -> String {
 #[wasm_bindgen(js_name = printOf)]
 pub fn print(piece: &str) -> Answer {
     Ok(print_of(&read(piece)?))
+}
+
+/// `facts` is what memory has just written down.
+#[wasm_bindgen(js_name = askAboutLore)]
+pub fn about_lore(story: &str, own: &str, facts: &str) -> Answer {
+    let (own, facts): (Vec<_>, Vec<_>) = (read(own)?, read(facts)?);
+    write(&ask_about_lore(&read(story)?, &own, &facts))
+}
+
+#[wasm_bindgen(js_name = loreSince)]
+pub fn since(story: &str, own: &str, asked: &str, answers: &str, writing: &str) -> Answer {
+    let (own, asked, answers): (Vec<_>, Vec<_>, Vec<_>) =
+        (read(own)?, read(asked)?, read(answers)?);
+    write(&lore_since(
+        &read(story)?,
+        &own,
+        &asked,
+        &answers,
+        &read(writing)?,
+    ))
 }

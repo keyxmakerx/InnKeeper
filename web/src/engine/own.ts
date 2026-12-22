@@ -13,14 +13,19 @@ import type { ShortForm } from "../protocol/ShortForm";
 import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { BranchStep } from "./types/BranchStep";
+import type { LorePair } from "./types/LorePair";
 import type { Leaving } from "./types/Leaving";
+import type { NewFact } from "./types/NewFact";
 import type { OwnBefore } from "./types/OwnBefore";
 import type { OwnEdit } from "./types/OwnEdit";
 import type { OwnWrites } from "./types/OwnWrites";
+import type { PairAnswer } from "./types/PairAnswer";
 import type { PiecesHere } from "./types/PiecesHere";
 import type { Same } from "./types/Same";
+import type { Story } from "./types/Story";
 import type { TreeStep } from "./types/TreeStep";
 import type { WithOwn } from "./types/WithOwn";
+import type { Writing } from "./types/Writing";
 
 const json = JSON.stringify;
 
@@ -84,3 +89,26 @@ export const shortForm = (
 
 /** For a short form's `of`. */
 export const printOfText = (text: string): string => core.printOfText(text);
+
+/**
+ * Which lore to ask about, because memory has just written down something that is about
+ * the same. `story` holds the lore from `piecesHere`. Nothing is asked if the story has
+ * tidying switched off.
+ */
+export const askAboutLore = (story: Story, own: OwnPiece[], facts: NewFact[]): LorePair[] =>
+  answer(() => core.askAboutLore(json(story), json(own), json(facts)));
+
+/**
+ * What the answers change in the lore, for `addOwn`, each a change of its own. Those with
+ * the state "waits" need the person's yes.
+ */
+export const loreSince = (
+  story: Story,
+  own: OwnPiece[],
+  asked: LorePair[],
+  answers: (PairAnswer | null)[],
+  writing: Writing,
+): OwnPiece[] =>
+  answer(() =>
+    core.loreSince(json(story), json(own), json(asked), json(answers), json(writing)),
+  );

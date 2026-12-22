@@ -1,0 +1,255 @@
+use inn_protocol::SavedMessage;
+use serde_json::json;
+
+use super::super::testing::{id, piece, section};
+use super::super::{OwnBefore, TreeStep, WithOwn, add_own, pieces_here, settle_change};
+use super::*;
+
+const PERSONA: u128 = 2;
+const MARTA: u128 = 3;
+const BOOK: u128 = 5;
+const BRIDGE: u128 = 6;
+const MILL: u128 = 7;
+
+fn story() -> Story {
+    let lore = |number, name: &str, text: &str| {
+        let mut lore = piece(number, name);
+        lore.sections = vec![section(number * 10, "About", text, Reader::Everyone)];
+        lore
+    };
+    let message = |number: u128| {
+        json!({
+            "id": id(number), "after": (number > 101).then(|| id(number - 1)), "revision": 0, "written": 0, "hidden": false, "out_of_character": null,
+            "from": "narrator", "name": "", "text": "Rain.", "present": "unknown",
+        })
+    };
+    let story = json!({
+        "roleplay": {
+            "id": id(1), "name": "The gorge", "seed": 7,
+            "personas": [{ "id": id(PERSONA), "kind": "persona" }], "playing": id(PERSONA),
+            "cast": [{ "piece": id(MARTA), "place": "stage" }], "books": [id(BOOK)],
+        },
+        "branch": [message(101), message(102), message(103)],
+        "characters": [piece(PERSONA, "Sam"), piece(MARTA, "Marta")],
+        "books": [{
+            "book": { "id": id(BOOK), "name": "Hask", "summary": "", "tags": [], "creator": "" },
+            "pieces": [
+                lore(BRIDGE, "Bridge", "The bridge at Hask is the only way over the gorge."),
+                lore(MILL, "Mill", "The mill belongs to old Brandt."),
+            ],
+        }],
+        "turn_seed": 0,
+    });
+    serde_json::from_value(story).unwrap()
+}
+
+fn fact(text: &str, from: &[u128]) -> NewFact {
+    let because = from.iter().map(|one| Because {
+        message: id(*one),
+        revision: 0,
+    });
+    NewFact {
+        text: text.to_owned().into(),
+        known_by: None,
+        because: because.collect(),
+    }
+}
+
+fn fallen() -> NewFact {
+    fact("The bridge at Hask has fallen into the gorge.", &[101, 102])
+}
+
+fn writing() -> Writing {
+    Writing {
+        ids: (200..220).map(id).collect(),
+        now: 5,
+        is_measured: true,
+    }
+}
+
+const YES: [f32; 3] = [0.1, 0.8, 0.1];
+
+fn likely(answer: [f32; 3]) -> Vec<Option<PairAnswer>> {
+    vec![Some(PairAnswer::Likely(answer.into())); MOST]
+}
+
+/// What is written for the fallen bridge.
+fn written(story: &Story, fact: NewFact, writing: &Writing) -> Vec<OwnPiece> {
+    let asked = ask_about_lore(story, &[], &[fact]);
+    lore_since(story, &[], &asked, &likely(YES), writing)
+}
+
+#[test]
+fn lore_is_compared_only_with_what_is_about_the_same() {
+    let asked = ask_about_lore(&story(), &[], &[fallen()]);
+    let [pair] = asked.as_slice() else {
+        panic!("{}", asked.len());
+    };
+    assert_eq!((pair.piece, pair.section), (id(BRIDGE), id(BRIDGE * 10)));
+    let state: serde_json::Value = serde_json::from_str(pair.state.expose()).unwrap();
+    assert_eq!(
+        state["first record"],
+        "Bridge: The bridge at Hask is the only way over the gorge."
+    );
+    assert_eq!(pair.question.options.len(), 3);
+    assert!(pair.in_words.expose().contains("has fallen into the gorge"));
+
+    let none = |facts: &[NewFact]| ask_about_lore(&story(), &[], facts).is_empty();
+    assert!(none(&[fact("Marta laughs.", &[101])]));
+    assert!(none(&[fact("The bridge at Hask has fallen.", &[])]));
+    assert!(none(&[fact(
+        "The bridge at Hask is the only way over the gorge.",
+        &[101]
+    )]));
+}
+
+#[test]
+fn what_is_not_for_everybody_or_locked_is_never_asked_about() {
+    let changes: [fn(&mut Piece); 6] = [
+        |piece| piece.spoiler = true,
+        |piece| piece.usage.enabled = false,
+        |piece| piece.sections[0].reader = Reader::Narrator,
+        |piece| piece.sections[0].reader = Reader::Character,
+        |piece| piece.sections[0].locked = true,
+        |piece| piece.kind = KindRef::BuiltIn(BuiltInKind::Event),
+    ];
+    for change in changes {
+        let mut story = story();
+        let asked = ask_about_lore(&story, &[], &[fallen()]);
+        change(&mut story.books[0].pieces[0]);
+        assert!(ask_about_lore(&story, &[], &[fallen()]).is_empty());
+        // Nor written, if it was changed while the model was asked.
+        assert!(lore_since(&story, &[], &asked, &likely(YES), &writing()).is_empty());
+    }
+    let mut story = story();
+    story.roleplay.tidying = Tidying::Off;
+    assert!(ask_about_lore(&story, &[], &[fallen()]).is_empty());
+}
+
+#[test]
+fn what_holds_now_is_added_below_and_can_be_taken_back() {
+    let story = story();
+    let new = written(&story, fallen(), &writing());
+    let [version] = new.as_slice() else {
+        panic!("{}", new.len());
+    };
+    assert_eq!(version.check(), Ok(()));
+    assert_eq!(
+        (version.state, version.from),
+        (OwnState::Holds, Some(id(102)))
+    );
+    let text = version.piece_now().unwrap().sections[0].text.expose();
+    assert_eq!(
+        text,
+        "The bridge at Hask is the only way over the gorge.\n\
+         Since then: The bridge at Hask has fallen into the gorge."
+    );
+
+    let messages = story.branch.iter().map(|one| TreeStep {
+        id: one.id,
+        after: one.after,
+        revision: one.revision,
+        hidden: one.hidden,
+    });
+    let mut before = OwnBefore {
+        messages: messages.collect(),
+        own: Vec::new(),
+        personas: vec![id(PERSONA)],
+    };
+    before.own = add_own(&before, new.clone()).unwrap().save;
+    // Nobody is asked about it again, also after the person took it back.
+    let mut now = story.clone();
+    now.books[0].pieces[0] = version.piece_now().unwrap().clone();
+    assert!(ask_about_lore(&now, &before.own, &[fallen()]).is_empty());
+    before.own = settle_change(&before, version.change, false).unwrap().save;
+    assert_eq!(before.own[0].state, OwnState::Undone);
+    assert!(ask_about_lore(&story, &before.own, &[fallen()]).is_empty());
+
+    // On a branch without the messages that it came from, the bridge still stands.
+    let here = |branch: &[SavedMessage], own: &[OwnPiece]| {
+        let steps = branch.iter().map(|one| BranchStep {
+            id: one.id,
+            revision: one.revision,
+            hidden: one.hidden,
+        });
+        let here = pieces_here(&WithOwn {
+            roleplay: story.roleplay.clone(),
+            branch: steps.collect(),
+            characters: story.characters.clone(),
+            books: story.books.clone(),
+            own: own.to_vec(),
+            giving: false,
+        });
+        here.books[0].pieces[0].sections[0]
+            .text
+            .expose()
+            .contains(SINCE)
+    };
+    assert!(here(&story.branch, &new));
+    assert!(!here(&story.branch[..1], &new));
+}
+
+#[test]
+fn it_waits_for_a_yes_unless_all_is_sure() {
+    let state = |story: &Story, fact, writing: &Writing| written(story, fact, writing)[0].state;
+    let known_by = |ids: &[u128]| NewFact {
+        known_by: Some(ids.iter().copied().map(id).collect()),
+        ..fallen()
+    };
+    let all = story();
+    assert_eq!(
+        state(&all, known_by(&[PERSONA, MARTA]), &writing()),
+        OwnState::Holds
+    );
+    // Marta would read in the lore what she does not know.
+    assert_eq!(
+        state(&all, known_by(&[PERSONA]), &writing()),
+        OwnState::Waits
+    );
+    let not_measured = Writing {
+        is_measured: false,
+        ..writing()
+    };
+    assert_eq!(state(&all, fallen(), &not_measured), OwnState::Waits);
+    let mut asks = story();
+    asks.roleplay.tidying = Tidying::AskFirst;
+    assert_eq!(state(&asks, fallen(), &writing()), OwnState::Waits);
+
+    // While one waits, nothing else is suggested for the same piece.
+    let waits = written(&asks, fallen(), &writing());
+    let other = fact("The gorge at Hask has a new bridge of iron.", &[103]);
+    assert!(ask_about_lore(&asks, &waits, &[other.clone()]).is_empty());
+    assert!(!ask_about_lore(&asks, &[], &[other]).is_empty());
+}
+
+#[test]
+fn only_a_clear_answer_changes_anything() {
+    let story = story();
+    let asked = ask_about_lore(&story, &[], &[fallen()]);
+    let changes = |answer: Option<PairAnswer>| {
+        !lore_since(&story, &[], &asked, &[answer], &writing()).is_empty()
+    };
+    let said = |text: &str| Some(PairAnswer::Said(text.to_owned().into()));
+    assert!(changes(said("Yes.")) && changes(said("\"yes\", it fell")));
+    assert!(!changes(said("no")) && !changes(said("not sure, yes?")) && !changes(said("")));
+    assert!(!changes(None));
+    let likely = |all: &[f32]| Some(PairAnswer::Likely(all.into()));
+    assert!(changes(likely(&[0.2, 0.5, 0.3])));
+    for all in [
+        &[0.2, 0.4, 0.4][..],
+        &[0.0, 0.9],
+        &[0.0, 3.0, 0.0],
+        &[0.0, f32::NAN, 0.0],
+    ] {
+        assert!(!changes(likely(all)));
+    }
+    // A message that was edited or is gone says nothing.
+    for change in [
+        |one: &mut SavedMessage| one.revision += 1,
+        |one: &mut SavedMessage| one.hidden = true,
+    ] {
+        let mut story = story.clone();
+        change(&mut story.branch[0]);
+        assert!(written(&story, fallen(), &writing()).is_empty());
+    }
+}
