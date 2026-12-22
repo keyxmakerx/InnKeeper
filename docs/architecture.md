@@ -205,7 +205,9 @@ parallel.
   shown (section 5). That covers everything below a deleted record too, at any
   depth, and one refusal refuses the whole batch. So somebody who gets into an
   account by its mailbox can neither read the stories nor destroy them. They can
-  still add records until the account is full. What is locked by a vault that went
+  still add records until the account is full. If they add one below a story,
+  the owner cannot delete that story until 30 days after the stranger's vault
+  went out of use. What is locked by a vault that went
   out of use 30 days ago can be deleted by any session, never replaced, so that
   nobody is stuck with a full account. Everything stored has to name a vault that
   the account has had.
