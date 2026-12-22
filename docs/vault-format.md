@@ -267,6 +267,217 @@ reported shares with the same code. That page must import the file itself and no
   them has to refuse unknown fields and anything after the end.
 - The format does not prove who sent a copy, so no screen may claim it.
 
+## A story with several people
+
+Section 11 of `architecture.md` says what it is for. One person, the host, has the story
+and the AI. The others join by a link. `web/src/app/vault/together.ts` makes and reads all
+of this, with `signed.ts`, `box.ts` and `join.ts`. `crates/inn-vault/tests/together.json`
+has the fixed examples, also ones that open and must still be refused.
+
+### What is used
+
+- WebCrypto only: ECDSA P-256 with SHA-256, ECDH P-256, HKDF-SHA-256, HMAC, AES-256-GCM.
+  No format that exists changes. New first bytes: `0x41` signed content (only ever
+  inside a lock), `0x42` an invite, `0x43` a box for one person.
+- Public keys: 65 bytes, uncompressed. Signatures: 64 bytes, r and s, never used as an
+  id and never compared.
+- Every person makes, for one story only, a random player id, a pair for signing, a pair
+  for receiving, and 32 random bytes for ids. The private values lie in a record of that
+  person's own vault. In the page they are imported unreadable, and dropped when the
+  vault locks.
+- `fields(a, b, ...)` means: for each value its length (4 bytes, big-endian) and its
+  bytes. Ids are 16 bytes, numbers 8 bytes big-endian (over 2^53 - 1 is refused), text
+  UTF-8.
+- `hash(label, a, b, ...)` means SHA-256 over `"innkeeper/together/" + label`, a zero
+  byte, and `fields(a, b, ...)`.
+
+### Signed content, `0x41`
+
+| Bytes | Field |
+|---|---|
+| 1 | `0x41` |
+| 1 | Purpose |
+| 64 | Signature |
+| rest | Body |
+
+Signed: `"innkeeper/together/" + label`, a zero byte, then `fields(...)` of what the
+table lists, in this order, with the body last.
+
+| Purpose | Label | Fields before the body | Signer |
+|---|---|---|---|
+| 1 | `record` | story, vault, id, kind, version, only | author |
+| 2 | `closing` | the same | host |
+| 3 | `yes` | the same | the player |
+| 4 | `players` | story, vault | host |
+| 5 | `invite` | story, find hash | host |
+| 6 | `ask` | story, find hash, host's id, signing key, receiving key | the new player |
+| 7 | `hand-over` | story, vault, host's id, signing key, receiving key, player's id, signing key, receiving key, box key | host |
+
+`only` and `vault` are empty (length 0) where there is none. JSON bodies are refused if
+a field is missing, unknown or of another shape.
+
+### A record
+
+A shared story has a vault like one's own: random id, random key, records in today's
+`0x21`, collection `together/` + kind, no parent. Every new key is a new vault id. Its
+halves stay in the page's memory.
+**A record belongs to the vault in which it was first written.** With a new key the host
+writes story and cast anew, under new ids.
+
+Body for the purposes 1 to 3 (139 bytes with the frame, then the content):
+
+| Bytes | Field |
+|---|---|
+| 1 | 1 content, 2 removed (then no content) |
+| 16 | Player id of the signer |
+| 16 | Random value of the id. Zeros if the host removes what somebody else wrote |
+| 32 | Link of the chain |
+| 8 | Number of the author's list of players |
+| rest | Content |
+
+- **Id** = the first 16 bytes of `hash("id", author's signing key, random value)`. The
+  random value is random, or the first 16 bytes of HMAC-SHA-256(the 32 secret bytes,
+  `"innkeeper/together/seed"`, zero byte, seed). So the host's browser finds the same id
+  again for the same message, and nobody else can work it out.
+- **Who may.** Players: `message`, `wish`, and for the host alone `persona`, `yes`.
+  Host: `message`, `story`, `cast`, `ledger`, `notes`, `closing`. Content only from the
+  owner of the id. Removed from the owner or the host. The signer must be in the list of
+  now, or for a closed vault in its closing.
+- **Removed is final.** After it no version of this id counts, whoever writes it. If two
+  write the same version, "removed" counts. A record that is simply gone counts as
+  missing.
+- Versions never go back in one browser.
+- **A picture** is an `0x21` record of `together/blob`, version 1. Every record that
+  shows one holds its id and the SHA-256 of its sealed bytes.
+- **An old wish** counts only if its link is the newest one.
+
+#### The chain
+
+    link(0) = hash("start", story, vault)
+    link(n) = hash("next", link(n-1), id of the nth message)
+
+In the order of `place`, which starts at 1 in each vault and never changes. The nth
+message holds link(n-1), in every later version too. The host's other records hold the
+newest link they know. An unreadable or removed message has its place, because only the
+id counts.
+If a message does not fit and the one after it does, that one message is marked.
+Otherwise "Something is missing here". Browsers show "A message could not be read"
+without a name.
+
+#### Closing a vault
+
+Sealed with the **old** key, written before the new list. Up to 8000 entries in each part:
+
+    {vault, number, link, before, players: [{player, signing, receiving}], part, parts, records}
+
+`players` are all who counted in this vault, `number` the last list, `link` the last
+link, `before` the hash of the closing before it or null. `records` is base64 of 52
+bytes each: id, version (4 bytes), SHA-256 of the sealed record.
+**Its hash** = `hash("closing", SHA-256 of each sealed part, in order)`, and that stands
+in the new list. A browser that has an old key and no closing with this hash shows
+nothing of that vault but "Something is missing here".
+After the closing a record counts only if id, version and hash are listed, **or if it is
+a rightly signed "removed"**.
+
+### The list of players
+
+`0x21`, collection `together/players`, id = the vault id, version 1. Purpose 4, body:
+
+    {number, closing, host, service, holds, players: [{player, signing, receiving}]}
+
+- `number`: the time in milliseconds, or one more than the last one if that is higher.
+  `closing`: hash of the closing of the vault before, or null. `service` and `holds`:
+  which AI service reads the story, and whether it holds sexual content.
+- **Nothing of former players or earlier vaults** but one hash.
+- A browser takes only what the host's key signed that it already trusts. It keeps
+  number and `hash("list", body)` in its own store and in its record of the story,
+  refuses a lower number, and stops at the same number with another hash. A record that
+  names a higher number means: fetch the list first.
+- **A yes** (purpose 3, for the host alone): `{number, service, holds}`.
+
+### The link and the invite, `0x42`
+
+    https://<server>/#join= + base64url(32 random bytes + first 16 bytes of hash("host", host's signing key))
+
+64 characters. From the 32 bytes, `HKDF-SHA-256(secret, no salt, label)`:
+`innkeeper/v1/join-find` (the server keeps its SHA-256, the "find hash"), `join-check`,
+`join-invite` (AES key), `join-ask` (goes into the key of the ask).
+
+Layout: `0x42`, check value 32, nonce 12, padded content and tag. Bound data:
+`innkeeper/invite`, `0x42`, check value. Purpose 5, body: `{story, host: {player,
+signing, receiving}, until, about}`. Refused unless the host's key fits the fingerprint.
+The host's browser keeps its open links itself and ignores an ask for any other.
+
+### A box for one person, `0x43`
+
+| Bytes | Field |
+|---|---|
+| 1 | `0x43` |
+| 1 | Purpose: 6 ask, 7 hand-over, 1 a record |
+| 65 | Public key made for this box |
+| 12 | Nonce |
+| rest | Padded signed content and tag |
+
+Key: `HKDF-SHA-256(ECDH, salt, "innkeeper/together/box" + zero byte + purpose + box key
++ receiver's key)`. The salt is empty, for an ask it is `join-ask`. Bound data:
+`innkeeper/box`, everything before the nonce, `fields(receiver's key, story, receiver's
+player id)`.
+
+- **Ask**, body: `{player: {player, signing, receiving}, name, about}`.
+- **Hand-over**, one for each vault, body: number (8) and the vault's key (32).
+- **A record for one player and the host**: as above with `only` = that player and no
+  vault, twice with the same signed content. Each author has a chain of their own here:
+  `link(0) = hash("start", story, only, author)`. It needs **no closing**: it is locked
+  for a pair of keys that ends with the player's place, not for a key that others had,
+  and boxes count only from somebody on the list of now.
+
+### The code that both compare
+
+`hash("code", story, find hash, host's signing key, receiving key, player's id, signing
+key, receiving key, name)`, the first 60 bits as 12 letters of the recovery code's
+alphabet, `ABCD-EFGH-JKMN`.
+
+### Changing the lock
+
+Ends one's place in every shared story. A host's stories close, and "Open it again"
+makes a new story. Said before: you can no longer remove what you wrote, so remove it
+first or ask the host.
+
+### Reports
+
+`recordKey` gives the random key of one message. `inn_vault::open_with_key(key, place,
+blob)` opens it on the server, and `SignedRecord` reads it.
+The account comes from the server's own row, never from the player id inside. If they do
+not belong together, the report says so. "Written by the AI" is the host's claim. The
+key is `Private`.
+
+### Sizes
+
+| | Bytes |
+|---|---|
+| Record | 133 + padded(139 + content) |
+| Picture | 133 + padded(picture) |
+| Invite | 61 + padded |
+| Box | 95 + padded. A hand-over is always 351 |
+
+### What it does not protect against
+
+- The newest part held back, noticed only when somebody writes after it. Something
+  changed or removed since, shown in its older version to a browser that never saw the
+  newer one, until the closing. A Ledger line or an entry of the cast held back
+  altogether.
+- An old list on a new device while the host is away.
+- An author who, together with the operator, shows two players two texts under one id
+  and version. Found at the closing at the latest.
+- A player who is in can keep everything and pass on the key. A host with changed
+  software can break every promise the host makes.
+- Whoever sees the link and runs the server can read the invite and ask first. Only
+  comparing the code stops them.
+- Whoever has a person's vault key, or runs script in their page while the vault is
+  open, can sign as that person until there are new pairs.
+- The operator sees who takes part, when and how much each writes, and which messages
+  were changed or removed.
+
 ## Using it
 
 Everything comes from `web/src/app/vault`.
