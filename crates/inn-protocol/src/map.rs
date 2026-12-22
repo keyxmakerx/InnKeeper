@@ -16,6 +16,8 @@
 //! short words and not as a list, so that the app can learn new ones: a word that
 //! it does not know means the usual one.
 
+mod public;
+
 use std::collections::HashSet;
 use std::fmt;
 
@@ -27,6 +29,8 @@ use crate::roleplay::fits;
 use crate::story::{count, unique, within};
 use crate::text::is_line;
 use crate::{Private, ROLEPLAY_LIMITS, STORY_LIMITS, StoryPart, StoryProblem};
+
+pub use public::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]

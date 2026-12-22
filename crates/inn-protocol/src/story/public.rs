@@ -8,8 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::limits::{Meter, count, look_back, percent, place, turns, unique};
 use super::*;
+use crate::PublicMaps;
 
-/// The readable copy of a character, lorebook or scene.
+/// The readable copy of a character, lorebook, scene or map.
 ///
 /// There is no field for a model, a service, an address or a model setting, nor
 /// for what an imported file held besides.
@@ -32,6 +33,8 @@ pub enum PublicBody {
     /// The first of `books`, which is what the item is about.
     Lorebook,
     Scene(Box<PublicScene>),
+    /// What is written about its places is in the only one of `books`, if any.
+    Map(Box<PublicMaps>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -229,7 +232,7 @@ impl PublicStory {
     pub fn pieces(&self) -> impl Iterator<Item = &PublicPiece> {
         let (character, cast) = match &self.body {
             PublicBody::Character(piece) => (Some(&**piece), &[][..]),
-            PublicBody::Lorebook => (None, &[][..]),
+            PublicBody::Lorebook | PublicBody::Map(_) => (None, &[][..]),
             PublicBody::Scene(scene) => (None, &scene.cast[..]),
         };
         character
@@ -245,6 +248,7 @@ impl PublicStory {
         let (name, summary, tags, picture) = match &self.body {
             PublicBody::Character(it) => (&it.name, &it.summary, &it.tags, it.picture),
             PublicBody::Scene(it) => (&it.name, &it.summary, &it.tags, it.picture),
+            PublicBody::Map(it) => (&it.name, &it.summary, &it.tags, it.picture),
             PublicBody::Lorebook => {
                 let it = self.books.first()?;
                 (&it.name, &it.summary, &it.tags, it.picture)
@@ -304,6 +308,7 @@ impl PublicStory {
             }
             PublicBody::Lorebook => known(StoryPart::Books, !self.books.is_empty())?,
             PublicBody::Scene(scene) => check.scene(scene)?,
+            PublicBody::Map(maps) => check.maps(maps, &self.books)?,
         }
         self.pieces().try_for_each(|piece| check.piece(piece))?;
 
@@ -408,6 +413,22 @@ impl Check<'_> {
             }
         }
         Ok(())
+    }
+
+    fn maps(&mut self, maps: &PublicMaps, books: &[PublicBook]) -> Result<(), StoryProblem> {
+        count(StoryPart::Books, books.len(), 1)?;
+        self.picture(maps.picture)?;
+        for picture in maps.pictures() {
+            self.picture(Some(picture))?;
+        }
+        let pieces = books.iter().flat_map(|book| &book.pieces);
+        let pieces: Vec<u16> = pieces.map(|piece| piece.number).collect();
+        // A lorebook that says nothing would arrive for no reason.
+        if !books.is_empty() && pieces.is_empty() {
+            let part = StoryPart::Books;
+            return Err(StoryProblem::Unused { part });
+        }
+        maps.check(&mut self.meter, &pieces)
     }
 
     fn scene(&mut self, scene: &PublicScene) -> Result<(), StoryProblem> {

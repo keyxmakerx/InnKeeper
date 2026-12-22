@@ -4,7 +4,7 @@ import type { PublicBook } from "./PublicBook";
 import type { PublicKind } from "./PublicKind";
 
 /**
- * The readable copy of a character, lorebook or scene.
+ * The readable copy of a character, lorebook, scene or map.
  *
  * There is no field for a model, a service, an address or a model setting, nor
  * for what an imported file held besides.
