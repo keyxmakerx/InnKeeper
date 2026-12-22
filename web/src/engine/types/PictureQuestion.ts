@@ -10,6 +10,6 @@ instructions: string,
  */
 question: string, 
 /**
- * Everyone who may be in the picture.
+ * Whoever is there now.
  */
 people: Array<string>, };

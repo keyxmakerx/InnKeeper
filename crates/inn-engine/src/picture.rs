@@ -2,9 +2,10 @@
 //! may already read what it is about. A picture service then gets the description,
 //! once the user has seen it, and never the story.
 //!
-//! It holds only what everyone may know: no secret, no memory, nothing hidden and
-//! nothing said out of character. So neither the description nor the picture can
-//! give away a twist.
+//! Of pieces and the scene it holds only what everyone may know: no secret, no
+//! memory, nothing hidden and nothing said out of character. The newest messages
+//! can hold what somebody in the story missed. That is fine for a picture that
+//! only the user sees.
 
 use inn_protocol::{BuiltInKind, KindRef, Piece, Presence, Reader, SavedMessage, Section};
 use serde::Serialize;
@@ -12,7 +13,8 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::memory::recall::best_part;
-use crate::text::estimate_tokens;
+use crate::text::{estimate_tokens, find_word};
+use crate::turns::name_words;
 use crate::{Story, private_debug};
 
 const INSTRUCTIONS: &str = "You describe a picture for an artist who knows nothing of the story.
@@ -40,7 +42,7 @@ pub struct PictureQuestion {
     pub instructions: String,
     /// For the user message.
     pub question: String,
-    /// Everyone who may be in the picture.
+    /// Whoever is there now.
     pub people: Vec<Uuid>,
 }
 
@@ -72,20 +74,16 @@ pub fn picture_of_the_moment(
                 || stage.any(|m| m.piece == piece.id && m.place == Presence::Stage)
         })
         .collect();
-    may_be_intimate(&people, intimate)?;
-
     let shown = |message: &&SavedMessage| {
         !message.hidden
             && message.out_of_character.is_none()
             && message.from != inn_protocol::Speaker::Outside
             && !message.text.expose().trim().is_empty()
     };
-    let mut lines: Vec<String> = story
-        .branch
+    let newest = story.branch.iter().rev().filter(shown).take(MOST_LINES);
+    let newest: Vec<&SavedMessage> = newest.collect();
+    let mut lines: Vec<String> = newest
         .iter()
-        .rev()
-        .filter(shown)
-        .take(MOST_LINES)
         .map(|message| {
             let text = one_line(message.text.expose());
             let skip = text.chars().count().saturating_sub(LONGEST_LINE);
@@ -97,6 +95,9 @@ pub fn picture_of_the_moment(
         })
         .collect();
     lines.reverse();
+    if intimate {
+        all_are_adults(involved(story, &newest, &lines), &story.characters)?;
+    }
     if lines.is_empty() {
         return Err(PictureError::NothingToShow);
     }
@@ -134,7 +135,9 @@ pub fn picture_of_the_place(story: &Story) -> Result<PictureQuestion, PictureErr
 pub fn picture_of_a_piece(piece: &Piece, intimate: bool) -> Result<PictureQuestion, PictureError> {
     let person = piece.voice.is_some() || piece.kind == KindRef::BuiltIn(BuiltInKind::Person);
     let people = if person { vec![piece] } else { Vec::new() };
-    may_be_intimate(&people, intimate)?;
+    if intimate {
+        all_are_adults(people.iter().map(|piece| piece.id), &people)?;
+    }
     let page = page(piece.name.expose(), open(piece)).ok_or(PictureError::NothingToShow)?;
     let wanted = if person {
         "Describe a portrait of this one person, from the waist up, looking like their usual self."
@@ -175,16 +178,49 @@ fn ask(parts: &[String], people: Vec<Uuid>, intimate: bool) -> PictureQuestion {
     }
 }
 
-fn may_be_intimate(people: &[&Piece], intimate: bool) -> Result<(), PictureError> {
-    let unknown: Vec<Uuid> = people
-        .iter()
-        .filter(|piece| piece.age.is_none_or(|age| age < ADULT))
-        .map(|piece| piece.id)
-        .collect();
-    if intimate && !unknown.is_empty() {
-        return Err(PictureError::AgeNeeded(unknown));
+/// Everyone whom a picture of these messages could show: whoever is there, wrote
+/// one of them or is named in one, even if they have left since.
+fn involved(story: &Story, messages: &[&SavedMessage], lines: &[String]) -> Vec<Uuid> {
+    let saved = &story.roleplay;
+    let there = |piece: Uuid| story.characters.iter().any(|other| other.id == piece);
+    let cast = saved.cast.iter();
+    // Someone without a piece could be named without our knowing it.
+    let stage = cast.filter(|m| m.place == Presence::Stage || !there(m.piece));
+    let wrote = messages.iter().filter_map(|message| match message.from {
+        inn_protocol::Speaker::Persona(id) | inn_protocol::Speaker::Character(id) => Some(id),
+        inn_protocol::Speaker::Narrator | inn_protocol::Speaker::Outside => None,
+    });
+    let text = lines.join("\n").to_lowercase();
+    // One word of a name is enough, also if two people share it.
+    let named = story.characters.iter().filter(|piece| {
+        let name = one_line(piece.name.expose()).to_lowercase();
+        find_word(&text, &name).is_some()
+            || name_words(&name).any(|word| find_word(&text, word).is_some())
+    });
+    let mut ids = vec![saved.playing];
+    let others = stage.map(|member| member.piece).chain(wrote);
+    for id in others.chain(named.map(|piece| piece.id)) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
     }
-    Ok(())
+    ids
+}
+
+/// Whoever has no piece here has no stated age.
+fn all_are_adults<P: std::borrow::Borrow<Piece>>(
+    people: impl IntoIterator<Item = Uuid>,
+    pieces: &[P],
+) -> Result<(), PictureError> {
+    let adult = |id: Uuid| {
+        let piece = pieces.iter().map(P::borrow).find(|piece| piece.id == id);
+        piece.is_some_and(|piece| piece.age.is_some_and(|age| age >= ADULT))
+    };
+    let unknown: Vec<Uuid> = people.into_iter().filter(|id| !adult(*id)).collect();
+    match unknown.is_empty() {
+        true => Ok(()),
+        false => Err(PictureError::AgeNeeded(unknown)),
+    }
 }
 
 /// The scene's own page and the last place it was at.
@@ -370,11 +406,39 @@ mod tests {
         assert!(asked.instructions.ends_with(ADULTS));
         story.characters[1].age = None;
         story.characters[3].age = Some(17);
-        let refused = Err(PictureError::AgeNeeded(vec![id(2), id(9)]));
+        let refused = Err(PictureError::AgeNeeded(vec![id(9), id(2)]));
         assert_eq!(picture_of_the_moment(&story, true), refused);
         assert!(picture_of_the_moment(&story, false).is_ok());
         let sam = picture_of_a_piece(&story.characters[3], true);
         assert_eq!(sam, Err(PictureError::AgeNeeded(vec![id(9)])));
+    }
+
+    #[test]
+    fn an_intimate_one_needs_the_age_of_whoever_the_messages_show() {
+        let needs = |story: &Story, ids: &[Uuid]| {
+            let refused = Err(PictureError::AgeNeeded(ids.to_vec()));
+            assert_eq!(picture_of_the_moment(story, true), refused);
+            assert!(picture_of_the_moment(story, false).is_ok());
+        };
+        // A piece that does not open is not in the list, on stage, played or away.
+        for (at, n) in [(1, 2), (3, 9), (2, 3)] {
+            let mut gone = story();
+            gone.characters.remove(at);
+            needs(&gone, &[id(n)]);
+        }
+        // Ilse has left the stage, but spoke just now, or was spoken of.
+        let mut wrote = story();
+        wrote.characters[2].age = Some(15);
+        wrote.branch[0].from = inn_protocol::Speaker::Character(id(3));
+        needs(&wrote, &[id(3)]);
+        let mut named = story();
+        named.characters[2].age = Some(15);
+        named.characters[2].name = "Ilse Brandt".to_owned().into();
+        named.branch[0].text = "ILSE's hand is cold.".to_owned().into();
+        needs(&named, &[id(3)]);
+        // What is not sent shows nobody.
+        named.branch[0].text = "The rope slips.".to_owned().into();
+        assert!(picture_of_the_moment(&named, true).is_ok());
     }
 
     #[test]
