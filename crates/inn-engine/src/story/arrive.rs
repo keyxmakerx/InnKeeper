@@ -4,7 +4,7 @@ use inn_protocol::Piece;
 use uuid::Uuid;
 
 use super::reading::{Audience, book_owner};
-use super::scene::{Story, scene_for};
+use super::scene::{Story, scene_for, words_of};
 use crate::lore::calls;
 use crate::work::Work;
 use crate::{Arrival, ArrivalReason, Presence, arrivals};
@@ -36,7 +36,7 @@ pub fn arrivals_in(story: &Story) -> Vec<Arrival> {
         let adjusted = saved.adjusted.iter().find(|a| a.piece == lore.id);
         let usage = adjusted.and_then(|a| a.usage.as_ref());
         let usage = usage.unwrap_or(&lore.usage);
-        let mut words = usage.words.clone();
+        let mut words = words_of(lore, usage);
         words.look_back = words.look_back.or(look_back);
         let macros = crate::Macros {
             char: char.to_owned(),
@@ -167,6 +167,7 @@ mod tests {
                 book(40, vec![about(41, "cloud")]),
             ],
             fits: Vec::new(),
+            met: Vec::new(),
             turn_seed: 1,
         }
     }

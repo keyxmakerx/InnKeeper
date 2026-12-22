@@ -331,6 +331,7 @@ fn a_roleplay_that_cannot_work_is_refused() {
         part: StoryPart::Personas,
     };
     assert_eq!(check(|r| r.playing = id(99)), missing);
+    assert_eq!(check(|r| r.personas[1].kind = PersonaKind::Player), missing);
     assert_eq!(check(|r| r.personas.clear()), missing);
     let turns = StoryProblem::OutOfRange {
         part: StoryPart::Turns,

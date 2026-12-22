@@ -43,7 +43,7 @@
     <p class="title">{title}</p>
     {#if lines.length}
       <ul>
-        {#each lines as { text, on } (text)}
+        {#each lines as { text, on }, index (index)}
           <li class={{ off: !on }}>
             <Icon name={on ? "done" : "close"} size={17} />
             <span>{#if !on}<span class="unseen">Stays behind: </span>{/if}{text}</span>
@@ -52,7 +52,7 @@
       </ul>
     {/if}
     {#if facts.length}
-      <p class="facts">{#each facts as fact (fact)}<span>{fact}</span>{/each}</p>
+      <p class="facts">{#each facts as fact, index (index)}<span>{fact}</span>{/each}</p>
     {/if}
   </div>
 </div>

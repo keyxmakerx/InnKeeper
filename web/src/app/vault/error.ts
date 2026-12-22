@@ -14,6 +14,12 @@ export type VaultErrorCode =
   /** The vault was locked, here or in another tab. */
   | "locked"
   | "too_large"
+  /** An older list of players than this browser has seen. */
+  | "old_list"
+  /** Names a newer list of players: fetch that first. */
+  | "newer_list"
+  /** Two lists of players with one number. Somebody tampered with the story. */
+  | "two_lists"
   /** The password worker could not start or stopped early. */
   | "worker";
 

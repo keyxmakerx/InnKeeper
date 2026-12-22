@@ -28,7 +28,9 @@ pub struct Site {
 const DIRECT_AI_ORIGINS: &str = "http://localhost:* http://127.0.0.1:* \
      ws://localhost:* ws://127.0.0.1:* \
      https://api.anthropic.com https://api.openai.com https://api.x.ai \
-     https://generativelanguage.googleapis.com https://openrouter.ai";
+     https://generativelanguage.googleapis.com https://openrouter.ai \
+     https://api.redpill.ai https://api.nano-gpt.com https://api.featherless.ai \
+     https://api.arliai.com https://api.totalgpt.ai";
 
 /// The app may load only its own files. `wasm-unsafe-eval` allows WebAssembly
 /// and nothing else.
@@ -116,5 +118,44 @@ fn comes_from_our_page(site: &Site, method: &Method, headers: &HeaderMap) -> boo
         None => origin
             .to_str()
             .is_ok_and(|text| config::origin("Origin", text).is_ok_and(|read| read == text)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Injected code could send stories to every address here. A new one needs a
+    /// security review.
+    #[test]
+    fn the_app_may_contact_these_and_nobody_else() {
+        let policy = app_policy(&["https://llm.example".into()]);
+        let contacts = policy
+            .split("; ")
+            .find_map(|part| part.strip_prefix("connect-src "));
+        let contacts: Vec<_> = contacts.unwrap().split_whitespace().collect();
+        assert_eq!(
+            contacts,
+            [
+                "'self'",
+                "http://localhost:*",
+                "http://127.0.0.1:*",
+                "ws://localhost:*",
+                "ws://127.0.0.1:*",
+                "https://api.anthropic.com",
+                "https://api.openai.com",
+                "https://api.x.ai",
+                "https://generativelanguage.googleapis.com",
+                "https://openrouter.ai",
+                "https://api.redpill.ai",
+                "https://api.nano-gpt.com",
+                "https://api.featherless.ai",
+                "https://api.arliai.com",
+                "https://api.totalgpt.ai",
+                "https://llm.example",
+                "wss://llm.example",
+            ]
+        );
+        assert!(ADMIN_POLICY.contains("connect-src 'self';"));
     }
 }

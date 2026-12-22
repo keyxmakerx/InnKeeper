@@ -9,7 +9,10 @@ use axum::{
     http::{HeaderMap, Request, Response, Uri, header},
 };
 use inn_protocol::{ModelPurpose, OfferedModel, ProviderKind};
-use innkeeper_server::relay::services::{self, ModelSettings, Purpose, ServiceSettings};
+use innkeeper_server::{
+    error::ApiError,
+    relay::services::{self, ModelSettings, Purpose, ServiceSettings},
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -122,26 +125,39 @@ pub async fn offer_for(
     kind: ProviderKind,
     address: &str,
 ) -> OfferedModel {
+    let id = add_for(inn, purpose, kind, address).await.unwrap();
+    offered(inn, id).await
+}
+
+/// The same, and gives the id of the model or why it was refused.
+pub async fn add_for(
+    inn: &Inn,
+    purpose: ModelPurpose,
+    kind: ProviderKind,
+    address: &str,
+) -> Result<Uuid, ApiError> {
     let (db, secret) = (&inn.state.db, &inn.state.secret);
     let mut change = db.acquire().await.unwrap();
-    let id = services::add(&mut change, secret, settings(kind, address), None)
-        .await
-        .unwrap();
-    drop(change);
+    let id = services::add(&mut change, secret, settings(kind, address), None).await?;
     let purpose = Purpose(purpose);
     let model = ModelSettings {
         purpose,
         ..model("tiny")
     };
-    offer_model(inn, id, model).await
+    services::add_model(&mut change, id, model).await
 }
 
 async fn offer_model(inn: &Inn, service: Uuid, model: ModelSettings) -> OfferedModel {
-    let (db, secret) = (&inn.state.db, &inn.state.secret);
-    let mut change = db.acquire().await.unwrap();
+    let mut change = inn.state.db.acquire().await.unwrap();
     let id = services::add_model(&mut change, service, model)
         .await
         .unwrap();
+    drop(change);
+    offered(inn, id).await
+}
+
+async fn offered(inn: &Inn, id: Uuid) -> OfferedModel {
+    let (db, secret) = (&inn.state.db, &inn.state.secret);
     let models = services::offered(db, secret).await.unwrap();
     models.into_iter().find(|model| model.id == id).unwrap()
 }

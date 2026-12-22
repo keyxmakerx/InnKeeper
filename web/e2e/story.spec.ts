@@ -232,10 +232,12 @@ test("two browsers change the same character, and neither version is lost", asyn
   await there.waitForTimeout(700);
   await there.context().unroute("**/api/records/**");
   await there.evaluate(() => dispatchEvent(new Event("online")));
-  await expect(there.getByText("was changed on two devices")).toBeVisible();
-  await button(there, "Use the other one").click();
-  await expect(nameField(there)).toHaveValue("Marta here");
-  await expect(there.getByText("was changed on two devices")).toHaveCount(0);
+  await there.getByRole("link", { name: "Choose", exact: true }).click();
+  await there.getByRole("radio", { name: "On another device" }).check();
+  await button(there, "Keep these").click();
+  await there.goto(here.url());
+  await expect(row(there, "Marta here")).toBeVisible();
+  await expect(there.getByRole("link", { name: "Choose", exact: true })).toHaveCount(0);
 });
 
 test("locking takes the story off the screen", async ({ page, context }) => {
