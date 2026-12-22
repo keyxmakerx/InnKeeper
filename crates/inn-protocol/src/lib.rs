@@ -27,6 +27,7 @@ mod setup;
 mod shares;
 mod story;
 pub mod text;
+mod together;
 mod tuning;
 
 pub use accounts::*;
@@ -52,4 +53,5 @@ pub use settings::*;
 pub use setup::*;
 pub use shares::*;
 pub use story::*;
+pub use together::*;
 pub use tuning::*;
