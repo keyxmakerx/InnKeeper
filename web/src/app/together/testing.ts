@@ -4,8 +4,9 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import { newPersona } from "../characters/personas";
 import type { Story } from "../chat/story.svelte";
 import { playInn, pretendData } from "../chat/testing";
-import type { Data } from "../data";
+import { ApiError, type Data } from "../data";
 import { OpenVault } from "../vault/vault";
+import type { Draw } from "./album";
 import { Desk, type NewTable, openTable, type Since } from "./desk";
 import { HostStore } from "./host";
 import { ask, readInvite, whereAt } from "./join";
@@ -24,12 +25,30 @@ async function anyVault(): Promise<OpenVault> {
 }
 
 export const personaOf = (name: string, age: number | null = 30) => ({ ...newPersona(name, `${name} wears a hat.`), age });
+/** Stands in for the browser, which draws pictures. */
+export const asIs: Draw = async (picture) => picture;
+
+/** Pictures of somebody's own, by their ids. */
+function withPictures<T extends ReturnType<typeof pretendData>>({ store, data }: T, pictures = new Map<string, Uint8Array>()) {
+  Object.assign(store, {
+    loadPicture: async (id: string) => pictures.get(id) ?? Promise.reject(new ApiError("not_found")),
+    savePicture: async (_record: string, bytes: Uint8Array) => {
+      const id = crypto.randomUUID();
+      pictures.set(id, bytes);
+      return id;
+    },
+    removePicture: async (id: string) => void pictures.delete(id),
+  });
+  return { store, data, pictures };
+}
+
 const TITLE = "The inn at the ford";
 
 /** The inn story, opened to others with a pretend server. */
 export async function openInn(answers: Parameters<typeof playInn>[0] = [], before: (own: Story) => Promise<Partial<NewTable>> = async () => ({})) {
   const inn = await playInn(answers);
   const { data, playing } = inn;
+  const { pictures } = withPictures(inn);
   const { story: own } = playing;
   const more = await before(own);
   const server = new PretendServer();
@@ -39,7 +58,7 @@ export async function openInn(answers: Parameters<typeof playInn>[0] = [], befor
   const shared = await Shared.open(server.as("host"), book.now, vault, book.remember);
   const desk = new Desk(server.as("host"), vault, book, shared);
   const describe = (service: ServiceRef) => ({ name: "own" in service ? "Attic" : "House", local: true });
-  const store = new HostStore({ data, book, shared, describe, plays: () => true });
+  const store = new HostStore({ data, book, shared, describe, plays: () => true, draw: asIs });
   await store.meet();
   const says = async (): Promise<Invitation> => ({
     name: TITLE,
@@ -49,31 +68,32 @@ export async function openInn(answers: Parameters<typeof playInn>[0] = [], befor
   const record = server.stories.get(book.now.story)!;
 
   /** Somebody opens a link and asks. */
-  const knock = async (name: string, age: number | null = 30) => {
+  const knock = async (name: string, age: number | null = 30, portrait?: Uint8Array) => {
     const { link } = await desk.invite(`for ${name}`, await says());
-    const mine = pretendData();
+    const mine = withPictures(pretendData());
+    const persona = { ...personaOf(name, age), picture: portrait ? await mine.data.savePicture("", portrait) : null };
     const at = { own: mine, vault: await anyVault(), server: server.as(name) };
     const invite = await readInvite(at.server, link);
-    return { ...at, invite, book: await ask(mine.data, at.server, at.vault, invite, name, personaOf(name, age)) };
+    return { ...at, invite, book: await ask(mine.data, at.server, at.vault, invite, name, persona) };
   };
   type Knocked = Omit<Awaited<ReturnType<typeof knock>>, "invite">;
   /** Opens the story on one of a player's devices. */
   const sitDown = async (name: string, at: Knocked) => {
     const its = await Shared.open(at.server, at.book.now, at.vault, at.book.remember);
-    const table = new PlayerStore(at.own.data, at.book, its);
+    const table = new PlayerStore(at.own.data, at.book, its, asIs);
     await its.pull();
     await table.bring();
     return { ...at, name, shared: its, store: table, player: its.player };
   };
-  const join = async (name: string, since: Since = "from the beginning") => {
-    const at = await knock(name);
+  const join = async (name: string, since: Since = "from the beginning", portrait?: Uint8Array) => {
+    const at = await knock(name, 30, portrait);
     const who = (await desk.knocks()).find((one) => one.name === name)!;
     await desk.letIn(who, since);
     await store.meet();
     if ((await whereAt(at.server, at.book)) !== "in") throw new Error(`${name} is not in`);
     return sitDown(name, at);
   };
-  return { ...inn, own, vault, server, book, shared, desk, store, record, says, knock, sitDown, join, story: book.now.story };
+  return { ...inn, own, pictures, vault, server, book, shared, desk, store, record, says, knock, sitDown, join, story: book.now.story };
 }
 
 export type Inn = Awaited<ReturnType<typeof openInn>>;

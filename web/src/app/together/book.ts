@@ -26,6 +26,8 @@ export interface Person {
   agreed: Agreed;
   /** Under the id that it has in the host's story. None until it has arrived. */
   persona: Piece | null;
+  /** The picture on it, as it was brought and as it was saved among the host's own. */
+  portrait: { hash: string; own: string } | null;
   /** They left or were taken out. Their persona stays in the story. */
   gone: boolean;
 }

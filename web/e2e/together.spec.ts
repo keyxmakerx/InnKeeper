@@ -70,6 +70,10 @@ test("three people write one story, and the server can read none of it", async (
   await say(una, "Is there soup left?");
   const said = ["Sam: Welcome, Una.", "Tom: Pull up a chair.", "Una: Is there soup left?"];
   for (const person of [host, tom, una]) await expect.poll(() => lastOf(person, 3)).toEqual(said);
+  // Portraits come along, drawn anew.
+  const portraits = ({ page }: Person) => page.evaluate(() => window.table.portraits());
+  await expect.poll(() => portraits(una)).toMatchObject({ Tom: "40 x 60" });
+  await expect.poll(() => portraits(host)).toMatchObject({ Tom: "40 x 60", Una: "40 x 60" });
   // Who came later reads nothing from before.
   expect(await texts(una)).toEqual(said);
   expect(await look(una)).toMatchObject({ troubles: [], waiting: undefined });

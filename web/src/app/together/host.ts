@@ -11,9 +11,10 @@ import { withMeanwhile } from "../chat/personas";
 import { isDeleted, isPerson, reworded } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
+import { Album, type Draw, drawAnew, isNoPicture, shownIn, withPictureId } from "./album";
 import type { Bookmark, HostBook, Known, Person } from "./book";
 import { agreedFrom } from "./desk";
-import type { CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, ServiceShown, StoryRecord, StoryStore } from "./parts";
+import type { CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, ServiceShown, Shown, StoryRecord, StoryStore } from "./parts";
 import type { Entry, Shared, Write } from "./shared";
 import { isOldEnough } from "./words";
 
@@ -37,6 +38,7 @@ export interface HostOptions {
   describe: (service: ServiceRef) => Omit<ServiceShown, "id">;
   /** Whether this window is the one that plays. Another one changes nothing for the others. */
   plays: () => boolean;
+  draw?: Draw;
 }
 
 /**
@@ -73,14 +75,22 @@ export class HostStore implements StoryStore {
   private readonly given = new Map<string, string>();
   /** What was compared with the shared story before, so that a long one is not done anew. */
   private compared = new Map<string, { own: SavedMessage; entry: Entry | undefined; vault: string }>();
+  private readonly album: Album;
+  private readonly draw: Draw;
+  /** Portraits that somebody brought and that are none. */
+  private readonly notTaken = new Set<string>();
+  /** Pictures that no record names once what is under way has been written. */
+  private unnamed: string[] = [];
   private readonly listeners = new Set<() => void>();
 
-  constructor({ data, book, shared, describe, plays }: HostOptions) {
+  constructor({ data, book, shared, describe, plays, draw = drawAnew }: HostOptions) {
     this.data = data;
     this.book = book;
     this.shared = shared;
     this.describe = describe;
     this.plays = plays;
+    this.draw = draw;
+    this.album = new Album(shared, (own) => data.loadPicture(own), draw);
     this.unsubscribe = [data.subscribe((changes) => this.heard(changes)), shared.subscribe(() => this.kick())];
   }
 
@@ -339,15 +349,18 @@ export class HostStore implements StoryStore {
     this.again = true;
     this.working ??= (async () => {
       try {
+        // Asked for again while this was failing, it gets another try.
         while (this.again && !this.closed) {
           this.again = false;
-          await this.once();
+          try {
+            await this.once();
+            this.behind = undefined;
+          } catch (error) {
+            if (this.closed) return;
+            const code = error instanceof ApiError ? error.code : undefined;
+            this.behind = code === "offline" ? "offline" : code === "forbidden" ? "age" : "failed";
+          }
         }
-        this.behind = undefined;
-      } catch (error) {
-        if (this.closed) return;
-        const code = error instanceof ApiError ? error.code : undefined;
-        this.behind = code === "offline" ? "offline" : code === "forbidden" ? "age" : "failed";
       } finally {
         this.working = undefined;
         for (const listener of [...this.listeners]) listener();
@@ -366,8 +379,13 @@ export class HostStore implements StoryStore {
       });
       if (this.shared.state !== ("open" satisfies TogetherState)) return;
       const writes = await this.inTurn(() => this.toWrite());
-      if (writes.length === 0) return;
+      if (writes.length === 0) {
+        if (await this.album.send()) continue;
+        return;
+      }
+      const unnamed = this.unnamed.splice(0);
       for (let at = 0; at < writes.length; at += AT_ONCE) await this.shared.write(writes.slice(at, at + AT_ONCE));
+      await this.shared.removePictures(unnamed);
     }
   }
 
@@ -382,11 +400,14 @@ export class HostStore implements StoryStore {
       const brought = newest("persona");
       if (brought) {
         try {
-          const persona = takePersona(brought.content, await ownFor(this.shared.seat.story, person.player), explicit || wants_explicit);
-          next = { ...next, persona };
+          const content = brought.content as { picture: Shown | null };
+          const own = await ownFor(this.shared.seat.story, person.player);
+          const persona = takePersona(withPictureId(content), own, explicit || wants_explicit);
+          const portrait = await this.takePortrait(shownIn(content), person);
+          next = { ...next, portrait, persona: { ...persona, picture: portrait?.own ?? null } };
         } catch (error) {
           // Not old enough, or something that is no persona. What was there before stays.
-          if (!(error instanceof EngineError)) throw error;
+          if (!(error instanceof EngineError || error instanceof TypeError)) throw error;
         }
       }
       const yes = newest("yes");
@@ -401,6 +422,24 @@ export class HostStore implements StoryStore {
       if (isSame(next, person)) continue;
       await this.book.change((now) => ({ ...now, people: now.people.map((one) => (one.player === next.player ? next : one)) }));
     }
+  }
+
+  /** Saves the picture on somebody's persona among the host's own, with the record of
+   * this shared story. */
+  private async takePortrait(shown: Shown | null, { portrait }: Person): Promise<Person["portrait"]> {
+    if (shown && shown.hash === portrait?.hash) return portrait;
+    let next: Person["portrait"] = null;
+    if (shown && !this.notTaken.has(shown.hash)) {
+      try {
+        const picture = await this.draw(await this.shared.getPicture(shown, undefined));
+        next = { hash: shown.hash, own: await this.data.savePicture(this.book.id, picture) };
+      } catch (error) {
+        if (!isNoPicture(error)) throw error;
+        this.notTaken.add(shown.hash);
+      }
+    }
+    if (portrait) await this.data.removePicture(portrait.own).catch(() => undefined);
+    return next;
   }
 
   private async takeMessages(): Promise<void> {
@@ -597,8 +636,14 @@ export class HostStore implements StoryStore {
       const item = await this.get<Piece>(own);
       if (item?.state !== "open") continue;
       const player = this.personOf(own)?.player ?? (story.personas.some(({ id }) => id === own) ? shared.player : null);
-      const content = own in ids ? ({ cast: castOf(item.content, story, book.now.explicit, ids), player } satisfies CastRecord) : null;
-      await this.put(writes, "cast", `cast/${shared.vault}/${own}`, content);
+      const seed = `cast/${shared.vault}/${own}`;
+      let content: CastRecord | null = null;
+      if (own in ids) {
+        const { picture } = item.content;
+        const cast = castOf(item.content, story, book.now.explicit, await this.withPicture(ids, picture));
+        content = { cast: { ...cast, picture: await this.album.show(seed, cast.picture && picture) }, player };
+      }
+      await this.put(writes, "cast", seed, content);
     }
   }
 
@@ -610,8 +655,10 @@ export class HostStore implements StoryStore {
   ): Promise<void> {
     const { shared, book } = this;
     const { vault } = shared;
-    const { opened, from, earlier, known, by_hand } = book.now;
+    const { opened, earlier, known, by_hand } = book.now;
     const past = new Set(opened === null ? [] : this.tree.branch(opened).messages.map(({ id }) => id));
+    // Also if the past goes along: what was said out of character until then stays.
+    const after = messages.findLast(({ id }) => past.has(id))?.id ?? null;
     const line = new Map(shared.messages().map(({ id }, at) => [id, at]));
     /** What the others knew when that message left. */
     const knownAt = (name: string): Known => {
@@ -652,9 +699,12 @@ export class HostStore implements StoryStore {
     const made = new Map<string, () => Promise<void>>();
     for (const [then, some] of groups) {
       const ids = await this.idsOf(story, then);
-      for (const { message } of some) ids[message.id] = names.get(message.id)!;
+      for (const { message } of some) {
+        ids[message.id] = names.get(message.id)!;
+        Object.assign(ids, await this.withPicture({}, message.picture?.picture ?? null));
+      }
       const found = new Map(
-        sharedMessages(story, messages, { after: from, unseen: then.unseen }, by_hand, ids).map((one) => [one.of, one]),
+        sharedMessages(story, messages, { after, unseen: then.unseen }, by_hand, ids).map((one) => [one.of, one]),
       );
       for (const { message, entry } of some) {
         const one = found.get(message.id);
@@ -668,8 +718,12 @@ export class HostStore implements StoryStore {
           if (this.isFromOthers(message)) {
             if (one) await this.put(writes, "notes", `notes/${name}`, { message: name, notes: one.notes } satisfies NotesRecord);
           } else {
-            const content: HostMessage = one?.message ? { ...one.message, notes: one.notes } : null;
-            await this.put(writes, "message", `message/${message.id}`, content);
+            const seed = `message/${message.id}`;
+            const picture = one?.message?.picture ? await this.album.show(seed, message.picture!.picture) : null;
+            const content: HostMessage = one?.message ? { ...one.message, picture, notes: one.notes } : null;
+            await this.put(writes, "message", seed, content);
+            // Looked at again once its picture has arrived.
+            if (this.album.waitsFor(name)) compared.delete(message.id);
           }
           for (const { player, persona, gone } of book.now.people) {
             if (!persona || gone) continue;
@@ -704,14 +758,23 @@ export class HostStore implements StoryStore {
       else if (content !== null) writes.push({ kind: "message", id, content: vault === shared.vault ? null : undefined });
     }
     const after = messages.some(({ id }) => id === from) ? from : null;
+    const seed = `story/${shared.vault}`;
+    const its = await this.withPicture(ids, story.picture);
+    const told = sharedStory(story, messages, { explicit, so_far }, { after, unseen: known.unseen }, its);
     const content: StoryRecord = {
-      story: sharedStory(story, messages, { explicit, so_far }, { after, unseen: known.unseen }, ids),
+      story: { ...told, picture: await this.album.show(seed, told.picture && story.picture) },
       services: await Promise.all((await this.agreed(story.readers)).map((one) => this.show(one))),
       wanted: await Promise.all(wanted.map((one) => this.show(one))),
       wants_explicit,
       off,
     };
-    await this.put(writes, "story", `story/${shared.vault}`, content);
+    await this.put(writes, "story", seed, content);
+  }
+
+  /** So that the engine says whether it may go along. Each record names it by an id of
+   * its own, or two of them would show that they have the same picture. */
+  private async withPicture(ids: Ids, own: string | null): Promise<Ids> {
+    return own === null ? ids : { ...ids, [own]: await this.nameFor(`picture/${own}`) };
   }
 
   private async put(writes: Write[], kind: Write["kind"], seed: string, content: unknown, only: string | null = null): Promise<void> {
@@ -723,7 +786,11 @@ export class HostStore implements StoryStore {
     if (known.state === "removed" || (known.state === "open" && isSame(known.content, content))) return;
     // What was locked with an old key can be taken away and no longer changed.
     const isOld = only === null && known.vault !== this.shared.vault;
-    if (!isOld) writes.push({ kind, seed, only, content });
+    if (!isOld) {
+      writes.push({ kind, seed, only, content });
+      const before = pictureOf(known.content);
+      if (content !== undefined && before && before !== pictureOf(content)) this.unnamed.push(before);
+    }
     else if (content === null || content === undefined) writes.push({ kind, seed, only, content: undefined });
   }
 }
@@ -736,6 +803,12 @@ function wordsOf(content: unknown): unknown {
   if (typeof content !== "object" || content === null) return content;
   const { name: _, ...words } = content as Partial<OthersMessage>;
   return words;
+}
+
+/** The id of the picture that a record of the host's names. */
+function pictureOf(content: unknown): string | undefined {
+  const { cast, story } = (content ?? {}) as Partial<CastRecord & StoryRecord>;
+  return shownIn(cast ?? story ?? content)?.id;
 }
 
 const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

@@ -112,6 +112,11 @@ export class RecordApi {
     return this.change(path, { ...post(body), ...(signal && { signal }) });
   }
 
+  /** The same for bytes that are not JSON. */
+  put(path: string, headers: Record<string, string>, body: Uint8Array<ArrayBuffer>): Promise<Response> {
+    return this.change(path, { method: "PUT", headers, body });
+  }
+
   /** Shows each key once. True if the server took any. */
   private async showKeys(): Promise<boolean> {
     let any = false;

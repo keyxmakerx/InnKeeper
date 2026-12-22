@@ -165,7 +165,7 @@ export class Desk {
       await shared.pull();
       if (this.isTaken(player)) throw new ApiError("conflict");
       // Before the server does it, so that no AI reads on without their yes.
-      const person: Person = { player, name, member, agreed, persona: null, gone: false };
+      const person: Person = { player, name, member, agreed, persona: null, portrait: null, gone: false };
       await book.change((now) => ({ ...now, people: [...now.people, person] }));
       try {
         // Whoever comes in now must not open what was written before.

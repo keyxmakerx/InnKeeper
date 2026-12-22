@@ -39,6 +39,17 @@ export function togetherApi(
     leave: (what) => tell("leave", what),
     erase: (who) => tell("erase", who),
     end: (story) => tell("end", { story }),
+    putPicture: async ({ story, id }, record, blob) => {
+      const headers = { "x-story-id": story, "x-picture-id": id, "x-record-id": record };
+      await api.put("/api/together/pictures", headers, blob);
+    },
+    getPicture: async (picture) => {
+      const response = await send("pictures/get", picture);
+      const bytes = await response.arrayBuffer().catch(() => undefined);
+      if (!bytes) throw new ApiError("offline");
+      return new Uint8Array(bytes);
+    },
+    removePicture: (picture) => tell("pictures/delete", picture),
   };
 }
 

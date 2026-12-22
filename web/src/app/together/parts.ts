@@ -24,10 +24,12 @@ import type { TogetherMessage } from "../../protocol/TogetherMessage";
 import type { TogetherNews } from "../../protocol/TogetherNews";
 import type { TogetherNotes } from "../../protocol/TogetherNotes";
 import type { TogetherPage } from "../../protocol/TogetherPage";
+import type { TogetherPicture } from "../../protocol/TogetherPicture";
 import type { TogetherPlayer } from "../../protocol/TogetherPlayer";
 import type { TogetherQuery } from "../../protocol/TogetherQuery";
 import type { TogetherStory } from "../../protocol/TogetherStory";
 import type { Data } from "../data";
+import type { together } from "../vault";
 
 /** The routes below `/api/together`. Throws `ApiError`. */
 export interface Server {
@@ -57,9 +59,23 @@ export interface Server {
   /** Deletes all that this person wrote, also for a while after they left. */
   erase(who: TogetherPlayer): Promise<void>;
   end(story: string): Promise<void>;
+  /** For a record of one's own that is there. `conflict`: another one has this id. */
+  putPicture(picture: TogetherPicture, record: string, blob: Uint8Array<ArrayBuffer>): Promise<void>;
+  getPicture(picture: TogetherPicture): Promise<Uint8Array>;
+  removePicture(picture: TogetherPicture): Promise<void>;
 }
 
 // What stands in the records
+
+/** A picture as a record names it, with the SHA-256 of its locked bytes. */
+export interface Shown {
+  id: string;
+  hash: string;
+  /** Of its own, if only one player and the host get the record. */
+  key?: together.StoryKey;
+}
+
+export type Pictured<T extends { picture: string | null }> = Omit<T, "picture"> & { picture: Shown | null };
 
 /** An AI service as the players see it. The host says so, and nobody can check it. */
 export interface ServiceShown {
@@ -84,7 +100,7 @@ export interface Invitation extends Agreed {
 
 /** The record `story`. */
 export interface StoryRecord {
-  story: TogetherStory;
+  story: Pictured<TogetherStory>;
   /** Those that read it now. */
   services: ServiceShown[];
   /** Those that the host would like to use, once everybody has said yes. */
@@ -97,7 +113,7 @@ export interface StoryRecord {
 
 /** A record `cast`. None if the host no longer shows them. */
 export interface CastRecord {
-  cast: TogetherCast;
+  cast: Pictured<TogetherCast>;
   /** Whose persona it is. None for a character. */
   player: string | null;
 }
@@ -105,7 +121,7 @@ export interface CastRecord {
 /** A record `message` of the host's. None if it is hidden, or another version was
  * picked: then only its place is left. The server reads `text`, `name`, `written_by`
  * and `picture` of one that somebody reports, and nothing else. */
-export type HostMessage = (TogetherMessage & { notes: TogetherNotes }) | null;
+export type HostMessage = (Pictured<TogetherMessage> & { notes: TogetherNotes }) | null;
 
 /** A record `message` of a player's. The name is their persona's, for a report. */
 export type OthersMessage = PlayerMessage & { name: string };

@@ -26,6 +26,16 @@ const inside = () => {
 };
 const personaOf = (name: string): Piece => ({ ...newPersona(name, `${name} wears a hat.`), age: 30 });
 
+/** A small picture with a comment in it, as a camera leaves one. */
+async function paint(name: string): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(40, 60);
+  const paper = canvas.getContext("2d")!;
+  paper.fillRect(0, 0, 40, 60);
+  const jpeg = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg" })).arrayBuffer());
+  const note = new TextEncoder().encode(`Taken by ${name}`);
+  return new Uint8Array([...jpeg.subarray(0, 2), 0xff, 0xfe, 0, note.length + 2, ...note, ...jpeg.subarray(2)]);
+}
+
 let data: Data;
 let book: Bookmark<HostBook> | Bookmark<PlayerBook>;
 let table: HostTable | PlayerTable;
@@ -93,7 +103,12 @@ const harness = {
   async ask(link: string, name: string): Promise<string> {
     const { vault } = inside();
     const server = togetherApi(vault);
-    book = await ask(data, server, vault, await readInvite(server, link), name, personaOf(name));
+    const persona = personaOf(name);
+    const draft = { id: persona.id, collection: "persona", parent: null } as const;
+    await data.save({ ...draft, content: persona });
+    const picture = await data.savePicture(persona.id, await paint(name));
+    await data.save({ ...draft, content: { ...persona, picture } });
+    book = await ask(data, server, vault, await readInvite(server, link), name, { ...persona, picture });
     return codeFor(book.now);
   },
   whereAt: () => whereAt(togetherApi(inside().vault), book as Bookmark<PlayerBook>),
@@ -117,6 +132,21 @@ const harness = {
   async texts(): Promise<string[]> {
     await story.open();
     return story.branch.map(({ name, text }: SavedMessage) => `${name}: ${text}`);
+  },
+  /** The size of each portrait of the others, and whether anything of the camera is left. */
+  async portraits(): Promise<Record<string, string>> {
+    const { store } = table as unknown as { store: Data };
+    const found: Record<string, string> = {};
+    await story.open();
+    for (const { piece } of story.saved!.cast) {
+      const item = await store.get<Piece>(piece);
+      if (item?.state !== "open" || !item.content.picture) continue;
+      const bytes = await store.loadPicture(item.content.picture);
+      const { width, height } = await createImageBitmap(new Blob([bytes]));
+      const isBare = !new TextDecoder().decode(bytes).includes("Taken by");
+      found[item.content.name] = `${width} x ${height}${isBare ? "" : " with a note"}`;
+    }
+    return found;
   },
   typing: () => table.typing(),
   wish: () => (table as PlayerTable).wish("talk"),

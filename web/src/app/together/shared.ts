@@ -6,7 +6,7 @@ import type { TogetherInfo } from "../../protocol/TogetherInfo";
 import type { TogetherNews } from "../../protocol/TogetherNews";
 import type { TogetherRecord } from "../../protocol/TogetherRecord";
 import type { TogetherWrite } from "../../protocol/TogetherWrite";
-import type { Server } from "./parts";
+import type { Server, Shown } from "./parts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
 export type Player = together.Player;
@@ -209,6 +209,12 @@ export class Shared {
   /** Whether something that others have is missing right before this message. */
   isGapBefore(id: string): boolean {
     return this.gaps.has(id);
+  }
+
+  /** Whether this one names another message before it than there is, and the next one
+   * fits again. */
+  isOdd(id: string): boolean {
+    return this.odd.has(id);
   }
 
   /** Whether something is missing that has no message after it. */
@@ -624,6 +630,38 @@ export class Shared {
     if (this.player === this.host || this.checkedAlone === this.sinceAlone) return;
     this.missingAlone = !(await this.followAlone(this.player, this.host)).isWhole;
     this.checkedAlone = this.sinceAlone;
+  }
+
+  // Pictures
+
+  /** Sends a picture for a record that is there, and says how the record names it. If
+   * `alone`, it gets a key of its own, because the story's opens it for everybody. */
+  async putPicture(record: string, id: string, picture: Uint8Array, alone: boolean): Promise<Shown> {
+    const key = alone ? together.newStoryKey() : undefined;
+    const vault = key ? await together.openStory(key, this.own) : this.chapters.at(-1)!.vault;
+    const { blob, hash } = await together.sealSharedPicture(vault, id, picture);
+    const at = { story: this.seat.story, id };
+    try {
+      await this.server.putPicture(at, record, blob);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== "conflict") throw error;
+      // From a try that broke off, so nothing names it yet.
+      await this.server.removePicture(at);
+      await this.server.putPicture(at, record, blob);
+    }
+    return { id, hash, ...(key && { key }) };
+  }
+
+  /** `vault`: of the record that names it. */
+  async getPicture({ id, hash, key }: Shown, vault: string | undefined): Promise<Bytes> {
+    const opened = key ? await together.openStory(key, this.own) : this.chapters.find((one) => one.key.vault === vault)?.vault;
+    if (!opened) throw new ApiError("not_found");
+    return together.openSharedPicture(opened, id, hash, await this.server.getPicture({ story: this.seat.story, id }));
+  }
+
+  /** Those that nothing names any more. One that stays behind goes with its record. */
+  async removePictures(ids: Iterable<string>): Promise<void> {
+    for (const id of ids) await this.server.removePicture({ story: this.seat.story, id }).catch(isExpected);
   }
 
   // Keys, for the host

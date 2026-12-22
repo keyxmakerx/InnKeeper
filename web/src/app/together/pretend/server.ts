@@ -39,6 +39,7 @@ interface Kept {
   asks: (JoinAsk & { account: string })[];
   /** Newest state of each, by id. */
   records: Map<string, Row>;
+  pictures: Map<string, { record: string; author: string; blob: Uint8Array }>;
   /** The numbers of what everybody gets, and of what the host gets for one player. */
   seq: number;
   hostSeq: number;
@@ -73,6 +74,9 @@ export class PretendServer {
   /** Changes that an account is not told of. */
   hide: (account: string, record: TogetherRecord) => TogetherRecord | undefined = (_account, record) => record;
 
+  /** A call that is carried out, and whose answer never arrives. Only once. */
+  loses: string | undefined;
+
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly page = 3) {}
@@ -90,6 +94,10 @@ export class PretendServer {
       const done = this.queue.then(answer);
       this.queue = done.catch(() => undefined);
       const given = structuredClone(await done);
+      if (this.loses === name) {
+        this.loses = undefined;
+        throw new ApiError("offline");
+      }
       this.given.push({ account, what: given });
       return given;
     };
@@ -149,7 +157,11 @@ export class PretendServer {
       if (story.state === "open") story.state = "waits_for_host";
       this.tell(story);
     };
+    const dropPictures = (story: Kept, which: (one: { record: string; author: string }) => boolean) => {
+      for (const [id, one] of story.pictures) if (which(one)) story.pictures.delete(id);
+    };
     const erase = (story: Kept, player: string) => {
+      dropPictures(story, ({ author }) => author === player);
       for (const one of story.records.values()) {
         if (one.author !== player || one.blob === null || one.removed) continue;
         story.records.set(one.id, { ...one, blob: null, forHost: null, version: one.version + 1, ...next(story, one.only) });
@@ -173,6 +185,7 @@ export class PretendServer {
         place: known?.place ?? place, seq, hostSeq, removed: one.removes, hash: await hashOf(one.blob),
         blob: one.blob, forHost: one.for_host, vault: known ? known.vault : one.only === null ? story.vault : null,
       });
+      if (one.removes) dropPictures(story, ({ record }) => record === one.id);
       if (one.kind === "message" && !known) story.lastMessage = place;
     };
     const mayWrite = ({ kind, only }: TogetherWrite, mine: Seat, isHost: boolean): boolean => {
@@ -207,6 +220,7 @@ export class PretendServer {
             links: [],
             asks: [],
             records: new Map(),
+            pictures: new Map(),
             seq: 0,
             hostSeq: 0,
             lastMessage: 0,
@@ -354,6 +368,33 @@ export class PretendServer {
           cutOff(story, mine.player);
         }),
       erase: ({ story: id, player }) => call("erase", { id, player }, () => erase(seat(id).story, player)),
+      putPicture: ({ story: id, id: picture }, record, blob) =>
+        call("putPicture", { id, picture, record, blob: toBase64(blob) }, async () => {
+          const { story, seat: mine } = seat(id);
+          const known = story.records.get(record);
+          if (story.state !== "open") throw new ApiError("story_closed");
+          if (!known) throw new ApiError("not_found");
+          if (known.author !== mine.player) throw new ApiError("forbidden");
+          if (known.removed || known.blob === null) throw new ApiError("conflict");
+          if (known.only === null && (await vaultOf(blob)) !== story.vault) throw new ApiError("story_closed");
+          const there = story.pictures.get(picture);
+          if (there && toBase64(there.blob) !== toBase64(blob)) throw new ApiError("conflict");
+          story.pictures.set(picture, { record, author: mine.player, blob });
+        }),
+      getPicture: ({ story: id, id: picture }) =>
+        call("getPicture", { id, picture }, () => {
+          const { story, seat: mine, isHost } = seat(id);
+          const there = story.pictures.get(picture);
+          const of = there && story.records.get(there.record);
+          const may = of && (of.only === null ? mine.handed.some(({ vault }) => vault === of.vault) : of.only === mine.player);
+          if (!there || !(isHost || may)) throw new ApiError("not_found");
+          return there.blob;
+        }),
+      removePicture: ({ story: id, id: picture }) =>
+        call("removePicture", { id, picture }, () => {
+          const { story, seat: mine, isHost } = seat(id);
+          if (isHost || story.pictures.get(picture)?.author === mine.player) story.pictures.delete(picture);
+        }),
       end: (id) =>
         call("end", id, () => {
           const story = asHost(id);

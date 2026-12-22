@@ -6,8 +6,8 @@ import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { isDeleted, isPerson } from "../chat/story.svelte";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
+import { Album, type Draw, drawAnew, shownIn, withPictureId } from "./album";
 import type { Bookmark, PlayerBook } from "./book";
-import type { TogetherCast } from "../../protocol/TogetherCast";
 import type { TogetherNotes } from "../../protocol/TogetherNotes";
 import type { Agreed, CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, StoryRecord, StoryStore } from "./parts";
 import type { Entry, Shared, Write } from "./shared";
@@ -17,8 +17,10 @@ export interface Trouble {
   /** The message it comes after. None if it is the first. */
   after: string | null;
   /** `gap`: others have something here that never arrived. `gone`: the server no
-   * longer has it, and nobody has said yet that it was taken away. */
-  what: "gap" | "unreadable" | "gone";
+   * longer has it, and nobody has said yet that it was taken away. `odd`: the message
+   * itself is there and does not fit. `alone`: of what the host writes for this
+   * player only. */
+  what: "gap" | "unreadable" | "gone" | "odd" | "alone";
   /** Whose it is, if that is known. */
   name: string | undefined;
 }
@@ -39,12 +41,15 @@ export class PlayerStore implements StoryStore {
   private readonly listeners = new Set<(changes: Change[]) => void>();
   private readonly stop: (() => void)[];
   private people: readonly CastRecord[] = [];
+  private readonly album: Album;
 
   constructor(
-    private readonly data: Pick<Data, "problem" | "subscribe">,
+    private readonly data: Pick<Data, "problem" | "subscribe" | "loadPicture">,
     private readonly book: Bookmark<PlayerBook>,
     private readonly shared: Shared,
+    private readonly draw: Draw = drawAnew,
   ) {
+    this.album = new Album(shared, (own) => data.loadPicture(own), draw);
     this.stop = [
       shared.subscribe(() => this.look()),
       data.subscribe(() => {
@@ -99,9 +104,18 @@ export class PlayerStore implements StoryStore {
   conflicts = async () => [];
   sync = () => this.shared.pull();
   savePicture = async (): Promise<string> => refuse();
-  loadPicture = async (): Promise<Uint8Array<ArrayBuffer>> => Promise.reject(new ApiError("not_found"));
   removePicture = async (): Promise<void> => refuse();
   keepPictures = async (): Promise<void> => {};
+
+  async loadPicture(id: string): Promise<Uint8Array<ArrayBuffer>> {
+    for (const { state, vault, content } of (["message", "cast", "story"] as const).flatMap((kind) => this.shared.all(kind))) {
+      if (state !== "open" || content === null) continue;
+      const { cast, story } = content as Partial<CastRecord & StoryRecord>;
+      const shown = shownIn(cast ?? story ?? content);
+      if (shown?.id === id) return (await this.draw(await this.shared.getPicture(shown, vault))) as Uint8Array<ArrayBuffer>;
+    }
+    return this.data.loadPicture(id);
+  }
 
   /** Makes a story out of the records that are here now. */
   private look(): void {
@@ -158,16 +172,19 @@ export class PlayerStore implements StoryStore {
       made.set(id, known);
       next.set(id, this.item("message", id, known.message, this.id));
       after = id;
+      if (shared.isOdd(id)) troubles.push({ after, what: "odd", name: undefined });
     }
     if (shared.isCut) troubles.push({ after, what: "gap", name: undefined });
+    if (shared.isAloneCut) troubles.push({ after, what: "alone", name: undefined });
 
     let view: ReturnType<typeof viewStory>;
     try {
-      const cast = people.map((one) => one.cast);
-      view = viewStory({ id: this.id, story: record.story, cast, playing: mine, persona: this.persona(), newest: after });
+      const cast = people.map((one) => withPictureId(one.cast));
+      const persona = this.persona(this.book.now.persona.picture);
+      view = viewStory({ id: this.id, story: withPictureId(record.story), cast, playing: mine, persona, newest: after });
     } catch (error) {
       // The host's browser has sent something that no story can be made of.
-      if (!(error instanceof EngineError)) throw error;
+      if (!(error instanceof EngineError || error instanceof TypeError)) throw error;
       this.troubles = [{ after: null, what: "unreadable", name: undefined }];
       this.tell([]);
       return;
@@ -187,9 +204,9 @@ export class PlayerStore implements StoryStore {
     this.tell(changes);
   }
 
-  private persona() {
+  private persona(picture: string | null) {
     const { persona, agreed } = this.book.now;
-    return personaToSend(persona, null, agreed.explicit);
+    return personaToSend(persona, picture, agreed.explicit);
   }
 
   private item<T>(collection: Item["collection"], id: string, content: T, parent: string | null = null): Item<T> {
@@ -239,15 +256,23 @@ export class PlayerStore implements StoryStore {
 
   /** Brings the persona and what the player has said yes to. Only the host gets them. */
   async bring(): Promise<void> {
-    const { shared } = this;
-    const { agreed } = this.book.now;
+    const { shared, album } = this;
+    const { agreed, persona } = this.book.now;
     const only = shared.player;
-    const writes: Write[] = [];
-    for (const [kind, content] of [["persona", this.persona()], ["yes", agreed]] as const) {
-      const known = shared.get(await shared.idOf(kind));
-      if (!known || !isSame(known.content, content)) writes.push({ kind, seed: kind, only, content });
-    }
-    await shared.write(writes);
+    const old = shownIn(shared.get(await shared.idOf("persona"))?.content);
+    const write = async () => {
+      const picture = await album.show("persona", persona.picture, true);
+      const writes: Write[] = [];
+      for (const [kind, content] of [["persona", { ...this.persona(null), picture }], ["yes", agreed]] as const) {
+        const known = shared.get(await shared.idOf(kind));
+        if (!known || !isSame(known.content, content)) writes.push({ kind, seed: kind, only, content });
+      }
+      await shared.write(writes);
+      return picture;
+    };
+    let picture = await write();
+    if (await album.send()) picture = await write();
+    if (old && old.id !== picture?.id) await shared.removePictures([old.id]);
   }
 
   /** Says yes to what the host has asked. */
@@ -262,12 +287,12 @@ const asHosts = (content: unknown, arrived: Arrived, secret: SecretRecord["ledge
   const { from } = message;
   // The host cannot speak as somebody else's persona.
   if (typeof from === "object" && "persona" in from && !hosts.includes(from.persona)) throw new TypeError("Not the host's");
-  return withNotes(viewMessage(message, arrived), notes, secret);
+  return withNotes(viewMessage(withPictureId(message), arrived), notes, secret);
 };
 
 function asPlayers(
   content: unknown,
-  by: TogetherCast | undefined,
+  by: CastRecord["cast"] | undefined,
   author: string,
   arrived: Arrived,
   everybody: string[],
