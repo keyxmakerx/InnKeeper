@@ -8,6 +8,8 @@
     sections: SectionValue[];
     /** Leave out where no assistant can be used. */
     adjust?: Adjust;
+    /** One line above the wishes: which AI will read the section, and a way to pick another. */
+    asks?: Snippet<[section: SectionValue]>;
     /** Who can be chosen to read a section. "character" fits only where there is one. */
     readers?: readonly Reader[];
     /** Who reads a new section. By default the narrowest: the user decides what everyone may know. */
@@ -23,6 +25,7 @@
   let {
     sections = $bindable(),
     adjust,
+    asks,
     readers = everyReader,
     start = "character",
     limit = Infinity,
@@ -85,6 +88,7 @@
         <SectionField
           {section}
           {adjust}
+          {asks}
           {readers}
           first={index === 0}
           last={index === sections.length - 1}

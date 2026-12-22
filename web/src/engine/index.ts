@@ -8,13 +8,18 @@ import type { Aim } from "./types/Aim";
 import type { Audience } from "../protocol/Audience";
 import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
+import type { Direction } from "./types/Direction";
+import type { DirectorQuestion } from "./types/DirectorQuestion";
+import type { Copied } from "./types/Copied";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
+import type { KeptBack } from "./types/KeptBack";
 import type { Lorebook } from "./types/Lorebook";
 import type { MessageReader } from "../protocol/MessageReader";
 import type { ModelChoice } from "./types/ModelChoice";
 import type { ModelRef } from "../protocol/ModelRef";
 import type { ModelSettings } from "./types/ModelSettings";
+import type { PictureQuestion } from "./types/PictureQuestion";
 import type { Prompt } from "./types/Prompt";
 import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
@@ -25,11 +30,17 @@ import type { NextTurn } from "./types/NextTurn";
 import type { ReplyEnd } from "./types/ReplyEnd";
 import type { Over } from "./types/Over";
 import type { Stretch } from "./types/Stretch";
+import type { TurnSettings } from "./types/TurnSettings";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
+import type { Tuning } from "../protocol/Tuning";
+import type { Kind } from "../protocol/Kind";
+import type { PublicStory } from "../protocol/PublicStory";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
+import type { Piece } from "../protocol/Piece";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
+import type { SceneDirector } from "../protocol/SceneDirector";
 
 export { EngineError, type EngineProblem } from "./call";
 
@@ -68,9 +79,33 @@ export const importChat = (file: Uint8Array) =>
 export const sceneFor = (story: Story, voice: Audience) =>
   answer<Roleplay | null>(() => core.sceneFor(json(story), json(voice)));
 
+/**
+ * What `sceneFor` left out for a voice and why, by the ids of the pieces and their
+ * sections. For "What will be sent", beside the prompt's `parts`. Only for the
+ * screen: it can name what the model must not know.
+ */
+export const keptBack = (story: Story, voice: Audience) =>
+  answer<KeptBack[]>(() => core.keptBack(json(story), json(voice)));
+
 /** The models set for a voice, for `chooseModel`. `user` is the user's default. */
 export const modelsFor = (roleplay: SavedRoleplay, voice: Audience, user: ModelRef | null) =>
   answer<ModelSettings>(() => core.modelsFor(json(roleplay), json(voice), json(user)));
+
+/**
+ * Temperature and the like for a turn, how much to send, and where each comes from.
+ * `own` are the user's settings for the chosen model, `context` how much it reads,
+ * or null if it does not say. Put the prompt's stop words behind those in `params`,
+ * because a service may take only the first few.
+ */
+export const settingsFor = (
+  roleplay: SavedRoleplay,
+  voice: Audience,
+  own: Tuning | null,
+  context: number | null,
+) =>
+  answer<TurnSettings>(() =>
+    core.settingsFor(json(roleplay), json(voice), json(own), context ?? undefined),
+  );
 
 /**
  * Who speaks now, or why nobody does. Call it again after every reply, with the
@@ -86,7 +121,8 @@ export const nextTurn = (
 /**
  * Whether the last reply was over, by what `nextTurn` got as `said`: the user is
  * next, or nobody. Keep it, and give it as `waited` in the stretch once one more
- * reply has come. Null if it goes on.
+ * reply has come. If it was `rest`, that reply's number in the stretch then goes
+ * into `rested` too, which stays until a later one takes its place. Null if it goes on.
  */
 export const cameOut = (scene: Roleplay, said: string | null) =>
   said === null ? null : answer<Over | null>(() => core.cameOut(json(scene), said));
@@ -143,7 +179,40 @@ export const askWhoIsNext = (
 export const readWhoIsNext = (question: NextQuestion, reply: string): string | null =>
   run(() => core.readWhoIsNext(json(question), reply)) ?? null;
 
-/** Members off stage whom the last message calls for. */
+/**
+ * What to ask the small AI that directs the scene, if the roleplay has one: a
+ * model that only chooses. Ask it after a reply that stands, during the pause, with
+ * the `next` that `readReply` found as `said`. After the user's own message it is only asked
+ * whether to remember that, and no reply waits for it. Null if there is nothing
+ * to ask.
+ *
+ * `state` and `questions` are sent as they are. If the answer comes in time,
+ * `nextTurn` takes its `said`, unless that is null, and `askWhoIsNext` is not needed.
+ */
+export const askTheDirector = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null,
+  director: SceneDirector,
+) =>
+  answer<DirectorQuestion | null>(() =>
+    core.askTheDirector(json(scene), json(turns), json(stretch), said, json(director)),
+  );
+
+/** `answers` holds one list for each question, as `decide` gives them. */
+export const readTheDirector = (question: DirectorQuestion, answers: (number[] | null)[]) =>
+  answer<Direction>(() => core.readTheDirector(json(question), json(answers)));
+
+/**
+ * Members off stage whom the last message calls for, by name or because it came
+ * to their lore. Offer to bring in those of the second kind, and do not bring them
+ * in by themselves. Only for the user's screen.
+ */
+export const arrivalsIn = (story: Story) =>
+  answer<Arrival[]>(() => core.arrivalsIn(json(story)));
+
+/** The same for a scene of cards. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
 
 export const chooseModel = (settings: ModelSettings, available: ModelRef[]) =>
@@ -220,8 +289,47 @@ export function readReply(scene: Roleplay, speaker: Speaker) {
 export const tidyReply = (reply: string, speaker: string, others: string[]) =>
   core.tidyReply(reply, speaker, others);
 
+/**
+ * Asks an AI to describe the newest moment of a story for a picture. Send it only to
+ * a service that may already read the story. Show the user what `readDescription`
+ * finds and let them change it before a picture service gets it.
+ *
+ * `intimate` only if the user has switched that on for this picture. Throws
+ * `{ age_needed: ids }` if somebody there has no stated age of 18 or over, and
+ * "nothing_to_show" if there is nothing that everyone may know.
+ */
+export const pictureOfTheMoment = (story: Story, intimate: boolean) =>
+  answer<PictureQuestion>(() => core.pictureOfTheMoment(json(story), intimate));
+
+/** The same for where the story is now, without people. For a background. */
+export const pictureOfThePlace = (story: Story) =>
+  answer<PictureQuestion>(() => core.pictureOfThePlace(json(story)));
+
+/** The same for a portrait, or a picture of a place or a thing. */
+export const pictureOfAPiece = (piece: Piece, intimate: boolean) =>
+  answer<PictureQuestion>(() => core.pictureOfAPiece(json(piece), intimate));
+
+/** Null if the answer holds no description. */
+export const readDescription = (reply: string) => core.readDescription(reply) ?? null;
+
 /** Fills in `{{user}}` and the like, for a greeting that becomes a message. */
 export const fillPlaceholders = (text: string, char: string, user: string, chatSeed: number) =>
   core.fillPlaceholders(text, char, user, chatSeed);
 
 export const estimateTokens = (text: string) => core.estimateTokens(text);
+
+/** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
+export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));
+
+/** Throws if a published item breaks a rule. `pictures` is how many come with it. */
+export const checkStory = (story: PublicStory, explicit: boolean, pictures: number) =>
+  run(() => core.checkStory(json(story), explicit, pictures));
+
+/**
+ * A copy of the user's own, with new ids. Only for an item that has passed
+ * `checkStory`. `creator` is the pen name, and `kinds` are the user's own.
+ */
+export const copyStory = (story: PublicStory, creator: string, kinds: Kind[]) =>
+  answer<Copied>(() =>
+    core.copyStory(json(story), creator, json(kinds), () => crypto.randomUUID()),
+  );

@@ -121,6 +121,8 @@ pub enum StoryPart {
     Message,
     Ledger,
     Memory,
+    Settings,
+    Nudges,
 }
 
 /// Why a story cannot be saved or published. Never quotes it.

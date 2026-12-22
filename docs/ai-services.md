@@ -48,6 +48,25 @@ and xAI we also checked that the page may read the answer to a wrong key. Local
 programs have to be told the address of this site first, such as with
 `OLLAMA_ORIGINS`.
 
+## A user's own services
+
+`Models` (`web/src/app/ai/mine.svelte.ts`) holds every model a person can use, and
+`AiPage.svelte` is the screen for it. Each service is one `provider` record with
+its address, key and the models the person picked. The default model is in a
+`settings` record of its own.
+
+- The id of the record is the service's name in a roleplay's list. A changed address
+  or kind makes a new record, so the app asks again.
+- `ModelRef::service` is what `readerOf` gives: a `ServiceRef`.
+- A default that is gone is asked for again. It is never replaced by itself.
+- OpenRouter's usual list of models is public and says nothing about the key, so we
+  ask for `/models/user`, which needs it.
+
+- Answers are limited as on our server: 64 KB for a failure, 8 MB and one minute for
+  the list of models, 15 minutes for a reply.
+- **Ollama with its MLX engine**, so on a Mac, keeps conversations on disk for
+  24 hours. `OLLAMA_KV_CACHE_DISK_SIZE=0` turns that off, and the form says so.
+
 ## Errors
 
 People see a service's own words only for their own services. For a global one

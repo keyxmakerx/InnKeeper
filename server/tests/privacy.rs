@@ -19,11 +19,17 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, blob, inn, key, service, set_up_admin, sign_up_body, totp, user,
+    Browser, Inn, ORIGIN, blob, inn, key,
+    passkey::{self, SoftPasskey},
+    post::Post,
+    service, set_up_admin, sign_up_body, totp, user,
 };
 use http_body_util::BodyExt;
 use inn_protocol::SEALED_OVERHEAD;
-use innkeeper_server::auth::{admin, invites};
+use innkeeper_server::{
+    auth::{admin, invites},
+    logging,
+};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -64,12 +70,7 @@ impl Write for Captured {
 async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     let log = Captured::default();
     let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .finish();
-    tracing::subscriber::set_global_default(subscriber).unwrap();
+    logging::start(move || writer.clone());
 
     let inn = inn(false).await;
     for path in ["/api/health", "/api", "/admin/api", "/admin", ""] {
@@ -158,6 +159,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     library_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
     real_admin_calls(&inn).await;
+    let tokens = use_email(&inn).await;
 
     // The record store, as a signed-in user. Text that skipped the vault must be
     // turned away, and ids must stay out of the log.
@@ -278,7 +280,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     assert!(logged.contains("an AI service failed"));
     // Not even that a service refused a chat for its content.
     assert!(!logged.to_lowercase().contains("refused"));
-    for mark in [
+    let marks = [
         MARK,
         EMAIL_MARK,
         PROOF_MARK,
@@ -287,7 +289,8 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         PUBLIC_MARK,
         &ids,
         &id.simple().to_string(),
-    ] {
+    ];
+    for mark in marks.into_iter().chain(tokens.iter().map(String::as_str)) {
         common::leaks::assert_absent("the log", logged.as_bytes(), mark);
     }
     common::routes::assert_all_answered(&logged);
@@ -305,7 +308,9 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         let bytes = fs::read(&path).unwrap();
         // An email may be stored. What someone writes may not, and neither may
         // the half of a password that signs in, or a visitor's address.
-        for mark in [MARK, PROOF_MARK, SERVICE_KEY, ADDRESS] {
+        // Links from emails are stored only as hashes.
+        let marks = [MARK, PROOF_MARK, SERVICE_KEY, ADDRESS];
+        for mark in marks.into_iter().chain(tokens.iter().map(String::as_str)) {
             common::leaks::assert_absent(&path.display().to_string(), &bytes, mark);
         }
     }
@@ -320,7 +325,7 @@ fn from_afar(mut browser: Browser) -> Browser {
 /// Every accounts route that reads a body, with the mark in each field.
 async fn refused_account_calls(browser: &mut Browser) {
     let marked = json!({
-        "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
+        "ticket": MARK, "credential": { "id": MARK }, "passkey": MARK, "token": MARK, "up_to": MARK, "allowed": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
         "trust_device": MARK, "keys": MARK,
         "key": { "id": MARK, "vault": MARK, "kind": MARK, "blob": MARK },
         "password": { "kdf": MARK, "salt": MARK, "proof": MARK },
@@ -334,6 +339,24 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/confirm/password",
         "/api/auth/recovery/change",
         "/api/auth/sessions/end",
+        "/api/auth/second-factor",
+        "/api/auth/authenticator/finish",
+        "/api/auth/passkey/join/start",
+        "/api/auth/passkey/join/made",
+        "/api/auth/passkey/sign-in",
+        "/api/auth/passkeys/add/finish",
+        "/api/auth/passkeys/key",
+        "/api/auth/passkeys/remove",
+        "/api/auth/confirm/passkey",
+        "/api/auth/email/start",
+        "/api/auth/email/check",
+        "/api/auth/email/confirm",
+        "/api/auth/reset/request",
+        "/api/auth/reset/check",
+        "/api/auth/reset/finish",
+        "/api/auth/reset/allow",
+        "/api/auth/start-fresh",
+        "/api/auth/notices/read",
     ] {
         let status = browser.post(path, marked.clone()).await.0;
         assert!((400..500).contains(&status), "{path}");
@@ -400,6 +423,18 @@ async fn real_account_calls(inn: &Inn) {
         "key": key("password", vault, 6),
     });
     post(&mut browser, "password/change", change).await;
+
+    let start = post(&mut browser, "authenticator/start", json!({})).await;
+    let secret = start["secret"].as_str().unwrap();
+    let finish = json!({ "ticket": start["ticket"], "code": totp(secret, 0) });
+    let on = post(&mut browser, "authenticator/finish", finish).await;
+    let answer = post(&mut other, "password/sign-in", sign_in.clone()).await;
+    let backup = &on["backup_codes"][0];
+    let code = json!({ "ticket": answer["ticket"], "code": backup });
+    post(&mut other, "second-factor", code).await;
+    post(&mut browser, "authenticator/stop", json!({})).await;
+    use_passkeys(&mut browser, vault).await;
+    join_with_a_passkey(inn).await;
     post(&mut browser, "sign-out", json!({})).await;
 
     // A wrong password and a taken email take other paths through the code.
@@ -500,12 +535,17 @@ async fn refused_admin_calls(desk: &mut Browser) {
         "confirm",
         "notices/read",
         "admins/remove",
+        "passkey/sign-in",
+        "passkeys/add/finish",
+        "passkeys/remove",
+        "confirm/passkey",
     ] {
         // The second email gets further before it is refused.
         for email in [MARK, "nobody@desk.example"] {
             let body = json!({
                 "code": MARK, "email": email, "password": format!("{MARK}-password"),
-                "totp": MARK, "up_to": MARK,
+                "totp": MARK, "up_to": MARK, "ticket": MARK, "credential": { "id": MARK },
+                "id": MARK,
             });
             let path = format!("/admin/api/auth/{route}");
             let status = desk.post(&path, body).await.0;
@@ -544,6 +584,22 @@ async fn real_admin_calls(inn: &Inn) {
     let confirm = json!({ "password": password, "totp": totp(secret, 30) });
     post(&mut desk, "confirm", confirm).await;
     post(&mut desk, "notices/read", json!({ "up_to": 0 })).await;
+    let mut passkey = SoftPasskey::admin(1);
+    let start = post(&mut desk, "passkeys/add/start", json!({})).await;
+    let credential = passkey.create(&start["options"]);
+    let add = json!({ "ticket": start["ticket"], "credential": credential });
+    let path = "/admin/api/auth/passkeys/add/finish";
+    refused_passkey(&mut desk, path, &add).await;
+    let id = post(&mut desk, "passkeys/add/finish", add).await["id"].clone();
+    assert_eq!(desk.get("/admin/api/auth/passkeys").await.0, 200);
+    for route in ["passkey/sign-in", "confirm/passkey"] {
+        let start = post(&mut desk, &format!("{route}/start"), json!({})).await;
+        let credential = passkey.get(&start["options"]);
+        let answer = json!({ "ticket": start["ticket"], "credential": credential });
+        refused_passkey(&mut desk, &format!("/admin/api/auth/{route}"), &answer).await;
+        post(&mut desk, route, answer).await;
+    }
+    post(&mut desk, "passkeys/remove", json!({ "id": id })).await;
     post(&mut desk, "sign-out", json!({})).await;
 
     // Codes work once, so let the last one work again.
@@ -560,7 +616,7 @@ async fn real_admin_calls(inn: &Inn) {
     let mut admins = admins.as_array().unwrap().iter();
     let other = admins.find(|a| a["you"] == false).unwrap();
     post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
-    use_people(&mut desk).await;
+    use_people(inn, &mut desk).await;
     use_services(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
     post(&mut desk, "password/change", change).await;
@@ -625,12 +681,17 @@ async fn use_services(desk: &mut Browser) {
 
 /// Invites and users, with marks in the note and in the user's email. The
 /// link's secret must not reach the log either.
-async fn use_people(desk: &mut Browser) {
+async fn use_people(inn: &Inn, desk: &mut Browser) {
     let long = json!({ "note": MARK.repeat(4) });
     for (path, body) in [
         ("invites", long),
         ("invites", json!({ "note": [MARK] })),
         ("invites/cancel", json!({ "id": MARK })),
+        ("users/switch", json!({ "id": MARK, "off": MARK })),
+        ("users/remove", json!({ "id": MARK })),
+        ("users/remove-codes", json!({ "id": MARK })),
+        ("allowances/tokens", json!({ "user": MARK, "daily": MARK })),
+        ("allowances/tokens/clear", json!({ "id": MARK })),
     ] {
         let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
         assert_eq!(status, 400, "{path}");
@@ -643,7 +704,177 @@ async fn use_people(desk: &mut Browser) {
     let cancel = json!({ "id": open[0]["id"], "note": MARK });
     let status = desk.post("/admin/api/invites/cancel", cancel).await.0;
     assert_eq!(status, 204);
+    sqlx::query("INSERT INTO authenticators SELECT id, x'00', 0 FROM users LIMIT 1")
+        .execute(&inn.db)
+        .await
+        .unwrap();
     let (status, users) = desk.get("/admin/api/users").await;
     assert_eq!(status, 200);
     assert!(users.to_string().contains(EMAIL_MARK));
+    let users = users.as_array().unwrap();
+    let id = &users.iter().find(|u| u["authenticator"] == true).unwrap()["id"];
+    let own = json!({ "user": id, "daily": 5, "note": MARK });
+    for (path, body) in [("tokens", own), ("tokens/clear", json!({ "id": id }))] {
+        let path = format!("/admin/api/allowances/{path}");
+        assert_eq!(desk.post(&path, body).await.0, 204, "{path}");
+    }
+    assert_eq!(desk.get("/admin/api/allowances").await.0, 200);
+    for (path, body) in [
+        ("switch", json!({ "id": id, "off": true, "note": MARK })),
+        ("switch", json!({ "id": id, "off": false, "note": MARK })),
+        ("remove-codes", json!({ "id": id, "note": MARK })),
+        ("remove", json!({ "id": id, "note": MARK })),
+    ] {
+        let path = format!("/admin/api/users/{path}");
+        assert_eq!(desk.post(&path, body).await.0, 204, "{path}");
+    }
+}
+
+/// Joining with only a passkey.
+async fn join_with_a_passkey(inn: &Inn) {
+    let mut browser = from_afar(Browser::new(inn));
+    let email = format!("{EMAIL_MARK}-only@inn.example");
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let mut passkey = SoftPasskey::new(9);
+    let join = json!({ "invite": invite.expose(), "email": email });
+    let start = account_call(&mut browser, "passkey/join/start", join).await;
+    let credential = passkey.create(&start["options"]);
+    let made = json!({ "ticket": start["ticket"], "credential": credential });
+    refused_passkey(&mut browser, "/api/auth/passkey/join/made", &made).await;
+    let ask = account_call(&mut browser, "passkey/join/made", made).await;
+    let vault = Uuid::new_v4();
+    let mut sign_up = sign_up_body(invite.expose(), &email);
+    sign_up["password"] = Value::Null;
+    sign_up["keys"] = json!([key("passkey", vault, 2), key("recovery", vault, 3)]);
+    sign_up["passkey"] = json!({
+        "ticket": ask["ticket"], "credential": passkey.get(&ask["options"]), "note": MARK,
+    });
+    refused_passkey(&mut browser, "/api/auth/sign-up", &sign_up).await;
+    account_call(&mut browser, "sign-up", sign_up).await;
+}
+
+/// Every route that has to do with email used for real, with a mail server that
+/// quotes the address when it refuses one. Returns the secrets from the links.
+async fn use_email(inn: &Inn) -> Vec<String> {
+    let mut mail = Post::open().await;
+    let mut desk = Browser::admin(inn);
+    let full = format!("full-{EMAIL_MARK}@desk.example");
+    set_up_admin(inn, &mut desk, &full).await;
+    let mut save = json!({
+        "settings": {
+            "host": "smtp.post.example", "port": 465, "security": "tls",
+            "username": EMAIL_MARK, "sender": "post@inn.example",
+        },
+        "password": PROOF_MARK, "note": MARK,
+    });
+    for (field, value) in [("host", "a host with spaces"), ("sender", MARK)] {
+        let mut bad = save.clone();
+        bad["settings"][field] = value.into();
+        assert_eq!(desk.post("/admin/api/mail/save", bad).await.0, 400);
+    }
+    let bad = json!({ "settings": MARK, "password": MARK });
+    assert_eq!(desk.post("/admin/api/mail/save", bad).await.0, 400);
+    assert_eq!(desk.post("/admin/api/mail/save", save.clone()).await.0, 204);
+    save["settings"] = mail.settings()["settings"].clone();
+    save["password"] = Value::Null;
+    assert_eq!(desk.post("/admin/api/mail/save", save).await.0, 204);
+    assert_eq!(desk.get("/admin/api/mail/settings").await.0, 200);
+    let refused = desk.post("/admin/api/mail/test", json!({})).await;
+    assert_eq!(refused, (200, json!({ "result": "refused" })));
+
+    let email = format!("{EMAIL_MARK}@post.example");
+    let mut browser = from_afar(Browser::new(inn));
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let body = sign_up_body(invite.expose(), &email);
+    assert_eq!(browser.post("/api/auth/sign-up", body).await.0, 200);
+    account_call(&mut browser, "email/start", json!({ "email": email })).await;
+    let confirm = mail.next().await.token();
+    account_call(&mut browser, "email/check", json!({ "token": confirm })).await;
+    account_call(&mut browser, "email/confirm", json!({ "token": confirm })).await;
+    account_call(&mut browser, "reset/request", json!({ "email": email })).await;
+    let reset = mail.next().await.token();
+    account_call(&mut browser, "reset/check", json!({ "token": reset })).await;
+    let mut proof = PROOF_MARK.as_bytes().to_vec();
+    proof.resize(32, 0);
+    let password = json!({ "kdf": 1, "salt": blob(8, 16), "proof": BASE64_STANDARD.encode(proof) });
+    let finish = json!({
+        "token": reset, "password": password, "code": null, "trust_device": false,
+    });
+    account_call(&mut browser, "reset/finish", finish).await;
+    mail.next().await;
+    let vault = Uuid::new_v4();
+    let fresh = json!({
+        "password": password, "keys": [key("password", vault, 2), key("recovery", vault, 3)],
+    });
+    account_call(&mut browser, "start-fresh", fresh).await;
+    account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
+    account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;
+    assert_eq!(browser.get("/api/auth/notices").await.0, 200);
+    let removed = desk.post("/admin/api/mail/remove", json!({})).await.0;
+    assert_eq!(removed, 204);
+    vec![confirm, reset]
+}
+
+/// Sends a passkey's answer with marked text where its data belongs. The library
+/// that reads it reports such text to whoever listens.
+async fn refused_passkey(browser: &mut Browser, path: &str, body: &Value) {
+    for text in [MARK.into(), MARK.repeat(4)] {
+        let mut body = body.clone();
+        let inside = body.get("credential").is_none();
+        let answer = if inside {
+            &mut body["passkey"]
+        } else {
+            &mut body
+        };
+        answer["credential"] = passkey::broken(&answer["credential"], &text);
+        let status = browser.post(path, body).await.0;
+        assert!(
+            [400, 401, 403].contains(&status),
+            "{path} answered {status}"
+        );
+    }
+}
+
+/// Every passkey route used for real, and one answer that still holds the
+/// secret which unlocks the vault.
+async fn use_passkeys(browser: &mut Browser, vault: Uuid) {
+    let mut passkey = SoftPasskey::new(1);
+    let start = account_call(browser, "passkeys/add/start", json!({})).await;
+    let credential = passkey.create(&start["options"]);
+    let add = json!({ "ticket": start["ticket"], "credential": credential });
+    refused_passkey(browser, "/api/auth/passkeys/add/finish", &add).await;
+    let id = account_call(browser, "passkeys/add/finish", add).await["id"].clone();
+    let set = json!({ "passkey": id, "key": key("passkey", vault, 6) });
+    account_call(browser, "passkeys/key", set).await;
+    assert_eq!(browser.get("/api/auth/passkeys").await.0, 200);
+
+    for route in ["passkey/sign-in", "confirm/passkey"] {
+        let start = account_call(browser, &format!("{route}/start"), json!({})).await;
+        let mut answer = json!({
+            "ticket": start["ticket"], "credential": passkey.get(&start["options"]),
+            "trust_device": false,
+        });
+        let safe = answer.clone();
+        answer["credential"]["clientExtensionResults"] =
+            json!({ "prf": { "results": { "first": MARK } } });
+        let refused = browser.post(&format!("/api/auth/{route}"), answer).await;
+        assert_eq!(refused, (400, json!({ "code": "bad_request" })));
+        refused_passkey(browser, &format!("/api/auth/{route}"), &safe).await;
+        account_call(browser, route, safe).await;
+    }
+    // The passkey can unlock, so the password may go. A new one lets the passkey go.
+    account_call(browser, "password/remove", json!({})).await;
+    let change = json!({
+        "password": { "kdf": 1, "salt": blob(8, 16), "proof": blob(4, 32) },
+        "key": key("password", vault, 6),
+    });
+    account_call(browser, "password/change", change).await;
+    account_call(browser, "passkeys/remove", json!({ "id": id })).await;
+}
+
+async fn account_call(browser: &mut Browser, path: &str, mut body: Value) -> Value {
+    body["note"] = MARK.into();
+    let (status, answer) = browser.post(&format!("/api/auth/{path}"), body).await;
+    assert!((200..300).contains(&status), "{path} answered {status}");
+    answer
 }

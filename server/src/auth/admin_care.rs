@@ -46,8 +46,8 @@ async fn list(
     Ok(Json(list))
 }
 
-/// Takes their sessions with them. Nobody can remove themselves,
-/// so there is always an admin left.
+/// Takes their sessions with them. Nobody can remove themselves, and of two who
+/// remove each other only the first succeeds, so there is always an admin left.
 async fn remove(
     State(state): State<AppState>,
     admin: ConfirmedAdmin,
@@ -56,17 +56,12 @@ async fn remove(
     if input.id == admin.id {
         return Err(ApiError(ErrorCode::Conflict));
     }
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    // The one who asks must still be an admin: two could remove each other at
-    // the same moment.
-    let removed = sqlx::query(
-        "DELETE FROM admins WHERE id = ? AND EXISTS (SELECT 1 FROM admins WHERE id = ?)",
-    )
-    .bind(input.id)
-    .bind(admin.id)
-    .execute(&mut *db)
-    .await?
-    .rows_affected();
+    let mut db = admin.write(&state.db).await?;
+    let removed = sqlx::query("DELETE FROM admins WHERE id = ?")
+        .bind(input.id)
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
     if removed != 1 {
         return Err(ApiError(ErrorCode::NotFound));
     }
@@ -85,7 +80,7 @@ async fn change_password(
     admin::check_new_password(&input.password)?;
     let salt = token::random()?;
     let verifier = admin::stretch(&state.auth, input.password, salt).await?;
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = admin.write(&state.db).await?;
     sqlx::query("UPDATE admins SET salt = ?, verifier = ? WHERE id = ?")
         .bind(&salt[..])
         .bind(&verifier[..])
@@ -102,12 +97,16 @@ async fn end_others(
     State(state): State<AppState>,
     admin: ConfirmedAdmin,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.acquire().await?;
+    let mut db = admin.write(&state.db).await?;
     end_all_but(&mut db, admin).await?;
+    db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn end_all_but(db: &mut SqliteConnection, admin: ConfirmedAdmin) -> Result<(), ApiError> {
+pub(super) async fn end_all_but(
+    db: &mut SqliteConnection,
+    admin: ConfirmedAdmin,
+) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM admin_sessions WHERE admin_id = ? AND id <> ?")
         .bind(admin.id)
         .bind(admin.session)

@@ -1,0 +1,87 @@
+<script lang="ts">
+  import Icon from "./Icon.svelte";
+  import Portrait from "./Portrait.svelte";
+  import { type Accent, voiceClass } from "./theme";
+
+  type Props = {
+    /** What is chosen, read aloud. */
+    label: string;
+    /** Under the first door, which shows everything. */
+    all: string;
+    people: readonly { id: string; name: string; src?: string; accent?: Accent }[];
+    /** Undefined for everything. */
+    value: string | undefined;
+    onchange: (id: string | undefined) => void;
+  };
+
+  let { label, all, people, value, onchange }: Props = $props();
+</script>
+
+<!-- A row of doors: look at the page as one person sees it. -->
+<div role="group" aria-label={label}>
+  <button type="button" aria-pressed={value === undefined} onclick={() => onchange(undefined)}>
+    <span class="all"><Icon name="people" size={30} /></span>{all}
+  </button>
+  {#each people as { id, ...who } (id)}
+    <button type="button" class={voiceClass(who.accent ?? "gray")} aria-pressed={value === id} onclick={() => onchange(id)}>
+      <Portrait {...who} size="large" />{who.name}
+    </button>
+  {/each}
+</div>
+
+<style>
+  div {
+    display: flex;
+    gap: 14px;
+    margin: 0 -4px;
+    padding: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  button {
+    display: grid;
+    flex: none;
+    justify-items: center;
+    align-content: start;
+    gap: 5px;
+    max-width: 96px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  [aria-pressed="false"] > :global(:first-child) {
+    filter: saturate(0.5) brightness(0.72);
+  }
+  button:hover > :global(:first-child) {
+    filter: none;
+  }
+  [aria-pressed="true"] {
+    color: var(--voice, var(--acc));
+    text-decoration: underline 3px;
+    text-underline-offset: 6px;
+  }
+  .all {
+    display: grid;
+    place-items: center;
+    width: 84px;
+    height: 98px;
+    border-bottom: 4px solid var(--acc);
+    border-radius: 99px 99px 4px 4px;
+    background: var(--wine);
+    color: var(--lamplight);
+  }
+  @media (max-width: 640px) {
+    div {
+      gap: 10px;
+    }
+    button {
+      max-width: 76px;
+      font-size: 14px;
+    }
+    .all {
+      width: 60px;
+      height: 70px;
+    }
+  }
+</style>

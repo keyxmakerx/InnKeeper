@@ -16,6 +16,7 @@ mod lorebook;
 mod macros;
 pub mod memory;
 mod model;
+mod picture;
 mod png;
 mod prompt;
 mod random;
@@ -26,6 +27,7 @@ pub mod story;
 #[cfg(test)]
 mod testing;
 mod text;
+mod tuning;
 mod turns;
 mod work;
 
@@ -39,17 +41,27 @@ pub use macros::Macros;
 pub use model::{
     ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
 };
-pub use prompt::{Prompt, PromptError, Window, build_prompt, tidy_reply, window};
+pub use picture::{
+    PictureError, PictureQuestion, picture_of_a_piece, picture_of_the_moment, picture_of_the_place,
+    read_description,
+};
+pub use prompt::{
+    Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,
+};
 pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{
-    Aim, Line, Member, MessageReader, OutOfCharacter, Passage, Persona, Presence, Present,
-    ReplyLength, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
+    Aim, Line, Member, MessageReader, NewLength, OutOfCharacter, Passage, Persona, Presence,
+    Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
 };
-pub use story::{Story, StoryBook, models_for, scene_for};
+pub use story::{
+    KeptBack, Story, StoryBook, WhyKept, arrivals_in, kept_back, models_for, scene_for,
+};
 pub use text::estimate_tokens;
+pub use tuning::{SettingFrom, TurnSettings, settings_for};
 pub use turns::{
-    Arrival, ArrivalReason, Left, NextQuestion, NextTurn, Over, StopReason, Stretch, after_empty,
-    arrivals, ask_who_is_next, came_out, has_words, next_turn, read_who_is_next, says_it_again,
+    Arrival, ArrivalReason, Asked, AskedOption, Direction, DirectorQuestion, Left, NextQuestion,
+    NextTurn, Over, StopReason, Stretch, after_empty, arrivals, ask_the_director, ask_who_is_next,
+    came_out, has_words, next_turn, read_the_director, read_who_is_next, says_it_again,
 };
 
 /// Gives types that hold private text a `Debug` that shows only their name.

@@ -47,7 +47,7 @@ mod book;
 mod choose;
 pub(crate) mod json;
 mod keeper;
-mod recall;
+pub(crate) mod recall;
 mod request;
 pub(crate) mod text;
 mod view;

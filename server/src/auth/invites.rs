@@ -2,7 +2,7 @@
 
 use axum::{extract::State, http::StatusCode};
 use inn_protocol::{ErrorCode, InviteCheck, InviteInfo, Private};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 use uuid::Uuid;
 
 use super::{Auth, now, token};
@@ -13,7 +13,7 @@ const MAX_CONFLICTS: i64 = 5;
 const VALID_FOR: i64 = 7 * 24 * 60 * 60;
 
 /// Makes an invite that works once.
-pub async fn create(db: &SqlitePool, note: &str) -> Result<Private<String>, ApiError> {
+pub async fn create(db: impl SqliteExecutor<'_>, note: &str) -> Result<Private<String>, ApiError> {
     let (token, hash) = token::create()?;
     sqlx::query("INSERT INTO invites (token_hash, expires_at, note) VALUES (?, ?, ?)")
         .bind(&hash[..])
@@ -42,7 +42,7 @@ pub async fn list(db: &SqlitePool) -> Result<Vec<InviteInfo>, ApiError> {
 }
 
 /// Answers `NotFound` if somebody has used it in the meantime.
-pub async fn cancel(db: &SqlitePool, id: Uuid) -> Result<(), ApiError> {
+pub async fn cancel(db: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError> {
     let gone = sqlx::query("DELETE FROM invites WHERE id = ?")
         .bind(id)
         .execute(db)
@@ -76,15 +76,19 @@ pub(super) async fn check(
     State(state): State<AppState>,
     Input(input): Input<InviteCheck>,
 ) -> Result<StatusCode, ApiError> {
-    let hash = token::hash(input.invite.expose()).ok_or(ApiError(ErrorCode::NotFound))?;
+    require(&state.db, input.invite.expose()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Fails if the invite cannot be used. Leaves it as it is.
+pub(super) async fn require(db: &SqlitePool, token: &str) -> Result<(), ApiError> {
+    let hash = token::hash(token).ok_or(ApiError(ErrorCode::NotFound))?;
     let found = sqlx::query("SELECT 1 FROM invites WHERE token_hash = ? AND expires_at > ?")
         .bind(&hash[..])
         .bind(now())
-        .fetch_optional(&state.db)
+        .fetch_optional(db)
         .await?;
-    found
-        .map(|_| StatusCode::NO_CONTENT)
-        .ok_or(ApiError(ErrorCode::NotFound))
+    found.map(|_| ()).ok_or(ApiError(ErrorCode::NotFound))
 }
 
 /// Uses up an invite. It comes back if the transaction is not committed.

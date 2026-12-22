@@ -7,7 +7,8 @@
   import Command from "../Command.svelte";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
-  import { ADMIN_CODE, NO_MATCH } from "../words";
+  import { passkeysWork } from "../passkey";
+  import { ADMIN_CODE, NO_MATCH, WRONG_PASSKEY } from "../words";
   import Doorway from "./Doorway.svelte";
 
   let { ended }: { ended: boolean } = $props();
@@ -15,6 +16,10 @@
   let password = $state("");
   let totp = $state("");
   const sending = new Sending({ unauthorized: NO_MATCH, bad_request: NO_MATCH });
+
+  const byPasskey = new Sending({ unauthorized: WRONG_PASSKEY, not_found: WRONG_PASSKEY });
+
+  const usePasskey = async () => desk.enter(await api.signInWithPasskey());
 
   async function signIn() {
     try {
@@ -46,6 +51,20 @@
       </Button>
     </div>
   </form>
+  {#if passkeysWork}
+    <section aria-label="Passkey">
+      {#if byPasskey.problem}<Notice look="problem">{byPasskey.problem}</Notice>{/if}
+      <div>
+        <Button
+          icon="key"
+          busy={byPasskey.busy}
+          onclick={() => byPasskey.run(undefined, usePasskey)}
+        >
+          Sign in with a passkey
+        </Button>
+      </div>
+    </section>
+  {/if}
   <details>
     <summary>Lost your password or your phone?</summary>
     <p>
@@ -57,6 +76,12 @@
 </Doorway>
 
 <style>
+  section {
+    display: grid;
+    gap: 18px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
   summary {
     cursor: pointer;
     color: var(--mut);

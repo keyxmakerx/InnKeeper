@@ -21,6 +21,10 @@
     mark?: string;
     /** What happened here, such as an event that started. */
     event?: string;
+    /** No AI is told about it any more. */
+    hidden?: boolean;
+    /** Belongs to this moment. The address is made from the decrypted picture. */
+    picture?: { src: string; alt: string; onopen?: () => void };
     /** Still arriving. */
     writing?: boolean;
     /** Its buttons are shown: for the newest message, and for one tapped. */
@@ -44,6 +48,8 @@
     aside,
     mark,
     event,
+    hidden = false,
+    picture,
     writing = false,
     active = false,
     onpick,
@@ -78,6 +84,7 @@
 <article
   class={{
     aside,
+    hidden,
     narrator: who?.narrator,
     you: !who,
     [voiceClass(who?.accent ?? "gray")]: who && !who.narrator,
@@ -87,6 +94,7 @@
   onclick={tapped}
 >
   {#if mark}<p class="event"><Icon name="pin" size={15} />{mark}</p>{/if}
+  {#if hidden}<p class="event out"><Icon name="hide" size={15} />Hidden. No AI is told about it.</p>{/if}
   {#if event}<p class="event"><Icon name="bell" size={15} />{event}</p>{/if}
   <div class={["top", { unseen: !who && !aside }]}>
     {#if who && !who.narrator && !aside}
@@ -115,6 +123,9 @@
     </div>
   {:else}
     <Speech {text} {oncopy} />
+    {#if picture?.onopen}
+      <button type="button" class="picture" aria-label="Picture: {picture.alt}" onclick={picture.onopen}><img src={picture.src} alt="" loading="lazy" decoding="async" /></button>
+    {:else if picture}<img class="picture" src={picture.src} alt={picture.alt} loading="lazy" decoding="async" />{/if}
     {#if writing}<p class="writing">{text ? "Still writing…" : "Thinking…"}</p>{/if}
     {#if aside?.onshare}
       <button type="button" class="share" onclick={aside.onshare}>Let everyone read it</button>
@@ -137,8 +148,9 @@
               onclick={() => onversion?.(versions.at + 1)}
             />
           {/if}
-          {@render tools?.()}
+          <!-- First, away from whatever deletes. -->
           {#if onedit}<IconButton icon="edit" label="Edit" onclick={() => (draft = text)} />{/if}
+          {@render tools?.()}
         </div>
       {:else if onpick}
         <button type="button" class="pick" onclick={onpick}>Change this message</button>
@@ -178,6 +190,25 @@
     color: var(--gold);
     font-size: 14px;
     font-weight: 600;
+  }
+  .event.out {
+    color: var(--mut);
+  }
+  /* Muted, and still easy enough to read. */
+  .hidden {
+    --ink: var(--mut);
+    color: var(--mut);
+  }
+  .hidden :global(.arch),
+  .hidden .picture {
+    filter: grayscale(1);
+  }
+  .picture {
+    display: block;
+    max-width: min(100%, 420px);
+    margin: 10px 0 4px;
+    overflow: hidden;
+    border-radius: 6px;
   }
   .tools {
     display: flex;

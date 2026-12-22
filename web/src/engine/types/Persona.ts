@@ -4,4 +4,9 @@ export type Persona = {
 /**
  * Stays the same when the persona is renamed.
  */
-id: string, name: string, description?: string, };
+id: string, name: string, description?: string, 
+/**
+ * More of the same, chosen because it fits the moment. None if `description`
+ * is all there is.
+ */
+more?: string | null, };

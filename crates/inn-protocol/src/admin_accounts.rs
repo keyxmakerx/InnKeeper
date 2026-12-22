@@ -90,6 +90,8 @@ pub enum AdminNoticeKind {
     WrongCodes,
     /// Another admin account was removed.
     AdminRemoved,
+    /// This admin's account has a new passkey.
+    PasskeyAdded,
 }
 
 /// An admin, as other admins see them.
@@ -137,4 +139,15 @@ pub struct AdminAccount {
     pub email: Private<String>,
     /// Unread ones, oldest first.
     pub notices: Vec<AdminNotice>,
+}
+
+/// Times are seconds since 1970.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminPasskeyInfo {
+    pub id: Uuid,
+    #[ts(type = "number")]
+    pub created_at: i64,
+    #[ts(type = "number | null")]
+    pub last_used_at: Option<i64>,
 }

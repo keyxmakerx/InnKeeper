@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 import type {} from "./ai/main";
+import { expectAccessible, open, sizes } from "./gallery/checks";
 
 // What only a real browser shows: the content policy, and the rules for calls
 // from a page to another address.
@@ -10,9 +11,15 @@ test.use({ baseURL: "http://localhost:8092" });
 let server: Server;
 let address: string;
 let welcome: string;
+let models: { id: string }[];
+let keys: Set<string | undefined>;
+let cookies: Set<string | undefined>;
 
 test.beforeEach(async () => {
   welcome = "http://localhost:8092";
+  models = [{ id: "small" }, { id: "large" }];
+  keys = new Set();
+  cookies = new Set();
   server = createServer((request, response) => {
     // Ollama and its like answer only the addresses they were told about.
     if (request.headers.origin !== welcome) {
@@ -27,6 +34,13 @@ test.beforeEach(async () => {
       return;
     }
     expect(request.headers.referer).toBeUndefined();
+    keys.add(request.headers.authorization);
+    cookies.add(request.headers.cookie);
+    response.setHeader("set-cookie", "seen=1");
+    if (request.url?.endsWith("/models")) {
+      response.end(JSON.stringify({ data: models }));
+      return;
+    }
     response.write('data: {"choices":[{"delta":{"content":"Come "}}]}\n\n');
     response.write('data: {"choices":[{"delta":{"content":"in"},"finish_reason":"stop"}]}\n\n');
     response.end("data: [DONE]\n\n");
@@ -76,9 +90,127 @@ test("a page reaches a model on the same computer, and our server does not hear 
   expect(new Set(calls)).toEqual(new Set([address]));
 });
 
+test("a service on the same host gets no cookie and cannot leave one", async ({ page, context }) => {
+  await context.addCookies([{ name: "session", value: "lantern", url: "http://localhost:8092" }]);
+  expect(await ask(page, address.replace("127.0.0.1", "localhost"))).toBe("Come in");
+  expect([...cookies]).toEqual([undefined]);
+  expect((await context.cookies()).map(({ name }) => name)).toEqual(["session"]);
+});
+
 test("a refusal by the browser is told apart from silence", async ({ page }) => {
   expect(await ask(page, "https://not-allowed.example/v1")).toBe("address_not_allowed");
   expect(await ask(page, "http://127.0.0.1:9/v1")).toBe("local_silent");
   welcome = "http://somewhere-else.example";
   expect(await ask(page, address)).toBe("local_silent");
+});
+
+const offered = {
+  id: "m1",
+  reader: "r1",
+  service_name: "Home server",
+  local: true,
+  name: "House model",
+  context_tokens: null,
+  explicit_allowed: true,
+  accepts: { settings: [], tools: true, tools_note: null },
+};
+
+async function openPage(page: Page, models: object[] = []) {
+  await page.route("/api/relay/models", (route) => route.fulfill({ json: models }));
+  return open(page, "/#page");
+}
+
+/** Fills in the form for the pretend service. */
+async function add(page: Page, at = address) {
+  await page.getByRole("button", { name: "Add a service" }).click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await page.getByLabel("Address").fill(at);
+  await page.getByRole("button", { name: "Connect" }).click();
+}
+
+for (const [size, viewport] of Object.entries(sizes)) {
+  test(`someone adds a service of their own, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const problems = await openPage(page);
+    await expectAccessible(page);
+    await page.getByRole("button", { name: "Add a service" }).click();
+    await expectAccessible(page);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await add(page);
+
+    const service = page.getByRole("article", { name: "Ollama" });
+    await expect(service).toContainText("Your phone cannot");
+    await service.getByRole("checkbox", { name: "large" }).check();
+    await service.getByRole("checkbox", { name: "small" }).check();
+    await service.getByRole("button", { name: "Test small" }).click();
+    await expect(service).toContainText("It works. The answer: “Come in”");
+    await expectAccessible(page);
+    await service.getByRole("button", { name: "Done" }).click();
+
+    const picker = page.getByLabel("Default model");
+    await expect(picker.locator("option:checked")).toHaveText("large, Ollama");
+    await picker.selectOption({ label: "small, Ollama" });
+    await page.reload();
+    await expect(picker.locator("option:checked")).toHaveText("small, Ollama");
+
+    // A default that is gone is asked for again and not replaced.
+    await service.getByRole("button", { name: "Stop using small" }).click();
+    await expect(picker.locator("option:checked")).toHaveText("Pick a model");
+    await service.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await expect(service).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Your own" })).toBeVisible();
+    await expect(service).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+}
+
+test("a key stays with the address it was entered for", async ({ page }) => {
+  const heard: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().startsWith(address)) heard.push(JSON.stringify([request.url(), request.headers()]));
+  });
+  models = [{ id: "small" }];
+  await openPage(page);
+  await page.getByRole("button", { name: "Add a service" }).click();
+  await page.getByLabel("Service", { exact: true }).selectOption("other");
+  await page.getByLabel("Address").fill(address);
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await page.getByRole("button", { name: "Connect" }).click();
+
+  // The only model is picked by itself.
+  const service = page.getByRole("article", { name: new URL(address).host });
+  await expect(service.getByRole("button", { name: "Test small" })).toBeVisible();
+  await service.getByRole("button", { name: "Change" }).click();
+  await service.getByLabel("Name").fill("Attic");
+  await service.getByRole("button", { name: "Connect" }).click();
+  const attic = page.getByRole("article", { name: "Attic" });
+  await expect(attic).toBeVisible();
+  expect([...keys]).toEqual(["Bearer sk-walrus"]);
+
+  await attic.getByRole("button", { name: "Change" }).click();
+  await attic.getByLabel("Address").fill("http://127.0.0.1:9/v1");
+  await attic.getByRole("button", { name: "Connect" }).click();
+  await expect(attic).toContainText("counts as another service");
+  await expect(attic).toContainText("enter its key again");
+  expect(heard.join()).not.toContain("walrus");
+});
+
+test("the page says what to do when a service does not answer", async ({ page }) => {
+  await openPage(page, [offered]);
+  await expect(page.getByLabel("Default model").locator("option:checked")).toHaveText(
+    "House model, Home server",
+  );
+  welcome = "http://somewhere-else.example";
+  await add(page);
+  await expect(page.getByRole("alert").filter({ hasText: "OLLAMA_ORIGINS" })).toContainText(
+    "http://localhost:8092",
+  );
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save anyway" }).click();
+  const service = page.getByRole("article", { name: "Ollama" });
+  await service.getByLabel("Name of the model").fill("small");
+  await service.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(service.getByRole("button", { name: "Test small" })).toBeVisible();
 });

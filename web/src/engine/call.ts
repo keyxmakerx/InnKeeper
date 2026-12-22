@@ -3,6 +3,7 @@ import type { StoryProblem } from "../protocol/StoryProblem";
 import type { AnswerError } from "./types/AnswerError";
 import type { ImportError } from "./types/ImportError";
 import type { LedgerError } from "./types/LedgerError";
+import type { PictureError } from "./types/PictureError";
 import type { PromptError } from "./types/PromptError";
 
 export type EngineProblem =
@@ -10,6 +11,7 @@ export type EngineProblem =
   | PromptError
   | AnswerError
   | LedgerError
+  | PictureError
   | StoryProblem
   | "bad_input"
   | "bad_output";

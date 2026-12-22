@@ -1,0 +1,187 @@
+//! Email: confirming an address, resetting a password, and the mail server.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::{NewPassword, Private, WrappedKey};
+
+/// Sends a link that confirms this address. An address other than the present
+/// one takes its place once it is confirmed. Answers alike if the address
+/// belongs to somebody else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SetEmail {
+    #[ts(as = "String")]
+    pub email: Private<String>,
+}
+
+/// The part of the link after `#`. It works only in the session that asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConfirmEmail {
+    #[ts(as = "String")]
+    pub token: Private<String>,
+}
+
+/// What a link would confirm. The page shows it and asks first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EmailToConfirm {
+    #[ts(as = "String")]
+    pub email: Private<String>,
+}
+
+/// Always answers alike, whether or not the address has an account. `not_found`
+/// means that this server cannot send email at all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RequestReset {
+    #[ts(as = "String")]
+    pub email: Private<String>,
+}
+
+/// Turns emailed resets on or off for this account. While they are off, nobody
+/// can help someone who forgets the password and has no passkey.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AllowReset {
+    pub allowed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CheckReset {
+    #[ts(as = "String")]
+    pub token: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ResetInfo {
+    /// Whether to ask for a code as well.
+    pub code_needed: bool,
+}
+
+/// Answered like a sign-in. A wrong code is `forbidden`, a dead link is
+/// `not_found`.
+///
+/// The new password does not open the vault yet. A passkey, the old password or
+/// the recovery code does. Then send a password change with a new copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FinishReset {
+    #[ts(as = "String")]
+    pub token: Private<String>,
+    pub password: NewPassword,
+    #[ts(as = "Option<String>")]
+    pub code: Option<Private<String>>,
+    pub trust_device: bool,
+}
+
+/// Begins a new vault when nothing opens the old one. Old records and their
+/// keys stay, locked. Ends all other sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct StartFresh {
+    /// Required if the account has a password.
+    pub password: Option<NewPassword>,
+    /// One of the person's passkeys that opens the new vault.
+    pub passkey: Option<Uuid>,
+    /// As in a sign-up, for a vault that is new.
+    pub keys: Vec<WrappedKey>,
+}
+
+/// Something that happened to the account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Notice {
+    /// Rises with each notice.
+    #[ts(type = "number")]
+    pub id: i64,
+    pub kind: NoticeKind,
+    /// Seconds since 1970.
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum NoticeKind {
+    PasswordReset,
+    EmailChanged,
+    StartedFresh,
+    /// An admin turned off sign-in codes for this account.
+    AuthenticatorRemovedByAdmin,
+    /// Someone had the password or a reset link, and gave wrong codes at least
+    /// five times.
+    WrongCodes,
+    /// An admin had switched the account off for a while.
+    SwitchedOffByAdmin,
+}
+
+/// The user has read their notices up to and including this one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NoticesRead {
+    #[ts(type = "number")]
+    pub up_to: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MailSecurity {
+    /// Encrypted from the start, usually port 465.
+    Tls,
+    /// Encrypted after the greeting, usually port 587. Never sends unencrypted.
+    StartTls,
+    /// For a mail server on the same machine. Not allowed with a password.
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MailSettings {
+    pub host: String,
+    pub port: u16,
+    pub security: MailSecurity,
+    #[ts(as = "Option<String>")]
+    pub username: Option<Private<String>>,
+    /// The address that messages come from.
+    #[ts(as = "String")]
+    pub sender: Private<String>,
+}
+
+/// The password is never shown again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MailSetup {
+    /// None: this server sends no email.
+    pub settings: Option<MailSettings>,
+    pub has_password: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SaveMailSettings {
+    pub settings: MailSettings,
+    /// None keeps the saved one. That is refused if anything but the sender
+    /// changes, so a saved password cannot be sent to another server.
+    #[ts(as = "Option<String>")]
+    pub password: Option<Private<String>>,
+}
+
+/// What came of a test message to the admin's own address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "result", rename_all = "snake_case")]
+#[ts(export)]
+pub enum MailTest {
+    Sent,
+    /// No connection, or not a safe one.
+    Unreachable,
+    SignInRefused,
+    /// The mail server answered but would not take the message.
+    Refused,
+}

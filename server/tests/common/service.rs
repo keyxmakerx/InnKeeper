@@ -99,10 +99,13 @@ pub async fn offer(inn: &Inn, fake: &Fake, key: &str) -> OfferedModel {
 pub async fn offer_at(inn: &Inn, kind: ProviderKind, address: &str, key: &str) -> OfferedModel {
     let (db, secret) = (&inn.state.db, &inn.state.secret);
     let key = Some(key.to_owned().into());
-    let id = services::add(db, secret, settings(kind, address), key)
+    let mut change = db.acquire().await.unwrap();
+    let id = services::add(&mut change, secret, settings(kind, address), key)
         .await
         .unwrap();
-    let id = services::add_model(db, id, model("small")).await.unwrap();
+    let id = services::add_model(&mut change, id, model("small"))
+        .await
+        .unwrap();
     let models = services::offered(db, secret).await.unwrap();
     models.into_iter().find(|model| model.id == id).unwrap()
 }

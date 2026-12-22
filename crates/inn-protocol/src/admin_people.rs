@@ -51,4 +51,57 @@ pub struct UserInfo {
     /// Seconds since 1970.
     #[ts(type = "number")]
     pub created_at: i64,
+    /// Cannot sign in until an admin switches the account on again.
+    pub off: bool,
+    /// Signing in with the password also takes a code.
+    pub authenticator: bool,
+}
+
+/// Switching an account off ends its sessions and keeps all it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SwitchUser {
+    pub id: Uuid,
+    pub off: bool,
+}
+
+/// One user, for removing the account with all it holds, or for taking away the
+/// codes of someone who lost their authenticator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UserId {
+    pub id: Uuid,
+}
+
+/// How much of the shared AI services people may use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Allowances {
+    pub tokens: Allowance,
+}
+
+/// How much of one thing people may use in a day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Allowance {
+    /// For everyone without a number of their own. None: no limit.
+    pub everyone: Option<u32>,
+    pub own: Vec<OwnAllowance>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OwnAllowance {
+    pub user: Uuid,
+    /// None: no limit.
+    pub daily: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SetAllowance {
+    /// None: for everyone who has no number of their own.
+    pub user: Option<Uuid>,
+    /// None: no limit.
+    pub daily: Option<u32>,
 }

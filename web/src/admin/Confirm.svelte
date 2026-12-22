@@ -7,12 +7,30 @@
   import CodeField from "./CodeField.svelte";
   import { desk } from "./desk.svelte";
   import { Sending } from "./form.svelte";
-  import { NO_MATCH } from "./words";
+  import { passkeysWork } from "./passkey";
+  import { NO_MATCH, WRONG_PASSKEY } from "./words";
 
   let password = $state("");
   let totp = $state("");
   const id = $props.id();
   const sending = new Sending({ forbidden: NO_MATCH, bad_request: NO_MATCH });
+
+  const byPasskey = new Sending({ forbidden: WRONG_PASSKEY, not_found: WRONG_PASSKEY });
+  let hasPasskey = $state(false);
+
+  // Offered only to someone who has one. Without an answer the password does.
+  $effect(() => {
+    if (!desk.asking || !passkeysWork) return;
+    api.passkeys().then(
+      (all) => (hasPasskey = all.length > 0),
+      () => (hasPasskey = false),
+    );
+  });
+
+  async function confirmWithPasskey() {
+    await api.confirmWithPasskey();
+    desk.asking?.answer(true);
+  }
 
   async function confirm() {
     try {
@@ -32,12 +50,24 @@
   open={desk.asking !== undefined}
   onclose={() => {
     password = totp = "";
-    sending.problem = undefined;
+    sending.problem = byPasskey.problem = undefined;
     desk.asking?.answer(false);
   }}
 >
   <form {id} onsubmit={(event) => sending.run(event, confirm)}>
-    <p>This change needs your password and a new code.</p>
+    {#if hasPasskey}
+      <p>This change needs your passkey, or your password and a new code.</p>
+      {#if byPasskey.problem}<Notice look="problem">{byPasskey.problem}</Notice>{/if}
+      <div>
+        <Button
+          icon="key"
+          busy={byPasskey.busy}
+          onclick={() => byPasskey.run(undefined, confirmWithPasskey)}>Use a passkey</Button
+        >
+      </div>
+    {:else}
+      <p>This change needs your password and a new code.</p>
+    {/if}
     {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
     <TextField
       label="Password"

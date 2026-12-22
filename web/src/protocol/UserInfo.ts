@@ -7,4 +7,12 @@ export type UserInfo = { id: string, email: string,
 /**
  * Seconds since 1970.
  */
-created_at: number, };
+created_at: number, 
+/**
+ * Cannot sign in until an admin switches the account on again.
+ */
+off: boolean, 
+/**
+ * Signing in with the password also takes a code.
+ */
+authenticator: boolean, };

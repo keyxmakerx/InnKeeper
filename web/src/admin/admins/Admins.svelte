@@ -12,6 +12,7 @@
   import { Sending } from "../form.svelte";
   import Rows from "../Rows.svelte";
   import { ADMIN_CODE, day } from "../words";
+  import Passkeys from "./Passkeys.svelte";
 
   let admins = $state.raw<AdminInfo[]>();
   let removing = $state.raw<AdminInfo>();
@@ -82,6 +83,8 @@
   </details>
 </section>
 
+<Passkeys />
+
 <section aria-labelledby="password">
   <h2 id="password">Your password</h2>
   <form onsubmit={(event) => change.run(event, changePassword)}>
@@ -90,7 +93,7 @@
       label="New password"
       type="password"
       autocomplete="new-password"
-      hint="At least 14 characters. Four or five unrelated words work well."
+      hint="At least 14 characters. Four or five unrelated words work well. Your passkeys above keep working, so remove any that is not yours."
       minlength={14}
       required
       bind:value={password}

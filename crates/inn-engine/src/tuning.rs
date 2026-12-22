@@ -1,0 +1,230 @@
+//! Which settings a turn uses. Each is looked for by itself, from the most to the
+//! least specific place.
+
+use inn_protocol::{ChatParams, NarratorStyle, SavedRoleplay, SettingKey, Tuning, VoiceSettings};
+use serde::Serialize;
+use ts_rs::TS;
+
+use crate::story::Audience;
+use crate::{ModelSource, Room};
+
+/// Taken for a model that does not say how much it reads. Most read more, and a
+/// request that is too long is refused or cut without a word.
+const UNKNOWN_CONTEXT: usize = 8_192;
+
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct TurnSettings {
+    /// For the request. `stop` holds only the user's own words: add the prompt's
+    /// behind them, because a service may take only the first few.
+    pub params: ChatParams,
+    /// For [`crate::build_prompt`].
+    pub room: Room,
+    /// Where each setting that is set comes from. [`ModelSource::User`] is the
+    /// user's own for this model.
+    pub from: Vec<SettingFrom>,
+}
+
+crate::private_debug!(TurnSettings);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct SettingFrom {
+    pub key: SettingKey,
+    pub source: ModelSource,
+}
+
+/// The settings for a turn of this voice's. `own` are the user's for the model
+/// that was chosen, and `context` is how much it reads, if known.
+pub fn settings_for(
+    roleplay: &SavedRoleplay,
+    voice: Audience,
+    own: Option<&Tuning>,
+    context: Option<u32>,
+) -> TurnSettings {
+    let mut places: Vec<(ModelSource, &Tuning)> = voices(roleplay, voice)
+        .into_iter()
+        .map(|(source, voice)| (source, &voice.settings))
+        .collect();
+    places.extend(own.map(|own| (ModelSource::User, own)));
+    let mut look = Look {
+        places,
+        from: Vec::new(),
+    };
+
+    let set = look.number(SettingKey::ContextTokens, |s| s.context_tokens);
+    let context = match (set, context) {
+        (Some(set), Some(context)) => set.min(context) as usize,
+        (Some(only), None) | (None, Some(only)) => only as usize,
+        (None, None) => UNKNOWN_CONTEXT,
+    };
+    let mut room = Room::for_model(context);
+    if let Some(most) = look.number(SettingKey::MaxTokens, |s| s.max_tokens) {
+        // Something must be left to read.
+        room.reply = (most as usize).min(context / 2);
+    }
+    let params = ChatParams {
+        max_tokens: Some(u32::try_from(room.reply).unwrap_or(u32::MAX)),
+        temperature: look.number(SettingKey::Temperature, |s| s.temperature),
+        top_p: look.number(SettingKey::TopP, |s| s.top_p),
+        top_k: look.number(SettingKey::TopK, |s| s.top_k),
+        min_p: look.number(SettingKey::MinP, |s| s.min_p),
+        repetition_penalty: look.number(SettingKey::RepetitionPenalty, |s| s.repetition_penalty),
+        frequency_penalty: look.number(SettingKey::FrequencyPenalty, |s| s.frequency_penalty),
+        presence_penalty: look.number(SettingKey::PresencePenalty, |s| s.presence_penalty),
+        reasoning_effort: look.number(SettingKey::ReasoningEffort, |s| s.reasoning_effort),
+        stop: look
+            .find(SettingKey::Stop, |s| s.stop.as_ref())
+            .cloned()
+            .unwrap_or_default(),
+    };
+    TurnSettings {
+        params,
+        room,
+        from: look.from,
+    }
+}
+
+struct Look<'a> {
+    places: Vec<(ModelSource, &'a Tuning)>,
+    from: Vec<SettingFrom>,
+}
+
+impl<'a> Look<'a> {
+    fn find<T>(&mut self, key: SettingKey, get: impl Fn(&'a Tuning) -> Option<T>) -> Option<T> {
+        let mut places = self.places.iter();
+        let (source, value) = places.find_map(|(source, tuning)| Some((*source, get(tuning)?)))?;
+        self.from.push(SettingFrom { key, source });
+        Some(value)
+    }
+
+    fn number<T: Copy>(
+        &mut self,
+        key: SettingKey,
+        get: impl Fn(&'a Tuning) -> Option<T>,
+    ) -> Option<T> {
+        self.find(key, get)
+    }
+}
+
+/// Everywhere a voice's settings can stand in a roleplay, the closest first.
+pub(crate) fn voices(
+    roleplay: &SavedRoleplay,
+    voice: Audience,
+) -> Vec<(ModelSource, &VoiceSettings)> {
+    let narrator = (ModelSource::Narrator, &roleplay.narrator_voice);
+    let mut places = Vec::new();
+    match voice {
+        Audience::Character(id) => {
+            let member = roleplay.cast.iter().find(|member| member.piece == id);
+            let group = member.and_then(|member| member.group);
+            let group = roleplay.groups.iter().find(|other| Some(other.id) == group);
+            places.extend(member.map(|member| (ModelSource::Member, &member.voice)));
+            places.extend(group.map(|group| (ModelSource::Group, &group.voice)));
+        }
+        Audience::Narrator => places.push(narrator),
+        Audience::Outside => {
+            places.push((ModelSource::Outside, &roleplay.outside_voice));
+            if roleplay.narrator.style != NarratorStyle::None {
+                places.push(narrator);
+            }
+        }
+    }
+    places.push((ModelSource::Roleplay, &roleplay.voice));
+    places
+}
+
+#[cfg(test)]
+mod tests {
+    use inn_protocol::{ReasoningEffort, RoleplayGroup, RoleplayMember};
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn roleplay() -> SavedRoleplay {
+        let id = Uuid::from_u128;
+        let warm = |temperature| VoiceSettings {
+            settings: Tuning {
+                temperature: Some(temperature),
+                ..Tuning::default()
+            },
+            ..VoiceSettings::default()
+        };
+        let saved = serde_json::json!({
+            "id": id(50), "name": "The ferry", "playing": id(9), "seed": 7, "personas": [],
+        });
+        let mut roleplay: SavedRoleplay = serde_json::from_value(saved).unwrap();
+        roleplay.cast = [1, 2]
+            .map(|n| RoleplayMember {
+                piece: id(n),
+                place: Default::default(),
+                muted: false,
+                group: Some(id(30)),
+                voice: VoiceSettings::default(),
+            })
+            .into();
+        roleplay.cast[0].voice = warm(0.1);
+        roleplay.groups = vec![RoleplayGroup {
+            id: id(30),
+            name: Default::default(),
+            voice: warm(0.2),
+        }];
+        roleplay.narrator_voice = warm(0.3);
+        roleplay.voice = warm(0.4);
+        roleplay.voice.settings.top_p = Some(0.9);
+        roleplay
+    }
+
+    #[test]
+    fn each_setting_comes_from_the_closest_place() {
+        let roleplay = roleplay();
+        let own = Tuning {
+            temperature: Some(1.5),
+            top_p: Some(0.5),
+            top_k: Some(40),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            stop: Some(vec!["END".to_owned().into()]),
+            ..Tuning::default()
+        };
+        let first = Audience::Character(Uuid::from_u128(1));
+        let second = Audience::Character(Uuid::from_u128(2));
+        for (voice, temperature, source) in [
+            (first, 0.1, ModelSource::Member),
+            (second, 0.2, ModelSource::Group),
+            (Audience::Narrator, 0.3, ModelSource::Narrator),
+            (Audience::Outside, 0.3, ModelSource::Narrator),
+        ] {
+            let settings = settings_for(&roleplay, voice, Some(&own), None);
+            assert_eq!(settings.params.temperature, Some(temperature));
+            assert_eq!(settings.params.top_p, Some(0.9));
+            assert_eq!(settings.params.top_k, Some(40));
+            assert_eq!(settings.params.stop.len(), 1);
+            let from = |key| {
+                let from = settings.from.iter().find(|from| from.key == key);
+                from.map(|from| from.source)
+            };
+            assert_eq!(from(SettingKey::Temperature), Some(source));
+            assert_eq!(from(SettingKey::TopP), Some(ModelSource::Roleplay));
+            assert_eq!(from(SettingKey::ReasoningEffort), Some(ModelSource::User));
+            assert_eq!(from(SettingKey::MinP), None);
+        }
+    }
+
+    #[test]
+    fn a_prompt_never_asks_for_more_than_the_model_reads() {
+        let mut roleplay = roleplay();
+        let mut room = |set, most, context| {
+            roleplay.voice.settings.context_tokens = set;
+            roleplay.voice.settings.max_tokens = most;
+            let settings = settings_for(&roleplay, Audience::Narrator, None, context);
+            assert_eq!(settings.params.max_tokens, Some(settings.room.reply as u32));
+            (settings.room.context, settings.room.reply)
+        };
+        assert_eq!(room(None, None, None), (8_192, 1_500));
+        assert_eq!(room(None, None, Some(100_000)), (100_000, 1_500));
+        assert_eq!(room(Some(20_000), None, Some(100_000)), (20_000, 1_500));
+        assert_eq!(room(Some(200_000), None, Some(4_000)), (4_000, 1_000));
+        assert_eq!(room(Some(20_000), Some(3_000), None), (20_000, 3_000));
+        assert_eq!(room(None, Some(9_000), Some(4_000)), (4_000, 2_000));
+    }
+}

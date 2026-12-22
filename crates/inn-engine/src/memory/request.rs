@@ -288,6 +288,8 @@ fn reason(mark: MemoryMark) -> Option<&'static str> {
         MemoryMark::Hurt => "someone was hurt",
         MemoryMark::Feelings => "feelings changed",
         MemoryMark::Item => "something was found, lost or given",
+        MemoryMark::Parting => "somebody came or left for good",
+        MemoryMark::Past => "something of somebody's past came out",
         MemoryMark::Other => "worth remembering",
         MemoryMark::Rest => return None,
     })
