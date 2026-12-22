@@ -3,6 +3,6 @@ import type { Account } from "./Account";
 import type { WrappedKey } from "./WrappedKey";
 
 /**
- * Answers sign-up and sign-in.
+ * The account and its wrapped keys.
  */
 export type SignedIn = { account: Account, keys: Array<WrappedKey>, };

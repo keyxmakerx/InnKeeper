@@ -10,6 +10,10 @@ export type Account = { user: string, email: string,
  */
 vault: string, 
 /**
+ * Signing in with the password also takes a code.
+ */
+authenticator: boolean, 
+/**
  * This session's own copy, if the browser has saved one.
  */
 session_key: SessionKey | null, };

@@ -312,7 +312,7 @@ fn from_afar(mut browser: Browser) -> Browser {
 /// Every accounts route that reads a body, with the mark in each field.
 async fn refused_account_calls(browser: &mut Browser) {
     let marked = json!({
-        "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
+        "ticket": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
         "trust_device": MARK, "keys": MARK,
         "key": { "id": MARK, "vault": MARK, "kind": MARK, "blob": MARK },
         "password": { "kdf": MARK, "salt": MARK, "proof": MARK },
@@ -326,6 +326,8 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/confirm/password",
         "/api/auth/recovery/change",
         "/api/auth/sessions/end",
+        "/api/auth/second-factor",
+        "/api/auth/authenticator/finish",
     ] {
         let status = browser.post(path, marked.clone()).await.0;
         assert!((400..500).contains(&status), "{path}");
@@ -392,6 +394,16 @@ async fn real_account_calls(inn: &Inn) {
         "key": key("password", vault, 6),
     });
     post(&mut browser, "password/change", change).await;
+
+    let start = post(&mut browser, "authenticator/start", json!({})).await;
+    let secret = start["secret"].as_str().unwrap();
+    let finish = json!({ "ticket": start["ticket"], "code": totp(secret, 0) });
+    let on = post(&mut browser, "authenticator/finish", finish).await;
+    let answer = post(&mut other, "password/sign-in", sign_in.clone()).await;
+    let backup = &on["backup_codes"][0];
+    let code = json!({ "ticket": answer["ticket"], "code": backup });
+    post(&mut other, "second-factor", code).await;
+    post(&mut browser, "authenticator/stop", json!({})).await;
     post(&mut browser, "sign-out", json!({})).await;
 
     // A wrong password and a taken email take other paths through the code.

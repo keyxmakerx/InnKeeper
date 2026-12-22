@@ -12,16 +12,19 @@ use axum::{
 use hmac::Mac;
 use inn_protocol::{
     ChangePassword, ConfirmPassword, ErrorCode, NewPassword, PasswordHint, PasswordHintRequest,
-    PasswordSignIn, SignUp, SignedIn, UnlockKeys, UnlockKind,
+    PasswordSignIn, SignInAnswer, SignUp, SignedIn, UnlockKeys, UnlockKind,
 };
-use sqlx::{Connection, SqliteConnection, SqlitePool};
+use sha2::{Digest, Sha256};
+use sqlx::{Connection, SqliteConnection, SqliteExecutor, SqlitePool};
 use uuid::Uuid;
 
 use super::{
     Auth, Side, account,
     caller::Caller,
     email, invites, keys, limits, now,
+    second::{self, PasswordWasRight},
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
+    ticket::Purpose,
     token,
 };
 use crate::{
@@ -113,35 +116,54 @@ pub async fn sign_in(
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
     let proof = fixed_bytes(input.proof.expose())?;
-    let (user, verifier) = match check(&state, &caller, &email, &proof).await? {
-        Checked::Right(user, verifier) => (user, verifier),
+    let (user, password) = match check(&state, &caller, &email, &proof).await? {
+        Checked::Right(user, password) => (user, password),
         Checked::Wrong => return Err(ApiError(ErrorCode::Unauthorized)),
         Checked::TooSoon(answer) => return Ok(answer),
     };
-    let disabled: bool = sqlx::query_scalar("SELECT disabled FROM users WHERE id = ?")
-        .bind(user)
-        .fetch_one(&state.db)
-        .await?;
-    // Said only to someone who knows the password.
+    if second::is_on(&state.db, user).await? {
+        // No account details and no keys until the code is right.
+        let trust_device = input.trust_device;
+        let ticket = state.auth.ticket(
+            Purpose::SecondFactor,
+            PasswordWasRight {
+                user,
+                trust_device,
+                password,
+            },
+        )?;
+        return Ok(Json(SignInAnswer::CodeNeeded { ticket }).into_response());
+    }
+    finish(&state, &caller, user, input.trust_device, password).await
+}
+
+/// Signs in someone who has proved who they are in every way they need to.
+pub(super) async fn finish(
+    state: &AppState,
+    caller: &Caller,
+    user: Uuid,
+    trust_device: bool,
+    password: token::Hash,
+) -> Result<Response, ApiError> {
+    let (email, disabled): (String, bool) =
+        sqlx::query_as("SELECT email, disabled FROM users WHERE id = ?")
+            .bind(user)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or(ApiError(ErrorCode::Unauthorized))?;
+    // Said only to someone who could otherwise sign in.
     if disabled {
         return Err(ApiError(ErrorCode::Forbidden));
     }
     let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
     // The password may have changed since it was checked, which ended all
     // sessions there were.
-    let still: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM passwords WHERE user_id = ? AND verifier = ?)",
-    )
-    .bind(user)
-    .bind(verifier)
-    .fetch_one(&mut *db)
-    .await?;
-    if !still {
+    if fingerprint(&mut *db, user).await? != Some(password) {
         return Err(ApiError(ErrorCode::Unauthorized));
     }
-    let session = sessions::start(&mut db, user, input.trust_device).await?;
+    let session = sessions::start(&mut db, user, trust_device).await?;
     db.commit().await?;
-    signed_in(&state, &caller, &email, user, session, input.trust_device).await
+    signed_in(state, caller, &email, user, session, trust_device).await
 }
 
 pub async fn confirm(
@@ -154,6 +176,16 @@ pub async fn confirm(
     let email = email_of(&state.db, session.user).await?;
     match check(&state, &caller, &email, &proof).await? {
         Checked::Right(user, _) if user == session.user => {
+            // This hands out keys and allows changes, so it takes as much proof
+            // as signing in.
+            if second::is_on(&state.db, user).await? {
+                let code = input.code.unwrap_or_default();
+                match second::check(&state, &caller, user, &code).await? {
+                    second::Checked::Right => {}
+                    second::Checked::Wrong => return Err(ApiError(ErrorCode::Forbidden)),
+                    second::Checked::TooSoon(answer) => return Ok(answer),
+                }
+            }
             sessions::confirm(&state.db, session.id).await?;
             let keys = keys::list(&state.db, user).await?;
             Ok(Json(UnlockKeys { keys }).into_response())
@@ -178,11 +210,24 @@ pub async fn change(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn email_of(db: &SqlitePool, user: Uuid) -> Result<String, ApiError> {
+pub(super) async fn email_of(db: &SqlitePool, user: Uuid) -> Result<String, ApiError> {
     Ok(sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
         .bind(user)
         .fetch_one(db)
         .await?)
+}
+
+/// Stands for the password now in use, and changes with it.
+pub(super) async fn fingerprint(
+    db: impl SqliteExecutor<'_>,
+    user: Uuid,
+) -> Result<Option<token::Hash>, ApiError> {
+    let verifier: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT verifier FROM passwords WHERE user_id = ?")
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
+    Ok(verifier.map(|verifier| Sha256::digest(verifier).into()))
 }
 
 /// Sets or replaces a user's password.
@@ -215,8 +260,8 @@ async fn store(
 }
 
 enum Checked {
-    /// Whose password it is, and the verifier it was compared with.
-    Right(Uuid, Vec<u8>),
+    /// Whose password it is, and which one, as `fingerprint` says it.
+    Right(Uuid, token::Hash),
     Wrong,
     TooSoon(Response),
 }
@@ -248,7 +293,7 @@ async fn check(
         .is_ok();
     if right && known {
         state.auth.0.limits.succeeded(who);
-        Ok(Checked::Right(user, verifier))
+        Ok(Checked::Right(user, Sha256::digest(verifier).into()))
     } else {
         tracing::warn!("sign-in failed");
         Ok(Checked::Wrong)
@@ -285,5 +330,9 @@ async fn signed_in(
         ),
     ]);
     let keys = keys::list(&state.db, user).await?;
-    Ok((cookies, Json(SignedIn { account, keys })).into_response())
+    Ok((
+        cookies,
+        Json(SignInAnswer::SignedIn(SignedIn { account, keys })),
+    )
+        .into_response())
 }

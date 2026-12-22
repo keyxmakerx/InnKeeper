@@ -109,11 +109,70 @@ pub struct Account {
     pub email: Private<String>,
     /// The vault key that new records use.
     pub vault: Uuid,
+    /// Signing in with the password also takes a code.
+    pub authenticator: bool,
     /// This session's own copy, if the browser has saved one.
     pub session_key: Option<SessionKey>,
 }
 
-/// Answers sign-up and sign-in.
+/// Answers sign-up and every way of signing in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+#[ts(export)]
+pub enum SignInAnswer {
+    SignedIn(SignedIn),
+    /// The password was right. Send the ticket back with a code, within five
+    /// minutes.
+    CodeNeeded {
+        #[ts(as = "String")]
+        ticket: Private<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SecondFactor {
+    #[ts(as = "String")]
+    pub ticket: Private<String>,
+    /// Six digits from the authenticator app, or a backup code.
+    #[ts(as = "String")]
+    pub code: Private<String>,
+}
+
+/// What to put into the authenticator app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AuthenticatorStart {
+    #[ts(as = "String")]
+    pub ticket: Private<String>,
+    /// For typing in by hand.
+    #[ts(as = "String")]
+    pub secret: Private<String>,
+    /// An `otpauth://` address, to show as a QR code.
+    #[ts(as = "String")]
+    pub address: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FinishAuthenticator {
+    #[ts(as = "String")]
+    pub ticket: Private<String>,
+    /// Proves that the app was set up.
+    #[ts(as = "String")]
+    pub code: Private<String>,
+}
+
+/// Shown once. Each code works once, for a lost authenticator. They do not
+/// unlock content: that takes the recovery code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AuthenticatorTurnedOn {
+    #[ts(as = "Vec<String>")]
+    pub backup_codes: Vec<Private<String>>,
+}
+
+/// The account and its wrapped keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SignedIn {
@@ -155,6 +214,9 @@ pub struct SaveSessionKey {
 pub struct ConfirmPassword {
     #[ts(as = "String")]
     pub proof: Private<String>,
+    /// Needed when the account uses an authenticator.
+    #[ts(as = "Option<String>")]
+    pub code: Option<Private<String>>,
 }
 
 /// Replaces the password and its wrapped key, and ends all other sessions.

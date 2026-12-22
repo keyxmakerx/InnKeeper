@@ -37,12 +37,15 @@ impl Seal {
         Ok([&nonce[..], &locked].concat())
     }
 
+    /// For values that come from outside, where failing is nothing unusual.
+    pub fn try_open(&self, place: &[u8], blob: &[u8]) -> Option<Vec<u8>> {
+        let (nonce, msg) = blob.split_first_chunk::<NONCE>()?;
+        let payload = Payload { msg, aad: place };
+        self.0.decrypt(&Nonce::from(*nonce), payload).ok()
+    }
+
     pub fn open(&self, place: &[u8], blob: &[u8]) -> Result<Vec<u8>, ApiError> {
-        let opened = blob.split_first_chunk::<NONCE>().and_then(|(nonce, msg)| {
-            let payload = Payload { msg, aad: place };
-            self.0.decrypt(&Nonce::from(*nonce), payload).ok()
-        });
-        opened.ok_or_else(|| {
+        self.try_open(place, blob).ok_or_else(|| {
             tracing::error!(
                 "a stored secret does not open: is the server secret file the right one?"
             );

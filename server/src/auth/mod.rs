@@ -15,7 +15,9 @@ pub mod invites;
 mod keys;
 mod limits;
 mod password;
+mod second;
 pub mod sessions;
+mod ticket;
 mod token;
 mod totp;
 
@@ -84,6 +86,11 @@ struct AuthInner {
     admin_familiar_key: [u8; 32],
     admin_password_key: [u8; 32],
     limits: limits::Limits,
+    /// Codes from an authenticator, counted by account.
+    code_limits: limits::CodeLimits,
+    backup_code_key: [u8; 32],
+    tickets: Seal,
+    used_tickets: ticket::Used,
     /// Counted apart, so that guessing at one side does not slow the other.
     admin_limits: limits::Limits,
     /// Wrong codes after a right password, counted by admin.
@@ -116,6 +123,10 @@ impl Auth {
             admin_familiar_key: secret.derive("innkeeper/v1/admin-familiar-browser"),
             admin_password_key: secret.derive("innkeeper/v1/admin-password"),
             limits: limits::Limits::default(),
+            code_limits: limits::CodeLimits::default(),
+            backup_code_key: secret.derive("innkeeper/v1/backup-code"),
+            tickets: Seal::new(secret, "innkeeper/v1/ticket"),
+            used_tickets: ticket::Used::default(),
             admin_limits: limits::Limits::default(),
             admin_code_limits: limits::CodeLimits::default(),
             seal: Seal::new(secret, "innkeeper/v1/authenticator-secret"),
@@ -146,6 +157,10 @@ pub fn api() -> Router<AppState> {
         .route("/sign-up", post(password::sign_up))
         .route("/password/hint", post(password::hint))
         .route("/password/sign-in", post(password::sign_in))
+        .route("/second-factor", post(second::sign_in))
+        .route("/authenticator/start", post(second::start))
+        .route("/authenticator/finish", post(second::finish))
+        .route("/authenticator/stop", post(second::stop))
         .route("/password/change", post(password::change))
         .route("/confirm/password", post(password::confirm))
         .route("/recovery/change", post(keys::change_recovery))
@@ -191,6 +206,7 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
         user,
         email: email.into(),
         vault,
+        authenticator: second::is_on(db, user).await?,
         session_key: key.zip(key_vault).map(|(blob, vault)| SessionKey {
             vault,
             blob: to_base64(&blob).into(),
