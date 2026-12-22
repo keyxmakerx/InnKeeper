@@ -234,6 +234,7 @@ test("somebody has decided about every field that could say who reads", () => {
 const HARMLESS = [
   "also", "always", "any", "begins_stretch", "books", "by_hand", "drafted_from_private", "exact_case", "group", "known",
   "links", "locked", "marks", "may_split", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
+  "skips_imported",
   "stage", "standing", "stop", "tags", "voice", "watched", "when_it_fits", "when_linked",
   "whole_words",
 ];

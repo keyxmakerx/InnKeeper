@@ -104,6 +104,7 @@
 
   const set = (change: Partial<MemoryUse>) =>
     story.trySave([], (now) => ({ ...now, memory: { ...now.memory, ...change } }));
+  const many = (count: number, what: string) => `${count.toLocaleString()} ${what}${count === 1 ? "" : "s"}`;
   const looked = () => set({ seen: page.readTo() });
   // There is no last time yet, or it was in another version of the story.
   let first = true;
@@ -157,6 +158,12 @@
     const added = memory.shown().length - before;
     if (added > 0) toast(added === 1 ? "One new memory" : `${added} new memories`);
     else toast("Up to date");
+  }
+
+  /** Counting takes a moment in a long story, so only while the line is there. */
+  const old = $derived(who || words ? undefined : memory.oldPart());
+  async function readOld() {
+    if (await set({ skips_imported: false })) await read();
   }
 
   async function readAgain(run: string) {
@@ -249,6 +256,17 @@
   {/if}
   {#if news.length}
     <div class="gap"><MemoryNews items={news} onundo={undo} ondone={looked} /></div>
+  {/if}
+  {#if old}
+    <div class="gap">
+      <Notice title="Memory begins after the chat you brought in">
+        Reading its {many(old.messages, "message")} too takes about {many(old.requests, "request")} and
+        {old.tokens.toLocaleString()} tokens. It goes on whenever this story is open, until all is read.
+        <span class="do">
+          <Button small busy={memory.reading} onclick={readOld}>Read the old part too</Button>
+        </span>
+      </Notice>
+    </div>
   {/if}
   {#each skipped as round (round.run)}
     <div class="gap">

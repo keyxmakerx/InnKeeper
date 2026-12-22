@@ -43,6 +43,7 @@ import type { Stretch } from "./types/Stretch";
 import type { TurnSettings } from "./types/TurnSettings";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
+import type { TextChoice } from "./types/TextChoice";
 import type { Tuning } from "../protocol/Tuning";
 import type { Book } from "../protocol/Book";
 import type { BuiltInKind } from "../protocol/BuiltInKind";
@@ -105,6 +106,15 @@ export const lorebookToJson = (book: Lorebook) => run(() => core.lorebookToJson(
 /** Reads a chat saved by SillyTavern. */
 export const importChat = (file: Uint8Array) =>
   answer<ImportedChat>(() => core.importChat(file));
+
+/** The text of a file for its owner to keep. `branch` is what stands on screen,
+ * and of the messages in `covered` it only says that something is there. */
+export const storyAsText = (
+  roleplay: SavedRoleplay,
+  branch: readonly SavedMessage[],
+  covered: readonly string[],
+  choice: TextChoice,
+) => run(() => core.storyAsText(json(roleplay), json(branch), json(covered), json(choice)));
 
 /**
  * What one voice may be told of a stored roleplay. Every prompt for a story made
