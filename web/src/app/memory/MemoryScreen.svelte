@@ -4,6 +4,7 @@
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import Button from "../../ui/Button.svelte";
   import { memoriesFor, type MemoryChange, memoryKinds, type MemoryKindName } from "../../ui/memory";
+  import Fold from "../../ui/Fold.svelte";
   import MemoryNews from "../../ui/MemoryNews.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Remembered from "../../ui/Remembered.svelte";
@@ -17,6 +18,7 @@
   import { toast } from "../../ui/toasts.svelte";
   import WhoseEyes from "../../ui/WhoseEyes.svelte";
   import WriteMemory from "../../ui/WriteMemory.svelte";
+  import WrittenHistory from "../../ui/WrittenHistory.svelte";
   import type { Choice } from "../ai/mine.svelte";
   import { modelKey } from "../chat/models";
   import type { Story } from "../chat/story.svelte";
@@ -110,6 +112,7 @@
   }
   const outliving = $derived(who ? [] : page.outliving());
   const news = $derived(who || words ? [] : page.news(saved.memory.seen));
+  const history = $derived(page.written());
   const skipped = $derived(who || words ? [] : memory.skipped());
   const open = $derived(chapters.find(({ id }) => id === chapter));
   const empty = $derived(!found.length && !chapters.length && !undone.length);
@@ -159,8 +162,8 @@
     } else toast(done);
   }
 
-  async function undo(id: string) {
-    if (await memory.act(undoNews(id))) toast("Taken back");
+  async function undo(id: string, undone = true) {
+    if (await memory.act(undoNews(id, undone))) toast(undone ? "Taken back" : "It counts again");
   }
 
   async function read() {
@@ -268,7 +271,7 @@
     </div>
   {/if}
   {#if news.length}
-    <div class="gap"><MemoryNews items={news} onundo={undo} ondone={looked} /></div>
+    <div class="gap"><MemoryNews items={news} onundo={(id) => undo(id)} ondone={looked} /></div>
   {/if}
   {#if old}
     <div class="gap">
@@ -371,6 +374,14 @@
       The group is at several places. What you write yourself counts at every one of them. What
       happens at one is told only there until they meet.
     </p>
+  {/if}
+
+  {#if history.length}
+    <section>
+      <Fold title="Everything the Scribe changed" level={2} count={history.length}>
+        <WrittenHistory items={history} onundo={undo} />
+      </Fold>
+    </section>
   {/if}
 
   <section class="who">

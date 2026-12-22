@@ -9,6 +9,7 @@ type Loose = Partial<Omit<ShownVersion, "wording">> & { text: string; knows?: Kn
 
 const version = ({ text, knows = { only: ["mara", "ilse", "you"] }, ...rest }: Loose): ShownVersion => ({
   run: "r1",
+  written: null,
   kind: "item",
   wording: { title: "Key", text, about: ["Key"], pieces: [], keywords: ["key"], known_by: knows },
   messages: ["m1"],
@@ -218,4 +219,29 @@ test("a change that waits shows only under everything", () => {
   ]);
   expect(known.facts()[0]!.held).toHaveLength(1);
   expect(known.facts("mara")[0]!.held).toEqual([]);
+});
+
+test("the dated list says what each round wrote, and what was there before", () => {
+  const known = page([
+    memory([
+      version({ text: "Of old." }),
+      version({ text: "It is lost.", run: "r2", written: 5 }),
+      version({ text: "Nobody has it.", run: "r3", written: 6, undone: true }),
+      version({ text: "Mara has it.", run: "r4", written: 7 }),
+      version({ text: "It is brass.", run: "r5", written: 8, adds: true }),
+      version({ text: "It is gold.", run: "r6", written: 9, edited: true }),
+    ]),
+    memory([version({ text: "By hand.", run: null })], { id: "own" }),
+  ]);
+  const list = known.written().map(({ at, text, before, undone, settled }) => [at, text, before, undone, !!settled]);
+  expect(list).toEqual([
+    [5, "It is lost.", "Of old.", false, false],
+    [6, "Nobody has it.", "It is lost.", true, false],
+    [7, "Mara has it.", "It is lost.", false, false],
+    [8, "It is brass.", undefined, false, false],
+    [9, "It is gold.", undefined, false, true],
+  ]);
+  const [first] = known.written();
+  expect(first).toMatchObject({ about: "memory", title: "Memory: Key" });
+  expect(undoNews(first!.id, false)).toEqual({ type: "undo", memory: "key", run: "r2", undone: false });
 });

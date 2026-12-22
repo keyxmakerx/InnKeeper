@@ -187,6 +187,9 @@ pub struct ShownMemory {
 pub struct ShownVersion {
     /// Null for one the user wrote.
     pub run: Option<String>,
+    /// When the AI wrote it, in milliseconds since 1970. Null if that was not noted.
+    #[ts(type = "number | null")]
+    pub written: Option<u64>,
     pub kind: Kind,
     pub wording: Wording,
     /// Ids of the messages it came from.
@@ -585,6 +588,7 @@ impl Keeper {
 fn show(version: &Version) -> ShownVersion {
     ShownVersion {
         run: version.run.map(str::to_owned),
+        written: version.written,
         kind: version.kind,
         wording: version.wording.clone().into_owned(),
         messages: version.sources().map(str::to_owned).collect(),

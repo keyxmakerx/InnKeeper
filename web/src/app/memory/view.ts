@@ -6,7 +6,8 @@ import type { SkippedRound } from "../../engine/types/SkippedRound";
 import type { Wording } from "../../engine/types/Wording";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Stamp } from "../../protocol/Stamp";
-import type { MemoryChange, MemoryView } from "../../ui/memory";
+import { type MemoryChange, memoryKinds, type MemoryView } from "../../ui/memory";
+import type { WrittenThen } from "../../ui/written";
 
 /** What the engine remembers, and the messages on screen it came from. */
 export interface Remembered {
@@ -156,6 +157,30 @@ export class MemoryPage {
     );
   }
 
+  /** Everything that an AI wrote down on this branch, with the date, if that was noted. */
+  written(): WrittenThen[] {
+    return this.known.memories.flatMap(({ id, versions }) =>
+      versions.flatMap(({ run, written, kind, wording, adds, edited, undone }, at) => {
+        if (run === null || written === null) return [];
+        const older = versions.slice(0, at).findLast((one) => !one.undone);
+        const { group, icon } = memoryKinds[kind];
+        const name = kind === "summary" ? group : wording.title || group;
+        const item = {
+          id: JSON.stringify([id, run]),
+          about: "memory" as const,
+          icon,
+          at: written,
+          title: `Memory: ${name}`,
+          text: wording.text,
+          undone,
+        };
+        if (edited) return [{ ...item, settled: "These are your words now." }];
+        if (!older || adds) return [item];
+        return [{ ...item, before: older.wording.text }];
+      }),
+    );
+  }
+
   /** The newest message that something came from. */
   readTo(): string | null {
     const versions = this.known.memories.flatMap(({ versions }) => versions);
@@ -296,10 +321,10 @@ export class MemoryPage {
 
 const isMine = ({ edited, run }: ShownVersion) => edited || run === null;
 
-/** Undoes one line of `MemoryPage.news`. */
-export function undoNews(id: string): MemoryAction {
+/** Undoes one line of `MemoryPage.news` or `MemoryPage.written`, or brings it back. */
+export function undoNews(id: string, undone = true): MemoryAction {
   const [memory, run] = JSON.parse(id) as [string, string];
-  return { type: "undo", memory, run, undone: true };
+  return { type: "undo", memory, run, undone };
 }
 
 function numbered(places: readonly number[]): string {

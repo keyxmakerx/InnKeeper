@@ -264,3 +264,14 @@ test("a long list begins with the newest and what is pinned, and a search finds 
   await settle();
   expect(text()).toContain("Lantern 200.");
 });
+
+test("what the AI wrote is listed by date, and can be taken back and brought back", async () => {
+  await show();
+  await press("Everything the Scribe changed");
+  const list = document.querySelector("section[aria-label='Today']")!;
+  expect(list.querySelectorAll("li")).toHaveLength(3);
+  await press("Undo: Memory: Tea", list);
+  expect(list.textContent).toContain("Taken back.");
+  await press("Bring back: Memory: Tea", list);
+  expect(list.textContent).not.toContain("Taken back.");
+});

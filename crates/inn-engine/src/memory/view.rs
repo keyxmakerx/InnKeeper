@@ -100,6 +100,8 @@ pub struct Version<'a> {
     pub wording: Cow<'a, Wording>,
     /// `None` for a memory the user wrote.
     pub run: Option<&'a str>,
+    /// When, as in [`Run::written`](super::Run::written).
+    pub written: Option<u64>,
     pub edited: bool,
     pub undone: bool,
     /// It adds to the older wordings instead of replacing them.
@@ -295,6 +297,7 @@ impl Book {
                     kind: *kind,
                     wording: note.known(wording),
                     run: None,
+                    written: None,
                     messages: &[],
                     sources: &[],
                     edited: false,
@@ -346,6 +349,7 @@ impl Book {
                         note.wording(&run.id, &change.wording)
                     }),
                     run: Some(&run.id),
+                    written: run.written,
                     messages: &run.messages,
                     sources: &change.sources,
                     edited: edit.is_some(),
