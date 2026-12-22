@@ -384,6 +384,60 @@ fn every_automatic_change_can_be_undone_and_redone() {
 }
 
 #[test]
+fn a_run_has_the_time_it_was_written_and_old_ones_still_open() {
+    let chat = talk("a", 10);
+    let mut book = Book::default();
+    let reply = answer(vec![fact("Key", "Mara has the brass key.")]);
+    read(&mut book, "old", &chat[..5], 0, &reply);
+    book.set_time(1_766_439_000_000);
+    read(&mut book, "new", &chat, 5, &reply);
+
+    let stored = |id| serde_json::to_value(book.record(id).unwrap()).unwrap();
+    assert_eq!(stored("new")["written"], json!(1_766_439_000_000_u64));
+    // As it was stored before there was a time.
+    assert_eq!(stored("old").get("written"), None);
+    assert_eq!(stored("old").get("links"), None);
+    for id in ["old", "new"] {
+        let again: Record = serde_json::from_value(stored(id)).unwrap();
+        assert!(Some(again) == book.record(id));
+    }
+}
+
+#[test]
+fn a_link_goes_with_either_of_its_memories() {
+    let chat = talk("a", 5);
+    let mut book = Book::default();
+    let reply = answer(vec![
+        fact("Key", "Mara has the brass key."),
+        fact("Brass key", "The brass key is Mara's."),
+        fact("Boat", "The boat leaks."),
+    ]);
+    read(&mut book, "run", &chat, 0, &reply);
+    let Some(Record::Run(mut run)) = book.record("run") else {
+        panic!();
+    };
+    let ids: Vec<String> = run.changes.iter().map(|one| one.memory.clone()).collect();
+    let link = |memory: &str, other: &str| {
+        json!({
+            "memory": memory, "other": other, "is": "the_same", "by": "ai",
+            "state": "waits", "written": 5,
+        })
+    };
+    run.links = serde_json::from_value(json!([link(&ids[1], &ids[0])])).unwrap();
+    let before = told(&book, &chat, "mara");
+    book.put(Record::Run(run));
+    let note = json!({"type": "note", "memory": ids[2], "links": [link(&ids[2], &ids[0])]});
+    book.put(serde_json::from_value(note).unwrap());
+    assert_eq!(told(&book, &chat, "mara"), before);
+
+    let touched = book.delete(&ids[0]);
+    assert_eq!(touched.saved, ["run", ids[2].as_str()]);
+    let stored = |id| serde_json::to_value(book.record(id).unwrap()).unwrap();
+    assert_eq!(stored("run").get("links"), None);
+    assert_eq!(stored(&ids[2]).get("links"), None);
+}
+
+#[test]
 fn deleting_removes_every_wording() {
     let mut book = Book::default();
     let chat = talk("a", 20);

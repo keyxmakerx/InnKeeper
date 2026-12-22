@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import type { MemoryUse } from "../../protocol/MemoryUse";
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import Button from "../../ui/Button.svelte";
@@ -37,6 +37,8 @@
 
   /** The limits of the shared `RoleplayLimits`. */
   const [LEAST_READ, MOST_READ] = [10, 100];
+  /** So many at a time, or a long story would make the page slow. */
+  const AT_A_TIME = 100;
   const SAME = "";
   const kinds = (Object.keys(memoryKinds) as MemoryKindName[]).filter((kind) => kind !== "summary");
 
@@ -95,6 +97,17 @@
   const found = $derived(memoriesFor(withTyped(page.facts(who)), { words }));
   const chapters = $derived(memoriesFor(withTyped(page.story(who)), { words }));
   const undone = $derived(who ? [] : memoriesFor(page.undone(), { words }));
+  // Another person or search begins at the newest again.
+  let many = $derived((void who, void words, AT_A_TIME));
+  const listed = $derived([...found, ...undone]);
+  const drawn = $derived(new Set(page.newest(listed, many, ({ id }) => id in typed)));
+  let end = $state<HTMLElement>();
+  async function more() {
+    many += AT_A_TIME;
+    await tick();
+    // The button is gone with the last ones, and the keyboard needs a place to stand.
+    end?.focus();
+  }
   const outliving = $derived(who ? [] : page.outliving());
   const news = $derived(who || words ? [] : page.news(saved.memory.seen));
   const skipped = $derived(who || words ? [] : memory.skipped());
@@ -324,9 +337,20 @@
     </section>
   {/if}
   {#each kinds as kind (kind)}
-    {@render group(memoryKinds[kind].group, found.filter((one) => one.kind === kind))}
+    {@render group(memoryKinds[kind].group, found.filter((one) => one.kind === kind && drawn.has(one)))}
   {/each}
-  {@render group("Taken back", undone)}
+  {@render group("Taken back", undone.filter((one) => drawn.has(one)))}
+  {#if drawn.size < listed.length}
+    <div class="gap" role="status">
+      <p class="none">
+        These are the newest, and all that you pinned or wrote: {drawn.size} of {listed.length}. A
+        search looks through all of them.
+      </p>
+      <Button onclick={more}>Show more</Button>
+    </div>
+  {:else if many > AT_A_TIME}
+    <p class="none" bind:this={end} tabindex="-1">That is all of them.</p>
+  {/if}
 
   {#if nothing}
     <p class="none">

@@ -58,7 +58,8 @@ mod tests;
 
 pub use answer::{AnswerError, Outcome};
 pub use book::{
-    Book, Change, Edit, Fact, Kind, Knowers, MessageRef, Note, Record, Run, Touched, Wording,
+    Book, Change, Edit, Fact, Kind, Knowers, Link, LinkKind, LinkState, LinkedBy, MessageRef, Note,
+    Record, Run, Touched, Wording,
 };
 pub use choose::{Chosen, Moment, Viewer};
 pub use keeper::{

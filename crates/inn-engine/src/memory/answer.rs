@@ -145,7 +145,7 @@ impl Book {
             run.parts = condense.parts.clone();
             run.built_on = condense.built_on.clone();
             outcome.added = 1;
-            self.runs.push(run);
+            self.add_run(run);
             return Ok(outcome);
         }
 
@@ -227,7 +227,7 @@ impl Book {
                 outcome.answers = pending.read_answers(answers, &run);
             }
         }
-        self.runs.push(run);
+        self.add_run(run);
         Ok(outcome)
     }
 
@@ -288,7 +288,7 @@ impl Book {
         if !pending.last_try || self.runs.iter().any(|run| run.id == pending.run) {
             return Touched::default();
         }
-        self.runs.push(Run {
+        self.add_run(Run {
             messages: pending.messages.clone(),
             passed: pending.passed.clone(),
             skipped: true,

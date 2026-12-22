@@ -108,6 +108,26 @@ export class MemoryPage {
     });
   }
 
+  /** The `many` that came from the newest messages, in the order they were in. What the
+   * user pinned or wrote is always among them, and so is whatever `keep` names. */
+  newest(lines: readonly Shown[], many: number, keep: (line: Shown) => boolean): readonly Shown[] {
+    if (lines.length <= many) return lines;
+    const last = new Map<string, number>();
+    for (const { id, versions } of this.known.memories) {
+      for (const { run, messages } of versions) {
+        last.set(JSON.stringify([id, run]), this.#inOrder(messages).at(-1) ?? -1);
+      }
+    }
+    const placed = lines.map((line, at) => {
+      const place = last.get(JSON.stringify([line.memory, line.run])) ?? -1;
+      return { line, at, place, always: line.pinned || line.run === null || keep(line) };
+    });
+    const others = placed.filter(({ always }) => !always);
+    others.sort((a, b) => b.place - a.place || b.at - a.at);
+    const chosen = new Set(others.slice(0, many).map(({ at }) => at));
+    return placed.flatMap(({ line, at, always }) => (always || chosen.has(at) ? [line] : []));
+  }
+
   /** What stays although a message behind it is hidden, because the user pinned,
    * locked or changed it. */
   outliving(): Shown[] {

@@ -130,11 +130,60 @@ pub struct Change {
     pub stamps: Vec<Stamp>,
 }
 
+/// That one memory says the same as another, or is no longer true because of it. Both
+/// keep their words, so it can be undone. Stored in the run that found it, and so it
+/// counts only on branches with that run, or in the note on `memory` if the user said
+/// so.
+///
+/// Nothing writes these yet.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    /// The one that is no longer told.
+    pub memory: String,
+    /// The one that is told in its place.
+    pub other: String,
+    pub is: LinkKind,
+    pub by: LinkedBy,
+    pub state: LinkState,
+    /// When, as in [`Run::written`].
+    #[serde(default)]
+    pub written: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkKind {
+    TheSame,
+    NoLongerTrue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkedBy {
+    Ai,
+    User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkState {
+    /// The only one that changes what is told.
+    Holds,
+    /// A suggestion that the user has not answered.
+    Waits,
+    /// The user said no, or took it back. It is never suggested again.
+    Undone,
+}
+
 /// Everything one answer from the AI added. Stored as a single record, so a tab
 /// that closes halfway leaves either all of it or nothing.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     pub id: String,
+    /// When it was written, by the user's clock, in milliseconds since 1970. None in
+    /// one from before this was noted. Only for showing: nothing is ordered by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<u64>,
     /// The messages that were read, in order. Empty for a run that condensed
     /// older summaries.
     #[serde(default)]
@@ -147,6 +196,8 @@ pub struct Run {
     /// Changes to locked memories, waiting for the user.
     #[serde(default)]
     pub held: Vec<Change>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
     /// Zero for messages, one for a summary of summaries, and so on.
     #[serde(default)]
     pub level: u8,
@@ -188,12 +239,20 @@ pub struct Note {
     pub forgotten: Vec<String>,
     /// Those whom the user told one wording.
     pub told: Vec<Told>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Told {
     pub run: String,
     pub who: String,
+}
+
+impl Link {
+    fn names(&self, memory: &str) -> bool {
+        self.memory == memory || self.other == memory
+    }
 }
 
 impl Run {
@@ -207,10 +266,12 @@ impl Run {
     pub(super) fn empty(id: String) -> Self {
         Self {
             id,
+            written: None,
             messages: Vec::new(),
             passed: Vec::new(),
             changes: Vec::new(),
             held: Vec::new(),
+            links: Vec::new(),
             level: 0,
             parts: Vec::new(),
             side: false,
@@ -321,7 +382,7 @@ impl Fact {
 }
 
 private_debug!(
-    Fact, Knowers, Wording, Change, Run, Note, Edit, Told, Record
+    Fact, Knowers, Wording, Change, Link, Run, Note, Edit, Told, Record
 );
 
 /// Record ids the app has to store again or delete.
@@ -346,6 +407,7 @@ impl Touched {
 pub struct Book {
     pub(super) runs: Vec<Run>,
     pub(super) notes: Vec<Note>,
+    now: Option<u64>,
 }
 
 private_debug!(Book);
@@ -361,6 +423,19 @@ impl Book {
             }
         }
         book
+    }
+
+    /// The time for what is written from here on, in milliseconds since 1970. There is
+    /// no clock here.
+    pub fn set_time(&mut self, now: u64) {
+        self.now = Some(now);
+    }
+
+    pub(super) fn add_run(&mut self, run: Run) {
+        self.runs.push(Run {
+            written: self.now,
+            ..run
+        });
     }
 
     /// Takes in a record that another device or tab stored.
@@ -465,7 +540,7 @@ impl Book {
                 stamps: Vec::new(),
             });
         }
-        self.runs.push(Run {
+        self.add_run(Run {
             messages: vec![at],
             changes,
             held,
@@ -609,16 +684,25 @@ impl Book {
 
     fn remove(&mut self, memory: &str, touched: &mut Touched) {
         for run in &mut self.runs {
-            let before = run.changes.len() + run.held.len();
+            let count = |run: &Run| run.changes.len() + run.held.len() + run.links.len();
+            let before = count(run);
             run.changes.retain(|change| change.memory != memory);
             run.held.retain(|change| change.memory != memory);
-            if run.changes.len() + run.held.len() != before {
+            run.links.retain(|link| !link.names(memory));
+            if count(run) != before {
                 touched.saved.push(run.id.clone());
             }
         }
         if self.note(memory).is_some() {
             self.notes.retain(|note| note.memory != memory);
             touched.deleted.push(memory.to_owned());
+        }
+        for note in &mut self.notes {
+            let before = note.links.len();
+            note.links.retain(|link| !link.names(memory));
+            if note.links.len() != before {
+                touched.saved.push(note.memory.clone());
+            }
         }
     }
 

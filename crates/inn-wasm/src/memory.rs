@@ -93,6 +93,13 @@ impl MemoryKeeper {
         )
     }
 
+    /// JavaScript counts time in floating point numbers.
+    #[wasm_bindgen(js_name = setTime)]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn set_time(&mut self, now: f64) {
+        self.0.set_time(now as u64);
+    }
+
     pub fn answer(&mut self, run: &str, answer: &str, pieces: &str, new_id: &Function) -> Answer {
         let pieces: Vec<PieceRef> = read(pieces)?;
         let outcome = self.0.answer(run, answer, &pieces, || fresh(new_id));

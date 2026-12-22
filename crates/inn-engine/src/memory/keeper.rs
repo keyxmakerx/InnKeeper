@@ -377,6 +377,11 @@ impl Keeper {
         Some(Asked { request, covers })
     }
 
+    /// See [`Book::set_time`].
+    pub fn set_time(&mut self, now: u64) {
+        self.book.set_time(now);
+    }
+
     /// See [`Book::read_answer`]. After an error, ask again with one more try.
     /// An answer to a request that does not wait is [`AnswerError::AlreadyRead`].
     pub fn answer(

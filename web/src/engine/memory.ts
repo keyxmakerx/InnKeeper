@@ -126,6 +126,7 @@ export class RoleplayMemory {
    * unusable. Then nothing has changed.
    */
   answer(id: string, text: string, pieces: MemoryPiece[]): MemoryOutcome {
+    this.#core.setTime(Date.now());
     return answer(() => this.#core.answer(id, text, json(pieces), newId));
   }
 
@@ -135,6 +136,7 @@ export class RoleplayMemory {
    * be reached. Store the record it names.
    */
   skip(id: string): MemoryTouched {
+    this.#core.setTime(Date.now());
     return answer(() => this.#core.skip(id));
   }
 
@@ -165,6 +167,7 @@ export class RoleplayMemory {
 
   /** Does what the user asks. Store and delete the records it names. */
   act(action: MemoryAction): MemoryTouched {
+    this.#core.setTime(Date.now());
     return answer(() => this.#core.act(json(action), newId));
   }
 
