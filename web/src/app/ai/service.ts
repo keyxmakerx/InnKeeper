@@ -51,6 +51,15 @@ export function originOf(address: string): string | null {
   return url && /^https?:$/.test(url.protocol) ? url.origin : null;
 }
 
+/**
+ * An address as the browser itself reads it, or `null`. Only this form may go
+ * further. `https:/openrouter.ai` leads to OpenRouter too, and the code that asks
+ * it to keep nothing has to notice.
+ */
+export function tidyAddress(address: string): string | null {
+  return originOf(address) && URL.parse(address)!.href;
+}
+
 /** Whether an address points at the user's own computer. */
 export function isLocal(address: string): boolean {
   const host = URL.parse(address)?.hostname ?? "";

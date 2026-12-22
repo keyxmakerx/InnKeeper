@@ -10,7 +10,7 @@ import { core } from "./core";
 import { streamGlobal } from "./global";
 import { ownAccepts, streamOwn } from "./own";
 import type { OwnService } from "./service";
-import type { Chat, Readers, ReplyEvent } from "./stream";
+import { type Chat, globalReader, ownReader, type Readers, type ReplyEvent } from "./stream";
 
 export { listGlobalModels } from "./global";
 export { listOwnModels, type ModelInfo } from "./own";
@@ -49,5 +49,5 @@ export async function accepts(target: Target): Promise<Accepts> {
 
 /** What to add to a roleplay's list once the user agrees. */
 export function readerOf(target: Target): string {
-  return "global" in target ? target.global.reader : target.own.id;
+  return "global" in target ? globalReader(target.global) : ownReader(target.own);
 }

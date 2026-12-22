@@ -179,7 +179,10 @@ impl Reply {
         let ChatEvent::Error { code, .. } = event else {
             return event;
         };
-        tracing::warn!(service = %self.service_id, ?code, "an AI service failed");
+        // That a chat broke somebody's content rules is a fact about its content.
+        if code != RelayErrorCode::Refused {
+            tracing::warn!(service = %self.service_id, ?code, "an AI service failed");
+        }
         ChatEvent::Error { code, detail: None }
     }
 

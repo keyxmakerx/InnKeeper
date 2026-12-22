@@ -3,7 +3,7 @@ import type { ErrorBody } from "../../protocol/ErrorBody";
 import type { ErrorCode } from "../../protocol/ErrorCode";
 import type { OfferedModel } from "../../protocol/OfferedModel";
 import { AiError, type Problem } from "./problem";
-import { type Chat, checked, pieces, type Readers, type ReplyEvent } from "./stream";
+import { type Chat, checked, globalReader, pieces, type Readers, type ReplyEvent } from "./stream";
 
 const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
   unauthorized: "signed_out",
@@ -30,7 +30,7 @@ export async function* streamGlobal(
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
-  if (!readers.includes(model.reader)) throw new AiError("not_agreed");
+  if (!readers.includes(globalReader(model))) throw new AiError("not_agreed");
   const response = await ask(
     "/api/relay/chat",
     {

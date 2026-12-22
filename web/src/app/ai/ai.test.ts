@@ -25,6 +25,9 @@ const root = new URL("../../../../", import.meta.url);
 const recorded = (name: string) =>
   readFileSync(new URL(`crates/inn-providers/tests/replies/${name}.txt`, root));
 
+const OWN = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
+const READER = "b81d0c5e-1f0a-4b7e-8c22-5a9e7d3f6c02";
+
 const chat: Chat = {
   messages: [{ role: "user", content: "Any rooms?" }],
   params: { max_tokens: 300 },
@@ -59,7 +62,7 @@ async function serveApi(answer: RequestListener): Promise<void> {
 }
 
 const own = (base_url: string, kind: ProviderKind = "openai_compatible"): OwnService => ({
-  id: "s1",
+  id: OWN,
   kind,
   base_url,
   key: "sk-test",
@@ -69,7 +72,7 @@ const own = (base_url: string, kind: ProviderKind = "openai_compatible"): OwnSer
 
 const offered: OfferedModel = {
   id: "m1",
-  reader: "r1",
+  reader: READER,
   service_name: "Home server",
   local: true,
   name: "The small",
@@ -194,13 +197,33 @@ test("sends nothing to a service that may not read the roleplay", async () => {
     response.end();
   });
   const mine = { own: own("http://localhost:11434/v1") };
-  expect(readerOf(mine)).toBe("s1");
+  expect(readerOf(mine)).toBe(OWN);
   for (const target of [mine, { global: offered }]) {
-    for (const readers of [[], ["s2", "http://localhost:11434", "r2"]]) {
+    for (const readers of [[], [READER, "http://localhost:11434", ""]]) {
       expect(await problem(collect(stream(target, chat, readers)))).toEqual(["not_agreed", null]);
     }
   }
   expect(calls).toBe(0);
+});
+
+test("a model from the server cannot pass for the user's own service", async () => {
+  const target = { global: { ...offered, reader: OWN } };
+  const allowed = [readerOf({ own: own("http://localhost:1") })];
+  expect(await problem(collect(stream(target, chat, allowed)))).toEqual(["not_agreed", null]);
+});
+
+test.each([
+  "https:/openrouter.ai/api/v1",
+  "https:openrouter.ai/api/v1",
+  " https://openrouter.ai\\api\\v1",
+  "https://openrouter%2Eai/api/v1",
+])("OpenRouter is asked to keep nothing at %s", async (address) => {
+  const sent = vi.fn(async (_url: string, _options: RequestInit) => new Response(recorded("ollama")));
+  vi.stubGlobal("fetch", sent);
+  await collect(ask({ own: own(address) }));
+  const [url, options] = sent.mock.calls[0]!;
+  expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+  expect(JSON.parse(String(options.body)).provider).toMatchObject({ zdr: true });
 });
 
 test("only this computer counts as local", () => {
@@ -282,7 +305,7 @@ test("streams from a model the admin offers", async () => {
     { type: "delta", text: "🍞" },
     { type: "done", reason: "stop" },
   ]);
-  expect(seen).toEqual([{ ...chat, model: "m1", reader: "r1" }]);
+  expect(seen).toEqual([{ ...chat, model: "m1", reader: READER }]);
 });
 
 test("explains what went wrong with a global model", async () => {

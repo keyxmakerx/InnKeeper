@@ -2,8 +2,8 @@ import type { Accepts } from "../../protocol/Accepts";
 import type { ChatEvent } from "../../protocol/ChatEvent";
 import { core } from "./core";
 import { AiError } from "./problem";
-import { isLocal, type OwnService, originOf } from "./service";
-import { type Chat, checked, pieces, type Readers, type ReplyEvent } from "./stream";
+import { isLocal, type OwnService, originOf, tidyAddress } from "./service";
+import { type Chat, checked, ownReader, pieces, type Readers, type ReplyEvent } from "./stream";
 
 interface Call {
   method: "GET" | "POST";
@@ -25,9 +25,9 @@ export async function* streamOwn(
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
-  if (!readers.includes(service.id)) throw new AiError("not_agreed");
+  if (!readers.includes(ownReader(service))) throw new AiError("not_agreed");
   const { chatCall, StreamReader } = await core();
-  const json = JSON.stringify(service);
+  const json = toJson(service);
   const request = chatCall(json, JSON.stringify(chat));
   const reader = new StreamReader(json);
   const silence = limitSilence(signal);
@@ -70,7 +70,7 @@ export async function listOwnModels(
   signal?: AbortSignal,
 ): Promise<ModelInfo[]> {
   const { modelsCall, readModels } = await core();
-  const json = JSON.stringify(service);
+  const json = toJson(service);
   const response = await call(modelsCall(json), signal);
   const models = readModels(json, await response.bytes());
   if (models === undefined) throw new AiError("service_failed");
@@ -78,7 +78,13 @@ export async function listOwnModels(
 }
 
 export async function ownAccepts(service: OwnService): Promise<Accepts> {
-  return JSON.parse((await core()).serviceAccepts(JSON.stringify(service))) as Accepts;
+  return JSON.parse((await core()).serviceAccepts(toJson(service))) as Accepts;
+}
+
+function toJson(service: OwnService): string {
+  const base_url = tidyAddress(service.base_url);
+  if (base_url === null) throw new AiError("bad_address");
+  return JSON.stringify({ ...service, base_url });
 }
 
 async function call(json: string, signal?: AbortSignal): Promise<Response> {
