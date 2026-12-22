@@ -9,7 +9,11 @@ export type Line = {
   label: string;
   /** Undefined for a line that only names what follows. */
   text?: string;
+  /** A setting or a mere heading of InnKeeper's own, with nothing to judge. */
+  aside?: boolean;
 };
+
+import { CHOICES, FIELDS, NUMBERS } from "./settings";
 
 /** Longer text takes several lines, so that a page can show it in steps. */
 const LONGEST = 2000;
@@ -19,7 +23,7 @@ const LONGEST_NAME = 120;
 const DEEP = 20;
 
 /** Something that is being gone through. */
-type Open = { label: string; depth: number; keys?: string[]; values: unknown[]; at: number };
+type Open = { label: string; depth: number; known: boolean; key?: string; keys?: string[]; values: unknown[]; at: number };
 
 const isEmpty = (value: unknown): boolean =>
   value === null ||
@@ -30,34 +34,34 @@ const isEmpty = (value: unknown): boolean =>
 /** Never calls itself, because the content decides how deep it goes. */
 export function linesOf(content: unknown, title: string): Line[] {
   const lines: Line[] = [];
-  const say = (depth: number, label: string, text: string) => {
+  const say = (depth: number, label: string, text: string, aside = false) => {
     for (let from = 0; from < text.length; ) {
       let to = Math.min(from + LONGEST, text.length);
       // Not through the middle of an emoji.
       if (to < text.length && /[\uD800-\uDBFF]/.test(text[to - 1]!)) to += 1;
-      lines.push({ depth, label: from ? "Goes on" : label, text: seen(text.slice(from, to)) });
+      lines.push({ depth, label: from ? "Goes on" : label, text: seen(text.slice(from, to)), ...(aside && { aside }) });
       from = to;
     }
   };
   const open: Open[] = [];
-  const enter = (value: unknown, label: string, depth: number) => {
+  const enter = (value: unknown, label: string, depth: number, known: boolean, key?: string) => {
     if (isEmpty(value)) return;
     if (typeof value !== "object") {
-      say(depth, label, String(value));
+      say(depth, label, String(value), known && isSetting(value, key));
       return;
     }
-    lines.push({ depth, label });
-    if (Array.isArray(value)) open.push({ label, depth, values: value, at: 0 });
+    lines.push({ depth, label, ...(known && { aside: true }) });
+    if (Array.isArray(value)) open.push({ label, depth, known, key, values: value, at: 0 });
     else {
       const keys = Object.keys(value!);
-      open.push({ label, depth, keys, values: Object.values(value!), at: 0 });
+      open.push({ label, depth, known, key, keys, values: Object.values(value!), at: 0 });
       // The names were written by somebody too.
       const empty = keys.filter((key) => isEmpty((value as Record<string, unknown>)[key]));
-      if (empty.length) say(depth + 1, "Left empty", empty.map(words).join(", "));
+      if (empty.length) say(depth + 1, "Left empty", empty.map(words).join(", "), empty.every((key) => FIELDS.has(key)));
     }
   };
 
-  enter(content, title, 0);
+  enter(content, title, 0, false);
   for (let now = open.at(-1); now; now = open.at(-1)) {
     if (now.at === now.values.length) {
       open.pop();
@@ -73,9 +77,34 @@ export function linesOf(content: unknown, title: string): Line[] {
       if (!isEmpty(now.values[at])) say(depth, "A long name", key);
       label = "What has the long name";
     }
-    enter(now.values[at], label, depth);
+    // What stands in a list belongs to the name of the list.
+    enter(now.values[at], label, depth, key === undefined ? now.known : FIELDS.has(key), key ?? now.key);
   }
   return lines;
+}
+
+function isSetting(value: unknown, key = ""): boolean {
+  if (typeof value !== "string") return NUMBERS.has(key);
+  return CHOICES.get(key)?.has(value) || (NUMBERS.has(key) && UUID.test(value));
+}
+
+const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
+
+/** Only what there is to judge, each text under its own title. Goes by the lines,
+    so whatever is not known to be a setting is in it. */
+export function textsOf(lines: Line[]): Line[] {
+  const texts: Line[] = [];
+  let title: Line | undefined;
+  for (const line of lines) {
+    if (line.aside) continue;
+    const depth = Math.min(line.depth, 1);
+    const titled = title?.depth === line.depth && line.label === "Text";
+    if (titled) texts.pop();
+    texts.push({ depth, label: titled ? title!.text! : line.label, text: line.text });
+    const isTitle = line.label === "Title" && line.text && line.text.length <= LONGEST_NAME;
+    title = isTitle ? line : undefined;
+  }
+  return texts;
 }
 
 /** `look_back` becomes "Look back". */

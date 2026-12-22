@@ -3,7 +3,8 @@
   import SceneCard from "../../ui/SceneCard.svelte";
   import inn from "../../ui/scenes/inn.webp";
   import type { Kind } from "../../protocol/Kind";
-  import { copyExample, type Example, examples } from "../characters/examples";
+  import type { Scene } from "../../protocol/Scene";
+  import { copyExample, type Example, examples, MADE_BY } from "../characters/examples";
   import { recordsOf } from "../characters/records";
   import { address } from "./address";
   import bookshop from "./pictures/marrow-street.webp";
@@ -43,7 +44,19 @@
     }
   }
 
-  /** Makes a copy that belongs to the person, and leads to its beginning. */
+  /** The copy from the last time, while everybody in it is still there. */
+  async function copyOf({ name }: Example): Promise<string | undefined> {
+    for (const scene of await data.list<Scene>("scene")) {
+      if (scene.state !== "open") continue;
+      const { creator, name: called, cast } = scene.content;
+      if (creator !== MADE_BY || called !== name) continue;
+      const people = await Promise.all(cast.map(({ piece }) => data.get(piece)));
+      if (people.every((one) => one?.state === "open")) return scene.id;
+    }
+    return undefined;
+  }
+
+  /** Leads to the beginning of the person's own copy, and makes one if there is none. */
   async function open(example: Example) {
     if (opening) return;
     opening = example.id;
@@ -51,6 +64,11 @@
     try {
       // All of them, so that a proxy's log does not tell which one was opened.
       await Promise.all(examples.map(({ load }) => load()));
+      const before = await copyOf(example);
+      if (before) {
+        location.hash = address.begin(before);
+        return;
+      }
       const kinds = (await data.list<Kind>("kind")).flatMap((kind) =>
         kind.state === "open" ? [kind.content] : [],
       );

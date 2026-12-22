@@ -120,6 +120,8 @@ pub struct Account {
     pub email_confirmed: bool,
     /// The user allows emailed resets.
     pub email_reset: bool,
+    /// This server can send email. Without that no reset arrives.
+    pub sends_email: bool,
     /// The vault key that new records use.
     pub vault: Uuid,
     /// There is a password. Without one, a passkey confirms changes.
