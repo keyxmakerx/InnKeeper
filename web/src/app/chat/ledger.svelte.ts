@@ -95,6 +95,11 @@ export class StoryLedger {
   /** A line that the user added keeps the id it had on the screen, so that it
    * stays open there. */
   private readonly ids = new Map<string, string>();
+  /** Notes on their way to the store, by message. */
+  private readonly waiting = new Map<
+    string,
+    { notes: Noted["notes"]; revision: number | undefined }
+  >();
   private queue: Promise<void> = Promise.resolve();
   private stopping = new AbortController();
   /** The request that is on its way. */
@@ -112,6 +117,7 @@ export class StoryLedger {
     this.begun = this.news = [];
     this.hushed = {};
     this.ids.clear();
+    this.waiting.clear();
     this.asking = this.problem = this.settings = undefined;
   }
 
@@ -136,7 +142,7 @@ export class StoryLedger {
       const same = branch.findIndex((message, at) => message !== this.known[at]);
       const from = same < 0 ? branch.length : same;
       if (from < branch.length || branch.length !== this.known.length) {
-        this.core.setChat(from, branch.slice(from).map(forLedger));
+        this.core.setChat(from, branch.slice(from).map((one) => forLedger(this.newest(one))));
       }
       this.known = branch;
     }
@@ -252,7 +258,14 @@ export class StoryLedger {
     return answer;
   }
 
-  private store(noted: readonly Noted[]): Promise<boolean> {
+  /** With the notes that are still being saved. Otherwise the save before them would
+   * put the page back for a moment, and a change made then would lose them. */
+  private newest(message: SavedMessage): SavedMessage {
+    const waiting = this.waiting.get(message.id);
+    return waiting?.revision === message.revision ? { ...message, ledger: waiting.notes } : message;
+  }
+
+  private async store(noted: readonly Noted[]): Promise<boolean> {
     this.version += 1;
     const { story } = this.options;
     const revisions = new Map(noted.map(({ message }) => [message, story.find(message)?.revision]));
@@ -265,7 +278,19 @@ export class StoryLedger {
           ? [{ ...known, ledger: notes }]
           : [];
       });
-    return noted.length > 0 ? story.trySave(messages) : Promise.resolve(true);
+    if (noted.length === 0) return true;
+    const entries = noted.map(({ message, notes }) => {
+      const entry = { notes, revision: revisions.get(message) };
+      this.waiting.set(message, entry);
+      return [message, entry] as const;
+    });
+    try {
+      return await story.trySave(messages);
+    } finally {
+      for (const [message, entry] of entries) {
+        if (this.waiting.get(message) === entry) this.waiting.delete(message);
+      }
+    }
   }
 
   private tellNews(noted: readonly Noted[]): void {

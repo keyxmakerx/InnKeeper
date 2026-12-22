@@ -328,3 +328,21 @@ test("what is being typed stays when the story is saved meanwhile", async () => 
   await vi.waitFor(() => expect(garments(inn, marta)).toMatchObject([{ name: "Apron" }]));
   await unmount(screen);
 });
+
+test("a correction made while the one before is being saved is not put back", async () => {
+  const inn = await playInn();
+  const { ledger } = inn.playing;
+  const marta = inn.who.Marta.character;
+  const clothing = (part: object) => ({
+    ...line(inn, marta, "Clothing")!,
+    pieces: [{ id: "apron", name: "apron", state: "worn", ...part }],
+  });
+  await ledger.change(marta, clothing({}) as LedgerLine);
+  const [first, second] = [{ state: "off" }, { state: "off", secret: true }].map((part) =>
+    ledger.change(marta, clothing(part) as LedgerLine),
+  );
+  await first;
+  expect(garments(inn, marta)).toMatchObject([{ name: "apron", state: "off", secret: true }]);
+  await second;
+  expect(garments(inn, marta)).toMatchObject([{ name: "apron", state: "off", secret: true }]);
+});
