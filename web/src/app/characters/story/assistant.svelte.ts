@@ -70,6 +70,11 @@ export class Assistant {
         if (error.problem === "signed_out") void sessionEnded();
         throw new NotAdjusted(explain(error.problem));
       }
+      // Written with what the readers of then may know, and not for others.
+      const reader = (of?: AboutSection) => of?.sections.find(({ id }) => id === section.id)?.reader;
+      if (reader(about()) !== reader(now)) {
+        throw new NotAdjusted("You changed who reads this section. Ask again.");
+      }
       const text = readWording(reply);
       if (text === undefined) throw new NotAdjusted("The AI sent back nothing to use.");
       return text;

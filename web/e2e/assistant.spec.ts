@@ -12,7 +12,7 @@ type Request = { model: string; messages: { role: string; content: string }[] };
 /** A pretend AI service on this computer. */
 let server: Server;
 let asked: Request[];
-let answer: { status: number; text: string; end: string };
+let answer: { status: number; text: string; end: string; after?: Promise<void> };
 
 test.beforeEach(async () => {
   asked = [];
@@ -30,6 +30,7 @@ test.beforeEach(async () => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     asked.push(JSON.parse(Buffer.concat(chunks).toString()) as Request);
+    await answer.after;
     if (answer.status !== 200) {
       response.writeHead(answer.status).end("{}");
       return;
@@ -80,7 +81,7 @@ test("an AI writes a section again once the user lets it read the story", async 
   await first(page).getByRole("button", { name: "Adjust with AI" }).click();
   await expect(first(page).getByText("Goes to Small One at The Attic.")).toBeVisible();
   await first(page).getByRole("button", { name: "Shorter" }).click();
-  await expect(dialog(page)).toContainText("The Attic will be able to read this story.");
+  await expect(dialog(page)).toContainText("The Attic will be able to read this story and its chat.");
   await dialog(page).getByRole("button", { name: "Not now" }).click();
   await expect(dialog(page)).toBeHidden();
   expect(asked).toHaveLength(0);
@@ -128,6 +129,22 @@ test("the page says why the AI gave no text, and keeps yours", async ({ page }) 
   answer = { status: 200, text: " ", end: "stop" };
   await first(page).getByRole("button", { name: "Shorter" }).click();
   await expect(first(page).getByText("sent back nothing to use")).toBeVisible();
+  await expect(text(page)).toHaveValue(before);
+});
+
+test("a text written for other readers is not offered", async ({ page }) => {
+  await open(page);
+  const before = await text(page).inputValue();
+  let goOn = () => {};
+  answer.after = new Promise((resolve) => (goOn = resolve));
+  await first(page).getByRole("button", { name: "Adjust with AI" }).click();
+  await first(page).getByRole("button", { name: "Shorter" }).click();
+  await dialog(page).getByRole("button", { name: "Let it read" }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  await first(page).getByLabel("Read by").selectOption("narrator");
+  goOn();
+  await expect(first(page).getByText("Writing…")).toHaveCount(0);
+  await expect(first(page).getByRole("group", { name: /^New wording/ })).toHaveCount(0);
   await expect(text(page)).toHaveValue(before);
 });
 

@@ -16,7 +16,7 @@ pub struct AboutSection {
     pub name: String,
     /// The line that sums it up. Leave it out where only the user reads that.
     pub line: Option<String>,
-    /// Only the narrator may be told the line.
+    /// Only the narrator may be told the name and the line.
     pub spoiler: bool,
     /// All of them, the one to change included.
     pub sections: Vec<Section>,
@@ -59,7 +59,12 @@ pub fn ask_for_wording(
         return Err(EditError::ForNoAi);
     }
 
-    let mut question = format!("This is about: {}\n", one_line(&about.name));
+    let is_told = !about.spoiler || section.reader == Reader::Narrator;
+    let mut question = if is_told {
+        format!("This is about: {}\n", one_line(&about.name))
+    } else {
+        String::new()
+    };
     let mut left = MOST_BESIDE;
     let mut add = |title: &str, text: &str| {
         let text = text.trim();
@@ -70,7 +75,7 @@ pub fn ask_for_wording(
         }
     };
     let line = about.line.as_deref().unwrap_or_default();
-    if !about.spoiler || section.reader == Reader::Narrator {
+    if is_told {
         add("In one line", line);
     }
     for other in &about.sections {
@@ -172,12 +177,14 @@ mod tests {
     }
 
     #[test]
-    fn a_spoilers_line_goes_along_for_the_narrator_only() {
+    fn a_spoilers_name_and_line_go_along_for_the_narrator_only() {
         let mut about = wren();
         about.spoiler = true;
-        assert!(!ask(&about, 11).unwrap().question.contains("ferry pilot"));
-        assert!(!ask(&about, 12).unwrap().question.contains("ferry pilot"));
-        assert!(ask(&about, 13).unwrap().question.contains("ferry pilot"));
+        for (number, is_told) in [(11, false), (12, false), (13, true)] {
+            let sent = ask(&about, number).unwrap().question;
+            assert_eq!(sent.contains("ferry pilot"), is_told, "{number}");
+            assert_eq!(sent.contains("Wren"), is_told, "{number}");
+        }
     }
 
     #[test]
