@@ -1,8 +1,10 @@
 <script lang="ts">
   import Button from "../../../src/ui/Button.svelte";
+  import Fold from "../../../src/ui/Fold.svelte";
   import Icon from "../../../src/ui/Icon.svelte";
   import { memoriesFor, type MemoryChange, memoryKinds, type MemoryKindName, type MemoryView } from "../../../src/ui/memory";
   import MemoryNews from "../../../src/ui/MemoryNews.svelte";
+  import NotSure from "../../../src/ui/NotSure.svelte";
   import Notice from "../../../src/ui/Notice.svelte";
   import Remembered from "../../../src/ui/Remembered.svelte";
   import SearchField from "../../../src/ui/SearchField.svelte";
@@ -11,7 +13,18 @@
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import WhoseEyes from "../../../src/ui/WhoseEyes.svelte";
   import WriteMemory from "../../../src/ui/WriteMemory.svelte";
+  import WrittenHistory from "../../../src/ui/WrittenHistory.svelte";
   import { faces } from "./data";
+  import { scribed } from "./scribed";
+
+  /** With what the Scribe did and was not sure about, and nothing else that waits. */
+  let { scribe = false }: { scribe?: boolean } = $props();
+  let written = $state(scribed);
+  let asks = $state([
+    { id: "same", ask: "Do these say the same thing?", texts: [{ label: "Day 2", text: "Somebody opened the door at the top of the stairs." }, { label: "Day 3", text: "Ivo has seen the room upstairs from the inside." }], yes: "Make them one", no: "They are two things" },
+    { id: "page", ask: "Should Tam’s page say this from now on, in this story?", texts: [{ label: "Now", text: "Quick hands. Whistles when he is nervous." }, { label: "The Scribe would add", text: "Has a scar on his left hand." }], yes: "Add it", no: "No" },
+  ]);
+  const answered = (id: string, yes: boolean) => { asks = asks.filter((one) => one.id !== id); toast(yes ? "Done" : "It won’t ask again"); };
 
   const people = [
     { id: "wren", ...faces.wren, name: "Wren" }, { id: "ivo", ...faces.ivo, name: "Ivo" },
@@ -86,13 +99,16 @@
   <p class="lead">{#if person}This is what {person.name} knows, and all {person.name} is ever told. The rest they never saw or heard about.{:else}The faces beside each one show who knows it. Choose one to see the story from where they stand.{/if}</p>
   <div class="search"><SearchField label="Search memories" bind:value={words} /></div>
 
-  {#if news.length && !who && !words}
+  {#if !scribe && news.length && !who && !words}
     <div class="gap"><MemoryNews items={news} onundo={undo} ondone={() => (news = [])} /></div>
   {/if}
-  {#if unread && !who && !words}
+  {#if !scribe && unread && !who && !words}
     <div class="gap"><Notice look="warning" title="One part could not be read">Messages 61 to 90, on day 2. Nothing in them is lost, only not remembered. <span class="do"><Button small onclick={() => { unread = false; toast("Read. 3 new memories."); }}>Read it again</Button></span></Notice></div>
   {/if}
 
+  {#if scribe && !who && !words}
+    <div class="gap"><NotSure items={asks} onanswer={answered} onleave={() => { asks = []; toast("Left as they are"); }} /></div>
+  {/if}
   {#if told.length}
     <section>
       <h2>The story so far</h2>
@@ -112,6 +128,13 @@
   {#if !shown.length && !told.length}<p class="none">{person?.name ?? "Nobody"} remembers nothing like that.</p>{/if}
 
   <div class="gap"><Button icon="add" onclick={() => (writing = true)}>Write one yourself</Button></div>
+  {#if scribe}
+    <section>
+      <Fold title="Everything the Scribe changed" level={2} count={written.length}>
+        <WrittenHistory items={written} onundo={(id, undone) => (written = written.map((one) => (one.id === id ? { ...one, undone } : one)))} />
+      </Fold>
+    </section>
+  {/if}
   <section class="who">
     <h2>Who does the remembering</h2>
     <Select label="Read by" bind:value={reader} options={[{ value: "quill", label: "Quill 70B, the same as the story" }, { value: "lantern", label: "Lantern 12B, on this computer" }]} hint="After every 30 messages or so, while InnKeeper is open." />

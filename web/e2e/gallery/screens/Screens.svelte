@@ -19,6 +19,7 @@
   import Receive from "./Receive.svelte";
   import Remember from "./Remember.svelte";
   import Safety from "./Safety.svelte";
+  import Scribe from "./Scribe.svelte";
   import Sent from "./Sent.svelte";
   import Share from "./Share.svelte";
 
@@ -39,6 +40,8 @@
     { id: "assistant", title: "The assistant", about: "Finds things and writes drafts with you. Try “Make a character with me”.", at: "people", src: faces.keeper.src, tall: true },
     { id: "pictures", title: "Pictures by AI", about: "A portrait, a place or this moment. Or a picture of your own.", at: "people", src: faces.mirelle.src, tall: true },
     { id: "memory", title: "What is remembered", about: "Tap a face to see what they know.", at: "stories", src: faces.ivo.src, tall: true },
+    { id: "scribe", title: "What was written down after a reply", about: "One small line. A tap shows it all, with Undo.", at: "stories", src: faces.wren.src, tall: true },
+    { id: "scribe-history", title: "What the Scribe changed", about: "By date, and what it wasn’t sure about.", at: "stories", src: faces.ivo.src, tall: true },
     { id: "personas", title: "Playing several characters", about: "Tap your face in the message box to switch.", at: "stories", src: faces.maren.src, tall: true },
     { id: "security", title: "Security", about: "Everything that opens your stories, and where you are signed in.", at: "settings", src: things[12]!.src! },
     { id: "conflict", title: "Changed in two places", about: "When your phone and computer disagree.", at: "stories", src: faces.wren.src, tall: true },
@@ -46,7 +49,7 @@
     { id: "ledger", title: "The Ledger, with outfits and numbers", about: "Open someone, then “Outfits” under Clothing. Or add a line that holds a number.", at: "stories", src: faces.wren.src, tall: true },
     { id: "clothes", title: "Clothes on a character’s page", about: "Outfits by name, and how someone begins a new story.", at: "people", src: faces.wren.src, tall: true },
   ];
-  const simple: Record<string, Component> = { library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes };
+  const simple: Record<string, Component> = { library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, scribe: Scribe, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes };
 
   const read = () => decodeURIComponent(location.hash.slice(1)) || "list";
   let page = $state(read());
@@ -56,7 +59,7 @@
   const at = $derived(all.findIndex((one) => one.id === page || (one.id.startsWith("item") && item)));
   const now = $derived(all[at] ?? (page.startsWith("creator-") ? all[0] : undefined));
   const Shown = $derived(simple[page]);
-  const full = $derived(page === "personas");
+  const full = $derived(page === "personas" || page === "scribe");
 </script>
 
 <svelte:window onhashchange={() => { page = read(); helping = false; document.querySelector("main")?.scrollTo(0, 0); }} />
@@ -74,6 +77,7 @@
         {#snippet helper()}{#if page !== "assistant" && !full}<Helper title="Keeper" bind:open={helping}><p>The assistant has a screen of its own in this preview.</p></Helper>{/if}{/snippet}
         {#if item}<Item {item} gate={page.startsWith("gate")} />
         {:else if page.startsWith("creator-")}<Browse by={page.slice(8)} />
+        {:else if page === "scribe-history"}<Remember scribe />
         {:else if Shown}<Shown />{/if}
       </Frame>
     {/key}
