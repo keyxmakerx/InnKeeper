@@ -151,6 +151,16 @@ limits.
   still signs in, and the password or recovery code does the unlocking.
 - Every account has two ways to unlock, one of them the recovery code
   **[default]**.
+- People join with a password, a passkey or both (the owner, 2026-12-22). With
+  only a passkey, the account is made after that passkey has opened the vault
+  once. If it cannot, the page asks for a password as well, before there is an
+  account. On a device where the passkey signs in but cannot unlock, the
+  recovery code opens the vault, and the page offers to add a password or a
+  passkey of that device.
+- Without a password, a sensitive change is confirmed with a fresh passkey
+  sign-in. The server refuses to take away the last password or passkey that has
+  a wrapped copy, so the recovery code is never the only way left. The page
+  suggests a second passkey.
 - Between page loads, the browser keeps the browser key and a second key that
   opens the session key held in the server's session row. Neither side is enough
   alone. It locks after 12 idle hours unless the device is trusted

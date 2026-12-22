@@ -1,6 +1,6 @@
 # Work split
 
-Status: draft 6, 2026-12-22. Read `architecture.md` and `SIGNOFF.md` first.
+Status: draft 7, 2026-12-22. Read `architecture.md` and `SIGNOFF.md` first.
 
 Each piece owns its paths. Changing a path another piece owns, or anything in
 `inn-protocol`, goes through the director. One piece is one branch at a time and
@@ -28,6 +28,33 @@ wasm build, Docker image and CI.
 A and B agree on the wrapped-key format first. A leads. C, D and E do not depend
 on them: tests put a `CurrentUser` on the request directly.
 
+## First try: a small version for the owner's own server
+
+It comes before the rest of stage 2, and everything in it is kept. The owner
+sets up the server, invites a person, adds an AI service, opens an example story
+and plays it. The start page says that this is a trial and that its stories may
+be lost, because a vault format that turns out wrong would still be changed.
+
+| Part | Piece |
+|---|---|
+| Admin pages: set-up, sign-in, making and cancelling an invite, the list of users, AI services with their models. Their routes too | I |
+| Sign-up with a password and a recovery code, sign-in, unlock, sign out | J |
+| The app's shell: navigation, the address of each screen, settings, and the start page with what a new person sees | J |
+| A user's own AI service: add, key, test, models, the default model | D, in `web/src/app/ai` |
+| Two or three example stories. They are published items that ship with the web code, copied with `copy_story` when somebody opens one | P |
+| Personas. For the first try a name and a description, added where a story starts | P, in `web/src/app/characters` |
+| The stored roleplay and message, and prompts from pieces and their sections | E |
+| Chat: the list of stories, writing and streaming, then turns and "Let them talk" | G |
+
+Not in it: automatic memory, authenticator codes and passkeys for users, email,
+the story editor, import, pictures, the library, sharing, the assistant and the
+scene director. A long story therefore loses its oldest messages from the
+prompt, and the chat says so when that begins.
+
+Before the owner tries it: the prompts have been tried on a small free model
+with made-up scenes, a refusal or a silent service never ends up as story, and
+one browser test goes the whole way from the first-start code to a second reply.
+
 ## Stage 2: the first usable version
 
 The owner approved the look on 2026-12-21. Screens go to whoever built the part
@@ -49,7 +76,7 @@ calls.
 | O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
 | I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
 | S. Sharing: make, open, stop and report a share (architecture section 13) | Format: A. `server/src/shares`: C. Its type and `web/src/app/share`: P. Reports: B | The published types, H |
-| J. Account: sign-up, unlock, recovery, security settings, encrypted backup. Remembers the current vault id and warns if a sign-in opens another (`vault-format.md`). "Start fresh" asks for a new password | `web/src/app/account` | A, B, F |
+| J. Account and the app's shell: navigation, settings and the start page, sign-up, unlock, recovery, security settings, encrypted backup. Remembers the current vault id and warns if a sign-in opens another (`vault-format.md`). "Start fresh" asks for a new password | `web/src/app/account`, `web/src/app/App.svelte` | A, B, F |
 
 What the plan leaves to a screen:
 
