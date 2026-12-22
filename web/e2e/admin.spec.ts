@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo, createServer as listen } from "node:net";
 import { resolve } from "node:path";
@@ -39,15 +40,23 @@ function totp(secret: string, later = 0): string {
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
 
+/** The two steps of a new admin account. Returns the authenticator secret. */
+async function fillAccount(page: Page, email: string) {
+  await expect(heading(page, "Make your admin account")).toBeVisible();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(heading(page, "Add a second lock")).toBeFocused();
+  const secret = (await page.locator("form code").innerText()).replaceAll(" ", "");
+  await page.getByLabel("Code", { exact: true }).fill(totp(secret));
+  await page.getByRole("button", { name: "Make the account" }).click();
+  return secret;
+}
+
 async function setUp(page: Page) {
   const email = `keeper-${Date.now()}-${Math.floor(Math.random() * 1e6)}@desk.example`;
   await page.goto(setupLink());
-  await expect(heading(page, "Set up an admin account")).toBeVisible();
-  const secret = (await page.locator("form code").innerText()).replaceAll(" ", "");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("Code", { exact: true }).fill(totp(secret));
-  await page.getByRole("button", { name: "Make the account" }).click();
+  const secret = await fillAccount(page, email);
   await expect(heading(page, "People")).toBeVisible();
   return { email, secret };
 }
@@ -61,6 +70,56 @@ async function signIn(page: Page, email: string, code: string) {
 
 // One after the other: a new setup link replaces the one before.
 test.describe.configure({ mode: "serial" });
+
+/** Looks at a page of the setup in each size and colour. */
+async function looksRight(page: Page, name: string) {
+  for (const [size, viewport] of Object.entries(sizes)) {
+    await page.setViewportSize(viewport);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expectAccessible(page);
+      const path = `test-results/new-${name}-${size}-${colorScheme}.png`;
+      await page.screenshot({ path, fullPage: true });
+    }
+  }
+}
+
+test("a new server leads to its setup, once", async ({ page }) => {
+  test.slow();
+  const inn = "http://localhost:8098";
+  const looks = (name: string) => looksRight(page, name);
+  await page.goto(`${inn}/chats/42`);
+  await expect(page).toHaveURL(`${inn}/admin`);
+  await expect(heading(page, "Welcome. Let's open your inn.")).toBeVisible();
+  await expect(page.getByText(inn)).toBeVisible();
+  await looks("code");
+  const code = page.getByLabel("Setup code");
+  await code.fill("seven brass kettle");
+  await page.getByRole("button", { name: "Begin" }).click();
+  await expect(page.getByText("That is not the code")).toBeVisible();
+  await code.fill("seven brass kettles");
+  await page.getByRole("button", { name: "Begin" }).click();
+  await expect(heading(page, "Make your admin account")).toBeFocused();
+  await looks("account");
+  const email = "keeper@desk.example";
+  const secret = await fillAccount(page, email);
+  await expect(heading(page, "The inn is open")).toBeFocused();
+  await looks("ready");
+
+  // The service has started anew, with the same session and at this address.
+  await page.getByRole("link", { name: "Invite yourself and others" }).click();
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  await page.getByRole("button", { name: "Make a link" }).click();
+  const invite = await page.getByRole("dialog").locator("code").innerText();
+  expect(invite).toContain(`${inn}/join#`);
+  await page.goto(inn);
+  await expect(page).toHaveURL(`${inn}/`);
+  await page.context().clearCookies();
+  await page.goto(`${inn}/admin`);
+  await expect(heading(page, "Admin sign-in")).toBeVisible();
+  await signIn(page, email, totp(secret, 1));
+  await expect(heading(page, "People")).toBeVisible();
+});
 
 test("an owner sets up an admin account, invites someone and signs in again", async ({ page }) => {
   const { email, secret } = await setUp(page);
@@ -121,9 +180,7 @@ test("a risky change asks for proof once the last one is old", async ({ page }) 
   await dialog.getByLabel("Code", { exact: true }).fill("000000");
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(dialog.getByText("That did not match.")).toBeVisible();
-  await dialog.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await dialog.getByLabel("Code", { exact: true }).fill(totp(secret, 1));
-  await dialog.getByRole("button", { name: "Continue" }).click();
+  await prove(page, secret);
   await expect(page.getByText("You are now signed in only here.")).toBeVisible();
 });
 
@@ -304,10 +361,10 @@ test("an admin looks for the scene director and times one", async ({ page }) => 
       expect(wide).toBeLessThanOrEqual(viewport.width);
     }
   };
-  await expect(part.getByText("COMPOSE_PROFILES=scene-director")).toBeVisible();
-  await part.getByLabel("What should it run on?").selectOption("graphics");
-  await expect(part.getByText("COMPOSE_PROFILES=scene-director-vulkan")).toBeVisible();
-  await expect(part.getByText("stat -c %g /dev/dri/renderD128")).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await part.getByRole("button", { name: "Copy the file" }).click();
+  const file = await page.evaluate(() => navigator.clipboard.readText());
+  expect(file).toContain("  scene-director-model:\n");
   await part.getByRole("button", { name: "Look for it" }).click();
   await expect(part.getByText("Nothing answers yet.")).toBeVisible();
   await expect(part.getByRole("button", { name: "Let everyone use it" })).toHaveCount(0);
@@ -438,6 +495,94 @@ async function join(page: Page) {
     (await send("password/sign-in", { email, proof, trust_device: false })).status;
   return { email, signIn, cookie };
 }
+
+/** Answers "Is it you?" with the next code: the one from signing in is used up. */
+async function prove(page: Page, secret: string) {
+  const dialog = page.getByRole("dialog", { name: "Is it you?" });
+  await dialog.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await dialog.getByLabel("Code", { exact: true }).fill(totp(secret, 1));
+  await dialog.getByRole("button", { name: "Continue" }).click();
+}
+
+test("an admin makes a backup, and a new server brings it back", async ({ page }) => {
+  test.slow();
+  const { email, secret } = await setUp(page);
+  await page.getByRole("link", { name: "Backups" }).click();
+  await expect(heading(page, "Backups")).toBeVisible();
+  // Of an earlier run.
+  const again = page.getByRole("button", { name: "Make a new restore code" });
+  const first = page.getByRole("button", { name: "Make a restore code" });
+  await first.or(again).click();
+  await page.getByRole("button", { name: "Show me the code" }).click();
+  const shown = page.getByRole("dialog", { name: "Write this down" });
+  const code = await shown.locator("code").innerText();
+  await page.getByRole("button", { name: "I have it" }).click();
+  const typed = page.getByLabel("Restore code", { exact: true });
+  await expect(page.getByText(code)).toBeHidden();
+  await typed.fill("not the code");
+  await page.getByRole("button", { name: "That is it" }).click();
+  await expect(page.getByText("That is not the code.")).toBeVisible();
+  await typed.fill(code.toLowerCase());
+  await page.getByRole("button", { name: "That is it" }).click();
+  await expect(page.getByLabel("Make a copy every night")).toBeVisible();
+  if (!(await page.getByLabel("Make a copy every night").isChecked())) {
+    await page.getByLabel("Make a copy every night").check();
+  }
+
+  const days = page.getByLabel("Days to keep a copy");
+  await days.fill("30");
+  await days.press("Tab");
+  await expect(page.getByText("Saved.").first()).toBeVisible();
+  await page.reload();
+  await expect(days).toHaveValue("30");
+
+  const copies = page.getByRole("list", { name: "Copies" }).getByRole("listitem");
+  const before = await copies.count();
+  await page.getByRole("button", { name: "Make one now" }).click();
+  await expect(copies).toHaveCount(before + 1);
+  // The page does not know how old the last proof is, so it asks.
+  const downloading = page.waitForEvent("download");
+  await copies.first().getByRole("button", { name: "Download" }).click();
+  await prove(page, secret);
+  const saved = await (await downloading).path();
+  expect(readFileSync(saved).length).toBeGreaterThan(10_000);
+  expect(readFileSync(saved).includes("SQLite format")).toBe(false);
+  await copies.first().getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(copies).toHaveCount(before);
+  await page.getByLabel("Make a copy every night").uncheck();
+  await expect(page.getByLabel("Days to keep a copy")).toBeHidden();
+
+  const inn = "http://localhost:8099";
+  await page.goto(inn);
+  await page.getByLabel("Setup code").fill("seven brass kettles");
+  await page.getByRole("button", { name: "Bring back a backup" }).click();
+  await expect(heading(page, "Bring back a backup")).toBeFocused();
+  await looksRight(page, "backup");
+  const file = page.getByLabel("Backup file");
+  const look = page.getByRole("button", { name: "Look into the file" });
+  await file.setInputFiles({
+    name: "holiday.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.alloc(2_000_000, 7),
+  });
+  await typed.fill(code);
+  await look.click();
+  await expect(page.getByText("This is not a backup of InnKeeper")).toBeVisible();
+  await file.setInputFiles(saved);
+  await typed.fill("not the code");
+  await look.click();
+  await expect(page.getByText("This code does not open the file.")).toBeVisible();
+  await typed.fill(code);
+  await look.click();
+  await expect(heading(page, "Is this the one?")).toBeFocused();
+  await expect(page.getByText(email)).toBeVisible();
+  await looksRight(page, "last-look");
+  await page.getByRole("button", { name: "Bring it back" }).click();
+  await expect(heading(page, "Admin sign-in")).toBeVisible();
+  await signIn(page, email, totp(secret, 1));
+  await expect(heading(page, "People")).toBeVisible();
+});
 
 test("an admin switches someone off and on, and removes them", async ({ page }) => {
   await setUp(page);
@@ -706,7 +851,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         }
       };
       await page.goto(setupLink());
-      await look("Set up an admin account", "set-up");
+      await look("Make your admin account", "set-up");
       await setUp(page);
       await look("People", "people");
       await page.getByRole("button", { name: "Invite someone" }).click();
@@ -753,6 +898,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("link", { name: "Email" }).click();
       await page.getByLabel("User name").fill("wren");
       await look("Email", "email");
+      await page.getByRole("link", { name: "Backups" }).click();
+      await look("Backups", "backups");
       await page.getByRole("link", { name: "Admins" }).click();
       await look("Admins", "admins");
       await page.getByRole("button", { name: "Sign out" }).click();

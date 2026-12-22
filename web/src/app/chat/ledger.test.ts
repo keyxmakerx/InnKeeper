@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
+import Ledger from "../../ui/Ledger.svelte";
 import type { LedgerLine } from "../../ui/ledger";
 import { AiError } from "../ai";
 import { YOU } from "./ledger.svelte";
@@ -312,4 +314,36 @@ test("in a shared story a player cannot write lines for somebody else", async ()
   await write();
   await inn.playing.ledger.read();
   expect(inn.read.join()).toContain("Hello. Marta Quill - I take off my apron.");
+});
+
+test("what is being typed stays when the story is saved meanwhile", async () => {
+  const inn = await playInn();
+  const { ledger, story } = inn.playing;
+  const marta = inn.who.Marta.character;
+  const screen = mount(Ledger, {
+    target: document.body,
+    props: {
+      get pages() {
+        return ledger.pages((id) => ({ id, name: id }));
+      },
+      open: marta,
+      onchange: (who: string, line: LedgerLine) => void ledger.change(who, line),
+      onremove: () => {},
+      onallow: () => {},
+    },
+  });
+  flushSync();
+  const named = (words: string) =>
+    [...document.querySelectorAll("button")].find((one) => one.textContent?.trim() === words)!;
+  named("Add a piece").click();
+  await vi.waitFor(() => expect(document.querySelector("[data-name] input")).not.toBeNull());
+  const field = document.querySelector<HTMLInputElement>("[data-name] input")!;
+  field.value = "Apron";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await story.trySave([], (now) => ({ ...now, ledger: { ...now.ledger } }));
+  flushSync();
+  expect(document.querySelector<HTMLInputElement>("[data-name] input")!.value).toBe("Apron");
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(garments(inn, marta)).toMatchObject([{ name: "Apron" }]));
+  await unmount(screen);
 });

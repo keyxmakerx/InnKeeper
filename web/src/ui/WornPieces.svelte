@@ -38,6 +38,8 @@
 
 <!-- Pieces of clothing, as lines of a list that is around this. -->
 {#each pieces as one (one.id)}
+  <!-- By itself, so that what is being typed stays when only something else changes. -->
+  {const saved = $derived(one.name)}
   <LedgerRow piece name={one.name || "New piece"} open={open === one.id} ontoggle={() => (open = open === one.id ? undefined : one.id)} fresh={one.fresh} secret={one.secret ? onlyThey : undefined}>
     {#snippet value()}<span class={["state", { plain: one.state === "worn", off: one.state === "off" }]}>{one.state}</span>{/snippet}
     <Segments label="How {one.name || "it"} is" options={states} value={one.state} onchange={(state) => change(one.id, { state })} />
@@ -52,7 +54,7 @@
       }}
     />
     <div data-name>
-      <TextField label="What it is" value={one.name} maxlength={longestName} onchange={(event) => change(one.id, { name: cleanWords(event.currentTarget.value, longestName) })} />
+      <TextField label="What it is" value={saved} maxlength={longestName} onchange={(event) => change(one.id, { name: cleanWords(event.currentTarget.value, longestName) })} />
     </div>
     {#if onlyThey}<Switch label={onlyThey} checked={one.secret ?? false} onchange={(event) => change(one.id, { secret: event.currentTarget.checked })} />{/if}
     <div>
