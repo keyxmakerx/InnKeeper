@@ -65,7 +65,11 @@
 
   // What was just typed goes into the store before the page can be closed.
   const hidden = () => document.visibilityState === "hidden" && void page.flush();
-  const leaving = (event: BeforeUnloadEvent) => page.failed && event.preventDefault();
+  const leaving = (event: BeforeUnloadEvent) => {
+    if (!page.isAtRisk()) return;
+    event.preventDefault();
+    void page.flush();
+  };
 
   const story = $derived(page.story);
   let query = $state("");

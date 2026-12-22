@@ -140,6 +140,11 @@ export class StoryPage {
     return id === undefined ? this.unsent.size > 0 : this.unsent.has(id);
   }
 
+  /** Whether something is only on the page, and lost if the page goes now. */
+  isAtRisk(): boolean {
+    return !this.isClosed() && this.dirty.size > 0;
+  }
+
   /** How many stories use a piece, this one included. */
   storiesWith(id: string): number {
     const held = this.records.get(id);

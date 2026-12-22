@@ -69,8 +69,11 @@ async function photo(page: Page): Promise<Buffer> {
 /** Signs up and opens the page of a new story. */
 async function write(page: Page, story = "Write a story") {
   const { email } = await join(page, someone(), "e2e-story-data");
+  // Or a test would take the answer to the new story for that to a change.
+  const begun = sent(page);
   await button(page, story).click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Snowed In at the Lantern");
+  await begun;
   return email;
 }
 
@@ -92,6 +95,20 @@ test("a change is saved by itself, stays after a reload and can be undone", asyn
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(nameField(page)).toHaveValue("Marta of the Lantern");
   expect(problems).toEqual([]);
+});
+
+test("the browser asks before a word just typed is lost", async ({ page }) => {
+  await write(page);
+  await row(page, "Marta Quill").click();
+  // In one go, because the word is safe half a second later.
+  const isAsked = (typed: string) =>
+    nameField(page).evaluate((field: HTMLInputElement, typed) => {
+      field.value += typed;
+      if (typed) field.dispatchEvent(new Event("input", { bubbles: true }));
+      return !dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    }, typed);
+  expect(await isAsked("!")).toBe(true);
+  await expect.poll(() => isAsked("")).toBe(false);
 });
 
 test("someone new, a place and an event are added and changed", async ({ page }) => {

@@ -51,7 +51,9 @@ test("a story opens with everything in it, and a change is saved and undone", as
   page.editPiece(marta, `${marta}/name`, { name: "M" }, true);
   page.editPiece(marta, `${marta}/name`, { name: "Ma" }, true);
   expect(page.waiting(marta)).toBe(true);
+  expect(page.isAtRisk()).toBe(true);
   await page.flush();
+  expect(page.isAtRisk()).toBe(false);
   expect(await stored(data, marta)).toMatchObject({ name: "Ma" });
   expect(page.waiting(marta)).toBe(true);
   await data.sync();
