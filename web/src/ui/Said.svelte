@@ -77,7 +77,7 @@
   >
     <div bind:offsetHeight={words}>
       {#key at}<div class="new"><Speech {text} {oncopy} /></div>{/key}
-      <p class="writing" role="status">{writing ? `${who?.name ?? "Someone"} is writing…` : ""}</p>
+      <p class="writing" role="status">{writing ? `${who?.name ?? "Someone"} is ${text ? "writing" : "thinking"}…` : ""}</p>
     </div>
   </div>
   <div class="after" style:height="{after ? below : 0}px">

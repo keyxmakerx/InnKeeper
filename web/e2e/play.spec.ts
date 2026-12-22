@@ -208,7 +208,7 @@ test("10,000 messages keep the place while reading back", async ({ page }) => {
 
 const talk = (page: Page) => page.getByRole("button", { name: "Let them talk" }).press("Enter");
 const set = async (page: Page, name: string, value: string) => {
-  await page.getByRole("button", { name: "Who speaks next:" }).click();
+  await page.getByRole("button", { name: "Order:" }).click();
   await page.getByRole("slider", { name }).fill(value);
   await page.keyboard.press("Escape");
 };
@@ -387,7 +387,7 @@ test("my turn next holds them after the reply being written", async ({ page }) =
   await talk(page);
   await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toBeVisible({ timeout: 8000 });
   await page.getByRole("button", { name: "My turn" }).press("Enter");
-  await expect(page.getByText("Your turn", { exact: true })).toBeVisible();
+  await expect(page.getByText("Your turn. Ivo waits.")).toBeVisible();
   await expect(box(page)).toBeFocused();
 });
 
@@ -427,7 +427,7 @@ test("turn by turn, everyone speaks once in my order", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize(sizes.phone);
   await open(page, "/#play");
-  await page.getByRole("button", { name: "Who speaks next: Natural turns" }).press("Enter");
+  await page.getByRole("button", { name: "Order: Natural" }).press("Enter");
   await page.getByRole("radio", { name: "Turn by turn" }).check();
   const order = page.getByRole("list", { name: "The order of turns" });
   // Focus stays with whoever is moved, so that they can be moved again.
@@ -451,7 +451,7 @@ test("turn by turn, everyone speaks once in my order", async ({ page }) => {
 
 test("when I choose, nobody speaks until someone is tapped", async ({ page }) => {
   await open(page, "/#play");
-  await page.getByRole("button", { name: "Who speaks next: Natural turns" }).click();
+  await page.getByRole("button", { name: "Order: Natural" }).click();
   await page.getByRole("radio", { name: "I choose" }).check();
   await page.keyboard.press("Escape");
   await box(page).fill("Good evening.");
@@ -459,4 +459,38 @@ test("when I choose, nobody speaks until someone is tapped", async ({ page }) =>
   await expect(page.getByText("Tap who speaks next.")).toBeVisible();
   await page.getByRole("button", { name: "Ivo answers next" }).click();
   await expect(page.getByRole("article", { name: "Ivo, 6 of 6" })).toBeVisible({ timeout: 8000 });
+});
+
+test("nothing goes on behind an open panel", async ({ page }) => {
+  await open(page, "/#play");
+  await talk(page);
+  await page.getByRole("button", { name: "Cast, memory and scene" }).click();
+  await page.waitForTimeout(3600);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("article", { name: "Ivo, 4 of 4" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toBeVisible({ timeout: 8000 });
+});
+
+test("an AI that is slow and fails says so, and can be tried again", async ({ page }) => {
+  await open(page, "/#play-fail");
+  await set(page, "Pause before each reply", "0");
+  await talk(page);
+  await expect(page.getByText("Wren is thinking…")).toBeVisible();
+  await expect(page.getByText("Wren’s AI is still reading.")).toBeVisible();
+  await expect(page.getByText("Wren’s AI did not answer.")).toBeVisible({ timeout: 8000 });
+  await expect(page.getByRole("button", { name: "Use another model" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Wren’s AI declined to write this.")).toBeVisible({ timeout: 9000 });
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toContainText("asking for you");
+});
+
+test("the replies to a message can be taken back together", async ({ page }) => {
+  await open(page, "/#play");
+  await set(page, "Pause before each reply", "0");
+  await box(page).fill("Good evening.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Take back all 3" }).click({ timeout: 15_000 });
+  await expect(page.getByRole("article", { name: "You, 5 of 5" })).toBeVisible();
 });

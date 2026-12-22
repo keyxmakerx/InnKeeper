@@ -6,6 +6,13 @@
     random: "Random order",
     choose: "I choose",
   };
+  /** For the button beside the message box. */
+  export const orderNames: Record<Turns, string> = {
+    natural: "Order: Natural",
+    list: "Order: By turns",
+    random: "Order: Random",
+    choose: "Order: I choose",
+  };
 </script>
 
 <script lang="ts">

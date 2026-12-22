@@ -69,7 +69,8 @@ Everything is changed where it stands: no tabs, no second screen, no Save button
 `Stage` is for playing and `ReadBack` for reading the whole story, with the same
 people, stamp and message box. `e2e/gallery/Play.svelte` (`#play` in the gallery)
 puts them together, `#play-5`, `#play-8` and `#play-12` with more people, and
-`#play-cut` with a reply that reached the length limit. Both fill a `Frame` that is `slim`, `bare` and `alone`, with a
+`#play-cut` with a reply that reached the length limit, and `#play-fail` with an AI
+that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alone`, with a
 `Helper` that is `unseen`, because the message box opens it.
 
 | Part | For |

@@ -17,7 +17,7 @@
   import StoryNote from "../../src/ui/StoryNote.svelte";
   import Switch from "../../src/ui/Switch.svelte";
   import TalkSettings from "../../src/ui/TalkSettings.svelte";
-  import TurnOrder, { type Turns, turnNames } from "../../src/ui/TurnOrder.svelte";
+  import TurnOrder, { orderNames, type Turns } from "../../src/ui/TurnOrder.svelte";
   import WholeCast from "../../src/ui/WholeCast.svelte";
   import { toast } from "../../src/ui/toasts.svelte.ts";
   import inn from "./art/inn.webp";
@@ -44,10 +44,12 @@
     size?: number;
     /** The newest reply ran into the limit. */
     cut?: boolean;
+    /** The first AI that is asked is slow, and then fails. */
+    fails?: boolean;
     onhelper: () => void;
   };
 
-  let { long = false, size = 4, cut = false, onhelper }: Props = $props();
+  let { long = false, size = 4, cut = false, fails = false, onhelper }: Props = $props();
 
   const cast: Speaker[] = [
     { id: "wren", name: "Wren", accent: "orange", src: wren, model: "Lantern 12B" },
@@ -119,7 +121,7 @@
   let order = $state(untrack(() => cast.slice(0, size).map(({ id }) => id)));
   let most = $state(30);
   let soon = $state<string>();
-  let ended = $state<{ why: string; ids: string[]; on?: boolean }>();
+  let ended = $state<{ why: string; ids: string[]; on?: boolean; retry?: boolean }>();
 
   const reasons = [
     { value: "promise", label: "A promise" },
@@ -169,6 +171,8 @@
     { by: "corin", text: "“Then we go up together,” says Corin." },
     { by: "sefa", text: "Sefa has written all of it down. “Which April?” she asks." },
   ];
+  let failing = untrack(() => (fails ? 2 : 0));
+  let slow = $state(false);
   let turn = 0;
   const line = (by: string) =>
     script.find((one) => one.by === by)?.text ?? `${speaker(by)?.name} looks at the stairs and says nothing.`;
@@ -188,12 +192,13 @@
   /** Whose turn it would be, kept while someone else is asked to go first. */
   let due: string | undefined;
   function halt() {
+    slow = false;
     clearInterval(timer);
     busy = soon = undefined;
   }
   function finish(why?: string, on = true) {
     halt();
-    if (why) ended = { why, ids: run?.asked ? run.ids : [], on };
+    if (why) ended = { why, ids: run?.ids ?? [], on };
     run = due = undefined;
     paused = mine = false;
   }
@@ -209,7 +214,7 @@
     soon = by;
     let left = pause * 10;
     timer = setInterval(() => {
-      if (!text && !paused && --left < 0) reply(by);
+      if (!text && !paused && !menu && !everybody && --left < 0) reply(by);
     }, 100);
   }
   function follow() {
@@ -220,7 +225,7 @@
     if (asked && !next && !due && rest) return finish("The scene has come to rest.");
     if (ids.length >= of) {
       return finish(
-        asked ? `They stopped at your limit of ${of} replies.` : turns === "list" && of > 1 ? "Everyone has spoken. Your turn." : undefined,
+        asked ? `They stopped at your limit of ${of} replies.` : of === 1 ? undefined : turns === "list" ? "Everyone has spoken. Your turn." : `They stopped after ${of} replies.`,
         asked,
       );
     }
@@ -241,6 +246,19 @@
     run?.ids.push(id);
     busy = id;
     const all = (to ? "Of course, we can take it slower. Should Ottoline stay in this scene?" : line(by)).split(" ");
+    if (failing) {
+      const why = failing-- === 2 ? "did not answer" : "declined to write this";
+      const wait = setTimeout(() => (slow = true), 3000);
+      timer = setInterval(() => {
+        clearTimeout(wait);
+        slow = false;
+        lines = lines.filter((one) => one.id !== id);
+        if (run) run.ids = run.ids.filter((one) => one !== id);
+        finish(`${speaker(by)?.name}’s AI ${why}.`);
+        ended!.retry = true;
+      }, 7000);
+      return;
+    }
     let words = 0;
     timer = setInterval(() => {
       words += 1;
@@ -314,7 +332,12 @@
 {/snippet}
 {#snippet again()}<Rewrite onwrite={(length) => rewrite(beat, length)} />{/snippet}
 {#snippet after()}
-  {#if soon}<NextUp who={speaker(soon)!} seconds={pause} held={!!text} {paused} onundo={next === soon ? () => call(next!) : undefined} />
+  {#if soon}<NextUp who={speaker(soon)!} seconds={pause} held={!!text} paused={paused || menu || everybody} yours={mine && paused} onundo={next === soon ? () => call(next!) : undefined} />
+  {:else if slow}
+    <StoryNote
+      text="{speaker(lines.find((line) => line.id === busy)?.by)?.name}’s AI is still reading."
+      action={{ label: "Use another model", onclick: () => toast("The model picker opens here") }}
+    />
   {:else if stopped}
     <StoryNote
       text="This reply reached the length limit."
@@ -323,8 +346,10 @@
   {:else if ended}
     <StoryNote
       text={ended.why}
-      action={ended.on ? { label: "Keep going", onclick: talk } : undefined}
-      also={ended.ids.length
+      action={ended.on ? { label: ended.retry ? "Try again" : "Keep going", onclick: talk } : undefined}
+      also={ended.retry
+        ? { label: "Use another model", onclick: () => toast("The model picker opens here") }
+        : ended.ids.length
         ? { label: ended.ids.length === 1 ? "Take it back" : `Take back all ${ended.ids.length}`, onclick: takeBack }
         : undefined}
     />
@@ -351,7 +376,7 @@
     onpause={hold}
     mine={{ next: mine, onclick: myTurn }}
     narrator={{ name: "narrator", next: next === "narrator", onclick: () => call("narrator") }}
-    turns={{ label: turns === "natural" ? "Natural turns" : turnNames[turns], onclick: () => (menu = true) }}
+    turns={{ label: orderNames[turns], onclick: () => (menu = true) }}
     onanyone={() => (next = undefined)}
   />
 {/snippet}
@@ -450,7 +475,7 @@
       onread={() => (reading = true)}
       onmodel={() => toast("The model picker opens here")}
       oncopy={copy}
-      after={at === beats.length - 1 && (soon || stopped || ended) ? after : undefined}
+      after={at === beats.length - 1 && (soon || slow || stopped || ended) ? after : undefined}
       tools={beat.by ? again : undefined}
     />
   </Stage>

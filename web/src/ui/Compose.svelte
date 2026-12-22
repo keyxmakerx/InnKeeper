@@ -34,7 +34,7 @@
     mine?: { next: boolean; onclick: () => void };
     /** A narrator who stands beside the cast. Leave out where one voices everyone. */
     narrator?: { name: string; next: boolean; onclick: () => void };
-    /** Who speaks after whom, such as "Turn by turn", and where to change it. */
+    /** Who speaks after whom, such as "Order: Natural", and where to change it. */
     turns?: { label: string; onclick: () => void };
   };
 
@@ -135,7 +135,7 @@
           <Icon name={talk.paused ? "play" : "pause"} size={16} />{talk.paused ? "Continue" : "Pause"}
         </button>
       {:else if turns}
-        <button type="button" onclick={turns.onclick}><span class="unseen">Who speaks next: </span>{turns.label}</button>
+        <button type="button" onclick={turns.onclick}>{turns.label}</button>
       {/if}
     </div>
   {/if}
