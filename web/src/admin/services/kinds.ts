@@ -60,7 +60,7 @@ export const PRESETS = [
     kind: "openai_compatible",
     base_url: "",
     about:
-      "Any service that speaks the OpenAI format. If its address picks the company, add one service for each, so people are asked about each.",
+      "Any service that speaks the OpenAI format. If its address picks the company, add one service for each, so people can tell them apart.",
   },
 ] as const satisfies readonly Preset[];
 
