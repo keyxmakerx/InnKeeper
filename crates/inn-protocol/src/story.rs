@@ -17,9 +17,11 @@ use crate::{LedgerStart, Private};
 
 mod limits;
 mod public;
+mod share;
 
 pub use limits::*;
 pub use public::*;
+pub use share::*;
 
 /// A character, or anything else a story can refer to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

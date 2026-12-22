@@ -712,3 +712,180 @@ fn a_lorebook_or_character_needs_its_subject() {
     let lore = empty(PublicBody::Character(Box::new(character)));
     assert!(lore.check(false, 0).is_err());
 }
+
+fn shared_message(from: SharedSpeaker) -> SharedMessage {
+    SharedMessage {
+        from,
+        name: text("MARKER"),
+        text: text("Is the ferry late? MARKER"),
+        present: Some(vec![SharedSpeaker::Person(0), SharedSpeaker::Character(1)]),
+        stamp: stamp("Dusk MARKER"),
+    }
+}
+
+fn share() -> Share {
+    Share {
+        explicit: true,
+        adults_in_messages: true,
+        story: public_scene(),
+        play: Some(SharedPlay {
+            people: vec![SharedPerson {
+                name: text("Robin MARKER"),
+                age: Some(29),
+                character: None,
+            }],
+            places: vec![SharedPlace {
+                character: 1,
+                place: crate::Presence::Stage,
+            }],
+            messages: vec![
+                shared_message(SharedSpeaker::Person(0)),
+                shared_message(SharedSpeaker::Gone),
+            ],
+            note: Some(crate::AuthorNote {
+                text: text("Slow. MARKER"),
+                below: 3,
+            }),
+            instructions: text("MARKER"),
+            closing: text("MARKER"),
+        }),
+        pictures: vec![text("TUFSS0VS"), text("TUFSS0VS")],
+    }
+}
+
+fn with_play(change: impl Fn(&mut SharedPlay)) -> Share {
+    let mut share = share();
+    change(share.play.as_mut().unwrap());
+    share
+}
+
+#[test]
+fn a_share_says_what_the_sender_stated_and_logs_nothing() {
+    let whole = share();
+    let statement = whole.check().unwrap();
+    assert_eq!(
+        (statement.explicit, statement.ages, statement.without_age),
+        (true, vec![29, 34], 0)
+    );
+    let json = serde_json::to_value(&whole).unwrap();
+    assert_eq!(read::<Share>(json).unwrap(), whole);
+    let logged = format!("{whole:?}");
+    assert!(
+        !logged.contains("MARKER") && !logged.contains("TUFS"),
+        "{logged}"
+    );
+}
+
+#[test]
+fn a_share_refuses_what_it_does_not_know_and_never_guesses() {
+    let json = serde_json::to_value(share()).unwrap();
+    for place in [
+        "",
+        "/play",
+        "/play/people/0",
+        "/play/places/0",
+        "/play/messages/0",
+    ] {
+        let mut more = json.clone();
+        more.pointer_mut(place).unwrap()["model"] = json!("MARKER");
+        assert!(read::<Share>(more).is_err(), "{place}");
+    }
+    for (place, field) in [
+        ("", "explicit"),
+        ("", "adults_in_messages"),
+        ("", "play"),
+        ("/play", "note"),
+        ("/play/messages/0", "present"),
+        ("/play/messages/0", "from"),
+    ] {
+        let mut less = json.clone();
+        let object = less.pointer_mut(place).unwrap().as_object_mut().unwrap();
+        object.remove(field);
+        assert!(read::<Share>(less).is_err(), "{field}");
+    }
+    // A chat can never pass as a published item.
+    assert!(read::<PublicStory>(json).is_err());
+}
+
+#[test]
+fn an_explicit_share_needs_adults_only() {
+    let person = |age| with_play(|play| play.people[0].age = age);
+    assert_eq!(person(Some(17)).check(), Err(StoryProblem::Underage));
+    assert_eq!(person(None).check(), Err(StoryProblem::AgeNeeded));
+    let mut unsure = share();
+    unsure.adults_in_messages = false;
+    assert_eq!(unsure.check(), Err(StoryProblem::AgeNeeded));
+    unsure.explicit = false;
+    unsure.play.as_mut().unwrap().people[0].age = None;
+    let statement = unsure.check().unwrap();
+    assert_eq!((statement.ages, statement.without_age), (vec![34], 1));
+
+    let mut story = share();
+    let PublicBody::Scene(scene) = &mut story.story.body else {
+        unreachable!()
+    };
+    scene.cast[0].piece.age = Some(17);
+    assert_eq!(story.check(), Err(StoryProblem::Underage));
+}
+
+#[test]
+fn a_share_that_does_not_hold_together_is_refused() {
+    let missing = |part| Err(StoryProblem::Missing { part });
+    let of = |change: &dyn Fn(&mut SharedPlay)| with_play(change).check().map(|_| ());
+    assert_eq!(
+        of(&|play| play.messages[0].from = SharedSpeaker::Person(1)),
+        missing(StoryPart::Personas)
+    );
+    assert_eq!(
+        of(&|play| play.messages[0].from = SharedSpeaker::Character(2)),
+        missing(StoryPart::Cast)
+    );
+    assert_eq!(
+        of(&|play| play.messages[0].present = Some(vec![SharedSpeaker::Character(2)])),
+        missing(StoryPart::Cast)
+    );
+    assert_eq!(
+        of(&|play| play.places[0].character = 2),
+        missing(StoryPart::Cast)
+    );
+    // Something the sender did not see on the screen.
+    assert_eq!(
+        of(&|play| play.messages.clear()),
+        Err(StoryProblem::Unused {
+            part: StoryPart::Personas
+        })
+    );
+    assert_eq!(
+        of(&|play| play.messages[1].text = text("a\u{200b}b")),
+        Err(StoryProblem::Hidden {
+            part: StoryPart::Message
+        })
+    );
+    let open = SharedPerson {
+        name: text(""),
+        age: Some(30),
+        character: None,
+    };
+    assert_eq!(
+        of(&|play| play.people = vec![open.clone(), open.clone()]),
+        Err(StoryProblem::Repeated {
+            part: StoryPart::Personas
+        })
+    );
+
+    // Only a whole story has messages.
+    let mut character = share();
+    character.story = PublicStory {
+        body: PublicBody::Character(Box::new(public_piece(1))),
+        kinds: Vec::new(),
+        books: Vec::new(),
+    };
+    character.pictures.clear();
+    assert_eq!(character.check().map(|_| ()), missing(StoryPart::Cast));
+    character.play = None;
+    assert!(character.check().is_ok());
+
+    let mut large = share();
+    large.pictures[0] = "a".repeat(SHARE_LIMITS.picture_bytes as usize).into();
+    assert!(matches!(large.check(), Err(StoryProblem::TooBig { .. })));
+}

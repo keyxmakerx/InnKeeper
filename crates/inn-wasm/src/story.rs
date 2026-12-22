@@ -1,8 +1,11 @@
 //! Characters, lore, events and scenes. Values cross as in `engine`.
 
 use inn_engine::{Card, Lorebook, story};
-use inn_protocol::{Book, BuiltInKind, Kind, KindRef, Piece, PublicStory, Reader, text};
-use serde::Serialize;
+use inn_protocol::{
+    Book, BuiltInKind, Kind, KindRef, Piece, PublicStory, Reader, SavedMessage, SavedRoleplay,
+    Scene, Share, text,
+};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -131,6 +134,97 @@ pub fn copy_story(story: &str, creator: &str, kinds: &str, new_id: &js_sys::Func
     with_ids(new_id, |next| {
         story::copy_story(&story, creator, &kinds, next)
     })
+}
+
+/// What to share, beside the choices: a character, a scene or a whole story, or
+/// only `books`.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum ToShare {
+    Character(Box<Piece>),
+    Lorebook,
+    Scene(Box<Scene>, Vec<Piece>),
+    Story {
+        story: Box<SavedRoleplay>,
+        cast: Vec<Piece>,
+        personas: Vec<Piece>,
+        messages: Vec<SavedMessage>,
+    },
+}
+
+/// `books` are the lorebooks that the user ticked, with their pieces, and
+/// `characters` are all of the user's.
+#[wasm_bindgen(js_name = makeShare)]
+pub fn make_share(what: &str, books: &str, kinds: &str, characters: &str, choice: &str) -> Answer {
+    let what: ToShare = read(what)?;
+    let books: Vec<(Book, Vec<Piece>)> = read(books)?;
+    let books: Vec<_> = books.iter().map(|(book, all)| (book, &all[..])).collect();
+    let kinds: Vec<Kind> = read(kinds)?;
+    let characters: Vec<Piece> = read(characters)?;
+    let characters: Vec<&Piece> = characters.iter().collect();
+    let choice: story::ShareChoice = read(choice)?;
+    let item = |subject| {
+        let selection = story::Selection {
+            subject,
+            books: &books,
+            kinds: &kinds,
+            characters: &characters,
+        };
+        story::share_item(selection, choice.explicit)
+    };
+    let shared = match &what {
+        ToShare::Character(piece) => item(story::Subject::Character(piece)),
+        ToShare::Lorebook => item(story::Subject::Lorebook),
+        ToShare::Scene(scene, cast) => item(story::Subject::Scene(scene, cast)),
+        ToShare::Story {
+            story: roleplay,
+            cast,
+            personas,
+            messages,
+        } => {
+            let whole = story::WholeStory {
+                story: roleplay,
+                cast,
+                personas,
+                books: &books,
+                kinds: &kinds,
+                characters: &characters,
+                messages,
+            };
+            story::share_story(whole, choice)
+        }
+    };
+    write(&shared.map_err(failed)?)
+}
+
+/// What the sender states about a share, or why it may not be made or opened.
+#[wasm_bindgen(js_name = checkShare)]
+pub fn check_share(share: &str) -> Answer {
+    write(&read::<Share>(share)?.check().map_err(failed)?)
+}
+
+/// Only for a share that has passed `checkShare`. `now` is in milliseconds since
+/// 1970, and `new_id` as in `copyStory`.
+#[wasm_bindgen(js_name = copyShare)]
+pub fn copy_share(
+    share: &str,
+    persona: &str,
+    kinds: &str,
+    now: f64,
+    seed: u32,
+    new_id: &js_sys::Function,
+) -> Answer {
+    let share: Share = read(share)?;
+    let persona: Piece = read(persona)?;
+    let kinds: Vec<Kind> = read(kinds)?;
+    let receiver = story::Receiver {
+        persona: &persona,
+        kinds: &kinds,
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        now: now as u64,
+        seed,
+    };
+    with_ids(new_id, |next| story::copy_share(&share, receiver, next))
 }
 
 /// Fails if `new_id` ever gave something else than an id.

@@ -18,6 +18,7 @@ mod kinds;
 mod publish;
 mod reading;
 mod scene;
+mod share;
 
 pub(crate) use about::REST as MOST_MORE;
 pub use arrive::arrivals_in;
@@ -34,6 +35,10 @@ pub use kinds::{BuiltInStart, built_in_kind, new_piece};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
 pub use scene::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
+pub use share::{
+    CopiedPlay, CopiedShare, Receiver, ShareChoice, Shared, WholeStory, copy_share, share_item,
+    share_story,
+};
 
 #[cfg(test)]
 pub(crate) mod testing {

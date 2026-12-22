@@ -16,6 +16,7 @@ import type { ExportedCard } from "./types/ExportedCard";
 import type { ImportedBook } from "./types/ImportedBook";
 import type { ImportedCharacter } from "./types/ImportedCharacter";
 import type { Copied } from "./types/Copied";
+import type { CopiedShare } from "./types/CopiedShare";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { KeptBack } from "./types/KeptBack";
@@ -29,6 +30,8 @@ import type { Prompt } from "./types/Prompt";
 import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
 import type { Roleplay } from "./types/Roleplay";
+import type { ShareChoice } from "./types/ShareChoice";
+import type { Shared } from "./types/Shared";
 import type { Speaker } from "./types/Speaker";
 import type { NextQuestion } from "./types/NextQuestion";
 import type { NextTurn } from "./types/NextTurn";
@@ -44,10 +47,14 @@ import type { BuiltInKind } from "../protocol/BuiltInKind";
 import type { Kind } from "../protocol/Kind";
 import type { KindRef } from "../protocol/KindRef";
 import type { PublicStory } from "../protocol/PublicStory";
+import type { SavedMessage } from "../protocol/SavedMessage";
+import type { SavedRoleplay } from "../protocol/SavedRoleplay";
+import type { Scene } from "../protocol/Scene";
+import type { Share } from "../protocol/Share";
+import type { ShareStatement } from "../protocol/ShareStatement";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
 import type { Piece } from "../protocol/Piece";
-import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 import type { SceneDirector } from "../protocol/SceneDirector";
 
 export { EngineError, type EngineProblem } from "./call";
@@ -388,4 +395,59 @@ export const checkStory = (story: PublicStory, explicit: boolean, pictures: numb
 export const copyStory = (story: PublicStory, creator: string, kinds: Kind[]) =>
   answer<Copied>(() =>
     core.copyStory(json(story), creator, json(kinds), newId),
+  );
+
+/** What to share. Only what is in here can go along. */
+export type ToShare =
+  | { character: Piece }
+  | "lorebook"
+  | { scene: [Scene, Piece[]] }
+  | {
+      story: {
+        story: SavedRoleplay;
+        cast: Piece[];
+        /** Those that are records of their own. */
+        personas: Piece[];
+        /** The branch on screen, oldest first. Empty unless the user ticked it. */
+        messages: SavedMessage[];
+      };
+    };
+
+/**
+ * A copy for one other person. `books` are the lorebooks that the user ticked,
+ * and `characters` are all of the user's. Add the pictures, then call
+ * `checkShare` and show all of it to the user before it is locked.
+ */
+export const makeShare = (
+  what: ToShare,
+  books: readonly ImportedBook[],
+  kinds: readonly Kind[],
+  characters: readonly Piece[],
+  choice: ShareChoice,
+) =>
+  answer<Shared>(() =>
+    core.makeShare(
+      json(what),
+      json(books.map(({ book, pieces }) => [book, pieces])),
+      json(kinds),
+      json(characters),
+      json(choice),
+    ),
+  );
+
+/** Throws if a share may not be made or opened. Show what comes back first. */
+export const checkShare = (share: Share) =>
+  answer<ShareStatement>(() => core.checkShare(json(share)));
+
+/** Only for a share that has passed `checkShare`. `persona` is the receiver's. */
+export const copyShare = (share: Share, persona: Piece, kinds: readonly Kind[]) =>
+  answer<CopiedShare>(() =>
+    core.copyShare(
+      json(share),
+      json(persona),
+      json(kinds),
+      Date.now(),
+      crypto.getRandomValues(new Uint32Array(1))[0]!,
+      newId,
+    ),
   );
