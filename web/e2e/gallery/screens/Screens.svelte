@@ -58,12 +58,12 @@
 <svelte:window onhashchange={() => { page = read(); helping = false; document.querySelector("main")?.scrollTo(0, 0); }} />
 
 {#if now}
-  <div class="tool">
+  <nav class="tool" aria-label="Preview">
     <a href="#list"><Icon name="back" size={16} />All screens</a>
     <span>{Math.max(at, 0) + 1} of {all.length}</span>
     <button type="button" aria-label={dark ? "Light" : "Dark"} onclick={() => { dark = !dark; showTheme(dark ? "dark" : "light"); }}><Icon name={dark ? "flame" : "moon"} size={17} /></button>
     <a href="#{all[(Math.max(at, 0) + 1) % all.length]!.id}">Next<Icon name="next" size={16} /></a>
-  </div>
+  </nav>
   <div class="hold">
     {#key page}
       <Frame items={nav} current={now.at} slim={full} bare={full} alone={full}>

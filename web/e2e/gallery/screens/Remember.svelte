@@ -1,52 +1,81 @@
 <script lang="ts">
-  import KnownBy from "../../../src/ui/KnownBy.svelte";
-  import WhoseEyes from "../../../src/ui/WhoseEyes.svelte";
   import Button from "../../../src/ui/Button.svelte";
-  import Dialog from "../../../src/ui/Dialog.svelte";
   import Icon from "../../../src/ui/Icon.svelte";
-  import type { IconName } from "../../../src/ui/icons";
+  import { memoriesFor, type MemoryChange, memoryKinds, type MemoryKindName, type MemoryView } from "../../../src/ui/memory";
+  import MemoryNews from "../../../src/ui/MemoryNews.svelte";
   import Notice from "../../../src/ui/Notice.svelte";
-  import Row from "../../../src/ui/Row.svelte";
+  import Remembered from "../../../src/ui/Remembered.svelte";
   import SearchField from "../../../src/ui/SearchField.svelte";
   import Select from "../../../src/ui/Select.svelte";
-  import Switch from "../../../src/ui/Switch.svelte";
-  import TextArea from "../../../src/ui/TextArea.svelte";
+  import StorySoFar from "../../../src/ui/StorySoFar.svelte";
   import { toast } from "../../../src/ui/toasts.svelte.ts";
+  import WhoseEyes from "../../../src/ui/WhoseEyes.svelte";
+  import WriteMemory from "../../../src/ui/WriteMemory.svelte";
   import { faces } from "./data";
 
-  type Memory = { id: string; group: string; text: string; when: string; knows: string[]; pinned?: boolean; mine?: boolean; from: string; locked?: boolean };
   const people = [
     { id: "wren", ...faces.wren, name: "Wren" }, { id: "ivo", ...faces.ivo, name: "Ivo" },
     { id: "ottoline", ...faces.ottoline }, { id: "tam", ...faces.tam },
   ];
-  const groups: { id: string; title: string; icon: IconName }[] = [
-    { id: "people", title: "People", icon: "people" }, { id: "between", title: "Between them", icon: "thread" }, { id: "things", title: "Places and things", icon: "place" },
-  ];
+  const kinds = (Object.keys(memoryKinds) as MemoryKindName[]).filter((kind) => kind !== "summary");
   const chapters = [
-    { when: "Day 1", text: "Mara reached the inn in a storm. There was one room left, and Ivo already had an opinion about it.", knows: ["wren", "ivo", "ottoline", "tam"] },
-    { when: "Day 2", text: "The fourth step creaked at midnight. Ivo found the door at the top of the stairs open and told nobody but Mara.", knows: ["ivo"] },
-    { when: "Day 3, morning", text: "Ottoline came to collect a debt and stayed for breakfast. Tam cut his hand on the cellar window.", knows: ["wren", "ottoline", "tam"] },
+    { id: "1", when: "Day 1", text: "Mara reached the inn in a storm. There was one room left, and Ivo already had an opinion about it.", knows: ["wren", "ivo", "ottoline", "tam"] },
+    { id: "2", when: "Day 2", text: "The fourth step creaked at midnight. Ivo found the door at the top of the stairs open and told nobody but Mara.", knows: ["ivo"] },
+    { id: "3", when: "Day 3, morning", text: "Ottoline came to collect a debt and stayed for breakfast. Tam cut his hand on the cellar window.", knows: ["wren", "ottoline", "tam"] },
   ];
-  let memories = $state<Memory[]>([
-    { id: "a", group: "people", text: "Tam’s left hand is cut. He says it was the cellar window.", when: "Day 3", knows: ["wren", "ottoline", "tam"], from: "“It’s nothing,” Tam says, and puts the hand behind his back." },
-    { id: "b", group: "people", text: "Wren cannot be lied to while she wears the charm.", when: "Day 1", knows: ["wren", "ivo"], pinned: true, from: "The charm at her throat glows, once, like a coal being breathed on." },
-    { id: "c", group: "people", text: "Mara left the coast because of a letter. She has not said what was in it.", when: "Day 2", knows: ["ivo"], mine: true, from: "“A letter,” you say. “It was enough.”" },
-    { id: "d", group: "between", text: "Ivo promised Mara to say nothing about the open door.", when: "Day 2", knows: ["ivo"], pinned: true, from: "“You have my silence,” says Ivo. “It is the only thing I own.”" },
-    { id: "e", group: "between", text: "Ottoline trusts Wren again, a little.", when: "Day 3", knows: ["wren", "ottoline"], from: "She counts the coins once instead of twice." },
-    { id: "f", group: "things", text: "The brass key opens the room that is not on the plan.", when: "Day 2", knows: ["ivo"], from: "The key turns before you have finished deciding." },
-    { id: "g", group: "things", text: "The cellar window is broken from the inside.", when: "Day 3", knows: ["tam"], from: "The glass lies out in the snow." },
+  const from = (words: string) => [{ message: "m", words }];
+  let memories = $state<MemoryView[]>([
+    { id: "a", kind: "person", text: "Tam’s left hand is cut. He says it was the cellar window.", when: "Day 3", knows: ["wren", "ottoline", "tam"], claimed: ["ivo"], sources: from("“It’s nothing,” Tam says, and puts the hand behind his back.") },
+    { id: "b", kind: "person", text: "Wren cannot be lied to while she wears the charm.", when: "Day 1", knows: ["wren", "ivo"], pinned: true, locked: true, held: [{ id: "h", text: "Wren cannot be lied to while she wears the charm, or sleeps." }], sources: from("The charm at her throat glows, once, like a coal being breathed on.") },
+    { id: "c", kind: "person", text: "Mara left the coast because of a letter. She has not said what was in it.", when: "Day 2", knows: ["ivo"], mine: true, sources: from("“A letter,” you say. “It was enough.”") },
+    { id: "d", kind: "relationship", text: "Ivo promised Mara to say nothing about the open door.", when: "Day 2", knows: ["ivo"], pinned: true, sources: from("“You have my silence,” says Ivo. “It is the only thing I own.”") },
+    { id: "e", kind: "relationship", text: "Ottoline trusts Wren again, a little.", when: "Day 3", knows: ["wren", "ottoline"], versions: [{ id: "1", text: "Ottoline does not trust Wren." }, { id: "2", text: "Ottoline trusts Wren again, a little." }], sources: from("She counts the coins once instead of twice.") },
+    { id: "f", kind: "place", text: "The cellar window is broken from the inside.", when: "Day 3", knows: ["tam"], doubtful: true, sources: from("The glass lies out in the snow.") },
+    { id: "g", kind: "item", text: "The brass key opens the room that is not on the plan.", when: "Day 2", knows: ["ivo"], sources: from("The key turns before you have finished deciding.") },
   ]);
   let who = $state<string>();
-  let query = $state("");
-  let deleting = $state<Memory>();
-  let asking = $state(false);
-  let news = $state(true);
+  let words = $state("");
+  let writing = $state(false);
+  let news = $state([
+    { id: "f", text: "The cellar window is broken from the inside." },
+    { id: "e", text: "Ottoline trusts Wren again, a little.", before: "Ottoline does not trust Wren." },
+  ]);
   let unread = $state(true);
   let reader = $state("quill");
   const person = $derived(people.find((one) => one.id === who));
-  const shown = $derived(memories.filter((one) => (!who || one.knows.includes(who)) && one.text.toLowerCase().includes(query.trim().toLowerCase())));
-  const told = $derived(chapters.filter((one) => (!who || one.knows.includes(who)) && one.text.toLowerCase().includes(query.trim().toLowerCase())));
-  const grouped = $derived(groups.map((group) => ({ ...group, inside: shown.filter((one) => one.group === group.id) })));
+  const shown = $derived(memoriesFor(memories, { who, words }));
+  const told = $derived(memoriesFor(chapters, { who, words }));
+  const grouped = $derived(kinds.map((kind) => ({ kind, inside: shown.filter((one) => one.kind === kind) })));
+
+  /** What the engine does in the app. */
+  function change(memory: MemoryView, what: MemoryChange) {
+    if (what.type === "remove") {
+      memories = memories.filter((one) => one.id !== memory.id);
+      toast(what.hide ? "Memory deleted, message hidden" : "Memory deleted");
+    } else if (what.type === "edit") Object.assign(memory, { text: what.text, mine: true });
+    else if (what.type === "pin") memory.pinned = what.pinned;
+    else if (what.type === "lock") memory.locked = what.locked;
+    else if (what.type === "tell") {
+      memory.claimed = memory.claimed?.filter((id) => id !== what.who);
+      memory.knows = [...memory.knows.filter((id) => id !== what.who), ...(what.knows ? [what.who] : [])];
+    } else if (what.type === "held") {
+      if (what.accept) memory.text = memory.held?.find(({ id }) => id === what.change)?.text ?? memory.text;
+      memory.held = memory.held?.filter(({ id }) => id !== what.change);
+    } else if (what.type === "undo") {
+      memory.versions = memory.versions?.map((one) => (one.id === what.version ? { ...one, undone: what.undone } : one));
+      memory.text = memory.versions?.findLast(({ undone }) => !undone)?.text ?? memory.text;
+    } else if (what.type === "read-again") {
+      memory.doubtful = false;
+      toast("Read again");
+    } else toast("Goes to that message");
+  }
+  function undo(id: string) {
+    const memory = memories.find((one) => one.id === id);
+    news = news.filter((one) => one.id !== id);
+    if (memory?.versions) change(memory, { type: "undo", version: "2", undone: true });
+    else memories = memories.filter((one) => one.id !== id);
+    toast("Undone");
+  }
 </script>
 
 <div class="page">
@@ -55,55 +84,34 @@
 
   <div class="doors"><WhoseEyes label="Who remembers" all="Everything" {people} value={who} onchange={(id) => (who = id)} /></div>
   <p class="lead">{#if person}This is what {person.name} knows, and all {person.name} is ever told. The rest they never saw or heard about.{:else}The faces beside each one show who knows it. Choose one to see the story from where they stand.{/if}</p>
-  <div class="search"><SearchField label="Search memories" bind:value={query} /></div>
+  <div class="search"><SearchField label="Search memories" bind:value={words} /></div>
 
-  {#if news && !who && !query}
-    <section class="news">
-      <header><h2>New since last time</h2><button type="button" onclick={() => (news = false)}>All fine</button></header>
-      <ul>
-        <li><b>Added</b><span>The cellar window is broken from the inside.</span><Button small icon="undo" onclick={() => { memories = memories.filter((one) => one.id !== "g"); toast("Taken out again"); }}>Undo</Button></li>
-        <li><b>Changed</b><span>Ottoline trusts Wren <del>not at all</del> <ins>again, a little</ins>.</span><Button small icon="undo" onclick={() => toast("Back to how it was")}>Undo</Button></li>
-      </ul>
-    </section>
+  {#if news.length && !who && !words}
+    <div class="gap"><MemoryNews items={news} onundo={undo} ondone={() => (news = [])} /></div>
   {/if}
-  {#if unread && !who && !query}
+  {#if unread && !who && !words}
     <div class="gap"><Notice look="warning" title="One part could not be read">Messages 61 to 90, on day 2. Nothing in them is lost, only not remembered. <span class="do"><Button small onclick={() => { unread = false; toast("Read. 3 new memories."); }}>Read it again</Button></span></Notice></div>
   {/if}
 
   {#if told.length}
     <section>
       <h2>The story so far</h2>
-      <ol class="line">
-        {#each told as chapter (chapter.when)}
-          <li><div class="when">{chapter.when}</div><p>{chapter.text}</p>{#if !who}<KnownBy {people} knows={chapter.knows} />{/if}</li>
-        {/each}
-      </ol>
+      <StorySoFar parts={told} {people} faceless={!!who} />
     </section>
   {/if}
-
-  {#each grouped as group (group.id)}
-    {#if group.inside.length}
+  {#each grouped as { kind, inside } (kind)}
+    {#if inside.length}
       <section>
-        <h2>{group.title}</h2>
-        {#each group.inside as memory (memory.id)}
-          <Row title={memory.text} line="{memory.when}{memory.pinned ? ', always told' : ''}{memory.mine ? ', in your words' : ''}" icon={memory.pinned ? "pin" : group.icon}>
-            {#snippet end()}{#if !who}<KnownBy {people} knows={memory.knows} />{/if}{/snippet}
-            <div class="edit">
-              <TextArea label="What is remembered" rows={2} bind:value={memory.text} oninput={() => (memory.mine = true)} />
-              <blockquote>{memory.from}<button type="button" onclick={() => toast("Goes to that message")}>Where it happened</button></blockquote>
-              <KnownBy {people} knows={memory.knows} onchange={(knows) => (memory.knows = knows)} />
-              <Switch label="Always tell them" hint="Otherwise it comes up when it fits the moment." bind:checked={() => memory.pinned ?? false, (on) => (memory.pinned = on)} />
-              <Switch label="Leave it as it is" hint="The AI never changes it. What you write yourself is always left alone." bind:checked={() => memory.locked ?? memory.mine ?? false, (on) => (memory.locked = on)} />
-              <div><Button small icon="remove" onclick={() => { deleting = memory; asking = true; }}>Delete</Button></div>
-            </div>
-          </Row>
+        <h2>{memoryKinds[kind].group}</h2>
+        {#each inside as memory (memory.id)}
+          <Remembered {memory} {people} faceless={!!who} onchange={(what) => change(memory, what)} />
         {/each}
       </section>
     {/if}
   {/each}
   {#if !shown.length && !told.length}<p class="none">{person?.name ?? "Nobody"} remembers nothing like that.</p>{/if}
 
-  <div class="gap"><Button icon="add" onclick={() => toast("Opens an empty one at the top")}>Write one yourself</Button></div>
+  <div class="gap"><Button icon="add" onclick={() => (writing = true)}>Write one yourself</Button></div>
   <section class="who">
     <h2>Who does the remembering</h2>
     <Select label="Read by" bind:value={reader} options={[{ value: "quill", label: "Quill 70B, the same as the story" }, { value: "lantern", label: "Lantern 12B, on this computer" }]} hint="After every 30 messages or so, while InnKeeper is open." />
@@ -111,15 +119,7 @@
   </section>
 </div>
 
-<Dialog bind:open={asking} title="Delete this memory?">
-  <p><b>{deleting?.text}</b></p>
-  <p class="gap">The message it came from is still in the story, so it can come up again. Hide that message too, and no AI is ever told about it.</p>
-  {#snippet actions()}
-    <Button onclick={() => (asking = false)}>Cancel</Button>
-    <Button onclick={() => { memories = memories.filter((one) => one !== deleting); asking = false; toast("Memory deleted"); }}>Only the memory</Button>
-    <Button look="main" onclick={() => { memories = memories.filter((one) => one !== deleting); asking = false; toast("Memory deleted, message hidden"); }}>Hide the message too</Button>
-  {/snippet}
-</Dialog>
+<WriteMemory bind:open={writing} {people} onkeep={(memory) => { memories.push({ ...memory, id: crypto.randomUUID(), mine: true }); toast("It will be remembered"); }} />
 
 <style>
   .page { max-width: 820px; }
@@ -131,28 +131,6 @@
   h2 { margin-bottom: 6px; }
   .gap { margin-top: 18px; }
   .do { display: block; margin-top: 8px; }
-  .news { margin-top: 20px; padding: 14px 18px; border-radius: 8px; background: var(--panel); }
-  .news header { display: flex; align-items: center; justify-content: space-between; }
-  .news header button { min-height: 44px; color: var(--acc); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-  .news li { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-  .news li > b { color: var(--mut); font-size: 14px; }
-  del { color: var(--mut); }
-  ins { background: var(--mark); color: var(--onmark); text-decoration: none; }
-  .line { margin-top: 10px; border-left: 2px solid var(--brass); }
-  .line li { position: relative; display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 14px; padding: 10px 4px 10px 20px; }
-  .line li::before { content: ""; position: absolute; top: 17px; left: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--brass); }
-  .when { color: var(--mut); font-size: 14px; font-weight: 600; line-height: 1.7; }
-  .edit { display: grid; gap: 16px; }
-  blockquote { padding-left: 14px; border-left: 3px solid var(--line); color: var(--mut); font-style: italic; }
-  blockquote button { display: block; min-height: 32px; color: var(--acc); font-style: normal; font-weight: 600; font-size: 14px; text-decoration: underline; }
   .who { display: grid; justify-items: start; gap: 12px; }
   .none { padding: 40px 0; color: var(--mut); }
-  @media (max-width: 640px) {
-    .line li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
-    .line p { grid-column: 1; }
-    .when { grid-column: 1 / -1; }
-    .news li { grid-template-columns: minmax(0, 1fr) auto; }
-    .news li > b { grid-column: 1 / -1; margin-bottom: -10px; }
-    blockquote button { min-height: 44px; }
-  }
 </style>

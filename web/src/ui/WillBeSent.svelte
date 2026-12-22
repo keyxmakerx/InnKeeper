@@ -30,6 +30,7 @@
 </div>
 <p class="mut">About {total.toLocaleString()} of {room.toLocaleString()} tokens. A token is a short word or a piece of one.</p>
 
+<h2 class="unseen">What {who} is told</h2>
 {#each parts as part (part.id)}
   <Row title={part.name} line={part.from}>
     {#snippet end()}<small>{part.tokens.toLocaleString()}</small>{/snippet}

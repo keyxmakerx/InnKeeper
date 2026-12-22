@@ -148,3 +148,54 @@ test("a face shows only what that person knows", async ({ page }) => {
   await expect(page.getByText("The cellar window is broken from the inside.")).toBeVisible();
   await expect(page.getByText(/^Ivo promised Mara/)).toHaveCount(0);
 });
+
+test("a memory is corrected, kept from change, told and undone", async ({ page }) => {
+  await go(page, "memory");
+  const line = (start: RegExp) => page.locator(".row").filter({ has: page.getByRole("button", { name: start }) });
+
+  // A change to a locked memory waits, and answering it keeps the keyboard inside.
+  await page.getByRole("button", { name: /^Wren cannot be lied to/ }).click();
+  const charm = line(/^Wren cannot be lied to/);
+  await charm.getByRole("button", { name: "Take it over" }).press("Enter");
+  const words = charm.getByRole("textbox", { name: "What is remembered" });
+  await expect(words).toHaveValue("Wren cannot be lied to while she wears the charm, or sleeps.");
+  await expect(words).toBeFocused();
+  await words.press("End");
+  await words.pressSequentially(" Ever.");
+  await expect(page.getByRole("button", { name: /or sleeps\. Ever\..*in your words/ })).toBeVisible();
+
+  // Somebody who was not there is told only after a yes.
+  await page.getByRole("button", { name: /^Tam’s left hand/ }).click();
+  const hand = line(/^Tam’s left hand/);
+  await expect(hand.getByRole("button", { name: "Ivo", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await hand.getByRole("button", { name: "Yes, Ivo knows" }).click();
+  await expect(hand.getByRole("button", { name: "Ivo", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: /^Ottoline trusts Wren again/ }).click();
+  await page.getByRole("button", { name: "How it changed (2)" }).click();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Undo: Ottoline trusts Wren again, a little." }).last().click();
+  await expect(page.getByRole("button", { name: /^Ottoline does not trust Wren/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Bring back: / }).click();
+  await expect(page.getByRole("button", { name: /^Ottoline trusts Wren again/ })).toBeVisible();
+
+  await page.getByRole("group", { name: "Who remembers" }).getByRole("button", { name: "Ivo" }).click();
+  await expect(page.getByRole("button", { name: /^Ottoline trusts Wren/ })).toHaveCount(0);
+});
+
+test("a person writes and deletes a memory", async ({ page }) => {
+  await go(page, "memory");
+  await page.getByRole("button", { name: "Write one yourself" }).click();
+  const sheet = page.getByRole("dialog", { name: "Write a memory" });
+  await expect(sheet.getByRole("button", { name: "Remember it" })).toBeDisabled();
+  await sheet.getByRole("textbox").fill("The cat is called Admiral.");
+  await sheet.getByRole("button", { name: "Tam", exact: true }).click();
+  await expectAccessible(page);
+  await sheet.getByRole("button", { name: "Remember it" }).click();
+  const cat = page.getByRole("button", { name: /^The cat is called Admiral/ });
+  await cat.click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  // Nothing in the story led to it, so there is no message to hide.
+  await page.getByRole("dialog", { name: "Delete this memory?" }).getByRole("button", { name: "Delete it" }).click();
+  await expect(cat).toHaveCount(0);
+});
