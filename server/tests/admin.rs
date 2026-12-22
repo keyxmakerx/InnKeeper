@@ -1,0 +1,267 @@
+//! Admin accounts over HTTP, and the wall between them and user accounts.
+
+#[allow(dead_code)]
+mod common;
+
+use common::{ADMIN_PASSWORD, Browser, Inn, inn, set_up_admin, sign_up_body, totp};
+use innkeeper_server::auth::{admin, invites};
+use serde_json::{Value, json};
+
+const KEEPER: &str = "keeper@desk.example";
+const SESSION: &str = "/admin/api/auth/session";
+const SIGN_IN: &str = "/admin/api/auth/sign-in";
+const CONFIRM: &str = "/admin/api/auth/confirm";
+const FINISH: &str = "/admin/api/auth/setup/finish";
+
+fn credentials(email: &str, password: &str, totp: String) -> Value {
+    json!({ "email": email, "password": password, "totp": totp })
+}
+
+async fn run(inn: &Inn, sql: &'static str) {
+    sqlx::query(sql).execute(&inn.db).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_setup_code_makes_one_admin() {
+    let inn = inn(true).await;
+    assert!(!admin::any_exist(&inn.db).await.unwrap());
+    let first = admin::new_setup_code(&inn.state).await.unwrap();
+    let code = admin::new_setup_code(&inn.state).await.unwrap();
+    let mut desk = Browser::admin(&inn);
+    let start = "/admin/api/auth/setup/start";
+    // A newer code cancels the one before it.
+    let old = json!({ "code": first.expose() });
+    assert_eq!(desk.post(start, old).await.0, 404);
+    let (status, started) = desk.post(start, json!({ "code": code.expose() })).await;
+    assert_eq!(status, 200);
+    let secret = started["secret"].as_str().unwrap();
+    assert!(started["address"].as_str().unwrap().contains(secret));
+
+    let good = json!({
+        "code": code.expose(), "email": KEEPER, "password": ADMIN_PASSWORD,
+        "totp": totp(secret, 0),
+    });
+    for (field, bad) in [
+        ("password", "thirteen char"),
+        ("totp", "12345"),
+        ("email", "keeper"),
+    ] {
+        let mut body = good.clone();
+        body[field] = bad.into();
+        assert_eq!(desk.post(FINISH, body).await.0, 400, "{field}");
+    }
+    assert_eq!(desk.get(SESSION).await.0, 401);
+    assert_eq!(desk.post(FINISH, good.clone()).await.0, 200);
+    assert_eq!(
+        desk.get(SESSION).await,
+        (200, json!({ "email": KEEPER, "notices": [] }))
+    );
+    assert!(admin::any_exist(&inn.db).await.unwrap());
+
+    let mut again = good;
+    again["email"] = "second@desk.example".into();
+    assert_eq!(desk.post(FINISH, again).await.0, 404);
+
+    let late = admin::new_setup_code(&inn.state).await.unwrap();
+    run(&inn, "UPDATE admin_setup SET expires_at = 1").await;
+    let late = json!({ "code": late.expose() });
+    assert_eq!(desk.post(start, late).await.0, 404);
+}
+
+#[tokio::test]
+async fn sign_in_needs_the_password_and_a_code_that_was_not_used() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
+    let copy = desk.clone();
+    assert_eq!(
+        desk.post("/admin/api/auth/sign-out", Value::Null).await.0,
+        204
+    );
+    assert_eq!(copy.clone().get(SESSION).await.0, 401);
+
+    // The code from setup is used up. The next one is within the leeway.
+    let refused = (401, json!({ "code": "unauthorized" }));
+    let used = credentials(KEEPER, ADMIN_PASSWORD, totp(&secret, 0));
+    let next = totp(&secret, 30);
+    let no_code = credentials(KEEPER, ADMIN_PASSWORD, String::new());
+    let wrong_password = credentials(KEEPER, "a lantern in the cellar", next.clone());
+    let nobody = credentials("nobody@desk.example", ADMIN_PASSWORD, next.clone());
+    for body in [used, no_code, wrong_password, nobody] {
+        assert_eq!(desk.post(SIGN_IN, body).await, refused);
+    }
+    let good = credentials(KEEPER, ADMIN_PASSWORD, next);
+    assert_eq!(desk.post(SIGN_IN, good.clone()).await.0, 200);
+    assert_eq!(desk.get(SESSION).await.0, 200);
+    assert_eq!(Browser::admin(&inn).post(SIGN_IN, good).await, refused);
+}
+
+#[tokio::test]
+async fn guessing_is_slowed_down_alike_for_known_and_unknown_admins() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, KEEPER).await;
+    for email in [KEEPER, "nobody@desk.example"] {
+        let mut stranger = Browser::admin(&inn);
+        let mut codes = Vec::new();
+        // Stretching takes a moment, so waits of a second or two may pass.
+        for _ in 0..12 {
+            let body = credentials(email, "wrong", "000000".into());
+            codes.push(stranger.post(SIGN_IN, body).await.0);
+        }
+        assert_eq!(codes[..5], [401; 5], "{email}");
+        assert!(codes[5..].contains(&429), "{email}");
+        assert!(stranger.last_headers.contains_key("retry-after"));
+    }
+}
+
+#[tokio::test]
+async fn sessions_are_short_and_confirming_needs_a_new_code() {
+    for sql in [
+        "UPDATE admin_sessions SET last_seen_at = last_seen_at - 1800",
+        "UPDATE admin_sessions SET created_at = created_at - 43200",
+    ] {
+        let inn = inn(true).await;
+        let mut desk = Browser::admin(&inn);
+        let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
+        let body = |later| json!({ "password": ADMIN_PASSWORD, "totp": totp(&secret, later) });
+        assert_eq!(desk.post(CONFIRM, body(0)).await.0, 403);
+        assert_eq!(desk.post(CONFIRM, body(30)).await.0, 204);
+        run(&inn, sql).await;
+        assert_eq!(desk.get(SESSION).await.0, 401);
+        assert_eq!(desk.post(CONFIRM, body(30)).await.0, 401);
+    }
+}
+
+/// Cookies ignore the port, so a browser may send both cookies to both sides.
+#[tokio::test]
+async fn neither_kind_of_session_opens_the_other_side() {
+    for separate in [false, true] {
+        let inn = inn(separate).await;
+        let mut guest = Browser::new(&inn);
+        let invite = invites::create(&inn.db).await.unwrap();
+        let body = sign_up_body(invite.expose(), "wren@inn.example");
+        assert_eq!(guest.post("/api/auth/sign-up", body).await.0, 200);
+        let mut desk = Browser::admin(&inn);
+        set_up_admin(&inn, &mut desk, KEEPER).await;
+
+        const USER: &str = "__Host-innkeeper";
+        const ADMIN: &str = "__Secure-innkeeper-admin";
+        let user_token = guest.cookies[USER].clone();
+        let admin_token = desk.cookies[ADMIN].clone();
+
+        // Each token under both names, sent to the wrong side.
+        let mut intruder = Browser::admin(&inn);
+        for name in [USER, ADMIN] {
+            intruder.cookies.insert(name.into(), user_token.clone());
+        }
+        assert_eq!(intruder.get(SESSION).await.0, 401);
+        assert_eq!(intruder.post(CONFIRM, json!({})).await.0, 401);
+        let mut intruder = Browser::new(&inn);
+        for name in [USER, ADMIN] {
+            intruder.cookies.insert(name.into(), admin_token.clone());
+        }
+        for path in ["/api/auth/session", "/api/auth/sessions"] {
+            assert_eq!(intruder.get(path).await.0, 401, "{path}");
+        }
+
+        // Signing out of one side leaves the other alone.
+        guest.cookies.extend(desk.cookies.clone());
+        guest.post("/api/auth/sign-out", Value::Null).await;
+        assert_eq!(desk.get(SESSION).await.0, 200);
+        assert_eq!(guest.cookies[ADMIN], admin_token);
+    }
+}
+
+#[tokio::test]
+async fn the_admin_cookie_stays_below_admin() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, KEEPER).await;
+    let cookies = desk.last_headers.get_all("set-cookie");
+    assert_eq!(cookies.iter().count(), 2);
+    for cookie in cookies {
+        let cookie = cookie.to_str().unwrap();
+        for rule in [
+            "; Path=/admin",
+            "; HttpOnly",
+            "; Secure",
+            "; SameSite=Strict",
+        ] {
+            assert!(cookie.contains(rule), "{rule}");
+        }
+    }
+}
+
+/// A copied database must not give up the authenticator secret.
+#[tokio::test]
+async fn authenticator_secrets_are_locked_in_the_database() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
+    let raw = totp_rs::Secret::try_from_base32(&secret).unwrap();
+    for file in std::fs::read_dir(inn.dir.path().join("data")).unwrap() {
+        let bytes = std::fs::read(file.unwrap().path()).unwrap();
+        for form in [raw.as_bytes(), secret.as_bytes(), ADMIN_PASSWORD.as_bytes()] {
+            assert!(!bytes.windows(form.len()).any(|w| w == form));
+        }
+    }
+}
+
+/// The way back in after losing an authenticator takes access to the machine,
+/// and never happens behind an admin's back.
+#[tokio::test]
+async fn a_new_setup_link_leaves_admins_working_and_tells_them() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
+    // With an admin in place, a restart makes no link.
+    let before = "SELECT COUNT(*) FROM admin_setup";
+    admin::announce_setup(&inn.state, "https://desk.example")
+        .await
+        .unwrap();
+    let links: i64 = sqlx::query_scalar(before).fetch_one(&inn.db).await.unwrap();
+    assert_eq!(links, 0);
+
+    let mut second = Browser::admin(&inn);
+    assert_eq!(
+        set_up_admin(&inn, &mut second, "second@desk.example")
+            .await
+            .0,
+        200
+    );
+    assert_eq!(second.get(SESSION).await.1["notices"], json!([]));
+
+    let body = credentials(KEEPER, ADMIN_PASSWORD, totp(&secret, 30));
+    let (status, account) = desk.post(SIGN_IN, body).await;
+    assert_eq!(status, 200);
+    let notices = account["notices"].as_array().unwrap();
+    let kinds: Vec<_> = notices.iter().map(|n| n["kind"].clone()).collect();
+    assert_eq!(kinds, ["setup_link_made", "admin_added"]);
+
+    let read = "/admin/api/auth/notices/read";
+    let first = json!({ "up_to": notices[0]["id"] });
+    // Another admin cannot clear them.
+    let all = json!({ "up_to": notices[1]["id"] });
+    assert_eq!(second.post(read, all).await.0, 204);
+    assert_eq!(desk.post(read, first).await.0, 204);
+    assert_eq!(desk.get(SESSION).await.1["notices"], json!([notices[1]]));
+}
+
+#[tokio::test]
+async fn a_flood_of_sign_ins_is_turned_away_instead_of_queued() {
+    let inn = inn(true).await;
+    let attempts = (0..40).map(|n| {
+        let mut stranger = Browser::admin(&inn);
+        tokio::spawn(async move {
+            let body = credentials(&format!("a{n}@desk.example"), "wrong", "000000".into());
+            stranger.post(SIGN_IN, body).await.0
+        })
+    });
+    let mut answers = Vec::new();
+    for attempt in attempts.collect::<Vec<_>>() {
+        answers.push(attempt.await.unwrap());
+    }
+    assert!(answers.contains(&401) && answers.contains(&429));
+    assert!(answers.iter().all(|status| [401, 429].contains(status)));
+}
