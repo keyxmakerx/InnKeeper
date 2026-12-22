@@ -1,8 +1,8 @@
 //! Characters, to and from character cards.
 
 use inn_protocol::{
-    Book, BuiltInKind, Importance, KindRef, Opening, Piece, Private, PromptPlace, Reader,
-    STORY_LIMITS, Section, Usage, Voice, Wordiness,
+    Book, BuiltInKind, Importance, KindRef, LedgerStart, Opening, Piece, Private, PromptPlace,
+    Reader, STORY_LIMITS, Section, Usage, Voice, Wordiness,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -216,6 +216,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
             wordiness: Wordiness::default(),
             playable: false,
             books: Vec::new(),
+            ledger: LedgerStart::default(),
         }),
         plan: None,
         kept: Private::default(),

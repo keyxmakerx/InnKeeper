@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
-import { RoleplayLedger, forLedger } from "../engine/ledger";
+import { RoleplayLedger, forLedger, startsOf } from "../engine/ledger";
 import { openMessage, saveMessage } from "../engine/saved";
 import { initSync } from "../wasm/inn_wasm";
 
@@ -34,7 +34,7 @@ const saved = (n: number, more: object) =>
   );
 
 test("a round of the Ledger, from stored messages and back", () => {
-  const ledger = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null });
+  const ledger = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null, starts: [] });
   const first = saved(3, { from: { persona: sam }, text: "Hello. ((slower please))" });
   const reply = saved(4, {});
   const outside = saved(5, { from: "outside", text: "Of course.", out_of_character: { reader: "everyone" } });
@@ -55,7 +55,7 @@ test("a round of the Ledger, from stored messages and back", () => {
 
   // Stored and opened again, the page is the same.
   const stored = openMessage(saveMessage({ ...reply, ledger: noted[1]!.notes }));
-  const again = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null });
+  const again = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null, starts: [] });
   again.setChat(0, [{ ...forLedger(first), notes: noted[0]!.notes }, forLedger(stored)]);
   expect(again.page(ilse, { character: sam })).toEqual(ledger.page(ilse, { character: sam }));
   expect(again.tell("narrator", [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: apron."]);
@@ -70,4 +70,19 @@ test("a round of the Ledger, from stored messages and back", () => {
   expect(() => again.write(ilse, { other: "Health" }, { now: 51, most: 50 })).toThrow("out_of_range");
   expect(() => again.answer("{}")).toThrow("outdated");
   again.close();
+});
+
+test("someone comes with a page of their own and puts on an outfit", () => {
+  const worn = (name: string, state = "worn") => ({ name, state });
+  const lines = [{ line: { piece: "coat" }, now: "worn", secret: false }];
+  const starts = startsOf(ilse, { lines, outfits: [] });
+  const ledger = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null, starts });
+  const reply = saved(4, {});
+  ledger.setChat(0, [forLedger(reply)]);
+  expect(ledger.tell({ character: sam }, [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: coat."]);
+  const noted = ledger.wear(ilse, [worn("dress", "open"), worn("boots")]);
+  expect(noted.map(({ message }) => message)).toEqual([reply.id]);
+  expect(ledger.tell({ character: sam }, [sam, ilse], people, 200)).toEqual([
+    "Ilse. Clothing: boots, dress (open).",
+  ]);
 });

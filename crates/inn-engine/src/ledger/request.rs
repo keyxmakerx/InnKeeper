@@ -317,9 +317,8 @@ impl Ledger {
                     let known = view.get(key);
                     known.is_some_and(|known| known.now == entry.now)
                 });
-                // They see an open number in the new messages, because its owner is
-                // there.
-                let is_seen = entry.number().is_some() && !secrets.has(key);
+                // Its owner is there, so they see it in the new messages.
+                let is_seen = entry.is_seen_on_meeting() && !secrets.has(key);
                 if !all_know && !is_seen {
                     continue;
                 }

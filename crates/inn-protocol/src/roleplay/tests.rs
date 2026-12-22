@@ -109,6 +109,13 @@ fn roleplay() -> SavedRoleplay {
         nudges: vec![text("MARKER")],
         ledger: LedgerSettings {
             seen: Some(id(1)),
+            starts: vec![LedgerChange {
+                whose: Uuid::nil(),
+                line: LedgerLine::Doing,
+                now: Some("MARKER".into()),
+                secret: false,
+                by_hand: true,
+            }],
             runs: LedgerRuns::OnRequest,
             kept: vec![KeptLine {
                 whose: id(10),

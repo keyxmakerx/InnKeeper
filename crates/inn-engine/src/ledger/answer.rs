@@ -226,11 +226,11 @@ impl Ledger {
 impl Ledger {
     /// Whether the user ever wrote this line or keeps it in some way.
     fn is_users(&self, whose: Uuid, key: &Key) -> bool {
-        let is_it = |change: &LedgerChange| {
-            change.by_hand && change.whose == whose && Key::from(&change.line) == *key
-        };
-        let mut notes = self.messages.iter().map(|message| &message.notes);
-        self.is_locked(whose, key) || notes.any(|notes| notes.changes.iter().any(is_it))
+        let noted = self.messages.iter().flat_map(|one| &one.notes.changes);
+        let by_hand = noted.filter(|change| change.by_hand);
+        let mut theirs = by_hand.chain(&self.settings.starts);
+        self.is_locked(whose, key)
+            || theirs.any(|one| one.whose == whose && Key::from(&one.line) == *key)
     }
 
     /// The lines that an AI ends with this one. The end of all clothing is the end

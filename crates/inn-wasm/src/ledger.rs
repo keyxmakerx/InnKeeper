@@ -4,6 +4,7 @@
 use inn_engine::estimate_tokens;
 use inn_engine::ledger::{Ledger, LedgerPerson};
 use inn_engine::memory::Limits;
+use inn_protocol::Worn;
 use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -64,6 +65,11 @@ impl LedgerKeeper {
     pub fn write(&mut self, whose: &str, line: &str, now: &str, secret: Option<bool>) -> Answer {
         let noted = self.0.write(read(whose)?, &read(line)?, read(now)?, secret);
         write(&noted.map_err(failed)?)
+    }
+
+    pub fn wear(&mut self, whose: &str, outfit: &str) -> Answer {
+        let outfit: Vec<Worn> = read(outfit)?;
+        write(&self.0.wear(read(whose)?, &outfit).map_err(failed)?)
     }
 
     pub fn tell(&self, reader: &str, stage: &str, people: &str, tokens: usize) -> Answer {

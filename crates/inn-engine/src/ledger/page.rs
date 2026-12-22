@@ -5,7 +5,7 @@ use std::fmt;
 
 use inn_protocol::{
     Kept, LEDGER_LIMITS, LedgerChange, LedgerLine, LedgerNotes, LedgerNumber, LedgerValue, Private,
-    Stamp, StoryPart, StoryProblem,
+    Stamp, StoryPart, StoryProblem, Worn,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -139,9 +139,16 @@ pub(super) struct Entry<'a> {
     pub at: usize,
     pub change: &'a LedgerChange,
     pub now: Now<'a>,
+    /// It holds since before the first message.
+    pub from_start: bool,
 }
 
 impl Entry<'_> {
+    /// Whoever is there when somebody is can see it, unless it is secret.
+    pub fn is_seen_on_meeting(&self) -> bool {
+        self.from_start || self.number().is_some()
+    }
+
     pub fn number(&self) -> Option<LedgerNumber> {
         match self.now {
             Now::Number(number) => Some(number),
@@ -214,7 +221,34 @@ impl<'a> Known<'a> {
             }
             None => return self.end(&key),
         };
-        self.0.insert(key, Entry { at, change, now });
+        let from_start = false;
+        self.0.insert(
+            key,
+            Entry {
+                at,
+                change,
+                now,
+                from_start,
+            },
+        );
+    }
+
+    /// What `whose` brought into the story. `at` is the first message that they
+    /// were there for.
+    fn start(&mut self, at: usize, change: &'a LedgerChange) {
+        self.apply(at, change);
+        if let Some(entry) = self.0.get_mut(&Key::from(&change.line)) {
+            entry.from_start = true;
+        }
+    }
+
+    /// Whoever meets somebody sees what they brought along.
+    fn meet(&mut self, at: usize, truth: &Known<'a>, secrets: &Secrets) {
+        for (key, entry) in &truth.0 {
+            if entry.from_start && !secrets.has(key) && !self.0.contains_key(key) {
+                self.0.insert(key.clone(), Entry { at, ..*entry });
+            }
+        }
     }
 
     /// An open number is seen by whoever is there, as a wound is. So nobody goes on
@@ -298,7 +332,31 @@ impl Ledger {
         let mut views = vec![Known::default(); readers.len()];
         let mut secrets = Secrets::default();
         let mut truth = Known::default();
+        let were_there = |message: &LedgerMessage| message.is_story() && message.was_there(whose);
+        let first = self.messages.iter().position(were_there).unwrap_or(0);
+        for change in self.settings.starts.iter().filter(|one| one.whose == whose) {
+            secrets.next(change);
+            truth.start(first, change);
+            for (reader, view) in readers.iter().zip(&mut views) {
+                let knows = match reader {
+                    LedgerReader::Narrator => true,
+                    LedgerReader::Character(id) => *id == whose,
+                };
+                if knows {
+                    view.start(first, change);
+                }
+            }
+        }
         for (at, message) in self.messages[..end].iter().enumerate() {
+            let meets = |reader: &LedgerReader| {
+                let there = matches!(reader, LedgerReader::Character(id) if message.was_there(*id));
+                there && were_there(message)
+            };
+            for (reader, view) in readers.iter().zip(&mut views) {
+                if meets(reader) {
+                    view.meet(at, &truth, &secrets);
+                }
+            }
             for change in message.changes().filter(|change| change.whose == whose) {
                 let is_secret = secrets.next(change);
                 truth.apply(at, change);
@@ -311,11 +369,8 @@ impl Ledger {
                     }
                 }
             }
-            if !message.is_story() || !message.was_there(whose) {
-                continue;
-            }
             for (reader, view) in readers.iter().zip(&mut views) {
-                if matches!(reader, LedgerReader::Character(id) if message.was_there(*id)) {
+                if meets(reader) {
                     view.see_numbers(at, &truth, &secrets);
                 }
             }
@@ -409,6 +464,45 @@ impl Ledger {
             last_seen,
             place: place.cloned(),
         }
+    }
+
+    /// The user puts an outfit on somebody. What else they wear comes off, but
+    /// not what is secret, since nobody sees it. Store the notes it returns in the
+    /// messages they name.
+    pub fn wear(&mut self, whose: Uuid, outfit: &[Worn]) -> Result<Vec<Noted>, StoryProblem> {
+        let narrator = [LedgerReader::Narrator];
+        let (views, secrets) = self.known(whose, &narrator, self.messages.len());
+        let wanted: BTreeSet<Key> = outfit
+            .iter()
+            .map(|worn| Key::from(&LedgerLine::Piece(worn.name.clone())))
+            .collect();
+        let known = views.iter().flat_map(Known::iter);
+        let off: Vec<LedgerLine> = known
+            .filter(|(key, _)| matches!(key, Key::Piece(_)))
+            .filter(|(key, _)| !secrets.has(key) && !wanted.contains(key))
+            .map(|(_, entry)| entry.change.line.clone())
+            .collect();
+        let off = off.into_iter().map(|line| (line, None));
+        let on = outfit.iter().map(|worn| {
+            let state = LedgerValue::Words(worn.state.clone());
+            (LedgerLine::Piece(worn.name.clone()), Some(state))
+        });
+        // All of it or nothing.
+        let before = self.messages.clone();
+        let mut noted: Vec<Noted> = Vec::new();
+        for (line, now) in off.chain(on) {
+            match self.write(whose, &line, now, None) {
+                Ok(written) => {
+                    noted.retain(|old| written.iter().all(|new| new.message != old.message));
+                    noted.extend(written);
+                }
+                Err(problem) => {
+                    self.messages = before;
+                    return Err(problem);
+                }
+            }
+        }
+        Ok(noted)
     }
 
     /// The user writes, corrects or ends a line. Store the notes it returns in

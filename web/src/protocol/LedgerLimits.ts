@@ -27,4 +27,12 @@ changes: number,
 /**
  * Locked and removed lines in one roleplay.
  */
-kept: number, };
+kept: number, 
+/**
+ * Lines in one roleplay that hold from the start.
+ */
+starts: number, 
+/**
+ * Outfits of one character.
+ */
+outfits: number, };

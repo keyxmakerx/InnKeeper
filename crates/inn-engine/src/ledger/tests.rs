@@ -1,6 +1,6 @@
 use inn_protocol::{
     Kept, KeptLine, LedgerChange, LedgerLine, LedgerNumber, LedgerRuns, LedgerSettings,
-    LedgerValue, Stamp, StoryProblem,
+    LedgerValue, Stamp, StoryProblem, Worn,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -1199,4 +1199,136 @@ fn untidy_lines_of_an_answer_are_put_right() {
         now.contains(&"Letters from her brother: As good as new.".into()),
         "{now:?}"
     );
+}
+
+fn starting(changes: Value) -> Ledger {
+    let settings = json!({"starts": changes});
+    Ledger::new(serde_json::from_value(settings).unwrap())
+}
+
+fn starts(line: Value, now: Value, secret: bool) -> Value {
+    json!({"whose": MARA, "line": line, "now": now, "secret": secret, "by_hand": true})
+}
+
+#[test]
+fn a_starting_page_is_seen_by_whoever_meets_them() {
+    let mut ledger = starting(json!([
+        starts(json!({"piece": "coat"}), json!("worn"), false),
+        starts(json!({"piece": "knife"}), json!("in her boot"), true),
+        starts(
+            json!({"other": "Health"}),
+            json!({"now": 50, "most": 50}),
+            false
+        ),
+    ]));
+    let own = ["coat: worn", "knife: in her boot", "Health: 50 of 50"];
+    // Also before anything is said, for her own first words.
+    assert_eq!(shown(&ledger, MARA, eyes(MARA)), own);
+    assert!(shown(&ledger, MARA, eyes(ROBIN)).is_empty());
+
+    ledger.set_chat(0, vec![message(0, &[ROBIN, MARA])]);
+    let due = ledger.due(0, 1).unwrap();
+    let request = ledger.ask(due, &people(), PLENTY).unwrap();
+    assert!(request.user.contains("- Clothing, coat: worn\n"));
+    assert!(request.user.contains("- Health: 50 of 50\n"));
+    assert!(!request.user.contains("knife"));
+    let changes = [
+        step(1, "Mara Venn", "Health", json!(-10)),
+        wears(1, "Mara Venn", "coat", json!("torn")),
+    ];
+    ledger
+        .answer(&json!({"changes": changes}).to_string())
+        .unwrap();
+    let seen = ["coat: torn", "Health: 40 of 50"];
+    assert_eq!(shown(&ledger, MARA, eyes(ROBIN)), seen);
+
+    // Taken back to nothing, she stands as she came.
+    ledger.set_chat(0, vec![message(1, &[ROBIN, TEO])]);
+    assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+    assert_eq!(shown(&ledger, MARA, NARRATOR), own);
+}
+
+#[test]
+fn what_changed_before_they_met_is_not_told() {
+    let coat = starts(json!({"piece": "coat"}), json!("worn"), false);
+    let mut ledger = starting(json!([coat]));
+    round(
+        &mut ledger,
+        &[ROBIN, MARA],
+        1,
+        vec![wears(1, "Mara Venn", "coat", json!("torn"))],
+    );
+    round(&mut ledger, &ALL, 1, vec![]);
+    assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+    assert_eq!(shown(&ledger, MARA, eyes(ROBIN)), ["coat: torn"]);
+}
+
+#[test]
+fn a_start_can_be_made_secret_and_removed() {
+    let coat = starts(json!({"piece": "coat"}), json!("worn"), false);
+    let mut ledger = starting(json!([coat]));
+    round(&mut ledger, &ALL, 1, vec![]);
+    round(&mut ledger, &ALL, 1, vec![]);
+    let piece = LedgerLine::Piece("coat".to_owned().into());
+    let noted = ledger
+        .write(MARA, &piece, Some("lined with letters".into()), Some(true))
+        .unwrap();
+    // Also where they first saw it, so that it stays so if the newest goes.
+    assert_eq!(noted.len(), 2);
+    ledger.set_chat(1, vec![message(9, &ALL)]);
+    assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+    assert_eq!(shown(&ledger, MARA, NARRATOR), ["coat: worn"]);
+    keep(&mut ledger, piece, Kept::Removed);
+    assert!(shown(&ledger, MARA, NARRATOR).is_empty());
+}
+
+fn outfit(pieces: &[(&str, &str)]) -> Vec<Worn> {
+    let pieces = pieces.iter().map(|(name, state)| Worn {
+        name: (*name).to_owned().into(),
+        state: (*state).to_owned().into(),
+    });
+    pieces.collect()
+}
+
+#[test]
+fn an_outfit_takes_the_place_of_what_they_wear() {
+    let mut ledger = Ledger::default();
+    let first = vec![
+        wears(1, "Mara Venn", "Coat", json!("torn")),
+        wears(1, "Mara Venn", "boots", json!("worn")),
+        said(1, "Mara Venn", "Doing", json!("resting")),
+    ];
+    round(&mut ledger, &ALL, 1, first);
+    let knife = LedgerLine::Piece("knife".to_owned().into());
+    ledger
+        .write(MARA, &knife, Some("hidden".into()), Some(true))
+        .unwrap();
+    round(&mut ledger, &ALL, 1, vec![]);
+    let noted = ledger
+        .wear(MARA, &outfit(&[("coat", "worn"), ("red dress", "open")]))
+        .unwrap();
+    assert_eq!(noted.len(), 1);
+    let own = [
+        "Doing: resting",
+        "coat: worn",
+        "knife: hidden",
+        "red dress: open",
+    ];
+    assert_eq!(shown(&ledger, MARA, NARRATOR), own);
+    let seen = ["Doing: resting", "coat: worn", "red dress: open"];
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), seen);
+    // What was returned is all that has to be stored.
+    let mut stored = ledger.messages.clone();
+    stored[1].notes = noted[0].notes.clone();
+    let mut again = Ledger::default();
+    again.set_chat(0, stored);
+    assert_eq!(shown(&again, MARA, NARRATOR), own);
+
+    // One that does not fit changes nothing.
+    let many: Vec<String> = (0..13).map(|n| format!("scarf {n}")).collect();
+    let many: Vec<(&str, &str)> = many.iter().map(|name| (name.as_str(), "worn")).collect();
+    assert!(ledger.wear(MARA, &outfit(&many)).is_err());
+    assert_eq!(shown(&ledger, MARA, NARRATOR), own);
+    assert!(ledger.wear(MARA, &[]).unwrap().len() == 1);
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Doing: resting"]);
 }

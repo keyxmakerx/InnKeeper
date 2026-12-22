@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Private;
+use crate::{LedgerStart, Private};
 
 mod limits;
 mod public;
@@ -252,6 +252,8 @@ pub struct Voice {
     pub playable: bool,
     /// Lorebooks that come along with them.
     pub books: Vec<Uuid>,
+    /// Their page of the Ledger in a new story, and their outfits. Not published.
+    pub ledger: LedgerStart,
 }
 
 impl Default for Voice {
@@ -264,6 +266,7 @@ impl Default for Voice {
             wordiness: Wordiness::default(),
             playable: false,
             books: Vec::new(),
+            ledger: LedgerStart::default(),
         }
     }
 }
