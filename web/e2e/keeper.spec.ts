@@ -312,6 +312,24 @@ test("what the person wrote in a draft stays when Keeper writes it again", async
   await expect(draft).not.toContainText("leaves out most");
 });
 
+test("it asks before an answer takes more than usual", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  const long = (at: number) => ({ words: `${at} ${"qzxv wqkj ".repeat(4_000)}` });
+  ai.moves = [{ draft: odile }, ...[1, 2, 3, 4, 5, 6].map((at) => ({ search: long(at) }))];
+  await ask(page, "Make a nun, and look at everything");
+  const question = panel(page).getByRole("group", { name: /This answer has taken about [0-9,]+ tokens/ });
+  await expect(question).toBeInViewport();
+  const { length } = ai.asked;
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/go-on.png` });
+  ai.moves = ["There she is."];
+  await question.getByRole("button", { name: "Go on" }).click();
+  await expect(panel(page)).toContainText("There she is.");
+  await expect(question).toHaveCount(0);
+  expect(ai.asked).toHaveLength(length + 1);
+});
+
 for (const size of ["computer", "phone"] as const) {
   test(`it opens from the message box while a story is played, on a ${size}`, async ({ page }) => {
     await page.setViewportSize(sizes[size]);
@@ -337,3 +355,19 @@ for (const size of ["computer", "phone"] as const) {
     await expect(box).toHaveValue("");
   });
 }
+
+test("it keeps the model that was picked for it", async ({ page }) => {
+  await enter(page);
+  const own = page.getByRole("combobox", { name: "Keeper’s model" });
+  await button(page, "Ask Keeper").click();
+  await panel(page).getByRole("button", { name: /Small One/ }).click();
+  await panel(page).getByRole("combobox", { name: "Which AI answers here" }).selectOption({ index: 1 });
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await page.goto("#/services");
+  await expect(own).toHaveValue("1");
+  await expect(page.getByRole("combobox", { name: "Default model" })).toHaveValue("0");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keepers-model.png`, fullPage: true });
+  await own.selectOption({ label: "The default model" });
+  await expect(own).toHaveValue("-1");
+});
