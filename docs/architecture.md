@@ -778,6 +778,11 @@ background work, and the screen says which one.
   touch an edited or locked one, and every automatic change can be undone.
 - What goes in a prompt is picked by people and places present, keywords, pins
   and recency. Matching by meaning comes later.
+- Beside the memories, the prompt gets the old messages that fit the moment best,
+  word for word. They bring back small details that no summary kept. They are
+  found by comparing words, in the browser and without an AI. A character is only
+  shown messages they were present for, and nobody is shown hidden or out of
+  character ones.
 
 The engine writes the request and reads the answer. It never calls a model.
 
