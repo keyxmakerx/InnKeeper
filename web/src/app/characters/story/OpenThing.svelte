@@ -2,6 +2,8 @@
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
   import Button from "../../../ui/Button.svelte";
+  import "../../../ui/control.css";
+  import Field from "../../../ui/Field.svelte";
   import ImportancePicker from "../../../ui/ImportancePicker.svelte";
   import LinkPicker, { type Linkable } from "../../../ui/LinkPicker.svelte";
   import Notice from "../../../ui/Notice.svelte";
@@ -13,7 +15,6 @@
   import Slider from "../../../ui/Slider.svelte";
   import SideBlock from "../../../ui/SideBlock.svelte";
   import TextArea from "../../../ui/TextArea.svelte";
-  import TextField from "../../../ui/TextField.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import UsageField from "../../../ui/UsageField.svelte";
   import type { StoryPage } from "./page.svelte";
@@ -146,17 +147,21 @@
       </SideBlock>
       <SideBlock title="Group">
         {#snippet undo()}{@render back("group", "the group")}{/snippet}
-        <TextField
-          label="Name of their group"
-          hint="Whoever is not in the scene is folded away under it."
-          autocomplete="off"
-          maxlength={200}
-          value={group}
-          onchange={(event: Event & { currentTarget: HTMLInputElement }) => {
-            page.edit(`${id}/group`, putInGroup(story, id, event.currentTarget.value));
-            onopen(id);
-          }}
-        />
+        <Field label="Group" unseen hint="Whoever is not in the scene is folded away under this name.">
+          {#snippet control(links)}
+            <input
+              {...links}
+              class="control"
+              autocomplete="off"
+              maxlength="200"
+              value={group}
+              onchange={(event) => {
+                page.edit(`${id}/group`, putInGroup(story, id, event.currentTarget.value));
+                onopen(id);
+              }}
+            />
+          {/snippet}
+        </Field>
       </SideBlock>
     {/if}
     {#if member && piece.voice}
