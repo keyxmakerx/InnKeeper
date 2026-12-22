@@ -37,7 +37,7 @@ export function* checked(events: ChatEvent[]): Generator<ReplyEvent> {
 export async function* pieces(
   response: Response,
   signal?: AbortSignal,
-): AsyncGenerator<Uint8Array> {
+): AsyncGenerator<Uint8Array<ArrayBuffer>> {
   const reader = response.body?.getReader();
   if (!reader) return;
   try {

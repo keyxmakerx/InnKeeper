@@ -90,6 +90,8 @@ pub enum AdminNoticeKind {
     WrongCodes,
     /// Another admin account was removed.
     AdminRemoved,
+    /// This admin's account has a new passkey.
+    PasskeyAdded,
 }
 
 /// An admin, as other admins see them.

@@ -2,6 +2,7 @@
 import type { EventChange } from "./EventChange";
 import type { LedgerNotes } from "./LedgerNotes";
 import type { MemoryMark } from "./MemoryMark";
+import type { MessagePicture } from "./MessagePicture";
 import type { MessageStamp } from "./MessageStamp";
 import type { ModelRef } from "./ModelRef";
 import type { OutOfCharacter } from "./OutOfCharacter";
@@ -90,4 +91,4 @@ opening: string | null,
  * The first reply of a "Let them talk" or of a tap on a portrait. A stretch
  * of replies begins here or after a person's message, whichever is newer.
  */
-begins_stretch: boolean, };
+begins_stretch: boolean, picture: MessagePicture | null, };

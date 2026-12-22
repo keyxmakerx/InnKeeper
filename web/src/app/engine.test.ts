@@ -118,11 +118,25 @@ test("a stored roleplay becomes a prompt for one voice", () => {
   expect(text).toContain("A yellow coat.");
   expect(text).not.toContain("Will leave soon.");
   expect(() => engine.buildPrompt(scene, { ...turn, speaker: "narrator" })).toThrow();
+  const picture = engine.pictureOfTheMoment(story, false);
+  expect(picture.question).toContain("A yellow coat.");
+  expect(picture.question).not.toContain("Will leave soon.");
+  expect(() => engine.pictureOfTheMoment(story, true)).toThrow("age_needed");
+  expect(engine.readDescription("Picture: A quay.")).toBe("A quay.");
+  const { parts } = engine.buildPrompt(scene, turn);
+  expect(parts.find(({ what }) => what === "messages")).toMatchObject({ count: 1, sent: "all" });
+  expect(engine.keptBack(story, { character: wren })).toEqual([
+    { piece: wren, section: other, why: "not_for_this_voice" },
+  ]);
   expect(engine.sceneFor({ ...story, characters: [] }, "narrator")).toBeNull();
 
   const model = { service: { own: other }, model: "small" };
   const models = engine.modelsFor(roleplay, { character: wren }, model);
   expect(engine.chooseModel(models, [model])?.source).toBe("user");
+  roleplay.voice.settings = { temperature: 0.7 };
+  const settings = engine.settingsFor(roleplay, "narrator", { top_k: 40 }, null);
+  expect(settings.params).toMatchObject({ temperature: 0.7, top_k: 40, max_tokens: 1500 });
+  expect(settings.from).toContainEqual({ key: "top_k", source: "user" });
   expect(engine.readers([model], [])).toEqual({ services: [{ own: other }], to_ask: [{ own: other }] });
 });
 
@@ -152,6 +166,65 @@ test("the small question about who is next is read back", () => {
   const question = { instructions: "", question: "", choices: ["narrator", "user"] };
   expect(engine.readWhoIsNext(question, " 2.")).toBe("user");
   expect(engine.readWhoIsNext(question, "Two")).toBeNull();
+});
+
+test("lore of somebody off stage offers to bring them in", () => {
+  const [wren, ilse] = [1, 2].map((n) => `00000000-0000-0000-0000-00000000000${n}`) as [string, string];
+  const story = {
+    roleplay: openRoleplay(
+      JSON.stringify({
+        id: wren,
+        name: "",
+        personas: [{ id: wren, kind: "persona" }],
+        playing: wren,
+        cast: [{ piece: ilse }],
+        seed: 7,
+      }),
+    ),
+    branch: [
+      openMessage(
+        JSON.stringify({
+          id: wren,
+          after: null,
+          written: 0,
+          from: { persona: wren },
+          text: "The bell rings.",
+          hidden: false,
+          present: { known: [] },
+          out_of_character: null,
+        }),
+      ),
+    ],
+    characters: [],
+    books: [],
+    fits: [],
+    turn_seed: 1,
+  };
+  // Whom the user plays is missing, so there is no scene yet.
+  expect(engine.arrivalsIn(story)).toEqual([]);
+});
+
+test("the scene director chooses, nudges and marks", () => {
+  const id = "00000000-0000-0000-0000-000000000001";
+  const story = openRoleplay(
+    JSON.stringify({ id, name: "", personas: [{ id, kind: "persona" }], playing: id, seed: 7 }),
+  );
+  expect(story.director).toEqual({ model: null, nudges: true, marks: true });
+  const question = {
+    state: "{}",
+    questions: [
+      { ask: "Who?", options: [{ name: "Wren" }, { name: "nobody" }] },
+      { ask: "Ended?" },
+      { ask: "Secret?" },
+    ],
+    means: [{ next: [id, null] }, { ended: "nobody" }, { mark: "secret_out" as const }],
+  };
+  expect(engine.readTheDirector(question, [[0.4, 0.6], [0.1], [0.8]])).toEqual({
+    said: id,
+    nudge: null,
+    mark: "secret_out",
+  });
+  expect(engine.readTheDirector(question, [null, null, null]).said).toBeNull();
 });
 
 test("failures arrive as codes", () => {

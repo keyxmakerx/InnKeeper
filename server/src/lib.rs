@@ -9,6 +9,7 @@ pub mod files;
 pub mod input;
 pub mod library;
 pub mod logging;
+pub mod mail;
 pub mod records;
 pub mod relay;
 pub mod seal;
@@ -38,6 +39,7 @@ use crate::{
     auth::Auth,
     config::Config,
     error::ApiError,
+    mail::Mail,
     relay::Relay,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
@@ -53,6 +55,7 @@ pub struct AppState {
     pub relay: Relay,
     /// How many bytes each user may store.
     pub user_storage: u64,
+    pub mail: Mail,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.

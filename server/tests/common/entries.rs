@@ -11,13 +11,16 @@ use uuid::Uuid;
 use super::routes::{Addresses, arguments, sources};
 
 /// Each `<name>` stands for a value that [`is_value`] checks.
-const SHAPES: [&str; 11] = [
+const SHAPES: [&str; 14] = [
     "request method=<method> route=<route> status=<status> ms=<number> id=<id>",
     "crashed file=<file> line=<number>",
     "database error kind=<kind>",
     "the write-ahead file was not emptied kind=<rule>",
     "an AI service failed service=<id> code=<failure>",
     "the key of an AI service does not open: enter it again service=<id>",
+    "an email was not sent trouble=<trouble>",
+    "emailed resets switched allowed=<switch>",
+    "a user was switched off=<switch>",
     "other accounts on this machine can read this path=<path>",
     // From before anybody can use the server: its settings and its files.
     "stopped error=<text>",
@@ -36,6 +39,13 @@ const FAILURES: [&str; 6] = [
     "RateLimited",
     "ContextTooLong",
     "ServiceFailed",
+];
+
+/// What can go wrong with an email. Never the mail server's own words.
+const TROUBLES: [&str; 3] = [
+    "signing in to the mail server",
+    "the mail server did not take it",
+    "reaching the mail server",
 ];
 
 const METHODS: [&str; 8] = [
@@ -82,6 +92,8 @@ impl Known {
             "method" => METHODS.contains(&value),
             "failure" => FAILURES.contains(&value),
             "route" => self.addresses.hold(value),
+            "switch" => value == "true" || value == "false",
+            "trouble" => TROUBLES.contains(&value),
             // SQLite's codes are numbers.
             "kind" => digits(5) || ["pool timed out", "io", "other"].contains(&value),
             "rule" => BROKEN_RULES.contains(&value),

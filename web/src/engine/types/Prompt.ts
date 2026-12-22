@@ -2,6 +2,7 @@
 import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { OutOfCharacter } from "../../protocol/OutOfCharacter";
 import type { ActiveEntry } from "./ActiveEntry";
+import type { Part } from "./Part";
 import type { Window } from "./Window";
 
 export type Prompt = { messages: Array<ChatMessage>, 
@@ -23,6 +24,15 @@ tokens: number,
  * are no messages yet.
  */
 first_line: number | null, lore: Array<ActiveEntry>, 
+/**
+ * Everything above and what was left out, to show to the user.
+ */
+parts: Array<Part>, 
+/**
+ * Some words that lore waits for were not looked for, because lorebooks with
+ * very costly patterns had used up the time.
+ */
+search_cut_short: boolean, 
 /**
  * How many memories fitted.
  */

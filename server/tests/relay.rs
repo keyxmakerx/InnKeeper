@@ -538,6 +538,7 @@ async fn closing_the_page_early_does_not_hide_what_the_service_counted() {
 async fn a_spent_allowance_stops_the_next_request() {
     let inn = inn(false).await;
     let db = &inn.state.db;
+    let change = async || db.acquire().await.unwrap();
     let (ada, ben) = (&user(&inn).await, &user(&inn).await);
     let fake = service::start(200, REPLY.into()).await;
     let model = offer(&inn, &fake, "sk-test").await;
@@ -551,17 +552,25 @@ async fn a_spent_allowance_stops_the_next_request() {
         status
     };
 
-    usage::set_allowance(db, None, Some(42)).await.unwrap();
-    usage::set_allowance(db, Some(ben.id), None).await.unwrap();
+    usage::set_allowance(&mut *change().await, None, Some(42))
+        .await
+        .unwrap();
+    usage::set_allowance(&mut *change().await, Some(ben.id), None)
+        .await
+        .unwrap();
     for user in [ada, ben] {
         assert_eq!(status(user).await, StatusCode::OK);
         spent_soon(&inn, user).await;
     }
     assert_eq!(status(ada).await, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(status(ben).await, StatusCode::OK);
-    usage::set_allowance(db, None, Some(43)).await.unwrap();
+    usage::set_allowance(&mut *change().await, None, Some(43))
+        .await
+        .unwrap();
     assert_eq!(status(ada).await, StatusCode::OK);
-    usage::clear_allowance(db, ben.id).await.unwrap();
+    usage::clear_allowance(&mut *change().await, ben.id)
+        .await
+        .unwrap();
     assert_eq!(status(ben).await, StatusCode::TOO_MANY_REQUESTS);
 }
 

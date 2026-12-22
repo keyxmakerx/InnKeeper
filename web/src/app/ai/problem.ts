@@ -20,6 +20,10 @@ export type Problem =
   | "local_blocked"
   /** Nothing answered on the user's computer, or it refuses web pages. */
   | "local_silent"
+  /** The chat or a setting holds something that cannot be sent, such as half an emoji. */
+  | "bad_input"
+  /** The address is InnKeeper's own. A key never goes there. */
+  | "own_server"
   /** The address is not one. */
   | "bad_address";
 
@@ -61,6 +65,9 @@ const WORDS: Record<Problem, string> = {
     "Your browser keeps this site away from your computer. Allow access to your local network in the site settings, next to the address bar.",
   local_silent:
     "Nothing answered on your computer. Check that the program is running and that it accepts requests from this site.",
+  bad_input: "Something in this message or its settings cannot be sent. Change it and try again.",
+  own_server:
+    "This is the address of InnKeeper itself. If your AI program uses the same one, give the program another port.",
   bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
 };
 

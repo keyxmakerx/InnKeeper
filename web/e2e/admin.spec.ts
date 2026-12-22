@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as listen } from "node:net";
 import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { expectAccessible, sizes } from "./gallery/checks";
@@ -273,6 +273,134 @@ test("an admin adds an AI service, corrects its key and offers a model", async (
   service.stop();
 });
 
+/** A mail server on this computer that keeps nothing. It does not take messages
+    from `nobody@`, as real ones refuse an address that is not theirs. */
+async function pretendPost() {
+  const server = listen((socket) => {
+    socket.write("220 post.example\r\n");
+    let writing = false;
+    socket.on("error", () => {});
+    socket.on("data", (data) => {
+      for (const line of data.toString().split("\r\n").slice(0, -1)) {
+        if (writing) {
+          if (line !== ".") continue;
+          writing = false;
+        } else if (line === "DATA") writing = true;
+        const no = line.startsWith("MAIL FROM:<nobody@");
+        socket.write(writing ? "354 go on\r\n" : no ? "550 not yours\r\n" : "250 ok\r\n");
+      }
+    });
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  return { port: String((server.address() as AddressInfo).port), stop: () => server.close() };
+}
+
+test("an admin sets up email, tries it and takes it away again", async ({ page }) => {
+  await setUp(page);
+  const post = await pretendPost();
+  await page.getByRole("link", { name: "Email" }).click();
+  await page.getByLabel("Server", { exact: true }).fill("127.0.0.1");
+  await expect(page.getByLabel("Port")).toHaveValue("465");
+  await page.getByLabel("User name").fill("wren");
+  const secret = page.getByLabel("Password", { exact: true });
+  await expect(secret).toHaveAttribute("autocomplete", "new-password");
+  await page.getByLabel("Connection").selectOption("none");
+  await expect(page.getByText("Anyone on the way to the mail server")).toBeVisible();
+  // A password never goes over a connection that is not encrypted.
+  await expect(secret).toBeHidden();
+  await page.getByLabel("Port").fill(post.port);
+  await page.getByLabel("Send from").fill("nobody@inn.example");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Send a test message" }).click();
+  await expect(page.getByText("did not take the message")).toBeVisible();
+  await page.getByLabel("Send from").fill("post@inn.example");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("did not take the message")).toBeHidden();
+  await page.getByRole("button", { name: "Send a test message" }).click();
+  await expect(page.getByText("Look in your mailbox")).toBeVisible();
+
+  // The stored password stays only while nothing but the sender changes.
+  await page.getByLabel("Connection").selectOption("start_tls");
+  await expect(page.getByLabel("Port")).toHaveValue("587");
+  await page.getByLabel("User name").fill("wren");
+  await secret.fill("otter in the reeds");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("One is stored.")).toBeVisible();
+  await expect(secret).toHaveValue("");
+  await page.getByLabel("Server", { exact: true }).fill("smtp.elsewhere.example");
+  await expect(page.getByText("One is stored.")).toBeHidden();
+
+  await page.getByRole("button", { name: "Remove the mail server" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("None is set up yet.")).toBeVisible();
+  post.stop();
+});
+
+/** Someone who joins without the pages, and what they sign in with. */
+async function join(page: Page) {
+  const headers = { origin: "http://localhost:8080" };
+  const invite = await page.request.post("/admin/api/invites", { headers, data: { note: "" } });
+  const { link } = (await invite.json()) as { link: string };
+  const bytes = (fill: number, length: number) => Buffer.alloc(length, fill).toString("base64");
+  const vault = randomUUID();
+  const key = (kind: string) => ({ id: randomUUID(), vault, kind, blob: bytes(2, 95) });
+  const email = `wren-${Date.now()}@inn.example`;
+  const proof = bytes(1, 32);
+  const data = {
+    invite: link.split("#")[1],
+    email,
+    adult: true,
+    password: { kdf: 1, salt: bytes(7, 16), proof },
+    keys: [key("password"), key("recovery")],
+    trust_device: false,
+  };
+  const joined = await page.request.post("/api/auth/sign-up", { headers, data });
+  expect(joined.status()).toBe(200);
+  const signIn = async () => {
+    const data = { email, proof, trust_device: false };
+    return (await page.request.post("/api/auth/password/sign-in", { headers, data })).status();
+  };
+  return { email, signIn };
+}
+
+test("an admin switches someone off and on, and removes them", async ({ page }) => {
+  await setUp(page);
+  const wren = await join(page);
+  await page.reload();
+  const row = page.getByRole("list", { name: "People" }).getByRole("listitem");
+  const theirs = row.filter({ hasText: wren.email });
+  const manage = theirs.getByRole("button");
+  const dialog = page.getByRole("dialog", { name: wren.email });
+  await manage.click();
+  await dialog.getByRole("button", { name: "Switch off" }).click();
+  await expect(theirs.getByText("Switched off")).toBeVisible();
+  expect(await wren.signIn()).toBe(403);
+  await manage.click();
+  await dialog.getByRole("button", { name: "Switch on" }).click();
+  await expect(theirs.getByText("Joined")).toBeVisible();
+  expect(await wren.signIn()).toBe(200);
+
+  await manage.click();
+  await expect(dialog.getByText("Like everyone: no limit.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Change the limit" }).click();
+  const limit = page.getByRole("dialog", { name: "Daily limit for shared AI" });
+  await limit.getByLabel("How much?").selectOption("some");
+  await limit.getByLabel("Tokens in a day").fill("90000");
+  await limit.getByRole("button", { name: "Save" }).click();
+  await expect(limit).toBeHidden();
+  await manage.click();
+  await expect(dialog.getByText("A limit of their own: 90,000 tokens a day.")).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  const question = page.getByRole("dialog", { name: "Remove this account?" });
+  const remove = question.getByRole("button", { name: "Remove for good" });
+  await expect(remove).toBeDisabled();
+  await question.getByLabel("Type their email address").fill(wren.email);
+  await remove.click();
+  await expect(theirs).toHaveCount(0);
+  expect(await wren.signIn()).toBe(401);
+});
+
 test("a used or shortened setup link is explained", async ({ page }) => {
   await page.goto(`/admin#setup=${"A".repeat(43)}`);
   await expect(heading(page, "This link does not work")).toBeVisible();
@@ -318,6 +446,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Cancel" }).click();
       await removeService(page, "Attic computer");
       service.stop();
+      const wren = await join(page);
+      await page.getByRole("link", { name: "People" }).click();
+      await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
+      await look("People", "person");
+      await page.getByRole("button", { name: "Change the limit" }).last().click();
+      await page.getByLabel("How much?").selectOption("some");
+      await look("People", "limit");
+      await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
+      await page.getByRole("link", { name: "Email" }).click();
+      await page.getByLabel("User name").fill("wren");
+      await look("Email", "email");
       await page.getByRole("link", { name: "Admins" }).click();
       await look("Admins", "admins");
       await page.getByRole("button", { name: "Sign out" }).click();
