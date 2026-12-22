@@ -1,7 +1,7 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
-import { FIRST_FLOOR, type Knowing, knowingOf, storyMap } from "../../engine/map";
+import { drawMaps, FIRST_FLOOR, type Knowing, knowingOf, storyMap } from "../../engine/map";
 import type { Ground } from "../../engine/types/Ground";
 import type { MapArea } from "../../engine/types/MapArea";
 import type { MapItem } from "../../engine/types/MapItem";
@@ -14,6 +14,7 @@ import type { MapWhere } from "../../engine/types/MapWhere";
 import type { NamedPlace } from "../../engine/types/NamedPlace";
 import type { ShownPerson } from "../../engine/types/ShownPerson";
 import type { MapLook } from "../../protocol/MapLook";
+import type { MapCalled } from "../../protocol/MapCalled";
 import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPoint } from "../../protocol/MapPoint";
@@ -76,7 +77,7 @@ export class MapPage {
   private lookedAt = $state<string>();
 
   constructor(
-    private readonly data: Data,
+    readonly data: Data,
     id: string,
   ) {
     this.pictures = new Pictures(data);
@@ -206,9 +207,14 @@ export class MapPage {
   nameOf(place: MapPlace): string {
     return this.called(place, this.places.get(place)?.name);
   }
+
   /** By the user's own name for it, or else the one that the engine gives. */
-  private called(place: MapPlace, given: string | undefined): string {
-    const own = this.maps.atlas.called.find((one) => one.place === place)?.name;
+  private called(
+    place: MapPlace,
+    given: string | undefined,
+    atlas: Pick<MapAtlas, "called"> = this.maps.atlas,
+  ): string {
+    const own = atlas.called.find((one) => one.place === place)?.name;
     const name = own ?? given;
     if (place.startsWith("piece:")) return name || "A place without a name";
     const small = place.slice("loose:".length);
@@ -313,6 +319,37 @@ export class MapPage {
   get isInside(): boolean {
     const { shapes, floors } = this.ground;
     return floors.length > 1 || shapes.some(({ ground }) => ground === "room");
+  }
+
+  /**
+   * The map that is looked at with only what the persona knows, also while hidden
+   * places or everyone shows. Whatever leaves the browser is made from this.
+   * Undefined if they do not know this map.
+   */
+  toTell(): { ground: Ground; nameOf: (place: MapPlace) => string } | undefined {
+    const { known, maps, story, ground } = this;
+    if (!known || !maps.settings) return undefined;
+    const names = new Map(
+      known.places.flatMap((one) => (one.known === "shown" ? [] : [[one.id, one] as const])),
+    );
+    const { places, ways } = knowingOf(known);
+    const knowing = {
+      places: places.filter(({ place }) => names.has(place)),
+      ways: ways.filter((way) => way.every((place) => names.has(place))),
+    };
+    const atlas = drawMaps(story.id, maps.settings.seed, maps.all, knowing);
+    const told = atlas.maps.find(({ map }) => map === ground.map);
+    if (!told) return undefined;
+    const from = told.theme.from || this.guess;
+    return {
+      ground: { ...told, theme: { ...told.theme, from } },
+      nameOf: (place) => this.called(place, names.get(place)?.name, atlas),
+    };
+  }
+
+  /** The picture of the floor that is looked at. */
+  get under(): string | null {
+    return this.ground.floors.find(({ id }) => id === this.floor)?.picture ?? null;
   }
 
   nameOfMap(ground: Ground): string {

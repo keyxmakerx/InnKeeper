@@ -67,6 +67,12 @@
     void maps.flush();
   };
 
+  const under = $derived(page.drawnAs === "painted" ? page.under : null);
+  $effect(() => pictures.want(under));
+  const drawing = $derived(drawnAs(page, pictures.get(under)));
+  /** The ground and the things lie under it, so there is nothing to paint on. */
+  const isPicture = $derived(drawing.look === "picture");
+
   let view = $state<"map" | "list">("map");
   /** The place whose note is open. */
   let open = $state<string>();
@@ -325,11 +331,15 @@
   };
 
   const offers = $derived(
-    page.isInside
-      ? (["room", "part", "thing", "stairs", "floor"] as const)
-      : ground.inside && !ground.spots.length
-        ? (["room", "place", "paint", "thing"] as const)
-        : (["place", "paint", "thing"] as const),
+    isPicture
+      ? page.isInside
+        ? (["place", "floor"] as const)
+        : (["place"] as const)
+      : page.isInside
+        ? (["room", "part", "thing", "stairs", "floor"] as const)
+        : ground.inside && !ground.spots.length
+          ? (["room", "place", "paint", "thing"] as const)
+          : (["place", "paint", "thing"] as const),
   );
   function add(what: "place" | "room" | "part" | "stairs" | "floor", count: number) {
     if (what === "room") page.addRooms(count);
@@ -442,7 +452,7 @@
         {#key ground.map}
           <GroundMap
             ground={{ ...ground, floors }}
-            {...drawnAs(page)}
+            {...drawing}
             {places}
             {people}
             own={maps.atlas.own}
@@ -450,7 +460,7 @@
             list={view === "list"}
             editing={maps.changing && !drafting.draft}
             proposed={drafting.proposed}
-            brush={painting && !moving ? brush : undefined}
+            brush={painting && !moving && !isPicture ? brush : undefined}
             bind:open
             bind:floor={() => drafting.floor, (floor) => (drafting.floor = floor)}
             bind:picked={() => page.picked, pick}
@@ -481,13 +491,13 @@
       <div class="tools asks">
         <MapKeeper
           {drafting}
-          asking={maps.changing && !painting}
+          asking={maps.changing && !painting && !isPicture}
           onchange={(words) => (sayAgain = { words })}
         />
       </div>
       {#if drafting.draft}
         <!-- Nothing else changes the map until somebody decides. -->
-      {:else if maps.changing && painting}
+      {:else if maps.changing && painting && !isPicture}
         <div class="tools">
           {#if view === "list"}
             <PaintWhere

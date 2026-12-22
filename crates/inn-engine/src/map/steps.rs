@@ -265,6 +265,12 @@ pub enum MapStep {
         floor: Uuid,
         name: String,
     },
+    /// Lays a picture under it, which was saved with this map before, or takes it
+    /// away. It shows while the map's look is [`MapLook::Painted`].
+    Picture {
+        floor: Uuid,
+        picture: Option<Uuid>,
+    },
     /// With all that is on it but the places.
     CopyFloor {
         floor: Uuid,
@@ -697,6 +703,11 @@ impl Desk {
             MapStep::NameFloor { floor, name } => {
                 let at = self.index(*floor)?;
                 self.here()?.floors[at].name = name.clone().into();
+                Ok(())
+            }
+            MapStep::Picture { floor, picture } => {
+                let at = self.index(*floor)?;
+                self.here()?.floors[at].picture = *picture;
                 Ok(())
             }
             MapStep::CopyFloor { floor, id } => self.copy_floor(*floor, *id),

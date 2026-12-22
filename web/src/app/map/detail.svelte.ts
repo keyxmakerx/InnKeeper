@@ -32,9 +32,19 @@ export const detail = {
   },
 };
 
-/** What `GroundMap` needs to draw a map the way it was asked for. */
-export const drawnAs = (page: MapPage) => ({
-  look: page.drawnAs === "raised" ? ("solid" as const) : ("drawn" as const),
+/**
+ * What `GroundMap` needs to draw a map the way it was asked for. `src` is the
+ * address of the picture under it. Without one it is drawn, so that nobody ever
+ * looks at an empty map.
+ */
+export const drawnAs = (page: MapPage, src?: string) => ({
+  look:
+    page.drawnAs === "raised"
+      ? ("solid" as const)
+      : page.drawnAs === "painted" && src
+        ? ("picture" as const)
+        : ("drawn" as const),
+  ...(src ? { src } : {}),
   rich: detail.more,
   onflat: () => toast("This browser cannot show the map in 3D, so it is drawn flat."),
   onslow: () => {

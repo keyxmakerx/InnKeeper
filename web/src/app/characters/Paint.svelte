@@ -19,11 +19,15 @@
     reads?: string;
     /** Asks what a picture of the user's own shows, for people who cannot see it. */
     asksWhatItShows?: boolean;
+    /** What the painter is told, until the user changes it. */
+    begins?: string;
+    /** What the button says that it paints, such as "one picture". */
+    paints?: string;
   }
 </script>
 
 <script lang="ts">
-  import { onDestroy, type Snippet } from "svelte";
+  import { onDestroy, type Snippet, untrack } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Easel from "../../ui/Easel.svelte";
@@ -70,7 +74,7 @@
   const NO_PICTURE = "This file is not a picture that your browser can open.";
   let gone = false;
   let open = $state(true);
-  let text = $state("");
+  let text = $state(untrack(() => subject.begins ?? ""));
   /** The user's own words, while there are others in their place. */
   let before = $state<string>();
   let picked = $state<string>();
@@ -330,7 +334,13 @@
     <Button onclick={() => (open = false)}>Close</Button>
     {#if painter && (!shown || painting || isOwn)}
       <Button look={isOwn ? "plain" : "main"} icon="picture" busy={!!painting} onclick={() => paint()}>
-        {known ? `Paint it with ${painter.service}` : isShared ? "Ask the others" : `Allow and paint with ${painter.service}`}
+        {#if known}
+          Paint {subject.paints ?? "it"} with {painter.service}
+        {:else if isShared}
+          Ask the others
+        {:else}
+          Allow and paint{subject.paints ? ` ${subject.paints}` : ""} with {painter.service}
+        {/if}
       </Button>
     {/if}
   {/snippet}

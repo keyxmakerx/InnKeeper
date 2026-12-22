@@ -422,3 +422,86 @@ for (const [size, viewport] of Object.entries(sizes)) {
     expect(problems).toEqual([]);
   });
 }
+
+test("a picture lies under the map, painted from what is known or one's own", async ({ page }) => {
+  // One pixel is enough for the pretend painter.
+  const dot =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkkAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==";
+  const asked: string[] = [];
+  await page.route("http://127.0.0.1:9797/**", async (route) => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    asked.push(route.request().postData()!);
+    return route.fulfill({ headers, json: { data: [{ b64_json: dot }] } });
+  });
+  await join(page, someone(), "e2e-story-data");
+  const address = page.getByRole("textbox", { name: "Address of an AI" });
+  await address.fill("http://127.0.0.1:9797/v1");
+  await button(page, "Add the AI").click();
+  await expect(address).toHaveValue("");
+  await button(page, "Write a story").click();
+  await expect(page.getByRole("textbox", { name: "Title" })).not.toHaveValue("");
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  const settings = () => button(page, "Settings of the map").click();
+  const under = page.locator(".hold img.under");
+  const land = page.locator(".hold .land");
+
+  await settings();
+  await page.getByRole("radio", { name: "Picture", exact: true }).check();
+  // It is drawn for as long as there is none.
+  await expect(page.getByText("There is no picture for this map yet, so it is drawn.")).toBeVisible();
+  await expect(land).toHaveCount(1);
+  await expectAccessible(page);
+  await button(page, "Choose a picture").click();
+  const told = page.getByRole("textbox", { name: "What The Attic is told" });
+  await expect(told).toHaveValue(/Places: .*The Lantern Inn/);
+  await expectAccessible(page);
+  expect(asked).toEqual([]);
+  await told.fill("A valley with an inn, seen from above.");
+  await button(page, "Allow and paint one picture with The Attic").click();
+  await button(page, "Keep this one").click();
+  await expect(under).toHaveAttribute("src", /^blob:/);
+  await expect(land).toHaveCount(0);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain("A valley with an inn, seen from above.");
+  expect(asked[0]).not.toContain("Lantern");
+  await expect(mark(page, "The Lantern Inn")).toBeVisible();
+
+  // Undo brings the drawn map back, and an own picture needs no service.
+  await button(page, "Undo").click();
+  await expect(under).toHaveCount(0);
+  await settings();
+  await page.getByRole("radio", { name: "Picture", exact: true }).check();
+  await button(page, "Choose a picture").click();
+  const file = process.env.UNDER
+    ? process.env.UNDER
+    : { name: "map.png", mimeType: "image/png", buffer: Buffer.from(dot, "base64") };
+  await page.locator('input[type="file"]').setInputFiles(file);
+  await expect(under).toHaveAttribute("src", /^blob:/);
+  await saved(page);
+  await page.reload();
+  await expect(under).toHaveAttribute("src", /^blob:/);
+  expect(asked).toHaveLength(1);
+  await change(page);
+  await button(page, "Add").click();
+  await expect(button(page, "Place")).toBeVisible();
+  await expect(button(page, "Paint")).toHaveCount(0);
+  await button(page, "Place").click();
+  await expect(mark(page, "New place")).toBeVisible();
+  await button(page, "Done").click();
+  if (process.env.PICTURES) {
+    for (const [name, width, height] of [["pc", 1280, 800], ["phone", 411, 801]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: `${process.env.PICTURES}/under-${name}.png` });
+      await settings();
+      await page.screenshot({ path: `${process.env.PICTURES}/under-settings-${name}.png` });
+      await page.keyboard.press("Escape");
+    }
+  }
+
+  await settings();
+  await button(page, "Take it away").click();
+  await page.keyboard.press("Escape");
+  await expect(under).toHaveCount(0);
+  await expect(land).toHaveCount(1);
+});
