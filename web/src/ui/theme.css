@@ -135,7 +135,26 @@
 
   --ui: "Hanken Grotesk", system-ui, sans-serif;
   --head: Grenze, Georgia, serif;
-  --r: 6px;
+
+  /* Soft edges. Corners are round, surfaces rest on a shadow instead of in a
+     frame, and lines fade out at their ends (`border-image: var(--rule) 1`). */
+  --r: 12px;
+  --r-tag: 7px;
+  --r-big: 20px;
+  --rule: linear-gradient(90deg, #0000, var(--line) 12% 88%, #0000);
+  --rule-down: linear-gradient(#0000, var(--line) 12% 88%, #0000);
+  --low: 0 1px 2px light-dark(#2b18201f, #0005), 0 6px 18px -8px light-dark(#2b18203d, #0008);
+  --high: 0 2px 6px light-dark(#2b18201a, #0006), 0 24px 60px -12px light-dark(#2b182073, #000c);
+  /* A button that is not the main one */
+  --knob: light-dark(#fffdfc, #3a262e);
+  --knob-over: light-dark(#f7ece6, #4a323b);
+  /* Around what is being typed in */
+  --ring: 0 0 0 4px color-mix(in srgb, var(--acc) 24%, #0000);
+
+  /* Movement: quick under a finger, calm for whatever comes and goes. */
+  --quick: 0.18s;
+  --calm: 0.5s;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -272,6 +291,15 @@
   background: none;
   cursor: pointer;
 }
+:where(a, button, label, input, select, textarea, summary) {
+  transition:
+    background-color var(--quick),
+    border-color var(--quick),
+    box-shadow var(--quick),
+    color var(--quick),
+    outline-color var(--quick),
+    scale var(--quick);
+}
 :where(a) {
   color: var(--acc);
   text-underline-offset: 3px;
@@ -290,13 +318,74 @@
   opacity: 1;
 }
 
-/* Where a picture will be, while there is none: a dark room with one lamp lit. */
+/* Where a picture will be, while there is none: a dark room with one lamp lit.
+   The lamp is lit as the room comes into view. */
+@property --lamp {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
 .unlit {
   background:
-    radial-gradient(70% 62% at 50% 112%, #f1cd864d, #f1cd8600 72%),
-    radial-gradient(120% 90% at 50% 120%, #b3552a59, #b3552a00 70%),
+    radial-gradient(70% 62% at 50% 112%, rgb(241 205 134 / calc(0.32 * var(--lamp))), #f1cd8600 72%),
+    radial-gradient(120% 90% at 50% 120%, rgb(179 85 42 / calc(0.36 * var(--lamp))), #b3552a00 70%),
     linear-gradient(180deg, #230912, var(--wine));
   color: var(--onwine);
+  animation: light 1.6s ease-out backwards;
+}
+@keyframes light {
+  0% {
+    --lamp: 0;
+  }
+  30% {
+    --lamp: 0.7;
+  }
+  42% {
+    --lamp: 0.45;
+  }
+}
+
+/* How a thing arrives on a page: it fades in and settles. Those that stand
+   beside each other follow one after another. */
+@keyframes come {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+.comes,
+.comes-each > * {
+  animation: come var(--calm) var(--ease) backwards;
+}
+.comes-each > * {
+  animation-delay: calc(min(sibling-index() - 1, 9) * 45ms);
+}
+
+/* A thin line in somebody's colour, all the way around their portrait. It is
+   half see-through and thins out inwards, so that it frames without cutting. */
+.framed {
+  position: relative;
+}
+.framed::after {
+  --line-of: color-mix(in srgb, var(--rim, var(--voice)) var(--rim-of, 55%), #0000);
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 var(--rim-wide, 1.5px) var(--line-of),
+    inset 0 0 7px color-mix(in srgb, var(--line-of) 45%, #0000);
+  pointer-events: none;
+}
+
+/* A picture that fades into the page, never cut off. */
+.melts {
+  mask-image: linear-gradient(#000 calc(100% - var(--melt, 90px)), #0000);
 }
 
 /* For screen readers only. */
@@ -320,7 +409,8 @@
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
-  ::after {
+  ::after,
+  ::backdrop {
     animation: none !important;
     transition: none !important;
   }

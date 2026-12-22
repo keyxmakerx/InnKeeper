@@ -90,7 +90,7 @@
   }
   /* The tag is cut to shape, which would cut an outline too. */
   label:has(:focus-visible) {
-    border-radius: 4px;
+    border-radius: 8px;
     outline: 2px solid var(--acc);
     outline-offset: 2px;
   }

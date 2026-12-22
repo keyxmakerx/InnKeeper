@@ -295,6 +295,15 @@
           (on) => (on === account.emailReset ? close() : (open = "reset"))
         }
       />
+      {#if account.emailReset && !account.sendsEmail}
+        <Notice look="warning" title="This server cannot send email">
+          So no reset can reach you, until whoever runs it sets that up. A passkey gives you a second way in.
+        </Notice>
+      {:else if account.emailReset && !account.emailConfirmed}
+        <Notice look="warning" title="Your address is not confirmed yet">
+          Until you confirm it under “Email” above, no reset can reach you.
+        </Notice>
+      {/if}
       {#if open === "reset"}
         <TakeAway
           {...form}
@@ -425,6 +434,9 @@
     max-width: 460px;
   }
   .security :global(form + form),
+  .codes :global(.notice) {
+    margin-top: 14px;
+  }
   .codes :global(form) {
     margin-top: 18px;
   }

@@ -16,6 +16,8 @@
   let { only, done, restored }: Props = $props();
   let steps = $state.raw<api.FirstSteps>();
   let restoring = $state(false);
+  /** Which page "Back" leads to. */
+  let fromAccount = $state(false);
 
   async function make(admin: FirstAdmin) {
     if (steps) done(await api.makeFirstAdmin(steps.token, admin));
@@ -23,12 +25,16 @@
 </script>
 
 {#if steps && restoring}
-  <BringBack token={steps.token} back={() => (steps = undefined)} done={restored} />
+  <BringBack token={steps.token} back={() => {
+      if (!fromAccount) steps = undefined;
+      restoring = fromAccount = false;
+    }} done={restored} />
 {:else if steps}
   <AccountForm
     first
     started={steps.started}
     {make}
+    restore={() => (restoring = fromAccount = true)}
   />
 {:else}
   <Code {only} begun={(begun, restore) => ((steps = begun), (restoring = restore))} />

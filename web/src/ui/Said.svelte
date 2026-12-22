@@ -78,7 +78,7 @@
     ontransitionend={look}
   >
     <div bind:offsetHeight={words}>
-      {#key at}<div class="new"><Speech {text} {oncopy} /></div>{/key}
+      {#key at}<div class="new"><Speech {text} {oncopy} arriving={writing} /></div>{/key}
       <p class="writing" role="status">{writing ? `${who?.name ?? "Someone"} is ${text ? "writing" : "thinking"}…` : ""}</p>
     </div>
   </div>
@@ -98,14 +98,20 @@
 </article>
 
 <style>
+  /* It stands on the ground that `Stage` lays under it. */
   article {
-    width: min(820px, 100% - 44px);
-    margin: 0 auto;
-    padding: 12px 22px 8px;
-    border-top: 4px solid var(--voice, var(--brass));
-    transition: border-color 0.45s ease;
-    border-radius: 0 0 6px 6px;
-    background: var(--glass);
+    position: relative;
+    padding: 12px 0 2px;
+  }
+  /* The speaker's colour, a glow where the ground begins. */
+  article::after {
+    content: "";
+    position: absolute;
+    top: -2px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, #0000, var(--voice, var(--brass)) 25% 75%, #0000);
   }
   .top {
     display: flex;
@@ -124,10 +130,16 @@
     margin-right: 7px;
     vertical-align: -2px;
   }
+  /* A slip of paper, with an edge of its own. */
   .aside {
+    margin: 0 -20px 8px;
+    padding: 12px 20px 4px;
     border: 1.5px dashed var(--edge);
-    border-top-width: 4px;
+    border-radius: 18px;
     background: var(--panel);
+  }
+  .aside::after {
+    display: none;
   }
   .aside h2 {
     color: var(--ink);
@@ -185,6 +197,7 @@
     align-items: center;
     gap: 2px;
     min-height: 44px;
+    margin-top: 4px;
   }
   .gap {
     flex: 1;
@@ -203,9 +216,11 @@
   }
   @media (max-width: 640px) {
     article {
-      width: 100%;
-      padding: 10px 18px 4px;
-      border-radius: 0;
+      padding: 10px 18px 2px;
+    }
+    .aside {
+      margin: 0 8px 6px;
+      padding: 10px 12px 2px;
     }
     .text {
       font-size: 18px;

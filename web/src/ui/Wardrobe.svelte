@@ -65,6 +65,7 @@
   ul {
     --margin: 14px; /* the lines have no names here */
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   form {
     display: flex;

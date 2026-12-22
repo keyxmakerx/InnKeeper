@@ -10,6 +10,12 @@ export function bundle(name: "app" | "admin", base: string, port: number): UserC
   return {
     root: resolve(import.meta.dirname, "src", name),
     base,
+    // Read by `ui/SourceLink.svelte`.
+    define: {
+      __SOURCE__: JSON.stringify(
+        process.env.INNKEEPER_SOURCE || "https://github.com/keyxmakerx/InnKeeper",
+      ),
+    },
     plugins: [svelte({ configFile: false })],
     build: {
       outDir: resolve(import.meta.dirname, "dist", name),
