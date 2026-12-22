@@ -13,9 +13,7 @@
   import MapActions from "../../ui/MapActions.svelte";
   import MapBar from "../../ui/MapBar.svelte";
   import MapBrush from "../../ui/MapBrush.svelte";
-  import MapTrail from "../../ui/MapTrail.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import Segments from "../../ui/Segments.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
   import { Pictures } from "../characters/pictures.svelte";
@@ -142,6 +140,15 @@
     toast(`${place.name} is a place of this story now`);
   }
 
+  /** The map that this one lies in. */
+  const outer = $derived(page.trail.at(-2));
+  const subtitle = $derived.by(() => {
+    const line = page.showHidden
+      ? "with hidden places"
+      : `as ${story.persona?.name || "your character"} knows it`;
+    return outer ? line : line[0]!.toUpperCase() + line.slice(1);
+  });
+
   // Changing it
 
   function begin() {
@@ -262,23 +269,16 @@
     <header>
       <a href={address.play(id)} aria-label="Back to the story"><Icon name="back" size={20} /></a>
       <div class="title">
-        <h1>{maps.changing ? "Change the map" : "Map"}</h1>
+        <h1>{maps.changing ? "Change the map" : maps.settings.on ? page.nameOfMap(ground) : "Map"}</h1>
         <p>
           {#if maps.changing}{maps.failed ? "Not saved yet" : "It saves by itself"}
-          {:else if page.showHidden}With hidden places
-          {:else}As {story.persona?.name || "your character"} knows it{/if}
+          {:else}
+            {#if outer}In <button type="button" onclick={() => visit(outer.id)}>{outer.name}</button>,{" "}{/if}{subtitle}
+          {/if}
         </p>
       </div>
       {#if maps.settings.on}
         <div class="end">
-          <Segments
-            label="How to look at it"
-            options={[
-              { value: "map", label: "Map" },
-              { value: "list", label: "List" },
-            ]}
-            bind:value={view}
-          />
           {#if !maps.changing && maps.canChange}
             <IconButton icon="edit" label="Change the map" onclick={begin} />
           {/if}
@@ -329,7 +329,6 @@
         </Empty>
       </div>
     {:else}
-      <div class="trail"><MapTrail maps={page.trail} onpick={visit} /></div>
       <div class="hold">
         {#key ground.map}
           <GroundMap
@@ -417,7 +416,7 @@
     {/if}
   </div>
 
-  <MapSettings {page} bind:open={settings} />
+  <MapSettings {page} bind:open={settings} bind:view />
   <Things
     bind:open={choosing}
     {ground}
@@ -511,9 +510,19 @@
   .notices:has(> :global(*)) {
     padding-bottom: 10px;
   }
-  .trail {
-    margin-bottom: -8px;
-    padding: 0 8px;
+  .title button {
+    position: relative;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline 1px;
+    text-underline-offset: 3px;
+  }
+  /* Large enough for a finger. */
+  .title button::after {
+    position: absolute;
+    inset: -14px -8px;
+    content: "";
   }
   .hold {
     flex: 1;
@@ -525,14 +534,13 @@
     padding: 0 12px 12px;
   }
   .guess {
-    position: absolute;
-    bottom: 14px;
-    left: 14px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: 6px 10px;
-    max-width: calc(100% - 92px);
+    width: min(100% - 24px, 460px);
+    margin: 0 auto 12px;
     padding: 6px 8px 6px 14px;
     border-radius: 16px;
     background: var(--panel);

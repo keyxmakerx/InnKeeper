@@ -8,13 +8,23 @@ const heading = (page: Page, name: string) => page.getByRole("heading", { level:
 const mark = (page: Page, name: string) => page.locator("[data-mark]").filter({ hasText: name });
 const beside = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 
+/** Whether it is drawn or told in words. */
+async function lookAt(page: Page, as: "Map" | "List") {
+  await button(page, "Settings of the map").click();
+  await page.getByRole("radio", { name: as, exact: true }).check();
+  await page.keyboard.press("Escape");
+}
+
 /** Signs up, makes a story and goes to its map. */
 async function openMap(page: Page) {
   await join(page, someone(), "e2e-story-data");
   await button(page, "Write a story").click();
-  await expect(page.getByRole("textbox", { name: "Title" })).not.toHaveValue("");
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).not.toHaveValue("");
+  const name = await title.inputValue();
   await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
-  await expect(heading(page, "Map")).toBeVisible();
+  // The outermost map is called like the story until it gets a name.
+  await expect(heading(page, name)).toBeVisible();
 }
 
 const change = (page: Page) => button(page, "Change the map").click();
@@ -57,7 +67,7 @@ test("what is changed stays after a reload, and Undo takes it back", async ({ pa
   await page.reload();
   await mark(page, "Old Mill").click();
   await expect(page.getByText("Nothing is written about it yet.")).toBeVisible();
-  await page.getByRole("radio", { name: "List" }).check();
+  await lookAt(page, "List");
   await expect(page.getByText("From here to The Lantern Inn")).toBeVisible();
 
   // It becomes a piece of the story, and goes on lying where it was.
@@ -98,8 +108,8 @@ test("a building has rooms, floors and stairs", async ({ page }) => {
   await button(page, "Done").click();
   await saved(page);
 
-  // The way back is the line above the map.
-  await page.getByRole("navigation", { name: "Where this map lies" }).getByRole("button").click();
+  // The way back is the name of the outer map, below that of this one.
+  await page.locator("header p").getByRole("button").click();
   await mark(page, "The Lantern Inn").click();
   await page.getByRole("button", { name: "Open its map" }).click();
   await expect(page.getByText("Room 1", { exact: true })).toBeVisible();
@@ -120,14 +130,14 @@ test("a finger paints ground and wipes it off again", async ({ page }) => {
     await page.mouse.up();
   };
   await stroke();
-  await page.getByRole("radio", { name: "List" }).check();
+  await lookAt(page, "List");
   await expect(page.getByRole("heading", { name: "Water" })).toBeVisible();
-  await page.getByRole("radio", { name: "Map" }).check();
+  await lookAt(page, "Map");
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/painted.png` });
   await button(page, "Rubber").click();
   await button(page, "Wide").click();
   await stroke();
-  await page.getByRole("radio", { name: "List" }).check();
+  await lookAt(page, "List");
   await expect(page.getByRole("heading", { name: "Water" })).toHaveCount(0);
 });
 
@@ -138,19 +148,19 @@ test("a brush lays a wood that one Undo takes away, and one tree of it can be ch
   const map = (await page.locator(".hold").boundingBox())!;
   const things = page.locator(".thing");
   const from = { x: map.x + map.width / 2 - 170, y: map.y + 110 };
-  const down = async () => {
-    await page.mouse.move(from.x, from.y);
+  const down = async (lower = 0) => {
+    await page.mouse.move(from.x, from.y + lower);
     await page.mouse.down();
-    await page.mouse.move(from.x + 340, from.y + 20, { steps: 15 });
+    await page.mouse.move(from.x + 340, from.y + 20 + lower, { steps: 15 });
   };
   await down();
   // They come while the finger moves.
   await expect.poll(() => things.count()).toBeGreaterThan(3);
   await page.mouse.up();
   const laid = await things.count();
-  await down();
+  await down(120);
   await page.mouse.up();
-  expect(await things.count()).toBeGreaterThanOrEqual(laid);
+  await expect.poll(() => things.count()).toBeGreaterThan(laid);
   await button(page, "Undo").click();
   await expect(things).toHaveCount(laid);
 
@@ -193,13 +203,13 @@ test("a brush lays a wood that one Undo takes away, and one tree of it can be ch
 test("the list paints without a finger", async ({ page }) => {
   await openMap(page);
   await change(page);
-  await page.getByRole("radio", { name: "List" }).check();
+  await lookAt(page, "List");
   await add(page, "Paint");
   await page.getByRole("combobox", { name: "Where" }).selectOption("Around The Lantern Inn");
   await button(page, "Lay them there").click();
   await expect(page.getByText("It is done.")).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole("radio", { name: "Map" }).check();
+  await lookAt(page, "Map");
   await expect.poll(() => page.locator(".thing").count()).toBeGreaterThan(5);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/around.png` });
 });
@@ -223,9 +233,9 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await mark(page, "The Lantern Inn").click();
     await seen("note");
     await page.keyboard.press("Escape");
-    await page.getByRole("radio", { name: "List" }).check();
+    await lookAt(page, "List");
     await seen("list");
-    await page.getByRole("radio", { name: "Map" }).check();
+    await lookAt(page, "Map");
     await button(page, "Settings of the map").click();
     await seen("settings");
     await page.keyboard.press("Escape");

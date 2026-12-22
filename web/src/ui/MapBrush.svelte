@@ -257,6 +257,8 @@
     gap: 8px;
   }
   .scrolls {
+    /* Otherwise the rows shrink to the least height of a button. */
+    grid-auto-rows: max-content;
     max-height: min(236px, 30vh);
     padding: 3px;
     margin: -3px;
@@ -339,6 +341,7 @@
   }
   .many .drawing {
     width: 58px;
+    height: 52px;
   }
   .many small {
     min-height: 16px;

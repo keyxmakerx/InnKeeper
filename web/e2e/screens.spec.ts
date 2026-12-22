@@ -306,6 +306,23 @@ test("a line about an AI service unfolds by keyboard, and is asked again", async
   await expect(page.getByRole("button", { name: /^Checked just now/ })).toBeVisible();
 });
 
+test("the page to try opens on a finished map, and every part of it is one tap away", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 801 });
+  const problems = await open(page, "/?tour");
+  await expect(page.getByRole("heading", { level: 1, name: "Saltmarsh" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Find me" })).toHaveCount(0);
+  await expectAccessible(page);
+  for (const [tab, heading] of [["Change it", "Change the map"], ["Buildings", "Tidewater School"], ["Together", "The Last Room at the Lantern"]] as const) {
+    await page.getByRole("link", { name: tab }).click();
+    await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
+    await expectAccessible(page);
+  }
+  await page.getByRole("combobox", { name: "Which part" }).selectOption("Being invited");
+  await expect(page.getByRole("button", { name: "Ask to join" })).toBeVisible();
+  await expectAccessible(page);
+  expect(problems).toEqual([]);
+});
+
 test("a place opens by keyboard, and the list says the same as the map", async ({ page }) => {
   await go(page, "map-drawn");
   const place = page.getByRole("button", { name: /^The Lantern\b.*with a map of its own/ });
@@ -313,8 +330,10 @@ test("a place opens by keyboard, and the list says the same as the map", async (
   await page.keyboard.press("Enter");
   await expect(place).toHaveAttribute("aria-expanded", "true");
   await expectAccessible(page);
+  await page.getByRole("button", { name: "Settings of the map" }).click();
   await page.getByRole("radio", { name: "List" }).focus();
   await page.keyboard.press("Space");
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("listitem").filter({ hasText: "The Lantern" }).first()).toBeVisible();
   await expectAccessible(page);
 });
