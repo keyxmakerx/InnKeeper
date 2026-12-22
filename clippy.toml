@@ -3,4 +3,12 @@
 disallowed-methods = [
   { path = "std::io::stdout", reason = "use tracing: this would write past the log" },
   { path = "std::io::stderr", reason = "use tracing: this would write past the log" },
+  { path = "std::fs::write", reason = "only files.rs writes files" },
+  { path = "std::fs::File::create", reason = "only files.rs writes files" },
+  { path = "std::fs::File::create_new", reason = "only files.rs writes files" },
+  { path = "std::fs::OpenOptions::open", reason = "only files.rs writes files" },
+  { path = "tokio::fs::write", reason = "only files.rs writes files", allow-invalid = true },
+  { path = "tokio::fs::File::create", reason = "only files.rs writes files", allow-invalid = true },
+  { path = "tokio::fs::File::create_new", reason = "only files.rs writes files", allow-invalid = true },
+  { path = "tokio::fs::OpenOptions::open", reason = "only files.rs writes files", allow-invalid = true },
 ]

@@ -4,7 +4,7 @@ use std::{collections::HashSet, fs, path::Path};
 
 const METHODS: [&str; 6] = ["get", "head", "post", "put", "patch", "delete"];
 
-fn sources(folder: &Path, all: &mut String) {
+pub fn sources(folder: &Path, all: &mut String) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
@@ -16,7 +16,7 @@ fn sources(folder: &Path, all: &mut String) {
 }
 
 /// The text up to the bracket that closes a call.
-fn arguments(call: &str) -> &str {
+pub fn arguments(call: &str) -> &str {
     let mut depth = 1;
     for (at, letter) in call.char_indices() {
         match letter {

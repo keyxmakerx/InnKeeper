@@ -292,6 +292,9 @@ user's own service. A new address, path included, gives a new id.
 
 On a Mac, Ollama can keep chats on disk for 24 hours unless
 `OLLAMA_KV_CACHE_DISK_SIZE=0` is set. The page for connecting one says so.
+llama.cpp keeps the text of earlier requests in its memory, 8 GB at most unless
+`--cache-ram` says otherwise. On the user's own computer that stays on, because
+it makes a change of speaker about four times quicker.
 
 ### Pictures by AI
 
@@ -401,12 +404,18 @@ duration, a random request id, byte counts, and security events such as sign-in
 failures. Errors are logged by code.
 
 Logs never hold bodies, headers, query strings, record ids, email addresses,
-provider error text or model output. This is enforced in five ways:
+provider error text or model output. That an AI service refused a chat for its
+content is a fact about the content, so it is not logged either. This is enforced
+in six ways:
 
 - Private values use wrapper types whose `Debug` prints `[private]`.
 - Handlers read bodies through `Input<T>`, because axum's own `Json` quotes the
   body in its errors.
-- Clippy bans `dbg!` and print macros.
+- Clippy bans `dbg!`, print macros and writing files. One function in `files.rs`
+  is allowed to, for the server's secret.
+- Every entry is a fixed sentence or has one of the shapes listed in
+  `server/tests/common/entries.rs`, which says what each value may look like. A
+  test checks this in the code and in what is really logged.
 - A crash is reported by file and line only, without its message.
 - A test sends marked text through every route and looks for it, in several
   encodings, in the logs and data files. Another test fails if a route is
@@ -529,15 +538,24 @@ the prompt says whom the reply is about.
 3. the scene has come to rest;
 4. the user sends a message or presses Stop, at once;
 5. an AI service fails, marks its answer as a refusal, stays silent too long, or
-   an allowance is used up. Nothing is tried again by itself, and a refusal is
-   not stored as anybody's words;
+   an allowance is used up. None of these is tried again by itself, and a
+   refusal is not stored as anybody's words;
 6. the next speaker's service was never allowed to read this roleplay. The app
    asks, and does not go on alone;
-7. a reply says almost the same as one just before it.
+7. a reply says almost the same as one just before it;
+8. no words come back, also when asked again.
 
 Turn by turn, 2 and 3 never cut a round short. After a message the user's turn
 comes anyway, so the line described next is not asked for. With "Let them talk"
 it is asked for, and 2 and 3 take effect when the round is complete.
+
+**A reply without words** has nothing in it once our own lines are out. Small
+models send one now and then. It is never stored, shown or counted. The same
+speaker is asked once more, without the `[Next: ...]` line. If that is empty too,
+somebody else gets one try, unless the user had picked the speaker. Then it stops
+and says "No words came back. Try again, or use another model." So at most three
+requests are wasted. This holds after an ordinary message too, but never for a
+refusal.
 
 **How 2 and 3 are noticed.** While more replies may follow,
 the prompt asks the model to end with one line, `[Next: name]`, `[Next: user]`
@@ -566,6 +584,11 @@ forget it.
   and "nobody" count from the third reply on, so that a model cannot end the
   scene as soon as it starts. With only one character on stage, "user" counts at
   once.
+- From then on "user" needs a second sign, because small models write it far too
+  often: the last question names the persona and nobody else on stage, the reply
+  before said "user" too, or the short question above says so as well. That
+  question is asked when neither of the first two holds. If it names somebody
+  else, they speak, and without a usable answer the turn order decides.
 - When two people have held the last 6 replies and others could speak, the prompt
   names those who have been quiet. It is an offer: two people may be having a
   private talk, so a `[Next: ...]` line still counts. A name in the text alone
@@ -958,11 +981,12 @@ narration) is wording in the prompt, so it works with every model.
 **Reply length** follows the moment **[default]**. The prompt says that a line
 or a gesture can be a whole reply, that most are one to three short paragraphs,
 that longer is for something important, and not to copy the length of earlier
-replies out of habit. It stands near the end, because models imitate what came
-before.
+replies out of habit. Only the cue for the `[Next: ...]` line comes after it,
+because models imitate what came before.
 
 - A character can lean towards few words or many. That is part of its voice, and
-  something else than talkativeness, which is how often it speaks.
+  something else than talkativeness, which is how often it speaks. The prompt says
+  it as a number of sentences, because small models missed "uses few words".
 - The user can set a fixed length instead, short, medium or long, for the
   roleplay, one character in it or the narrator. The closest setting wins and
   replaces the lean. What a card or the user's own instructions say about
