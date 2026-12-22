@@ -61,7 +61,7 @@ pub struct UserInfo {
     pub stopped_publishing: bool,
     /// How many stories they have opened to others. With whom is not told.
     pub shared_stories: u32,
-    /// What those take up, in bytes.
+    /// What those take up, in bytes, rounded up to full 10 MB.
     #[ts(type = "number")]
     pub shared_bytes: i64,
 }

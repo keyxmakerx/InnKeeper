@@ -72,6 +72,13 @@ async fn cancel_invite(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Up to full 10 MB. An exact size grows with every message, so it would show when
+/// somebody plays.
+fn rounded(bytes: i64) -> i64 {
+    const STEP: i64 = 10_000_000;
+    (bytes + STEP - 1) / STEP * STEP
+}
+
 /// Nothing about what they do here or when, or with whom.
 async fn list_users(
     State(state): State<AppState>,
@@ -101,7 +108,7 @@ async fn list_users(
             stopped_sharing: row.try_get("stopped_sharing")?,
             stopped_publishing: row.try_get("stopped_publishing")?,
             shared_stories: row.try_get("shared_stories")?,
-            shared_bytes: row.try_get("shared_bytes")?,
+            shared_bytes: rounded(row.try_get("shared_bytes")?),
         })
     });
     Ok(Json(users.collect::<Result<_, sqlx::Error>>()?))

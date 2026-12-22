@@ -29,6 +29,6 @@ stopped_publishing: boolean,
  */
 shared_stories: number, 
 /**
- * What those take up, in bytes.
+ * What those take up, in bytes, rounded up to full 10 MB.
  */
 shared_bytes: number, };

@@ -65,8 +65,8 @@
       <p class="quiet">
         Joined {day(user.created_at)}.
         {#if user.shared_stories}
-          Plays {user.shared_stories === 1 ? "one story" : `${user.shared_stories} stories`} with others,
-          {size(user.shared_bytes)} in all. You cannot see which, or with whom.
+          Hosts {user.shared_stories === 1 ? "one story" : `${user.shared_stories} stories`} for several
+          people, up to {size(user.shared_bytes)} in all. You cannot see which, or with whom.
         {/if}
       </p>
       <section>

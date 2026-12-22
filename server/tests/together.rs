@@ -1519,7 +1519,7 @@ async fn an_admin_reads_messages_with_a_fresh_proof_and_the_others_are_told() {
     let hosts: Vec<_> = users.filter(|one| one["shared_stories"] == 1).collect();
     assert_eq!(hosts.len(), 1);
     assert_eq!(hosts[0]["id"], json!(host.account));
-    assert!(hosts[0]["shared_bytes"].as_i64().unwrap() > 0);
+    assert_eq!(hosts[0]["shared_bytes"], 10_000_000, "not exact");
 }
 
 #[tokio::test]
