@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{
-    Book, EventState, EventStep, Importance, LedgerRuns, NarratorStyle, Piece, Private,
-    PromptPlace, Reader, SavedMessage, SavedRoleplay, Section, Usage,
+    Book, BuiltInKind, EventState, EventStep, Importance, KindRef, LedgerRuns, NarratorStyle,
+    Piece, Private, PromptPlace, Reader, SavedMessage, SavedRoleplay, Section, Triggers, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -15,11 +15,11 @@ use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
 use crate::memory::recall::NEWEST;
-use crate::text::find_word;
+use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
 use crate::{
     Card, DepthNote, Line, LorePiece, Macros, Member, ModelRef, ModelSettings, ModelSource,
-    NoteRole, Persona, PlacedText, Presence, Roleplay, Speaker, private_debug,
+    NoteRole, Persona, PlacedText, Presence, Roleplay, Speaker, Spot, private_debug,
 };
 
 /// A stored roleplay with everything it names. Pieces and books that are gone are
@@ -586,6 +586,7 @@ impl<'a> Telling<'a> {
             importance: Importance::Critical,
             links: Vec::new(),
             char: None,
+            spot: None,
             now: false,
         })
     }
@@ -653,6 +654,7 @@ impl<'a> Telling<'a> {
                 importance: Importance::Critical,
                 links: Vec::new(),
                 char: None,
+                spot: None,
                 now: false,
             });
         }
@@ -728,6 +730,51 @@ impl<'a> Telling<'a> {
         Ok((usage, fits))
     }
 
+    /// Where one can go from a place, told while the scene is there, so that nobody
+    /// invents a cellar beside the one that there is.
+    fn spot(&self, piece: &Piece) -> Option<Spot> {
+        let is_place = |piece: &Piece| piece.kind == KindRef::BuiltIn(BuiltInKind::Place);
+        if !is_place(piece) {
+            return None;
+        }
+        let books = self.books_here();
+        let all: Vec<&Piece> = books.iter().flat_map(|(from, _)| &from.pieces).collect();
+        let is_on = |other: &Piece| {
+            let own = self.adjusted(other).and_then(|a| a.usage.as_ref());
+            own.unwrap_or(&other.usage).enabled
+        };
+        let from_here = piece.links.iter();
+        let from_here = from_here.filter_map(|id| all.iter().find(|other| other.id == *id));
+        let to_here = all.iter().filter(|other| other.links.contains(&piece.id));
+        let mut names: Vec<String> = Vec::new();
+        for other in from_here.chain(to_here) {
+            if other.id == piece.id || !is_place(other) || !is_on(other) || !self.may_name(other) {
+                continue;
+            }
+            let secret = if other.spoiler { SECRET_SO_FAR } else { "" };
+            let name = format!("{}{secret}", one_line(called(other)));
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let from = match self.may_name(piece) {
+            true => one_line(called(piece)),
+            false => "here".to_owned(),
+        };
+        let line = |names: &[String]| format!("From {from} one can go to: {}.", names.join(", "));
+        names.truncate(MOST_WAYS);
+        while !names.is_empty() && estimate_tokens(&line(&names)) > WAYS_TOKENS {
+            names.pop();
+        }
+        Some(Spot {
+            name: piece.name.expose().clone(),
+            ways: match names.is_empty() {
+                true => String::new(),
+                false => line(&names),
+            },
+        })
+    }
+
     fn lore_piece(
         &self,
         piece: &Piece,
@@ -736,6 +783,7 @@ impl<'a> Telling<'a> {
         states: &HashMap<Uuid, EventState>,
     ) -> Option<LorePiece> {
         let (mut usage, now) = self.use_of(piece, states).ok()?;
+        usage.words = words_of(piece, &usage);
         let words = &mut usage.words;
         words.look_back = words.look_back.or(book.look_back);
 
@@ -799,9 +847,31 @@ impl<'a> Telling<'a> {
             importance: self.importance(piece),
             links: piece.links.clone(),
             char,
+            spot: self.spot(piece),
             now,
         })
     }
+}
+
+/// The most places that are named as ways from here, and what they may cost.
+const MOST_WAYS: usize = 8;
+const WAYS_TOKENS: usize = 60;
+
+/// The words that bring a piece in. Without any it comes in by its name.
+///
+/// Not if it was imported: there an entry without keys never comes in by itself,
+/// and its name is often only a note for whoever wrote it.
+pub(super) fn words_of(piece: &Piece, usage: &Usage) -> Triggers {
+    let mut words = usage.words.clone();
+    let name = piece.name.expose().trim();
+    let has_none = words.any.is_empty() && words.also.is_empty();
+    if has_none && piece.kept.expose().is_empty() && !name.is_empty() {
+        words.any = vec![name.to_owned().into()];
+        words.patterns = false;
+        words.whole_words = true;
+        words.exact_case = false;
+    }
+    words
 }
 
 /// What anyone may know of them. Without titles if there is only one section,

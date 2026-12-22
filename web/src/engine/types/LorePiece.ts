@@ -2,6 +2,7 @@
 import type { Importance } from "../../protocol/Importance";
 import type { Usage } from "../../protocol/Usage";
 import type { PlacedText } from "./PlacedText";
+import type { Spot } from "./Spot";
 
 /**
  * A piece of lore or an event, with only what one voice may read. Made by
@@ -21,6 +22,10 @@ usage: Usage, importance: Importance, links: Array<string>,
  * The character it belongs to, for `{{char}}`.
  */
 char?: string | null, 
+/**
+ * Only for a place.
+ */
+spot?: Spot | null, 
 /**
  * Used whatever `usage` says: an event that is running, or a piece that the
  * "when it fits" request chose.

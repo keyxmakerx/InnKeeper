@@ -1273,6 +1273,7 @@ impl Build<'_> {
             pieces: &self.scene.lore,
             links: &self.scene.links,
             lines: &lines,
+            place: self.stamp().map_or("", |stamp| stamp.place.expose()),
             budget,
             macros: &self.scene.macros(self.shared_name()),
         };

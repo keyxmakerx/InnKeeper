@@ -266,7 +266,7 @@
         {#if sort === "lore"}
           <Switch
             label="Always told to the AI"
-            hint="Otherwise a new one comes in when its name or its words come up. Always costs more."
+            hint="Otherwise a new one comes in when its words come up, or its name if it has none. Always costs more."
             bind:checked={
               () => start.usage.always, (always) => begin({ usage: { ...start.usage, always } })
             }
