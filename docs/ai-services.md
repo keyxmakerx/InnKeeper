@@ -187,7 +187,8 @@ credit, email address, network or part of the key.
 
 **`out_of_credit`** means that waiting does not help: no credit, a limit on money
 is reached, or the plan has ended or leaves out this model. **`not_allowed`** is a
-403 without another reason: the key is known, but not for this. Read on
+403 without another reason: the key is known, but not for this. A 403 that may be
+about the text counts as `refused`, which neither the log nor the admin sees. Read on
 22 December 2026, never tried for real:
 
 | Service | How it says so |

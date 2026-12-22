@@ -91,7 +91,8 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
         "misalignment_policy_violation",
         // Hemmingway, with 403.
         "wise_refused",
-    ]) {
+    ]) || names_what_it_flagged(&error["metadata"])
+    {
         return RelayErrorCode::Refused;
     }
     // Waiting does not help an empty account.
@@ -117,11 +118,44 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
     match status {
         402 => RelayErrorCode::OutOfCredit,
         401 => RelayErrorCode::BadCredentials,
+        // Whoever runs the server sees `NotAllowed`, so in doubt it is about the text.
+        403 if says_flagged(message) => RelayErrorCode::Refused,
         403 => RelayErrorCode::NotAllowed,
         408 | 504 => RelayErrorCode::TimedOut,
         429 => RelayErrorCode::RateLimited,
         _ => RelayErrorCode::ServiceFailed,
     }
+}
+
+/// OpenRouter's answers of its moderation and its guardrails, which need not have
+/// a name.
+fn names_what_it_flagged(metadata: &Value) -> bool {
+    ["reasons", "flagged_input", "patterns"]
+        .iter()
+        .any(|field| !metadata[field].is_null())
+}
+
+/// Too much rather than too little: a miss would tell the admin that somebody's text
+/// was refused.
+fn says_flagged(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    [
+        "content",
+        "moderat",
+        "safety",
+        "guideline",
+        "policy",
+        "policies",
+        "flagged",
+        "violat",
+        "prohibited",
+        "inappropriate",
+        "harmful",
+        "request blocked",
+        "request was blocked",
+    ]
+    .iter()
+    .any(|words| message.contains(words))
 }
 
 /// Anthropic, Google and vLLM have no code for this, only words. The words can
@@ -284,6 +318,21 @@ mod tests {
             ),
             (404, r#"{"error":"model 'x' not found"}"#, ServiceFailed),
             (502, "<html>Bad gateway</html>", ServiceFailed),
+            (
+                403,
+                r#"{"error":{"code":403,"message":"No","metadata":{"reasons":["x"],"flagged_input":"tea"}}}"#,
+                Refused,
+            ),
+            (
+                403,
+                r#"{"error":{"code":403,"message":"No","metadata":{"patterns":["tea"]}}}"#,
+                Refused,
+            ),
+            (
+                403,
+                r#"{"error":"Content violates usage guidelines."}"#,
+                Refused,
+            ),
             (403, "", NotAllowed),
             (
                 403,
