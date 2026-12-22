@@ -649,3 +649,54 @@ fn a_storys_summary_and_openings_are_never_sent() {
         lacks(&(scene + &sent(&story, voice)), &["UNSENT"]);
     }
 }
+
+#[test]
+fn what_is_kept_back_is_listed_with_the_reason() {
+    use WhyKept::*;
+    let mut story = story();
+    story.roleplay.sections = sections("Scene");
+    story.roleplay.books = vec![id(20)];
+    let lore = |n, enabled| {
+        let mut lore = piece(n, "Quay");
+        lore.sections = sections("Quay");
+        lore.usage.always = true;
+        lore.usage.enabled = enabled;
+        lore
+    };
+    let mut event = lore(23, true);
+    event.plan = Some(Plan::default());
+    story.books = vec![book(20, vec![lore(21, true), lore(22, false), event])];
+    let long = "Something plain is said here. ".repeat(40);
+    for title in ["Boat", "House"] {
+        let n = 200 + title.len() as u128;
+        let text = format!("{title}. {long}");
+        let open = section(n, title, &text, Reader::Everyone);
+        story.characters[1].sections.push(open);
+    }
+    story.branch[0].text = "What a boat!".to_owned().into();
+    let of = |kept: &[KeptBack], n| -> Vec<(Option<u128>, WhyKept)> {
+        let kept = kept.iter().filter(|kept| kept.piece == id(n));
+        kept.map(|kept| (kept.section.map(|id| id.as_u128()), kept.why))
+            .collect()
+    };
+    let secret = |n| (Some(n), NotForThisVoice);
+    let no_ai = (Some(103), NoAi);
+    let hers = kept_back(&story, wren());
+    assert_eq!(of(&hers, 50), [secret(101), secret(102), no_ai]);
+    assert_eq!(of(&hers, 1), [secret(102), no_ai]);
+    let house = (Some(205), FitsLess);
+    assert_eq!(of(&hers, 2), [secret(101), secret(102), no_ai, house]);
+    assert_eq!(of(&hers, 3), [(None, OnlyOneLine)]);
+    assert_eq!(of(&hers, 21), [secret(101), secret(102), no_ai]);
+    assert_eq!(of(&hers, 22), [(None, Off)]);
+    assert_eq!(of(&hers, 23), [(None, NotRunning)]);
+    let told = kept_back(&story, Audience::Narrator);
+    for n in [50, 1, 2, 21] {
+        assert_eq!(of(&told, n), [no_ai], "{n}");
+    }
+
+    // The list is as good as the prompt: what is not on it is there.
+    let text = sent(&story, wren());
+    holds(&text, &["## Boat", "Wren-Character", "Quay-Everyone"]);
+    lacks(&text, &["## House", "Teodor-Character", "-Nobody"]);
+}

@@ -27,7 +27,6 @@ pub(super) struct About {
     pub core: String,
     /// What fits the moment. None if the core is everything there is.
     pub rest: Option<String>,
-    #[cfg_attr(not(test), expect(dead_code))]
     /// Sections left out in full, because others fit the moment better.
     pub left_out: Vec<Uuid>,
 }

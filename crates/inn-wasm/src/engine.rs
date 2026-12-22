@@ -63,6 +63,12 @@ pub fn scene_for(story: &str, voice: &str) -> Answer {
 }
 
 /// `user` is the user's default, or null.
+/// For "What will be sent", beside the prompt's `parts`.
+#[wasm_bindgen(js_name = keptBack)]
+pub fn kept_back(story: &str, voice: &str) -> Answer {
+    write(&inn_engine::kept_back(&read::<Story>(story)?, read(voice)?))
+}
+
 #[wasm_bindgen(js_name = modelsFor)]
 pub fn models_for(roleplay: &str, voice: &str, user: &str) -> Answer {
     write(&inn_engine::models_for(

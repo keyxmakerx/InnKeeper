@@ -22,17 +22,22 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::lore::{
-    ActiveEntry, LorePiece, LoreScan, LoreSource, PieceScan, Place, activate, activate_pieces,
+    ActiveEntry, LorePiece, LoreScan, LoreSource, PieceScan, Place, activate_pieces, activate_with,
     lore_cost,
 };
 use crate::story::{Audience, MOST_MORE};
 use crate::text::{count_sentences, estimate_tokens};
 use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
+use crate::work::Work;
 use crate::{
     Aim, DepthNote, Left, Line, Member, NewLength, NoteRole, OutOfCharacter, Passage, Presence,
     Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, Wordiness, private_debug,
     stamp,
 };
+
+mod parts;
+
+pub use parts::{Part, PartKind, Sent};
 
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
 Write {{char}}'s next reply: what they say, do, notice and feel. Keep to their voice and to what they would know.
@@ -145,6 +150,11 @@ pub struct Prompt {
     /// are no messages yet.
     pub first_line: Option<usize>,
     pub lore: Vec<ActiveEntry>,
+    /// Everything above and what was left out, to show to the user.
+    pub parts: Vec<Part>,
+    /// Some words that lore waits for were not looked for, because lorebooks with
+    /// very costly patterns had used up the time.
+    pub search_cut_short: bool,
     /// How many memories fitted.
     pub memories: usize,
     /// How many lines of the Ledger fitted.
@@ -370,7 +380,7 @@ pub fn build_prompt(
     let (cards, described) = build.narrator_cards(share(NARRATOR_CARDS_PERCENT).min(left));
     let cards_cost: usize = cards.iter().map(|text| estimate_tokens(text) + 1).sum();
     left -= cards_cost;
-    let lore = build.lore(share(LORE_PERCENT).min(left));
+    let (lore, lore_parts, search_cut_short) = build.lore(share(LORE_PERCENT).min(left));
     left -= lore
         .iter()
         .map(|entry| lore_cost(&entry.text))
@@ -420,12 +430,83 @@ pub fn build_prompt(
     left -= estimate_tokens(&memory);
     let (earlier, passages) = build.passages(window.passages, first_line);
     left -= estimate_tokens(&earlier);
-    let others = build.others(share(OTHERS_PERCENT).min(left), &described);
+    let (others, other_parts) = build.others(share(OTHERS_PERCENT).min(left), &described);
 
     // Example lines only help until the chat itself shows the voice.
     let examples = build.examples(share(EXAMPLES_PERCENT));
     let with_examples = total + share(MEMORY_PERCENT) + estimate_tokens(&examples);
-    let examples = if start == 0 && with_examples < for_lines {
+    let use_examples = start == 0 && with_examples < for_lines;
+
+    let mut parts = vec![Part::text(PartKind::Instructions, &instructions)];
+    let mut add = |part: Part| {
+        if part.tokens > 0 || part.sent != Sent::All && part.count > 0 {
+            parts.push(part);
+        }
+    };
+    add(Part::text(PartKind::Wishes, &standing));
+    if let Some(speaker) = speaker {
+        let page = Part::text(PartKind::Speaker, &own_card);
+        add(page.from(speaker.id, speaker.name()));
+    }
+    for (id, card) in described.iter().zip(&cards) {
+        let member = scene.cast.iter().find(|member| member.id == *id);
+        let name = member.map_or("", Member::name);
+        add(Part::text(PartKind::Character, card).from(*id, name));
+    }
+    other_parts.into_iter().for_each(&mut add);
+    let more = build.more_of_the_persona();
+    let about = estimate_tokens(&persona) + estimate_tokens(&more);
+    add(Part::of(PartKind::Persona, 1, about)
+        .from(scene.persona.id, &scene.persona.name)
+        .sent(match scene.persona.more {
+            Some(_) => Sent::InPart,
+            None => Sent::All,
+        }));
+    add(Part::text(PartKind::Scenario, &scenario));
+    add(
+        Part::text(PartKind::Examples, &examples).sent(match use_examples {
+            true => Sent::All,
+            false => Sent::NotNeeded,
+        }),
+    );
+    lore_parts.into_iter().for_each(&mut add);
+    let mut list = |what, text: &str, sent: usize, all: usize| {
+        if sent > 0 {
+            add(Part::of(what, sent, estimate_tokens(text)));
+        }
+        if all > sent {
+            add(Part::of(what, all - sent, 0).sent(Sent::NoRoom));
+        }
+    };
+    list(
+        PartKind::Ledger,
+        &now,
+        ledger,
+        scene.ledger.as_ref().map_or(0, Vec::len),
+    );
+    list(PartKind::Memories, &memory, memories, scene.memories.len());
+    list(PartKind::Passages, &earlier, passages, passages);
+    let sum = |costs: &[usize]| costs.iter().sum::<usize>();
+    add(Part::of(
+        PartKind::Messages,
+        kept.len(),
+        sum(&costs[start..]),
+    ));
+    add(Part::of(PartKind::Messages, start, sum(&costs[..start])).sent(Sent::NoRoom));
+    for why in [Sent::Hidden, Sent::NotThere, Sent::ForSomeoneElse] {
+        let unsent = scene
+            .branch
+            .iter()
+            .filter(|line| line.kept_from(voice) == Some(why));
+        let costs: Vec<usize> = unsent
+            .map(|line| estimate_tokens(&line.text) + PER_MESSAGE)
+            .collect();
+        add(Part::of(PartKind::Messages, costs.len(), sum(&costs)).sent(why));
+    }
+    let note_costs: Vec<usize> = notes.iter().map(note_cost).collect();
+    add(Part::of(PartKind::Notes, notes.len(), sum(&note_costs)));
+
+    let examples = if use_examples {
         examples
     } else {
         String::new()
@@ -507,6 +588,7 @@ pub fn build_prompt(
     for text in lore_at(Place::End, true).chain(lore_at(Place::End, false)) {
         messages.add(ChatRole::User, &unmarked(&text));
     }
+    let before_last = messages.size();
     messages.add(ChatRole::User, &unmarked(&closing));
     if aim == Aim::Reply && scene.asks_for_a_stamp(author) {
         messages.add(ChatRole::User, STAMP_CUE);
@@ -530,6 +612,10 @@ pub fn build_prompt(
     if aim == Aim::Reply && scene.more_to_come {
         messages.add(ChatRole::User, &build.next_cue());
     }
+    let last_words = messages.size() - before_last + estimate_tokens(&stamp);
+    if last_words > 0 {
+        parts.push(Part::of(PartKind::LastWords, 1, last_words));
+    }
 
     let messages = messages.done;
     Ok(Prompt {
@@ -550,6 +636,8 @@ pub fn build_prompt(
         }),
         first_line,
         lore,
+        parts,
+        search_cut_short,
         memories,
         ledger,
         passages,
@@ -632,6 +720,11 @@ impl Messages {
             NoteRole::User => self.add(ChatRole::User, &note.text),
             NoteRole::System => self.add(ChatRole::User, &format!("[{}]", note.text)),
         }
+    }
+
+    fn size(&self) -> usize {
+        let texts = self.done.iter().map(|message| message.content.expose());
+        texts.map(|text| estimate_tokens(text)).sum()
     }
 
     /// How many messages are finished, whatever comes next: a note, or a
@@ -990,7 +1083,7 @@ impl Build<'_> {
     /// Everyone but the speaker, in short, as far as the room allows. In Cast
     /// style the other characters' cards are private to their own models, so
     /// this is all that is ever said of them.
-    fn others(&self, budget: usize, described: &[Uuid]) -> Vec<String> {
+    fn others(&self, budget: usize, described: &[Uuid]) -> (Vec<String>, Vec<Part>) {
         let mut left = budget;
         let mut fits = |text: &str| {
             let cost = estimate_tokens(text) + 1;
@@ -1008,21 +1101,31 @@ impl Build<'_> {
         const HERE: &str = "# Also in the scene";
         const ELSEWHERE: &str = "# Not in the scene";
         if !fits(HERE) || !fits(ELSEWHERE) {
-            return Vec::new();
+            return Default::default();
         }
+        let mut parts = Vec::new();
+        let mut part = |member: &Member, tokens, sent| {
+            let part = Part::of(PartKind::Character, 1, tokens);
+            parts.push(part.from(member.id, member.name()).sent(sent));
+        };
         // First, because they are few and the characters on stage can use up any
         // amount of room.
         let mut elsewhere = Vec::new();
         for member in away.into_iter().take(MOST_AWAY) {
             let name = member.name();
-            let text = match filled(member.brief.as_deref()) {
+            let brief = filled(member.brief.as_deref());
+            let sent = brief.map_or(Sent::NameOnly, |_| Sent::InPart);
+            let text = match brief {
                 Some(brief) => {
                     let brief = self.scene.macros(name).expand(brief);
                     format!("- {name}: {}", first_line(brief.trim()))
                 }
                 None => format!("- {name}"),
             };
-            if fits(&text) {
+            let fits = fits(&text);
+            let sent = if fits { sent } else { Sent::NoRoom };
+            part(member, estimate_tokens(&text), sent);
+            if fits {
                 elsewhere.push(text);
             }
         }
@@ -1049,19 +1152,31 @@ impl Build<'_> {
                 .as_ref()
                 .map(|brief| format!("- {name}: {}", first_line(brief)));
             let only_name = Some(format!("- {name}"));
-            here.extend(
-                [all, long, short, only_name]
-                    .into_iter()
-                    .flatten()
-                    .find(|text| fits(text)),
-            );
+            let whole = member.more.is_none();
+            let told = [
+                // Not all of a long page, even then.
+                (all, Sent::InPart),
+                (long, if whole { Sent::All } else { Sent::InPart }),
+                (short, Sent::InPart),
+                (only_name, Sent::NameOnly),
+            ];
+            let mut told = told
+                .into_iter()
+                .filter_map(|(text, sent)| Some((text?, sent)));
+            match told.find(|(text, _)| fits(text)) {
+                Some((text, sent)) => {
+                    part(member, estimate_tokens(&text), sent);
+                    here.push(text);
+                }
+                None => part(member, estimate_tokens(member.name()), Sent::NoRoom),
+            }
         }
         for (title, list) in [(HERE, here), (ELSEWHERE, elsewhere)] {
             if !list.is_empty() {
                 sections.push(format!("{title}\n{}", list.join("\n")));
             }
         }
-        sections
+        (sections, parts)
     }
 
     /// Members other than the speaker who are on stage, nearby or were just
@@ -1123,7 +1238,8 @@ impl Build<'_> {
             .sum()
     }
 
-    fn lore(&self, budget: usize) -> Vec<ActiveEntry> {
+    /// Also gives what was left out, and whether some of the search was.
+    fn lore(&self, budget: usize) -> (Vec<ActiveEntry>, Vec<Part>, bool) {
         let sources = self.lore_sources();
         let mut lines: Vec<String> = self
             .heard()
@@ -1138,15 +1254,20 @@ impl Build<'_> {
                 stamp.place.expose()
             ));
         }
-        let mut lore = activate_pieces(&PieceScan {
+        let scan = PieceScan {
             pieces: &self.scene.lore,
             links: &self.scene.links,
             lines: &lines,
             budget,
             macros: &self.scene.macros(self.shared_name()),
-        });
+        };
+        let work = Work::new();
+        let (mut lore, mut parts) = activate_pieces(&scan, &work);
+        // Lorebooks have a time limit of their own.
+        let cut_short = work.gave_up();
+        let work = Work::new();
         let used: usize = lore.iter().map(|entry| lore_cost(&entry.text)).sum();
-        lore.extend(activate(&LoreScan {
+        let scan = LoreScan {
             sources: &sources,
             lines: &lines,
             replies: self
@@ -1156,8 +1277,24 @@ impl Build<'_> {
             greeting: self.scene.greeting,
             budget: budget - used,
             seed: self.scene.turn_seed,
-        }));
-        lore
+        };
+        let (entries, too_much) = activate_with(&scan, &work);
+        let part = |title: Option<String>, tokens| Part {
+            title,
+            ..Part::of(PartKind::Lore, 1, tokens)
+        };
+        parts.extend(
+            entries
+                .iter()
+                .map(|entry| part(entry.title.clone(), lore_cost(&entry.text))),
+        );
+        parts.extend(
+            too_much
+                .into_iter()
+                .map(|(title, tokens)| part(title, tokens).sent(Sent::NoRoom)),
+        );
+        lore.extend(entries);
+        (lore, parts, cut_short || work.gave_up())
     }
 
     fn memory_heading(&self) -> String {
@@ -2366,6 +2503,83 @@ mod tests {
         assert_eq!(without.messages[0], with.messages[0]);
         assert!(all(&with).contains("# More about Sam (the user)\nPARROT Sam keeps"));
         assert!(all(&with).contains("Carries a lamp.\n## Boat"));
+    }
+
+    #[test]
+    fn the_parts_tell_what_was_sent_and_what_was_not() {
+        let mut scene = with_tom();
+        scene.branch[0].hidden = true;
+        scene.branch[1].present = Present::Known(vec![Uuid::from_u128(1)]);
+        scene.branch.push(aside(
+            Speaker::User,
+            MessageReader::Only(Audience::Outside),
+            "Is Wren lying?",
+        ));
+        scene.branch.push(line(Speaker::User, "Well?"));
+        scene.memories = vec!["Tom is tall.".into(); 3];
+        scene.cast[0].more = Some("Sings.".into());
+        scene.cast.push(Member {
+            place: Presence::Nearby,
+            ..crate::testing::member(3, "Ilse")
+        });
+        let found = |prompt: &Prompt, what| -> Vec<(Option<String>, usize, Sent)> {
+            let parts = prompt.parts.iter().filter(|part| part.what == what);
+            parts
+                .map(|part| (part.title.clone(), part.count, part.sent))
+                .collect()
+        };
+        let named = |name: &str, sent| (Some(name.to_owned()), 1, sent);
+        let prompt = build(&scene, 2, ROOMY);
+        assert_eq!(
+            found(&prompt, PartKind::Messages),
+            [
+                (None, 2, Sent::All),
+                (None, 1, Sent::Hidden),
+                (None, 1, Sent::NotThere),
+                (None, 1, Sent::ForSomeoneElse),
+            ]
+        );
+        assert_eq!(found(&prompt, PartKind::Memories), [(None, 3, Sent::All)]);
+        assert_eq!(found(&prompt, PartKind::Speaker), [named("Tom", Sent::All)]);
+        let mut others = found(&prompt, PartKind::Character);
+        others.sort_by_key(|(name, ..)| name.clone());
+        assert_eq!(
+            others,
+            [named("Ilse", Sent::InPart), named("Wren", Sent::InPart)]
+        );
+        // The sizes come near to what the whole prompt takes.
+        let sizes = |prompt: &Prompt| -> usize {
+            let sent = prompt.parts.iter();
+            sent.filter(|part| {
+                !matches!(
+                    part.sent,
+                    Sent::NoRoom
+                        | Sent::Hidden
+                        | Sent::NotThere
+                        | Sent::ForSomeoneElse
+                        | Sent::NotNeeded
+                )
+            })
+            .map(|part| part.tokens)
+            .sum()
+        };
+        assert!(sizes(&prompt).abs_diff(prompt.tokens) * 10 < prompt.tokens);
+
+        // With little room.
+        scene.branch = vec![line(Speaker::User, &"word ".repeat(60)); 60];
+        scene.memories = vec!["Something long was said. ".repeat(12); 30];
+        let room = Room {
+            context: 2_500,
+            reply: 300,
+        };
+        let prompt = build(&scene, 2, room);
+        for what in [PartKind::Messages, PartKind::Memories] {
+            let parts = found(&prompt, what);
+            assert_eq!(parts.len(), 2);
+            assert_eq!(parts[1].2, Sent::NoRoom);
+            let all = if what == PartKind::Messages { 60 } else { 30 };
+            assert_eq!(parts[0].1 + parts[1].1, all);
+        }
     }
 
     #[test]

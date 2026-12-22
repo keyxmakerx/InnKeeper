@@ -10,6 +10,7 @@ import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
+import type { KeptBack } from "./types/KeptBack";
 import type { Lorebook } from "./types/Lorebook";
 import type { MessageReader } from "../protocol/MessageReader";
 import type { ModelChoice } from "./types/ModelChoice";
@@ -67,6 +68,14 @@ export const importChat = (file: Uint8Array) =>
  */
 export const sceneFor = (story: Story, voice: Audience) =>
   answer<Roleplay | null>(() => core.sceneFor(json(story), json(voice)));
+
+/**
+ * What `sceneFor` left out for a voice and why, by the ids of the pieces and their
+ * sections. For "What will be sent", beside the prompt's `parts`. Only for the
+ * screen: it can name what the model must not know.
+ */
+export const keptBack = (story: Story, voice: Audience) =>
+  answer<KeptBack[]>(() => core.keptBack(json(story), json(voice)));
 
 /** The models set for a voice, for `chooseModel`. `user` is the user's default. */
 export const modelsFor = (roleplay: SavedRoleplay, voice: Audience, user: ModelRef | null) =>

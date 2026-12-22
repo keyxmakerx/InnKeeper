@@ -88,8 +88,15 @@ pub(crate) fn mentions(source: &LoreSource, line: &str, work: &Work) -> bool {
 
 /// The entries to include, in prompt order.
 pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
+    activate_with(scan, &Work::new()).0
+}
+
+/// Also gives the titles and costs of entries that there was no room for.
+pub(crate) fn activate_with(
+    scan: &LoreScan,
+    work: &Work,
+) -> (Vec<ActiveEntry>, Vec<(Option<String>, usize)>) {
     let mut random = Random::new(scan.seed);
-    let work = &Work::new();
     let mut waiting: Vec<Candidate> = scan
         .sources
         .iter()
@@ -140,16 +147,18 @@ pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
     }
 
     let active = one_per_group(active, &mut random);
-    let mut kept = within_budget(active, scan);
+    let (mut kept, too_much) = within_budget(active, scan);
     kept.sort_by_key(|entry| entry.order);
-    kept.into_iter()
+    let kept = kept
+        .into_iter()
         .map(|entry| ActiveEntry {
             text: entry.text,
             place: entry.place,
             opening: entry.steady || entry.placed_by_hand,
             title: entry.title,
         })
-        .collect()
+        .collect();
+    (kept, too_much)
 }
 
 /// The recent messages, joined once. A lorebook can ask for thousands of
@@ -518,7 +527,11 @@ fn one_per_group(active: Vec<Candidate>, random: &mut Random) -> Vec<Candidate> 
 
 /// Keeps the most important entries that fit, and drops repeated text, which
 /// happens when a character's book is also a shared one.
-fn within_budget(mut active: Vec<Candidate>, scan: &LoreScan) -> Vec<Candidate> {
+fn within_budget(
+    mut active: Vec<Candidate>,
+    scan: &LoreScan,
+) -> (Vec<Candidate>, Vec<(Option<String>, usize)>) {
+    let mut too_much = Vec::new();
     active.sort_by(|a, b| {
         let rank = |entry: &Candidate| {
             (
@@ -548,18 +561,20 @@ fn within_budget(mut active: Vec<Candidate>, scan: &LoreScan) -> Vec<Candidate> 
     active.retain(|entry| {
         let cost = lore_cost(&entry.text);
         let book = &mut left_in_book[entry.source];
-        // The overall limit protects the chat itself, so nothing ignores it.
-        if cost > left
-            || (cost > *book && !entry.ignores_budget)
-            || !seen.insert(entry.text.clone())
-        {
+        if seen.contains(&entry.text) {
             return false;
         }
+        // The overall limit protects the chat itself, so nothing ignores it.
+        if cost > left || (cost > *book && !entry.ignores_budget) {
+            too_much.push((entry.title.clone(), cost));
+            return false;
+        }
+        seen.insert(entry.text.clone());
         left -= cost;
         *book = book.saturating_sub(cost);
         true
     });
-    active
+    (active, too_much)
 }
 
 #[cfg(test)]

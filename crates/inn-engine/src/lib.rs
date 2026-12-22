@@ -39,13 +39,15 @@ pub use macros::Macros;
 pub use model::{
     ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
 };
-pub use prompt::{Prompt, PromptError, Window, build_prompt, tidy_reply, window};
+pub use prompt::{
+    Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,
+};
 pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{
     Aim, Line, Member, MessageReader, NewLength, OutOfCharacter, Passage, Persona, Presence,
     Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
 };
-pub use story::{Story, StoryBook, models_for, scene_for};
+pub use story::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
 pub use text::estimate_tokens;
 pub use turns::{
     Arrival, ArrivalReason, Left, NextQuestion, NextTurn, Over, StopReason, Stretch, after_empty,

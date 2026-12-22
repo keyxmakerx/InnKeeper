@@ -31,7 +31,7 @@ pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
-pub use scene::{Story, StoryBook, models_for, scene_for};
+pub use scene::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
 
 #[cfg(test)]
 mod testing {

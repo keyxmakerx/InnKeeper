@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::prompt::Sent;
 use crate::stamp::is_valid;
 use crate::story::Audience;
 use crate::turns::name_words;
@@ -470,6 +471,22 @@ impl Line {
             (Some(MessageReader::Everyone), _) => true,
             (Some(MessageReader::Only(reader)), _) => reader == audience,
             (None, Audience::Character(id)) => self.known_to(id),
+        }
+    }
+
+    /// Why this voice does not read it. None if it does, or if there is nothing to
+    /// read.
+    pub(crate) fn kept_from(&self, audience: Audience) -> Option<Sent> {
+        if self.text.trim().is_empty() {
+            None
+        } else if self.hidden {
+            Some(Sent::Hidden)
+        } else if self.is_for(audience) {
+            None
+        } else if self.aside().is_some() {
+            Some(Sent::ForSomeoneElse)
+        } else {
+            Some(Sent::NotThere)
         }
     }
 
