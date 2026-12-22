@@ -45,6 +45,7 @@ be lost, because a vault format that turns out wrong would still be changed.
 | Personas. For the first try a name and a description, added where a story starts | P, in `web/src/app/characters` |
 | The stored roleplay and message, and prompts from pieces and their sections | E |
 | Chat: the list of stories, writing and streaming, then turns and "Let them talk" | G |
+| The Ledger: its rules and its request by M, its page by F, run by G | M, F, G |
 
 Not in it: automatic memory, authenticator codes and passkeys for users, email,
 the story editor, import, pictures, the library, sharing, the assistant and the
