@@ -21,7 +21,7 @@ import { expectAccessible, sizes } from "./gallery/checks";
 // A server of its own, because an inn has only one mail server.
 const DATA = "e2e-email-data";
 test.use({
-  baseURL: "http://localhost:8094",
+  baseURL: "http://localhost:8097",
   actionTimeout: 10_000,
   contextOptions: { reducedMotion: "reduce" },
 });

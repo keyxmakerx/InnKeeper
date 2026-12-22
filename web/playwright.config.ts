@@ -23,10 +23,10 @@ export default defineConfig({
     {
       // The app once more: an inn has one mail server, and the admin test sets up the other's.
       ...server,
-      url: "http://localhost:8094/api/health",
+      url: "http://localhost:8097/api/health",
       env: {
-        INNKEEPER_BIND: "127.0.0.1:8094",
-        INNKEEPER_ORIGIN: "http://localhost:8094",
+        INNKEEPER_BIND: "127.0.0.1:8097",
+        INNKEEPER_ORIGIN: "http://localhost:8097",
         INNKEEPER_DATA_DIR: "target/e2e-email-data",
         INNKEEPER_WEB_DIR: "web/dist",
       },
