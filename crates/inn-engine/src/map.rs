@@ -56,7 +56,7 @@ pub use ground::{
 };
 pub use public::{
     MapOffer, MapPick, MapTarget, OfferedMap, OfferedPlace, OfferedWay, PlaceSource, PublishedMaps,
-    TakenMaps, TakenPicture, WholeMaps, met, offer, publish_maps, take_maps,
+    ShownMaps, TakenMaps, TakenPicture, WholeMaps, met, offer, publish_maps, show_maps, take_maps,
 };
 pub use same::maps_here;
 pub use shared::{

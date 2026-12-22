@@ -896,6 +896,74 @@ pub fn take_maps(
     })
 }
 
+/// Published maps, ready to be drawn. The same for whoever publishes them and for
+/// whoever reads them, so that both see what is really in the item.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct ShownMaps {
+    pub atlas: Atlas,
+    pub names: Vec<MapCalled>,
+    /// Which number in the item each picture in the drawing has.
+    pub pictures: Vec<TakenPicture>,
+    /// Whether something was left out because it is a spoiler.
+    pub spoilers: bool,
+}
+
+private_debug!(ShownMaps);
+
+/// None if the item is about something else, or breaks a rule. The ids in it are
+/// only good for this drawing.
+pub fn show_maps(story: &PublicStory, with_spoilers: bool) -> Option<ShownMaps> {
+    let PublicBody::Map(maps) = &story.body else {
+        return None;
+    };
+    let mut last = 0;
+    let mut new = || {
+        last += 1;
+        Uuid::from_u128(last)
+    };
+    let pieces: HashMap<u16, &PublicPiece> =
+        story.pieces().map(|piece| (piece.number, piece)).collect();
+    let ids: HashMap<u16, Uuid> = pieces.keys().map(|number| (*number, new())).collect();
+    let nowhere = Uuid::nil();
+    let into = MapTarget {
+        story: nowhere,
+        maps: &[],
+        begun: false,
+        loose: &[],
+        same: &[],
+    };
+    let taken = take_maps(maps, &ids, into, &mut new).ok()?;
+    let mut names = Vec::new();
+    let mut places = Vec::new();
+    let mut spoilers = false;
+    for place in &maps.places {
+        let (place, name) = match place {
+            PublicMapPlace::Named(name) => (MapPlace::loose(name.expose()), name.clone()),
+            PublicMapPlace::Piece(number) => {
+                let piece = pieces.get(number)?;
+                if piece.spoiler && !with_spoilers {
+                    spoilers = true;
+                    continue;
+                }
+                (MapPlace::Piece(*ids.get(number)?), piece.name.clone())
+            }
+        };
+        places.push(KnownPlace {
+            place: place.clone(),
+            near: None,
+            been: true,
+        });
+        names.push(MapCalled { place, name });
+    }
+    Some(ShownMaps {
+        atlas: draw_to_change(nowhere, 0, &taken.maps, &places, &[]),
+        names,
+        pictures: taken.pictures,
+        spoilers,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -1138,6 +1206,13 @@ mod tests {
                 .contains("about the cave")
         );
         assert_eq!(made.pictures.len(), 3);
+
+        // A reader sees the cave only after asking for it.
+        let shown = [false, true].map(|with| show_maps(&made.story, with).unwrap());
+        assert_eq!(shown.each_ref().map(|one| one.names.len()), [5, 6]);
+        assert_eq!(shown.each_ref().map(|one| one.spoilers), [true, false]);
+        let hills = shown.map(|one| one.atlas.maps[0].shapes.len());
+        assert_eq!(hills, [1, 2]);
 
         // The rooms of a house that stays are not even mentioned.
         pick.places.retain(|one| *one != place(1));

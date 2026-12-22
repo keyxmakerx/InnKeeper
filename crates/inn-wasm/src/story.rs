@@ -250,7 +250,7 @@ pub fn copy_share(
 }
 
 /// Fails if `new_id` ever gave something else than an id.
-fn with_ids<T: Serialize>(
+pub(crate) fn with_ids<T: Serialize>(
     new_id: &js_sys::Function,
     make: impl FnOnce(&mut dyn FnMut() -> Uuid) -> T,
 ) -> Answer {

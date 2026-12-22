@@ -38,6 +38,10 @@ impl Numbers {
         }
     }
 
+    pub fn all(&self) -> impl Iterator<Item = (Uuid, u16)> {
+        self.given.iter().map(|(id, number)| (*id, *number))
+    }
+
     /// The number that was given to this id, if any.
     pub(crate) fn known(&self, id: Uuid) -> Option<u16> {
         self.given.get(&id).copied()
