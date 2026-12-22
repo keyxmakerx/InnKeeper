@@ -223,7 +223,11 @@ async fn wrong_codes_are_counted_over_all_addresses_but_not_for_the_owners_brows
     assert!(answers[5..].contains(&429));
     let ticket = wren.browser.post(SIGN_IN, password(1)).await.1["ticket"].clone();
     let body = json!({ "ticket": ticket, "code": totp(&wren.secret, 30) });
-    assert_eq!(wren.browser.post(SECOND, body).await.0, 200);
+    let (status, answer) = wren.browser.post(SECOND, body).await;
+    assert_eq!(status, 200);
+    let notices = answer["account"]["notices"].as_array().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0]["kind"], "wrong_codes");
 }
 
 #[tokio::test]

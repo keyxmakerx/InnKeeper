@@ -4,19 +4,19 @@
 use axum::{Json, extract::State, http::StatusCode, response::Response};
 use hmac::Mac;
 use inn_protocol::{
-    AuthenticatorStart, AuthenticatorTurnedOn, ErrorCode, FinishAuthenticator, Private,
+    AuthenticatorStart, AuthenticatorTurnedOn, ErrorCode, FinishAuthenticator, NoticeKind, Private,
     SecondFactor,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor};
 use uuid::Uuid;
 
 use super::{
     Auth, Side,
     caller::Caller,
     keys::Proof,
-    limits, now, password,
+    limits, notices, now, password,
     sessions::ConfirmedSession,
     ticket::{Purpose, Ticket},
     token, totp,
@@ -44,7 +44,7 @@ struct NewAuthenticator {
     secret: totp::Bytes,
 }
 
-pub(super) async fn is_on(db: &SqlitePool, user: Uuid) -> Result<bool, ApiError> {
+pub(super) async fn is_on(db: impl SqliteExecutor<'_>, user: Uuid) -> Result<bool, ApiError> {
     let sql = "SELECT EXISTS (SELECT 1 FROM authenticators WHERE user_id = ?)";
     Ok(sqlx::query_scalar(sql).bind(user).fetch_one(db).await?)
 }
@@ -69,7 +69,7 @@ pub(super) async fn sign_in(
                 &caller,
                 note.user,
                 note.trust_device,
-                Proof::Password(note.password),
+                Proof::PasswordAndCode(note.password),
             )
             .await
         }
@@ -101,16 +101,22 @@ pub(super) async fn check(
     } else {
         Sha256::digest(user.as_bytes()).into()
     };
-    if let Err(wait) = state.auth.0.code_limits.attempt(count) {
-        tracing::warn!("codes slowed down");
-        return Ok(Checked::TooSoon(limits::too_soon(wait)));
-    }
+    let tries = match state.auth.0.code_limits.attempt(count) {
+        Ok(tries) => tries,
+        Err(wait) => {
+            tracing::warn!("codes slowed down");
+            return Ok(Checked::TooSoon(limits::too_soon(wait)));
+        }
+    };
     if use_totp(state, user, code.expose()).await? || use_backup(state, user, code.expose()).await?
     {
         state.auth.0.code_limits.succeeded(count);
         Ok(Checked::Right)
     } else {
         tracing::warn!("wrong code");
+        if tries >= limits::FREE_ATTEMPTS && !who.familiar {
+            notices::add_latest(&state.db, user, NoticeKind::WrongCodes).await?;
+        }
         Ok(Checked::Wrong)
     }
 }
@@ -255,13 +261,17 @@ pub(super) async fn stop(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Also what an admin does for someone who lost their authenticator.
-pub async fn turn_off(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
-    for sql in [
-        "DELETE FROM authenticators WHERE user_id = ?",
-        "DELETE FROM backup_codes WHERE user_id = ?",
-    ] {
-        sqlx::query(sql).bind(user).execute(&mut *db).await?;
-    }
-    Ok(())
+/// Also what an admin does for someone who lost their authenticator. Says whether
+/// there was one.
+pub async fn turn_off(db: &mut SqliteConnection, user: Uuid) -> Result<bool, ApiError> {
+    sqlx::query("DELETE FROM backup_codes WHERE user_id = ?")
+        .bind(user)
+        .execute(&mut *db)
+        .await?;
+    let gone = sqlx::query("DELETE FROM authenticators WHERE user_id = ?")
+        .bind(user)
+        .execute(db)
+        .await?
+        .rows_affected();
+    Ok(gone == 1)
 }

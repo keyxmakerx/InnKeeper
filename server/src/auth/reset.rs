@@ -1,0 +1,250 @@
+//! Emailed resets, and starting fresh.
+//!
+//! A reset gives back the account and not its content. The wrapped keys stay as
+//! they are, so the vault opens only with a passkey, the old password or the
+//! recovery code. If none is left, "start fresh" begins a new vault beside it.
+
+use std::time::Duration;
+
+use axum::{
+    Json,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use inn_protocol::{
+    AllowReset, CheckReset, ErrorCode, FinishReset, NoticeKind, Private, RequestReset, ResetInfo,
+    StartFresh, UnlockKind,
+};
+use sqlx::{SqliteExecutor, SqlitePool};
+use uuid::Uuid;
+
+use super::{
+    Side,
+    caller::Caller,
+    email,
+    keys::{self, Proof},
+    limits,
+    links::{self, Link, Purpose},
+    notices, now, passkeys, password, second,
+    sessions::{self, ConfirmedSession},
+    token,
+};
+use crate::{
+    AppState,
+    error::ApiError,
+    input::Input,
+    mail::{self, Letter},
+};
+
+/// At most one message in this time, so nobody's mailbox can be flooded.
+const PAUSE: i64 = 5 * 60;
+/// A message leaves after a random part of this.
+const LONGEST_WAIT: Duration = Duration::from_secs(3);
+const MOST_VAULTS: i64 = 20;
+
+pub(super) async fn request(
+    State(state): State<AppState>,
+    caller: Caller,
+    Input(input): Input<RequestReset>,
+) -> Result<Response, ApiError> {
+    let email = email::parse(input.email.expose())?;
+    if !mail::is_set_up(&state.db).await? {
+        return Err(ApiError(ErrorCode::NotFound));
+    }
+    let who = state.auth.who(Side::App, &caller, &email);
+    if let Err(wait) = state.auth.0.reset_limits.attempt(who).await {
+        tracing::warn!("resets slowed down");
+        return Ok(limits::too_soon(wait));
+    }
+    // In the background, so that the time this takes does not show whether the
+    // address has an account. Failures are logged where they happen.
+    // The wait hides it from the next one who writes to the database, too.
+    let wait = LONGEST_WAIT.mul_f64(f64::from(u16::from_le_bytes(token::random()?)) / 65535.0);
+    tokio::spawn(async move {
+        tokio::time::sleep(wait).await;
+        send(&state, &email).await
+    });
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn send(state: &AppState, email: &str) -> Result<(), ApiError> {
+    let user: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM users
+         WHERE email = ? AND email_confirmed_at IS NOT NULL AND email_reset = 1 AND disabled = 0",
+    )
+    .bind(email)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(user) = user else {
+        return Ok(());
+    };
+    // Two requests at the same moment must not both send one.
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    if links::count_since(&mut *db, Purpose::Reset, user, now() - PAUSE).await? > 0 {
+        return Ok(());
+    }
+    let token = links::create(&mut *db, Purpose::Reset, user, None, email).await?;
+    db.commit().await?;
+    let link = state.mail.link("reset", &token);
+    let letter = Letter {
+        subject: "Reset your password",
+        text: format!(
+            "Open this link to choose a new InnKeeper password:\n\n{link}\n\n\
+             It works once, for 30 minutes. If you did not ask for this, do nothing.\n\n\
+             A new password does not open your old chats. For that you need a passkey, \
+             your old password or your recovery code.\n"
+        )
+        .into(),
+    };
+    state.mail.send(&state.db, email, letter).await?;
+    Ok(())
+}
+
+/// A link counts only while the account still has the address it went to.
+async fn find(db: &SqlitePool, token: &Private<String>) -> Result<Link, ApiError> {
+    let link = links::find(db, Purpose::Reset, token).await?;
+    require_good(db, &link).await?;
+    Ok(link)
+}
+
+async fn require_good(db: impl SqliteExecutor<'_>, link: &Link) -> Result<(), ApiError> {
+    let good: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users
+                        WHERE id = ? AND email = ? AND email_reset = 1 AND disabled = 0)",
+    )
+    .bind(link.user)
+    .bind(&link.email)
+    .fetch_one(db)
+    .await?;
+    good.then_some(()).ok_or(ApiError(ErrorCode::NotFound))
+}
+
+pub(super) async fn check(
+    State(state): State<AppState>,
+    Input(input): Input<CheckReset>,
+) -> Result<Json<ResetInfo>, ApiError> {
+    let link = find(&state.db, &input.token).await?;
+    let code_needed = second::is_on(&state.db, link.user).await?;
+    Ok(Json(ResetInfo { code_needed }))
+}
+
+pub(super) async fn finish(
+    State(state): State<AppState>,
+    caller: Caller,
+    Input(input): Input<FinishReset>,
+) -> Result<Response, ApiError> {
+    let link = find(&state.db, &input.token).await?;
+    let code_needed = second::is_on(&state.db, link.user).await?;
+    if code_needed {
+        let code = input.code.unwrap_or_default();
+        match second::check(&state, &caller, link.user, &code).await? {
+            second::Checked::Right => {}
+            second::Checked::Wrong => return Err(ApiError(ErrorCode::Forbidden)),
+            second::Checked::TooSoon(answer) => return Ok(answer),
+        }
+    }
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    // The account may have been switched off or given codes in the meantime.
+    require_good(&mut *db, &link).await?;
+    if !code_needed && second::is_on(&mut *db, link.user).await? {
+        return Err(ApiError(ErrorCode::Forbidden));
+    }
+    links::spend(&mut db, &link).await?;
+    links::cancel_all(&mut db, link.user).await?;
+    let password = password::store(&state.auth, &mut db, link.user, &input.password).await?;
+    sqlx::query("UPDATE users SET reset_at = ? WHERE id = ?")
+        .bind(now())
+        .bind(link.user)
+        .execute(&mut *db)
+        .await?;
+    sessions::end_all(&mut db, link.user).await?;
+    notices::add(&mut db, link.user, NoticeKind::PasswordReset).await?;
+    db.commit().await?;
+    tracing::warn!("password reset by email");
+    let letter = Letter {
+        subject: "Your password was reset",
+        text: "Your InnKeeper password was just changed with a link from this mailbox. \
+               If that was not you, tell the person who runs your server.\n"
+            .to_owned()
+            .into(),
+    };
+    state.mail.send_later(&state.db, link.email, letter);
+    password::finish(
+        &state,
+        &caller,
+        link.user,
+        input.trust_device,
+        Proof::PasswordAndCode(password),
+    )
+    .await
+}
+
+pub(super) async fn allow(
+    State(state): State<AppState>,
+    session: ConfirmedSession,
+    Input(input): Input<AllowReset>,
+) -> Result<StatusCode, ApiError> {
+    let mut db = session.write(&state.db).await?;
+    sqlx::query("UPDATE users SET email_reset = ? WHERE id = ?")
+        .bind(input.allowed)
+        .bind(session.user)
+        .execute(&mut *db)
+        .await?;
+    links::cancel(&mut db, Purpose::Reset, session.user).await?;
+    db.commit().await?;
+    tracing::info!(allowed = input.allowed, "emailed resets switched");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn start_fresh(
+    State(state): State<AppState>,
+    session: ConfirmedSession,
+    Input(input): Input<StartFresh>,
+) -> Result<StatusCode, ApiError> {
+    let ways = keys::Ways {
+        password: input.password.is_some(),
+        passkey: input.passkey.is_some(),
+    };
+    let vault = keys::new_vault(&input.keys, ways)?;
+    let mut db = session.write(&state.db).await?;
+    let (used, vaults): (bool, i64) = sqlx::query_as(
+        "SELECT COUNT(*) FILTER (WHERE vault = ?) > 0, COUNT(DISTINCT vault)
+         FROM wrapped_keys WHERE user_id = ?",
+    )
+    .bind(vault)
+    .bind(session.user)
+    .fetch_one(&mut *db)
+    .await?;
+    // Without a new one, an old password would sign in and open nothing.
+    let old_password =
+        input.password.is_none() && password::has_one(&mut *db, session.user).await?;
+    if used || old_password {
+        return Err(ApiError(ErrorCode::Conflict));
+    }
+    if vaults >= MOST_VAULTS {
+        return Err(ApiError(ErrorCode::TooLarge));
+    }
+    sqlx::query("UPDATE users SET vault = ? WHERE id = ?")
+        .bind(vault)
+        .bind(session.user)
+        .execute(&mut *db)
+        .await?;
+    for key in &input.keys {
+        keys::add(&mut db, session.user, key).await?;
+    }
+    if let Some(password) = &input.password {
+        password::store(&state.auth, &mut db, session.user, password).await?;
+    }
+    if let Some(passkey) = input.passkey {
+        let key = input.keys.iter().find(|k| k.kind == UnlockKind::Passkey);
+        let key = key.ok_or(ApiError(ErrorCode::BadRequest))?;
+        passkeys::use_key(&mut db, session.user, passkey, key.id).await?;
+    }
+    links::cancel_all(&mut db, session.user).await?;
+    sessions::end_all_but(&mut db, session.user, session.id).await?;
+    notices::add(&mut db, session.user, NoticeKind::StartedFresh).await?;
+    db.commit().await?;
+    tracing::warn!("a user started a new vault");
+    Ok(StatusCode::NO_CONTENT)
+}

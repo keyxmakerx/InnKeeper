@@ -9,6 +9,7 @@
   import * as api from "./api";
   import Confirm from "./Confirm.svelte";
   import { desk } from "./desk.svelte";
+  import Email from "./mail/Email.svelte";
   import People from "./people/People.svelte";
   import Services from "./services/Services.svelte";
   import { day, NOTICES, words } from "./words";
@@ -18,6 +19,7 @@
   const pages = [
     { id: "people", label: "People", icon: "people", href: "#people", part: People },
     { id: "services", label: "AI services", icon: "key", href: "#services", part: Services },
+    { id: "email", label: "Email", icon: "mail", href: "#email", part: Email },
     { id: "admins", label: "Admins", icon: "shield", href: "#admins", part: Admins },
   ] as const;
   const current = $derived(pages.find(({ id }) => id === page) ?? pages[0]);

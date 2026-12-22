@@ -7,17 +7,22 @@ import type { AdminPasskeyInfo } from "../protocol/AdminPasskeyInfo";
 import type { AdminSetup } from "../protocol/AdminSetup";
 import type { AdminSetupStart } from "../protocol/AdminSetupStart";
 import type { AdminSignIn } from "../protocol/AdminSignIn";
+import type { Allowances } from "../protocol/Allowances";
 import type { AvailableModels } from "../protocol/AvailableModels";
 import type { ChangeModel } from "../protocol/ChangeModel";
 import type { ChangeService } from "../protocol/ChangeService";
 import type { ErrorBody } from "../protocol/ErrorBody";
 import type { ErrorCode } from "../protocol/ErrorCode";
 import type { InviteInfo } from "../protocol/InviteInfo";
+import type { MailSetup } from "../protocol/MailSetup";
+import type { MailTest } from "../protocol/MailTest";
 import type { NewInvite } from "../protocol/NewInvite";
 import type { PasskeyAdded } from "../protocol/PasskeyAdded";
 import type { PasskeyStart } from "../protocol/PasskeyStart";
+import type { SaveMailSettings } from "../protocol/SaveMailSettings";
 import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
+import type { SetAllowance } from "../protocol/SetAllowance";
 import type { UserInfo } from "../protocol/UserInfo";
 import { makePasskey, usePasskey } from "./passkey";
 
@@ -94,6 +99,18 @@ export const invites = () => read<InviteInfo[]>("invites");
 export const makeInvite = (note: string) => send<NewInvite>("invites", { note });
 export const cancelInvite = (id: string) => tell("invites/cancel", { id });
 export const users = () => read<UserInfo[]>("users");
+export const switchUser = (id: string, off: boolean) => tell("users/switch", { id, off });
+export const removeCodes = (id: string) => tell("users/remove-codes", { id });
+export const removeUser = (id: string) => tell("users/remove", { id });
+export const allowances = () => read<Allowances>("allowances");
+export const setAllowance = (set: SetAllowance) => tell("allowances/tokens", set);
+export const clearAllowance = (id: string) => tell("allowances/tokens/clear", { id });
+
+export const mail = () => read<MailSetup>("mail/settings");
+export const saveMail = (settings: SaveMailSettings) => tell("mail/save", settings);
+export const removeMail = () => tell("mail/remove");
+/** Sends a message to the admin who asks. */
+export const testMail = () => send<MailTest>("mail/test", {});
 
 export const services = () => read<ServiceInfo[]>("services");
 export const addService = (service: AddService) => send<ServiceId>("services", service);

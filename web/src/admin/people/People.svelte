@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import type { Allowance } from "../../protocol/Allowance";
   import type { InviteInfo } from "../../protocol/InviteInfo";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
@@ -10,12 +11,18 @@
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
   import Rows from "../Rows.svelte";
-  import { day, words } from "../words";
+  import { day, inADay, words } from "../words";
+  import AllowanceForm from "./AllowanceForm.svelte";
   import Invite from "./Invite.svelte";
+  import Manage from "./Manage.svelte";
 
   let invites = $state.raw<InviteInfo[]>();
   let users = $state.raw<UserInfo[]>([]);
   let inviting = $state(false);
+  let managing = $state.raw<UserInfo>();
+  let tokens = $state.raw<Allowance>({ everyone: null, own: [] });
+  /** Whose limit is being changed, or everyone's. */
+  let limiting = $state.raw<UserInfo | "everyone">();
   let search = $state("");
   const loading = new Sending();
   const found = $derived.by(() => {
@@ -26,9 +33,14 @@
   const load = () =>
     loading.run(undefined, () =>
       desk.call(async () => {
-        const [open, joined] = await Promise.all([api.invites(), api.users()]);
-        invites = open;
+        const [open, joined, limits] = await Promise.all([
+          api.invites(),
+          api.users(),
+          api.allowances(),
+        ]);
         users = joined;
+        tokens = limits.tokens;
+        invites = open;
       }),
     );
   onMount(load);
@@ -80,7 +92,12 @@
       <Rows label="People" items={found}>
         {#snippet row(user)}
           <span>{user.email}</span>
-          <span class="when">Joined {day(user.created_at)}</span>
+          <span class="when">
+            {user.off ? "Switched off" : `Joined ${day(user.created_at)}`}
+          </span>
+          <Button small aria-label="Manage {user.email}" onclick={() => (managing = user)}
+            >Manage</Button
+          >
         {/snippet}
       </Rows>
       {#if !found.length}<p class="quiet">Nobody has an address like that.</p>{/if}
@@ -91,10 +108,36 @@
       </p>
     {/if}
   </section>
+
+  <section aria-labelledby="limit">
+    <h2 id="limit">Shared AI</h2>
+    <p>
+      What each person can use of your AI services: {inADay(tokens.everyone)}. It starts again at
+      midnight UTC. Services of their own do not count.
+    </p>
+    <div><Button onclick={() => (limiting = "everyone")}>Change the limit</Button></div>
+  </section>
 {:else if !loading.problem}
   <p>Opening…</p>
 {/if}
 <Invite bind:open={inviting} made={load} />
+<Manage
+  bind:user={managing}
+  {tokens}
+  limit={() => {
+    limiting = managing;
+    managing = undefined;
+  }}
+  changed={load}
+/>
+{#if limiting}
+  <AllowanceForm
+    now={tokens}
+    user={limiting === "everyone" ? undefined : limiting}
+    onclose={() => (limiting = undefined)}
+    saved={load}
+  />
+{/if}
 
 <style>
   section {

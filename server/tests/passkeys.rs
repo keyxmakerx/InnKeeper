@@ -66,7 +66,7 @@ fn kinds(answer: &Value) -> Vec<&str> {
 }
 
 #[tokio::test]
-async fn a_passkey_signs_in_and_brings_only_its_own_key() {
+async fn a_passkey_signs_in_and_brings_the_keys_of_passkeys() {
     let inn = inn(false).await;
     let (mut browser, vault) = guest(&inn, WREN).await;
     let mut phone = SoftPasskey::new(1);
@@ -96,9 +96,13 @@ async fn a_passkey_signs_in_and_brings_only_its_own_key() {
     let answer = fresh.post(SIGN_IN, body).await.1;
     assert_eq!(kinds(&answer), ["passkey", "recovery"]);
     assert!(answer["keys"].as_array().unwrap().contains(&wrapped));
-    // The other passkey's sign-in does not include it.
+    // Another passkey gets it too, and cannot open it. The server cannot tell for
+    // sure which passkey a key belongs to, so the browser tries.
     let body = sign_in_body(&mut fresh, &laptop).await;
-    assert_eq!(kinds(&fresh.post(SIGN_IN, body).await.1), ["recovery"]);
+    assert_eq!(
+        kinds(&fresh.post(SIGN_IN, body).await.1),
+        ["passkey", "recovery"]
+    );
 
     let list = browser.get(LIST).await.1;
     let list = list.as_array().unwrap();

@@ -60,6 +60,16 @@ export function tidyAddress(address: string): string | null {
   return originOf(address) && URL.parse(address)!.href;
 }
 
+/** Whether an address is that of this site, by any name of this computer. */
+export function isOurs(address: string): boolean {
+  const page = globalThis.location?.href ?? "";
+  const [there, here] = [URL.parse(address), URL.parse(page)];
+  if (!there || !here || portOf(there) !== portOf(here)) return false;
+  return there.hostname === here.hostname || (isLocal(address) && isLocal(page));
+}
+
+const portOf = ({ port, protocol }: URL) => port || (protocol === "https:" ? "443" : "80");
+
 /** Whether an address points at the user's own computer. */
 export function isLocal(address: string): boolean {
   const host = URL.parse(address)?.hostname ?? "";
