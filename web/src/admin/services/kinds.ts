@@ -64,6 +64,15 @@ export const PRESETS = [
       "Or another program with its format. Start it with --api --no-prompt-history. Without the second, it writes down what people ask for, and InnKeeper sends it nothing.",
   },
   {
+    value: "comfyui",
+    label: "ComfyUI, for pictures",
+    name: "Picture program",
+    kind: "comfyui",
+    base_url: "",
+    about:
+      "Anyone who can reach ComfyUI can read its list of jobs, so let only this server reach it. InnKeeper deletes each job when it is done. If this server stops in the middle of one, that entry stays until ComfyUI restarts.",
+  },
+  {
     value: "other",
     label: "Something else",
     name: "",
@@ -84,6 +93,7 @@ export const PURPOSES: Record<ProviderKind, readonly { value: ModelPurpose; labe
   anthropic: [{ value: "chat", label: "Writes the stories" }],
   gemini: [{ value: "chat", label: "Writes the stories" }],
   automatic1111: [{ value: "pictures", label: "Makes pictures" }],
+  comfyui: [{ value: "pictures", label: "Makes pictures" }],
 };
 
 export const KINDS: Record<ProviderKind, string> = {
@@ -91,6 +101,7 @@ export const KINDS: Record<ProviderKind, string> = {
   anthropic: "Anthropic format",
   gemini: "Gemini format",
   automatic1111: "AUTOMATIC1111 format",
+  comfyui: "ComfyUI",
 };
 
 /** Why a service did not say which models it has. */

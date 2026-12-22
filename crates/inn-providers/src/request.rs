@@ -34,8 +34,8 @@ pub struct Chat<'a> {
 /// The request for one streamed reply.
 pub fn chat_call(service: &Service, chat: &Chat, caller: Caller) -> HttpCall {
     let (path, body) = match service.kind {
-        // The second takes no chats, see `ProviderKind::serves`.
-        ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 => {
+        // The others take no chats, see `ProviderKind::serves`.
+        ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 | ProviderKind::Comfyui => {
             ("/chat/completions".to_owned(), openai(service, chat))
         }
         ProviderKind::Anthropic => ("/v1/messages".to_owned(), anthropic(service, chat)),

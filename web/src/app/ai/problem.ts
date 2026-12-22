@@ -26,6 +26,8 @@ export type Problem =
   | "own_server"
   /** What came is no picture, or one too large to show. */
   | "bad_picture"
+  /** ComfyUI needs one before it can make anything. Nothing was sent. */
+  | "needs_workflow"
   /** The address is not one. */
   | "bad_address";
 
@@ -73,6 +75,7 @@ const WORDS: Record<Problem, string> = {
   own_server:
     "This is the address of InnKeeper itself. If your AI program uses the same one, give the program another port.",
   bad_picture: "The AI service sent no picture that can be shown. Try again.",
+  needs_workflow: "ComfyUI needs a workflow first. Paste one where you set up this service.",
   bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
 };
 
@@ -87,5 +90,7 @@ export const LOCAL_HELP: Record<string, (origin: string) => string> = {
   Ollama: (origin) => `Set OLLAMA_ORIGINS to ${origin} and restart Ollama. Never set it to *.`,
   AUTOMATIC1111: (origin) =>
     `Start it with --api --no-prompt-history --cors-allow-origins=${origin}. The second one stops it from writing down what you ask for. Never allow every address.`,
+  ComfyUI: (origin) =>
+    `Start it with --enable-cors-header ${origin}. Always name this address: without it, every website you visit could read your pictures there.`,
   "LM Studio": () => "Turn on “Enable CORS” in the server settings of LM Studio.",
 };

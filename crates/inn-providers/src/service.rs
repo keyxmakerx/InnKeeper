@@ -55,14 +55,15 @@ impl Service {
         let key = self.key.as_ref().map(|key| key.expose().trim());
         if let Some(key) = key.filter(|key| !key.is_empty()) {
             headers.push(match self.kind {
-                // What AUTOMATIC1111 itself takes. Others have a plain key.
-                ProviderKind::Automatic1111 if key.contains(':') => (
+                // What AUTOMATIC1111 itself takes, and most proxies in front of ComfyUI.
+                // Others have a plain key.
+                ProviderKind::Automatic1111 | ProviderKind::Comfyui if key.contains(':') => (
                     "authorization",
                     format!("Basic {}", BASE64_STANDARD.encode(key)),
                 ),
-                ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 => {
-                    ("authorization", format!("Bearer {key}"))
-                }
+                ProviderKind::OpenaiCompatible
+                | ProviderKind::Automatic1111
+                | ProviderKind::Comfyui => ("authorization", format!("Bearer {key}")),
                 ProviderKind::Anthropic => ("x-api-key", key.to_owned()),
                 // Never in the address, where proxies would log it.
                 ProviderKind::Gemini => ("x-goog-api-key", key.to_owned()),

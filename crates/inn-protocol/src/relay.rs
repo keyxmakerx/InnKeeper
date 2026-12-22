@@ -16,6 +16,8 @@ pub enum ProviderKind {
     /// Pictures only: AUTOMATIC1111, and stable-diffusion.cpp or KoboldCpp, which
     /// speak its format too.
     Automatic1111,
+    /// Pictures only, with a [`Workflow`](crate::Workflow).
+    Comfyui,
 }
 
 impl ProviderKind {
@@ -24,7 +26,7 @@ impl ProviderKind {
         match self {
             Self::OpenaiCompatible => true,
             Self::Anthropic | Self::Gemini => purpose == ModelPurpose::Chat,
-            Self::Automatic1111 => purpose == ModelPurpose::Pictures,
+            Self::Automatic1111 | Self::Comfyui => purpose == ModelPurpose::Pictures,
         }
     }
 }

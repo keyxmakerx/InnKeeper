@@ -453,6 +453,7 @@ fn kind_name(kind: ProviderKind) -> &'static str {
         ProviderKind::Anthropic => "anthropic",
         ProviderKind::Gemini => "gemini",
         ProviderKind::Automatic1111 => "automatic1111",
+        ProviderKind::Comfyui => "comfyui",
     }
 }
 
@@ -462,6 +463,7 @@ fn kind_from(name: &str) -> Result<ProviderKind, ApiError> {
         "anthropic" => Ok(ProviderKind::Anthropic),
         "gemini" => Ok(ProviderKind::Gemini),
         "automatic1111" => Ok(ProviderKind::Automatic1111),
+        "comfyui" => Ok(ProviderKind::Comfyui),
         _ => Err(ApiError(ErrorCode::Internal)),
     }
 }

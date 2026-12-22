@@ -93,10 +93,10 @@ impl Service {
             ProviderKind::OpenaiCompatible if self.is_at("api.x.ai") => Family::Grok {
                 model: model.to_owned(),
             },
-            // The second takes no chats, see `ProviderKind::serves`.
-            ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 => {
-                Family::AnyOpenAiCompatible
-            }
+            // The others take no chats, see `ProviderKind::serves`.
+            ProviderKind::OpenaiCompatible
+            | ProviderKind::Automatic1111
+            | ProviderKind::Comfyui => Family::AnyOpenAiCompatible,
             ProviderKind::Anthropic if model.starts_with("claude-") => Family::Claude {
                 older: older_claude(model),
                 effort: claude_has_effort(model),

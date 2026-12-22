@@ -83,7 +83,12 @@
     choosing = false;
   }
 
+  /** Without a workflow, ComfyUI could make nothing. */
+  let lacking = $state(false);
+
   async function save() {
+    lacking = service.settings.kind === "comfyui" && !setup?.workflow;
+    if (lacking) return;
     const settings = {
       model: theirs,
       name,
@@ -164,7 +169,14 @@
         />
       {/if}
       {#if purpose === "pictures" && !decidesPictures(service.settings.base_url)}
-        <PictureSetup {setup} onchange={(next) => (setup = next)} />
+        <PictureSetup
+          kind={service.settings.kind}
+          {setup}
+          read={(graph) => desk.call(() => api.readWorkflow(graph))}
+          shared
+          onchange={(next) => (setup = next)}
+        />
+        {#if lacking}<Notice look="problem">Paste a workflow first.</Notice>{/if}
       {/if}
       {#if purpose !== "pictures"}
         <TextField

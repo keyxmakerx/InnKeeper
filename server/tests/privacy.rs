@@ -21,7 +21,9 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, blob, inn, key,
+    Browser, Inn, ORIGIN, blob,
+    comfy::{self, Mood},
+    inn, key,
     passkey::{self, SoftPasskey},
     post::Post,
     service, set_up_admin, sign_up_body, totp, user,
@@ -103,6 +105,29 @@ async fn pictures(inn: &Inn, user: &common::User) {
     assert!(asked.recv().await.unwrap().contains(MARK));
     drop(response);
     tokio::time::sleep(Duration::from_millis(50)).await;
+
+    for mood in [Mood::Works, Mood::Breaks, Mood::Refuses, Mood::Hangs] {
+        let comfy = comfy::start(mood, &marked).await;
+        let model = comfy::offer(inn, &comfy.address, &comfy::workflow()).await;
+        let body = service::picture_body(&model, MARK);
+        let request = service::request_to("/api/relay/picture", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        if mood != Mood::Hangs {
+            let answer = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(answer.ends_with(&marked), mood == Mood::Works);
+        } else {
+            while comfy.bodies().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            drop(response);
+        }
+        assert!(comfy.bodies()[0].to_string().contains(MARK));
+        while !comfy.is_clean() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// Sends marked text through every place a request can carry it. New routes
@@ -740,6 +765,10 @@ async fn use_services(desk: &mut Browser) {
     post("services/change", change).await;
     let found = post("services/available", json!({ "id": id })).await;
     assert_eq!(found["models"][0]["model"], EMAIL_MARK);
+    let mut graph = comfy::workflow();
+    graph["7"]["_meta"] = json!({ "title": EMAIL_MARK });
+    let parts = post("services/workflow", json!({ "graph": graph.to_string() })).await;
+    assert!(parts.to_string().contains(EMAIL_MARK));
     let added = post("models", json!({ "service": id, "settings": model })).await;
     let change = json!({ "id": added["id"], "settings": model });
     post("models/change", change).await;

@@ -31,6 +31,7 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
         ProviderKind::Anthropic => "/v1/models?limit=1000",
         ProviderKind::Gemini => "/models?pageSize=1000",
         ProviderKind::Automatic1111 => "/sdapi/v1/sd-models",
+        ProviderKind::Comfyui => "/api/system_stats",
     };
     HttpCall {
         method: Method::Get,
@@ -45,19 +46,28 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
 /// back once, because the id names it everywhere.
 pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
     let body: Value = serde_json::from_slice(body).ok()?;
+    let only = |id: &str, name: &str| {
+        vec![ModelInfo {
+            id: id.into(),
+            name: name.into(),
+            purpose: ModelPurpose::Pictures,
+            context_tokens: None,
+        }]
+    };
     if kind == ProviderKind::Automatic1111 {
         // Picking one would change the program for everybody who uses it.
-        return body.is_array().then(|| {
-            vec![ModelInfo {
-                id: "loaded".into(),
-                name: "The model it has loaded".into(),
-                purpose: ModelPurpose::Pictures,
-                context_tokens: None,
-            }]
-        });
+        return body
+            .is_array()
+            .then(|| only("loaded", "The model it has loaded"));
+    }
+    if kind == ProviderKind::Comfyui {
+        // The workflow picks the model.
+        return body["system"]
+            .is_object()
+            .then(|| only("workflow", "A workflow"));
     }
     let (list, name, context) = match kind {
-        ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 => {
+        ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 | ProviderKind::Comfyui => {
             ("data", "name", "context_length")
         }
         ProviderKind::Anthropic => ("data", "display_name", "max_input_tokens"),

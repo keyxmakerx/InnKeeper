@@ -273,7 +273,8 @@ with numbers.
 **The user's own services.** The browser decrypts the address and key and calls
 the service itself. The content policy lists the services known to accept this:
 Anthropic, OpenAI, Google, OpenRouter, xAI, and any port on `localhost`. The
-admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. There is no relay for
+admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. Each also counts for a
+socket, which ComfyUI needs. There is no relay for
 other services in version one, so users cannot make the server contact anything.
 
 Only the Google and Anthropic preflights were checked first hand, and

@@ -11,8 +11,8 @@ use axum::{
 };
 use inn_protocol::{
     AddModel, AddService, AvailableModel, AvailableModels, ChangeModel, ChangeService, ErrorCode,
-    ModelSettings, PictureSetup, Private, ServiceId, ServiceInfo, ServiceKeyChange, ServiceModel,
-    ServiceSettings,
+    ModelSettings, PictureSetup, Private, ReadWorkflow, ServiceId, ServiceInfo, ServiceKeyChange,
+    ServiceModel, ServiceSettings, WorkflowParts,
 };
 use inn_providers::setup_fits;
 
@@ -35,6 +35,7 @@ pub(super) fn api() -> Router<AppState> {
         .route("/services/change", post(change))
         .route("/services/remove", post(remove))
         .route("/services/available", post(available))
+        .route("/services/workflow", post(read_workflow))
         .route("/models", post(add_model))
         .route("/models/change", post(change_model))
         .route("/models/remove", post(remove_model))
@@ -132,6 +133,17 @@ async fn available(
             },
         },
     ))
+}
+
+/// Finds the places in a pasted workflow. The admin's page cannot do this itself,
+/// because it runs no WebAssembly.
+async fn read_workflow(
+    _: CurrentAdmin,
+    Input(input): Input<ReadWorkflow>,
+) -> Result<Json<WorkflowParts>, ApiError> {
+    inn_providers::read_workflow(input.graph.expose())
+        .map(Json)
+        .ok_or(ApiError(ErrorCode::BadRequest))
 }
 
 async fn add_model(

@@ -20,7 +20,7 @@ pub fn decision_fits(state: &str, questions: &[Question]) -> bool {
 }
 
 /// How many brackets are open at once, outside of quoted text.
-fn depth(state: &str) -> usize {
+pub(crate) fn depth(state: &str) -> usize {
     let (mut open, mut most) = (0_usize, 0);
     let (mut quoted, mut escaped) = (false, false);
     for byte in state.bytes() {

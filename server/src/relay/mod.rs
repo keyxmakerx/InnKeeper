@@ -5,6 +5,7 @@
 //! A user names a model by its id and nothing else, so no user can choose an
 //! address for this server to contact.
 
+mod comfy;
 mod decide;
 mod pictures;
 mod seal;

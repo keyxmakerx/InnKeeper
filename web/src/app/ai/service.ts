@@ -32,6 +32,7 @@ export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
   anthropic: ["chat"],
   gemini: ["chat"],
   automatic1111: ["pictures"],
+  comfyui: ["pictures"],
 };
 
 /** Whether the service at this address decides itself how to make a picture. */
@@ -60,6 +61,7 @@ export const PRESETS: readonly Preset[] = [
   ["llama.cpp", "openai_compatible", "http://localhost:8080/v1", true],
   ["KoboldCpp", "openai_compatible", "http://localhost:5001/v1", true],
   ["AUTOMATIC1111", "automatic1111", "http://localhost:7860", true],
+  ["ComfyUI", "comfyui", "http://localhost:8188", true],
 ].map(([name, kind, base_url, local]) => ({ name, kind, base_url, local }) as Preset);
 
 /**

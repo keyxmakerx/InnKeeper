@@ -105,11 +105,12 @@ export class Models {
     );
   }
 
+  /** Models that can do this now. */
   private all(purpose: ModelPurpose): Choice[] {
     const fits = (model: { purpose?: ModelPurpose }) => (model.purpose ?? "chat") === purpose;
     return [
     ...this.services.flatMap((service) =>
-      service.models.filter(fits).map((model) => ({
+      service.models.filter(fits).filter(isReady(service)).map((model) => ({
         ref: { service: { own: service.id }, model: model.id },
         target: { own: ownTarget(service, model.id) },
         context_tokens: model.context_tokens,
@@ -244,6 +245,10 @@ export class Models {
     this.chosen = defaults?.content.default_model ?? null;
   }
 }
+
+/** ComfyUI makes nothing until someone has pasted a workflow. */
+const isReady = (service: MyService) => (model: ModelInfo) =>
+  service.kind !== "comfyui" || !!model.picture_setup?.workflow;
 
 /** One model of a service, as `stream` and the rest take it. */
 export function ownTarget(service: MyService, model: string): OwnService {

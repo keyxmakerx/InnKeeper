@@ -9,7 +9,7 @@
   import { type MyService, ownTarget } from "./mine.svelte";
   import PictureSetup from "./PictureSetup.svelte";
   import ModelFinder from "./ModelFinder.svelte";
-  import { listOwnModels, type ModelInfo } from "./own";
+  import { listOwnModels, type ModelInfo, readWorkflow } from "./own";
   import { AiError, explain } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import ServiceForm from "./ServiceForm.svelte";
@@ -86,6 +86,10 @@
       if (purpose === "pictures") {
         // A picture would cost minutes or money.
         await listOwnModels(target.own, stop.signal);
+        if (service.kind === "comfyui" && !target.own.picture_setup?.workflow) {
+          test = { model, outcome: "It answers. Now paste a workflow under “Set up”." };
+          return;
+        }
         const outcome = (await keepsRecord(target.own, stop.signal))
           ? `It answers. ${explain("keeps_record")}`
           : "It answers, and can be asked for a picture.";
@@ -184,7 +188,10 @@
             {#if setting === model.id && model.purpose === "pictures"}
               <div class="setup">
                 <PictureSetup
+                  kind={service.kind}
                   setup={model.picture_setup}
+                  read={readWorkflow}
+                  shared={false}
                   onchange={(picture_setup) => change(model.id, { picture_setup })}
                 />
               </div>

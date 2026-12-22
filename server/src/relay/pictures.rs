@@ -6,7 +6,9 @@
 use std::{sync::Arc, time::Duration};
 
 use axum::body::Bytes;
-use inn_protocol::{ErrorCode, ModelPurpose, PictureFailed, PictureRequest, RelayErrorCode};
+use inn_protocol::{
+    ErrorCode, ModelPurpose, PictureFailed, PictureRequest, ProviderKind, RelayErrorCode,
+};
 use inn_providers::{
     Caller, HttpCall, Service, failure, keeps_record, picture_call, picture_fits, read_picture,
     record_call,
@@ -18,7 +20,7 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{
-    Relay, apart, services, stream,
+    Relay, apart, comfy, services, stream,
     usage::{self, Turn},
 };
 use crate::{AppState, error::ApiError};
@@ -36,7 +38,7 @@ const PIECE: usize = 64 * 1024;
 
 /// Places for pictures that have arrived, for everyone together.
 #[derive(Clone)]
-pub(super) struct Places(Arc<Semaphore>);
+pub(super) struct Places(pub Arc<Semaphore>);
 
 impl Default for Places {
     fn default() -> Self {
@@ -63,22 +65,33 @@ pub(super) async fn run(
     .await?;
     let service = chosen.service;
     let setup = chosen.picture_setup.unwrap_or_default();
-    let call = picture_call(&service, &setup, &request.picture, Caller::Server)
-        .ok_or(ApiError(ErrorCode::BadRequest))?;
+    let mut work = if service.kind == ProviderKind::Comfyui {
+        let job = comfy::Job::new(&state.relay, &service, &setup, &request.picture)?;
+        Work::Comfy(Box::new(job))
+    } else {
+        picture_call(&service, &setup, &request.picture, Caller::Server)
+            .map(|call| Work::Call(Some(call)))
+            .ok_or(ApiError(ErrorCode::BadRequest))?
+    };
 
     let (sender, receiver) = mpsc::channel(1);
     // By itself, so that the count is kept when the browser hangs up.
     tokio::spawn(async move {
         let mut charged = false;
         let made = {
-            let work = timeout(PATIENCE, make(&state, &service, call, &mut charged));
-            let mut work = std::pin::pin!(work);
+            let making = async {
+                match &mut work {
+                    Work::Call(call) => make(&state, &service, call.take(), &mut charged).await,
+                    Work::Comfy(job) => job.make(&mut charged).await,
+                }
+            };
+            let mut making = std::pin::pin!(timeout(PATIENCE, making));
             let mut beats = interval(STILL_WORKING);
             loop {
                 tokio::select! {
                     // Leaving this block drops the connection to the service.
                     () = sender.closed() => break None,
-                    made = &mut work => {
+                    made = &mut making => {
                         break Some(made.unwrap_or(Err(RelayErrorCode::TimedOut)));
                     }
                     _ = beats.tick() => {
@@ -109,9 +122,18 @@ pub(super) async fn run(
                 let _ = timeout(SENDING, sender.send(frame.into())).await;
             }
         }
-        drop(turn);
+        drop((turn, sender));
+        if let Work::Comfy(job) = work {
+            job.tidy().await;
+        }
     });
     Ok(receiver)
+}
+
+enum Work {
+    /// Taken when it is sent.
+    Call(Option<HttpCall>),
+    Comfy(Box<comfy::Job>),
 }
 
 /// The errors of the parser quote the input, so they end here.
@@ -126,9 +148,11 @@ fn read(body: &[u8]) -> Result<PictureRequest, ApiError> {
 async fn make(
     state: &AppState,
     service: &Service,
-    call: HttpCall,
+    call: Option<HttpCall>,
     charged: &mut bool,
 ) -> Result<(Bytes, OwnedSemaphorePermit), RelayErrorCode> {
+    let failed = RelayErrorCode::ServiceFailed;
+    let call = call.ok_or(failed)?;
     check_record(&state.relay, service).await?;
     *charged = true;
     let answer = state.relay.prepare(call).send().await;
@@ -143,7 +167,6 @@ async fn make(
         return Err(stream::code_of(&failure(status.as_u16(), &body)));
     }
     let places = state.relay.places.0.clone();
-    let failed = RelayErrorCode::ServiceFailed;
     let place = places.acquire_owned().await.map_err(|_| failed)?;
     let body = stream::read_up_to(answer, MAX_ANSWER_BYTES).await;
     let kind = service.kind;

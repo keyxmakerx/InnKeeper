@@ -6,9 +6,10 @@ use inn_protocol::{
     ToolDefinition,
 };
 use inn_providers::{
-    Caller, Chat, Decisions, Service, chat_call, choices_fit, decide_call, decision_fits, failure,
-    keeps_record, models_call, parse_models, picture_call, picture_fits, picture_words,
-    read_choices, read_decisions, read_picture, record_call, setup_fits,
+    Caller, Chance, Chat, ComfyJob, Decisions, Heard, Service, chat_call, choices_fit, decide_call,
+    decision_fits, failure, keeps_record, models_call, parse_models, picture_call, picture_fits,
+    picture_words, read_choices, read_decisions, read_picture, read_workflow, record_call,
+    setup_fits, workflow_writes,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
@@ -147,6 +148,83 @@ pub fn ask_for_record(service: &str) -> Result<Option<String>, JsValue> {
 #[wasm_bindgen(js_name = keepsRecord)]
 pub fn record_is_kept(status: u16, body: &[u8]) -> bool {
     keeps_record(status, body)
+}
+
+/// Finds the places in a pasted workflow for ComfyUI. Nothing if it is none.
+#[wasm_bindgen(js_name = readWorkflow)]
+pub fn read_pasted_workflow(graph: &str) -> Result<Option<String>, JsValue> {
+    read_workflow(graph).as_ref().map(write).transpose()
+}
+
+/// Whether the service has a workflow that seems to save the picture on the way.
+#[wasm_bindgen(js_name = workflowWrites)]
+pub fn workflow_saves(service: &str) -> Result<bool, JsValue> {
+    let setup = read::<PictureService>(service)?.picture_setup;
+    Ok(setup.as_ref().is_some_and(workflow_writes))
+}
+
+/// One picture from ComfyUI. See `ComfyJob` for the order of things.
+#[wasm_bindgen]
+pub struct PictureJob(ComfyJob);
+
+#[wasm_bindgen]
+impl PictureJob {
+    /// `job` and `client` are new random ids, and `seed` a random number.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        service: &str,
+        picture: &str,
+        job: &str,
+        client: &str,
+        seed: u32,
+    ) -> Result<Self, JsValue> {
+        let bad = || JsValue::from_str("bad_input");
+        let (from, picture): (PictureService, Picture) = (read(service)?, read(picture)?);
+        let setup = from.picture_setup.unwrap_or_default();
+        if !picture_fits(&picture) || !setup_fits(&setup) {
+            return Err(bad());
+        }
+        let chance = Chance {
+            job: job.parse().map_err(|_| bad())?,
+            client: client.parse().map_err(|_| bad())?,
+            seed,
+        };
+        ComfyJob::new(&from.service, &setup, &picture, chance, Caller::Browser)
+            .map(Self)
+            .ok_or_else(bad)
+    }
+
+    pub fn socket(&self) -> Result<String, JsValue> {
+        write(&self.0.socket())
+    }
+
+    pub fn start(&self) -> Result<String, JsValue> {
+        write(&self.0.start())
+    }
+
+    /// Each is one request.
+    pub fn stop(&self) -> Result<Vec<String>, JsValue> {
+        self.0.stop().iter().map(write).collect()
+    }
+
+    pub fn forget(&self) -> Result<Vec<String>, JsValue> {
+        self.0.forget().iter().map(write).collect()
+    }
+
+    /// What a text message says about the job: 0 nothing, 1 that it runs, 2 that
+    /// it is over.
+    pub fn hear(&mut self, message: &str) -> u8 {
+        match self.0.hear(message) {
+            Heard::Nothing => 0,
+            Heard::Began | Heard::Sending => 1,
+            Heard::Over => 2,
+        }
+    }
+
+    /// The picture without anything else, if this message holds it.
+    pub fn see(&self, message: &[u8]) -> Option<Vec<u8>> {
+        self.0.see(message).and_then(inn_picture::clean)
+    }
 }
 
 /// The `error` event for a refused request.

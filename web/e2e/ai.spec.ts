@@ -1,12 +1,19 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
+import { FakeComfy, WORKFLOW } from "../src/app/ai/comfy.fake";
 import type {} from "./ai/main";
 import { expectAccessible, open, sizes } from "./gallery/checks";
 
 // What only a real browser shows: the content policy, and the rules for calls
 // from a page to another address.
 test.use({ baseURL: "http://localhost:8092" });
+
+/** One grey dot. */
+const DOT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 let server: Server;
 let address: string;
@@ -16,6 +23,7 @@ let keys: Set<string | undefined>;
 let cookies: Set<string | undefined>;
 /** Whether the picture program writes descriptions down. */
 let notes: boolean;
+let comfy: FakeComfy;
 
 test.beforeEach(async () => {
   welcome = "http://localhost:8092";
@@ -23,6 +31,7 @@ test.beforeEach(async () => {
   keys = new Set();
   cookies = new Set();
   notes = true;
+  comfy = new FakeComfy(DOT, (origin) => origin === welcome);
   server = createServer((request, response) => {
     // Ollama and its like answer only the addresses they were told about.
     if (request.headers.origin !== welcome) {
@@ -46,6 +55,12 @@ test.beforeEach(async () => {
     }
     if (request.url === "/sdapi/v1/sd-models") {
       response.end("[]");
+      return;
+    }
+    if (request.url?.startsWith("/api/")) {
+      let body = "";
+      request.on("data", (piece) => (body += piece));
+      request.on("end", () => response.end(comfy.answer(request.url!, body)));
       return;
     }
     if (request.url === "/sdapi/v1/cmd-flags") {
@@ -216,6 +231,67 @@ test("a picture program that writes things down is told apart", async ({ page })
   await expect(service.getByLabel("Steps")).toHaveValue("150");
   // It writes nothing, so it is no default for stories.
   await expect(page.getByLabel("Default model")).toHaveCount(0);
+});
+
+test("ComfyUI is set up with a workflow and sends its picture over a socket", async ({ page }) => {
+  comfy.listen(server);
+  const problems = await openPage(page);
+  await page.getByRole("button", { name: "Add a service" }).click();
+  await page.getByLabel("Service", { exact: true }).selectOption("ComfyUI");
+  await expect(page.getByText(`--enable-cors-header ${welcome}`)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Key" })).toHaveCount(0);
+  await page.getByLabel("Address").fill(address);
+  await page.getByRole("button", { name: "Connect" }).click();
+  const service = page.getByRole("article", { name: "ComfyUI" });
+  await service.getByRole("button", { name: "Test" }).click();
+  await expect(service).toContainText("Now paste a workflow");
+
+  await service.getByRole("button", { name: "Set up" }).click();
+  const workflow = service.getByLabel("Workflow", { exact: true });
+  await workflow.fill('{"nodes":[],"links":[]}');
+  await workflow.blur();
+  await expect(service).toContainText("This cannot be used");
+  await workflow.fill(WORKFLOW);
+  await workflow.blur();
+  const goes = service.getByLabel("The description goes to");
+  await expect(goes.locator("option:checked")).toHaveText("Good: text (a cat)");
+  await expect(service.getByLabel("What to leave out goes to").locator("option:checked")).toHaveText(
+    "Bad: text (blur)",
+  );
+  await service.getByLabel("Seed").selectOption("As in the workflow");
+  await expectAccessible(page);
+  await page.reload();
+  await service.getByRole("button", { name: "Set up" }).click();
+  await expect(goes.locator("option:checked")).toHaveText("Good: text (a cat)");
+  await expect(service.getByLabel("Seed").locator("option:checked")).toHaveText("As in the workflow");
+  expect(problems).toEqual([]);
+
+  // The policy of the page lets the socket through.
+  const saved = await page.evaluate(() => sessionStorage.getItem("records")!);
+  const made = (stay: boolean) =>
+    page.evaluate(
+      async ([saved, stay]) => {
+        const items = JSON.parse(saved as string) as [string, { content: { models?: object[] } }][];
+        const mine = items.map(([, { content }]) => content).find(({ models }) => models) as never as {
+          id: string;
+          models: { picture_setup: object }[];
+        };
+        const own = { ...mine, model: "workflow", picture_setup: mine.models[0]!.picture_setup };
+        const picture = { description: "A lamp", shape: "wide" } as const;
+        const asked = window.ai.makePicture({ own } as never, picture, [{ own: mine.id }]);
+        return stay ? [(await asked).type, (await asked).size] : [];
+      },
+      [saved, stay] as const,
+    );
+  expect(await made(true)).toEqual(["image/png", DOT.length]);
+  await expect.poll(() => comfy.history.size).toBe(0);
+
+  // Closing the page stops a job.
+  comfy.mood = "hangs";
+  await made(false);
+  await expect.poll(() => comfy.running).toBeDefined();
+  await page.goto("about:blank");
+  await expect.poll(() => comfy.running).toBeUndefined();
 });
 
 test("a key stays with the address it was entered for", async ({ page }) => {

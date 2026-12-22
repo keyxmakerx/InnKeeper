@@ -11,7 +11,7 @@ use inn_protocol::{Picture, PictureSetup, PictureShape, ProviderKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Caller, HttpCall, Method, Service};
+use crate::{Caller, HttpCall, Method, Service, comfy::workflow_fits};
 
 const MAX_DESCRIPTION_BYTES: usize = 24_000;
 const MAX_UNWANTED_BYTES: usize = 4_000;
@@ -39,10 +39,12 @@ pub fn setup_fits(setup: &PictureSetup) -> bool {
         && setup
             .guidance
             .is_none_or(|guidance| (0.0..=30.0).contains(&guidance))
+        && setup.workflow.as_ref().is_none_or(workflow_fits)
 }
 
 /// The request for one picture. The only place that builds one, so the words
-/// about adults are in all of them. `None` if the service makes no pictures.
+/// about adults are in all of them, except for ComfyUI: see [`ComfyJob`](crate::ComfyJob).
+/// `None` if the service makes no pictures this way.
 pub fn picture_call(
     service: &Service,
     setup: &PictureSetup,
@@ -53,7 +55,7 @@ pub fn picture_call(
     let (path, body) = match service.kind {
         ProviderKind::OpenaiCompatible => ("/images/generations", openai(service, setup, words)),
         ProviderKind::Automatic1111 => ("/sdapi/v1/txt2img", automatic1111(setup, words)),
-        ProviderKind::Anthropic | ProviderKind::Gemini => return None,
+        ProviderKind::Anthropic | ProviderKind::Gemini | ProviderKind::Comfyui => return None,
     };
     let mut headers = service.headers(caller);
     headers.push(("content-type", "application/json".to_owned().into()));
@@ -65,11 +67,11 @@ pub fn picture_call(
     })
 }
 
-struct Words {
+pub(crate) struct Words {
     description: String,
     unwanted: String,
-    shape: PictureShape,
-    seed: Option<u32>,
+    pub shape: PictureShape,
+    pub seed: Option<u32>,
     /// Ours, for the end of the description.
     fixed: &'static str,
     /// Ours, for the end of what is unwanted.
@@ -77,7 +79,7 @@ struct Words {
 }
 
 impl Words {
-    fn of(picture: &Picture) -> Self {
+    pub fn of(picture: &Picture) -> Self {
         Self {
             description: plain(picture.description.expose()),
             unwanted: plain(picture.unwanted.expose()),
@@ -89,6 +91,30 @@ impl Words {
             } else {
                 NEVER_INTIMATE
             },
+        }
+    }
+
+    /// The description, for services that have a field for what is unwanted. Ours
+    /// is on a line of its own: AUTOMATIC1111 drops the rest of one after a `#`.
+    pub fn with_fixed(&self) -> String {
+        format!("{}\n{}", self.description, self.fixed)
+    }
+
+    /// The description and what is unwanted, for services with one field.
+    pub fn in_one(&self) -> String {
+        match self.unwanted.as_str() {
+            "" => self.with_fixed(),
+            unwanted => format!(
+                "{}\nNot in the picture: {unwanted}\n{}",
+                self.description, self.fixed
+            ),
+        }
+    }
+
+    pub fn all_unwanted(&self) -> String {
+        match self.unwanted.as_str() {
+            "" => self.never.to_owned(),
+            unwanted => format!("{unwanted}\n{}", self.never),
         }
     }
 }
@@ -129,15 +155,7 @@ fn plain(text: &str) -> String {
 }
 
 fn openai(service: &Service, setup: &PictureSetup, words: Words) -> Value {
-    let mut prompt = words.description;
-    // There is no field for it.
-    if !words.unwanted.is_empty() {
-        prompt.push_str("\nNot in the picture: ");
-        prompt.push_str(&words.unwanted);
-    }
-    prompt.push('\n');
-    prompt.push_str(words.fixed);
-    let mut body = json!({ "model": service.model.expose(), "prompt": prompt, "n": 1 });
+    let mut body = json!({ "model": service.model.expose(), "prompt": words.in_one(), "n": 1 });
 
     if service.is_at("openrouter.ai") {
         body["aspect_ratio"] = match words.shape {
@@ -175,16 +193,10 @@ fn openai(service: &Service, setup: &PictureSetup, words: Words) -> Value {
 /// Only what describes the picture. `alwayson_scripts`, `script_name` and
 /// `override_settings` could change the program.
 fn automatic1111(setup: &PictureSetup, words: Words) -> Value {
-    // On a line of its own: the program drops the rest of a line after a `#`.
-    let prompt = format!("{}\n{}", words.description, words.fixed);
-    let negative = match words.unwanted.as_str() {
-        "" => words.never.to_owned(),
-        unwanted => format!("{unwanted}\n{}", words.never),
-    };
     let (width, height) = size(setup.side, words.shape);
     let mut body = json!({
-        "prompt": prompt,
-        "negative_prompt": negative,
+        "prompt": words.with_fixed(),
+        "negative_prompt": words.all_unwanted(),
         "width": width,
         "height": height,
         "seed": words.seed.map_or(-1, i64::from),
@@ -203,7 +215,7 @@ fn automatic1111(setup: &PictureSetup, words: Words) -> Value {
 }
 
 /// About as many pixels as the square, in steps that every model takes.
-fn size(side: u32, shape: PictureShape) -> (u32, u32) {
+pub(crate) fn size(side: u32, shape: PictureShape) -> (u32, u32) {
     let (short, long) = (side / 16 * 13, side / 16 * 19);
     match shape {
         PictureShape::Square => (side, side),
@@ -264,7 +276,7 @@ pub fn read_picture(kind: ProviderKind, mut body: Vec<u8>) -> Option<Vec<u8>> {
             let answer: Images = serde_json::from_slice(&body).ok()?;
             *answer.images.first()?
         }
-        ProviderKind::Anthropic | ProviderKind::Gemini => return None,
+        ProviderKind::Anthropic | ProviderKind::Gemini | ProviderKind::Comfyui => return None,
     };
     // Some programs write it the way a web page does.
     let text = match text.strip_prefix("data:") {
@@ -297,7 +309,7 @@ fn unpack(body: &mut Vec<u8>, start: usize, end: usize) -> Option<()> {
     Some(())
 }
 
-fn is_picture(data: &[u8]) -> bool {
+pub(crate) fn is_picture(data: &[u8]) -> bool {
     data.starts_with(b"\x89PNG\r\n\x1a\n")
         || data.starts_with(&[0xff, 0xd8, 0xff])
         || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP"))
@@ -490,6 +502,7 @@ mod tests {
                 side,
                 steps,
                 guidance,
+                workflow: None,
             })
         };
         assert!(setup(512, Some(4), Some(1.0)) && setup(1024, None, None));

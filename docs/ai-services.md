@@ -169,6 +169,7 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
 | [OpenAI](https://developers.openai.com/api/reference/resources/images/methods/generate) | `POST /images/generations` | Refuses `response_format`. Keeps requests for up to 30 days to look for abuse, unless the account has another agreement |
 | [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) | The same, with `aspect_ratio` and `provider` | Without `response_format: "b64_json"` it may store the picture and send its address. We send `zdr`, but nobody has seen it work for pictures, so no screen may promise it |
 | stable-diffusion.cpp, LocalAI and others | The same, with `size` | |
+| [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) | `POST /api/prompt`, and the picture over `/ws` | See "ComfyUI" below |
 | [AUTOMATIC1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/API), KoboldCpp, stable-diffusion.cpp | `POST /sdapi/v1/txt2img`, a service kind of its own | See below |
 
 - **`picture_call` is the only place that builds a request.** It puts our words about
@@ -200,6 +201,38 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
   with four requests who reads nothing adds 25 MB to the server, 31 such users 145 MB.
 - `picture_allowances` holds how many a user may ask for in a day. A picture counts
   unless the service refused it.
+
+### ComfyUI
+
+Read in its source code on 22 December 2026 (`server.py`, `execution.py`, `main.py`,
+`custom_nodes/websocket_image_save.py`). Tested only against pretend ones. A page served
+over https that opens a socket to a program on the same computer was not tried.
+
+- **Whoever runs it pastes a workflow** in the format of "Export (API)". `read_workflow`
+  guesses where description, size and seed go, and a person can change that.
+- **The workflow is cut down to what the picture needs.** We follow the inputs back from
+  the first `SaveImageWebsocket`, or else the first `SaveImage` or `PreviewImage`, which is
+  turned into one. That node sends the picture over the socket and writes no file. Other
+  outputs are gone. A node in the middle with "save" or "preview" in its name counts as
+  `keeps_record`. We cannot see what nodes by others really do.
+- Values are set in the parsed JSON and never pasted into its text.
+- **Previews arrive in the same form as the picture.** Only what comes while our output
+  node runs is taken.
+- **ComfyUI has no sign-in and lists every job with its description.** So `ComfyJob` has
+  `stop` and `forget`, which name our own job, and both callers use them after success, an
+  error, a timeout and a closed page. An entry enters the history only once the job is
+  over, so we wait for that. One can stay behind if our server stops, or if a page closes
+  while its job runs.
+- Each job has a new random `client_id`. Without one, its messages go to everyone.
+- ComfyUI may keep the last description in its memory. The switch `forget` clears that, and
+  the loaded model with it.
+- The relay opens the socket with the same `reqwest` client as everything else, so no
+  redirect is followed. `tokio-tungstenite` only reads the messages. It can write them to
+  the log at the level TRACE, and ours is fixed at INFO.
+- The page's policy lists `ws:` beside `http:` for this computer, and beside every address
+  in `INNKEEPER_EXTRA_AI_ORIGINS`. A browser can send no key with a socket.
+- `--enable-cors-header` without an address lets every website read the list. With one,
+  other websites can still start jobs, but see nothing of them.
 
 ## Privacy switches
 

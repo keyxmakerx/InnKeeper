@@ -154,10 +154,10 @@ impl ReplyParser {
             return;
         }
         match self.kind {
-            // The second takes no chats, see `ProviderKind::serves`.
-            ProviderKind::OpenaiCompatible | ProviderKind::Automatic1111 => {
-                self.openai(&value, data.len(), events)
-            }
+            // The others take no chats, see `ProviderKind::serves`.
+            ProviderKind::OpenaiCompatible
+            | ProviderKind::Automatic1111
+            | ProviderKind::Comfyui => self.openai(&value, data.len(), events),
             ProviderKind::Anthropic => self.anthropic(&value, events),
             ProviderKind::Gemini => self.gemini(&value, events),
         }

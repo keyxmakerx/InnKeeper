@@ -13,7 +13,9 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Inn, User, inn,
+    Inn, User,
+    comfy::{self, Mood, workflow},
+    inn,
     service::{self, offer, offer_for, picture_body, request_to},
     user,
 };
@@ -285,4 +287,97 @@ async fn an_allowance_counts_pictures_and_other_requests_are_refused() {
     let response = inn.app.clone().oneshot(empty).await.unwrap();
     assert_eq!(response.status(), 400);
     assert_eq!(fake.received().len(), 3);
+}
+
+/// Waits until the pretend ComfyUI holds nothing anymore.
+async fn cleaned(comfy: &comfy::Comfy) {
+    timeout(Duration::from_secs(5), async {
+        while !comfy.is_clean() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("something was left behind");
+}
+
+#[tokio::test]
+async fn comfyui_sends_the_finished_picture_and_keeps_nothing() {
+    let inn = inn(false).await;
+    let most: Vec<u8> = PNG.iter().copied().cycle().take(18_000_000).collect();
+    let more: Vec<u8> = PNG.iter().copied().cycle().take(19_000_000).collect();
+    let failed = RelayErrorCode::ServiceFailed;
+    for (mood, picture, expected, count) in [
+        (Mood::Works, PNG, Ok(PNG.to_vec()), 1),
+        (Mood::Works, &most, Ok(most.clone()), 1),
+        (Mood::Works, &more, Err(failed), 1),
+        (
+            Mood::Works,
+            b"<html>",
+            Ok(b"\x89PNG\r\n\x1a\n the second of two".to_vec()),
+            1,
+        ),
+        (Mood::Breaks, PNG, Err(failed), 1),
+        (Mood::Refuses, PNG, Err(failed), 0),
+    ] {
+        let user = &user(&inn).await;
+        let comfy = comfy::start(mood, picture).await;
+        let model = comfy::offer(&inn, &comfy.address, &workflow()).await;
+        assert!(make(&inn, user, &model).await == expected, "{mood:?}");
+        assert_eq!(counted(&inn, user).await, count, "{mood:?}");
+        cleaned(&comfy).await;
+        let sent = comfy.bodies().pop().unwrap();
+        let text = sent["prompt"]["7"]["inputs"]["text"].as_str().unwrap();
+        assert!(text.starts_with("A lamp\n") && text.contains("adult"));
+        assert_eq!(sent["prompt"]["5"]["inputs"]["width"], 1216);
+        assert!(!sent.to_string().contains(&user.id.to_string()));
+    }
+}
+
+#[tokio::test]
+async fn hanging_up_stops_and_deletes_a_job_at_comfyui() {
+    let inn = inn(false).await;
+    for mood in [Mood::Hangs, Mood::Busy] {
+        let user = &user(&inn).await;
+        let comfy = comfy::start(mood, PNG).await;
+        let model = comfy::offer(&inn, &comfy.address, &workflow()).await;
+        let response = send(&inn, user, &model).await;
+        timeout(Duration::from_secs(5), async {
+            while comfy.is_clean() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("nothing arrived there");
+        drop(response);
+        cleaned(&comfy).await;
+        // The next one need not wait for that.
+        assert_eq!(send(&inn, user, &model).await.status(), 200);
+    }
+}
+
+#[tokio::test]
+async fn a_workflow_that_saves_on_the_way_gets_no_description() {
+    let inn = inn(false).await;
+    let user = &user(&inn).await;
+    let comfy = comfy::start(Mood::Works, PNG).await;
+    let mut saves = workflow();
+    saves["8"]["class_type"] = "Image Save".into();
+    let model = comfy::offer(&inn, &comfy.address, &saves).await;
+    let refused = Err(RelayErrorCode::KeepsRecord);
+    assert_eq!(make(&inn, user, &model).await, refused);
+    assert_eq!((comfy.bodies().len(), counted(&inn, user).await), (0, 0));
+
+    // No workflow, and something else than ComfyUI.
+    let model = offer_pictures(&inn, ProviderKind::Comfyui, &comfy.address).await;
+    assert_eq!(send(&inn, user, &model).await.status(), 400);
+    for (status, body, code) in [
+        (200, "{}", RelayErrorCode::ServiceFailed),
+        (302, "http://127.0.0.1:9/", RelayErrorCode::ServiceFailed),
+        (401, "", RelayErrorCode::BadCredentials),
+    ] {
+        let fake = service::start(status, body.into()).await;
+        let model = comfy::offer(&inn, &fake.address, &workflow()).await;
+        assert_eq!(make(&inn, user, &model).await, Err(code));
+        assert_eq!(fake.received().len(), 1);
+    }
 }

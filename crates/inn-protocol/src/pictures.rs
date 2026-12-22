@@ -68,7 +68,7 @@ pub struct PictureFailed {
 
 /// How a program at home makes its pictures. Online services decide this
 /// themselves.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct PictureSetup {
     /// The side of a square picture: 512, 768 or 1024. The others have about as
@@ -78,6 +78,42 @@ pub struct PictureSetup {
     pub steps: Option<u32>,
     /// How closely it follows the description. 0 to 30.
     pub guidance: Option<f32>,
+    /// ComfyUI makes nothing without one. It decides about steps and guidance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow: Option<Workflow>,
+}
+
+/// How ComfyUI makes a picture, pasted by whoever runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Workflow {
+    /// As ComfyUI exports it for its API. At most 128 KB.
+    #[ts(as = "String")]
+    pub graph: Private<String>,
+    pub description: Place,
+    /// Without it, what is unwanted joins the description.
+    #[serde(default)]
+    pub unwanted: Option<Place>,
+    /// Without them, every picture has the size in the workflow.
+    #[serde(default)]
+    pub width: Option<Place>,
+    #[serde(default)]
+    pub height: Option<Place>,
+    #[serde(default)]
+    pub seed: Option<Place>,
+    /// Clears ComfyUI's memory after each picture. It then has to load the model
+    /// again for the next one.
+    #[serde(default)]
+    pub forget: bool,
+}
+
+/// One value in a workflow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Place {
+    pub node: String,
+    pub input: String,
 }
 
 impl Default for PictureSetup {
@@ -86,6 +122,37 @@ impl Default for PictureSetup {
             side: 1024,
             steps: None,
             guidance: None,
+            workflow: None,
         }
     }
+}
+
+/// `POST /admin/api/services/workflow`, answered with [`WorkflowParts`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReadWorkflow {
+    #[ts(as = "String")]
+    pub graph: Private<String>,
+}
+
+/// What to show to whoever has pasted a workflow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorkflowParts {
+    pub texts: Vec<OpenPlace>,
+    pub numbers: Vec<OpenPlace>,
+    /// Our best guess, to be checked by a person. `None` if nothing takes text.
+    pub guess: Option<Workflow>,
+    /// It seems to write the picture to a disk on the way.
+    pub writes: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OpenPlace {
+    pub place: Place,
+    /// Such as `Positive prompt: text`. The names come from the workflow.
+    pub label: String,
+    /// What stands there now, to tell two apart.
+    pub now: String,
 }

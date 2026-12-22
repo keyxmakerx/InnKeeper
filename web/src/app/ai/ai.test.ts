@@ -6,6 +6,8 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { OfferedModel } from "../../protocol/OfferedModel";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 import { initSync } from "../../wasm/inn_wasm";
+import { FakeComfy, WORKFLOW } from "./comfy.fake";
+import { readWorkflow } from "./own";
 import { isOurs } from "./service";
 import {
   AiError,
@@ -223,6 +225,62 @@ test("a picture comes from a program of the user's own, once it writes nothing d
   flags = undefined;
   await makePicture(target, lamp, readers);
   expect(seen).toHaveLength(4);
+});
+
+test("a picture comes from the user's own ComfyUI, which keeps nothing of it", async () => {
+  const comfy = new FakeComfy(HIDDEN);
+  const address = await serve(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    const answer = comfy.answer(request.url!, body);
+    response.writeHead(answer ? 200 : 404).end(answer);
+  });
+  comfy.listen(server!);
+  const parts = await readWorkflow(WORKFLOW);
+  expect(parts?.texts.map(({ label }) => label)).toEqual(["Bad: text", "Good: text"]);
+  expect(await readWorkflow('{"nodes":[]}')).toBeUndefined();
+
+  const setup = { side: 1024, steps: null, guidance: null };
+  const bare = { own: { ...own(address, "comfyui"), key: null, picture_setup: setup } };
+  const readers = [readerOf(bare)];
+  expect(await problem(makePicture(bare, lamp, readers))).toEqual(["needs_workflow", null]);
+  expect(await problem(makePicture(bare, lamp, []))).toEqual(["not_agreed", null]);
+  const withFlow = (graph: string) => ({
+    own: { ...bare.own, picture_setup: { ...setup, workflow: { ...parts!.guess!, graph } } },
+  });
+  const saves = withFlow(WORKFLOW.replace("VAEDecode", "Image Save"));
+  expect(await problem(makePicture(saves, lamp, readers))).toEqual(["keeps_record", null]);
+  expect(comfy.seen).toEqual([]);
+
+  const target = withFlow(WORKFLOW);
+  const file = await makePicture(target, lamp, readers);
+  expect(Buffer.from(await file.arrayBuffer()).equals(DOT)).toBe(true);
+  const cleaned = () => vi.waitFor(() => {
+    expect(comfy.running).toBeUndefined();
+    expect(comfy.history.size).toBe(0);
+    expect(comfy.seen.at(-1)![0]).toBe("/api/history");
+  });
+  await cleaned();
+  expect(comfy.seen.map(([path]) => path.split("?")[0])).toEqual([
+    "/ws",
+    "/api/prompt",
+    "/api/history",
+  ]);
+  const sent = comfy.seen[1]![1] as { prompt: Record<string, { inputs: Record<string, unknown> }> };
+  expect(sent.prompt["7"]!.inputs.text).toMatch(/^A lamp\n.*adult/);
+  expect(sent.prompt["5"]!.inputs).toEqual({ width: 1216, height: 832 });
+
+  comfy.mood = "breaks";
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["bad_picture", null]);
+  await cleaned();
+
+  comfy.mood = "hangs";
+  const stop = new AbortController();
+  const waiting = makePicture(target, lamp, readers, { signal: stop.signal }).catch(String);
+  await vi.waitFor(() => expect(comfy.running).toBeDefined());
+  stop.abort("stopped");
+  expect(await waiting).toBe("stopped");
+  await cleaned();
 });
 
 test("a picture from a model the admin offers arrives in frames", async () => {
