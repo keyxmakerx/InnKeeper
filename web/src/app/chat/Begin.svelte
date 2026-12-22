@@ -2,14 +2,16 @@
   import { onDestroy, untrack } from "svelte";
   import type { Piece } from "../../protocol/Piece";
   import type { Scene } from "../../protocol/Scene";
+  import Banner from "../../ui/Banner.svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import OptionCards from "../../ui/OptionCards.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Portrait from "../../ui/Portrait.svelte";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
-  import { beginFrom, draftsOf } from "./begin";
+  import { beginFrom, draftsOf, copyPicture } from "./begin";
   import { Pictures } from "./pictures.svelte";
 
   let { data, scene: id }: { data: Data; scene: string } = $props();
@@ -83,6 +85,14 @@
       const pieces = new Map(cast.map((one) => [one.id, one]));
       const made = beginFrom(scene, played, chosen, pieces);
       await data.saveAll(draftsOf(made));
+      // The story begins with the scene's picture. It is worth a short wait, not a long one.
+      if (scene.picture) {
+        const wait = new AbortController();
+        const waited = new Promise((resolve) => setTimeout(resolve, 4000));
+        await Promise.race([copyPicture(data, scene.picture, made.roleplay, wait.signal), waited]);
+        // From here on the story's own page saves it.
+        wait.abort();
+      }
       // Whoever has left meanwhile stays where they are. The story is in their list.
       if (!closed) location.hash = address.play(made.roleplay.id);
     } catch {
@@ -92,6 +102,8 @@
     }
   }
 
+  /** As many faces as the page shows before the story has begun. */
+  const MOST = 12;
   const LINE = 160;
   function start(text: string): string {
     const line = text.trim().replace(/\s+/g, " ");
@@ -105,36 +117,31 @@
 {:then}
   {#if scene}
     <div class="begin">
-      <header>
-        <h1>{scene.name}</h1>
-        {#if scene.summary}<p>{scene.summary}</p>{/if}
-      </header>
-      {#if pictures.src(scene.picture)}<img src={pictures.src(scene.picture)} alt="" />{/if}
+      <Banner title={scene.name} line={scene.summary} src={pictures.src(scene.picture)} />
       {#if cast.length}
-        <section aria-labelledby="cast">
-          <h2 id="cast">Who you will meet</h2>
+        <Panel title="Who you will meet" icon="people">
           <ul>
-            {#each cast as one (one.id)}
+            {#each cast.slice(0, MOST) as one (one.id)}
               <li>
                 <Portrait
                   name={one.name}
                   src={pictures.src(one.picture)}
                   accent={one.accent ?? undefined}
-                  size="small"
+                  size="full"
                 />
-                <span><strong>{one.name}</strong><br />{one.summary}</span>
+                <strong>{one.name}</strong>
+                <span>{one.summary}</span>
               </li>
             {/each}
           </ul>
-        </section>
+          {#if cast.length > MOST}<p class="more">And {cast.length - MOST} more.</p>{/if}
+        </Panel>
       {/if}
-      <section aria-labelledby="who">
-        <h2 id="who">Who you are</h2>
+      <Panel title="Who you are" icon="person">
         <PersonaPicker {personas} bind:value={persona} onadd={add} />
-      </section>
+      </Panel>
       {#if scene.openings.length > 1}
-        <section aria-labelledby="opening">
-          <h2 id="opening">How it begins</h2>
+        <Panel title="How it begins" icon="door">
           <OptionCards
             label="How it begins"
             options={scene.openings.map(({ id, title, text }, index) => ({
@@ -144,11 +151,12 @@
             }))}
             bind:value={opening}
           />
-        </section>
+        </Panel>
       {/if}
       {#if failed}<Notice look="problem">The story could not be saved. Try again.</Notice>{/if}
-      <div>
-        <Button look="main" {busy} disabled={!persona} onclick={begin}>Begin the story</Button>
+      <div class="go">
+        <Button look="main" icon="play" {busy} disabled={!persona} onclick={begin}>Begin the story</Button>
+        {#if !persona}<span>Say who you are first.</span>{/if}
       </div>
     </div>
   {:else if !closed}
@@ -173,31 +181,46 @@
 {/await}
 
 <style>
-  .begin,
-  section,
-  header {
-    display: grid;
-    gap: 12px;
-  }
   .begin {
-    gap: 30px;
-    max-width: 760px;
-  }
-  img {
-    width: 100%;
-    aspect-ratio: 16 / 7;
-    border-radius: 4px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    max-width: 900px;
   }
   ul {
     display: grid;
-    gap: 12px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 20px 18px;
   }
   li {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  strong {
+    margin-top: 8px;
+    font: 700 18px/1.12 var(--head);
+  }
+  li span,
+  .more,
+  .go span {
+    color: var(--mut);
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .go {
     display: flex;
-    gap: 12px;
+    flex-wrap: wrap;
     align-items: center;
+    gap: 8px 14px;
+    margin-top: 4px;
+  }
+  @media (max-width: 640px) {
+    ul {
+      grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+      gap: 16px 12px;
+    }
   }
 </style>

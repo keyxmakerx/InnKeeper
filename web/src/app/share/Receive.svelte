@@ -202,7 +202,7 @@
     {#if one?.taken}<Notice>You have kept it before. Keeping it again makes another copy.</Notice>{/if}
     {#if share.play}
       <section>
-        <h2>Who are you in this story?</h2>
+        <h2>Who you are</h2>
         <PersonaPicker {personas} bind:value={persona} onadd={addPersona} />
       </section>
     {/if}
@@ -219,7 +219,7 @@
     </section>
   {:else}
     <div class="parcel">
-      <div class="arch" aria-hidden="true">
+      <div class="arch unlit" aria-hidden="true">
         <Icon name={failed ? "warning" : step === "ask" ? "lock" : "unlock"} size={44} />
       </div>
       {#if failed}
@@ -341,7 +341,6 @@
     height: 180px;
     border: 4px solid var(--brass);
     border-radius: 100px 100px 5px 5px;
-    background: var(--wine);
     color: var(--lamplight);
   }
   h1 {

@@ -49,7 +49,11 @@
 
   {#if Stories}<SearchStories data={inside.data} bind:searching><Stories {...inside} /></SearchStories>{/if}
 
-  <!-- Beside what was found they would look like more of it. -->
+  <!-- Beside what was found, the rest would look like more of it. -->
+  {#if screens.bring && !searching}
+    <div><Button icon="scroll" href={address.bring}>Bring in a chat from SillyTavern</Button></div>
+  {/if}
+
   {#if Examples && !searching}
     <section aria-labelledby="examples">
       <h2 id="examples">Stories to try</h2>

@@ -5,6 +5,7 @@
   import type { Scene } from "../../../protocol/Scene";
   import Button from "../../../ui/Button.svelte";
   import CharacterCard from "../../../ui/CharacterCard.svelte";
+  import Empty from "../../../ui/Empty.svelte";
   import KindBadge from "../../../ui/KindBadge.svelte";
   import LongList from "../../../ui/LongList.svelte";
   import Notice from "../../../ui/Notice.svelte";
@@ -92,6 +93,8 @@
     { characters: shelf.characters, you: shelf.personas, lore: shelf.lore, scenes: shelf.scenes, kinds }[part]
       .length,
   );
+  /** Nothing of this sort at all: the buttons that make one stand where the list will be. */
+  const bare = $derived(!shelf.opening && !total);
   const names = { characters: "characters", you: "whom you play", lore: "lore", scenes: "scenes", kinds: "your kinds" };
 
   // As tall as a card gets at this width: its arch, then two lines each for the
@@ -222,12 +225,12 @@
           bind:value={() => tagged, (value) => (tag = value ?? "")}
         />
       {/if}
-      <Button icon="add" onclick={() => make("character")}>New character</Button>
+      {#if !bare}<Button icon="add" onclick={() => make("character")}>New character</Button>{/if}
     </div>
   {:else if part === "you"}
     <div class="filter">
       <p class="about">Whom you play. Pick one of them when a story begins.</p>
-      <Button icon="add" onclick={() => make("persona")}>Somebody new</Button>
+      {#if !bare}<Button icon="add" onclick={() => make("persona")}>Somebody new</Button>{/if}
     </div>
   {:else if part === "lore"}
     <div class="filter">
@@ -242,7 +245,7 @@
         />
         {#if inBook}<Button icon="book" onclick={() => (opened = inBook)}>Open the lorebook</Button>{/if}
       {/if}
-      <Button icon="add" onclick={() => make("lorebook")}>New lorebook</Button>
+      {#if !bare}<Button icon="add" onclick={() => make("lorebook")}>New lorebook</Button>{/if}
     </div>
   {/if}
 
@@ -252,7 +255,7 @@
         A kind says what a new thing of its sort looks like and starts with, such as a spell with its
         cost. Places, groups, things, events and rules are there already.
       </p>
-      <Button icon="add" onclick={() => (shaping = "new")}>New kind</Button>
+      {#if !bare}<Button icon="add" onclick={() => (shaping = "new")}>New kind</Button>{/if}
     </div>
   {/if}
 
@@ -262,21 +265,38 @@
     {:else if total}{total} in all{/if}
   </p>
 
-  {#if !shelf.opening && !total}
-    <p class="empty">
-      {#if part === "characters"}
-        No characters yet. Make one, or bring in cards from SillyTavern or another program: the
-        pictures or the JSON files.
-      {:else if part === "you"}
-        Nobody yet. You can also make somebody when a story begins.
-      {:else if part === "lore"}
-        No lore yet. Make a lorebook, or bring one in, which SillyTavern calls World Info, as a JSON file.
-      {:else if part === "kinds"}
-        No kinds of your own yet.
-      {:else}
-        No scenes yet. They arrive with the stories you try or copy.
-      {/if}
-    </p>
+  {#if bare}
+    {#if part === "characters"}
+      <Empty
+        icon="people"
+        title="No characters yet."
+        line="Make one, or bring in cards from SillyTavern or another program: the pictures or the JSON files."
+      >
+        <Button look="main" icon="add" onclick={() => make("character")}>New character</Button>
+        <Button icon="share" onclick={() => chooser.click()}>Bring in cards</Button>
+      </Empty>
+    {:else if part === "you"}
+      <Empty icon="person" title="Nobody yet." line="You can also make somebody when a story begins.">
+        <Button look="main" icon="add" onclick={() => make("persona")}>Somebody new</Button>
+      </Empty>
+    {:else if part === "lore"}
+      <Empty
+        icon="book"
+        title="No lore yet."
+        line="Make a lorebook, or bring one in, which SillyTavern calls World Info, as a JSON file."
+      >
+        <Button look="main" icon="add" onclick={() => make("lorebook")}>New lorebook</Button>
+        <Button icon="share" onclick={() => chooser.click()}>Bring in a lorebook</Button>
+      </Empty>
+    {:else if part === "kinds"}
+      <Empty icon="tag" title="No kinds of your own yet.">
+        <Button look="main" icon="add" onclick={() => (shaping = "new")}>New kind</Button>
+      </Empty>
+    {:else}
+      <Empty icon="picture" title="No scenes yet." line="They arrive with the stories you try or copy.">
+        <Button look="main" icon="stories" href={address.start}>Stories to try</Button>
+      </Empty>
+    {/if}
   {:else if part === "characters" || part === "you"}
     <LongList
       label={part === "you" ? "You play" : "Characters"}
@@ -409,9 +429,6 @@
     margin: 0;
     color: var(--mut);
     font-size: 14px;
-  }
-  .empty {
-    max-width: 62ch;
   }
   .card {
     height: 100%;

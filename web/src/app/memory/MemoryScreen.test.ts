@@ -199,3 +199,17 @@ test("nothing is read before the service is allowed", async () => {
   await press("Allow for this story");
   expect(text()).not.toContain("May this AI service");
 });
+
+test("a chat from a file is read once the user says so, and they see what it takes", async () => {
+  const { story, memory } = await show();
+  expect(text()).not.toContain("the chat you brought in");
+  memory.old = { messages: 1200, requests: 40, tokens: 90_000 };
+  await story.trySave([], (now) => ({ ...now, memory: { ...now.memory, skips_imported: true } }));
+  await settle();
+  expect(text()).toMatch(/1.?200 messages too takes about 40 requests and 90.?000 tokens/);
+  const remember = vi.spyOn(memory, "remember");
+  await press("Read the old part too");
+  expect(remember).toHaveBeenCalledOnce();
+  expect(story.saved!.memory.skips_imported).toBe(false);
+  expect(text()).not.toContain("the chat you brought in");
+});

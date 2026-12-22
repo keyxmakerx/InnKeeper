@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ShareInfo } from "../../protocol/ShareInfo";
   import Button from "../../ui/Button.svelte";
+  import Empty from "../../ui/Empty.svelte";
   import Notice from "../../ui/Notice.svelte";
   import { ApiError, type Data } from "../data";
   import type { ShareApi } from "./api";
@@ -63,7 +64,8 @@
       </li>
     {/each}
   </ul>
-{:else if made}<p>None. Open a character, a lorebook or a story to share it with one person.</p>
+{:else if made}
+  <Empty icon="share" title="None." line="Open a character, a lorebook or a story to share it with one person." />
 {:else if !problem}<p role="status">Asking the server…</p>{/if}
 {#if problem}<Notice look="problem">{problem}</Notice>{/if}
 

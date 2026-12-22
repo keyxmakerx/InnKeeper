@@ -1,4 +1,4 @@
-import { EngineError } from "../../engine";
+import { EngineError, estimateTokens } from "../../engine";
 import { RoleplayMemory } from "../../engine/memory";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
 import type { MemoryAsked } from "../../engine/types/MemoryAsked";
@@ -11,6 +11,7 @@ import type { ShownMemory } from "../../engine/types/ShownMemory";
 import type { SkippedRound } from "../../engine/types/SkippedRound";
 import type { Window } from "../../engine/types/Window";
 import type { Audience } from "../../protocol/Audience";
+import type { MemoryUse } from "../../protocol/MemoryUse";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { stream } from "../ai";
@@ -29,6 +30,12 @@ export const MOST_REMEMBERED = 2_000;
 const LEAVE = 4;
 /** Old summaries that are joined after one round, so that it ends. */
 const MOST_JOINED = 3;
+
+/** Rough, for telling the user beforehand: what one request carries of the story, and
+ * what it needs besides, with its answer. */
+const MOST_TEXT = 6_000;
+const EACH_REQUEST = 2_500;
+const EACH_MESSAGE = 10;
 
 interface How {
   on: boolean;
@@ -255,12 +262,31 @@ export class StoryMemory {
     return model !== undefined && mayRead(saved!, model.ref) && this.forgotten() !== undefined;
   }
 
+  /** What the engine needs to say which messages are next. */
+  private settings({ every, skips_imported }: MemoryUse, on: boolean) {
+    return { on, every, leave: LEAVE, begin: skips_imported ? this.imported() : 0 };
+  }
+
+  /** How many messages at the start of the branch came from a file. */
+  private imported(): number {
+    return this.options.story.branch.findLastIndex(({ present }) => present === "unknown") + 1;
+  }
+
+  oldPart(): { messages: number; requests: number; tokens: number } | undefined {
+    const { saved, branch } = this.options.story;
+    if (!saved?.memory.skips_imported) return undefined;
+    const old = branch.slice(0, this.imported()).filter(({ hidden }) => !hidden);
+    if (old.length === 0) return undefined;
+    const words = old.reduce((all, { text }) => all + estimateTokens(text) + EACH_MESSAGE, 0);
+    const requests = Math.ceil(Math.max(old.length / saved.memory.every, words / MOST_TEXT));
+    return { messages: old.length, requests, tokens: Math.ceil((words + requests * EACH_REQUEST) / 1000) * 1000 };
+  }
+
   /** The first of those messages, as many as one round reads. */
   private forgotten(): [from: number, to: number] | undefined {
     const { memory } = this.options.story.saved ?? {};
     if (!memory) return undefined;
-    const { on, every } = memory;
-    const due = this.current()?.due({ on, every, leave: LEAVE }, this.leftOut);
+    const due = this.current()?.due(this.settings(memory, memory.on), this.leftOut);
     return due && due[0] < this.leftOut ? due : undefined;
   }
 
@@ -306,7 +332,7 @@ export class StoryMemory {
       const use = story.saved?.memory;
       if (!use) return;
       const { on, leftOut } = how();
-      const due = this.current()?.due({ on, every: use.every, leave: LEAVE }, leftOut);
+      const due = this.current()?.due(this.settings(use, on), leftOut);
       if (!due) break;
       if (!(await this.isWhole())) return;
       const run = crypto.randomUUID();
