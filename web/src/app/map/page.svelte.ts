@@ -7,6 +7,7 @@ import type { MapLooks } from "../../engine/types/MapLooks";
 import type { MapRefusal } from "../../engine/types/MapRefusal";
 import type { MapStep } from "../../engine/types/MapStep";
 import type { MapWhere } from "../../engine/types/MapWhere";
+import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPoint } from "../../protocol/MapPoint";
 import type { MapTheme } from "../../protocol/MapTheme";
@@ -15,6 +16,7 @@ import type { Piece } from "../../protocol/Piece";
 import { type Laid, ownOf, themeCalled } from "../../ui/ground";
 import { themeFor, themeOf } from "../../ui/map-themes";
 import type { Brush } from "../../ui/map";
+import { Pictures } from "../characters/pictures.svelte";
 import { emptyBook } from "../characters/records";
 import { Story } from "../chat/story.svelte";
 import type { Data, Draft } from "../data";
@@ -34,6 +36,9 @@ const REFUSED: Record<MapRefusal, string> = {
 
 /** One of the many that a brush laid is a thing of its own only once somebody changes it. */
 export type Picked = MapItem | { laid: Laid };
+
+/** So many things of one's own are stored for a story. */
+const MOST_OWN = 60;
 
 /** What a new floor is called. */
 const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
@@ -58,6 +63,7 @@ export class MapPage {
     private readonly data: Data,
     id: string,
   ) {
+    this.pictures = new Pictures(data);
     this.story = new Story(data, id);
     this.maps = new Maps(data, id, {
       settings: () => this.story.saved?.map,
@@ -76,6 +82,7 @@ export class MapPage {
   }
 
   close(): void {
+    this.pictures.close();
     this.maps.close();
     this.story.close();
   }
@@ -345,7 +352,7 @@ export class MapPage {
     const kept = this.maps.saved(this.maps.first)?.brushes ?? [];
     const { theme } = this.ground;
     const from = themeCalled(theme.from);
-    return sowing(themeOf(from, ownOf(theme)), from, kept);
+    return sowing(themeOf(from, ownOf(theme)), from, kept, this.made, this.addresses);
   });
   /** A hidden place to which everything belongs that is painted now, so that it is as hidden. */
   belongs = $state.raw<MapPlace>();
@@ -418,6 +425,68 @@ export class MapPage {
 
   forgetMix(id: string): void {
     this.take([{ take_off_brush: id }]);
+  }
+
+  // Things of one's own
+
+  /** All that the user made for the maps of this story, wherever they stand. */
+  readonly made = $derived.by(() => this.maps.saved(this.maps.first)?.own ?? []);
+  private readonly pictures: Pictures;
+  private readonly pictured = $derived.by(() =>
+    this.made.flatMap(({ made }) => ("picture" in made ? made.picture : [])),
+  );
+  /** Where their pictures are, by the id of each, once it is there. */
+  readonly addresses = $derived.by(() =>
+    Object.fromEntries(
+      this.pictured.flatMap((id) => {
+        const src = this.pictures.get(id);
+        return src ? [[id, src]] : [];
+      }),
+    ),
+  );
+  loadPictures(): void {
+    for (const id of this.pictured) this.pictures.want(id);
+  }
+
+  /**
+   * Keeps something that the user made. If it was kept before, all that stand on the
+   * maps change with it. What is at `where` becomes one of these, "new" puts one down,
+   * and "sign" a sign with its picture.
+   */
+  keepOwn(own: MapOwnThing, where?: MapItem | "new" | "sign"): boolean {
+    if (this.made.length >= MOST_OWN && !this.made.some(({ id }) => id === own.id)) {
+      this.problem = `A story has room for ${MOST_OWN} things of your own. Take one away first.`;
+      return false;
+    }
+    const [item, more] = this.putting(own.id, where);
+    const isKept = this.take([{ own }, ...more]);
+    if (isKept && item) this.picked = item;
+    return isKept;
+  }
+  /** What puts it there, and what is picked then. */
+  private putting(own: string, where?: MapItem | "new" | "sign"): [MapItem | undefined, MapStep[]] {
+    const [id, thing] = [crypto.randomUUID(), { own }];
+    const spot = { at: this.near, floor: this.floor };
+    if (!where) return [undefined, []];
+    if (where === "new") return [{ thing: id }, [{ thing: { id, thing, form: "", ...spot } }]];
+    if (where === "sign") {
+      const item = { marker: id };
+      return [item, [{ marker: { id, sign: "pin", ...spot } }, { look: { item, looks: { own } } }]];
+    }
+    // Its colour is one of those that the user chose now.
+    const looks = "marker" in where ? { own } : { thing, form: "", colour: "" };
+    return [where, [{ look: { item: where, looks } }]];
+  }
+
+  /** Those that stand on a map become plain marks. */
+  forgetOwn(id: string): void {
+    this.take([{ take_off_own: id }]);
+  }
+
+  /** A picture that the user made, as a sign for themselves. */
+  addOwnMarker(own: string): void {
+    const [item, steps] = this.putting(own, "sign");
+    if (this.take(steps)) this.picked = item;
   }
 
   /** What is picked, and what has to happen first in the same step of Undo. */

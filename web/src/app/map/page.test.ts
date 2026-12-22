@@ -256,3 +256,60 @@ test("a map that was changed keeps the look that was guessed", async () => {
   page.undo();
   expect(from()).toBe("");
 });
+
+test("something of one's own is kept, put down and changed, and goes with one Undo each", async () => {
+  const { page } = await open();
+  page.begin();
+  const form = { form: "house", colours: [{ part: "roof", word: "#4a6fa5" }], size: 100, tall: 100 };
+  const own = { id: crypto.randomUUID(), name: "Blue house", made: { form } };
+  expect(page.keepOwn(own, "new")).toBe(true);
+  const [thing] = page.ground.things;
+  expect(thing?.thing).toEqual({ own: own.id });
+  expect(page.picked).toEqual({ thing: thing?.id });
+  expect(page.sowing.things[0]).toMatchObject({ label: "Blue house" });
+  page.undo();
+  expect([page.made, page.ground.things]).toEqual([[], []]);
+
+  // One that stood there already keeps its spot and its size, and loses the colour that it had.
+  page.addThing("rock", "");
+  const [rock] = page.ground.things;
+  page.look({ thing: rock!.id }, { size: 150, colour: "#aa3344" });
+  page.keepOwn(own, { thing: rock!.id });
+  expect(page.ground.things).toMatchObject([{ thing: { own: own.id }, at: rock!.at, size: 150, colour: "" }]);
+
+  // It is replaced, and not kept twice.
+  page.keepOwn({ ...own, name: "Red house" });
+  expect(page.made).toMatchObject([{ id: own.id, name: "Red house" }]);
+  page.forgetOwn(own.id);
+  expect(page.made).toEqual([]);
+  // It stays as a mark that says nothing, and Undo can bring its look back.
+  expect(page.ground.things).toMatchObject([{ thing: { own: own.id }, size: 150 }]);
+  expect(page.maps.atlas.own).toEqual([]);
+});
+
+test("a picture of one's own can stand for a sign", async () => {
+  const { page } = await open();
+  page.begin();
+  const own = { id: crypto.randomUUID(), name: "Arrow", made: { picture: crypto.randomUUID() } };
+  page.keepOwn(own, "sign");
+  page.addOwnMarker(own.id);
+  expect(page.ground.markers).toMatchObject([{ own: own.id }, { own: own.id }]);
+  const [first] = page.ground.markers;
+  page.look({ marker: first!.id }, { sign: "star" });
+  expect(page.ground.markers[0]).toMatchObject({ sign: "star", own: null });
+});
+
+test("there is a limit to how many are kept, and it says so", async () => {
+  const { page } = await open();
+  page.begin();
+  const make = (index: number) => {
+    const outline = { points: [[0, 0], [900, 0], [0, 900]] as [number, number][], colour: "", upright: true, thick: 6 };
+    return { id: crypto.randomUUID(), name: `Flag ${index}`, made: { outline } };
+  };
+  for (let index = 0; index < 60; index++) expect(page.keepOwn(make(index))).toBe(true);
+  expect(page.keepOwn(make(60), "new")).toBe(false);
+  expect(page.problem).toContain("room for 60");
+  expect(page.made).toHaveLength(60);
+  // Those that are there can still be changed.
+  expect(page.keepOwn({ ...page.made[3]!, name: "Banner" })).toBe(true);
+});
