@@ -131,7 +131,8 @@ async fn switch_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes everything the user has stored with it. Nobody can bring it back.
+/// Takes everything the user has stored with it. Only a backup of
+/// the server from before still holds it, locked.
 async fn remove_user(
     State(state): State<AppState>,
     admin: ConfirmedAdmin,

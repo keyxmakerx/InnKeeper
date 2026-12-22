@@ -951,10 +951,14 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
     let cancel = json!({ "id": open[0]["id"], "note": MARK });
     let status = desk.post("/admin/api/invites/cancel", cancel).await.0;
     assert_eq!(status, 204);
-    sqlx::query("INSERT INTO authenticators SELECT id, x'00', 0 FROM users LIMIT 1")
-        .execute(&inn.db)
-        .await
-        .unwrap();
+    // By address: this one is removed at the end, and others are still needed.
+    let used =
+        sqlx::query("INSERT INTO authenticators SELECT id, x'00', 0 FROM users WHERE email = ?")
+            .bind(format!("{EMAIL_MARK}@inn.example"))
+            .execute(&inn.db)
+            .await
+            .unwrap();
+    assert_eq!(used.rows_affected(), 1);
     let (status, users) = desk.get("/admin/api/users").await;
     assert_eq!(status, 200);
     assert!(users.to_string().contains(EMAIL_MARK));
