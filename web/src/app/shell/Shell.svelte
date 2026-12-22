@@ -17,9 +17,11 @@
   let data = $state.raw<Data>();
   let problem = $state.raw<Problem | null>(null);
   let failed = $state(false);
+  let slow = $state(false);
 
   onMount(() => {
     let gone = false;
+    const wait = setTimeout(() => (slow = true), 4000);
     Data.open({ user: account.user, vault }).then(
       (opened) => {
         if (gone) return opened.close();
@@ -35,6 +37,7 @@
     );
     return () => {
       gone = true;
+      clearTimeout(wait);
       data?.close();
     };
   });
@@ -100,7 +103,10 @@
       <div><Button icon="leave" onclick={signOut}>Sign out</Button></div>
     </div>
   {:else if !inside}
-    <p class="unseen" role="status">Opening your stories…</p>
+    <div class="missing">
+      <p class={{ unseen: !slow }} role="status">Opening your stories…</p>
+      {#if slow}<div><Button icon="leave" onclick={signOut}>Sign out</Button></div>{/if}
+    </div>
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
   {:else if screen.name === "services" && Services}<Services {...inside} />

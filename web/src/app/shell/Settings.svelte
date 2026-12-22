@@ -36,6 +36,8 @@
   async function leave() {
     asking = false;
     leaving = true;
+    // Signing out takes this screen away, and what was passed to it.
+    const store = data;
     await signOut();
     // Whoever signs in next begins at the start. Without a connection the
     // person stays signed in, and here.
@@ -43,7 +45,7 @@
     history.replaceState(null, "", address.start);
     // Signing out on a page before the app keeps the encrypted copy, because
     // nobody could be asked there about changes that were not sent.
-    await data.forget();
+    await store.forget();
   }
 </script>
 
