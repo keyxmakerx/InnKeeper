@@ -6,8 +6,11 @@
   padding: 0 12px;
   border: 1.5px solid var(--edge);
   border-radius: var(--r);
-  background: var(--panel);
+  background: var(--field);
   color: var(--ink);
+}
+.control:hover:not(:disabled, :read-only) {
+  border-color: var(--ink);
 }
 .control:focus-visible {
   border-color: var(--acc);

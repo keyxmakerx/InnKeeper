@@ -27,6 +27,24 @@ fn is_invisible(c: char) -> bool {
         | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
 }
 
+/// Leaves out what stands in `((double brackets))`. Without closing brackets it
+/// is ordinary text. Expects one line.
+pub fn without_asides(line: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = line;
+    while let Some((before, aside)) = rest.split_once("((") {
+        let Some((_, after)) = aside.split_once("))") else {
+            break;
+        };
+        kept += before;
+        kept.push(' ');
+        // The end of "((so (this) counts (too)))".
+        rest = after.trim_start_matches(')');
+    }
+    kept += rest;
+    one_line(&kept, usize::MAX)
+}
+
 /// Lowercase words with single spaces between them.
 pub fn words(text: &str) -> String {
     text.to_lowercase()
@@ -108,6 +126,24 @@ mod tests {
             title_key("Ann's trust in Bo"),
             title_key("Bo's trust in Ann")
         );
+    }
+
+    #[test]
+    fn leaves_out_asides() {
+        for (text, left) in [
+            (
+                "She waits. ((slower please)) Rain falls.",
+                "She waits. Rain falls.",
+            ),
+            ("((one)) a ((two (2)))b", "a b"),
+            ("((all of it))", ""),
+            ("f((x) and more", "f((x) and more"),
+            ("a )) b (( c", "a )) b (( c"),
+        ] {
+            assert_eq!(without_asides(text), left);
+        }
+        let many = "((".repeat(100_000);
+        assert_eq!(without_asides(&many), many);
     }
 
     #[test]

@@ -1,28 +1,7 @@
-import { AxeBuilder } from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { expectAccessible, open, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8091" });
-
-const sizes = { computer: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
-
-/** Opens the gallery and collects anything the browser complains about. */
-async function open(page: Page, path = "/"): Promise<string[]> {
-  const problems: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") problems.push(message.text());
-  });
-  page.on("pageerror", (error) => problems.push(error.message));
-  await page.goto(path);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  return problems;
-}
-
-async function expectAccessible(page: Page) {
-  // Colours are only measured once nothing is fading in.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`)).toEqual([]);
-}
 
 for (const [size, viewport] of Object.entries(sizes)) {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -102,7 +81,7 @@ test("the arrow keys move between segments", async ({ page }) => {
   await open(page);
   await page.getByRole("radio", { name: "Ember" }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("radio", { name: "Moss" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Brass" })).toBeChecked();
 });
 
 test("sliders and switches work from the keyboard", async ({ page }) => {

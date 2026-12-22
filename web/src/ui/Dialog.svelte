@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { type Snippet, untrack } from "svelte";
   import IconButton from "./IconButton.svelte";
 
   type Props = {
@@ -34,7 +34,7 @@
   // unreachable and puts focus back afterwards.
   $effect(() => {
     if (open && !dialog.open) show();
-    else if (!open && dialog.open) dialog.close();
+    else if (!open && dialog.open) untrack(close);
   });
 
   function show() {
@@ -46,15 +46,23 @@
     }
   }
 
-  function closed() {
-    // Some browsers close it on a second Escape whatever the page says.
-    if (open && !dismissable) return show();
+  // `open` changes here and not in the browser's close event, which comes a
+  // moment later. By then someone may have opened it again.
+  function close() {
     open = false;
+    dialog.close();
     onclose?.();
   }
 
+  function closed() {
+    if (!open || dialog.open) return;
+    // Some browsers close it on a second Escape without asking the page.
+    if (dismissable) close();
+    else show();
+  }
+
   function pressedOutside(event: PointerEvent) {
-    if (dismissable && event.target === dialog) dialog.close();
+    if (dismissable && event.target === dialog) close();
   }
 </script>
 
@@ -63,7 +71,9 @@
   class={{ wide }}
   aria-labelledby="{id}-title"
   oncancel={(event) => {
-    if (event.target === dialog && !dismissable) event.preventDefault();
+    if (event.target !== dialog) return;
+    event.preventDefault();
+    if (dismissable) close();
   }}
   onclose={(event) => {
     if (event.target === dialog) closed();
@@ -78,7 +88,7 @@
       <!-- Last, so that opening the dialog focuses its content and not this. -->
       {#if dismissable}
         <div class="close">
-          <IconButton icon="close" label="Close" onclick={() => dialog.close()} />
+          <IconButton icon="close" label="Close" onclick={close} />
         </div>
       {/if}
     </div>

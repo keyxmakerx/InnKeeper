@@ -81,6 +81,8 @@
   --panel: light-dark(#faf7f5, #271a20);
   --drawer: light-dark(#f5f0ee, #20151a);
   --soft: light-dark(#e6d8d5, #3a262e);
+  /* Inside a box to type in or tick */
+  --field: light-dark(#fffdfc, #1a1115);
   /* Over scene art. Nearly solid, so text stays readable on any picture. */
   --glass: light-dark(#fbf8f6f5, #1f1418f2);
 
@@ -102,7 +104,22 @@
   --onbrass: #33220a;
   --mark: light-dark(#f0d9a4, #59431c);
   --onmark: light-dark(#452f05, #f7e0ac);
+  /* What the user wrote, over scene art */
+  --yours: light-dark(#4b1526, #54202f);
+  --onyours: #fdeee6;
+  --saidbyyou: #ffd8a0;
   --onacc: light-dark(#ffffff, #221106);
+
+  /* The colours people choose from. */
+  --gray: light-dark(#5c5156, #c9bcc0);
+  --red: light-dark(#9b2226, #ff9c94);
+  --orange: light-dark(#a23a0c, #f4a45c);
+  --gold: light-dark(#7d5409, #e8bf62);
+  --green: light-dark(#2f6440, #9fcf9d);
+  --teal: light-dark(#11616c, #7fd0d3);
+  --blue: light-dark(#2d5a8a, #a5c9ee);
+  --purple: light-dark(#7b3c96, #e2b4f3);
+  --pink: light-dark(#a02d57, #ffaac3);
 
   --ui: "Hanken Grotesk", system-ui, sans-serif;
   --head: Grenze, Georgia, serif;
@@ -115,51 +132,63 @@
   color-scheme: dark;
 }
 
-/* The accent. Put one of these on the part of the page that belongs to a scene. */
+/* A scene's colour, which buttons and links inside it follow. */
 :root,
-.tint-ember {
-  --acc: light-dark(#a23a0c, #f4a45c);
+.tint-orange {
+  --acc: var(--orange);
 }
-.tint-moss {
-  --acc: light-dark(#2f6440, #9fcf9d);
+.tint-gray {
+  --acc: var(--gray);
 }
-.tint-rose {
-  --acc: light-dark(#9c2f52, #f5a0ae);
+.tint-red {
+  --acc: var(--red);
 }
-.tint-brass {
-  --acc: light-dark(#7d5409, #e8bf62);
+.tint-gold {
+  --acc: var(--gold);
 }
-.tint-tide {
-  --acc: light-dark(#11616c, #7fd0d3);
+.tint-green {
+  --acc: var(--green);
 }
-.tint-frost {
-  --acc: light-dark(#2d5a8a, #a5c9ee);
+.tint-teal {
+  --acc: var(--teal);
+}
+.tint-blue {
+  --acc: var(--blue);
+}
+.tint-purple {
+  --acc: var(--purple);
+}
+.tint-pink {
+  --acc: var(--pink);
 }
 
-/* The colour of one character's name, doorway and speech. */
-.voice-0 {
-  --voice: light-dark(#98380f, #ffb488);
+/* One character's colour: their name, doorway and speech. */
+.voice-gray {
+  --voice: var(--gray);
 }
-.voice-1 {
-  --voice: light-dark(#77480a, #ecc677);
+.voice-red {
+  --voice: var(--red);
 }
-.voice-2 {
-  --voice: light-dark(#46610f, #c3d687);
+.voice-orange {
+  --voice: var(--orange);
 }
-.voice-3 {
-  --voice: light-dark(#12664a, #88d9b7);
+.voice-gold {
+  --voice: var(--gold);
 }
-.voice-4 {
-  --voice: light-dark(#0f5f74, #8dd3e6);
+.voice-green {
+  --voice: var(--green);
 }
-.voice-5 {
-  --voice: light-dark(#34549b, #afc6ff);
+.voice-teal {
+  --voice: var(--teal);
 }
-.voice-6 {
-  --voice: light-dark(#7b3c96, #e2b4f3);
+.voice-blue {
+  --voice: var(--blue);
 }
-.voice-7 {
-  --voice: light-dark(#a02d57, #ffaac3);
+.voice-purple {
+  --voice: var(--purple);
+}
+.voice-pink {
+  --voice: var(--pink);
 }
 
 /* Plain elements. :where() keeps these weaker than any part's own styles. */
