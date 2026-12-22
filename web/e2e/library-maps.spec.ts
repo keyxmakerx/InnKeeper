@@ -137,7 +137,7 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await sam.page.getByRole("searchbox").fill(name);
   await sam.page.getByRole("link", { name }).click();
   await button(sam.page, "Use it in one more story").click();
-  await sam.page.getByText("A new one", { exact: true }).click();
+  await sam.page.getByRole("radio", { name: "A new one" }).check();
   await dialog(sam.page).getByRole("radio").last().check();
   await button(sam.page, "Put it there").click();
   await sam.page.getByRole("link", { name: "Open your copy" }).click();

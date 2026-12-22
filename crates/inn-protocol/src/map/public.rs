@@ -594,6 +594,14 @@ mod tests {
     }
 
     #[test]
+    fn maps_cannot_come_with_a_link() {
+        let share = json!({ "story": { "body": { "map": maps() }, "kinds": [], "books": [] },
+            "explicit": false, "adults_in_messages": false, "pictures": [""], "play": null });
+        let share: crate::Share = serde_json::from_value(share).unwrap();
+        assert_eq!(share.check(), Err(StoryProblem::Unused { part: PART }));
+    }
+
+    #[test]
     fn nothing_goes_along_that_is_private_or_that_nobody_would_see() {
         let part = PART;
         let missing = StoryProblem::Missing { part };

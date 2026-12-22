@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { differences, partsOf, peopleOf } from "./lines";
-import { full, piece } from "./testing";
+import { full, fullMap, piece } from "./testing";
 
 /** Every value in it, with a function that puts another in its place. */
 function* values(at: unknown, path: string[] = []): Iterable<{ path: string[]; value: unknown }> {
@@ -8,7 +8,10 @@ function* values(at: unknown, path: string[] = []): Iterable<{ path: string[]; v
   else for (const [key, inside] of Object.entries(at)) yield* values(inside, [...path, key]);
 }
 
-test("the last look shows every field of an item", () => {
+test.each([
+  ["a scene", full],
+  ["a map", fullMap],
+])("the last look shows every field of %s", (_, full) => {
   const before = JSON.stringify(partsOf(full()));
   let looked = 0;
   for (const { path, value } of values(full())) {
@@ -23,6 +26,18 @@ test("the last look shows every field of an item", () => {
     expect(JSON.stringify(partsOf(story)), path.join(".")).not.toBe(before);
   }
   expect(looked).toBeGreaterThan(80);
+});
+
+test("the words on a map can be read, and a hidden place is marked", () => {
+  const lines = partsOf(fullMap()).flatMap(({ lines }) => lines);
+  const words = lines.filter(({ setting }) => !setting).map(({ text }) => text);
+  for (const word of ["Old mill", "Salt river", "murky", "flinty", "sooty", "Bone white", "Leaning lamp", "Street"]) {
+    expect(words, word).toContain(word);
+  }
+  // The app's own words say nothing about whoever made it.
+  expect(words).not.toContain("dome");
+  const places = lines.filter(({ label }) => label === "Place");
+  expect(places.map(({ text, secret }) => [text, secret])).toEqual([["Old mill", false], ["Hidden cellar", true]]);
 });
 
 test("what only the narrator knows is marked as a secret", () => {

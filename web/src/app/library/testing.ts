@@ -1,4 +1,5 @@
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
+import type { PublicMap } from "../../protocol/PublicMap";
 import type { PublicPiece } from "../../protocol/PublicPiece";
 import type { PublicStory } from "../../protocol/PublicStory";
 
@@ -56,6 +57,77 @@ export const piece = (number: number, name: string): PublicPiece => ({
   voice: null,
   plan: null,
 });
+
+/** Two maps with something in every field. The second lies in a place of the first. */
+export const fullMap = (): PublicStory => {
+  const map = (inside: number | null, name: string, place: number): PublicMap => ({
+    name,
+    inside,
+    distance: "far",
+    look: "drawn",
+    theme: {
+      from: "desert",
+      name: "Bone white",
+      colours: [{ part: "ground", word: "#ddccbb" }],
+      forms: [{ part: "dwelling", word: "dome" }],
+    },
+    floors: [{ name: "Street", picture: 1 }],
+    stairs: [{ kind: "ladder", at: [3, 4], floors: [0], belongs: place }],
+    spots: [{ place, at: [5, 6], floor: 0 }],
+    within: [{ place, inside: place }],
+    ways: [{ from: place, to: place, bends: [[7, 8]] }],
+    shapes: [
+      {
+        ground: "water",
+        points: [[1, 2]],
+        mask: { grid: 8, left: 0, top: 0, wide: 1, high: 1, cells: "A" },
+        line: true,
+        width: 9,
+        height: 1,
+        name: "Salt river",
+        form: "wavy",
+        colour: "murky",
+        theme: "space",
+        floor: 0,
+        belongs: place,
+      },
+    ],
+    things: [
+      { thing: { own: 0 }, form: "bent", colour: "rust", at: [1, 1], size: 50, tall: 60, turn: 70, floor: 0, belongs: place },
+    ],
+    sown: [
+      { mix: [{ thing: { app: "rock" }, form: "flinty", colour: "pale", many: true }], laid: [[1, 2, 0, 90, 10]], floor: 0, belongs: place },
+    ],
+  });
+  return {
+    body: {
+      map: {
+        name: "Saltmarsh",
+        summary: "Where the river ends",
+        picture: 0,
+        tags: ["coast"],
+        places: [{ named: "Old mill" }, { piece: 4 }],
+        maps: [map(null, "The marsh", 0), map(1, "The cellar", 1)],
+        own: [
+          { name: "Leaning lamp", made: { drawn: { outline: { points: [[1, 2]], colour: "sooty", upright: true, thick: 5 } } } },
+          { name: "Old boat", made: { picture: 2 } },
+        ],
+      },
+    },
+    kinds: [],
+    books: [
+      {
+        name: "Saltmarsh",
+        summary: "",
+        picture: null,
+        tags: [],
+        look_back: null,
+        owner: null,
+        pieces: [{ ...piece(4, "Hidden cellar"), age: null, spoiler: true }],
+      },
+    ],
+  };
+};
 
 /** Has something in every field. */
 export const full = (): PublicStory => ({

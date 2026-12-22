@@ -119,6 +119,7 @@
         ground={{ ...ground, floors }}
         {places}
         people={[]}
+        unplayed
         {own}
         {pictures}
         list={view === "list"}

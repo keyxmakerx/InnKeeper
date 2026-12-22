@@ -90,7 +90,12 @@ async function painted(from: SVGSVGElement, back: string): Promise<Uint8Array<Ar
   copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   copy.setAttribute("width", `${WIDE}`);
   copy.setAttribute("height", `${HIGH}`);
-  copy.setAttribute("style", `overflow:visible;transform:${from.style.transform}`);
+  copy.removeAttribute("style");
+  // Not on the drawing itself, or what is moved into sight would be cut off.
+  const moved = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  moved.setAttribute("style", `transform:${from.style.transform}`);
+  moved.append(...copy.childNodes);
+  copy.append(moved);
   copy.removeAttribute("class");
 
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml" }));
