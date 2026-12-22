@@ -94,6 +94,46 @@ Bound data, for both layers and for the content:
 Pictures use the collection name `blob`, no parent and version 1. A changed
 picture gets a new id.
 
+## A private share
+
+Section 13 of `architecture.md` says how sharing works. The link is
+`https://<server>/#share=` and 43 characters: a random 32-byte secret in
+base64url without padding. The secret is made for this share only and has
+nothing to do with the vault key. Three values come from it, each
+`HKDF-SHA-256(secret, no salt, label)`, 32 bytes:
+
+| Label | For |
+|---|---|
+| `innkeeper/v1/share-find` | Fetching the copy. The server stores only its SHA-256 |
+| `innkeeper/v1/share-check` | Ties the copy to one secret |
+| `innkeeper/v1/share-content` | The AES-256-GCM key |
+
+| Bytes | Field |
+|---|---|
+| 1 | Format, `0x31` |
+| 32 | Check value, compared before decrypting |
+| 12 | Nonce |
+| rest | Padded content and tag |
+
+Bound data: `innkeeper/share`, `0x31`, then the check value. Padding follows the
+same rule as for records, with the same limit of 64 MB, so a copy is 61 bytes
+more than its padded content.
+
+`crates/inn-vault/tests/share.json` has the fixed examples, including copies that
+decrypt correctly and must still be refused. The reader is
+`web/src/app/vault/share.ts`. It uses no WebAssembly, so the admin page can open
+reported shares with the same code. That page must import the file itself and not
+`web/src/app/vault/index.ts`, which brings the rest of the vault along.
+
+- **Making one.** `sealShare` returns the `secret`, the `findHash` and the `blob`.
+  Send only the last two. `shareLink` makes the link.
+- **Opening one.** Call `takeShareFromAddress` before anything else on the page
+  runs, or `readShareLink` on a pasted link. Keep the secret in memory only.
+  After the person presses the button, send `shareFinder(secret)` to fetch the
+  copy and pass the bytes to `openShare`.
+- `openShare` returns bytes and does not know what is in them. The code that reads
+  them has to refuse unknown fields and anything after the end.
+
 ## Using it
 
 Everything comes from `web/src/app/vault`.
@@ -120,10 +160,11 @@ Everything comes from `web/src/app/vault`.
   gives script in the page everything, later records included.
 - **Lock or sign out.** `lockVault` locks every open tab and forgets the browser's
   half. Use `onLock` to clear the screen, because text already shown is outside
-  the vault. It names the vaults that locked, or nothing if all did. A tab where
-  `keepOnDevice` or `reopenOnDevice` was called locks by itself when the idle time
-  runs out. An `OpenVault` that was locked throws `locked`, and so does opening one
-  while a lock arrives.
+  the vault. It names the vaults that locked, or nothing if all did. Every open
+  vault locks by itself when the idle time runs out: the time given to
+  `keepOnDevice`, or 12 hours if it was not called or could not store anything.
+  An `OpenVault` that was locked throws `locked`. So does opening or keeping one
+  while a lock arrives in any tab.
 - **Add a passkey.** Pass `passkeyExtensions()` to `create` and to `get`, and set
   `userVerification: "required"` in both. `readPasskey` gives no unlocker if the
   passkey did not check a fingerprint, face or PIN. Give
