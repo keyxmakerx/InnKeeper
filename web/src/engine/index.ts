@@ -485,4 +485,4 @@ export const askForWording = (about: AboutSection, section: string, wish: string
   );
 
 /** The new text in what an AI answered, or undefined if there is none. */
-export const readWording = (reply: string) => core.readWording(reply);
+export const readWording = (reply: string, title: string) => core.readWording(reply, title);

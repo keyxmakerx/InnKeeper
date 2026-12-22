@@ -265,6 +265,6 @@ pub fn ask_for_wording(about: &str, section: &str, wish: &str) -> Answer {
 
 /// The new text, or undefined if the answer holds none.
 #[wasm_bindgen(js_name = readWording)]
-pub fn read_wording(answer: &str) -> Option<String> {
-    story::read_wording(answer)
+pub fn read_wording(answer: &str, title: &str) -> Option<String> {
+    story::read_wording(answer, title)
 }
