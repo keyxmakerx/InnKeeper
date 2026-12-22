@@ -197,9 +197,12 @@ enum State {
     Whole,
     /// It belongs here, but a message was edited or deleted, the user asked for
     /// a fresh reading, or another device read the same messages. The same goes
-    /// for a condensed summary when one it was made from is stale or undone. Only
+    /// for a condensed summary when one it was made from is stale. Only
     /// what the user touched is kept.
     Stale,
+    /// A condensed summary whose source was undone. Only the user's own words
+    /// are kept.
+    Undone,
 }
 
 pub struct View<'a> {
@@ -228,7 +231,7 @@ impl Book {
             .filter(|p| p.state == State::Whole && !p.run.outcome)
             .map(|p| p.start..p.end)
             .collect();
-        place_condensed(&self.runs, &mut placed);
+        self.place_condensed(&mut placed);
 
         let notes: HashMap<&str, &Note> =
             self.notes.iter().map(|n| (n.memory.as_str(), n)).collect();
@@ -270,7 +273,12 @@ impl Book {
             for change in &run.changes {
                 let note = notes.get(change.memory.as_str());
                 let edit = note.and_then(|n| n.edits.iter().find(|edit| edit.run == run.id));
-                if *state == State::Stale && !note.is_some_and(|note| note.keeps(&run.id)) {
+                let kept = match state {
+                    State::Whole => true,
+                    State::Stale => note.is_some_and(|note| note.keeps(&run.id)),
+                    State::Undone => edit.is_some(),
+                };
+                if !kept {
                     continue;
                 }
                 let index = *at.entry(&change.memory).or_insert_with(|| {
@@ -362,50 +370,63 @@ fn place<'a>(runs: &'a [Run], branch: &Branch) -> Vec<Placed<'a>> {
     placed
 }
 
-/// Adds the runs that condensed summaries, if everything they were made from
-/// belongs here.
-fn place_condensed<'a>(runs: &'a [Run], placed: &mut Vec<Placed<'a>>) {
-    let mut spans: HashMap<&str, (usize, usize, State)> = placed
-        .iter()
-        .map(|p| (p.run.id.as_str(), (p.start, p.end, p.state)))
-        .collect();
-    let mut condensed: Vec<&Run> = runs.iter().filter(|run| run.level > 0).collect();
-    condensed.sort_by(|a, b| (a.level, &a.id).cmp(&(b.level, &b.id)));
-    let undone: HashSet<&str> = runs
-        .iter()
-        .flat_map(|run| &run.changes)
-        .filter(|change| change.undone)
-        .map(|change| change.memory.as_str())
-        .collect();
-    let mut used: HashSet<&str> = HashSet::new();
-    for run in condensed {
-        let built_on: Option<Vec<_>> = run
-            .built_on
+impl Book {
+    /// Adds the runs that condensed summaries, if everything they were made from
+    /// belongs here.
+    fn place_condensed<'a>(&'a self, placed: &mut Vec<Placed<'a>>) {
+        let mut spans: HashMap<&str, (usize, usize, State)> = placed
             .iter()
-            .map(|id| spans.get(id.as_str()).copied())
+            .map(|p| (p.run.id.as_str(), (p.start, p.end, p.state)))
             .collect();
-        let Some(built_on) = built_on.filter(|spans| !spans.is_empty()) else {
-            continue;
-        };
-        let mut parts = run.parts.iter().map(String::as_str);
-        let state = if run.retired
-            || built_on.iter().any(|span| span.2 == State::Stale)
-            || parts.any(|part| used.contains(part) || undone.contains(part))
-        {
-            State::Stale
-        } else {
-            used.extend(run.parts.iter().map(String::as_str));
-            State::Whole
-        };
-        let start = built_on.iter().map(|span| span.0).min().unwrap_or(0);
-        let end = built_on.iter().map(|span| span.1).max().unwrap_or(0);
-        spans.insert(&run.id, (start, end, state));
-        placed.push(Placed {
-            run,
-            state,
-            start,
-            end,
-        });
+        let mut condensed: Vec<&Run> = self.runs.iter().filter(|run| run.level > 0).collect();
+        condensed.sort_by(|a, b| (a.level, &a.id).cmp(&(b.level, &b.id)));
+        let undone: HashSet<&str> = self
+            .runs
+            .iter()
+            .flat_map(|run| &run.changes)
+            .filter(|change| change.undone)
+            .map(|change| change.memory.as_str())
+            .collect();
+        let mut used: HashSet<&str> = HashSet::new();
+        for run in condensed {
+            let built_on: Option<Vec<_>> = run
+                .built_on
+                .iter()
+                .map(|id| spans.get(id.as_str()).copied())
+                .collect();
+            let Some(built_on) = built_on.filter(|spans| !spans.is_empty()) else {
+                continue;
+            };
+            let mut parts = run.parts.iter().map(String::as_str);
+            let was_undone = parts.clone().any(|part| undone.contains(part))
+                || built_on.iter().any(|span| span.2 == State::Undone);
+            let state = if was_undone {
+                // What the user reworded counts for those above it, too.
+                let mut changes = run.changes.iter();
+                let edited = changes.any(|change| {
+                    let note = self.note(&change.memory);
+                    note.is_some_and(|note| note.edits.iter().any(|edit| edit.run == run.id))
+                });
+                if edited { State::Stale } else { State::Undone }
+            } else if run.retired
+                || built_on.iter().any(|span| span.2 == State::Stale)
+                || parts.any(|part| used.contains(part))
+            {
+                State::Stale
+            } else {
+                used.extend(run.parts.iter().map(String::as_str));
+                State::Whole
+            };
+            let start = built_on.iter().map(|span| span.0).min().unwrap_or(0);
+            let end = built_on.iter().map(|span| span.1).max().unwrap_or(0);
+            spans.insert(&run.id, (start, end, state));
+            placed.push(Placed {
+                run,
+                state,
+                start,
+                end,
+            });
+        }
     }
 }
 
