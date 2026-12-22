@@ -10,6 +10,8 @@
   type Props = {
     brush: Brush;
     theme: MapTheme;
+    /** What it can lay down. */
+    offers?: readonly Brush["hold"][];
     /** Colours that this map already has, besides those of the theme. */
     used?: readonly string[];
     /** One finger moves the map again, for whoever uses one hand. */
@@ -17,13 +19,14 @@
     onundo?: () => void;
     ondone: () => void;
   };
-  let { brush = $bindable(), theme, used = [], moving = $bindable(false), onundo, ondone }: Props = $props();
+  let { brush = $bindable(), theme, offers = ["things", "ground", "colour"], used = [], moving = $bindable(false), onundo, ondone }: Props = $props();
   let choosing = $state(false);
   const things: { kind: Scenery["kind"]; label: string }[] = [
     { kind: "trees", label: "Trees" }, { kind: "hill", label: "Hills" }, { kind: "house", label: "Houses" },
     { kind: "fire", label: "Fires" }, { kind: "well", label: "Wells" }, { kind: "lamp", label: "Lamps" },
   ];
   const colourNames: Record<(typeof paints)[number], string> = { back: "Around it", land: "Ground", shore: "Shore", way: "Ways", wall: "Walls", roof: "Roofs", leaf: "Leaves", dark: "Dark leaves", hill: "Hills", water: "Water", trunk: "Wood", stone: "Stone", lamp: "Lamp" };
+  const holdNames = { things: "Things", ground: "Ground", colour: "Colour" };
   const widths = [["Thin", 0.25], ["Medium", 0.6], ["Wide", 1.1]] as const;
   const holds = $derived(
     brush.hold === "colour" ? (colourNames[brush.colour as "land"] ?? "a colour of your own") : brush.hold === "ground" ? grounds[brush.ground].name : brush.mix.map((one) => things.find((each) => each.kind === one.kind)!.label).join(", "),
@@ -48,7 +51,7 @@
   {#if choosing}
     <div class="choice">
       <div class="top">
-        <Segments label="What to paint" options={[{ value: "things", label: "Things" }, { value: "ground", label: "Ground" }, { value: "colour", label: "Colour" }]} bind:value={() => brush.hold, (hold) => (brush = { ...brush, hold, wipe: false })} />
+        <Segments label="What to paint" options={offers.map((value) => ({ value, label: holdNames[value] }))} bind:value={() => brush.hold, (hold) => (brush = { ...brush, hold, wipe: false })} />
         <IconButton icon="close" label="Close the choice" onclick={() => (choosing = false)} />
       </div>
       {#if brush.hold === "things"}

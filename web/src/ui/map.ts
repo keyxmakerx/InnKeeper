@@ -17,8 +17,10 @@ export type MapPlace = {
   icon?: IconName;
   /** Named in the story, and not a piece of it yet. */
   loose?: boolean;
-  /** When the persona was last there, such as "Day 2, dusk". Leave out if never. */
+  /** When the persona was last there, such as "Day 2, dusk". Empty if nobody knows. Leave out if never. */
   been?: string;
+  /** Places that lie inside it, and have no spot of their own. */
+  holds?: readonly string[];
   /** What stands there in three dimensions. */
   building?: Building;
   /** On which floor of a building. */

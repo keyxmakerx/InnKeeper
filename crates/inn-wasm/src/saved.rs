@@ -1,7 +1,7 @@
 //! Roleplays and messages on their way to and from the encrypted store. Values
 //! cross as JSON text, and `web/src/engine/saved.ts` gives them types.
 
-use inn_protocol::{Preset, SavedMessage, SavedRoleplay, StoryProblem, Tuning};
+use inn_protocol::{Preset, SavedMessage, SavedRoleplay, StoryMap, StoryProblem, Tuning};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -50,6 +50,16 @@ pub fn open_preset(saved: &str) -> Answer {
 #[wasm_bindgen(js_name = savePreset)]
 pub fn save_preset(preset: &str) -> Answer {
     save(preset, Preset::check)
+}
+
+#[wasm_bindgen(js_name = openMap)]
+pub fn open_map(saved: &str) -> Answer {
+    open::<StoryMap>(saved)
+}
+
+#[wasm_bindgen(js_name = saveMap)]
+pub fn save_map(map: &str) -> Answer {
+    save(map, StoryMap::check)
 }
 
 /// Whether settings that are not in a roleplay or a preset may be saved.

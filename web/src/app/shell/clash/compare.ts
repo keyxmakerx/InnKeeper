@@ -47,6 +47,8 @@ export const GUARDS: Record<string, (now: unknown, before: unknown) => boolean> 
   // Off is never sent at all.
   enabled: (now) => now === false,
   secret: (now) => now === true,
+  // A map that shows where people really are.
+  everyone: (now) => now === false,
   // Of a memory: who is never told it, and who was told it all the same.
   forgotten: (now, before) => within(before, now),
   told: (now, before) => within(now, before),
@@ -74,6 +76,10 @@ export const WHOLE: readonly (readonly string[])[] = [
   ["base_url", "key", "kind", "id"],
   // A memory, and who knows it.
   ["text", "known_by"],
+  // Painted ground: which cells, and where they lie.
+  ["cells", "grid", "left", "top", "wide", "high"],
+  // Things that a brush laid. Each says by its number which of the mix it is.
+  ["mix", "laid"],
   // A line of the Ledger, and whether it is a secret.
   ["now", "secret"],
 ];
@@ -213,6 +219,14 @@ export function keyOf(entry: unknown): string | undefined {
   if (!isFields(entry)) return undefined;
   const key = entry.id ?? entry.piece;
   if (typeof key === "string") return key;
+  // Where somebody goes on a map. Comes first, because the place can change.
+  if (typeof entry.who === "string") return entry.who;
+  // Things on a map.
+  if (typeof entry.place === "string") return entry.place;
+  if (typeof entry.from === "string" && typeof entry.to === "string") {
+    return JSON.stringify([entry.from, entry.to].sort());
+  }
+  if (typeof entry.part === "string") return entry.part;
   // A line that the Ledger keeps as it is.
   if (typeof entry.whose === "string") return JSON.stringify([entry.whose, entry.line]);
   const [[kind, id] = [], ...more] = Object.entries(entry);

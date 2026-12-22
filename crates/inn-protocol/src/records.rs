@@ -20,6 +20,8 @@ pub enum Collection {
     Provider,
     Settings,
     Memory,
+    /// A map of a story, which is always its parent.
+    Map,
     Scene,
     /// A kind of piece that the user made.
     Kind,
@@ -34,6 +36,7 @@ impl Collection {
     pub fn fits_below(self, parent: Option<Self>) -> bool {
         match self {
             Self::Message | Self::Memory => matches!(parent, None | Some(Self::Chat)),
+            Self::Map => parent == Some(Self::Chat),
             Self::Lore => parent == Some(Self::Lorebook),
             _ => parent.is_none(),
         }
@@ -41,7 +44,7 @@ impl Collection {
 
     /// Whether records of this kind may have a parent at all.
     pub fn can_have_parent(self) -> bool {
-        matches!(self, Self::Message | Self::Memory | Self::Lore)
+        matches!(self, Self::Message | Self::Memory | Self::Map | Self::Lore)
     }
 }
 
