@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Ground } from "../../engine/types/Ground";
   import Dialog from "../../ui/Dialog.svelte";
-  import { kindOf, signs } from "../../ui/ground";
+  import { kindOf, signOf } from "../../ui/ground";
   import Icon from "../../ui/Icon.svelte";
   import { type MapTheme, styleOf } from "../../ui/map-themes";
   import MapThing from "../../ui/MapThing.svelte";
@@ -22,10 +22,15 @@
 
   const isUsed = ({ thing, form }: ThingOffer) =>
     ground.things.some((one) => one.thing === thing && one.form === form);
+  /** The one that looks like this in the map's theme is there already, without a form. */
+  const isUsual = ({ thing, form }: ThingOffer) =>
+    (thing === "tall_plant" && form === theme.tree) || (thing === "dwelling" && form === theme.house);
   const shown = $derived.by(() => {
-    if (query.trim()) return [{ name: "Found", things: found(things, query) }];
+    const without = (offers: readonly ThingOffer[]) => offers.filter((one) => !isUsual(one));
+    if (query.trim()) return [{ name: "Found", things: without(found(things, query)) }];
+    const all = groups.map(({ name, things }) => ({ name, things: without(things) }));
     const used = things.filter(isUsed);
-    return used.length ? [{ name: "Used on this map", things: used }, ...groups] : groups;
+    return used.length ? [{ name: "Used on this map", things: used }, ...all] : all;
   });
   const marks = $derived(found(signOffers, query));
 
@@ -75,7 +80,7 @@
       <div class="grid">
         {#each marks as { sign, label } (sign)}
           <button type="button" onclick={() => done(() => onsign(sign))}>
-            <Icon name={signs[sign] ?? "pin"} size={28} />
+            <Icon name={signOf(sign)} size={28} />
             {label}
           </button>
         {:else}

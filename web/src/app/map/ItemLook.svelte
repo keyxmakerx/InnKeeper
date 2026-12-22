@@ -5,7 +5,6 @@
   import type { MapPlace } from "../../protocol/MapPlace";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
-  import { signs } from "../../ui/ground";
   import type { MapTheme } from "../../ui/map-themes";
   import Select from "../../ui/Select.svelte";
   import Slider from "../../ui/Slider.svelte";
@@ -107,7 +106,7 @@
         label="Sign"
         options={[
           ...signOffers.map(({ sign, label }) => ({ value: sign, label })),
-          ...(signs[marker.sign] ? [] : [{ value: marker.sign, label: "Pin" }]),
+          ...(signOffers.some(({ sign }) => sign === marker.sign) ? [] : [{ value: marker.sign, label: "Pin" }]),
         ]}
         value={marker.sign}
         onchange={(event) => look("sign", { sign: event.currentTarget.value })}
@@ -184,7 +183,7 @@
     {:else}
       <Select
         label="Belongs to"
-        hint="Then it shows only while your character knows that place."
+        hint="What belongs to a place shows only while your character knows that place."
         options={[{ value: "", label: "No place. It always shows" }, ...others]}
         value={belongs}
         onchange={(event) => setBelongs(event.currentTarget.value)}

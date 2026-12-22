@@ -377,12 +377,15 @@
       {:else if page.guessed && maps.canChange && view === "map" && !open}
         <div class="guess" role="group" aria-label="The look of this map">
           <span>Drawn as “{themes[themeCalled(page.guessed)].name}”.</span>
-          <Button small onclick={() => (settings = true)}>Change</Button>
-          <Button
-            small
-            onclick={() => page.setTheme({ from: page.guessed!, name: "", colours: [], forms: [] })}
-            >Keep it</Button
-          >
+          <span>
+            <Button small onclick={() => (settings = true)}>Change</Button>
+            <Button
+              small
+              onclick={() =>
+                page.setTheme({ from: page.guessed!, name: "", colours: [], forms: [] })}
+              >Keep it</Button
+            >
+          </span>
         </div>
       {/if}
     {/if}
@@ -458,12 +461,14 @@
     line-height: 1.1;
   }
   .title p {
+    display: -webkit-box;
     overflow: hidden;
     color: var(--mut);
     font-size: 14px;
     line-height: 1.2;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .end {
     display: flex;
@@ -508,6 +513,9 @@
     box-shadow: 0 2px 14px #0003;
     font-size: 15px;
   }
+  .guess span:last-child {
+    white-space: nowrap;
+  }
   .none,
   .closed {
     display: grid;
@@ -522,6 +530,13 @@
   @media (max-width: 640px) {
     header {
       padding: 4px 10px;
+    }
+    h1 {
+      font-size: 22px;
+      white-space: nowrap;
+    }
+    .title p {
+      font-size: 13px;
     }
     .tools {
       padding: 0;

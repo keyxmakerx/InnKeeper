@@ -44,14 +44,18 @@ export const toPoint = ({ x, y }: Spot): Point => [whole(x), whole(y)];
 /** How far, in numbers of the stored map. */
 export const toFar = (steps: number) => Math.max(0, Math.min(4095, Math.round(steps * STEP)));
 
+/** Every word may come from a file or an AI, so one such as "constructor" finds nothing. */
+const at = <T>(list: Partial<Record<string, T>>, word: string): T | undefined => (Object.hasOwn(list, word) ? list[word] : undefined);
 const kinds: Partial<Record<string, Kind>> = { way_out: "exit", tall_plant: "trees", low_plant: "bush", rock: "rock", light: "lamp", dwelling: "house", fire: "fire" };
 /** Things that have a drawing of their own by the word for their form. */
 const forms: Partial<Record<string, Kind>> = { well: "well", boat: "boat" };
 /** The signs that a marker can have, by the word that is stored. */
-export const signs: Partial<Record<string, IconName>> = { danger: "skull", quest: "scroll", home: "home", secret: "eye", heart: "heart", question: "info", star: "star", shield: "shield", sword: "sword", key: "key", coin: "coin", water: "water", fire: "flame", door: "door", book: "book", food: "bell", crown: "crown" };
+const signs: Partial<Record<string, IconName>> = { danger: "skull", quest: "scroll", home: "home", secret: "eye", heart: "heart", question: "info", star: "star", shield: "shield", sword: "sword", key: "key", coin: "coin", water: "water", fire: "flame", door: "door", book: "book", food: "bell", crown: "crown" };
+
+export const signOf = (sign: string): IconName => at(signs, sign) ?? "pin";
 
 /** How `MapThing` draws a kind of thing that the app has. */
-export const kindOf = (thing: string, form = ""): Kind => forms[form] ?? kinds[thing] ?? "other";
+export const kindOf = (thing: string, form = ""): Kind => at(forms, form) ?? at(kinds, thing) ?? "other";
 
 /** Which map colour a part's word changes. */
 const parts: Partial<Record<string, keyof Paint>> = {
@@ -66,7 +70,7 @@ export const themeCalled = (word: string): ThemeId => ids.find((one) => one === 
 export function ownOf({ colours, forms }: Pick<Ground["theme"], "colours" | "forms">): OwnTheme {
   const own: OwnTheme = {};
   for (const { part, word } of colours) {
-    const name = parts[part] ?? paints.find((one) => one === part);
+    const name = at(parts, part) ?? paints.find((one) => one === part);
     if (name && /^#[0-9a-f]{6}$/i.test(word)) own.colours = { ...own.colours, [name]: word };
   }
   for (const { part, word } of forms) {
@@ -153,7 +157,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
         return { ...look, id: one.id, ...toSpot(one.at), size: ((look.size ?? 1) * one.size) / 100, ...turned(one.turn), ...on(one.floor) };
       }),
     ],
-    pins: ground.markers.map(({ id, sign, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signs[sign] ?? "pin", ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
+    pins: ground.markers.map(({ id, sign, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signOf(sign), ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
   };
 }
 const least = (all: readonly number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
@@ -162,7 +166,7 @@ function builtFrom(made: OwnThing["made"], pictures: Readonly<Record<string, str
   if ("form" in made) {
     const colour = made.form.colours[0]?.word;
     const tree = trees.some((one) => one === made.form.form);
-    return { kind: tree ? "trees" : (forms[made.form.form] ?? "house"), form: made.form.form, size: made.form.size / 100, ...(colour ? { colour } : {}) };
+    return { kind: tree ? "trees" : (at(forms, made.form.form) ?? "house"), form: made.form.form, size: made.form.size / 100, ...(colour ? { colour } : {}) };
   }
   if ("solids" in made) return { made: { solids: made.solids } };
   if ("picture" in made) return pictures[made.picture] ? { made: { src: pictures[made.picture]! } } : {};
