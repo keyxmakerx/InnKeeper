@@ -43,7 +43,7 @@
     {#each items as { id, ask, texts, yes, no } (id)}
       <article aria-labelledby="{uid}-{id}">
         <h3 id="{uid}-{id}">{ask}</h3>
-        <div class="texts">{#each texts as { label, text } (label)}<p><small>{label}</small>{text}</p>{/each}</div>
+        <div class="texts">{#each texts as { label, text }, place (place)}<p><small>{label}</small>{text}</p>{/each}</div>
         <div class="do">
           <Button small onclick={() => settle(() => onanswer(id, true))}>{yes}</Button>
           <Button small onclick={() => settle(() => onanswer(id, false))}>{no}</Button>

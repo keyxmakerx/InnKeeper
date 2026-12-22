@@ -21,7 +21,7 @@
   let { scribe = false }: { scribe?: boolean } = $props();
   let written = $state(scribed);
   let asks = $state([
-    { id: "same", ask: "Do these say the same thing?", texts: [{ label: "Day 2", text: "Somebody opened the door at the top of the stairs." }, { label: "Day 3", text: "Ivo has seen the room upstairs from the inside." }], yes: "Make them one", no: "They are two things" },
+    { id: "same", ask: "Do these say the same thing?", texts: [{ label: "The room upstairs", text: "Somebody opened the door at the top of the stairs." }, { label: "The room upstairs", text: "Ivo has seen the room upstairs from the inside." }], yes: "Make them one", no: "They are two things" },
     { id: "page", ask: "Should Tam’s page say this from now on, in this story?", texts: [{ label: "Now", text: "Quick hands. Whistles when he is nervous." }, { label: "The Scribe would add", text: "Has a scar on his left hand." }], yes: "Add it", no: "No" },
   ]);
   const answered = (id: string, yes: boolean) => { asks = asks.filter((one) => one.id !== id); toast(yes ? "Done" : "It won’t ask again"); };
