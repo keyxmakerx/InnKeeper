@@ -12,12 +12,30 @@ const box = (page: Page, name: string | RegExp) => page.getByRole("checkbox", { 
 const pictures = process.env.PICTURES;
 const shot = async (page: Page, name: string) => {
   if (!pictures) return;
-  const { width, height } = page.viewportSize()!;
-  const tall = await page.evaluate(() => document.querySelector("main")?.scrollHeight ?? 0);
-  await page.setViewportSize({ width, height: Math.min(Math.max(height, tall), 5000) });
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: `${pictures}/${name}.png` });
-  await page.setViewportSize({ width, height });
+  const before = page.viewportSize()!;
+  const looks = [["computer", "light", before], ["phone", "dark", { width: 411, height: 801 }]] as const;
+  for (const [size, colorScheme, { width, height }] of looks) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    const tall = await page.evaluate(() => document.querySelector("main")?.scrollHeight ?? 0);
+    await page.setViewportSize({ width, height: Math.min(Math.max(height, tall), 5000) });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${pictures}/${name}-${size}.png` });
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize(before);
+};
+/** On a computer in light colours, and on a phone in dark ones. */
+const accessible = async (page: Page) => {
+  const before = page.viewportSize()!;
+  await expectAccessible(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 411, height: 801 });
+  await expectAccessible(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), "fits the phone").toBeLessThanOrEqual(411);
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize(before);
 };
 
 async function person(browser: Browser) {
@@ -97,7 +115,7 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await box(ada.page, "With its text: The Lantern Inn").check();
   await expect(ada.page.getByRole("img").first()).toBeVisible();
   await shot(ada.page, "map-publish");
-  await expectAccessible(ada.page);
+  await accessible(ada.page);
   const body = await publish(ada.page, name);
   expect(body).toContain(mill);
   // Neither the story nor its first map, whose id gives the story away.
@@ -115,7 +133,7 @@ test("a map is published, and put into a story and a new one", async ({ browser 
   await mark(sam.page, mill).click();
   await expect(sam.page.getByRole("heading", { name: mill })).toBeVisible();
   await shot(sam.page, "map-item");
-  await expectAccessible(sam.page);
+  await accessible(sam.page);
 
   await button(sam.page, "Make it mine").click();
   await dialog(sam.page).getByRole("listitem").getByRole("button").first().click();
