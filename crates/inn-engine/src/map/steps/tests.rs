@@ -18,6 +18,7 @@ fn known(names: &[&str]) -> Vec<KnownPlace> {
         place: place(name),
         near: None,
         been: true,
+        open: true,
     };
     names.iter().map(known).collect()
 }

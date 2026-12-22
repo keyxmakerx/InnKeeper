@@ -13,7 +13,7 @@
 //! - A spoiler is known once a message that the persona was there for says its
 //!   name, in the text or in the stamp. Its trigger words never count: that the
 //!   "old mill" is the smugglers' den would be the secret itself. Until the
-//!   persona has been there it has a name and nothing else.
+//!   persona has been there it has a name and a spot, and nothing else.
 //! - A stamp that fits no piece makes a loose place.
 //! - Somebody stands where the persona last shared a message with them. Whoever
 //!   they never met is absent.
@@ -566,6 +566,7 @@ impl<'a> Gazetteer<'a> {
                 place: found.id.clone(),
                 near: found.near.clone().filter(|near| *near != found.id),
                 been: self.knows_all || found.known == MapKnown::Visited,
+                open: self.knows_all || Self::is_open(found),
             })
             .collect()
     }
