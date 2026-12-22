@@ -2,6 +2,7 @@
 import type { AdjustedPiece } from "./AdjustedPiece";
 import type { AuthorNote } from "./AuthorNote";
 import type { LedgerSettings } from "./LedgerSettings";
+import type { MapSettings } from "./MapSettings";
 import type { MemoryUse } from "./MemoryUse";
 import type { ModelRef } from "./ModelRef";
 import type { Narrator } from "./Narrator";
@@ -13,7 +14,6 @@ import type { SceneOpening } from "./SceneOpening";
 import type { Section } from "./Section";
 import type { ServiceRef } from "./ServiceRef";
 import type { Stamps } from "./Stamps";
-import type { StoryMap } from "./StoryMap";
 import type { Talk } from "./Talk";
 import type { Turns } from "./Turns";
 import type { VoiceSettings } from "./VoiceSettings";
@@ -100,9 +100,9 @@ readers: Array<ServiceRef>, turns: Turns, talk: Talk, director: SceneDirector,
  */
 nudges: Array<string>, ledger: LedgerSettings, memory: MemoryUse, 
 /**
- * Never sent to an AI as it is, and never drawn as it is.
+ * The maps are in records of their own.
  */
-map: StoryMap, stamps: Stamps, 
+map: MapSettings, stamps: Stamps, 
 /**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.

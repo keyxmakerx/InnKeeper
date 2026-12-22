@@ -45,9 +45,29 @@ pub struct MapLimits {
     /// Pieces of ground, on all floors together.
     pub shapes: u32,
     pub things: u32,
+    /// Shapes with a [`MapMask`], among the others.
+    pub masks: u32,
+    /// How many cells a mask may have along one side of the map.
+    pub cells: u32,
+    /// Patches of things laid with a brush, how many things are in one of them,
+    /// and in all of them.
+    pub sown: u32,
+    pub laid: u32,
+    pub laid_in_all: u32,
+    /// Kinds of things that a brush can hold.
+    pub mix: u32,
+    /// Brushes that the user kept, in one story.
+    pub brushes: u32,
+    /// How wide a line can be.
+    pub wide: u32,
     /// Kinds of things that the user made, in one story.
     pub own: u32,
-    /// Corners of a piece of ground, or bends of a way.
+    /// Solids that one of those is built from.
+    pub solids: u32,
+    pub markers: u32,
+    /// What the user wrote to a marker, in Unicode characters.
+    pub note: u32,
+    /// Corners of a piece of ground or of an outline, or bends of a way.
     pub points: u32,
     /// The largest number in a [`MapPoint`].
     pub far: u32,
@@ -61,6 +81,11 @@ pub struct MapLimits {
     pub word: u32,
     /// What the user changed in a theme.
     pub changes: u32,
+    /// The largest number in a [`MapSolid`]. 100 is as wide as a usual thing.
+    pub solid: u32,
+    /// The size of a thing, in hundredths of the usual one.
+    pub smallest: u32,
+    pub largest: u32,
 }
 
 pub const MAP_LIMITS: MapLimits = MapLimits {
@@ -73,7 +98,18 @@ pub const MAP_LIMITS: MapLimits = MapLimits {
     stairs: 60,
     shapes: 800,
     things: 800,
+    masks: 200,
+    cells: 128,
+    sown: 200,
+    laid: 500,
+    laid_in_all: 3_000,
+    mix: 6,
+    brushes: 20,
+    wide: 1_000,
     own: 60,
+    solids: 24,
+    markers: 200,
+    note: 1_000,
     points: 40,
     far: 4095,
     sunk: 4,
@@ -81,6 +117,9 @@ pub const MAP_LIMITS: MapLimits = MapLimits {
     name: 120,
     word: 40,
     changes: 60,
+    solid: 400,
+    smallest: 25,
+    largest: 400,
 };
 
 /// What goes for all maps of a story. Part of the roleplay.
@@ -176,9 +215,18 @@ pub struct StoryMap {
     pub shapes: Vec<MapShape>,
     #[serde(default)]
     pub things: Vec<MapThing>,
+    /// Laid with a brush, so there are many and none matters by itself.
+    #[serde(default)]
+    pub sown: Vec<MapSown>,
+    /// No AI is told of these.
+    #[serde(default)]
+    pub markers: Vec<MapMarker>,
     /// Kinds of things that the user made. Only on the first map, for all of them.
     #[serde(default)]
     pub own: Vec<MapOwnThing>,
+    /// Kept by the user to use again. Only on the first map too.
+    #[serde(default)]
+    pub brushes: Vec<MapBrush>,
 }
 
 /// How far apart things are, which decides how long a walk takes.
@@ -377,13 +425,22 @@ pub struct MapWay {
 #[ts(export)]
 pub struct MapShape {
     pub id: Uuid,
-    pub ground: MapGround,
-    /// The corners, in order.
+    /// None if it only colours what lies below it.
+    #[serde(default)]
+    pub ground: Option<MapGround>,
+    /// The corners, in order. Empty if it has a mask.
+    #[serde(default)]
     pub points: Vec<MapPoint>,
+    /// What was painted with a finger, in place of corners.
+    #[serde(default)]
+    pub mask: Option<MapMask>,
     /// It runs along its points in place of filling what they enclose, like a
     /// river.
     #[serde(default)]
     pub line: bool,
+    /// Of a line, in the numbers of a [`MapPoint`]. 0 means the usual width.
+    #[serde(default)]
+    pub width: u16,
     /// How many steps it is raised, or sunk if it is below 0.
     #[serde(default)]
     pub height: i8,
@@ -407,6 +464,95 @@ pub struct MapShape {
     /// It shows only while this place does. None means always.
     #[serde(default)]
     pub belongs: Option<MapPlace>,
+}
+
+/// Which cells of a grid over the whole map are covered. Only the box around them
+/// is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MapMask {
+    /// How many cells the grid has along each side.
+    pub grid: u16,
+    pub left: u16,
+    pub top: u16,
+    pub wide: u16,
+    pub high: u16,
+    /// Row by row, six cells to a letter, in the letters of base64.
+    #[ts(as = "String")]
+    pub cells: Private<String>,
+}
+
+const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn six(letter: u8) -> Option<u8> {
+    match letter {
+        b'A'..=b'Z' => Some(letter - b'A'),
+        b'a'..=b'z' => Some(letter - b'a' + 26),
+        b'0'..=b'9' => Some(letter - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+impl MapMask {
+    /// None if no cell is covered.
+    pub fn of(grid: u16, covers: impl Fn(u16, u16) -> bool) -> Option<Self> {
+        let all = (0..grid).flat_map(|y| (0..grid).map(move |x| (x, y)));
+        let covered = all.filter(|(x, y)| covers(*x, *y));
+        let (left, top, right, bottom) = covered.fold(None, |sides, (x, y)| {
+            let (left, top, right, bottom) = sides.unwrap_or((x, y, x, y));
+            Some((left.min(x), top.min(y), right.max(x), bottom.max(y)))
+        })?;
+        let (wide, high) = (right - left + 1, bottom - top + 1);
+        let mut sixes = vec![0u8; (usize::from(wide) * usize::from(high)).div_ceil(6)];
+        let cells = (top..=bottom).flat_map(|y| (left..=right).map(move |x| (x, y)));
+        for (at, _) in cells.enumerate().filter(|(_, (x, y))| covers(*x, *y)) {
+            sixes[at / 6] |= 1 << (at % 6);
+        }
+        let letters = sixes.into_iter().map(|six| LETTERS[usize::from(six)]);
+        Some(Self {
+            grid,
+            left,
+            top,
+            wide,
+            high,
+            cells: letters.map(char::from).collect::<String>().into(),
+        })
+    }
+
+    /// Whether this cell of the grid is covered.
+    pub fn covers(&self, x: u16, y: u16) -> bool {
+        let (Some(x), Some(y)) = (x.checked_sub(self.left), y.checked_sub(self.top)) else {
+            return false;
+        };
+        if x >= self.wide || y >= self.high {
+            return false;
+        }
+        let at = usize::from(y) * usize::from(self.wide) + usize::from(x);
+        let letter = self.cells.expose().as_bytes().get(at / 6).copied();
+        letter
+            .and_then(six)
+            .is_some_and(|six| six >> (at % 6) & 1 == 1)
+    }
+
+    fn check(&self) -> Checked {
+        within(PART, self.grid.into(), 1, MAP_LIMITS.cells)?;
+        let grid = u32::from(self.grid);
+        within(PART, self.wide.into(), 1, grid)?;
+        within(PART, self.high.into(), 1, grid)?;
+        within(PART, self.left.into(), 0, grid - u32::from(self.wide))?;
+        within(PART, self.top.into(), 0, grid - u32::from(self.high))?;
+        let cells = self.cells.expose().as_bytes();
+        let letters = (usize::from(self.wide) * usize::from(self.high)).div_ceil(6);
+        // One that covers nothing could not be seen or taken away.
+        let some = cells.iter().any(|letter| *letter != LETTERS[0]);
+        if cells.len() != letters || !some || cells.iter().any(|letter| six(*letter).is_none()) {
+            return RANGE;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -443,11 +589,23 @@ pub struct MapThing {
     #[ts(as = "String")]
     pub colour: Private<String>,
     pub at: MapPoint,
+    /// How wide and how tall, in hundredths of the usual size.
+    #[serde(default = "usual_size")]
+    pub size: u16,
+    #[serde(default = "usual_size")]
+    pub tall: u16,
+    /// In degrees, to the right as seen from above.
+    #[serde(default)]
+    pub turn: u16,
     #[serde(default)]
     pub floor: Uuid,
     /// As in [`MapShape::belongs`].
     #[serde(default)]
     pub belongs: Option<MapPlace>,
+}
+
+fn usual_size() -> u16 {
+    100
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -478,6 +636,62 @@ pub enum MapThingKind {
     Own(Uuid),
 }
 
+/// Things that one or more strokes of a brush laid down. The engine leaves out of
+/// the drawing what lies under something that is shown. It is stored all the same,
+/// because a gap would give away what the persona does not know.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MapSown {
+    pub id: Uuid,
+    pub mix: Vec<MapMix>,
+    pub laid: Vec<MapLaid>,
+    #[serde(default)]
+    pub floor: Uuid,
+    /// As in [`MapShape::belongs`].
+    #[serde(default)]
+    pub belongs: Option<MapPlace>,
+}
+
+/// One kind of thing that a brush lays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MapMix {
+    pub thing: MapThingKind,
+    /// As in [`MapThing`], like the colour.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub form: Private<String>,
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub colour: Private<String>,
+    /// More of these than of the others.
+    #[serde(default)]
+    pub many: bool,
+}
+
+/// `[x, y, which of the mix, size, turn]` in JSON. Size and turn as in [`MapThing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MapLaid(pub u16, pub u16, pub u8, pub u16, pub u16);
+
+impl MapLaid {
+    pub fn at(self) -> MapPoint {
+        MapPoint(self.0, self.1)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MapBrush {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    pub mix: Vec<MapMix>,
+}
+
 /// A kind of thing that the user made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -486,15 +700,102 @@ pub struct MapOwnThing {
     pub id: Uuid,
     #[ts(as = "String")]
     pub name: Private<String>,
+    pub made: MapMade,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum MapMade {
+    /// One of the app's, changed.
+    Form {
+        #[ts(as = "String")]
+        form: Private<String>,
+        /// By role, such as "roof".
+        colours: Vec<MapUsual>,
+        /// As in [`MapThing`].
+        size: u16,
+        tall: u16,
+    },
+    /// Put together. The app's own things are lists of the same solids.
+    Solids(Vec<MapSolid>),
+    /// Drawn with a finger, on a sheet as large as a map.
+    Outline {
+        points: Vec<MapPoint>,
+        #[ts(as = "String")]
+        colour: Private<String>,
+        /// It stands, like a sign. Otherwise it lies on the ground.
+        upright: bool,
+        /// As in [`MapSolid`].
+        thick: u16,
+    },
+    /// An encrypted picture that belongs to the first map's record. It stands.
+    Picture(Uuid),
+}
+
+/// A part of a thing. Its numbers are hundredths of the width of a usual thing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MapSolid {
+    pub solid: MapSolidKind,
+    /// The middle of its underside, before it is turned: how far right of the
+    /// thing's middle, how far up, and how far to the front.
+    pub at: [i16; 3],
+    /// How wide, how tall and how deep.
+    pub size: [u16; 3],
+    /// In degrees around the three axes, in the order of `at`.
     #[serde(default)]
-    #[ts(as = "String")]
-    pub form: Private<String>,
+    pub turn: [i16; 3],
+    /// A role that the theme has a colour for, such as "wall" or "leaf", or a
+    /// colour of its own such as "#8a5cd1".
     #[serde(default)]
     #[ts(as = "String")]
     pub colour: Private<String>,
-    /// In place of the form. An encrypted picture that belongs to this record.
+    /// Enough to know the thing by, so that the plain look draws it too.
     #[serde(default)]
-    pub picture: Option<Uuid>,
+    pub main: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MapSolidKind {
+    Block,
+    Cylinder,
+    Cone,
+    Dome,
+    /// Flat and round.
+    Disc,
+    /// With two slopes. Its ridge runs from left to right.
+    Roof,
+    Ball,
+}
+
+/// A pin that the user put on the map for themselves. It keeps its size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MapMarker {
+    pub id: Uuid,
+    /// Such as "danger". One that the app does not know is drawn as a plain pin.
+    #[ts(as = "String")]
+    pub sign: Private<String>,
+    /// One of [`StoryMap::own`] of the first map, in place of the sign.
+    #[serde(default)]
+    pub own: Option<Uuid>,
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub colour: Private<String>,
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub note: Private<String>,
+    pub at: MapPoint,
+    #[serde(default)]
+    pub floor: Uuid,
+    /// As in [`MapShape::belongs`].
+    #[serde(default)]
+    pub belongs: Option<MapPlace>,
 }
 
 type Checked = Result<(), StoryProblem>;
@@ -541,12 +842,72 @@ impl MapTheme {
     fn check(&self) -> Checked {
         name(&self.name)?;
         words([&self.from])?;
-        for changed in [&self.colours, &self.forms] {
-            count(PART, changed.len(), MAP_LIMITS.changes)?;
-            unique(PART, changed.iter().map(|one| one.part.expose()))?;
-            words(changed.iter().flat_map(|one| [&one.part, &one.word]))?;
+        [&self.colours, &self.forms]
+            .into_iter()
+            .try_for_each(|changed| usual(changed))
+    }
+}
+
+fn usual(changed: &[MapUsual]) -> Checked {
+    count(PART, changed.len(), MAP_LIMITS.changes)?;
+    unique(PART, changed.iter().map(|one| one.part.expose()))?;
+    words(changed.iter().flat_map(|one| [&one.part, &one.word]))
+}
+
+fn mix(mix: &[MapMix]) -> Checked {
+    count(PART, mix.len(), MAP_LIMITS.mix)?;
+    words(mix.iter().flat_map(|one| [&one.form, &one.colour]))?;
+    if mix.is_empty() { RANGE } else { Ok(()) }
+}
+
+fn size(sizes: [u16; 2]) -> Checked {
+    let [least, most] = [MAP_LIMITS.smallest, MAP_LIMITS.largest];
+    let mut sizes = sizes.into_iter();
+    sizes.try_for_each(|one| within(PART, one.into(), least, most))
+}
+
+impl MapMade {
+    fn check(&self) -> Checked {
+        let most = MAP_LIMITS.solid;
+        match self {
+            Self::Form {
+                form,
+                colours,
+                size: wide,
+                tall,
+            } => {
+                words([form])?;
+                usual(colours)?;
+                size([*wide, *tall])
+            }
+            Self::Solids(solids) => {
+                count(PART, solids.len(), MAP_LIMITS.solids)?;
+                words(solids.iter().map(|one| &one.colour))?;
+                let far = |number: &i16| u32::from(number.unsigned_abs());
+                for one in solids {
+                    let mut far = one.at.iter().map(far);
+                    far.try_for_each(|number| within(PART, number, 0, most))?;
+                    let mut size = one.size.iter();
+                    size.try_for_each(|number| within(PART, (*number).into(), 1, most))?;
+                    let mut turn = one.turn.iter().map(|turn| turn.unsigned_abs());
+                    turn.try_for_each(|turn| within(PART, turn.into(), 0, 359))?;
+                }
+                // Otherwise there would be nothing to see or to tap on.
+                if solids.is_empty() { RANGE } else { Ok(()) }
+            }
+            Self::Outline {
+                points: corners,
+                colour,
+                thick,
+                ..
+            } => {
+                points(corners)?;
+                words([colour])?;
+                within(PART, (*thick).into(), 0, most)?;
+                if corners.len() < 3 { RANGE } else { Ok(()) }
+            }
+            Self::Picture(_) => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -567,13 +928,24 @@ impl MapSettings {
 impl MapShape {
     fn check(&self) -> Checked {
         points(&self.points)?;
+        self.mask.iter().try_for_each(MapMask::check)?;
+        within(PART, self.width.into(), 0, MAP_LIMITS.wide)?;
         name(&self.name)?;
         words([&self.form, &self.colour, &self.theme])?;
         belongs(&self.belongs)?;
         // Less than this draws nothing, so nobody could take it away.
         let least = if self.line { 2 } else { 3 };
+        let built = matches!(
+            self.ground,
+            Some(MapGround::Building | MapGround::Wall | MapGround::Room)
+        );
+        let drawn = match self.mask {
+            Some(_) => self.points.is_empty() && !self.line && !built,
+            None => self.points.len() >= least,
+        };
+        let shows = self.ground.is_some() || !self.colour.expose().is_empty();
         let heights = -(MAP_LIMITS.sunk as i32)..=MAP_LIMITS.raised as i32;
-        if self.points.len() < least || !heights.contains(&self.height.into()) {
+        if !drawn || !shows || !heights.contains(&self.height.into()) {
             return RANGE;
         }
         Ok(())
@@ -597,7 +969,10 @@ impl StoryMap {
             ways: Vec::new(),
             shapes: Vec::new(),
             things: Vec::new(),
+            markers: Vec::new(),
+            sown: Vec::new(),
             own: Vec::new(),
+            brushes: Vec::new(),
         }
     }
 
@@ -625,24 +1000,37 @@ impl StoryMap {
             .things
             .iter()
             .map(|one| (one.belongs.as_ref(), one.floor));
-        let all = spots.chain(shapes).chain(things);
+        let markers = self
+            .markers
+            .iter()
+            .map(|one| (one.belongs.as_ref(), one.floor));
+        let sown = self
+            .sown
+            .iter()
+            .map(|one| (one.belongs.as_ref(), one.floor));
+        let all = spots.chain(shapes).chain(things).chain(sown).chain(markers);
         all.filter(|(place, _)| place.is_some_and(&known))
             .map(|(_, floor)| self.floor(floor))
             .collect()
     }
 
     /// What belongs to the places that `known` says yes to, for a copy that must
-    /// not give away the others. Ground that belongs to no place comes along if its
-    /// floor does. The pictures stay behind, because nobody can say what they show,
-    /// and so do the names of what the user made: add those of [`own`](Self::own)
-    /// that the copies still use. The name goes if it lies in a place that is not
-    /// known.
+    /// not give away the others. `been` says whether whoever gets it was on this map,
+    /// because only then do they see ground that belongs to no place.
+    ///
+    /// The pictures stay behind, because nobody can say what they show, and so do the
+    /// markers, which the user put there for themselves, and the names of what they
+    /// made: add those of [`own`](Self::own) that the copies still use. The name goes
+    /// if it lies in a place that is not known.
+    ///
+    /// **All ids stay the same.** The first map's gives away the story's, so whoever
+    /// makes the copy gives everything in it a new one, as they do with messages.
     #[must_use]
-    pub fn only(&self, known: impl Fn(&MapPlace) -> bool) -> Self {
-        let shows = |belongs: &Option<MapPlace>| belongs.as_ref().is_none_or(&known);
+    pub fn only(&self, been: bool, known: impl Fn(&MapPlace) -> bool) -> Self {
+        let shows = |belongs: &Option<MapPlace>| belongs.as_ref().map_or(been, &known);
         let floors = self.floors_with(&known);
         let here = |floor| self.floors.is_empty() || floors.contains(&self.floor(floor));
-        let placed = shows(&self.inside);
+        let placed = self.inside.as_ref().is_none_or(&known);
         Self {
             name: if placed {
                 self.name.clone()
@@ -683,6 +1071,8 @@ impl StoryMap {
             ways: kept(&self.ways, |way| known(&way.from) && known(&way.to)),
             shapes: kept(&self.shapes, |one| shows(&one.belongs) && here(one.floor)),
             things: kept(&self.things, |one| shows(&one.belongs) && here(one.floor)),
+            sown: kept(&self.sown, |one| shows(&one.belongs) && here(one.floor)),
+            left_off: kept(&self.left_off, &known),
             ..Self::new(self.id, Private::default())
         }
     }
@@ -744,18 +1134,59 @@ impl StoryMap {
         count(PART, self.shapes.len(), limits.shapes)?;
         unique(PART, self.shapes.iter().map(|shape| shape.id))?;
         self.shapes.iter().try_for_each(MapShape::check)?;
+        let masks = self.shapes.iter().filter(|shape| shape.mask.is_some());
+        count(PART, masks.count(), limits.masks)?;
         count(PART, self.things.len(), limits.things)?;
         unique(PART, self.things.iter().map(|thing| thing.id))?;
         for thing in &self.things {
             thing.at.check()?;
             words([&thing.form, &thing.colour])?;
+            size([thing.size, thing.tall])?;
+            within(PART, thing.turn.into(), 0, 359)?;
             belongs(&thing.belongs)?;
+        }
+        count(PART, self.sown.len(), limits.sown)?;
+        unique(PART, self.sown.iter().map(|sown| sown.id))?;
+        let laid = self.sown.iter().map(|sown| sown.laid.len()).sum();
+        count(PART, laid, limits.laid_in_all)?;
+        for sown in &self.sown {
+            belongs(&sown.belongs)?;
+            mix(&sown.mix)?;
+            count(PART, sown.laid.len(), limits.laid)?;
+            if sown.laid.is_empty() {
+                return RANGE;
+            }
+            for one in &sown.laid {
+                one.at().check()?;
+                size([one.3, 100])?;
+                within(PART, one.4.into(), 0, 359)?;
+                if usize::from(one.2) >= sown.mix.len() {
+                    return RANGE;
+                }
+            }
+        }
+        count(PART, self.markers.len(), limits.markers)?;
+        unique(PART, self.markers.iter().map(|marker| marker.id))?;
+        for marker in &self.markers {
+            marker.at.check()?;
+            words([&marker.sign, &marker.colour])?;
+            if marker.note.expose().chars().count() > limits.note as usize {
+                let most = limits.note;
+                return Err(StoryProblem::TooLong { part: PART, most });
+            }
+            belongs(&marker.belongs)?;
         }
         count(PART, self.own.len(), limits.own)?;
         unique(PART, self.own.iter().map(|own| own.id))?;
         for own in &self.own {
             name(&own.name)?;
-            words([&own.form, &own.colour])?;
+            own.made.check()?;
+        }
+        count(PART, self.brushes.len(), limits.brushes)?;
+        unique(PART, self.brushes.iter().map(|brush| brush.id))?;
+        for brush in &self.brushes {
+            name(&brush.name)?;
+            mix(&brush.mix)?;
         }
         fits(self)
     }
@@ -772,7 +1203,7 @@ mod tests {
     use super::*;
 
     const INN: &str = "piece:00000000-0000-0000-0000-000000000001";
-    const CAVE: &str = "loose:marker cave";
+    const CAVE: &str = "loose:hushed cave";
 
     fn id(number: u128) -> Uuid {
         Uuid::from_u128(number)
@@ -780,17 +1211,17 @@ mod tests {
 
     fn map(mut value: Value) -> Result<StoryMap, serde_json::Error> {
         value["id"] = json!(id(0));
-        value["name"] = json!("MARKER map");
+        value["name"] = json!("HUSHED map");
         serde_json::from_value(value)
     }
 
     fn full() -> StoryMap {
         map(json!({
             "inside": CAVE, "distance": "near", "look": "painted",
-            "theme": { "from": "desert", "name": "MARKER dunes", "colours": [{ "part": "water", "word": "#00ffee" }],
+            "theme": { "from": "desert", "name": "HUSHED dunes", "colours": [{ "part": "water", "word": "#00ffee" }],
                 "forms": [{ "part": "tall_plant", "word": "dead tree" }] },
             "floors": [
-                { "id": id(9), "name": "MARKER cellar", "picture": id(1) },
+                { "id": id(9), "name": "HUSHED cellar", "picture": id(1) },
                 { "id": id(0), "name": "Hall", "picture": id(2) },
                 { "id": id(8), "name": "Roof", "picture": null },
             ],
@@ -803,20 +1234,39 @@ mod tests {
                 { "place": INN, "at": [0, 4095], "floor": id(0) },
                 { "place": CAVE, "at": [5, 6], "floor": id(9) },
             ],
-            "within": [{ "place": "loose:marker nook", "inside": INN }],
-            "left_off": ["loose:marker field"],
+            "within": [{ "place": "loose:hushed nook", "inside": INN }],
+            "left_off": ["loose:hushed field"],
             "ways": [{ "from": INN, "to": CAVE, "bends": [[1, 2]], "gone": false }],
             "shapes": [
                 { "id": id(1), "ground": "water", "points": [[0, 0], [9, 9]], "line": true, "height": -4 },
                 { "id": id(2), "ground": "rise", "points": [[0, 0], [9, 9], [0, 9]], "height": 8,
-                  "name": "MARKER hill", "form": "dune", "colour": "gold", "theme": "snow", "belongs": CAVE },
+                  "name": "HUSHED hill", "form": "dune", "colour": "gold", "theme": "snow", "belongs": CAVE },
                 { "id": id(3), "ground": "room", "points": [[0, 0], [9, 9], [0, 9]], "floor": id(9) },
             ],
             "things": [
                 { "id": id(1), "thing": { "own": id(7) }, "at": [3, 4], "floor": id(8), "belongs": INN },
                 { "id": id(2), "thing": "way_out", "at": [3, 4], "belongs": CAVE },
             ],
-            "own": [{ "id": id(7), "name": "MARKER altar", "form": "disc", "colour": "red", "picture": id(3) }],
+            "sown": [
+                { "id": id(1), "mix": [{ "thing": "rock", "form": "pebble" }, { "thing": { "own": id(7) }, "many": true }],
+                  "laid": [[1, 2, 1, 90, 359], [3, 4, 0, 110, 0]], "belongs": INN },
+                { "id": id(2), "mix": [{ "thing": "rock", "form": "hushed" }], "laid": [[1, 2, 0, 100, 0]], "belongs": CAVE },
+            ],
+            "brushes": [{ "id": id(1), "name": "HUSHED mix", "mix": [{ "thing": "rock" }] }],
+            "markers": [
+                { "id": id(1), "sign": "danger", "colour": "red", "note": "HUSHED: here?", "at": [3, 4], "belongs": INN },
+                { "id": id(2), "sign": "", "own": id(7), "at": [3, 4] },
+            ],
+            "own": [
+                { "id": id(4), "name": "HUSHED lamp", "made": { "form": { "form": "street lamp",
+                    "colours": [{ "part": "metal", "word": "red" }], "size": 50, "tall": 400 } } },
+                { "id": id(5), "name": "HUSHED flag", "made": { "outline": { "points": [[0, 0], [9, 9], [0, 9]],
+                    "colour": "red", "upright": true, "thick": 5 } } },
+                { "id": id(6), "name": "HUSHED face", "made": { "picture": id(3) } },
+                { "id": id(7), "name": "HUSHED altar", "made": { "solids": [
+                    { "solid": "disc", "at": [0, -400, 0], "size": [1, 400, 9], "turn": [0, -359, 0], "colour": "wall", "main": true },
+                ] } },
+            ],
         }))
         .unwrap()
     }
@@ -829,7 +1279,7 @@ mod tests {
         let spot = json!({ "place": INN, "at": [0, 4095], "floor": id(0) });
         assert_eq!(json["spots"][0], spot);
         assert_eq!(serde_json::from_value::<StoryMap>(json).unwrap(), map);
-        assert!(!format!("{map:?}").to_lowercase().contains("marker"));
+        assert!(!format!("{map:?}").to_lowercase().contains("hushed"));
     }
 
     #[test]
@@ -857,7 +1307,7 @@ mod tests {
     fn a_name_is_the_same_place_however_it_is_written() {
         let place = MapPlace::loose("  The Old\tMill ");
         assert_eq!(String::from(place), "loose:the old mill");
-        for text in ["mill", "piece:MARKER", "loose", ""] {
+        for text in ["mill", "piece:HUSHED", "loose", ""] {
             let refused = MapPlace::try_from(text.to_owned()).unwrap_err();
             assert_eq!(refused.to_string(), "not a place");
         }
@@ -877,7 +1327,7 @@ mod tests {
     #[test]
     fn nothing_of_a_place_left_out_stays() {
         let inn = MapPlace::try_from(INN.to_owned()).unwrap();
-        let copy = full().only(|place| *place == inn);
+        let copy = full().only(true, |place| *place == inn);
         copy.check().unwrap();
         // The cellar is gone, with the ladder and the room in it.
         let floors: Vec<_> = copy.floors.iter().map(|floor| floor.id).collect();
@@ -886,8 +1336,13 @@ mod tests {
         assert_eq!(copy.stairs.len(), 1);
         assert_eq!(copy.stairs[0].floors, [id(0), id(8)]);
         assert_eq!(
-            (copy.spots.len(), copy.shapes.len(), copy.things.len()),
-            (1, 1, 1)
+            (
+                copy.spots.len(),
+                copy.shapes.len(),
+                copy.things.len(),
+                copy.sown.len()
+            ),
+            (1, 1, 1, 1)
         );
         assert_eq!(
             (copy.ways.len(), copy.within.len(), &copy.inside),
@@ -895,16 +1350,20 @@ mod tests {
         );
         assert_eq!(copy.look, MapLook::Drawn);
         assert!(copy.theme.name.expose().is_empty() && copy.own.is_empty());
+        assert!(copy.markers.is_empty() && copy.brushes.is_empty());
         let json = serde_json::to_string(&copy).unwrap();
-        assert!(!json.to_lowercase().contains("marker"));
+        assert!(!json.to_lowercase().contains("hushed"));
         assert!(!json.contains(&id(9).to_string()));
 
-        let all = full().only(|_| true);
+        let all = full().only(true, |_| true);
         assert_eq!((&all.name, all.floors.len()), (&full().name, 3));
         // A map with one floor keeps what is on it.
         let mut flat = full();
         flat.floors.clear();
-        assert_eq!(flat.only(|place| *place == inn).shapes.len(), 2);
+        assert_eq!(flat.only(true, |place| *place == inn).shapes.len(), 2);
+        // Whoever only heard of the inn does not see the river beside it.
+        let heard = flat.only(false, |place| *place == inn);
+        assert_eq!((heard.shapes.len(), heard.things.len()), (0, 1));
     }
 
     #[test]
@@ -924,6 +1383,19 @@ mod tests {
         let tree = |n| json!({ "id": id(n), "thing": "tall_plant", "at": [1, 1] });
         let red = json!({ "part": "rock", "word": "red" });
         let stairs = |floors: Value| json!({ "stairs": [{ "id": id(1), "kind": "lift", "at": [1, 1], "floors": floors }] });
+        let mask = |grid: u16, left: u16, cells: &str| {
+            let mask = json!({ "grid": grid, "left": left, "top": 0, "wide": 2, "high": 4, "cells": cells });
+            json!({ "shapes": [{ "id": id(1), "ground": "water", "mask": mask }] })
+        };
+        let sown = |which: u8, size: u16, n: usize| {
+            let laid = vec![json!([1, 1, which, size, 0]); n];
+            json!({ "id": id(which.into()), "mix": [{ "thing": "rock" }], "laid": laid })
+        };
+        let own = |name: &str, made: Value| json!({ "own": [{ "id": id(1), "name": name, "made": made }] });
+        let solids = |n: usize, wide: u16| {
+            let one = json!({ "solid": "block", "at": [0, 0, 0], "size": [wide, 1, 1] });
+            json!({ "solids": vec![one; n] })
+        };
         for (value, problem) in [
             (spot(INN, 4096), range),
             (spot("loose:The Inn", 1), range),
@@ -947,7 +1419,62 @@ mod tests {
                 json!({ "floors": [{ "id": id(1), "name": "a\nb" }] }),
                 hidden,
             ),
-            (json!({ "own": [{ "id": id(1), "name": "a\nb" }] }), hidden),
+            (mask(129, 0, "AB"), range),
+            (mask(4, 3, "AB"), range),
+            (mask(4, 0, "AA"), range),
+            (mask(4, 0, "A"), range),
+            (mask(4, 0, "A\""), range),
+            (
+                json!({ "shapes": [{ "id": id(1), "points": [[1, 1], [1, 2], [2, 2]] }] }),
+                range,
+            ),
+            (
+                json!({ "shapes": [{ "id": id(1), "ground": "water" }] }),
+                range,
+            ),
+            (json!({ "sown": [sown(1, 100, 1)] }), range),
+            (json!({ "sown": [sown(0, 401, 1)] }), range),
+            (json!({ "sown": [sown(0, 100, 0)] }), range),
+            (json!({ "sown": [sown(0, 100, 501)] }), too_many(500)),
+            (json!({ "sown": vec![sown(0, 100, 1); 2] }), twice),
+            (
+                json!({ "brushes": [{ "id": id(1), "name": "", "mix": [] }] }),
+                range,
+            ),
+            (own("a\nb", solids(1, 1)), hidden),
+            (own("", solids(0, 1)), range),
+            (own("", solids(25, 1)), too_many(24)),
+            (own("", solids(1, 0)), range),
+            (own("", solids(1, 401)), range),
+            (
+                own(
+                    "",
+                    json!({ "outline": { "points": [[1, 1]], "colour": "", "upright": false, "thick": 0 } }),
+                ),
+                range,
+            ),
+            (
+                own(
+                    "",
+                    json!({ "form": { "form": "red;", "colours": [], "size": 100, "tall": 100 } }),
+                ),
+                hidden,
+            ),
+            (
+                own(
+                    "",
+                    json!({ "form": { "form": "", "colours": [], "size": 100, "tall": 24 } }),
+                ),
+                range,
+            ),
+            (
+                json!({ "things": [{ "id": id(1), "thing": "rock", "at": [1, 1], "turn": 360 }] }),
+                range,
+            ),
+            (
+                json!({ "markers": [{ "id": id(1), "sign": "", "at": [1, 1], "note": "a".repeat(1_001) }] }),
+                StoryProblem::TooLong { part, most: 1_000 },
+            ),
             (json!({ "things": [tree(1), tree(1)] }), twice),
             (json!({ "theme": { "from": "a\"b" } }), hidden),
             (
@@ -955,10 +1482,6 @@ mod tests {
                 hidden,
             ),
             (json!({ "theme": { "colours": [red, red] } }), twice),
-            (
-                json!({ "own": [{ "id": id(1), "name": "", "colour": "red;" }] }),
-                hidden,
-            ),
             (
                 json!({ "things": (0..801).map(tree).collect::<Vec<_>>() }),
                 too_many(800),
@@ -975,8 +1498,25 @@ mod tests {
             ..MapSettings::default()
         };
         assert_eq!(settings.check(), Err(twice));
-        let unknown = map(spot("MARKER", 1)).unwrap_err();
-        assert!(!unknown.to_string().contains("MARKER"));
+        let unknown = map(spot("HUSHED", 1)).unwrap_err();
+        assert!(!unknown.to_string().contains("HUSHED"));
+    }
+
+    #[test]
+    fn a_mask_keeps_what_was_painted() {
+        let drop = |x: u16, y: u16| (x + 2 * y).is_multiple_of(5) && (3..20).contains(&x) && y > 7;
+        let mask = MapMask::of(128, drop).unwrap();
+        mask.check().unwrap();
+        assert_eq!((mask.left, mask.top, mask.wide, mask.high), (3, 8, 17, 120));
+        for y in 0..130 {
+            for x in 0..130 {
+                assert_eq!(mask.covers(x, y), x < 128 && y < 128 && drop(x, y));
+            }
+        }
+        assert!(MapMask::of(128, |_, _| false).is_none());
+        let all = MapMask::of(128, |_, _| true).unwrap();
+        all.check().unwrap();
+        assert!(all.cells.expose().len() < 3_000);
     }
 
     #[test]

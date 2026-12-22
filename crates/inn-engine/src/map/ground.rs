@@ -9,13 +9,16 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
 use inn_protocol::{
-    MAP_LIMITS, MapDistance, MapFloor, MapLook, MapOwnThing, MapPlace, MapPoint, MapShape, MapSpot,
-    MapStairs, MapTheme, MapThing, MapThingKind, MapWithin, StoryMap, first_map,
+    MAP_LIMITS, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing, MapPlace,
+    MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind, MapWithin,
+    Private, StoryMap, first_map,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::paint::{self, beside, squared};
+use super::room::{Area, built, is_inside, shared_wall};
 use crate::private_debug;
 use crate::random::Random;
 
@@ -40,7 +43,7 @@ pub struct KnownPlace {
 pub struct Atlas {
     /// The one that the story began with comes first, if anything on it is known.
     pub maps: Vec<Ground>,
-    /// Those of the user's own kinds of things that stand on one of them.
+    /// Those of the user's own kinds of things that show on one of them.
     pub own: Vec<MapOwnThing>,
 }
 
@@ -68,8 +71,33 @@ pub struct Ground {
     /// Places inside one that has a spot here.
     pub within: Vec<MapWithin>,
     pub ways: Vec<GroundWay>,
-    pub shapes: Vec<MapShape>,
+    /// The first lies lowest.
+    pub shapes: Vec<GroundShape>,
     pub things: Vec<MapThing>,
+    /// Without the things that lie under something that is shown.
+    pub sown: Vec<MapSown>,
+    /// The user's own. Nothing of them may get to an AI.
+    pub markers: Vec<MapMarker>,
+}
+
+/// A [`MapShape`] that is ready to be drawn.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct GroundShape {
+    pub id: Uuid,
+    pub ground: Option<MapGround>,
+    /// The line if it is one. Otherwise outlines, and some of them can be holes: what
+    /// lies inside an even number of them is not covered.
+    pub edges: Vec<Vec<MapPoint>>,
+    pub line: bool,
+    pub width: u16,
+    pub height: i8,
+    pub name: String,
+    pub form: String,
+    pub colour: String,
+    pub theme: String,
+    pub floor: Uuid,
+    pub belongs: Option<MapPlace>,
 }
 
 /// Between two places on the same floor.
@@ -113,7 +141,15 @@ pub struct Leg {
     pub messages: u32,
 }
 
-private_debug!(KnownPlace, Atlas, Ground, GroundWay, Route, Leg);
+private_debug!(
+    KnownPlace,
+    Atlas,
+    Ground,
+    GroundShape,
+    GroundWay,
+    Route,
+    Leg
+);
 
 /// Places keep this far from the border, so that their names fit.
 const MARGIN: i64 = 350;
@@ -191,7 +227,7 @@ pub fn draw(
             let inner = map.inside.as_ref();
             let somewhere = inner.is_some_and(|place| !knows.contains(place));
             let own_name = || map.name.expose().clone();
-            Ground {
+            let mut ground = Ground {
                 map: id,
                 name: if somewhere { String::new() } else { own_name() },
                 inside: inside[&id].cloned(),
@@ -208,34 +244,73 @@ pub fn draw(
                     .shapes
                     .iter()
                     .filter(|one| shows(&one.belongs) && has(one.floor))
-                    .map(|one| MapShape {
-                        floor: map.floor(one.floor),
-                        ..one.clone()
-                    })
+                    .map(|one| ready(one, map.floor(one.floor)))
                     .collect(),
-                things: map
-                    .things
+                sown: map
+                    .sown
                     .iter()
                     .filter(|one| shows(&one.belongs) && has(one.floor))
-                    .map(|one| MapThing {
+                    .map(|one| MapSown {
                         floor: map.floor(one.floor),
                         ..one.clone()
                     })
                     .collect(),
-            }
+                things: known_things(map, &shows, &has),
+                markers: map
+                    .markers
+                    .iter()
+                    .filter(|one| shows(&one.belongs) && has(one.floor))
+                    .map(|one| MapMarker {
+                        floor: map.floor(one.floor),
+                        ..one.clone()
+                    })
+                    .collect(),
+            };
+            ground.clear_the_way();
+            ground
         })
         .collect();
-    let used: HashSet<MapThingKind> = maps
+    let used: HashSet<Uuid> = maps
         .iter()
-        .flat_map(|map| map.things.iter().map(|thing| thing.thing))
+        .flat_map(|map| {
+            let things = map.things.iter().filter_map(|thing| match thing.thing {
+                MapThingKind::Own(id) => Some(id),
+                _ => None,
+            });
+            let sown = map.sown.iter().flat_map(|sown| &sown.mix);
+            let sown = sown.filter_map(|mix| match mix.thing {
+                MapThingKind::Own(id) => Some(id),
+                _ => None,
+            });
+            let things = things.chain(sown);
+            things.chain(map.markers.iter().filter_map(|marker| marker.own))
+        })
         .collect();
     let own = all[&first].own.iter();
     Atlas {
-        own: own
-            .filter(|own| used.contains(&MapThingKind::Own(own.id)))
-            .cloned()
-            .collect(),
+        own: own.filter(|own| used.contains(&own.id)).cloned().collect(),
         maps,
+    }
+}
+
+fn ready(shape: &MapShape, floor: Uuid) -> GroundShape {
+    let text = |text: &Private<String>| text.expose().clone();
+    GroundShape {
+        id: shape.id,
+        ground: shape.ground,
+        edges: match &shape.mask {
+            Some(mask) => paint::edges(mask),
+            None => vec![shape.points.clone()],
+        },
+        line: shape.line,
+        width: shape.width,
+        height: shape.height,
+        name: text(&shape.name),
+        form: text(&shape.form),
+        colour: text(&shape.colour),
+        theme: text(&shape.theme),
+        floor,
+        belongs: shape.belongs.clone(),
     }
 }
 
@@ -250,6 +325,98 @@ fn known_floors(map: &StoryMap, known: &HashSet<Uuid>, been: bool) -> Vec<MapFlo
             ..floor.clone()
         })
         .collect()
+}
+
+/// How close to a wall a door still belongs to it.
+const WALL: i64 = 50;
+
+/// Whether this spot is on the line around a piece of ground, or on the line that it
+/// is.
+fn on_the_edge(shape: &MapShape, at: MapPoint) -> bool {
+    let corners = shape.points.iter();
+    let next = shape.points.iter().cycle().skip(1);
+    let sides = corners
+        .zip(next)
+        .take(shape.points.len() - usize::from(shape.line));
+    sides
+        .into_iter()
+        .any(|(one, other)| beside(*one, *other, at) < WALL * WALL)
+}
+
+/// The id of the door that comes by itself between two rooms.
+pub(super) fn door_between(one: Uuid, other: Uuid) -> Uuid {
+    Uuid::from_u128(one.as_u128() ^ other.as_u128())
+}
+
+/// Rooms that touch have a door between them, unless the user took it away or put
+/// another one there. A door in the wall of a room that the persona does not know
+/// would tell that there is one, so it is left out, whatever it belongs to.
+fn known_things(
+    map: &StoryMap,
+    shows: &impl Fn(&Option<MapPlace>) -> bool,
+    has: &impl Fn(Uuid) -> bool,
+) -> Vec<MapThing> {
+    let on = |one: Uuid, other: Uuid| map.floor(one) == map.floor(other);
+    let rooms = map
+        .shapes
+        .iter()
+        .filter(|shape| shape.ground == Some(MapGround::Room));
+    let secret: Vec<&MapShape> = rooms.clone().filter(|room| !shows(&room.belongs)).collect();
+    let tells = |thing: &MapThing| {
+        let mut secret = secret.iter().filter(|room| on(room.floor, thing.floor));
+        thing.thing == MapThingKind::Door && secret.any(|room| on_the_edge(room, thing.at))
+    };
+    let mut things: Vec<MapThing> = map
+        .things
+        .iter()
+        .filter(|one| shows(&one.belongs) && has(one.floor) && !tells(one))
+        .map(|one| MapThing {
+            floor: map.floor(one.floor),
+            ..one.clone()
+        })
+        .collect();
+
+    let shown: Vec<(&MapShape, Area)> = rooms
+        .filter(|room| shows(&room.belongs) && has(room.floor) && !room.line)
+        .map(|room| (room, Area::of(&room.points)))
+        .collect();
+    let mut doors = Vec::new();
+    for (at, (one, area)) in shown.iter().enumerate() {
+        for (other, beside) in &shown[at + 1..] {
+            let Some(at) = shared_wall(*area, *beside).filter(|_| on(one.floor, other.floor))
+            else {
+                continue;
+            };
+            let both = one.belongs.as_ref().zip(other.belongs.as_ref());
+            let gone = both.is_some_and(|(one, other)| {
+                map.ways.iter().any(|way| {
+                    way.gone && [(one, other), (other, one)].contains(&(&way.from, &way.to))
+                })
+            });
+            let own = things.iter().any(|thing| {
+                thing.thing == MapThingKind::Door
+                    && on(thing.floor, one.floor)
+                    && on_the_edge(one, thing.at)
+                    && on_the_edge(other, thing.at)
+            });
+            if !gone && !own {
+                doors.push(MapThing {
+                    id: door_between(one.id, other.id),
+                    thing: MapThingKind::Door,
+                    form: Private::default(),
+                    colour: Private::default(),
+                    at,
+                    size: 100,
+                    tall: 100,
+                    turn: 0,
+                    floor: map.floor(one.floor),
+                    belongs: None,
+                });
+            }
+        }
+    }
+    things.append(&mut doors);
+    things
 }
 
 /// Stairs to a floor that the persona does not know lead nowhere that they know.
@@ -452,11 +619,6 @@ fn best_spot(
         .unwrap_or(middle)
 }
 
-fn squared(one: MapPoint, other: MapPoint) -> i64 {
-    let [x, y] = [(one.0, other.0), (one.1, other.1)].map(|(a, b)| i64::from(a) - i64::from(b));
-    x * x + y * y
-}
-
 fn length(points: &[MapPoint]) -> i64 {
     let steps = points.windows(2);
     steps.map(|two| squared(two[0], two[1]).isqrt()).sum()
@@ -537,6 +699,50 @@ impl Atlas {
 }
 
 impl Ground {
+    /// Takes away the laid things that stand where something is that is shown, so
+    /// that no tree grows out of a roof.
+    fn clear_the_way(&mut self) {
+        const PLACE: i64 = 110;
+        const WAY: i64 = 60;
+        let built: Vec<&GroundShape> = self
+            .shapes
+            .iter()
+            .filter(|shape| built(shape.ground))
+            .collect();
+        let near = |line: &[MapPoint], at, far: i64| {
+            let mut parts = line.windows(2);
+            parts.any(|part| beside(part[0], part[1], at) < far * far)
+        };
+        let is_in = |shape: &GroundShape, at| {
+            if shape.line {
+                return near(&shape.edges[0], at, WALL.max(i64::from(shape.width) / 2));
+            }
+            shape.edges.iter().any(|edge| is_inside(edge, at))
+        };
+        for sown in &mut self.sown {
+            // What lies in one room as a whole was laid in there.
+            let around = |shape: &&&GroundShape| {
+                let room = shape.ground == Some(MapGround::Room) && shape.floor == sown.floor;
+                room && sown.laid.iter().all(|one| is_in(shape, one.at()))
+            };
+            let inside = built.iter().find(around).map(|room| room.id);
+            let walls = built
+                .iter()
+                .filter(|shape| shape.floor == sown.floor && Some(shape.id) != inside);
+            let spots = self.spots.iter().filter(|spot| spot.floor == sown.floor);
+            let ways = self.ways.iter().filter(|way| way.floor == sown.floor);
+            sown.laid.retain(|one| {
+                let at = one.at();
+                !spots
+                    .clone()
+                    .any(|spot| squared(spot.at, at) < PLACE * PLACE)
+                    && !ways.clone().any(|way| near(&way.points, at, WAY))
+                    && !walls.clone().any(|shape| is_in(shape, at))
+            });
+        }
+        self.sown.retain(|sown| !sown.laid.is_empty());
+    }
+
     /// The nearest way out, on this floor if there is one, or else the nearest edge.
     fn way_out(&self, from: Standing) -> Standing {
         let doors = self
@@ -712,7 +918,7 @@ impl Ground {
 }
 #[cfg(test)]
 mod tests {
-    use inn_protocol::{MapGround, MapStairsKind, MapWay};
+    use inn_protocol::{MapLaid, MapMade, MapMix, MapStairsKind, MapWay};
 
     use super::*;
 
@@ -778,6 +984,9 @@ mod tests {
             colour: String::new().into(),
             thing,
             at: MapPoint(x, 4000),
+            size: 100,
+            tall: 100,
+            turn: 0,
             belongs: belongs.map(place),
         }
     }
@@ -785,9 +994,11 @@ mod tests {
     fn shape(ground: MapGround, belongs: Option<&str>) -> MapShape {
         MapShape {
             id: Uuid::nil(),
-            ground,
+            ground: Some(ground),
             points: vec![MapPoint(0, 0); 3],
+            mask: None,
             line: false,
+            width: 0,
             height: 0,
             name: String::new().into(),
             form: String::new().into(),
@@ -887,7 +1098,7 @@ mod tests {
         let text = serde_json::to_string(&seen).unwrap();
         assert!(!text.contains("cave") && !text.contains("crypt") && !text.contains("lake"));
         // The same as if none of it had ever been there.
-        let clean = maps[0].only(|p| *p != place("cave"));
+        let clean = maps[0].only(true, |p| *p != place("cave"));
         assert!(seen == without(&[clean]));
         assert!(seen.route(&place("inn"), &place("cave")).is_none());
         assert!(!format!("{seen:?}").contains("inn"));
@@ -1198,11 +1409,9 @@ mod tests {
         let own = |id: u128| MapOwnThing {
             id: Uuid::from_u128(id),
             name: format!("own {id}").into(),
-            form: String::new().into(),
-            colour: String::new().into(),
-            picture: None,
+            made: MapMade::Picture(Uuid::from_u128(id)),
         };
-        map.own = vec![own(1), own(2), own(3)];
+        map.own = vec![own(1), own(2), own(3), own(4), own(5)];
         map.shapes = vec![MapShape {
             floor: CELLAR,
             ..shape(MapGround::Room, None)
@@ -1212,6 +1421,17 @@ mod tests {
             ..thing(MapThingKind::Own(Uuid::from_u128(id)), 5, None)
         };
         map.things = vec![on(1, Uuid::nil()), on(2, CELLAR)];
+        let pin = |id: u128, belongs| MapMarker {
+            id: Uuid::from_u128(id),
+            sign: "heart".to_owned().into(),
+            own: Some(Uuid::from_u128(id)),
+            colour: String::new().into(),
+            note: format!("own {id}").into(),
+            at: MapPoint(5, 5),
+            floor: Uuid::nil(),
+            belongs,
+        };
+        map.markers = vec![pin(4, Some(place("hall"))), pin(5, Some(place("crypt")))];
         let some = atlas(std::slice::from_ref(&map), &all(&["hall", "bed"]), &[]);
         let ground = &some.maps[0];
         let floors: Vec<_> = ground.floors.iter().map(|floor| floor.id).collect();
@@ -1220,17 +1440,19 @@ mod tests {
             (
                 ground.stairs.len(),
                 ground.shapes.len(),
-                ground.things.len()
+                ground.things.len(),
+                ground.markers.len()
             ),
-            (2, 0, 1)
+            (2, 0, 1, 1)
         );
-        assert_eq!(some.own, [own(1)]);
+        assert_eq!(some.own, [own(1), own(4)]);
         let text = serde_json::to_string(&some).unwrap();
         for hidden in [
             "crypt",
             "roof",
             "own 2",
             "own 3",
+            "own 5",
             &CELLAR.to_string(),
             &ROOF.to_string(),
         ] {
@@ -1241,7 +1463,70 @@ mod tests {
             (more.maps[0].floors.len(), more.maps[0].stairs.len()),
             (2, 1)
         );
-        assert_eq!((more.maps[0].shapes.len(), more.own.len()), (1, 2));
+        assert_eq!((more.maps[0].shapes.len(), more.own.len()), (1, 4));
+    }
+
+    #[test]
+    fn laid_things_give_way_to_what_is_shown_and_to_nothing_else() {
+        let square = |left: u16, top: u16| {
+            let (right, bottom) = (left + 400, top + 400);
+            [(left, top), (right, top), (right, bottom), (left, bottom)]
+                .map(|(x, y)| MapPoint(x, y))
+                .to_vec()
+        };
+        let mut map = town();
+        let built = |ground, left, belongs| MapShape {
+            points: square(left, 1000),
+            ..shape(ground, belongs)
+        };
+        map.shapes = vec![
+            built(MapGround::Building, 1000, Some("mill")),
+            built(MapGround::Building, 2000, Some("cave")),
+            built(MapGround::Room, 3000, None),
+        ];
+        let sown = |id: u128, laid: &[(u16, u16)]| MapSown {
+            id: Uuid::from_u128(id),
+            mix: vec![MapMix {
+                thing: MapThingKind::TallPlant,
+                form: String::new().into(),
+                colour: String::new().into(),
+                many: false,
+            }],
+            laid: laid
+                .iter()
+                .map(|(x, y)| MapLaid(*x, *y, 0, 100, 0))
+                .collect(),
+            floor: Uuid::nil(),
+            belongs: None,
+        };
+        // On the way, at the mill, in its house, in the hidden house, at the hidden
+        // cave, on open ground. Then two in a room and one that is left out whole.
+        let all_over = [
+            (800, 510),
+            (1200, 500),
+            (1200, 1200),
+            (2200, 1200),
+            (1900, 500),
+            (100, 3000),
+        ];
+        map.sown = vec![
+            sown(1, &all_over),
+            sown(2, &[(3200, 1200), (3300, 1300)]),
+            sown(3, &[(1200, 1200)]),
+        ];
+        let some = atlas(&[map], &all(&["inn", "mill"]), &[["inn", "mill"]]);
+        let left: Vec<_> = some.maps[0]
+            .sown
+            .iter()
+            .map(|sown| {
+                sown.laid
+                    .iter()
+                    .map(|one| (one.0, one.1))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(left[0], all_over[3..]);
+        assert_eq!((left.len(), left[1].len()), (2, 2));
     }
 
     #[test]

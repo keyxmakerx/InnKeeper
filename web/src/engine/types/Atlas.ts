@@ -11,6 +11,6 @@ export type Atlas = {
  */
 maps: Array<Ground>, 
 /**
- * Those of the user's own kinds of things that stand on one of them.
+ * Those of the user's own kinds of things that show on one of them.
  */
 own: Array<MapOwnThing>, };

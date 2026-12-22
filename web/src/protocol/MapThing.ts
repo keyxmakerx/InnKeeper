@@ -7,7 +7,15 @@ export type MapThing = { id: string, thing: MapThingKind,
 /**
  * Such as "cactus". Empty means the usual one, here and for the colour.
  */
-form: string, colour: string, at: MapPoint, floor: string, 
+form: string, colour: string, at: MapPoint, 
+/**
+ * How wide and how tall, in hundredths of the usual size.
+ */
+size: number, tall: number, 
+/**
+ * In degrees, to the right as seen from above.
+ */
+turn: number, floor: string, 
 /**
  * As in [`MapShape::belongs`].
  */
