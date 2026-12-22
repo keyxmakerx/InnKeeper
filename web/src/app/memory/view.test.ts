@@ -230,6 +230,7 @@ test("the dated list says what each round wrote, and what was there before", () 
       version({ text: "Mara has it.", run: "r4", written: 7 }),
       version({ text: "It is brass.", run: "r5", written: 8, adds: true }),
       version({ text: "It is gold.", run: "r6", written: 9, edited: true }),
+      version({ text: "It is iron.", run: "r7", written: 10, withheld: true }),
     ]),
     memory([version({ text: "By hand.", run: null })], { id: "own" }),
   ]);
@@ -240,6 +241,7 @@ test("the dated list says what each round wrote, and what was there before", () 
     [7, "Mara has it.", "It is lost.", false, false],
     [8, "It is brass.", undefined, false, false],
     [9, "It is gold.", undefined, false, true],
+    [10, "It is iron.", "It is gold.", false, true],
   ]);
   const [first] = known.written();
   expect(first).toMatchObject({ about: "memory", title: "Memory: Key" });

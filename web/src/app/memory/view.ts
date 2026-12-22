@@ -160,7 +160,7 @@ export class MemoryPage {
   /** Everything that an AI wrote down on this branch, with the date, if that was noted. */
   written(): WrittenThen[] {
     return this.known.memories.flatMap(({ id, versions }) =>
-      versions.flatMap(({ run, written, kind, wording, adds, edited, undone }, at) => {
+      versions.flatMap(({ run, written, kind, wording, adds, edited, undone, withheld }, at) => {
         if (run === null || written === null) return [];
         const older = versions.slice(0, at).findLast((one) => !one.undone);
         const { group, icon } = memoryKinds[kind];
@@ -175,8 +175,10 @@ export class MemoryPage {
           undone,
         };
         if (edited) return [{ ...item, settled: "These are your words now." }];
-        if (!older || adds) return [item];
-        return [{ ...item, before: older.wording.text }];
+        const change = older && !adds ? { ...item, before: older.wording.text } : item;
+        // To take it back would change nothing.
+        const settled = "Nobody is told this now, because a message behind it is hidden or deleted.";
+        return [withheld && !undone ? { ...change, settled } : change];
       }),
     );
   }

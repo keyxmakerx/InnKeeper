@@ -112,7 +112,7 @@
   }
   const outliving = $derived(who ? [] : page.outliving());
   const news = $derived(who || words ? [] : page.news(saved.memory.seen));
-  const history = $derived(page.written());
+  const history = $derived(who ? [] : page.written());
   const skipped = $derived(who || words ? [] : memory.skipped());
   const open = $derived(chapters.find(({ id }) => id === chapter));
   const empty = $derived(!found.length && !chapters.length && !undone.length);
