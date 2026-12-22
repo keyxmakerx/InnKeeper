@@ -106,7 +106,8 @@ pub(crate) fn single_brackets(text: &str) -> String {
 }
 
 /// The names of the personas whom other people play, for an AI: "Other Wren" if
-/// somebody else in the story is called Wren too. Only an AI reads it. The player
+/// somebody else in the story is called Wren too, or if it is what a prompt calls
+/// the narrator. Only an AI reads it. The player
 /// is not told, because that could give away somebody who has not come up yet.
 ///
 /// `others` are all other names. The same people always get the same names.
@@ -117,7 +118,8 @@ pub(crate) fn told_apart<'a, Id: Ord>(
     const WHICH: [&str; 9] = [
         "Other", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth",
     ];
-    let mut taken: HashSet<String> = others.into_iter().map(words).collect();
+    let narrator = ["Narrator", "The narrator", "Narration"];
+    let mut taken: HashSet<String> = others.into_iter().chain(narrator).map(words).collect();
     let players: BTreeMap<Id, &str> = players.into_iter().collect();
     let own = players.into_iter().map(|(id, name)| {
         let name = plain_speaker(name);
@@ -229,6 +231,10 @@ mod tests {
                 "Other Tom"
             ]
         );
+        for name in ["Narrator", "the narrator:", "[Narration]"] {
+            let told = told_apart([(1, name)], []);
+            assert!(told[&1].starts_with("Other "), "{name}");
+        }
         assert_eq!(plain_speaker("[Tom]: Wren:"), "(Tom) Wren");
         assert_eq!(plain_name("# Tom ((the  host))"), "Tom (the host)");
         assert_eq!(plain_name("# # Tom"), "Tom");

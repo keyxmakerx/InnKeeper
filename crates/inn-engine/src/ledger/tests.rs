@@ -1421,3 +1421,21 @@ fn a_player_with_the_name_of_another_is_told_apart() {
             .any(|line| line.contains("Other mara venn") && line.contains("singing"))
     );
 }
+
+#[test]
+fn a_goal_is_understood_under_the_names_that_small_models_use() {
+    for line in ["Heading to", "Going to", "on the way to", "Destination"] {
+        let mut ledger = Ledger::default();
+        let noted = round(
+            &mut ledger,
+            &ALL,
+            1,
+            vec![said(1, "Mara Venn", line, json!("market"))],
+        );
+        assert_eq!(
+            noted[0].notes.changes[0].line,
+            LedgerLine::Heading,
+            "{line}"
+        );
+    }
+}
