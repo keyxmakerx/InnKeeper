@@ -5,4 +5,9 @@ export type RecordPage = { records: Array<Record>,
 /**
  * Pass back as `since` or `before` to continue. None at the end.
  */
-next: number | null, };
+next: number | null, 
+/**
+ * This user's highest `seq`. If it is lower than one the browser has seen,
+ * the server was restored from an older backup.
+ */
+latest: number, };

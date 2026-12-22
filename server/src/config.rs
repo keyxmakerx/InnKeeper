@@ -24,6 +24,8 @@ pub struct Config {
     /// local disk, because SQLite's write-ahead log does not work on a network
     /// share.
     pub data_dir: PathBuf,
+    /// `INNKEEPER_USER_STORAGE_MB`: how much each user may store, in bytes here.
+    pub user_storage: u64,
     /// `INNKEEPER_WEB_DIR`: the built web files.
     pub web_dir: PathBuf,
 }
@@ -75,6 +77,12 @@ impl Config {
             .unwrap_or_else(|| "data".into())
             .into();
 
+        let user_storage = get("INNKEEPER_USER_STORAGE_MB")
+            .unwrap_or_else(|| "2048".into())
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| "INNKEEPER_USER_STORAGE_MB must be a whole number")?;
+
         Ok(Self {
             bind,
             admin_bind,
@@ -84,6 +92,7 @@ impl Config {
             secret_file: get("INNKEEPER_SECRET_FILE")
                 .map_or_else(|| data_dir.join("server.secret"), PathBuf::from),
             data_dir,
+            user_storage: u64::from(user_storage) << 20,
             web_dir: get("INNKEEPER_WEB_DIR")
                 .unwrap_or_else(|| "web/dist".into())
                 .into(),
@@ -138,6 +147,17 @@ mod tests {
         assert!(config.bind.ip().is_loopback());
         assert_eq!(config.admin_bind, None);
         assert_eq!(config.admin_origin, config.origin);
+        assert_eq!(config.user_storage, 2 << 30);
+    }
+
+    #[test]
+    fn a_storage_limit_that_is_not_a_number_is_refused() {
+        for bad in ["2 GB", "-1", "1.5"] {
+            assert!(
+                load(&[("INNKEEPER_USER_STORAGE_MB", bad)]).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
