@@ -10,6 +10,8 @@
   import SearchField from "../../ui/SearchField.svelte";
   import Segments from "../../ui/Segments.svelte";
   import ThingPicture from "../../ui/ThingPicture.svelte";
+  import Elsewhere from "./own/Elsewhere.svelte";
+  import type { Theirs } from "./own/others";
   import { found, groups, inTheme, signOffers, type ThingOffer, things } from "./things";
 
   type Props = {
@@ -25,8 +27,27 @@
     /** Makes a new one, for the map or as a sign. */
     onmake: (as: "new" | "sign") => void;
     onchange: (own: MapOwnThing) => void;
+    /** What the person made for other stories, to have it here too. */
+    elsewhere: readonly Theirs[];
+    /** These show now, so their pictures are wanted. */
+    onshow: (theirs: readonly Theirs[]) => void;
+    oncopy: (theirs: Theirs, as: "new" | "sign") => void;
   };
-  let { open = $bindable(), ground, theme, made, pictures, onthing, onsign, onownsign, onmake, onchange }: Props = $props();
+  let {
+    open = $bindable(),
+    ground,
+    theme,
+    made,
+    pictures,
+    onthing,
+    onsign,
+    onownsign,
+    onmake,
+    onchange,
+    elsewhere,
+    onshow,
+    oncopy,
+  }: Props = $props();
   let hold = $state<"things" | "signs">("things");
   let query = $state("");
 
@@ -41,6 +62,11 @@
   const marks = $derived(found(signOffers, query));
   const own = $derived(found(made.map((one) => ({ one, label: one.name, words: "" })), query).map(({ one }) => one));
   const signed = $derived(own.filter(({ made }) => "picture" in made));
+  const theirs = $derived(
+    found(elsewhere.map((one) => ({ one, label: one.own.name, words: one.story })), query)
+      .map(({ one }) => one)
+      .filter(({ own }) => hold === "things" || "picture" in own.made),
+  );
   /** The next one that is chosen gets changed, and not put on the map. */
   let isChanging = $state(false);
 
@@ -51,6 +77,12 @@
     choose();
   }
 </script>
+
+{#snippet others(as: "new" | "sign")}
+  {#if theirs.length}
+    <Elsewhere {theirs} isFound={!!query.trim()} {theme} {pictures} {onshow} onchoose={(one) => done(() => oncopy(one, as))} />
+  {/if}
+{/snippet}
 
 <Dialog title="What do you want to put there?" bind:open>
   <div class="sheet">
@@ -94,6 +126,7 @@
           </div>
         </section>
       {/if}
+      {#if !isChanging}{@render others("new")}{/if}
       {#each shown as group (group.name)}
         <section>
           <h3>{group.name}</h3>
@@ -104,7 +137,7 @@
                 {offer.label}
               </button>
             {:else}
-              {#if !own.length}<p>Nothing has that name.</p>{/if}
+              {#if !own.length && !theirs.length}<p>Nothing has that name.</p>{/if}
             {/each}
           </div>
         </section>
@@ -131,9 +164,10 @@
             {label}
           </button>
         {:else}
-          {#if !signed.length}<p>Nothing has that name.</p>{/if}
+          {#if !signed.length && !theirs.length}<p>Nothing has that name.</p>{/if}
         {/each}
       </div>
+      {@render others("sign")}
     {/if}
   </div>
 </Dialog>

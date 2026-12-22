@@ -191,6 +191,53 @@ test("what a finger draws is cut out, and a small picture can be a sign", async 
   await expect(things(page).locator("image")).toHaveCount(1);
 });
 
+test("what was made for one story can be had in another, as a copy", async ({ page }) => {
+  await openMap(page);
+  await add(page);
+  await button(page, "Make your own").click();
+  await page.getByRole("button", { name: /^Use a small picture/ }).click();
+  await page.getByLabel("Choose a picture").setInputFiles(await arrow(page));
+  await called(page).fill("Green arrow");
+  await button(page, "Keep it").click();
+  await add(page);
+  await button(page, "Make your own").click();
+  await page.getByRole("button", { name: /^Draw it/ }).click();
+  await button(page, "Star").click();
+  await called(page).fill("Tin star");
+  await button(page, "Keep it").click();
+  await expect(things(page)).toHaveCount(2);
+  await saved(page);
+
+  await page.goto("/");
+  await button(page, "Write a story").click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).not.toHaveValue("");
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Change the map").click();
+  await add(page);
+  await page.getByRole("button", { name: /^From your other stories/ }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.locator("img, image")).toHaveCount(1);
+  for (const [size, viewport] of Object.entries(sizes)) {
+    await page.setViewportSize(viewport);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/elsewhere-${size}.png` });
+  }
+  await sheet.getByRole("button", { name: /^Green arrow/ }).click();
+  await expect(things(page).locator("img, image")).toHaveCount(1);
+
+  // It is one of this story's now, and the star can still be had.
+  await add(page);
+  await expect(sheet.getByRole("button", { name: "Green arrow", exact: true })).toBeVisible();
+  await sheet.getByRole("searchbox").fill("star");
+  await sheet.getByRole("button", { name: /^Tin star/ }).click();
+  await expect(things(page)).toHaveCount(2);
+  await saved(page);
+  await page.reload();
+  await expect(things(page)).toHaveCount(2);
+  await expect(things(page).locator("img, image")).toHaveCount(1);
+});
+
 for (const [size, viewport] of Object.entries(sizes)) {
   test(`every way to make something can be used and read, ${size}`, async ({ page }) => {
     test.slow();

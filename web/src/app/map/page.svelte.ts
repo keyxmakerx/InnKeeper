@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
 import { FIRST_FLOOR } from "../../engine/map";
 import type { Ground } from "../../engine/types/Ground";
@@ -23,6 +24,7 @@ import type { Data, Draft } from "../data";
 import { loose, placesOf, withOwn } from "./knowing";
 import { Maps } from "./maps.svelte";
 import { type Sowing, sowing } from "./mixes";
+import { copied, madeElsewhere, newHere, type Theirs } from "./own/others";
 
 const plain = (name: string) => name.trim().split(/\s+/).join(" ");
 const same = (one: string, two: string) => plain(one).toLowerCase() === plain(two).toLowerCase();
@@ -438,7 +440,7 @@ export class MapPage {
   /** Where their pictures are, by the id of each, once it is there. */
   readonly addresses = $derived.by(() =>
     Object.fromEntries(
-      this.pictured.flatMap((id) => {
+      [...this.pictured, ...this.shownElsewhere].flatMap((id) => {
         const src = this.pictures.get(id);
         return src ? [[id, src]] : [];
       }),
@@ -454,14 +456,16 @@ export class MapPage {
    * and "sign" a sign with its picture.
    */
   keepOwn(own: MapOwnThing, where?: MapItem | "new" | "sign"): boolean {
-    if (this.made.length >= MOST_OWN && !this.made.some(({ id }) => id === own.id)) {
-      this.problem = `A story has room for ${MOST_OWN} things of your own. Take one away first.`;
-      return false;
-    }
+    if (!this.hasRoomFor(own)) return false;
     const [item, more] = this.putting(own.id, where);
     const isKept = this.take([{ own }, ...more]);
     if (isKept && item) this.picked = item;
     return isKept;
+  }
+  private hasRoomFor({ id }: MapOwnThing): boolean {
+    if (this.made.length < MOST_OWN || this.made.some((one) => one.id === id)) return true;
+    this.problem = `A story has room for ${MOST_OWN} things of your own. Take one away first.`;
+    return false;
   }
   /** What puts it there, and what is picked then. */
   private putting(own: string, where?: MapItem | "new" | "sign"): [MapItem | undefined, MapStep[]] {
@@ -487,6 +491,46 @@ export class MapPage {
   addOwnMarker(own: string): void {
     const [item, steps] = this.putting(own, "sign");
     if (this.take(steps)) this.picked = item;
+  }
+
+  // From the other stories
+
+  private found = $state.raw<readonly Theirs[]>([]);
+  private shownElsewhere = $state.raw<readonly string[]>([]);
+  /** The copies that were made here, by the id of what they are copies of. */
+  private readonly copies = new SvelteMap<string, string>();
+  /** What the user made for other stories and does not have in this one. */
+  readonly elsewhere = $derived.by(() => {
+    const isHere = ({ key }: Theirs) => this.made.some(({ id }) => id === this.copies.get(key));
+    return newHere(this.found, this.made).filter((one) => !isHere(one));
+  });
+
+  /** When the stories cannot be read just now, there is nothing to offer. */
+  async lookElsewhere(): Promise<void> {
+    this.found = await madeElsewhere(this.data, this.story.id).catch(() => []);
+  }
+  /** Fetches the pictures of those that show. */
+  showElsewhere(theirs: readonly Theirs[]): void {
+    const shown = theirs.flatMap(({ own: { made } }) => ("picture" in made ? made.picture : []));
+    this.shownElsewhere = shown;
+    for (const id of shown) this.pictures.want(id);
+  }
+
+  /** Puts a copy of it on this map, or a sign with its picture. */
+  async copyFrom({ key, own }: Theirs, where: "new" | "sign"): Promise<void> {
+    if (!this.hasRoomFor(own)) return;
+    try {
+      const copies = await copied([own], {
+        there: this.made,
+        load: (picture) => this.data.loadPicture(picture),
+        keep: (bytes) => this.maps.savePicture(this.maps.first, bytes),
+      });
+      const copy = copies.get(own.id)!;
+      if (this.keepOwn(copy, where)) this.copies.set(key, copy.id);
+    } catch {
+      if (this.maps.isClosed()) return;
+      this.problem = "The picture could not be copied. Look whether you are connected, and try again.";
+    }
   }
 
   /** What is picked, and what has to happen first in the same step of Undo. */

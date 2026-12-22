@@ -1044,7 +1044,8 @@ of a place is a map of its own, with rooms and floors.
   one of the app's in other colours, up to 24 solid shapes, an outline that a finger
   drew, or a small picture, which belongs to the first map's record. A picture that
   no map shows any more is deleted when the page closes, because until then Undo can
-  bring it back.
+  bring it back. One from another story is copied, with a new id and a picture of its
+  own, and nothing joins the two afterwards.
 - **On the screen** the map draws itself from words: a theme, forms and colours
   (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
   list as well, without pointing at a drawing.

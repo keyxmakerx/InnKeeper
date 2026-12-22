@@ -455,7 +455,10 @@
           <MapBar
             {offers}
             onpaint={paint}
-            onthing={() => (choosing = true)}
+            onthing={() => {
+              choosing = true;
+              void page.lookElsewhere();
+            }}
             onadd={add}
             onundo={maps.canUndo ? () => page.undo() : undefined}
             ondone={finish}
@@ -488,6 +491,9 @@
     made={page.made}
     pictures={page.addresses}
     onownsign={(own) => page.addOwnMarker(own)}
+    elsewhere={page.elsewhere}
+    onshow={(theirs) => page.showElsewhere(theirs)}
+    oncopy={(theirs, as) => page.copyFrom(theirs, as)}
     onmake={(as) =>
       make(
         as === "sign"
