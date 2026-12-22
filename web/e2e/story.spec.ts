@@ -121,6 +121,38 @@ test("someone new, a place and an event are added and changed", async ({ page })
   await expect(use).not.toBeChecked();
 });
 
+test("somebody is taken out, and comes back from the collection", async ({ page }) => {
+  await write(page);
+  const people = page.locator('[data-part="people"]');
+  await people.getByRole("button", { name: /Marta Quill/ }).click();
+  const age = page.getByRole("textbox", { name: "Age", exact: true });
+  await expect(age).toHaveValue("51");
+  await age.fill("52");
+  await age.press("Tab");
+  await page.getByRole("button", { name: "Take out of this story" }).click();
+  await expect(people).not.toContainText("Marta Quill");
+  await people.getByRole("button", { name: "From your collection" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("searchbox").fill("marta");
+  await dialog.getByRole("checkbox", { name: /Marta Quill/ }).check();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/story-from-collection.png` });
+  await dialog.getByRole("button", { name: "Add 1 character" }).click();
+  await expect(dialog).toHaveCount(0);
+  await people.getByRole("button", { name: /Marta Quill/ }).click();
+  await expect(age).toHaveValue("52");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  const world = page.locator('[data-part="world"]');
+  await world.getByRole("button", { name: "Take out: Greywether Pass" }).click();
+  await expect(world.getByRole("list", { name: "Lorebooks in this story" })).toHaveCount(0);
+  await world.getByRole("button", { name: "Add a lorebook" }).click();
+  await dialog.getByRole("checkbox", { name: /Greywether Pass/ }).check();
+  await dialog.getByRole("button", { name: "Add 1 lorebook" }).click();
+  await expect(world.getByRole("list", { name: "Lorebooks in this story" })).toContainText("7 entries of lore");
+  await expectAccessible(page);
+});
+
 test("a blank name is not saved, and the page says why", async ({ page }) => {
   await write(page);
   await row(page, "Marta Quill").click();

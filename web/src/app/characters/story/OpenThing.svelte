@@ -25,6 +25,7 @@
   import {
     adjust,
     importanceIn,
+    isPerson,
     kindNames,
     lookOf,
     partOf,
@@ -86,6 +87,11 @@
 
   const edit = (where: string, part: Partial<Piece>, typing = false) =>
     page.editPiece(id, `${id}/${where}`, part, typing);
+
+  function takeOut() {
+    onopen(undefined);
+    page.takeOut(id);
+  }
 
   function setMember(where: string, part: Partial<RoleplayMember>) {
     const cast = story.cast.map((one) => (one.piece === id ? { ...one, ...part } : one));
@@ -179,6 +185,29 @@
             }
           }
         />
+      </SideBlock>
+    {/if}
+    {#if member || persona || isPerson(piece, page.kinds)}
+      <SideBlock title="Age">
+        {#snippet undo()}{@render back("age", "the age")}{/snippet}
+        <Field label="Age" unseen hint="In years. Sharing or publishing something sexual needs it.">
+          {#snippet control(links)}
+            <input
+              {...links}
+              class="control age"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="6"
+              value={piece.age ?? ""}
+              onchange={(event) => {
+                const typed = event.currentTarget.value.trim();
+                const valid = /^\d{1,6}$/.test(typed);
+                if (valid || !typed) edit("age", { age: valid ? Number(typed) : null });
+                else event.currentTarget.value = String(piece.age ?? "");
+              }}
+            />
+          {/snippet}
+        </Field>
       </SideBlock>
     {/if}
     {#if member}
@@ -281,6 +310,16 @@
         />
       </SideBlock>
     {/if}
+    {#if member}
+      <SideBlock title="In this story">
+        {#if page.isPlayed(id)}
+          <p class="mut">You play them here, so they stay.</p>
+        {:else}
+          <Button small onclick={takeOut}>Take out of this story</Button>
+          <p class="mut">They stay in your collection, and what they said stays in the story.</p>
+        {/if}
+      </SideBlock>
+    {/if}
   {/snippet}
 </OpenPiece>
 
@@ -290,6 +329,14 @@
   }
   .lines {
     margin-top: 22px;
+  }
+  .age {
+    width: 90px;
+  }
+  .mut {
+    margin: 6px 0 0;
+    color: var(--mut);
+    font-size: 14px;
   }
   .slider {
     margin-top: 14px;

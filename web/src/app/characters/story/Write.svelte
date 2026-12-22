@@ -35,6 +35,7 @@
   import { personaLine, shortened } from "../personas";
   import AskAi from "./AskAi.svelte";
   import { Assistant } from "./assistant.svelte";
+  import FromCollection from "./FromCollection.svelte";
   import GoesTo from "./GoesTo.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
@@ -182,6 +183,9 @@
     await page.flush();
     location.hash = address.share("story", id);
   }
+
+  /** What is looked for in the collection. */
+  let bringing = $state<"character" | "lorebook">();
 
   let choosing = $state(false);
   let making = $state(false);
@@ -429,6 +433,7 @@
         <Button small icon="add" onclick={() => (open = page.addPerson("New person"))}>
           New person
         </Button>
+        <Button small onclick={() => (bringing = "character")}>From your collection</Button>
       {/snippet}
       <h3 class="now">In the scene now</h3>
       {@render list("In the scene now", onStage)}
@@ -468,8 +473,31 @@
         <Button small icon="add" onclick={() => (choosing = true)}>
           Something else
         </Button>
+        <Button small icon="book" onclick={() => (bringing = "lorebook")}>Add a lorebook</Button>
       {/snippet}
       {@render list("World", world)}
+      {#if page.books.length}
+        <h3 class="now" id="{id}-books">Lorebooks in this story</h3>
+        <ul class="books" aria-labelledby="{id}-books">
+          {#each page.books as { book, pieces, own, by } (book.id)}
+            <li>
+              <span>
+                <b>{book.name || "No name"}</b>
+                <span class="mut">
+                  {pieces === 1 ? "1 entry of lore" : `${pieces} entries of lore`}{by ? `, comes with ${by.name}` : ""}
+                </span>
+              </span>
+              {#if own}
+                <Button
+                  small
+                  aria-label="Take out: {book.name || 'the lorebook'}"
+                  onclick={() => page.takeBookOut(book.id)}>Take out</Button
+                >
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </PagePart>
     <PagePart id="events" title="Events" count={events.length}>
       {#snippet action()}
@@ -560,6 +588,16 @@
     </PagePart>
   </OnePage>
   <AskAi {assistant} {page} />
+  {#if bringing}
+    {const what = $derived(bringing)}
+    <FromCollection
+      {data}
+      {what}
+      have={what === "character" ? story.cast.map(({ piece }) => piece) : story.books}
+      onclose={() => (bringing = undefined)}
+      onpick={(ids) => page.bringIn(what, ids)}
+    />
+  {/if}
   {#if choosing}
     <KindChooser
       kinds={page.kinds}
@@ -649,5 +687,24 @@
     gap: 16px;
     max-width: 620px;
     padding: 34px;
+  }
+  .books {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .books li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  .books li > span {
+    display: grid;
+    min-width: 0;
   }
 </style>
