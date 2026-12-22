@@ -120,7 +120,7 @@
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
-  const has = (name: typeof screen.name) => name === "start" || name === "settings" || name in screens;
+  const has = (name: typeof screen.name) => ["start", "settings", "security"].includes(name) || name in screens;
 
   async function moved() {
     screen = screenAt(location.hash);

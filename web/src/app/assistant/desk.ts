@@ -132,7 +132,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     {
       page: {
         type: "string",
-        enum: ["start", "collection", "services", "settings", "library", "item", "play", "write", "begin"],
+        enum: ["start", "collection", "services", "settings", "security", "library", "item", "play", "write", "begin"],
         description:
           "start: all stories. services: AI services. play and write need the ref of a story, begin that of a scene, item that of something in the library.",
       },
@@ -730,6 +730,8 @@ function linkTo(
       return { screen: page, label: "AI services", href: address.services };
     case "settings":
       return { screen: page, label: "Settings", href: address.settings };
+    case "security":
+      return { screen: page, label: "Security", href: address.security };
     case "library":
       return { screen: page, label: "The library", href: address.library };
     case "item":

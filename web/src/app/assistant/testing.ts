@@ -3,7 +3,8 @@ import type { Collection } from "../../protocol/Collection";
 import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
 import type { Section } from "../../protocol/Section";
-import type { Choice, ModelRef, Models } from "../ai/mine.svelte";
+import type { ModelRef } from "../../protocol/ModelRef";
+import type { Choice, Models } from "../ai/mine.svelte";
 import type { Change, Data, Draft, Item } from "../data";
 
 /** The parts of `Data` that the assistant uses, without a server or locks. */

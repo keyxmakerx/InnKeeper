@@ -417,12 +417,13 @@ test("it opens only pages of the app, with a button", async () => {
   const talk = begin();
   ai.moves = [
     { search: { words: "lantern", kind: "story" } },
-    { open: { page: "write", ref: "story-1" }, "open#2": { page: "services" }, "open#3": { page: "play", ref: "story-1" } },
+    { open: { page: "write", ref: "story-1" }, "open#2": { page: "services" }, "open#3": { page: "play", ref: "story-1" }, "open#4": { page: "security" } },
   ];
   await talk.send("Open the Lantern");
   expect(talk.said[1]!.links).toEqual([
     { label: "Open the page of The Lantern", href: `#/story/${saved.id}/write` },
     { label: "AI services", href: "#/services" },
+    { label: "Security", href: "#/settings/security" },
   ]);
 });
 

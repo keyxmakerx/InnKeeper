@@ -56,6 +56,7 @@ export function ideasFor({ name }: Screen): readonly Idea[] {
         { icon: "computer", text: "How do I use an AI on my own computer?" },
         { icon: "show", text: "Who can read what I write?" },
       ];
+    case "security":
     case "settings":
       return [
         { icon: "show", text: "Who can read what I write?" },
