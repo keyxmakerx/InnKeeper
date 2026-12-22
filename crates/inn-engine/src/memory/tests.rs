@@ -529,7 +529,7 @@ fn what_came_from_a_file_is_read_only_once_the_user_says_so() {
         let refs = refs(&chat[..long]);
         let branch = Branch::new(&refs);
         let view = book.view(&branch);
-        view.due(&settings, left_out, |at| chat[at].cue())
+        view.due(&settings, left_out, |at| self::long(&chat[at]))
     };
     assert_eq!(from(&book, 30, 30, 25), None);
     assert_eq!(from(&book, 30, 43, 30), None);

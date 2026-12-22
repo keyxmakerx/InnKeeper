@@ -98,12 +98,12 @@
   const chapters = $derived(memoriesFor(withTyped(page.story(who)), { words }));
   const undone = $derived(who ? [] : memoriesFor(page.undone(), { words }));
   // Another person or search begins at the newest again.
-  let many = $derived((void who, void words, AT_A_TIME));
+  let shown = $derived((void who, void words, AT_A_TIME));
   const listed = $derived([...found, ...undone]);
-  const drawn = $derived(new Set(page.newest(listed, many, ({ id }) => id in typed)));
+  const drawn = $derived(new Set(page.newest(listed, shown, ({ id }) => id in typed)));
   let end = $state<HTMLElement>();
   async function more() {
-    many += AT_A_TIME;
+    shown += AT_A_TIME;
     await tick();
     // The button is gone with the last ones, and the keyboard needs a place to stand.
     end?.focus();
@@ -348,7 +348,7 @@
       </p>
       <Button onclick={more}>Show more</Button>
     </div>
-  {:else if many > AT_A_TIME}
+  {:else if shown > AT_A_TIME}
     <p class="none" bind:this={end} tabindex="-1">That is all of them.</p>
   {/if}
 

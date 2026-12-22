@@ -231,7 +231,7 @@ test("what came from a file is sent to nobody until the user says so", async () 
   expect(evening.remembering).toEqual([]);
   expect(memory.oldPart()).toMatchObject({ messages: old, requests: Math.ceil(old / 10) });
 
-  for (let count = 0; count < 7; count += 1) await evening.say("Marta, a new day.");
+  for (let count = 0; count < 7; count += 1) await evening.say(`Marta, a new day. ${"The mill turns slowly today. ".repeat(12)}`);
   expect(evening.remembering.length).toBeGreaterThan(0);
   expect(evening.remembering.join()).toContain("a new day");
   expect(evening.remembering.join()).not.toContain("the old tale");
