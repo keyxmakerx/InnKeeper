@@ -1,3 +1,4 @@
+import type { AiJob } from "../../protocol/AiJob";
 import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { ModelTuning } from "../../protocol/ModelTuning";
@@ -20,12 +21,31 @@ export interface SavedService extends Omit<OwnService, "id" | "model"> {
 /** `id` is the record's own. See `OwnService`. */
 export type MyService = SavedService & Pick<OwnService, "id">;
 
+/** The jobs beside the writing of the story. */
+export type SideJob = Exclude<AiJob, "story">;
+
+/**
+ * What the user picked for the other jobs. Null: they want no model of its own for
+ * it. Left out: they have not said, so what the admin begins with counts.
+ */
+interface Picks {
+  keeper_model?: ModelRef | null;
+  director_model?: ModelRef | null;
+  background_model?: ModelRef | null;
+  picture_model?: ModelRef | null;
+}
+
+const FIELDS = {
+  keeper: "keeper_model",
+  director: "director_model",
+  background: "background_model",
+  pictures: "picture_model",
+} as const satisfies Record<SideJob, keyof Picks>;
+
 /** What the `settings` record about AI holds. Other settings have their own records. */
-interface Defaults {
+interface Defaults extends Picks {
   about: "ai";
   default_model: ModelRef | null;
-  /** The assistant's own, if the user picked one for it. */
-  keeper_model?: ModelRef | null;
   /** How each model writes, where the user has set something. */
   tuned: ModelTuning[];
 }
@@ -65,7 +85,7 @@ export class Models {
   closed = $state(false);
 
   private chosen: ModelRef | null = $state.raw(null);
-  private chosenForKeeper: ModelRef | null = $state.raw(null);
+  private picks: Picks = $state.raw({});
   private tuned: readonly ModelTuning[] = $state.raw([]);
   private defaultsId: string | undefined;
   private changes = 0;
@@ -86,17 +106,13 @@ export class Models {
    */
   readonly default: ModelRef | null = $derived.by(() => {
     const { chosen } = this;
-    if (!chosen) return this.choices[0]?.ref ?? null;
+    if (!chosen) return (this.beginning("story") ?? this.choices[0])?.ref ?? null;
     // Only one that writes, or every reply would fail.
     return this.choices.find(({ ref }) => sameModel(ref, chosen))?.ref ?? null;
   });
 
   /** The model that was picked for the assistant and is there. Null: it uses the default. */
-  readonly keeper: ModelRef | null = $derived.by(() => {
-    const { chosenForKeeper: chosen } = this;
-    if (!chosen) return null;
-    return this.choices.find(({ ref }) => sameModel(ref, chosen))?.ref ?? null;
-  });
+  readonly keeper: ModelRef | null = $derived(this.forJob("keeper")?.ref ?? null);
 
   constructor(private readonly records: Records) {
     this.unsubscribe = records.subscribe((changes) => {
@@ -149,8 +165,38 @@ export class Models {
     this.close();
     this.closed = true;
     this.services = [];
-    this.chosen = this.chosenForKeeper = null;
+    this.chosen = null;
+    this.picks = {};
     this.tuned = [];
+  }
+
+  /** The models that can do this job. */
+  suitedTo(job: AiJob): readonly Choice[] {
+    if (job === "pictures") return this.painters;
+    return job === "director" ? [...this.deciders, ...this.choices] : this.choices;
+  }
+
+  /** What the admin has a job begin with. The user has not picked it, so say whose choice it is. */
+  beginning(job: AiJob): Choice | undefined {
+    const known = this.offered.find(({ starts_as }) => starts_as.includes(job));
+    if (!known) return undefined;
+    return this.suitedTo(job).find(({ target }) => "global" in target && target.global === known);
+  }
+
+  /** What the user picked for a job, null for no model of its own, or undefined. */
+  pickedFor(job: SideJob): ModelRef | null | undefined {
+    return this.picks[FIELDS[job]];
+  }
+
+  /**
+   * The model for a job, unless the story has its own. Undefined if there is none:
+   * then the job is left out, or the story's own model does it. A model that was
+   * picked and is gone is not replaced. This allows no service to read a story.
+   */
+  forJob(job: SideJob): Choice | undefined {
+    const picked = this.pickedFor(job);
+    if (picked === undefined) return this.beginning(job);
+    return this.suitedTo(job).find(({ ref }) => picked && sameModel(ref, picked));
   }
 
   /** The model that was stored, unless it is gone or its service has moved. */
@@ -170,7 +216,7 @@ export class Models {
     this.change(() => this.write(service));
     // Otherwise the next service could become the default by its name alone.
     const first = before ?? this.default;
-    if (this.ready && !this.chosen && first) this.setDefault(first);
+    if (this.ready && !this.chosen && !this.beginning("story") && first) this.setDefault(first);
   }
 
   private show(service: MyService): void {
@@ -200,7 +246,8 @@ export class Models {
     this.show(to);
     this.services = this.services.filter(({ id }) => id !== from);
     this.chosen &&= follow(this.chosen);
-    this.chosenForKeeper &&= follow(this.chosenForKeeper);
+    const picks = Object.entries(this.picks) as [keyof Picks, ModelRef | null][];
+    this.picks = Object.fromEntries(picks.map(([field, ref]) => [field, ref && follow(ref)]));
     this.tuned = this.tuned.map((one) => ({ ...one, model: follow(one.model) }));
     const defaults = this.defaults();
     this.change(async () => {
@@ -231,8 +278,14 @@ export class Models {
 
   /** Null: the assistant uses the default model. */
   setKeeper(ref: ModelRef | null): void {
+    this.pick("keeper", ref);
+  }
+
+  /** Undefined takes the choice back, so that the admin's beginning counts again. */
+  pick(job: SideJob, ref: ModelRef | null | undefined): void {
     if (this.closed) return;
-    this.chosenForKeeper = ref;
+    const { [FIELDS[job]]: _, ...others } = this.picks;
+    this.picks = ref === undefined ? others : { ...others, [FIELDS[job]]: ref };
     const defaults = this.defaults();
     this.change(() => this.writeDefaults(defaults));
   }
@@ -255,13 +308,12 @@ export class Models {
 
   /** Whether the settings say something about a service. */
   private names(service: string): boolean {
-    const refs = [this.chosen, this.chosenForKeeper, ...this.tuned.map(({ model }) => model)];
-    return refs.some((ref) => ref !== null && sameService(ref.service, { own: service }));
+    const refs = [this.chosen, ...Object.values(this.picks), ...this.tuned.map(({ model }) => model)];
+    return refs.some((ref) => ref && sameService(ref.service, { own: service }));
   }
 
   private defaults(): Defaults {
-    const keeper_model = this.chosenForKeeper;
-    return { about: "ai", default_model: this.chosen, keeper_model, tuned: [...this.tuned] };
+    return { about: "ai", default_model: this.chosen, ...this.picks, tuned: [...this.tuned] };
   }
 
   private writeDefaults(content: Defaults): Promise<string> {
@@ -304,7 +356,9 @@ export class Models {
       .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
     this.defaultsId = defaults?.id ?? this.defaultsId;
     this.chosen = defaults?.content.default_model ?? null;
-    this.chosenForKeeper = defaults?.content.keeper_model ?? null;
+    // Only what is there, or a field that was never set would look like a choice.
+    const fields = Object.values(FIELDS).filter((field) => defaults?.content[field] !== undefined);
+    this.picks = Object.fromEntries(fields.map((field) => [field, defaults!.content[field]]));
     this.tuned = defaults?.content.tuned ?? [];
   }
 }

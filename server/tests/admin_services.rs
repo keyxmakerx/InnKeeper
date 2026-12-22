@@ -12,8 +12,10 @@ use axum::{Router, http::StatusCode};
 use common::{Browser, inn, service, set_up_admin, sign_up_body};
 use http_body_util::BodyExt;
 use inn_protocol::{ModelPurpose, ProviderKind};
+use innkeeper_server::relay::services;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use uuid::Uuid;
 
 const SERVICES: &str = "/admin/api/services";
 const CHANGE: &str = "/admin/api/services/change";
@@ -72,7 +74,7 @@ async fn an_admin_offers_a_model_that_users_then_see() {
     assert_eq!(all[0]["has_key"], true);
     assert_eq!(
         all[0]["models"],
-        json!([{ "id": added["id"], "settings": model("small") }])
+        json!([{ "id": added["id"], "settings": model("small"), "starts_as": [] }])
     );
 
     let mut guest = Browser::new(&inn);
@@ -205,6 +207,65 @@ async fn an_admin_sees_what_only_they_can_mend_and_not_whom_it_stopped() {
         let gone = json!({ "id": service["id"] });
         assert_eq!(desk.post(REMOVE, gone).await.0, 204);
     }
+}
+
+#[tokio::test]
+async fn an_admin_says_which_model_a_job_begins_with() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    let id = add(&mut desk, "https://ai.example/v1").await;
+    let mut offer = async |purpose: &str| {
+        let mut settings = model(purpose);
+        settings["purpose"] = purpose.into();
+        let body = json!({ "service": id, "settings": settings });
+        desk.post(MODELS, body).await.1["id"].clone()
+    };
+    let (writes, paints) = (offer("chat").await, offer("pictures").await);
+    let offered = async || {
+        let (db, secret) = (&inn.state.db, &inn.state.secret);
+        let models = services::offered(db, secret).await.unwrap();
+        let jobs = |id: &Value| {
+            let model = models.iter().find(|model| json!(model.id) == *id);
+            model.map(|model| json!(model.starts_as))
+        };
+        (jobs(&writes), jobs(&paints))
+    };
+    let mut begin = async |job: &str, model: &Value| {
+        let body = json!({ "job": job, "model": model });
+        desk.post("/admin/api/services/starting", body).await.0
+    };
+
+    assert_eq!(begin("director", &writes).await, 204);
+    assert_eq!(begin("story", &writes).await, 204);
+    assert_eq!(begin("pictures", &paints).await, 204);
+    assert_eq!(begin("pictures", &writes).await, 400, "it makes none");
+    assert_eq!(begin("background", &paints).await, 400);
+    assert_eq!(begin("keeper", &json!(Uuid::new_v4())).await, 404);
+    let both = json!(["story", "director"]);
+    assert_eq!(offered().await, (Some(both), Some(json!(["pictures"]))));
+    assert_eq!(begin("story", &Value::Null).await, 204);
+    assert_eq!(offered().await.0, Some(json!(["director"])));
+
+    // A model that does something else now, or is gone, begins nothing.
+    let mut other = model("chat");
+    other["purpose"] = "pictures".into();
+    let change = json!({ "id": writes, "settings": other });
+    assert_eq!(desk.post(CHANGE_MODEL, change).await.0, 204);
+    assert_eq!(offered().await.0, Some(json!([])));
+    let shown = desk.get(SERVICES).await.1[0]["models"].clone();
+    let jobs = shown
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| &one["starts_as"]);
+    assert_eq!(jobs.collect::<Vec<_>>(), [&json!([]), &json!(["pictures"])]);
+    assert_eq!(desk.post(REMOVE, json!({ "id": id })).await.0, 204);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM starting_models")
+        .fetch_one(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[tokio::test]

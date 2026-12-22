@@ -1240,6 +1240,7 @@ async fn use_services(desk: &mut Browser) {
         ("services/change", json!({ "id": MARK })),
         ("models", json!({ "service": MARK })),
         ("director/time", json!({ "model": MARK })),
+        ("services/starting", json!({ "job": MARK, "model": null })),
     ] {
         let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
         assert_eq!(status, 400, "{path}");
@@ -1272,6 +1273,8 @@ async fn use_services(desk: &mut Browser) {
     let added = post("models", json!({ "service": id, "settings": model })).await;
     let change = json!({ "id": added["id"], "settings": model });
     post("models/change", change).await;
+    let begins = json!({ "job": "story", "model": added["id"] });
+    post("services/starting", begins).await;
     post("models/remove", json!({ "id": added["id"] })).await;
     post("services/remove", json!({ "id": id })).await;
     assert_eq!(desk.get("/admin/api/services").await.0, 200);

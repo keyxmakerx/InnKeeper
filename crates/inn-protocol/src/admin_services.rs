@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{ModelPurpose, PictureSetup, Private, ProviderKind, RelayErrorCode};
+use crate::{AiJob, ModelPurpose, PictureSetup, Private, ProviderKind, RelayErrorCode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -88,6 +88,8 @@ pub struct ServiceTrouble {
 pub struct ServiceModel {
     pub id: Uuid,
     pub settings: ModelSettings,
+    /// See [`OfferedModel::starts_as`](crate::OfferedModel::starts_as).
+    pub starts_as: Vec<AiJob>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

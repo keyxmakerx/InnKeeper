@@ -89,6 +89,7 @@ const offered: OfferedModel = {
   context_tokens: null,
   explicit_allowed: true,
   accepts: { settings: [], tools: true, tools_note: null },
+  starts_as: [],
 };
 
 /** A reply from a service the user agreed to. */

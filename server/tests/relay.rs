@@ -215,6 +215,7 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
             context_tokens: Some(8192),
             explicit_allowed: true,
             accepts: shown.accepts.clone(),
+            starts_as: Vec::new(),
         }]
     );
     let body = std::str::from_utf8(&body).unwrap();
