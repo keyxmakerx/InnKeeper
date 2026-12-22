@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type Camera, shape, toGround, toScreen } from "./solid";
+import { inside, type Room } from "./map";
+import { type Camera, cover, ears, shape, toGround, toScreen, under } from "./solid";
 
 const camera: Camera = { middle: { x: 2, y: -1 }, scale: 120, turn: 0.7, width: 411, height: 620 };
 
@@ -25,4 +26,42 @@ test("a hundred places stay a small drawing", () => {
   expect(all.length % 27).toBe(0);
   expect(all.length / 27).toBeLessThan(20_000);
   expect(all.every(Number.isFinite)).toBe(true);
+});
+
+test("the nearest thing within reach is the one under a finger, the last drawn if two are as near", () => {
+  const things = [{ id: "a", x: 10, y: 10 }, { id: "b", x: 30, y: 10 }, { id: "c", x: 30, y: 10 }];
+  const at = (x: number, y: number) => under(things, { x, y }, (one) => one)?.id;
+  expect(at(12, 10)).toBe("a");
+  expect(at(26, 10)).toBe("c");
+  expect(at(30, 34)).toBe("c");
+  expect(at(30, 35)).toBeUndefined();
+  expect(under([], { x: 0, y: 0 }, (one: { x: number; y: number }) => one)).toBeUndefined();
+});
+
+test("an outline with a bay is cut into triangles that cover just that", () => {
+  const bay = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 2, y: 1 }, { x: 0, y: 4 }];
+  const all = ears(bay).reduce((sum, [a, b, c]) => sum + ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 2, 0);
+  expect(ears(bay)).toHaveLength(3);
+  expect(all).toBeCloseTo(10);
+  // One that crosses itself, or has too few corners, still comes to an end.
+  expect(ears([{ x: 0, y: 0 }, { x: 2, y: 2 }, { x: 2, y: 0 }, { x: 0, y: 2 }]).length).toBeLessThanOrEqual(2);
+  expect(ears([{ x: 0, y: 0 }, { x: 1, y: 1 }])).toEqual([]);
+});
+
+test("land lies under all of some ground, without a gap", () => {
+  const lake: Room = { id: "lake", x: 0, y: 0, wide: 3, deep: 2, ground: "water", edges: [[{ x: 0, y: 1 }, { x: 1.4, y: 0 }, { x: 3, y: 0.7 }, { x: 2.1, y: 2 }, { x: 1.2, y: 1.3 }]] };
+  const circles = cover(lake);
+  // Drawn with nine corners, a circle covers a little less than it is wide.
+  const least = Math.cos(Math.PI / 9);
+  for (let x = 0; x <= 3; x += 0.05) for (let y = 0; y <= 2; y += 0.05) if (inside(lake, { x, y })) expect(circles.some(([spot, wide]) => Math.hypot(spot.x - x, spot.y - y) <= wide * least), `${x} ${y}`).toBe(true);
+});
+
+test("land and things apart are the same as both together", () => {
+  const world = {
+    places: [{ id: "inn", x: 0, y: 0, building: "house" as const }],
+    ways: [[{ x: 0.5, y: 0 }, { x: 0.7, y: 0 }]],
+    scenery: [{ id: "a", kind: "hill" as const, x: 2, y: 1 }, { id: "b", kind: "rock" as const, x: 1, y: 1, sown: true }],
+  };
+  const all = shape(world, false);
+  expect([...shape(world, false, "land"), ...shape(world, false, "things")]).toEqual([...all]);
 });

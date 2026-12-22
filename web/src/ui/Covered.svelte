@@ -6,12 +6,14 @@
   type Props = {
     /** Whom the person plays, who was not there. */
     persona: string;
+    /** How many messages in a row are under it. More than one is one line, and says neither where nor who. */
+    count?: number;
     open?: boolean;
-    /** The message, drawn only once it is opened. */
+    /** The message, or all of them, drawn only once it is opened. */
     children: Snippet;
   };
 
-  let { persona, open = $bindable(false), children }: Props = $props();
+  let { persona, count = 1, open = $bindable(false), children }: Props = $props();
 </script>
 
 <!-- Something their persona did not see. This is for the suspense and not a lock, and it says so. -->
@@ -19,8 +21,8 @@
   <div class="cloth">
     <Icon name="door" size={24} />
     <p>
-      <b>{persona} {open ? "doesn’t know this" : "wasn’t there"}</b>
-      <span>{open ? "Only you have read it." : "Something happened without you. It is covered for the suspense, not locked."}</span>
+      <b>{count > 1 ? `Elsewhere, ${count} messages` : `${persona} ${open ? "doesn’t know this" : "wasn’t there"}`}</b>
+      <span>{open ? (count > 1 ? `${persona} doesn’t know this. Only you have read it.` : "Only you have read it.") : count > 1 ? `${persona} wasn’t there. It is covered for the suspense, not locked.` : "Something happened without you. It is covered for the suspense, not locked."}</span>
     </p>
     <Button small aria-expanded={open} onclick={() => (open = !open)}>{open ? "Cover it" : "Read it anyway"}</Button>
   </div>
@@ -58,6 +60,8 @@
     font: 700 19px/1.25 var(--head);
   }
   .in {
+    display: grid;
+    gap: 16px;
     padding: 12px 14px;
   }
 </style>

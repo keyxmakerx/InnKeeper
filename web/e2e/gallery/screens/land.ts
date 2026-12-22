@@ -188,3 +188,15 @@ export const laid: Kept = {
   ...big, id: "laid",
   scenery: [...big.scenery, ...Array.from({ length: 3000 }, (_, index) => ({ id: `s${index}`, kind: (["trees", "trees", "trees", "house", "lamp"] as const)[index % 5]!, sown: true, size: 0.85 + (index % 7) / 23, x: (index % 60) * 0.34 - 10 + ((index * 37) % 11) * 0.02, y: Math.floor(index / 60) * 0.28 - 7 + ((index * 53) % 13) * 0.015 }))],
 };
+
+/** About what a story has after some weeks: 20 places, 60 things, and 300 that brushes laid. */
+export const usual: Kept = {
+  ...plain, id: "usual", name: "Twenty places", theme: "country",
+  places: big.places.slice(0, 20),
+  ways: big.ways.filter((_, index) => index < 19 && index % 5 !== 4),
+  moved: Object.fromEntries(big.places.slice(0, 20).map(({ id }, index) => [id, { x: (index % 5) - 2 + (index % 3) * 0.15, y: (Math.floor(index / 5) - 1.5) * 1.3 }])),
+  scenery: [
+    ...big.scenery.slice(0, 60).map((one, index) => ({ ...one, x: (index % 10) * 0.55 - 2.6, y: Math.floor(index / 10) * 0.9 - 2.4 })),
+    ...laid.scenery.slice(400, 700).map((one, index) => ({ ...one, x: (index % 25) * 0.21 - 2.6, y: Math.floor(index / 25) * 0.42 - 2.5 })),
+  ],
+};

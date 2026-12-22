@@ -32,12 +32,12 @@
         <button
           type="button"
           aria-pressed={one.id === floor}
-          aria-label="{one.name}{one.id === self ? ', where you are' : ''}{people[one.id] ? `, ${people[one.id]} ${people[one.id] === 1 ? 'person' : 'people'}` : ''}"
           class={{ self: one.id === self }}
           onclick={() => (floor = one.id)}
         >
-          {short(one.name)}
-          {#if people[one.id]}<span>{people[one.id]}</span>{/if}
+          <span class="unseen">{one.name}{one.id === self ? ", where you are" : ""}{people[one.id] ? `, ${people[one.id]} ${people[one.id] === 1 ? "person" : "people"}` : ""}</span>
+          <b aria-hidden="true">{short(one.name)}</b>
+          {#if people[one.id]}<span class="count" aria-hidden="true">{people[one.id]}</span>{/if}
         </button>
       {/each}
     </div>
@@ -76,6 +76,9 @@
     background: var(--wine);
     color: var(--onwine);
   }
+  b {
+    font-weight: inherit;
+  }
   .self::before {
     position: absolute;
     top: 14px;
@@ -89,7 +92,7 @@
   button:focus-visible {
     outline-offset: -3px;
   }
-  button span {
+  .count {
     position: absolute;
     top: 3px;
     right: 3px;
