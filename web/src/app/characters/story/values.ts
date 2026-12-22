@@ -1,5 +1,5 @@
 /** Between the stored types and the plain values that the shared parts take. */
-import { builtInKind } from "../../../engine";
+import { builtInKind, namedInADescription } from "../../../engine";
 import type { Accent } from "../../../protocol/Accent";
 import type { BuiltInKind } from "../../../protocol/BuiltInKind";
 import type { Icon } from "../../../protocol/Icon";
@@ -57,6 +57,25 @@ export const isPerson = ({ kind }: Piece, kinds: readonly Kind[]) =>
   "built_in" in kind
     ? kind.built_in === "person"
     : (kinds.find(({ id }) => id === kind.own)?.people ?? false);
+
+/** Characters, personas and the people in the lore. */
+export const peopleIn = (pieces: readonly Piece[], kinds: readonly Kind[]) =>
+  pieces.filter((piece) => piece.voice !== null || isPerson(piece, kinds));
+
+const names = new Intl.ListFormat("en");
+/**
+ * Says whom the words for a picture name, because the picture service would see it.
+ * Undefined if nobody. Whoever is a spoiler is not named here either.
+ */
+export function namingOf(words: string, people: readonly Piece[]): string | undefined {
+  if (!words.trim()) return undefined;
+  // Only names count, and this runs while the user types.
+  const ids = new Set(namedInADescription(words, people.map((one) => ({ ...one, sections: [] }))));
+  const named = people.filter(({ id }) => ids.has(id));
+  if (!named.length) return undefined;
+  if (named.some(({ spoiler }) => spoiler)) return "This holds somebody’s name";
+  return `This names ${names.format(new Set(named.map(({ name }) => name)))}`;
+}
 
 /** A closed row, with what the piece says of itself. */
 export function rowOf(piece: Piece, kinds: readonly Kind[], src: string | undefined): PieceLine {

@@ -12,7 +12,7 @@ use common::{
     user,
 };
 use http_body_util::BodyExt;
-use inn_protocol::{Decided, OfferedModel, ProviderKind, RelayErrorCode};
+use inn_protocol::{Decided, ErrorCode, ModelPurpose, OfferedModel, ProviderKind, RelayErrorCode};
 use innkeeper_server::relay::usage;
 use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::timeout};
@@ -91,8 +91,14 @@ async fn each_model_takes_only_the_requests_it_is_for() {
     assert_eq!(response.status(), 404);
 
     // The format exists only beside that of OpenAI.
-    let claude = offer_decider(&inn, ProviderKind::Anthropic, &fake.address).await;
-    assert_eq!(ask(&inn, user, decide_body(&claude, "tea")).await.0, 400);
+    let claude = service::add_for(
+        &inn,
+        ModelPurpose::Decisions,
+        ProviderKind::Anthropic,
+        &fake.address,
+    )
+    .await;
+    assert_eq!(claude.unwrap_err().0, ErrorCode::BadRequest);
     let moved = OfferedModel {
         reader: writer.reader,
         ..decider.clone()

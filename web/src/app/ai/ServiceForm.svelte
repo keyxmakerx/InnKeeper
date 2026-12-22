@@ -10,7 +10,17 @@
   import { listOwnModels, type ModelInfo } from "./own";
   import { AiError, explain, LOCAL_HELP } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
-  import { GOOGLE_READS, isLocal, isOurs, originOf, PRESETS, tidyAddress } from "./service";
+  import {
+    GOOGLE_READS,
+    isLocal,
+    isOurs,
+    KEEPS_NOTHING,
+    listens,
+    originOf,
+    PRESETS,
+    SAYS,
+    tidyAddress,
+  } from "./service";
 
   type Props = {
     /** The service to change. Leave out to add one. */
@@ -68,6 +78,8 @@
 
   function pick() {
     address = preset?.base_url ?? "";
+    // Turning it off was meant for the one before.
+    noRetention = true;
     failure = undefined;
     missing = {};
   }
@@ -78,6 +90,7 @@
       missing.address = "This is not a complete address. It should start with https:// or http://.";
     }
     if (isOurs(url)) missing.address = explain("own_server");
+    if (!listens(speaks, url)) missing.address = explain("wrong_language");
     if (!key.trim() && before?.key && !keeps) {
       missing.key = "The address is a different one now, so enter its key again.";
     } else if (!key.trim() && preset && !preset.local) {
@@ -171,11 +184,12 @@
       it.
     </Notice>
   {/if}
-  {#if origin === "https://openrouter.ai"}
+  {#if origin && SAYS[origin]}<Notice>{SAYS[origin]}</Notice>{/if}
+  {#if origin && KEEPS_NOTHING[origin]}
     <Switch
       look="box"
       label="Only use companies that do not keep the text"
-      hint="Hides some models. OpenRouter's own account settings count as well."
+      hint={KEEPS_NOTHING[origin]}
       bind:checked={noRetention}
     />
   {/if}

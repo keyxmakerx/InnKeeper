@@ -50,16 +50,16 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: web
 
-  web:
-    name: Web
+  web-units:
+    name: Web types and unit tests
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    # The browser tests alone can take more than 25 minutes on a slow machine.
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with: { shared-key: web, save-if: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -74,10 +74,55 @@ jobs:
         working-directory: web
       - run: npm test
         working-directory: web
+
+  # Each part has servers of its own. A test file stays whole, so tests in one file
+  # may build on each other, but never on another file.
+  web-browser:
+    name: Browser tests (${{ matrix.part }} of 3)
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # One run shows everything that fails.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with: { shared-key: web }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with: { tool: "wasm-bindgen@0.2.130" }
+      - run: scripts/build-wasm.sh
+      - run: npm ci
+        working-directory: web
       - run: npm run build
         working-directory: web
       - run: cargo build --locked -p innkeeper-server
       - run: npx playwright install --with-deps chromium
         working-directory: web
-      - run: npm run e2e
+      - run: npm run e2e -- --shard=${{ matrix.part }}/3
         working-directory: web
+
+  # The one name that merging and `release.yml` look for. Also runs when a part was
+  # cancelled or skipped, because without it nobody would see that as a failure.
+  web:
+    name: Web
+    needs: [web-units, web-browser]
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          UNITS: ${{ needs.web-units.result }}
+          BROWSER: ${{ needs.web-browser.result }}
+        run: |
+          echo "types and unit tests: $UNITS, browser tests: $BROWSER"
+          [ "$UNITS" = success ] && [ "$BROWSER" = success ]
