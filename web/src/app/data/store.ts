@@ -20,6 +20,8 @@ export type Item<T = unknown> = {
    * `last` is the content of the last version that did open here, if any. Show
    * it, and say that the server sent something that does not open. Saving it
    * again repairs the record, except for `newer`, which refuses to be saved.
+   *
+   * Nothing that is not `open` ever goes to an AI, with `last` or without.
    */
   | { state: "locked" | "damaged" | "newer"; last?: T }
 );
