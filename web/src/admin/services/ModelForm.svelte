@@ -54,7 +54,6 @@
   let tools = $state(before?.tools ?? false);
   let enabled = $state(before?.enabled ?? true);
 
-
   const asking = new Sending();
   const sending = new Sending({ conflict: "This service already has that model here." });
   const matching = $derived.by(() => {

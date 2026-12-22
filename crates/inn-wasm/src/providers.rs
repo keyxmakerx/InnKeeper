@@ -230,6 +230,10 @@ impl PictureJob {
         self.0.forget().iter().map(write).collect()
     }
 
+    pub fn again(&self) -> Result<Vec<String>, JsValue> {
+        self.0.again().iter().map(write).collect()
+    }
+
     /// What a text message says about the job: 0 nothing, 1 that it runs, 2 that
     /// it is over.
     pub fn hear(&mut self, message: &str) -> u8 {

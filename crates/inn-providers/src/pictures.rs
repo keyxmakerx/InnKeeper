@@ -4,11 +4,14 @@
 //! A description may come from an AI that has read a stranger's card, so nothing
 //! in it may steer the program that makes the picture.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use inn_protocol::{Picture, PictureSetup, PictureShape, ProviderKind, RelayErrorCode};
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{SeqAccess, Visitor},
+};
 use serde_json::{Value, json};
 
 use crate::{Caller, HttpCall, Method, Service, comfy::workflow_fits, request::path_segment};
@@ -133,6 +136,7 @@ impl Words {
 /// - `[` makes what follows count less, and `(` more, up to the end if nothing
 ///   closes them. Pairs of `(` and `)` stay, because people write `(rain:1.3)`.
 ///   A backslash would make a `)` close nothing.
+/// - `(x:1000)` makes everything else count next to nothing. Numbers up to 2 stand.
 /// - `AND` begins another picture, and what follows would belong only to that.
 fn plain(text: &str) -> String {
     let text = text.trim().replace(['<', '>', '[', ']', '\\'], " ");
@@ -150,6 +154,16 @@ fn plain(text: &str) -> String {
         .char_indices()
         .map(|(at, sign)| if alone.contains(&at) { ' ' } else { sign })
         .collect();
+    let text: String = text
+        .split_inclusive(')')
+        .map(|part| match part.rsplit_once([':', '(']) {
+            Some((before, end)) if part[before.len()..].starts_with(':') => {
+                let weight = end.strip_suffix(')').is_some_and(weighs_much);
+                format!("{before}{}{end}", if weight { ' ' } else { ':' })
+            }
+            _ => part.to_owned(),
+        })
+        .collect();
     text.split_inclusive(|sign: char| !(sign.is_alphanumeric() || sign == '_'))
         .map(|word| match word.strip_prefix("AND") {
             Some(end) if !end.starts_with(|sign: char| sign.is_alphanumeric() || sign == '_') => {
@@ -158,6 +172,20 @@ fn plain(text: &str) -> String {
             _ => word.to_owned(),
         })
         .collect()
+}
+
+/// Whether some program could read this, from between a `:` and a `)`, as a number
+/// that is not from 0 to 2. Python takes `1_000`, `1e3`, `inf` and digits of every
+/// script.
+fn weighs_much(text: &str) -> bool {
+    let text = text.trim().replace('_', "");
+    match text.parse::<f64>() {
+        Ok(number) => !(0.0..=2.0).contains(&number),
+        Err(_) => {
+            let foreign = |sign: char| sign.is_numeric() && !sign.is_ascii();
+            !text.contains(char::is_alphabetic) || text.contains(foreign)
+        }
+    }
 }
 
 fn openai(service: &Service, setup: &PictureSetup, words: Words) -> Value {
@@ -295,6 +323,10 @@ pub fn read_picture(kind: ProviderKind, mut body: Vec<u8>) -> Result<Vec<u8>, Re
 }
 
 fn gemini_refused(body: &[u8]) -> bool {
+    // A refusal is short, and free JSON takes many times its size in memory.
+    if body.len() > 64 * 1024 {
+        return false;
+    }
     let answer: Value = serde_json::from_slice(body).unwrap_or_default();
     let reason = answer["candidates"][0]["finishReason"].as_str();
     let content = |reason: &str| {
@@ -333,8 +365,8 @@ fn find_picture(kind: ProviderKind, body: &[u8]) -> Option<(usize, usize)> {
     }
     #[derive(Deserialize)]
     struct Content<'a> {
-        #[serde(borrow)]
-        parts: Vec<Part<'a>>,
+        #[serde(borrow, deserialize_with = "first_finished")]
+        parts: Option<&'a str>,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -348,6 +380,27 @@ fn find_picture(kind: ProviderKind, body: &[u8]) -> Option<(usize, usize)> {
     struct Inline<'a> {
         data: &'a str,
     }
+    /// Drafts come first, if it was thinking. Keeps no list of what else is there.
+    fn first_finished<'de, D: Deserializer<'de>>(parts: D) -> Result<Option<&'de str>, D::Error> {
+        struct Parts;
+        impl<'de> Visitor<'de> for Parts {
+            type Value = Option<&'de str>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list of parts")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut parts: A) -> Result<Self::Value, A::Error> {
+                let mut found = None;
+                while let Some(part) = parts.next_element::<Part<'de>>()? {
+                    let data = part.inline_data.filter(|_| !part.thought);
+                    found = found.or(data.map(|data| data.data));
+                }
+                Ok(found)
+            }
+        }
+        parts.deserialize_seq(Parts)
+    }
     let text = match kind {
         ProviderKind::OpenaiCompatible => {
             let answer: Data = serde_json::from_slice(body).ok()?;
@@ -359,10 +412,7 @@ fn find_picture(kind: ProviderKind, body: &[u8]) -> Option<(usize, usize)> {
         }
         ProviderKind::Gemini => {
             let answer: Candidates = serde_json::from_slice(body).ok()?;
-            let parts = &answer.candidates.first()?.content.parts;
-            // Drafts come first, if it was thinking.
-            let mut finished = parts.iter().filter(|part| !part.thought);
-            finished.find_map(|part| part.inline_data.as_ref())?.data
+            answer.candidates.first()?.content.parts?
         }
         ProviderKind::Anthropic | ProviderKind::Comfyui => return None,
     };
@@ -529,6 +579,21 @@ mod tests {
             (r"(a \)", "(a  )"),
             (r"(a \\) (", r"(a   )  "),
             ("x AND y,AND(AND) AND", "x and y,and(and) and"),
+            ("(a:2), (b: 0.5 ), (c:.5)", "(a:2), (b: 0.5 ), (c:.5)"),
+            ("(a:1000) (b:2.1)", "(a 1000) (b 2.1)"),
+            (
+                "(a:-1) (b:1e3) (c:inf) (d:nan)",
+                "(a -1) (b 1e3) (c inf) (d nan)",
+            ),
+            (
+                "(a:1_000) (b:1<0) (c:\u{ff11}e\u{ff13})",
+                "(a 1_000) (b 1 0) (c \u{ff11}e\u{ff13})",
+            ),
+            ("((a):9) (a:9(b:9))", "((a) 9) (a:9(b 9))"),
+            (
+                "(sign: open), 9:30 (at 9:30 pm)",
+                "(sign: open), 9:30 (at 9:30 pm)",
+            ),
             ("SAND ANDY AND_1 éAND 1AND", "SAND ANDY AND_1 éAND 1AND"),
         ] {
             assert_eq!(plain(text), expected, "{text}");

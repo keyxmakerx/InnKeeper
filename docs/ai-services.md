@@ -182,7 +182,8 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
 - **Nothing in a description may reach past its end**, where our words stand. In
   AUTOMATIC1111 and the like, a `[` or `(` that nothing closes changes how much everything
   after it counts, and `AND` begins another picture. `plain` takes out `[`, `]`, `\` and
-  every `(` or `)` without a partner, and writes `AND` small. `(rain:1.3)` still works.
+  every `(` or `)` without a partner, and writes `AND` small. `(rain:1.3)` still works, with
+  numbers up to 2, because `(x:1000)` would drown everything else.
 - **AUTOMATIC1111 writes the last description to `params.txt`** unless it was started
   with `--no-prompt-history`. `GET /sdapi/v1/cmd-flags` tells, and we ask before every
   picture. A global service that writes gets nothing (`keeps_record`). Users can go on

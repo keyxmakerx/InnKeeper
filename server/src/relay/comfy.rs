@@ -208,7 +208,7 @@ impl Job {
             return;
         }
         // It may still run, such as while it loads a model, or could not be reached.
-        let calls = [self.job.stop(), self.job.forget()].concat();
+        let calls = self.job.again();
         let relay = self.relay.clone();
         // With the socket and the description.
         drop(self);

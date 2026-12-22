@@ -53,16 +53,18 @@ class Run {
   private began = false;
   private lost = false;
   /** Each is one request. */
-  private stop: string[];
-  private forget: string[];
+  private stop: string[] = [];
+  private forget: string[] = [];
+  private again: string[] = [];
+  /** For a page that closes. */
+  private last: string[] = [];
   private left = MAX_BYTES;
 
   constructor(
     private readonly job: PictureJob,
     private readonly socket: WebSocket,
   ) {
-    this.stop = job.stop();
-    this.forget = job.forget();
+    this.prepare();
     this.ended = new Promise((resolve) => {
       socket.onclose = () => {
         this.lost = true;
@@ -86,16 +88,22 @@ class Run {
 
   /** The last chance before the page is gone. */
   private readonly leave = () => {
-    for (const request of [...this.stop, ...this.forget]) sendLast(request);
+    for (const request of this.last) sendLast(request);
   };
+
+  private prepare(): void {
+    this.stop = this.job.stop();
+    this.forget = this.job.forget();
+    this.again = this.job.again();
+    this.last = [...this.stop, ...this.forget];
+  }
 
   async start(signal: AbortSignal): Promise<void> {
     const response = await call(this.job.start(), signal);
     const answer = await readAll(response, MAX_ANSWER_BYTES, signal);
     if (this.job.started(answer ?? new Uint8Array())) return;
     // It has another id there, so these now name that one.
-    this.stop = this.job.stop();
-    this.forget = this.job.forget();
+    this.prepare();
     throw new AiError("too_old");
   }
 
@@ -115,11 +123,13 @@ class Run {
       this.socket.onmessage = null;
       this.socket.close();
       this.job.free();
-      if ((await quietly(this.forget)) && seen) return;
+      const worked = await quietly(this.forget);
+      this.last = this.again;
+      if (worked && seen) return;
       // It may still run, such as while it loads a model, or could not be reached.
       for (const pause of LATER) {
         await wait(pause);
-        await quietly([...this.stop, ...this.forget]);
+        await quietly(this.again);
       }
     } finally {
       globalThis.removeEventListener?.("pagehide", this.leave);

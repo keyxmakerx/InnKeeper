@@ -380,6 +380,14 @@ impl ComfyJob {
         calls
     }
 
+    /// For later, if nobody saw the job end. By then ComfyUI may work for somebody
+    /// else, so its memory is left alone.
+    pub fn again(&self) -> Vec<HttpCall> {
+        let mut calls = self.stop();
+        calls.extend(self.forget().into_iter().take(1));
+        calls
+    }
+
     fn post(&self, path: &str, body: Private<String>) -> HttpCall {
         let mut headers = self.service.headers(self.caller);
         headers.push(("content-type", "application/json".to_owned().into()));
