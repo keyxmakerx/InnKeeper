@@ -164,3 +164,37 @@ test("a change the server has not got says so after a moment", async ({ page }) 
   await page.clock.runFor(5000);
   await expect(note).toHaveText("Kept on this device until the server answers");
 });
+
+test("pictures are asked for as rows come near, and once each", async ({ page }) => {
+  await page.addInitScript(() => {
+    const asked: string[] = [];
+    Object.assign(window, { asked });
+    addEventListener("near", (event) => asked.push((event as CustomEvent<string>).detail));
+  });
+  const asked = () => page.evaluate(() => (window as unknown as { asked: string[] }).asked);
+  await open(page, "/#stories");
+  await expect(row(page, "Wren Aldous").locator("img")).toBeAttached();
+  const group = page.getByRole("button", { name: /^Townsfolk/ });
+  await group.click();
+  const rows = page.getByRole("list", { name: "Townsfolk" }).getByRole("listitem");
+  const all = await rows.count();
+  await expect.poll(async () => (await asked()).length).toBeGreaterThan(4);
+  const first = (await asked()).length;
+  expect(first).toBeLessThan(all);
+
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect.poll(async () => (await asked()).length).toBeGreaterThan(first);
+  await rows.first().scrollIntoViewIfNeeded();
+  const ids = await asked();
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+test("a place offers no reader that only fits a person", async ({ page }) => {
+  await open(page, "/#stories");
+  await page.getByRole("list", { name: "World" }).getByRole("button", { name: /^The Lantern Inn/ }).click();
+  const place = page.getByRole("listitem", { name: "The Lantern Inn" });
+  await place.getByRole("button", { name: "Add a section" }).click();
+  const reader = place.getByLabel("Read by").last();
+  await expect(reader).toHaveValue("everyone");
+  await expect(reader.getByRole("option", { name: "Only this character" })).toHaveCount(0);
+});

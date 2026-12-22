@@ -28,6 +28,22 @@ async function open(page: Page): Promise<string[]> {
   return problems;
 }
 
+/** How many vaults this browser keeps. The count of locks lies beside them. */
+const keptEntries = (page: Page) =>
+  page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("innkeeper-vault");
+      request.onsuccess = () => resolve(request.result);
+    });
+    return new Promise<number>((resolve) => {
+      const request = database.transaction("devices").objectStore("devices").getAllKeys();
+      request.onsuccess = () => {
+        database.close();
+        resolve(request.result.filter((key) => key !== "locks").length);
+      };
+    });
+  });
+
 test("the vault test page is not in the built app", () => {
   const marked = (folder: string) => {
     const files = readdirSync(folder, { recursive: true, withFileTypes: true })
@@ -138,7 +154,7 @@ test("the keys kept in the browser cannot be read out", async ({ page }) => {
     fields: ["browser", "id", "idle", "under", "usedAt"],
     exported: ["refused", "refused"],
     uses: [
-      ["decrypt", "encrypt"],
+      ["sign"],
       ["unwrapKey", "wrapKey"],
     ],
   });
@@ -174,23 +190,166 @@ test("locking one tab locks them all, and an unused vault expires", async ({ con
 
   // Loading any page clears what has expired, without anyone signing in.
   await keep(here, 1);
-  const kept = () =>
-    here.evaluate(async () => {
-      const database = await new Promise<IDBDatabase>((resolve) => {
-        const request = indexedDB.open("innkeeper-vault");
-        request.onsuccess = () => resolve(request.result);
-      });
-      return new Promise<number>((resolve) => {
-        const request = database.transaction("devices").objectStore("devices").count();
-        request.onsuccess = () => {
-          database.close();
-          resolve(request.result);
-        };
-      });
-    });
+  const kept = () => keptEntries(here);
   expect(await kept()).toBe(1);
   await here.reload();
   await expect.poll(kept).toBe(0);
+});
+
+test("an untouched tab locks itself, and one person's use does not keep another's", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await open(page);
+  type Tab = Window & { ada?: OpenVault; ben?: OpenVault };
+  const minutes = 60_000;
+  const sessions = await page.evaluate(async (minutes) => {
+    const keep = async (idle: number) => {
+      const { unlocker } = await window.vault.newRecoveryCode();
+      const { copies } = await window.vault.createVault([unlocker]);
+      return window.vault.keepOnDevice(copies[0]!, unlocker, idle);
+    };
+    return { ada: await keep(30 * minutes), ben: await keep(30 * minutes) };
+  }, minutes);
+
+  // After a reload only Ben's vault is in use, and he is active.
+  await page.reload();
+  await page.waitForFunction(() => "vault" in window);
+  await page.evaluate(async (session) => {
+    (window as Tab).ben = await window.vault.reopenOnDevice(session);
+  }, sessions.ben);
+  await page.clock.runFor(20 * minutes);
+  await page.evaluate(() => window.vault.noteActivity());
+  await page.clock.runFor(15 * minutes);
+  const later = await page.evaluate(async (ada) => {
+    const hers = await window.vault.reopenOnDevice(ada);
+    return { ada: hers !== undefined, ben: (window as Tab).ben?.locked === false };
+  }, sessions.ada);
+  expect(later).toEqual({ ada: false, ben: true });
+
+  // Then nobody touches the tab.
+  await page.clock.runFor(40 * minutes);
+  await page.waitForFunction(() => (window as Tab).ben?.locked === true);
+});
+
+test("a lock in any tab wins over keeping the vault", async ({ context }) => {
+  const [here, there] = [await context.newPage(), await context.newPage()];
+  await open(here);
+  await open(there);
+  type Tab = Window & { keeping?: Promise<string> };
+  for (const locker of [here, there]) {
+    // Holds the last step before the browser's half is stored.
+    await here.evaluate(async () => {
+      const { unlocker } = await window.vault.newRecoveryCode();
+      const { copies } = await window.vault.createVault([unlocker]);
+      const wrapKey = crypto.subtle.wrapKey.bind(crypto.subtle);
+      await new Promise<void>((reached) => {
+        crypto.subtle.wrapKey = async (...input) => {
+          crypto.subtle.wrapKey = wrapKey;
+          reached();
+          await new Promise((resume) => window.addEventListener("resume", resume, { once: true }));
+          return wrapKey(...input);
+        };
+        (window as Tab).keeping = window.vault.keepOnDevice(copies[0]!, unlocker).then(
+          () => "stored",
+          (error) => error.code,
+        );
+      });
+    });
+    await locker.evaluate(() => window.vault.lockVault());
+    const outcome = await here.evaluate(() => {
+      window.dispatchEvent(new Event("resume"));
+      return (window as Tab).keeping;
+    });
+    expect(outcome).toBe("locked");
+    expect(await keptEntries(here)).toBe(0);
+  }
+});
+
+test("an open vault locks when its time cannot be trusted or was never kept", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await open(page);
+  type Tab = Window & { mine?: OpenVault };
+  const minute = 60_000;
+  const day = 24 * 60 * minute;
+  const start = async (keep: boolean) => {
+    await page.evaluate(
+      async ({ keep, idle }) => {
+        const { unlocker } = await window.vault.newRecoveryCode();
+        const { vault, copies } = await window.vault.createVault([unlocker]);
+        if (keep) await window.vault.keepOnDevice(copies[0]!, unlocker, idle);
+        (window as Tab).mine = vault;
+      },
+      { keep, idle: 30 * minute },
+    );
+    expect(await locked()).toBe(false);
+  };
+  const locked = () => page.evaluate(() => (window as Tab).mine?.locked);
+
+  // Its entry goes without a message to this tab.
+  await start(true);
+  await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("innkeeper-vault");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const transaction = database.transaction("devices", "readwrite");
+    transaction.objectStore("devices").clear();
+    await new Promise((resolve) => (transaction.oncomplete = resolve));
+    database.close();
+  });
+  await page.clock.runFor(2 * minute);
+  await expect.poll(locked).toBe(true);
+
+  // Never kept: use holds it open, and then 12 hours pass.
+  await start(false);
+  await page.clock.runFor(11 * 60 * minute);
+  await page.evaluate(() => window.vault.noteActivity());
+  await page.clock.runFor(11 * 60 * minute);
+  expect(await locked()).toBe(false);
+  await page.clock.runFor(2 * 60 * minute);
+  await expect.poll(locked).toBe(true);
+
+  // The clock was a year ahead and is put right.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.setSystemTime(now + 365 * day);
+  await start(true);
+  await page.clock.setSystemTime(now);
+  await page.clock.runFor(2 * minute);
+  await expect.poll(locked).toBe(true);
+
+  // The computer sleeps, so no timer runs before the tab is shown again.
+  await start(true);
+  const asleep = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(asleep + 1000);
+  await page.clock.setSystemTime(asleep + 31 * minute);
+  expect(await locked()).toBe(false);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(locked).toBe(true);
+});
+
+test("without storage, a vault stays open while it is used", async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  type Tab = Window & { mine?: OpenVault };
+  const hour = 60 * 60_000;
+  const locked = () => page.evaluate(() => (window as Tab).mine?.locked);
+  await page.evaluate(async () => {
+    IDBFactory.prototype.open = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+    const { unlocker } = await window.vault.newRecoveryCode();
+    (window as Tab).mine = (await window.vault.createVault([unlocker])).vault;
+  });
+  for (let used = 0; used < 2; used++) {
+    await page.clock.runFor(11 * hour);
+    expect(await locked()).toBe(false);
+    await page.evaluate(() => window.vault.noteActivity());
+  }
+  await page.clock.runFor(13 * hour);
+  await expect.poll(locked).toBe(true);
 });
 
 test("no script but the password worker can start", async ({ page }) => {

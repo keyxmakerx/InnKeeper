@@ -37,8 +37,14 @@ The vault key encrypts no records itself. It gives two keys, each
 
 | Key | Label | Between page loads |
 |---|---|---|
-| Browser key | `innkeeper/v1/browser-key` | In this browser, where script can use it but not read it |
-| Session key | `innkeeper/v1/session-key` | In the server's session, wrapped under a key in this browser |
+| Browser key, for HMAC | `innkeeper/v1/browser-key` | In this browser, where script can use it but not read it |
+| Session key, for AES-256-GCM | `innkeeper/v1/session-key` | In the server's session, wrapped under a key in this browser |
+
+The browser key encrypts nothing itself. For each record it makes the key for
+the outer layer: `HMAC-SHA-256(browser key, "innkeeper/v1/outer-key" + outer
+nonce + the outer layer's bound data)`. The answers of AES-GCM itself would tell
+script in the page enough to forge any record later. These tell it nothing about
+any other nonce or place.
 
 ## A wrapped copy: 95 bytes
 
@@ -63,7 +69,7 @@ method id. The method id is random and made in the browser for each copy.
 | 16 | Vault id |
 | 12 | Nonce for the inner layer |
 | 12 | Nonce for the outer layer |
-| 64 | Record key, encrypted under the session key, and that result encrypted under the browser key. Each layer adds a tag |
+| 64 | Record key, encrypted under the session key, and that result encrypted under the key the browser key makes for this record. Each layer adds a tag |
 | 12 | Nonce for the content |
 | rest | Padded content and tag, under the record key |
 
@@ -88,6 +94,46 @@ Bound data, for both layers and for the content:
 Pictures use the collection name `blob`, no parent and version 1. A changed
 picture gets a new id.
 
+## A private share
+
+Section 13 of `architecture.md` says how sharing works. The link is
+`https://<server>/#share=` and 43 characters: a random 32-byte secret in
+base64url without padding. The secret is made for this share only and has
+nothing to do with the vault key. Three values come from it, each
+`HKDF-SHA-256(secret, no salt, label)`, 32 bytes:
+
+| Label | For |
+|---|---|
+| `innkeeper/v1/share-find` | Fetching the copy. The server stores only its SHA-256 |
+| `innkeeper/v1/share-check` | Ties the copy to one secret |
+| `innkeeper/v1/share-content` | The AES-256-GCM key |
+
+| Bytes | Field |
+|---|---|
+| 1 | Format, `0x31` |
+| 32 | Check value, compared before decrypting |
+| 12 | Nonce |
+| rest | Padded content and tag |
+
+Bound data: `innkeeper/share`, `0x31`, then the check value. Padding follows the
+same rule as for records, with the same limit of 64 MB, so a copy is 61 bytes
+more than its padded content.
+
+`crates/inn-vault/tests/share.json` has the fixed examples, including copies that
+decrypt correctly and must still be refused. The reader is
+`web/src/app/vault/share.ts`. It uses no WebAssembly, so the admin page can open
+reported shares with the same code. That page must import the file itself and not
+`web/src/app/vault/index.ts`, which brings the rest of the vault along.
+
+- **Making one.** `sealShare` returns the `secret`, the `findHash` and the `blob`.
+  Send only the last two. `shareLink` makes the link.
+- **Opening one.** Call `takeShareFromAddress` before anything else on the page
+  runs, or `readShareLink` on a pasted link. Keep the secret in memory only.
+  After the person presses the button, send `shareFinder(secret)` to fetch the
+  copy and pass the bytes to `openShare`.
+- `openShare` returns bytes and does not know what is in them. The code that reads
+  them has to refuse unknown fields and anything after the end.
+
 ## Using it
 
 Everything comes from `web/src/app/vault`.
@@ -106,11 +152,19 @@ Everything comes from `web/src/app/vault`.
   having started fresh, warn them and do not write to it.
 - **Stay unlocked.** `keepOnDevice` returns the blob for the session row. After a
   reload, `reopenOnDevice` takes it back. Undefined means unlock again. The
-  browser's half expires after 12 idle hours, or never if you pass `Infinity` for
-  a trusted device. Call `noteActivity` whenever the person does something.
+  browser's half expires after 12 idle hours. Pass `TRUSTED_IDLE`, 30 days, for a
+  trusted device. The server's sessions use the same limits. Call `noteActivity`
+  whenever the person does something.
+- **Drop unlockers.** Call `dropUnlocker` as soon as the vault is open and any
+  copies are made, and keep no reference to it. An unlocker left lying around
+  gives script in the page everything, later records included.
 - **Lock or sign out.** `lockVault` locks every open tab and forgets the browser's
   half. Use `onLock` to clear the screen, because text already shown is outside
-  the vault. An `OpenVault` that was locked throws `locked`.
+  the vault. It names the vaults that locked, or nothing if all did. Every open
+  vault locks by itself when the idle time runs out: the time given to
+  `keepOnDevice`, or 12 hours if it was not called or could not store anything.
+  An `OpenVault` that was locked throws `locked`. So does opening or keeping one
+  while a lock arrives in any tab.
 - **Add a passkey.** Pass `passkeyExtensions()` to `create` and to `get`, and set
   `userVerification: "required"` in both. `readPasskey` gives no unlocker if the
   passkey did not check a fingerprint, face or PIN. Give
@@ -131,7 +185,7 @@ from before a "start fresh": show it as locked, not broken.
 - Altered page code, as described in section 1 of `architecture.md`.
 - Weak passwords, once someone has a copy of the database. The strength check
   asks for about a million million guesses, as estimated by zxcvbn. That is an
-  estimate, not a promise.
+  estimate, not a promise: some famous phrases get through.
 - **An old way to unlock, together with an old copy.** Changing a password,
   removing a passkey or replacing a recovery code does not change the vault key.
   Someone with the old password and an old copy, such as one from a backup, can
@@ -139,10 +193,19 @@ from before a "start fresh": show it as locked, not broken.
   new password locks an intruder out. A "change my vault key" function is
   planned for the first version.
 - **Injected script while the vault is open.** It can read everything the person
-  has at that moment, and take away the keys of every record that exists. It can
-  also plant records. It cannot take away the browser key, so records written
-  after it is gone stay closed to it. If it is running at the moment of
+  has at that moment, and take away the keys of every record that exists. It
+  cannot take away the browser key, so records written after it is gone stay
+  closed to it. It can also prepare records for ids and versions it picks while
+  it runs, and someone with the database can put them in **long afterwards**. The
+  vault opens them as genuine. So after a break-in, check every AI service in the
+  account, because a planted one could send new chats elsewhere, and change the
+  vault key. If it is running at the moment of
   unlocking, it can take the password, code or vault key itself, and then nothing
   written later is safe either.
+- **A proxy that removes security headers.** A key that cannot be read could still
+  be handed to another website and used there. The header
+  `Cross-Origin-Opener-Policy: same-origin`, which the server puts on every
+  answer, is what stops that. Together with the content policy it must reach the
+  browser unchanged.
 - What is left in the browser's own memory. The vault clears its copies where it
   can, but JavaScript cannot promise that text is gone.

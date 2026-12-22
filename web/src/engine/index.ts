@@ -1,0 +1,144 @@
+/**
+ * The roleplay engine, with types. Load the WebAssembly module first. Nothing
+ * here sends or stores anything.
+ */
+import * as core from "../wasm/inn_wasm";
+import type { Aim } from "./types/Aim";
+import type { Audience } from "./types/Audience";
+import type { Arrival } from "./types/Arrival";
+import type { Card } from "./types/Card";
+import type { ImportError } from "./types/ImportError";
+import type { ImportedCard } from "./types/ImportedCard";
+import type { ImportedChat } from "./types/ImportedChat";
+import type { Lorebook } from "./types/Lorebook";
+import type { ModelChoice } from "./types/ModelChoice";
+import type { ModelRef } from "./types/ModelRef";
+import type { ModelSettings } from "./types/ModelSettings";
+import type { Prompt } from "./types/Prompt";
+import type { PromptError } from "./types/PromptError";
+import type { Readers } from "./types/Readers";
+import type { Room } from "./types/Room";
+import type { Roleplay } from "./types/Roleplay";
+import type { Speaker } from "./types/Speaker";
+import type { NextTurn } from "./types/NextTurn";
+import type { ReplyEnd } from "./types/ReplyEnd";
+import type { Stretch } from "./types/Stretch";
+import type { Window } from "./types/Window";
+import type { Turns } from "../protocol/Turns";
+
+export type EngineProblem = ImportError | PromptError | "bad_input" | "bad_output";
+
+export class EngineError extends Error {
+  constructor(readonly problem: EngineProblem) {
+    super(typeof problem === "string" ? problem : "too_long");
+  }
+}
+
+function run<T>(call: () => T): T {
+  try {
+    return call();
+  } catch (error) {
+    // The core throws a code as JSON text. Anything else is a real fault.
+    if (typeof error !== "string") throw error;
+    throw new EngineError(JSON.parse(error) as EngineProblem);
+  }
+}
+
+const answer = <T>(call: () => string): T => JSON.parse(run(call)) as T;
+const json = JSON.stringify;
+
+/** Reads a card from a PNG or JSON file. */
+export const importCard = (file: Uint8Array) =>
+  answer<ImportedCard>(() => core.importCard(file));
+
+export const cardToJson = (card: Card) => run(() => core.cardToJson(json(card)));
+
+/** Puts a card in a PNG picture. Any other text in the picture is removed. */
+export const cardToPng = (card: Card, picture: Uint8Array) =>
+  run(() => core.cardToPng(json(card), picture));
+
+export const importLorebook = (file: Uint8Array) =>
+  answer<Lorebook>(() => core.importLorebook(file));
+
+export const lorebookToJson = (book: Lorebook) => run(() => core.lorebookToJson(json(book)));
+
+/** Reads a chat saved by SillyTavern. */
+export const importChat = (file: Uint8Array) =>
+  answer<ImportedChat>(() => core.importChat(file));
+
+/**
+ * Who speaks now, or why nobody does. Call it again after every reply, with the
+ * `next` that `readReply` found.
+ */
+export const nextTurn = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null = null,
+) => answer<NextTurn>(() => core.nextTurn(json(scene), json(turns), json(stretch), said));
+
+/** Members off stage whom the last message calls for. */
+export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
+
+export const chooseModel = (settings: ModelSettings, available: ModelRef[]) =>
+  answer<ModelChoice | null>(() => core.chooseModel(json(settings), json(available)));
+
+/** Who would read the text if these models were used. Check before sending. */
+export const readers = (models: ModelRef[], allowed: string[]) =>
+  answer<Readers>(() => core.readers(json(models), allowed));
+
+export interface Turn {
+  speaker: Speaker;
+  aim: Aim;
+  room: Room;
+}
+
+/**
+ * How much of the chat fits, and how much room is left for memories and
+ * passages. Call it first, choose those, and then build the prompt.
+ */
+export const promptWindow = (scene: Roleplay, turn: Turn) =>
+  answer<Window>(() => core.window(json(scene), json(turn)));
+
+export const buildPrompt = (scene: Roleplay, turn: Turn) =>
+  answer<Prompt>(() => core.buildPrompt(json(scene), json(turn)));
+
+/**
+ * Positions in the branch of the messages that may be sent to `audience`. Every
+ * request that carries messages must choose them with this.
+ */
+export const messagesFor = (scene: Roleplay, audience: Audience) =>
+  answer<number[]>(() => core.messagesFor(json(scene), json(audience)));
+
+/** Whose model answers a message outside the story, unless the user picks. */
+export const answersOutOfCharacter = (scene: Roleplay) =>
+  answer<Speaker | null>(() => core.answersOutOfCharacter(json(scene)));
+
+/**
+ * The words, if the user typed `OOC:` or `((...))`. Only for the message box, at
+ * the moment of sending. Never for text from an AI, a card or a library.
+ */
+export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(text);
+
+/**
+ * Takes our own lines out of a story reply: the time and place, and who speaks
+ * next. `push` returns the text to
+ * show so far, and `finish` must be called when the reply ends or is stopped.
+ */
+export function readReply(speaker: string) {
+  const reader = new core.ReplyReader(speaker);
+  return {
+    push: (piece: string) => reader.push(piece),
+    finish: () => answer<ReplyEnd>(() => reader.finish()),
+  };
+}
+
+/** Cuts off a leading name, and anything written for someone else. */
+export const tidyReply = (reply: string, speaker: string, others: string[]) =>
+  core.tidyReply(reply, speaker, others);
+
+/** Fills in `{{user}}` and the like, for a greeting that becomes a message. */
+export const fillPlaceholders = (text: string, char: string, user: string, chatSeed: number) =>
+  core.fillPlaceholders(text, char, user, chatSeed);
+
+export const estimateTokens = (text: string) => core.estimateTokens(text);

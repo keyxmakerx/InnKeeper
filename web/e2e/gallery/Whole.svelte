@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
   import Button from "../../src/ui/Button.svelte";
   import Fold from "../../src/ui/Fold.svelte";
   import { History } from "../../src/ui/history.svelte.ts";
@@ -77,9 +78,17 @@
     });
   });
 
+  // Pictures arrive as rows come near, as the app's do once it has decrypted them.
+  const near = new SvelteSet<string>();
+  function onnear(id: string) {
+    near.add(id);
+    dispatchEvent(new CustomEvent("near", { detail: id }));
+  }
+
   const named = (things: readonly Thing[]) =>
     things.map((one) => ({
       ...one,
+      src: near.has(one.id) ? one.src : undefined,
       model: models.find((model) => model.id === one.model)?.name,
     }));
   const grouped = (things: readonly Thing[]) =>
@@ -93,8 +102,6 @@
       kind: { ...(one.kind ?? { label: "Person", icon: "person" }), accent: one.accent },
     })),
   );
-
-  const play = () => toast("The story opens here");
 
   function visit(id: string) {
     const thing = story.things.find((one) => one.id === id);
@@ -154,6 +161,8 @@
     <SectionEditor
       sections={thing.sections}
       adjust={async (section, wish) => `${section.text} (${wish.toLowerCase()})`}
+      readers={thing.person ? undefined : ["everyone", "narrator", "nobody"]}
+      start={thing.person ? "character" : "everyone"}
       onchange={(sections, at, typing) => edit(thing.id, at, { sections }, typing)}
     >
       {#snippet undo(at, name)}{@render back(`${thing.id}/${at}`, name)}{/snippet}
@@ -202,6 +211,7 @@
     {label}
     items={named(things)}
     bind:open
+    {onnear}
     onswitch={(id, on) => edit(id, "on", { on })}
     opened={unfold}
   />
@@ -224,9 +234,9 @@
   title={story.title || "A story with no name"}
   {parts}
   bind:query
-  back={{ label: "Your stories", href: "#home" }}
+  back={{ label: "Your stories", href: "#library" }}
 >
-  {#snippet action()}<Button look="main" onclick={play}>Play</Button>{/snippet}
+  {#snippet action()}<Button look="main" href="#play">Play</Button>{/snippet}
   {#snippet note()}<SavedNote {waiting} />{/snippet}
   {#snippet found()}
     <h2 class="results" role="status">{results.length.toLocaleString()} found on this page</h2>
@@ -243,7 +253,7 @@
     onpicture={() => toast("The picture picker opens here")}
   >
     {#snippet undo()}{@render back("front", "the front page")}{/snippet}
-    <Button look="main" onclick={play}>Continue the story</Button>
+    <Button look="main" href="#play">Continue the story</Button>
     <Button onclick={() => (waiting = !waiting)}>Start fresh</Button>
   </StoryFront>
   <WaysIn ways={story.ways} bind:open={way} onadd={() => toast("A new way in opens here")}>

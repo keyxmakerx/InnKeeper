@@ -1,10 +1,12 @@
 use std::fmt;
 
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Why a file could not be imported. Never quotes the file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
 pub enum ImportError {
     /// The picture is not a PNG, or is cut short.
     BadPng,
@@ -16,6 +18,8 @@ pub enum ImportError {
     NotACard,
     /// Valid JSON that is not a lorebook.
     NotALorebook,
+    /// No line of the file is a chat message.
+    NotAChat,
 }
 
 impl fmt::Display for ImportError {
@@ -26,6 +30,7 @@ impl fmt::Display for ImportError {
             Self::BadJson => "the file is damaged or not JSON",
             Self::NotACard => "not a character card",
             Self::NotALorebook => "not a lorebook",
+            Self::NotAChat => "not a chat",
         })
     }
 }

@@ -6,16 +6,46 @@
 //! their contents, and errors never quote the input.
 
 mod card;
+mod chat;
 mod decorators;
 mod error;
 mod lenient;
+mod lore;
 mod lorebook;
+mod macros;
 pub mod memory;
+mod model;
 mod png;
+mod prompt;
+mod random;
+mod reply;
+mod roleplay;
+mod stamp;
+pub mod story;
+#[cfg(test)]
+mod testing;
+mod text;
+mod turns;
+mod work;
 
 pub use card::{Card, DepthNote, ImportedCard, NoteRole, SourceFormat};
+pub use chat::{ImportedChat, ImportedMessage, ImportedSpeaker};
 pub use error::ImportError;
+pub use inn_protocol::{TurnOrder, Turns};
+pub use lore::{ActiveEntry, LoreScan, LoreSource, Place, activate};
 pub use lorebook::{Entry, Lorebook};
+pub use macros::Macros;
+pub use model::{
+    ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
+};
+pub use prompt::{Prompt, PromptError, Window, build_prompt, tidy_reply, window};
+pub use reply::{ReplyEnd, ReplyReader};
+pub use roleplay::{
+    Aim, Audience, Line, Member, MessageReader, OutOfCharacter, Passage, Persona, Presence,
+    Present, Roleplay, Room, Speaker, Stamps, Style, typed_out_of_character,
+};
+pub use text::estimate_tokens;
+pub use turns::{Arrival, ArrivalReason, NextTurn, StopReason, Stretch, arrivals, next_turn};
 
 /// Gives types that hold private text a `Debug` that shows only their name.
 macro_rules! private_debug {

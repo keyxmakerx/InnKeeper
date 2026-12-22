@@ -1,6 +1,6 @@
 # Work split
 
-Status: draft 5, 2026-12-21. Read `architecture.md` and `SIGNOFF.md` first.
+Status: draft 7, 2026-12-22. Read `architecture.md` and `SIGNOFF.md` first.
 
 Each piece owns its paths. Changing a path another piece owns, or anything in
 `inn-protocol`, goes through the director. One piece is one branch at a time and
@@ -28,42 +28,83 @@ wasm build, Docker image and CI.
 A and B agree on the wrapped-key format first. A leads. C, D and E do not depend
 on them: tests put a `CurrentUser` on the request directly.
 
+## First try: a small version for the owner's own server
+
+It comes before the rest of stage 2, and everything in it is kept. The owner
+sets up the server, invites a person, adds an AI service, opens an example story
+and plays it. The start page says that this is a trial and that its stories may
+be lost, because a vault format that turns out wrong would still be changed.
+
+| Part | Piece |
+|---|---|
+| Admin pages: set-up, sign-in, making and cancelling an invite, the list of users, AI services with their models. Their routes too | I |
+| Sign-up with a password and a recovery code, sign-in, unlock, sign out | J |
+| The app's shell: navigation, the address of each screen, settings, and the start page with what a new person sees | J |
+| A user's own AI service: add, key, test, models, the default model | D, in `web/src/app/ai` |
+| Two or three example stories. They are published items that ship with the web code, copied with `copy_story` when somebody opens one | P |
+| Personas. For the first try a name and a description, added where a story starts | P, in `web/src/app/characters` |
+| The stored roleplay and message, and prompts from pieces and their sections | E |
+| Chat: the list of stories, writing and streaming, then turns and "Let them talk" | G |
+
+Not in it: automatic memory, authenticator codes and passkeys for users, email,
+the story editor, import, pictures, the library, sharing, the assistant and the
+scene director. A long story therefore loses its oldest messages from the
+prompt, and the chat says so when that begins.
+
+Before the owner tries it: the prompts have been tried on a small free model
+with made-up scenes, a refusal or a silent service never ends up as story, and
+one browser test goes the whole way from the first-start code to a second reply.
+
 ## Stage 2: the first usable version
 
 The owner approved the look on 2026-12-21. Screens go to whoever built the part
 below them: J to A, I to B, H to P, N to K and O to M. G and L are new pieces. G
 starts when C, D, E and the first shared parts are merged.
 
+The owner approved how a story is laid out on the same day: **one page** to
+write it, changed in place, and **Stage** to play it, with "Read back" for
+reading. F builds everything that can be seen as shared parts, which take plain
+values and report changes. H and G fill them with records, the engine and AI
+calls.
+
 | Piece | Owns | Needs |
 |---|---|---|
-| G. Chat: cast and narrator, stream, stop, edit, regenerate and flip, continue, branch, rewind, model per character or roleplay | `web/src/app/chat` | A, C, D, E, F |
-| H. Characters: collection, editor, personas, lorebooks, import, export | `web/src/app/characters` | A, C, D, E, F |
+| G. Chat: the list of stories, Stage and Read back, cast and narrator, stream, stop, edit, regenerate and flip, continue, branch, rewind, model per character or roleplay | `web/src/app/chat` | A, C, D, E, F |
+| H. Characters: the page of one story, the collection, personas, lorebooks, import, export | `web/src/app/characters` | A, C, D, E, F |
 | L. Assistant: floating button and pull-up sheet, tools, drafts | `web/src/app/assistant` | C, D, E, F |
 | N. Library screens: browse, search, publish, creator page, copy and update | `web/src/app/library` | C, F, K |
 | O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
 | I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
-| J. Account: sign-up, unlock, recovery, security settings, encrypted backup. Remembers the current vault id and warns if a sign-in opens another (`vault-format.md`). "Start fresh" asks for a new password | `web/src/app/account` | A, B, F |
+| S. Sharing: make, open, stop and report a share (architecture section 13) | Format: A. `server/src/shares`: C. Its type and `web/src/app/share`: P. Reports: B | The published types, H |
+| J. Account and the app's shell: navigation, settings and the start page, sign-up, unlock, recovery, security settings, encrypted backup. Remembers the current vault id and warns if a sign-in opens another (`vault-format.md`). "Start fresh" asks for a new password | `web/src/app/account`, `web/src/app/App.svelte` | A, B, F |
 
 What the plan leaves to a screen:
 
-- **G.** With every message, store who was present, a revision number, the stamp,
-  the out-of-character mark with its readers, and what events did. Whoever a
-  message brings on stage counts as present at it. When the user hides a message,
-  say that pinned, locked or edited memories from it are still used, and offer to
-  delete them.
-- **H.** Changes save by themselves. "Saved" shows only when the server has them.
-  Undo works for as long as the page is open. A piece used in several roleplays
-  says so, and can be copied for this one only. Its name, line, sections, trigger
-  words and links are the piece's own. Importance, when it is used, model and
-  group can be set for one roleplay.
-- **I.** Routes for library reports, taking an item down and stopping an account
-  from publishing. If a gateway picks the AI company by the path, the admin enters
-  each path as its own service. Say that OpenRouter's Safety Retention is set in
-  the OpenRouter account.
+- **G.** With every message, store who was present, a revision number, the
+  stamp, the out-of-character mark with its readers, and what events did.
+  Whoever a message brings on stage counts as present at it. When the user hides
+  a message, say that pinned, locked or edited memories from it are still used,
+  and offer to delete them.
+  Pause, Continue, Keep going and choosing who is next work as in "Talking among
+  themselves" (architecture section 11). Test that nothing goes out during a
+  pause, also while the page is hidden.
+- **O.** Deleting a memory says that the messages it came from can still be
+  found, and offers to hide them.
+- **H.** Changes save by themselves. "Saved" shows only when the server has
+  them. Undo works for as long as the page is open. A piece used in several
+  roleplays says so, and can be copied for this one only. Its name, line,
+  sections, trigger words and links are the piece's own. Importance, when it is
+  used, whether it is used at all, model and group can be set for one roleplay.
+- **I.** Routes for library reports, taking an item down, raising its level or
+  adding a theme, the highest level the library accepts, and stopping an account
+  from publishing. If a gateway picks the AI company by the path, the admin
+  enters each path as its own service. Say that OpenRouter's Safety Retention is
+  set in the OpenRouter account.
 - **J.** Before signing out, check for changes that never reached the server and
   warn, because signing out erases them.
-- **N.** Upload pictures only after the user confirms. Ask the creator to confirm
-  that everyone in an explicit item is 18 or over. Say what section 13 of the
+- **N.** Upload pictures only after the user confirms. Ask for the level, with
+  none chosen, and ask the creator to confirm that everyone in an NSFW or Edge
+  item is 18 or over. Say what section 13 of the
   architecture asks for. The code that turns private records into a published
   item, and the code that copies one, each get a privacy review before
   publishing opens.
@@ -72,25 +113,33 @@ What the plan leaves to a screen:
 
 ## Stage 3: before anyone else is invited
 
-Independent security review of vault, accounts, relay and admin. Passkey tests on
-real phones and Windows. Install guide, backup and restore, upgrade test, signed
-images. The guide says that a proxy must not remove or change the security
-headers (`vault-format.md`).
+Independent security review of vault, accounts, relay and admin. Passkey tests
+on real phones and Windows. Install guide, backup and restore, upgrade test,
+signed images, and a list of third-party licences in the image that says where
+to get the source of the MPL-2.0 crates. The guide says that a proxy must not
+remove or change the security headers (`vault-format.md`).
 
 ## Later
 
 The owner wants basically everything FictionLab and DreamJourney have. The first
 usable version also gets pinning, renaming and archiving chats, folders and
 favourites (H and G), a mark on what memory changed since the last look (O), and
-out-of-character messages and the time and place stamp (E and G).
+out-of-character messages and the time and place stamp (E and G). Pictures by AI
+are in it too: D connects the services, E writes the descriptions, and H and G
+have the buttons (architecture section 7).
 
-Second version: subscribing to creators, director buttons, suggested replies,
-chat search, saved messages, image generation, read aloud, private share links,
-full themes, ratings and comments in the library, a timeline and map of the
-story, thinking templates, DreamJourney card import.
+Soon after the chat works: a small AI as the scene's director, with nudges that
+the user can also press (E builds the request, D the "one of a list" answers, G
+the screen). It does not hold up the first version.
+
+Second version: subscribing to creators, suggested replies,
+chat search, saved messages, read aloud,
+full themes, ratings and comments in the library, a timeline of the story, a map
+of it that shows only what the persona knows, several people in one chat (both in
+architecture section 11), thinking templates, DreamJourney card import.
 
 Third: semantic recall, slash commands, co-authors for lorebooks and scenes,
-several people in one chat, changing backgrounds with music and a location
+changing backgrounds with music and a location
 banner, visual novel mode, expressions, translation, notifications that carry no
 content.
 
@@ -103,9 +152,15 @@ written while the user is away, because only an open browser can read the chat.
 - Every new route gets a call that succeeds in `server/tests/privacy.rs`, with a
   marked body. The test fails until it has one.
 - No content in logs (architecture section 9).
+- A route that takes more than 64 KB reads its body through
+  `server/src/uploads.rs`.
+- The number of a migration is the real date and time to the second. Git does
+  not notice when two pull requests choose the same one, and the server then
+  cannot start, so compare it with main and with the open ones before a merge.
 - No inline scripts, inline styles or outside files in the web code. The content
   policy blocks them.
 - No new dependency for something small. Name new ones in the pull request.
-- Privacy-related changes need a reviewer who did not write them (SIGNOFF gate 2).
+- Privacy-related changes need a reviewer who did not write them (SIGNOFF gate
+  2).
 - Dev questions go to the director. The owner is asked only about goals, product
   and look, in plain words.

@@ -6,12 +6,17 @@
 //! Nothing here can open what a user writes. Wrapped keys pass through as
 //! bytes, and the half of the password that unlocks them never arrives.
 
+pub mod admin;
+mod caller;
+mod email;
+mod familiar;
 pub mod invites;
 mod keys;
 mod limits;
 mod password;
 pub mod sessions;
 mod token;
+mod totp;
 
 use std::{
     fmt,
@@ -27,9 +32,17 @@ use axum::{
 };
 use inn_protocol::{Account, ErrorCode, SessionKey};
 use sqlx::SqlitePool;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::{AppState, config::Config, error::ApiError, input::to_base64, secret::ServerSecret};
+use crate::{
+    AppState,
+    config::{Config, Network},
+    error::ApiError,
+    input::to_base64,
+    seal::Seal,
+    secret::ServerSecret,
+};
 use sessions::CurrentSession;
 
 /// The signed-in user. Never an admin: admin sessions are a separate type and
@@ -58,22 +71,60 @@ pub struct Auth(Arc<AuthInner>);
 
 struct AuthInner {
     /// Cookies are limited to HTTPS. Off only for `http://localhost`.
-    secure: bool,
+    app_secure: bool,
+    /// Proxies whose word on a visitor's address counts.
+    trusted_proxy: Vec<Network>,
+    admin_secure: bool,
     verifier_key: [u8; 32],
     made_up_salt_key: [u8; 32],
     familiar_key: [u8; 32],
+    admin_familiar_key: [u8; 32],
+    admin_password_key: [u8; 32],
     limits: limits::Limits,
+    /// Counted apart, so that guessing at one side does not slow the other.
+    admin_limits: limits::Limits,
+    /// Wrong codes after a right password, counted by admin.
+    admin_code_limits: limits::CodeLimits,
+    /// Locks authenticator secrets in the database.
+    seal: Seal,
+    /// How many admin passwords may be stretched at once.
+    stretching: Arc<Semaphore>,
+    /// How many may wait their turn, besides those being stretched.
+    stretch_queue: Semaphore,
+}
+
+/// Which of the two apps a cookie belongs to.
+#[derive(Debug, Clone, Copy)]
+enum Side {
+    App,
+    Admin,
 }
 
 impl Auth {
     pub fn new(config: &Config, secret: &ServerSecret) -> Self {
         Self(Arc::new(AuthInner {
-            secure: config.origin.starts_with("https://"),
+            trusted_proxy: config.trusted_proxy.clone(),
+            app_secure: config.origin.starts_with("https://"),
+            admin_secure: config.admin_origin.starts_with("https://"),
             verifier_key: secret.derive("innkeeper/v1/password-verifier"),
             made_up_salt_key: secret.derive("innkeeper/v1/made-up-salt"),
             familiar_key: secret.derive("innkeeper/v1/familiar-browser"),
+            admin_familiar_key: secret.derive("innkeeper/v1/admin-familiar-browser"),
+            admin_password_key: secret.derive("innkeeper/v1/admin-password"),
             limits: limits::Limits::default(),
+            admin_limits: limits::Limits::default(),
+            admin_code_limits: limits::CodeLimits::default(),
+            seal: Seal::new(secret, "innkeeper/v1/authenticator-secret"),
+            stretching: Arc::new(Semaphore::new(2)),
+            stretch_queue: Semaphore::new(16),
         }))
+    }
+
+    fn secure(&self, side: Side) -> bool {
+        match side {
+            Side::App => self.0.app_secure,
+            Side::Admin => self.0.admin_secure,
+        }
     }
 }
 
@@ -110,7 +161,16 @@ async fn session(
     account(&state.db, session.user, session.id).await.map(Json)
 }
 
-/// Everything the browser needs after signing in or reloading.
+/// Deletes everything that has run out. Runs on a timer.
+pub async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
+    sessions::purge(db).await?;
+    admin::purge(db).await?;
+    invites::purge(db).await
+}
+
+/// The account, with this session's own copy of the vault key. The other copies
+/// are given only to someone who has just proved who they are, because the
+/// password's copy lets its holder guess the password without limits.
 async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, ApiError> {
     let (email, vault, key, key_vault): (String, Uuid, Option<Vec<u8>>, Option<Uuid>) =
         sqlx::query_as(
@@ -127,7 +187,6 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
         user,
         email: email.into(),
         vault,
-        keys: keys::list(db, user).await?,
         session_key: key.zip(key_vault).map(|(blob, vault)| SessionKey {
             vault,
             blob: to_base64(&blob).into(),
