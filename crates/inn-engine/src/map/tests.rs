@@ -1037,8 +1037,20 @@ fn a_place_that_the_user_put_on_the_map_is_there_and_tells_nothing() {
     assert!(record(&question, &[TOM])[1].at.is_none());
     question.say("the mill", &[TOM], "Tom looks for her.");
     assert_eq!(mill(&question), MapKnown::Visited);
-    assert_eq!(record(&question, &[TOM])[1].at, Some(own.clone()));
+    assert_eq!(record(&question, &[TOM])[1].at, Some(loose("mill")));
     assert_eq!(question.places().len(), question.view().known.len());
+    // What else the user wrote in its name stays with them, on the way there too.
+    let long = MapPlace::loose("The Mill, where the kite is");
+    question.maps[0].thought_of = vec![long.clone()];
+    assert!(question.places().contains(&long));
+    assert_eq!(record(&question, &[TOM])[1].at, Some(loose("mill")));
+    let mut walks = question.clone();
+    walks.maps[0].distance = MapDistance::Far;
+    let last = walks.say("The Inn", &[TOM, MARA], "Mara leaves.");
+    heads(last, MARA, Some("the mill"), false);
+    walks.say("", &[TOM], "Rain.");
+    let to = record(&walks, &[TOM])[1].to.clone().unwrap();
+    assert_eq!(to.place, loose("mill"));
     // Without the user's hand, a spot on a stored map is no sign that it is known.
     question.messages.truncate(2);
     question.maps[0].spots = question.view().atlas.maps[0]
