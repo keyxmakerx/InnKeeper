@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { checkStory, EngineError } from "../../../engine";
 import type { PublicStory } from "../../../protocol/PublicStory";
 import { initSync } from "../../../wasm/inn_wasm";
+import { recordsOf } from "../records";
 import { copyExample, examples, readExample } from ".";
 
 beforeAll(() => {
@@ -65,6 +66,18 @@ describe.each(examples)("$name", (example) => {
     expect(scene.books).toEqual(one.books.map(({ book }) => book.id));
     const ids = (copied: typeof one) =>
       JSON.stringify(copied).match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g) ?? [];
+
+    const records = recordsOf(one);
+    const lore = one.books.flatMap(({ pieces }) => pieces);
+    expect(records).toHaveLength(one.kinds.length + one.books.length + lore.length + cast.length + 1);
+    expect(records.at(-1)).toMatchObject({ id: scene.id, collection: "scene", parent: null });
+    for (const [n, { collection, parent }] of records.entries()) {
+      const above = records.findIndex(({ id }) => id === parent);
+      if (collection === "lore") expect(above).toBeGreaterThanOrEqual(0);
+      else expect(parent).toBeNull();
+      expect(above).toBeLessThan(n);
+    }
+
     expect(ids(one).length).toBeGreaterThan(0);
     const others = new Set(ids(two));
     expect(ids(one).filter((id) => others.has(id))).toEqual([]);
