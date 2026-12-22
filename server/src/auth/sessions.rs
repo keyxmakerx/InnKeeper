@@ -300,6 +300,15 @@ pub(super) async fn save_key(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The copy of the vault key that opens the app after a reload is of no use now.
+pub(super) async fn forget_key(db: &mut SqliteConnection, session: Uuid) -> Result<(), ApiError> {
+    sqlx::query("UPDATE sessions SET session_key = NULL, session_key_vault = NULL WHERE id = ?")
+        .bind(session)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub(super) async fn list(
     State(state): State<AppState>,
     session: CurrentSession,

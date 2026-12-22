@@ -249,6 +249,37 @@ pub struct ChangeRecovery {
     pub key: WrappedKey,
 }
 
+/// Moves the account to a new vault. What was written before stays, and the
+/// browser seals it again. Ends all other sessions, and this one forgets its key.
+///
+/// `conflict`: the account uses another vault than `from` by now, or something
+/// was written after `seq`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChangeVault {
+    /// The vault that is in use now.
+    pub from: Uuid,
+    /// The highest `seq` of the records that the browser has seen.
+    #[ts(type = "number")]
+    pub seq: i64,
+    /// Required if the account has a password.
+    pub password: Option<NewPassword>,
+    /// The recovery code's, and the password's if there is one.
+    pub keys: Vec<WrappedKey>,
+    /// Every other passkey is removed, because it could be a stranger's.
+    pub passkeys: Vec<MovedPasskey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MovedPasskey {
+    /// The passkey's own id, as browsers name it: base64url. Not the server's,
+    /// which the page knows only from records that a stranger may have made.
+    #[ts(as = "String")]
+    pub credential: Private<String>,
+    pub key: WrappedKey,
+}
+
 /// A place where the user is signed in. Times are seconds since 1970.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

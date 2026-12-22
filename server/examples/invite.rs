@@ -22,6 +22,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let invite = invites::create(&db, "")
         .await
         .map_err(|_| "the invite could not be saved")?;
+    // A test helper, which never runs beside a real server.
+    #[allow(clippy::disallowed_methods)]
     fs::write(file, invite.expose())?;
     db.close().await;
     Ok(())

@@ -19,7 +19,7 @@ use common::{
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
 use inn_protocol::{
-    ChatEvent, ErrorCode, FinishReason, OfferedModel, ProviderKind, RelayErrorCode,
+    ChatEvent, ErrorCode, FinishReason, ModelPurpose, OfferedModel, ProviderKind, RelayErrorCode,
 };
 use innkeeper_server::{
     error::ApiError,
@@ -210,6 +210,7 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
             service_name: "Home server".into(),
             local: true,
             name: "The small".into(),
+            purpose: ModelPurpose::Chat,
             context_tokens: Some(8192),
             explicit_allowed: true,
             accepts: shown.accepts.clone(),
@@ -230,6 +231,10 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
     }
     let broken = send(&inn, request(user, "{".into())).await;
     assert_eq!(broken.status(), StatusCode::BAD_REQUEST);
+    let nobody = Uuid::nil();
+    let one = json!({ "model": nobody, "reader": nobody, "messages": [], "choices": [1] });
+    let one = send(&inn, request(user, one.to_string())).await;
+    assert_eq!(one.status(), StatusCode::BAD_REQUEST);
     let huge = send(&inn, request(user, "x".repeat(9 * 1024 * 1024))).await;
     assert_eq!(huge.status(), StatusCode::PAYLOAD_TOO_LARGE);
     let mut lost = request(user, String::new());
@@ -354,6 +359,19 @@ async fn one_user_cannot_fill_the_memory() {
     let response = first.expect("none was refused").unwrap().unwrap().unwrap();
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(waiting.len(), 4);
+
+    // A reply that runs holds none, or the third would wait for the first.
+    let cleo = &user(&inn).await;
+    let router = Router::new().fallback(std::future::pending::<Response>);
+    let silent = service::serve(router).await;
+    let silent = offer_at(&inn, ProviderKind::OpenaiCompatible, &silent, "sk-test").await;
+    let ask = || send(&inn, request(cleo, chat_body(&silent, "Any rooms?")));
+    let mut replies = Vec::new();
+    for _ in 0..4 {
+        let reply = timeout(Duration::from_secs(5), ask()).await;
+        replies.push(reply.expect("it waited for another"));
+        assert_eq!(replies.last().unwrap().status(), StatusCode::OK);
+    }
 }
 
 #[tokio::test]
@@ -648,6 +666,12 @@ async fn a_key_stays_with_the_address_it_was_entered_for() {
 #[tokio::test]
 async fn an_admin_can_ask_a_service_for_its_models() {
     let inn = inn(false).await;
+    // It answers everything the same way, so nothing says that it keeps no record.
+    let fake = service::start(200, "[]".into()).await;
+    offer_at(&inn, ProviderKind::Automatic1111, &fake.address, "a:b").await;
+    let id = services::list(&inn.state.db).await.unwrap()[0].id;
+    let models = available_models(&inn.state, id).await.unwrap();
+    assert_eq!(models, Err(RelayErrorCode::KeepsRecord));
     for (status, body, expected) in [
         (200, "{\"data\":[{\"id\":\"small\"}]}", Ok(1)),
         (200, "<html>", Err(RelayErrorCode::ServiceFailed)),

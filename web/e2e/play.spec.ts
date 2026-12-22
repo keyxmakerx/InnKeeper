@@ -39,6 +39,16 @@ for (const [size, viewport] of Object.entries(sizes)) {
   }
 }
 
+test("the buttons under the words stay on one line, down to a small phone", async ({ page }) => {
+  await open(page, "/#play");
+  for (const width of [360, 390, 411]) {
+    await page.setViewportSize({ width, height: 780 });
+    const [first, last] = await Promise.all(["Read back", "Picture of this moment"].map((name) => page.getByRole("button", { name }).boundingBox()));
+    expect(Math.abs(first!.y + first!.height / 2 - last!.y - last!.height / 2)).toBeLessThan(3);
+    expect(last!.x + last!.width).toBeLessThanOrEqual(width);
+  }
+});
+
 test("the stage steps back through the story", async ({ page }) => {
   await open(page, "/#play");
   await expect(page.getByRole("article", { name: "Ivo, 4 of 4" })).toBeVisible();
@@ -490,8 +500,10 @@ test("an AI that is slow and fails says so, and can be tried again", async ({ pa
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Wren’s AI declined to write this.")).toBeVisible({ timeout: 9000 });
   await expectAccessible(page);
+  // The next one would answer at once and take the finished reply off the stage.
+  await set(page, "Pause before each reply", "5");
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toContainText("asking for you");
+  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toContainText("asking for you", { timeout: 15_000 });
 });
 
 test("the replies to a message can be taken back together", async ({ page }) => {

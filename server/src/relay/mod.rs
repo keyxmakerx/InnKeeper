@@ -5,6 +5,9 @@
 //! A user names a model by its id and nothing else, so no user can choose an
 //! address for this server to contact.
 
+mod comfy;
+mod decide;
+mod pictures;
 mod seal;
 pub mod services;
 mod stream;
@@ -15,23 +18,26 @@ use std::{fmt, time::Duration};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, FromRequest, Request, State},
-    http::{HeaderName, StatusCode, header},
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderName, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use futures_util::stream::poll_fn;
-use inn_protocol::{ChatRequest, ErrorCode, OfferedModel, RelayErrorCode};
+use inn_protocol::{
+    ChatRequest, Decided, ErrorCode, ModelPurpose, OfferedModel, ProviderKind, RelayErrorCode,
+};
 use inn_providers::{
-    Caller, Chat, HttpCall, Method, ModelInfo, chat_call, models_call, parse_models,
+    Caller, Chat, HttpCall, Method, ModelInfo, chat_call, check_version, choices_fit, models_call,
+    parse_models,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use tokio::{sync::mpsc, task::spawn_blocking, time::timeout};
+use tokio::{sync::mpsc, task::spawn_blocking};
 use uuid::Uuid;
 
-use crate::{AppState, auth::CurrentUser, error::ApiError};
-use usage::Limits;
+use crate::{AppState, auth::CurrentUser, error::ApiError, uploads::Upload};
+use usage::{Limits, Turn};
 
 /// More than any model can read as plain text today.
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
@@ -41,8 +47,6 @@ const MAX_TOOL_BYTES: usize = 512 * 1024;
 /// The settings of a request, of which stop words are the only long ones.
 const MAX_PARAM_BYTES: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 20_000;
-/// A connection that sends nothing must not hold on to memory for long.
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_LIST_BYTES: usize = 8 * 1024 * 1024;
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -51,6 +55,8 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct Relay {
     client: reqwest::Client,
     limits: Limits,
+    picture_limits: Limits,
+    places: pictures::Places,
 }
 
 impl Relay {
@@ -65,7 +71,9 @@ impl Relay {
             .build()?;
         Ok(Self {
             client,
-            limits: Limits::default(),
+            limits: Limits::new(4, 60),
+            picture_limits: Limits::new(1, 10),
+            places: pictures::Places::default(),
         })
     }
 
@@ -93,10 +101,20 @@ impl fmt::Debug for Relay {
 
 /// Routes below `/api/relay`.
 pub fn api() -> Router<AppState> {
-    Router::new().route("/models", get(models)).route(
-        "/chat",
-        post(chat).layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
-    )
+    Router::new()
+        .route("/models", get(models))
+        .route(
+            "/chat",
+            post(chat).layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
+        )
+        .route(
+            "/decide",
+            post(decide).layer(DefaultBodyLimit::max(decide::MAX_REQUEST_BYTES)),
+        )
+        .route(
+            "/picture",
+            post(picture).layer(DefaultBodyLimit::max(pictures::MAX_REQUEST_BYTES)),
+        )
 }
 
 async fn models(
@@ -106,6 +124,27 @@ async fn models(
     Ok(Json(services::offered(&state.db, &state.secret).await?))
 }
 
+/// Counts the request and reads what the user sends. In this order, so that
+/// waiting uploads and refused requests count too.
+async fn receive(
+    limits: &Limits,
+    user: Uuid,
+    state: &AppState,
+    request: Request,
+) -> Result<(Turn, Upload), ApiError> {
+    let turn = limits.start(user)?;
+    Ok((turn, Upload::of(user, request, state).await?))
+}
+
+async fn decide(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Json<Decided>, ApiError> {
+    let (turn, upload) = receive(&state.relay.limits, user.id, &state, request).await?;
+    Ok(Json(decide::run(state, user.id, turn, upload).await?))
+}
+
 /// Answers with a stream of `ChatEvent`, one per server-sent event. Once the
 /// stream has begun, problems arrive as its last event.
 async fn chat(
@@ -113,54 +152,69 @@ async fn chat(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    // Before the body is read, so that waiting uploads and refused requests
-    // count too.
-    let turn = state.relay.limits.start(user.id)?;
-    let body = timeout(UPLOAD_TIMEOUT, Bytes::from_request(request, &state))
-        .await
-        .map_err(|_| ApiError(ErrorCode::BadRequest))?
-        .map_err(|problem| {
-            // Anything else is a connection that broke.
-            ApiError(match problem.status() {
-                StatusCode::PAYLOAD_TOO_LARGE => ErrorCode::TooLarge,
-                _ => ErrorCode::BadRequest,
-            })
-        })?;
+    let (turn, upload) = receive(&state.relay.limits, user.id, &state, request).await?;
+    let body = upload.body.clone();
     let request = apart(move || read(&body)).await??;
     usage::check_allowance(&state.db, user.id).await?;
-    let (service_id, service) =
-        services::for_model(&state.db, &state.secret, request.model, request.reader).await?;
+    let chosen = services::for_model(
+        &state.db,
+        &state.secret,
+        request.model,
+        request.reader,
+        ModelPurpose::Chat,
+    )
+    .await?;
+    let (service_id, service) = (chosen.service_id, chosen.service);
     let (service, call) = apart(move || {
         let chat = Chat {
             messages: &request.messages,
             params: &request.params,
             tools: &request.tools,
             repeats: request.repeats,
+            choices: &request.choices,
         };
         let call = chat_call(&service, &chat, Caller::Server);
         (service, call)
     })
     .await?;
+    // The reply can take minutes, and the text is held only once from here.
+    drop(upload);
 
     // The task ends when the browser hangs up, which drops the receiver.
-    let (sender, mut receiver) = mpsc::channel(4);
+    let (sender, receiver) = mpsc::channel(4);
     tokio::spawn(stream::run(
         state, user.id, turn, service_id, service, call, sender,
     ));
+    Ok(streamed("text/event-stream", receiver))
+}
+
+/// See [`PictureRequest`](inn_protocol::PictureRequest) for the answer.
+async fn picture(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let (turn, upload) = receive(&state.relay.picture_limits, user.id, &state, request).await?;
+    let frames = pictures::run(state, user.id, turn, upload).await?;
+    // Whatever a service sent, no browser may open it as a page of ours.
+    Ok(streamed("application/octet-stream", frames))
+}
+
+fn streamed(content_type: &'static str, mut pieces: mpsc::Receiver<Bytes>) -> Response {
     let body = Body::from_stream(poll_fn(move |context| {
-        receiver
+        pieces
             .poll_recv(context)
             .map(|piece| piece.map(Ok::<Bytes, std::convert::Infallible>))
     }));
-    Ok((
+    (
         [
-            (header::CONTENT_TYPE, "text/event-stream"),
-            // nginx would otherwise hold the reply back until it is complete.
+            (header::CONTENT_TYPE, content_type),
+            // nginx would otherwise hold the answer back until it is complete.
             (HeaderName::from_static("x-accel-buffering"), "no"),
         ],
         body,
     )
-        .into_response())
+        .into_response()
 }
 
 /// Runs work that grows with the size of a chat where it holds up nobody else.
@@ -195,6 +249,9 @@ fn read(body: &[u8]) -> Result<ChatRequest, ApiError> {
         // An empty call takes space too.
         tool_bytes += 64 + call.arguments.expose().len() + state;
     }
+    if !choices_fit(&request.choices) {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
     if tool_bytes > MAX_TOOL_BYTES || request.messages.len() > MAX_MESSAGES {
         return Err(ApiError(ErrorCode::TooLarge));
     }
@@ -217,7 +274,12 @@ pub async fn available_models(
         let status = answer.status();
         let body = stream::read_up_to(answer, MAX_LIST_BYTES).await;
         if status.is_success() {
-            parse_models(service.kind, &body).ok_or(RelayErrorCode::ServiceFailed)
+            let models = parse_models(service.kind, &body);
+            pictures::check_record(&state.relay, &service).await?;
+            if service.kind == ProviderKind::Comfyui {
+                check_version(&body)?;
+            }
+            models.ok_or(RelayErrorCode::ServiceFailed)
         } else {
             Err(stream::code_of(&inn_providers::failure(
                 status.as_u16(),

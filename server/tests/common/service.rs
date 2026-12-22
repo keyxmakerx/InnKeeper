@@ -8,9 +8,10 @@ use axum::{
     extract::State,
     http::{HeaderMap, Request, Response, Uri, header},
 };
-use inn_protocol::{OfferedModel, ProviderKind};
-use innkeeper_server::relay::services::{self, ModelSettings, ServiceSettings};
+use inn_protocol::{ModelPurpose, OfferedModel, ProviderKind};
+use innkeeper_server::relay::services::{self, ModelSettings, Purpose, ServiceSettings};
 use serde_json::json;
+use uuid::Uuid;
 
 use super::{Inn, ORIGIN, User};
 
@@ -76,10 +77,12 @@ pub fn model(name: &str) -> ModelSettings {
     ModelSettings {
         model: name.into(),
         name: format!("The {name}"),
+        purpose: Purpose(ModelPurpose::Chat),
         context_tokens: Some(8192),
         explicit_allowed: true,
         tools: true,
         enabled: true,
+        picture_setup: None,
     }
 }
 
@@ -103,7 +106,40 @@ pub async fn offer_at(inn: &Inn, kind: ProviderKind, address: &str, key: &str) -
     let id = services::add(&mut change, secret, settings(kind, address), key)
         .await
         .unwrap();
-    let id = services::add_model(&mut change, id, model("small"))
+    drop(change);
+    offer_model(inn, id, model("small")).await
+}
+
+/// The small AI that directs a scene.
+pub async fn offer_decider(inn: &Inn, kind: ProviderKind, address: &str) -> OfferedModel {
+    offer_for(inn, ModelPurpose::Decisions, kind, address).await
+}
+
+/// Adds a service without a key, with one model for this.
+pub async fn offer_for(
+    inn: &Inn,
+    purpose: ModelPurpose,
+    kind: ProviderKind,
+    address: &str,
+) -> OfferedModel {
+    let (db, secret) = (&inn.state.db, &inn.state.secret);
+    let mut change = db.acquire().await.unwrap();
+    let id = services::add(&mut change, secret, settings(kind, address), None)
+        .await
+        .unwrap();
+    drop(change);
+    let purpose = Purpose(purpose);
+    let model = ModelSettings {
+        purpose,
+        ..model("tiny")
+    };
+    offer_model(inn, id, model).await
+}
+
+async fn offer_model(inn: &Inn, service: Uuid, model: ModelSettings) -> OfferedModel {
+    let (db, secret) = (&inn.state.db, &inn.state.secret);
+    let mut change = db.acquire().await.unwrap();
+    let id = services::add_model(&mut change, service, model)
         .await
         .unwrap();
     let models = services::offered(db, secret).await.unwrap();
@@ -115,8 +151,31 @@ pub fn chat_body(model: &OfferedModel, text: &str) -> String {
     json!({ "model": model.id, "reader": model.reader, "messages": messages }).to_string()
 }
 
+/// Asks who is next and whether the scene has ended.
+pub fn decide_body(model: &OfferedModel, text: &str) -> String {
+    json!({
+        "model": model.id, "reader": model.reader, "state": text,
+        "questions": [
+            { "ask": format!("Who is next? {text}"), "options": [
+                { "name": format!("Wren {text}"), "about": text }, { "name": "Ash" },
+            ] },
+            { "ask": "Has the scene ended?" },
+        ],
+    })
+    .to_string()
+}
+
+pub fn picture_body(model: &OfferedModel, text: &str) -> String {
+    let picture = json!({ "description": text, "unwanted": text, "shape": "wide" });
+    json!({ "model": model.id, "reader": model.reader, "picture": picture }).to_string()
+}
+
 pub fn request(user: &User, body: String) -> Request<Body> {
-    Request::post("/api/relay/chat")
+    request_to("/api/relay/chat", user, body)
+}
+
+pub fn request_to(path: &str, user: &User, body: String) -> Request<Body> {
+    Request::post(path)
         .header(header::ORIGIN, ORIGIN)
         .header(header::COOKIE, &user.cookie)
         .body(Body::from(body))

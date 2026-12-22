@@ -24,6 +24,7 @@ import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
 import type { SetAllowance } from "../protocol/SetAllowance";
 import type { UserInfo } from "../protocol/UserInfo";
+import type { WorkflowParts } from "../protocol/WorkflowParts";
 import { makePasskey, usePasskey } from "./passkey";
 
 /** `offline` means that no answer came. */
@@ -118,6 +119,12 @@ export const changeService = (change: ChangeService) => tell("services/change", 
 export const removeService = (id: string) => tell("services/remove", { id });
 /** Asks the service itself, so this can take up to 20 seconds. */
 export const availableModels = (id: string) => send<AvailableModels>("services/available", { id });
+/** Finds the places in a workflow for ComfyUI, or gives nothing if it is none. */
+export const readWorkflow = (graph: string) =>
+  send<WorkflowParts>("services/workflow", { graph }).catch((thrown: unknown) => {
+    if (thrown instanceof ApiFailure && thrown.code === "bad_request") return undefined;
+    throw thrown;
+  });
 export const addModel = (model: AddModel) => send<ServiceId>("models", model);
 export const changeModel = (change: ChangeModel) => tell("models/change", change);
 export const removeModel = (id: string) => tell("models/remove", { id });

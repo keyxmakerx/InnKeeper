@@ -61,6 +61,7 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
     if named(&[
         "content_filter",
         "content_policy_violation",
+        "moderation_blocked",
         "refusal",
         "misalignment_policy_violation",
     ]) {
@@ -99,6 +100,8 @@ fn says_too_long(message: &str) -> bool {
         "context window",
         "available context size",
         "exceeds the maximum number of tokens",
+        // llama.cpp, for a model that only decides.
+        "is too large to process",
     ]
     .iter()
     .any(|words| message.contains(words))
@@ -163,6 +166,11 @@ mod tests {
             (
                 400,
                 r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}"#,
+                ContextTooLong,
+            ),
+            (
+                400,
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"input (17507 tokens) is too large to process. increase the physical batch size"}}"#,
                 ContextTooLong,
             ),
             (

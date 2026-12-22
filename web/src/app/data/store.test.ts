@@ -245,7 +245,7 @@ test("records that do not open are shown as locked or damaged, not as errors", a
     const response = await send();
     const page = await response.json();
     const [a, b] = page.records;
-    [a.blob, b.blob] = [b.blob, a.blob];
+    if (a && b) [a.blob, b.blob] = [b.blob, a.blob];
     return Response.json(page);
   };
   await laptop.data.sync();
@@ -353,6 +353,17 @@ test("a version from a newer InnKeeper is never thrown away", async () => {
   expect(conflict?.theirs).toMatchObject({ state: "newer" });
   await expect(laptop.data.pick(id, "mine")).rejects.toThrow("unsupported");
   expect(await laptop.data.conflicts()).toHaveLength(1);
+
+  // The same without a conflict.
+  await phone.data.sync();
+  const other = await Device.open(person);
+  other.network = laptop.network;
+  await other.data.sync();
+  expect(await other.data.get(id)).toMatchObject({ state: "newer" });
+  const draft = { id, collection: "chat" as const, content: "typed here" };
+  await expect(other.data.save(draft)).rejects.toThrow("unsupported");
+  expect(await other.data.unsent()).toBe(0);
+  other.data.close();
 });
 
 test("a version of our own that does not open can be discarded", async () => {
@@ -527,6 +538,7 @@ test("a record stays where it is unless it is moved", async () => {
 });
 
 test("waiting offline does not pile up copies of a change", async () => {
+  await phone.data.sync();
   const id = await phone.data.save({ collection: "chat", content: "x" });
   phone.network = (send, init) => (init?.method === "POST" ? offline() : send());
   for (let n = 0; n < 5; n++) await expect(phone.data.sync()).rejects.toThrow();

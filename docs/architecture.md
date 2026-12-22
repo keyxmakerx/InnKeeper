@@ -33,7 +33,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures were asked of which global service each day. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures someone asked of the global services each day. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -236,8 +236,9 @@ not write their own `WHERE user_id`.
 **Large uploads.** Every route that takes more than 64 KB reads its body through
 `server/src/uploads.rs`. It finds out who the user is first, then waits up to 60
 seconds for a place, and gives the body 60 seconds to arrive. A user has two
-places. The server has 16 for raw bytes and 6 for JSON, which takes many times
-its size in memory while it is read.
+places. The server has 16 for raw bytes and what goes to an AI service, and 6 for
+other JSON, which takes many times its size in memory while it is read. A request to
+an AI service gives its place back before the reply begins.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
@@ -256,6 +257,8 @@ regenerating, swiping between replies, editing and branching share one model.
 **Global services.** `POST /api/relay/chat` takes a normalized request naming a
 model and streams normalized events: `delta`, `reasoning`, `usage`, `done`,
 `error`. The server adds the admin's key, which users never see.
+`POST /api/relay/decide` does the same for models that only choose, and answers
+with numbers.
 
 - The admin enters each address by exact host and port. A private address is
   fine there, because users can never supply one. Redirects are not followed.
@@ -271,7 +274,8 @@ model and streams normalized events: `delta`, `reasoning`, `usage`, `done`,
 **The user's own services.** The browser decrypts the address and key and calls
 the service itself. The content policy lists the services known to accept this:
 Anthropic, OpenAI, Google, OpenRouter, xAI, and any port on `localhost`. The
-admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. There is no relay for
+admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. Each also counts for a
+socket, which ComfyUI needs. There is no relay for
 other services in version one, so users cannot make the server contact anything.
 
 Only the Google and Anthropic preflights were checked first hand, and
@@ -1084,7 +1088,9 @@ background work, and the screen says which one.
   they witnessed or learned. The AI is only shown the memories that everyone
   present in those messages already knows, so it cannot pass a secret on by
   updating it. When a secret comes out in the story, that is a new memory, known
-  to those present at all of the messages it came from.
+  to those present at all of the messages it came from. If its text also uses
+  words of messages it does not name, whoever missed those does not get it. This
+  compares words, so it does not notice what is told in quite other words.
 - Hiding a message later, or editing a memory, makes whatever was built from it
   out of date, so it is no longer used. What the user pinned, locked or edited
   stays, and the screen says so and offers to delete it. Undoing a summary also

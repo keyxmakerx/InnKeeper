@@ -6,8 +6,10 @@ import { button, heading, join, leave, password, PASSWORD } from "./account/peop
 // without a graphics card half a second for each step.
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
-const open = (page: Page) =>
-  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AI services" }).click();
+async function open(page: Page) {
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
+}
 
 async function add(page: Page, key: string) {
   await button(page, "Add a service").click();

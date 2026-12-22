@@ -11,6 +11,7 @@ export type Screen =
   | { name: "write"; story: string }
   | { name: "services" }
   | { name: "settings" }
+  | { name: "security" }
   | { name: "missing" };
 
 export const address = {
@@ -20,6 +21,7 @@ export const address = {
   write: (story: string) => `#/story/${story}/write`,
   services: "#/services",
   settings: "#/settings",
+  security: "#/settings/security",
 } as const;
 
 const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
@@ -28,6 +30,7 @@ export function screenAt(hash: string): Screen {
   if (hash === "" || hash === "#" || hash === address.start) return { name: "start" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
+  if (hash === address.security) return { name: "security" };
   const [start, kind, id, page, ...more] = hash.split("/");
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };

@@ -501,6 +501,8 @@ fn public_voice(voice: &Voice) -> PublicVoice {
         playable,
         // The user ticks lorebooks one by one.
         books: _,
+        // The list of what will be sent does not show it.
+        ledger: _,
     } = voice;
     let opening = |opening: &Opening| {
         let Opening {

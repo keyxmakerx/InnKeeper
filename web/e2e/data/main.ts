@@ -8,7 +8,7 @@ const harness = {
   signIn,
   start,
   async signUp(invite: string, email: string, password: string): Promise<void> {
-    await join(invite, email, await prepare(email, password), true);
+    await join(invite, email, await prepare(email, { password: password }), true);
   },
   /** Opens the records of whoever is signed in and unlocked. */
   async open(): Promise<Data> {

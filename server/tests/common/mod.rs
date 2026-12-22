@@ -2,6 +2,7 @@
 
 #![allow(clippy::disallowed_methods)]
 
+pub mod comfy;
 pub mod entries;
 pub mod leaks;
 pub mod passkey;
@@ -80,7 +81,11 @@ impl Inn {
 }
 
 pub async fn inn(separate_admin: bool) -> Inn {
-    let dir = tempfile::tempdir().unwrap();
+    inn_in(tempfile::tempdir().unwrap(), separate_admin).await
+}
+
+/// The same with a database and a secret that may be in `data` already.
+pub async fn inn_in(dir: TempDir, separate_admin: bool) -> Inn {
     let web_dir = dir.path().join("web");
     for (name, page) in [("app", "the app page"), ("admin", "the admin page")] {
         let assets = web_dir.join(name).join("assets");
