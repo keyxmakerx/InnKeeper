@@ -27,6 +27,8 @@ pub enum ErrorCode {
     NotFound,
     /// The record changed since the browser last read it.
     Conflict,
+    /// A shared story takes nothing under this key now. Fetch the story.
+    StoryClosed,
     TooLarge,
     /// The user has used up their storage. Deleting still works.
     StorageFull,

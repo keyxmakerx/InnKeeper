@@ -38,7 +38,7 @@ const SEEN_STEP: i64 = 5 * 60;
 /// do not count as use, so an open tab does not keep a session alive.
 const BACKGROUND: &str = "x-innkeeper-background";
 
-pub(super) fn in_background(headers: &HeaderMap) -> bool {
+pub(crate) fn in_background(headers: &HeaderMap) -> bool {
     headers.contains_key(BACKGROUND)
 }
 
@@ -72,6 +72,27 @@ impl CurrentSession {
         db: &SqlitePool,
     ) -> Result<Transaction<'static, Sqlite>, ApiError> {
         Ok(write(db, self.id).await?.0)
+    }
+
+    /// Whether it still counts. For a request that stays open for long.
+    pub(crate) async fn lives(&self, db: &SqlitePool) -> Result<bool, ApiError> {
+        let now = now();
+        let found = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sessions JOIN users ON users.id = user_id
+             WHERE sessions.id = ? AND users.disabled = 0
+               AND last_seen_at > ? - CASE trusted WHEN 1 THEN ? ELSE ? END
+               AND sessions.created_at > ? - CASE trusted WHEN 1 THEN ? ELSE ? END)",
+        )
+        .bind(self.id)
+        .bind(now)
+        .bind(IDLE_TRUSTED)
+        .bind(IDLE)
+        .bind(now)
+        .bind(LONGEST_TRUSTED)
+        .bind(LONGEST)
+        .fetch_one(db)
+        .await?;
+        Ok(found)
     }
 }
 

@@ -23,7 +23,8 @@ pub struct ModelInfo {
 /// to the key. That one also leaves out what the account's own settings rule out,
 /// and lists only writers unless asked for more. RedPill lists what fits the
 /// same wishes as a chat, NanoGPT what its monthly plan covers, and Featherless,
-/// which has tens of thousands, what the key's plan can use.
+/// which has tens of thousands, what the key's plan can use. Lebrel's list is
+/// public too, and it lets no web page send a key with the question.
 pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
     let path = match service.kind {
         ProviderKind::OpenaiCompatible if service.is_at("openrouter.ai") => {
@@ -54,10 +55,15 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
             .replacen("/api/v1/", "/api/subscription/v1/", 1)
             .into();
     }
+    let headers = if service.is_at("lebrel.ai") {
+        Vec::new()
+    } else {
+        service.headers(caller)
+    };
     HttpCall {
         method: Method::Get,
         url,
-        headers: service.headers(caller),
+        headers,
         body: None,
     }
 }
@@ -246,8 +252,11 @@ mod tests {
             models.into_iter().map(|model| model.id).collect()
         };
         assert_eq!(ids("https://api.nano-gpt.com/api/v1"), ["a/b"]);
+        assert_eq!(ids("https://openrouter.ai/api/v1"), ["a/b", "a-image"]);
+        assert_eq!(ids("https://wise.hemmingway.io/v1"), ["a/b", "a/b:online"]);
         assert_eq!(ids("https://api.redpill.ai/v1"), ["a/b", "a/b:online"]);
         assert_eq!(ids("https://llm.example/v1").len(), 3);
+        assert!(ids("https://attested.lebrel.ai/v1").is_empty());
     }
 
     #[test]
@@ -266,6 +275,9 @@ mod tests {
             "https://api.anthropic.com/v1/models?limit=1000"
         );
         assert!(call.headers.iter().any(|(name, _)| *name == "x-api-key"));
+        let lebrel = "https://attested.lebrel.ai/v1";
+        let lebrel = service(ProviderKind::OpenaiCompatible, lebrel, "");
+        assert!(models_call(&lebrel, Caller::Browser).headers.is_empty());
     }
 
     #[test]

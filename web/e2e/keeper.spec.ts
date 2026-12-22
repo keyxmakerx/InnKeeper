@@ -1,0 +1,339 @@
+import { expect, type Page, test } from "@playwright/test";
+import { PretendAi } from "../src/app/assistant/pretendAi";
+import { button, join, someone } from "./account/people";
+import { expectAccessible, sizes } from "./gallery/checks";
+
+test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
+
+let ai: PretendAi;
+test.beforeEach(async () => {
+  ai = await PretendAi.start();
+});
+test.afterEach(() => ai.stop());
+
+/** Someone with a story, on its page. */
+async function enter(page: Page, withAi = true) {
+  await join(page, someone(), "e2e-story-data");
+  if (withAi) {
+    const address = page.getByRole("textbox", { name: "Address of an AI" });
+    await address.fill(ai.address);
+    await button(page, "Add the AI").click();
+    await expect(address).toHaveValue("");
+  }
+  await button(page, "Write a story").click();
+  await expect(page.getByRole("heading", { name: "Snowed In at the Lantern" }).first()).toBeVisible();
+}
+const panel = (page: Page) => page.getByRole("dialog", { name: "Keeper" });
+async function ask(page: Page, text: string) {
+  await panel(page).getByRole("textbox", { name: "Ask Keeper" }).fill(text);
+  await panel(page).getByRole("button", { name: "Ask", exact: true }).click();
+}
+
+test("it reads the open story only after a press, and stays while the pages change", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  await expect(panel(page)).toContainText(/Goes to\s*Small One\s*at The Attic/);
+  ai.moves = [{ read: { ref: "story-1" } }, { search: { words: "marta" } }, "Snow closed the road."];
+  await ask(page, "What happened so far?");
+  const question = panel(page).getByRole("group", { name: /wants to read this/ });
+  await expect(question).toContainText("The Attic was never allowed to read this story.");
+  await expect(question).toContainText("Snowed In at the Lantern");
+  expect(ai.sent).not.toContain("Lantern");
+  await question.getByRole("button", { name: "Let it read" }).click();
+  // The example is somebody else's text, so the names in a search need a press too.
+  await panel(page).getByRole("button", { name: "Tell it" }).click();
+  await expect(panel(page)).toContainText("Snow closed the road.");
+  expect(ai.sent).toContain("Greywether Pass");
+
+  await panel(page).getByRole("link", { name: /Marta Quill/ }).click();
+  await expect(page).toHaveURL(/#\/collection\/[^/]+\/change$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Marta Quill" })).toBeVisible();
+  await expect(panel(page)).toContainText("Snow closed the road.");
+
+  await panel(page).getByRole("button", { name: "Start over" }).click();
+  await expect(panel(page)).not.toContainText("Snow closed the road.");
+});
+
+const odile = {
+  kind: "character",
+  name: "Sister Odile",
+  line: "Brings bread to the inn, and leaves with letters.",
+  sections: [
+    { title: "Appearance", text: "Fifty, broad-shouldered, flour on a grey habit.\u200b" },
+    { title: "Secrets", text: "She reads every letter before she carries it." },
+  ],
+};
+
+test("a character is made by answering, kept part by part, and joins the open story", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ offer: { answers: ["A rival", "An old friend"] } }, "Who are they to the story?"];
+  await panel(page).getByRole("button", { name: "Make a character with me" }).click();
+  const friend = panel(page).getByRole("button", { name: "An old friend" });
+  await expect(friend).toBeVisible();
+  ai.moves = [{ draft: odile }, "This is who I have so far."];
+  await friend.click();
+  const draft = panel(page).getByRole("region", { name: "Draft: Sister Odile" });
+  await expect(draft).toContainText("Read by: Only this character and the narrator");
+  // Characters that nobody can see are shown.
+  await expect(draft.getByTitle("Characters that nobody can see")).toHaveCount(1);
+  await expect(panel(page).getByRole("button", { name: "A rival" })).toHaveCount(0);
+
+  await draft.getByRole("button", { name: "Change In one line" }).click();
+  await draft.getByRole("textbox", { name: "In one line, draft" }).fill("Brings bread.");
+  await draft.getByRole("button", { name: "Keep In one line" }).click();
+  await draft.getByRole("button", { name: "Throw away Secrets" }).click();
+  await draft.getByRole("button", { name: "Keep it", exact: true }).click();
+  await expect(draft.getByRole("button", { name: "Kept. Undo" })).toHaveCount(3);
+  await draft.getByRole("button", { name: /Put into Snowed In/ }).click();
+  await expect(draft.getByRole("button", { name: /Put into/ })).toHaveCount(0);
+  await expect(page.locator("main")).toContainText("Sister Odile");
+
+  await draft.getByRole("link", { name: "Open it" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sister Odile" })).toBeVisible();
+  const main = page.locator("main");
+  // Every text there is in a field.
+  const texts = () =>
+    main.getByRole("textbox").evaluateAll((all) =>
+      all.map((one) => ("value" in one ? String(one.value) : one.textContent)).join("\n"),
+    );
+  await expect.poll(texts).toContain("flour on a grey habit");
+  expect(await texts()).toContain("Brings bread.");
+  expect(await texts()).not.toContain("reads every letter");
+  // What is kept now shows on the open page.
+  ai.moves = [{ draft: { ref: "draft-1", age: 50, line: "Bakes for the inn." } }, "Changed."];
+  await ask(page, "She bakes it herself");
+  // She is in a story by now that this service was never allowed to read.
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await draft.getByRole("button", { name: "Keep In one line" }).click();
+  await expect.poll(texts).toContain("Bakes for the inn.");
+  expect(await texts()).not.toContain("Brings bread.");
+});
+
+test("after somebody else's text each part of a draft is decided by itself", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [
+    { read: { ref: "story-1" } },
+    { draft: { ref: "story-1", name: "The Long Night", sections: [{ title: "Weather", text: "Snow." }] } },
+    "Two changes.",
+  ];
+  await ask(page, "Rename it");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = panel(page).getByRole("region", { name: "Draft: The Long Night" });
+  await expect(draft).toContainText("decide about each part by itself");
+  await expect(draft).toContainText(/Now:\s*Snowed In at the Lantern/);
+  await expect(draft.getByRole("button", { name: /^(Keep|Throw) (all|the rest|it)/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Snowed In at the Lantern" }).first()).toBeVisible();
+  await draft.getByRole("button", { name: "Keep Name" }).click();
+  await expect(page.getByRole("heading", { name: "The Long Night" }).first()).toBeVisible();
+  await draft.getByRole("button", { name: "Kept. Undo" }).click();
+  await expect(page.getByRole("heading", { name: "Snowed In at the Lantern" }).first()).toBeVisible();
+});
+
+test("a no is kept, and an answer is plain text", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [
+    { read: { ref: "story-1" } },
+    "See <img src=x onerror=alert(1)> [here](https://gull.example/?q=secret) and https://gull.example",
+  ];
+  await ask(page, "Read it");
+  await panel(page).getByRole("button", { name: "Not now" }).click();
+  await expect(panel(page)).toContainText("[here](https://gull.example/?q=secret)");
+  await expect(panel(page).getByRole("link")).toHaveCount(0);
+  await expect(panel(page).locator("img")).toHaveCount(0);
+  expect(ai.sent).not.toContain("Lantern");
+});
+
+test("locking and reloading leave nothing of the conversation", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = ["ONLY HERE"];
+  await ask(page, "Hello");
+  await expect(panel(page)).toContainText("ONLY HERE");
+  const kept = await page.evaluate(async () => {
+    const texts = [JSON.stringify({ ...localStorage, ...sessionStorage })];
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise<IDBDatabase>((done) => {
+        const opening = indexedDB.open(name!);
+        opening.onsuccess = () => done(opening.result);
+      });
+      for (const store of db.objectStoreNames) {
+        const all = await new Promise<unknown[]>((done) => {
+          const getting = db.transaction(store).objectStore(store).getAll();
+          getting.onsuccess = () => done(getting.result);
+        });
+        texts.push(JSON.stringify(all));
+      }
+      db.close();
+    }
+    return texts.join("\n");
+  });
+  expect(kept).not.toContain("ONLY HERE");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await button(page, "Lock").click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("ONLY HERE");
+});
+
+test("without an AI it says where to choose one", async ({ page }) => {
+  await enter(page, false);
+  await button(page, "Ask Keeper").click();
+  await expect(panel(page).getByRole("link", { name: "Choose one in AI services" })).toBeVisible();
+  await expect(panel(page).getByRole("textbox", { name: "Ask Keeper" })).toBeDisabled();
+});
+
+for (const [name, size] of Object.entries(sizes)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`it is easy to use: ${name}, ${colorScheme}`, async ({ page }) => {
+      const picture = async (of: string) => {
+        if (process.env.PICTURES) {
+          await page.screenshot({ path: `${process.env.PICTURES}/${of}-${name}-${colorScheme}.png` });
+        }
+      };
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize(size);
+      await enter(page);
+      await button(page, "Ask Keeper").click();
+      await expect(panel(page).getByRole("button", { name: "What happened so far?" })).toBeVisible();
+      await expectAccessible(page);
+      await picture("begin");
+      ai.moves = [
+        { search: { words: "lantern" } },
+        "I can see nothing by that name. The list shows what The Attic may not read.",
+      ];
+      await ask(page, "Find the Lantern");
+      await expect(panel(page)).toContainText("nothing by that name");
+      await expectAccessible(page);
+      await picture("found");
+      ai.moves = [{ read: { ref: "story-1" } }];
+      await ask(page, "What happened so far?");
+      await expect(panel(page).getByRole("button", { name: "Let it read", exact: true })).toBeInViewport();
+      await expectAccessible(page);
+      await picture("question");
+      await panel(page).getByRole("button", { name: "Not now" }).click();
+      // It answers first, or that would take the next moves.
+      await expect(panel(page)).toContainText("Done.");
+      ai.moves = [
+        { offer: { answers: ["What they wear", "Their voice"] }, draft: odile },
+        "This is who I have. What do people notice first?",
+      ];
+      await ask(page, "Make a nun who carries letters");
+      await expect(panel(page).getByRole("button", { name: "Their voice" })).toBeVisible();
+      await expectAccessible(page);
+      await picture("draft");
+      const draft = panel(page).getByRole("region", { name: "Draft: Sister Odile" });
+      await draft.getByRole("button", { name: "Keep Appearance" }).click();
+      await draft.getByRole("button", { name: "Throw away Secrets" }).click();
+      await expect(draft.getByRole("link", { name: "Open it" })).toBeVisible();
+      await expectAccessible(page);
+      await draft.getByRole("link", { name: "Open it" }).scrollIntoViewIfNeeded();
+      await picture("kept");
+    });
+  }
+}
+
+test("it finds what others published, and our server learns nothing of the search", async ({ page }) => {
+  const id = "7c1f0a52-3b7e-4f0d-9a34-2f6f7f1f0c11";
+  const wren = {
+    id,
+    kind: "scene",
+    name: "The Lamp House",
+    summary: "A keeper, a storm, and a lamp that will not light.",
+    tags: ["sea"],
+    level: "sfw",
+    themes: [],
+    creator: { id: "0a6e1c39-52d4-4c43-8a5e-6f0b7c2d9e44", name: "Ada Fen" },
+    revision: 1,
+    picture: "5d2b9b1e-7a43-4be5-8f7c-1f0e3d6a7b22",
+  };
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/")) asked.push(request.url() + (request.postData() ?? ""));
+  });
+  await page.route("**/api/library/catalogue*", (route) =>
+    route.fulfill({ json: { entries: [wren], gone: [], latest: 1, next: null } }),
+  );
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  asked.length = 0;
+  ai.moves = [
+    { library: { words: "lighthouse storm" } },
+    { open: { page: "item", ref: "item-1" } },
+    "One fits: a scene by the sea.",
+  ];
+  await ask(page, "Is there something with a lighthouse in the library?");
+  const found = panel(page).getByRole("list", { name: "From the library" });
+  await expect(found.getByRole("link")).toContainText(/The Lamp House\s*Scene, by Ada Fen\.\s*A keeper/);
+  await expect(panel(page)).toContainText("One fits");
+  expect(asked.filter((one) => one.includes("/library/"))).toEqual([
+    "http://localhost:8094/api/library/catalogue?since=0",
+  ]);
+  expect(asked.join()).not.toMatch(/lighthouse|storm/);
+  for (const [name, size] of Object.entries(sizes)) {
+    await page.setViewportSize(size);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/library-${name}-light.png` });
+  }
+  await panel(page).getByRole("link", { name: "Look at The Lamp House" }).click();
+  await expect(page).toHaveURL(new RegExp(`#/library/item/${id}$`));
+  await expect(page.getByRole("heading", { name: "The Lamp House", level: 1 })).toBeAttached();
+});
+
+test("what the person wrote in a draft stays when Keeper writes it again", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ draft: odile }, "Here she is."];
+  await ask(page, "Make a nun");
+  const draft = panel(page).getByRole("region", { name: "Draft: Sister Odile" });
+  await draft.getByRole("button", { name: "Change In one line" }).click();
+  await draft.getByRole("textbox", { name: "In one line, draft" }).fill("My own line.");
+  ai.moves = [{ draft: { ref: "draft-1", line: "Carries letters." } }, "Shorter now."];
+  await ask(page, "Make the line shorter");
+  await expect(draft).toContainText("Keeper wrote “In one line” again. Your own words stay.");
+  await draft.getByRole("button", { name: "Throw away In one line" }).click();
+  await expect(draft).toContainText("Carries letters.");
+  await expect(draft).not.toContainText("Your own words stay.");
+
+  // A new text that forgets the old one can go after it instead.
+  await draft.getByRole("button", { name: "Keep Appearance" }).click();
+  ai.moves = [
+    { draft: { ref: "draft-1", line: "Reads letters.", sections: [{ title: "Appearance", text: "A scar on one hand.", reader: "narrator" }] } },
+    "A scar.",
+  ];
+  await ask(page, "Give her a scar");
+  await expect(draft).toContainText("The new text of “Appearance” leaves out most of what stands there now.");
+  await expect(draft).toContainText("only for the narrator, but every AI in the story reads that section.");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/shorter-computer-light.png` });
+  await draft.getByRole("button", { name: "Add to Appearance instead" }).click();
+  await expect(draft).toContainText(/flour on a grey habit[^]*A scar on one hand/);
+  await expect(draft).not.toContainText("leaves out most");
+});
+
+for (const size of ["computer", "phone"] as const) {
+  test(`it opens from the message box while a story is played, on a ${size}`, async ({ page }) => {
+    await page.setViewportSize(sizes[size]);
+    await enter(page);
+    await page.goto(page.url().replace(/\/write$/, ""));
+    const box = page.getByRole("textbox", { name: "Your message" });
+    await expect(button(page, "Ask Keeper")).toHaveCount(1);
+    await button(page, "Ask Keeper").click();
+    ai.moves = ["Offer her tea."];
+    await ask(page, "What could I do next?");
+    await expect(panel(page)).toContainText("Offer her tea.");
+    if (size === "computer") {
+      // The story goes on beside it.
+      await box.fill("I pour the tea.");
+      await button(page, "Send").click({ trial: true });
+      await box.fill("");
+    }
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/playing-${size}.png` });
+    await button(page, "Close Keeper").click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(button(page, "Ask Keeper")).toBeFocused();
+    await expect(box).toHaveValue("");
+  });
+}

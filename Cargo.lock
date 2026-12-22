@@ -1576,6 +1576,7 @@ dependencies = [
  "uuid",
  "webauthn-rs",
  "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]

@@ -49,15 +49,30 @@ export const SAYS: Record<string, string> = {
   "https://api.arliai.com": "Arli AI says it does not log or store what you write.",
   "https://api.totalgpt.ai":
     "Infermatic says it does not store what you write. Its personal plans are for one person.",
+  "https://attested.lebrel.ai":
+    "Lebrel says it runs the models whose names begin with “lebrel/” itself, in protected " +
+    "hardware, and does not store what you write. InnKeeper does not check its proof. All its " +
+    "other models belong to companies such as Alibaba, which may store the text.",
+  "https://wise.hemmingway.io":
+    "Use a key made for Hemmingway Unlocked. Every model in the list is then the same one. " +
+    "Hemmingway says it does not keep what you write. An automatic check there reads each " +
+    "message first and refuses some scenes, such as those without consent, also in fiction. It " +
+    "does not say whether a refused message is kept. It runs on rented computers of companies " +
+    "that it does not name. A personal plan is for one person.",
 };
 
 /** Services that can be asked, with every message, to use nobody who keeps the text. */
 export const KEEPS_NOTHING: Record<string, string> = {
-  "https://openrouter.ai": "Hides some models. OpenRouter's own account settings count as well.",
+  "https://openrouter.ai":
+    "Hides some models, and refuses names with “:online”, which search the web. OpenRouter's " +
+    "own account settings count as well.",
   "https://api.redpill.ai":
     "Can hide some models. RedPill goes by what each company promises, not by proof.",
   "https://api.nano-gpt.com":
     "Some models may not answer. NanoGPT goes by what each company says and cannot check it.",
+  "https://attested.lebrel.ai":
+    "Shows only the models that Lebrel runs itself. Without this, a story can go to companies " +
+    "that may store it.",
 };
 
 /** What the models of each kind of service can be for. The first is usual. */
@@ -70,15 +85,16 @@ export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
 };
 
 /**
- * Whether the service at this address can be told in this language to use nobody
- * who keeps the text. `Service::listens` in Rust decides. This is for the screen.
+ * Whether this language may be used at this address. Some services can be told to
+ * use nobody who keeps the text in one language only. `Service::listens` in Rust decides. This is for the screen.
  */
 export function listens(kind: ProviderKind, address: string): boolean {
-  return kind === "openai_compatible" || !isAt(address, [...NO_PICTURES, "openrouter.ai"]);
+  const oneFormat = ["openrouter.ai", "redpill.ai", "nano-gpt.com", "hemmingway.io"];
+  return kind === "openai_compatible" || !isAt(address, oneFormat);
 }
 
 /** Those that do not promise to keep nothing of a picture's description. Nothing is sent. */
-const NO_PICTURES = ["redpill.ai", "nano-gpt.com"];
+const NO_PICTURES = ["redpill.ai", "nano-gpt.com", "lebrel.ai", "hemmingway.io"];
 
 /** Whether the address is one of these hosts or a name below it. */
 function isAt(address: string, hosts: string[]): boolean {
@@ -115,6 +131,8 @@ export const PRESETS: readonly Preset[] = [
   ["Featherless", "openai_compatible", "https://api.featherless.ai/v1", false],
   ["Arli AI", "openai_compatible", "https://api.arliai.com/v1", false],
   ["Infermatic", "openai_compatible", "https://api.totalgpt.ai/v1", false],
+  ["Lebrel", "openai_compatible", "https://attested.lebrel.ai/v1", false],
+  ["Hemmingway Unlocked", "openai_compatible", "https://wise.hemmingway.io/v1", false],
   ["Anthropic", "anthropic", "https://api.anthropic.com", false],
   ["OpenAI", "openai_compatible", "https://api.openai.com/v1", false],
   ["Google Gemini", "gemini", "https://generativelanguage.googleapis.com/v1beta", false],
