@@ -331,8 +331,20 @@ async fn sign_in(
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
     match check(&state, &caller, &email, input.password, input.totp).await? {
-        Checked::Right(admin) => {
+        Checked::Right(admin, verifier) => {
             let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+            // The password may have changed since it was checked, which ended
+            // all sessions there were.
+            let still: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM admins WHERE id = ? AND verifier = ?)",
+            )
+            .bind(admin)
+            .bind(verifier)
+            .fetch_one(&mut *db)
+            .await?;
+            if !still {
+                return Err(ApiError(ErrorCode::Unauthorized));
+            }
             // A browser that signs in again leaves no old session behind.
             end(&mut db, &state.auth, &caller.headers).await?;
             let token = start(&mut db, admin).await?;
@@ -353,7 +365,7 @@ async fn confirm(
 ) -> Result<Response, ApiError> {
     let email = email_of(&state.db, admin.id).await?;
     match check(&state, &caller, &email, input.password, input.totp).await? {
-        Checked::Right(id) if id == admin.id => {
+        Checked::Right(id, _) if id == admin.id => {
             sqlx::query("UPDATE admin_sessions SET confirmed_at = ? WHERE id = ?")
                 .bind(now())
                 .bind(admin.session)
@@ -362,7 +374,7 @@ async fn confirm(
             Ok(StatusCode::NO_CONTENT.into_response())
         }
         // Not 401, which would tell the browser that the session has ended.
-        Checked::Right(_) | Checked::Wrong => Err(ApiError(ErrorCode::Forbidden)),
+        Checked::Right(..) | Checked::Wrong => Err(ApiError(ErrorCode::Forbidden)),
         Checked::TooSoon(answer) => Ok(answer),
     }
 }
@@ -394,7 +406,8 @@ async fn email_of(db: &SqlitePool, admin: Uuid) -> Result<String, ApiError> {
 }
 
 enum Checked {
-    Right(Uuid),
+    /// Whose password it is, and the verifier it was compared with.
+    Right(Uuid, Vec<u8>),
     Wrong,
     TooSoon(Response),
 }
@@ -468,7 +481,7 @@ async fn check(
                     if !who.familiar {
                         auth.admin_code_limits.succeeded(codes);
                     }
-                    return Ok(Checked::Right(id));
+                    return Ok(Checked::Right(id, verifier));
                 }
             }
             if tries >= limits::FREE_ATTEMPTS {
