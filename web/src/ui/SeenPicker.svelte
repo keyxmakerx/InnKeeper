@@ -25,7 +25,7 @@
 </button>
 
 <Dialog bind:open title="What you want to see">
-  <p>Kept with your private things. The server is not told. It can see which items you open.</p>
+  <p>Kept with your private things. The server is not told, but it can see which pictures and items your browser loads.</p>
   <div class="levels">
     <Switch label="SFW" hint="Always shown." checked disabled />
     <Switch label="NSFW" hint="Sexual content. Everyone in it is an adult." bind:checked={() => seen.nsfw, (nsfw) => onchange({ ...seen, nsfw })} />
