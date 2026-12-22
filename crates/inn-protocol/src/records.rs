@@ -78,7 +78,8 @@ pub struct RecordWrite {
     pub blob: Option<String>,
 }
 
-/// Applied together or not at all.
+/// Applied together or not at all. `vault_unproven`: show the key of the vault that
+/// locks what this replaces or deletes, or something below it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct RecordBatch {

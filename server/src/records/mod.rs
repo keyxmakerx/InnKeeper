@@ -25,7 +25,7 @@ use inn_protocol::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input};
+use crate::{AppState, auth::sessions::CurrentSession, error::ApiError, input::Input};
 pub(crate) use store::latest;
 use store::{Store, Write};
 
@@ -66,8 +66,8 @@ impl FromRequestParts<AppState> for Store {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let user = CurrentUser::from_request_parts(parts, state).await?;
-        Ok(Self::new(state, user))
+        let session = CurrentSession::from_request_parts(parts, state).await?;
+        Ok(Self::new(state, session))
     }
 }
 

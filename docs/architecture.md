@@ -201,6 +201,14 @@ parallel.
   `updated_at` is rounded to the day.
 - Paging follows the order of creation, so editing an old message does not move
   it.
+- A session may only replace or delete what is locked by a vault whose key it has
+  shown (section 5). That covers everything below a deleted record too, at any
+  depth, and one refusal refuses the whole batch. So somebody who gets into an
+  account by its mailbox can neither read the stories nor destroy them. They can
+  still add records until the account is full. What is locked by a vault that went
+  out of use 30 days ago can be deleted by any session, never replaced, so that
+  nobody is stuck with a full account. Everything stored has to name a vault that
+  the account has had.
 - Each user has a storage limit, `INNKEEPER_USER_STORAGE_MB`, for records and
   pictures together. Deleting always works.
 - Answers carry the user's highest `seq`. If it is lower than what a browser has
