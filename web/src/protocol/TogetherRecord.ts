@@ -29,6 +29,10 @@ place: number,
  */
 seq: number, 
 /**
+ * The vault that it was first written for. None if it is for one player.
+ */
+vault: string | null, 
+/**
  * Its content is gone for good, and `blob` says who took it away.
  */
 removed: boolean, 

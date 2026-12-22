@@ -4,11 +4,12 @@ import type { JoinAsk } from "../../../protocol/JoinAsk";
 import type { PlayerList } from "../../../protocol/PlayerList";
 import type { TogetherInfo } from "../../../protocol/TogetherInfo";
 import type { TogetherNews } from "../../../protocol/TogetherNews";
+import type { TogetherRecord } from "../../../protocol/TogetherRecord";
 import type { TogetherState } from "../../../protocol/TogetherState";
 import type { TogetherWrite } from "../../../protocol/TogetherWrite";
 import { ApiError } from "../../data";
 import { fromBase64, toBase64, vaultOf } from "../../vault";
-import type { Server, WireRecord } from "../parts";
+import type { Server } from "../parts";
 
 interface Seat {
   account: string;
@@ -25,7 +26,7 @@ interface Link {
 }
 
 /** `forHost`: the same, locked for the host. */
-type Row = WireRecord & { forHost: string | null; hostSeq: number };
+type Row = TogetherRecord & { forHost: string | null; hostSeq: number };
 
 interface Kept {
   id: string;
@@ -70,7 +71,7 @@ export class PretendServer {
   /** Everything that an account was ever given. */
   readonly given: { account: string; what: unknown }[] = [];
   /** Changes that an account is not told of. */
-  hide: (account: string, record: WireRecord) => WireRecord | undefined = (_account, record) => record;
+  hide: (account: string, record: TogetherRecord) => TogetherRecord | undefined = (_account, record) => record;
 
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -223,7 +224,7 @@ export class PretendServer {
           const has = (vault: string | null) => isHost || mine.handed.some((one) => one.vault === vault);
           const all = [...story.records.values()]
             .filter(({ only, vault }) => (query.private ? only !== null && (isHost || only === mine.player) : only === null && has(vault)))
-            .map(({ forHost, hostSeq, ...one }): WireRecord =>
+            .map(({ forHost, hostSeq, ...one }): TogetherRecord =>
               query.private && isHost ? { ...one, blob: forHost, seq: hostSeq } : one,
             )
             .filter(({ seq }) => seq > query.since)

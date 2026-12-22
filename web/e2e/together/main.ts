@@ -1,0 +1,141 @@
+// Gives the browser test a shared story with the real keys, records and server.
+// Built only for that test and never part of the app.
+import { here, join, lock, prepare, signIn, start } from "../../src/app/account/account.svelte";
+import { copyExample, examples } from "../../src/app/characters/examples";
+import { newPersona } from "../../src/app/characters/personas";
+import { recordsOf } from "../../src/app/characters/records";
+import { beginFrom, draftsOf } from "../../src/app/chat/begin";
+import { Story } from "../../src/app/chat/story.svelte";
+import { Data } from "../../src/app/data";
+import { togetherApi } from "../../src/app/together/api";
+import { Bookmark, type HostBook, type PlayerBook } from "../../src/app/together/book";
+import { Desk, openTable, type Since } from "../../src/app/together/desk";
+import { HostStore } from "../../src/app/together/host";
+import { ask, codeFor, leave, readInvite, whereAt } from "../../src/app/together/join";
+import { PlayerStore } from "../../src/app/together/player";
+import { Shared } from "../../src/app/together/shared";
+import { HostTable, PlayerTable } from "../../src/app/together/table.svelte";
+import type { Piece } from "../../src/protocol/Piece";
+import type { SavedMessage } from "../../src/protocol/SavedMessage";
+import type { Scene } from "../../src/protocol/Scene";
+
+const inside = () => {
+  const { place } = here;
+  if (place.at !== "open") throw new Error(`Not open but ${place.at}`);
+  return place;
+};
+const personaOf = (name: string): Piece => ({ ...newPersona(name, `${name} wears a hat.`), age: 30 });
+
+let data: Data;
+let book: Bookmark<HostBook> | Bookmark<PlayerBook>;
+let table: HostTable | PlayerTable;
+let desk: Desk;
+let host: HostStore | undefined;
+let story: Story;
+
+async function sitDown(): Promise<void> {
+  const { vault } = inside();
+  const server = togetherApi(vault);
+  const shared = await Shared.open(server, book.now, vault, book.remember);
+  if (book.now.role === "host") {
+    const own = book as Bookmark<HostBook>;
+    desk = new Desk(server, vault, own, shared);
+    const plays = () => (table as HostTable).plays;
+    host = new HostStore({ data, book: own, shared, describe: () => ({ name: "Attic", local: true }), plays });
+    table = new HostTable(shared, server, host, desk, own);
+    story = new Story(host as unknown as Data, own.now.chat);
+  } else {
+    const own = book as Bookmark<PlayerBook>;
+    const store = new PlayerStore(data, own, shared);
+    await shared.pull();
+    await store.bring();
+    table = new PlayerTable(shared, server, store, own);
+    story = new Story(store as unknown as Data, store.id);
+  }
+  void table.follow();
+}
+
+const harness = {
+  lock,
+  signIn,
+  start,
+  async signUp(invite: string, email: string, password: string): Promise<void> {
+    await join(invite, email, await prepare(email, { password }), true);
+  },
+  async open(): Promise<void> {
+    const { account, vault } = inside();
+    data = await Data.open({ user: account.user, vault });
+    data.start();
+  },
+  /** Opens one of one's own stories to others. */
+  async openInn(name: string): Promise<void> {
+    const records = recordsOf(await copyExample(examples[0]!, []));
+    const cast = new Map(records.filter(({ collection }) => collection === "character").map(({ id, content }) => [id, content as Piece]));
+    const scene = records.at(-1)!.content as Scene;
+    const persona = personaOf(name);
+    const made = beginFrom(scene, persona, scene.openings[0], cast);
+    await data.saveAll([...records, { id: persona.id, collection: "persona", parent: null, content: persona }, ...draftsOf(made)]);
+    const { vault } = inside();
+    const { id, newest } = made.roleplay;
+    book = await openTable(data, togetherApi(vault), vault, { chat: id, from: newest, opened: newest, so_far: "Snow.", explicit: false });
+    await sitDown();
+    await story.open();
+  },
+  invite: async (label: string) => (await desk.invite(label, { name: "The inn", services: [], explicit: false })).link,
+  knocks: async () => (await desk.knocks()).map(({ name, code }) => ({ name, code })),
+  async letIn(name: string, since: Since): Promise<void> {
+    await desk.letIn((await desk.knocks()).find((one) => one.name === name)!, since);
+    await host!.meet();
+  },
+  takeOut: (name: string) => desk.takeOut((book as Bookmark<HostBook>).now.people.find((one) => one.name === name)!.player),
+
+  /** Asks to join, and says the code. */
+  async ask(link: string, name: string): Promise<string> {
+    const { vault } = inside();
+    const server = togetherApi(vault);
+    book = await ask(data, server, vault, await readInvite(server, link), name, personaOf(name));
+    return codeFor(book.now);
+  },
+  whereAt: () => whereAt(togetherApi(inside().vault), book as Bookmark<PlayerBook>),
+  sitDown,
+  /** On another device, or after a reload. */
+  async comeBack(): Promise<void> {
+    await data.sync();
+    const [item] = await data.list<HostBook | PlayerBook>("together");
+    if (item?.state !== "open") throw new Error("No shared story");
+    book = new Bookmark(data, item.id, item.content) as typeof book;
+    await sitDown();
+    await (host?.meet() ?? (table as PlayerTable).store.sync());
+  },
+  leave: (erase: boolean) => leave(togetherApi(inside().vault), book as Bookmark<PlayerBook>, erase),
+
+  async say(text: string): Promise<void> {
+    await story.open();
+    const message = story.message({ from: { persona: story.saved!.playing }, name: story.persona!.name, text });
+    await story.save([message], (now) => ({ ...now, newest: message.id }));
+  },
+  async texts(): Promise<string[]> {
+    await story.open();
+    return story.branch.map(({ name, text }: SavedMessage) => `${name}: ${text}`);
+  },
+  typing: () => table.typing(),
+  wish: () => (table as PlayerTable).wish("talk"),
+  look: () => ({
+    people: table.people.map(({ name, here: isHere, writing }) => ({ name, here: isHere, writing })),
+    waiting: table.waiting,
+    alone: table.alone,
+    plays: table.role === "host" && table.plays,
+    behind: host?.behind,
+    troubles: table.role === "player" ? table.troubles : [],
+  }),
+  stop: () => table.close(),
+};
+export type Harness = typeof harness;
+
+declare global {
+  interface Window {
+    table: Harness;
+  }
+}
+
+window.table = harness;

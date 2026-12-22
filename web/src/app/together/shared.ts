@@ -4,8 +4,9 @@ import { ApiError } from "../data";
 import { fromBase64, type OpenVault, toBase64, together, VaultError, vaultOf } from "../vault";
 import type { TogetherInfo } from "../../protocol/TogetherInfo";
 import type { TogetherNews } from "../../protocol/TogetherNews";
+import type { TogetherRecord } from "../../protocol/TogetherRecord";
 import type { TogetherWrite } from "../../protocol/TogetherWrite";
-import type { Server, WireRecord } from "./parts";
+import type { Server } from "./parts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
 export type Player = together.Player;
@@ -64,7 +65,7 @@ export type Write = {
 );
 
 interface Kept {
-  wire: WireRecord;
+  wire: TogetherRecord;
   entry: Entry;
   /** As it was signed. */
   read?: together.Read;
@@ -324,7 +325,7 @@ export class Shared {
     this.info = info;
   }
 
-  private async take(wires: readonly WireRecord[], changed: Set<string>): Promise<void> {
+  private async take(wires: readonly TogetherRecord[], changed: Set<string>): Promise<void> {
     for (const given of wires) {
       const known = this.records.get(given.id);
       // Never back to an older one, never to another place in the story, and nothing
@@ -351,7 +352,7 @@ export class Shared {
     }
   }
 
-  private keepRecord(wire: WireRecord, next: Kept | together.NewerList, known: Kept | undefined): void {
+  private keepRecord(wire: TogetherRecord, next: Kept | together.NewerList, known: Kept | undefined): void {
     this.held.delete(wire.id);
     if (next instanceof together.NewerList) {
       if (next.author === this.host) this.held.add(wire.id);
@@ -368,7 +369,7 @@ export class Shared {
     }
   }
 
-  private async read(wire: WireRecord): Promise<Kept | together.NewerList> {
+  private async read(wire: TogetherRecord): Promise<Kept | together.NewerList> {
     const { id, kind, only, version } = wire;
     const said = wire.vault ?? undefined;
     // Its author has deleted all they wrote. The host has yet to sign that.
@@ -688,7 +689,7 @@ export class Shared {
   }
 }
 
-function entryOf({ id, kind, author, only, place }: WireRecord, state: Entry["state"], more: Partial<Entry> = {}): Entry {
+function entryOf({ id, kind, author, only, place }: TogetherRecord, state: Entry["state"], more: Partial<Entry> = {}): Entry {
   return { id, kind, author, only, place, vault: undefined, state, content: undefined, ...more };
 }
 

@@ -232,25 +232,25 @@ impl Visitor {
         // Each of these binds the story, the player and `since`.
         let sql = match (query.private, me.is_host()) {
             (false, true) => {
-                "SELECT id, kind, author, only_for, version, place, seq, removed, hash, blob \
+                "SELECT id, kind, author, only_for, version, place, seq, vault, removed, hash, blob \
                  FROM together_records WHERE story = ?1 AND only_for IS NULL AND seq > ?3 \
                  ORDER BY seq LIMIT ?4"
             }
             (false, false) => {
-                "SELECT id, kind, author, only_for, version, place, seq, removed, hash, blob \
+                "SELECT id, kind, author, only_for, version, place, seq, vault, removed, hash, blob \
                  FROM together_records AS r WHERE story = ?1 AND only_for IS NULL AND seq > ?3 \
                  AND EXISTS (SELECT 1 FROM together_keys AS o \
                              WHERE o.story = ?1 AND o.player = ?2 AND o.vault = r.vault) \
                  ORDER BY seq LIMIT ?4"
             }
             (true, true) => {
-                "SELECT id, kind, author, only_for, version, place, host_seq AS seq, \
+                "SELECT id, kind, author, only_for, version, place, host_seq AS seq, vault, \
                  removed, host_hash AS hash, host_blob AS blob \
                  FROM together_records WHERE story = ?1 AND only_for IS NOT NULL \
                  AND host_seq > ?3 ORDER BY host_seq LIMIT ?4"
             }
             (true, false) => {
-                "SELECT id, kind, author, only_for, version, place, seq, removed, hash, blob \
+                "SELECT id, kind, author, only_for, version, place, seq, vault, removed, hash, blob \
                  FROM together_records WHERE story = ?1 AND only_for = ?2 AND seq > ?3 \
                  ORDER BY seq LIMIT ?4"
             }
@@ -680,6 +680,7 @@ fn record(row: &SqliteRow, begins: i64) -> Result<TogetherRecord, sqlx::Error> {
         version: row.try_get("version")?,
         place: row.try_get::<i64, _>("place")? as u64,
         seq: (row.try_get::<i64, _>("seq")? - begins) as u64,
+        vault: row.try_get("vault")?,
         removed: row.try_get("removed")?,
         hash: BASE64_STANDARD.encode(row.try_get::<&[u8], _>("hash")?),
         blob: row

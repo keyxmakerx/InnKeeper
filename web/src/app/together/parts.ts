@@ -26,18 +26,14 @@ import type { TogetherNotes } from "../../protocol/TogetherNotes";
 import type { TogetherPage } from "../../protocol/TogetherPage";
 import type { TogetherPlayer } from "../../protocol/TogetherPlayer";
 import type { TogetherQuery } from "../../protocol/TogetherQuery";
-import type { TogetherRecord } from "../../protocol/TogetherRecord";
 import type { TogetherStory } from "../../protocol/TogetherStory";
 import type { Data } from "../data";
-
-/** `vault` is the one that it was first written for. None for a record for one player. */
-export type WireRecord = TogetherRecord & { vault: string | null };
 
 /** The routes below `/api/together`. Throws `ApiError`. */
 export interface Server {
   list(): Promise<TogetherList>;
   start(story: StartTogether): Promise<TogetherInfo>;
-  changes(query: TogetherQuery): Promise<TogetherPage & { records: WireRecord[] }>;
+  changes(query: TogetherQuery): Promise<TogetherPage>;
   /** `conflict`: a newer message is there, or another version of a record.
    * `story_closed`: another key by now, none yet, or the end. */
   write(batch: TogetherBatch): Promise<void>;

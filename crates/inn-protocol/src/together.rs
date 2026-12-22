@@ -304,6 +304,8 @@ pub struct TogetherRecord {
     /// much there was before.
     #[ts(type = "number")]
     pub seq: u64,
+    /// The vault that it was first written for. None if it is for one player.
+    pub vault: Option<Uuid>,
     /// Its content is gone for good, and `blob` says who took it away.
     pub removed: bool,
     /// Base64 of the SHA-256 of `blob`, or of the last one there was.
