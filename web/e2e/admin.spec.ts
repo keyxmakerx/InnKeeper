@@ -843,7 +843,7 @@ test("an admin reads reported messages of a shared story and closes them", async
   await expect(lines.getByText("It claims to be from another player.")).toBeVisible();
   await expect(lines.getByText("Someone who has left")).toBeVisible();
   await expect(lines.getByText("It has none.")).toBeVisible();
-  await expect(lines.getByText("nobody saw it in the story like this")).toBeVisible();
+  await expect(lines.getByText("InnKeeper does not make or show such a message")).toBeVisible();
   await expect(lines.getByText("there was no room to keep it")).toBeVisible();
   await page.getByRole("button", { name: "Open picture 0" }).click();
   await expect(page.getByRole("img", { name: "Number 0" })).toBeVisible();

@@ -50,7 +50,7 @@ export async function messagesReading(
     const said: Record<string, string> = {
       ...(unreadable && {
         Warning:
-          "This is not a message as InnKeeper makes them, so nobody saw it in the story like this. Here is everything that was sent.",
+          "InnKeeper does not make or show such a message. Here is everything that was sent.",
       }),
       Name: name ?? "It has none.",
       Message: text,
