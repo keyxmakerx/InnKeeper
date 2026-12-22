@@ -1,0 +1,38 @@
+/**
+ * Every screen has an address after the #, a part that browsers never send. So
+ * neither the server nor a proxy in between learns from it what someone opens.
+ * An address holds ids and never a name or a word that someone wrote, because
+ * the browser keeps it in its history.
+ */
+export type Screen =
+  | { name: "start" }
+  | { name: "begin"; scene: string }
+  | { name: "play"; story: string }
+  | { name: "write"; story: string }
+  | { name: "services" }
+  | { name: "settings" }
+  | { name: "missing" };
+
+export const address = {
+  start: "#/",
+  begin: (scene: string) => `#/begin/${scene}`,
+  play: (story: string) => `#/story/${story}`,
+  write: (story: string) => `#/story/${story}/write`,
+  services: "#/services",
+  settings: "#/settings",
+} as const;
+
+const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
+
+export function screenAt(hash: string): Screen {
+  if (hash === "" || hash === "#" || hash === address.start) return { name: "start" };
+  if (hash === address.services) return { name: "services" };
+  if (hash === address.settings) return { name: "settings" };
+  const [start, kind, id, page, ...more] = hash.split("/");
+  if (start === "#" && id && ID.test(id) && more.length === 0) {
+    if (kind === "begin" && page === undefined) return { name: "begin", scene: id };
+    if (kind === "story" && page === undefined) return { name: "play", story: id };
+    if (kind === "story" && page === "write") return { name: "write", story: id };
+  }
+  return { name: "missing" };
+}

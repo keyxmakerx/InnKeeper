@@ -25,8 +25,9 @@
     if (place.at === "open") hasEntered();
   });
 
-  // The invite is used up, or belongs to someone who already has an account.
-  $effect(() => {
+  // The invite is used up, or belongs to someone who already has an account. The
+  // app reads the address when it appears, so this has to come first.
+  $effect.pre(() => {
     if (place.at !== "open" || invite === undefined) return;
     invite = undefined;
     history.replaceState(null, "", "/");
