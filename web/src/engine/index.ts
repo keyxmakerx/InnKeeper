@@ -11,6 +11,10 @@ import type { Card } from "./types/Card";
 import type { Direction } from "./types/Direction";
 import type { DirectorQuestion } from "./types/DirectorQuestion";
 import type { BuiltInStart } from "./types/BuiltInStart";
+import type { ExportedBook } from "./types/ExportedBook";
+import type { ExportedCard } from "./types/ExportedCard";
+import type { ImportedBook } from "./types/ImportedBook";
+import type { ImportedCharacter } from "./types/ImportedCharacter";
 import type { Copied } from "./types/Copied";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
@@ -49,6 +53,7 @@ import type { SceneDirector } from "../protocol/SceneDirector";
 export { EngineError, type EngineProblem } from "./call";
 
 const json = JSON.stringify;
+const newId = () => crypto.randomUUID();
 
 /** Reads a card from a PNG or JSON file. */
 export const importCard = (file: Uint8Array) =>
@@ -333,7 +338,39 @@ export const builtInKind = (kind: BuiltInKind) =>
 
 /** A new piece without a name. `kinds` are the user's own. */
 export const newPiece = (kind: KindRef, kinds: readonly Kind[]) =>
-  answer<Piece>(() => core.newPiece(json(kind), json(kinds), () => crypto.randomUUID()));
+  answer<Piece>(() => core.newPiece(json(kind), json(kinds), newId));
+
+/**
+ * `split` makes a section of each titled part of a long description. Check what
+ * comes back before saving it: a file can hold more than a record may.
+ */
+export const characterFromCard = (card: Card, split: boolean) =>
+  answer<ImportedCharacter>(() => core.characterFromCard(json(card), split, newId));
+
+/** `name` is used if the file has none. */
+export const bookFromLorebook = (book: Lorebook, name: string, split: boolean) =>
+  answer<ImportedBook>(() => core.bookFromLorebook(json(book), name, split, newId));
+
+/**
+ * Sections for no AI stay out, unless `include` holds their ids. Show the user
+ * what was `left_out`, and what is `only_here`: other programs do not find it.
+ */
+export const characterToCard = (piece: Piece, book: ImportedBook | undefined, include: string[]) =>
+  answer<ExportedCard>(() =>
+    core.characterToCard(
+      json(piece),
+      json(book ? [book.book, book.pieces] : null),
+      json(include),
+      newId,
+    ),
+  );
+
+/** As `characterToCard`. */
+export const bookToLorebook = ({ book, pieces }: ImportedBook, include: string[]) =>
+  answer<ExportedBook>(() => core.bookToLorebook(json(book), json(pieces), json(include), newId));
+
+/** Whether a text holds no characters that nobody can see. */
+export const showsEverything = (text: string) => core.showsEverything(text);
 
 export const checkBook = (book: Book) => run(() => core.checkBook(json(book)));
 
@@ -350,5 +387,5 @@ export const checkStory = (story: PublicStory, explicit: boolean, pictures: numb
  */
 export const copyStory = (story: PublicStory, creator: string, kinds: Kind[]) =>
   answer<Copied>(() =>
-    core.copyStory(json(story), creator, json(kinds), () => crypto.randomUUID()),
+    core.copyStory(json(story), creator, json(kinds), newId),
   );

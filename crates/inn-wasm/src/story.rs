@@ -1,7 +1,7 @@
 //! Characters, lore, events and scenes. Values cross as in `engine`.
 
-use inn_engine::story;
-use inn_protocol::{Book, BuiltInKind, Kind, KindRef, Piece, PublicStory};
+use inn_engine::{Card, Lorebook, story};
+use inn_protocol::{Book, BuiltInKind, Kind, KindRef, Piece, PublicStory, Reader, text};
 use serde::Serialize;
 use uuid::Uuid;
 use wasm_bindgen::JsValue;
@@ -37,6 +37,68 @@ pub fn new_piece(kind: &str, kinds: &str, new_id: &js_sys::Function) -> Answer {
     let kind: KindRef = read(kind)?;
     let kinds: Vec<Kind> = read(kinds)?;
     with_ids(new_id, |next| story::new_piece(kind, &kinds, next))
+}
+
+/// From a character card that was read. `new_id` as in `copyStory`.
+#[wasm_bindgen(js_name = characterFromCard)]
+pub fn character_from_card(card: &str, split_headings: bool, new_id: &js_sys::Function) -> Answer {
+    let card: Card = read(card)?;
+    with_ids(new_id, |next| {
+        story::character_from_card(&card, split_headings, next)
+    })
+}
+
+/// From a lorebook of its own, which everyone in the scene may read.
+#[wasm_bindgen(js_name = bookFromLorebook)]
+pub fn book_from_lorebook(
+    lorebook: &str,
+    name: &str,
+    split_headings: bool,
+    new_id: &js_sys::Function,
+) -> Answer {
+    let lorebook: Lorebook = read(lorebook)?;
+    with_ids(new_id, |next| {
+        story::book_from_lorebook(&lorebook, name, Reader::Everyone, split_headings, next)
+    })
+}
+
+/// `book` is null or a lorebook with its pieces. `include` are the ids of
+/// sections for no AI that go along all the same.
+#[wasm_bindgen(js_name = characterToCard)]
+pub fn character_to_card(
+    piece: &str,
+    book: &str,
+    include: &str,
+    new_id: &js_sys::Function,
+) -> Answer {
+    let piece: Piece = read(piece)?;
+    let book: Option<(Book, Vec<Piece>)> = read(book)?;
+    let book = book.as_ref().map(|(book, pieces)| (book, &pieces[..]));
+    let include: Vec<Uuid> = read(include)?;
+    with_ids(new_id, |next| {
+        story::character_to_card(&piece, book, &include, next)
+    })
+}
+
+#[wasm_bindgen(js_name = bookToLorebook)]
+pub fn book_to_lorebook(
+    book: &str,
+    pieces: &str,
+    include: &str,
+    new_id: &js_sys::Function,
+) -> Answer {
+    let book: Book = read(book)?;
+    let pieces: Vec<Piece> = read(pieces)?;
+    let include: Vec<Uuid> = read(include)?;
+    with_ids(new_id, |next| {
+        story::book_to_lorebook(&book, &pieces, &include, next)
+    })
+}
+
+/// Whether a text holds no characters that nobody can see.
+#[wasm_bindgen(js_name = showsEverything)]
+pub fn shows_everything(value: &str) -> bool {
+    text::shows_everything(value)
 }
 
 /// Whether a lorebook may be saved.
