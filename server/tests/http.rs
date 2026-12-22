@@ -82,6 +82,9 @@ async fn every_answer_carries_the_security_headers() {
         assert!(policy.starts_with("default-src 'none'"), "{path}");
         assert!(!policy.contains("unsafe-inline"), "{path}");
         assert_eq!(headers[header::REFERRER_POLICY], "no-referrer", "{path}");
+        // The vault's keys could leave the page without it: docs/vault-format.md.
+        let opener = headers.get("cross-origin-opener-policy");
+        assert!(opener.is_some_and(|value| value == "same-origin"), "{path}");
         assert!(headers.contains_key(header::STRICT_TRANSPORT_SECURITY));
         assert_eq!(
             policy.contains("wasm-unsafe-eval"),

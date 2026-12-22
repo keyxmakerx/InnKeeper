@@ -138,7 +138,7 @@ test("the keys kept in the browser cannot be read out", async ({ page }) => {
     fields: ["browser", "id", "idle", "under", "usedAt"],
     exported: ["refused", "refused"],
     uses: [
-      ["decrypt", "encrypt"],
+      ["sign"],
       ["unwrapKey", "wrapKey"],
     ],
   });
@@ -191,6 +191,42 @@ test("locking one tab locks them all, and an unused vault expires", async ({ con
   expect(await kept()).toBe(1);
   await here.reload();
   await expect.poll(kept).toBe(0);
+});
+
+test("an untouched tab locks itself, and one person's use does not keep another's", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await open(page);
+  type Tab = Window & { ada?: OpenVault; ben?: OpenVault };
+  const minutes = 60_000;
+  const sessions = await page.evaluate(async (minutes) => {
+    const keep = async (idle: number) => {
+      const { unlocker } = await window.vault.newRecoveryCode();
+      const { copies } = await window.vault.createVault([unlocker]);
+      return window.vault.keepOnDevice(copies[0]!, unlocker, idle);
+    };
+    return { ada: await keep(30 * minutes), ben: await keep(30 * minutes) };
+  }, minutes);
+
+  // After a reload only Ben's vault is in use, and he is active.
+  await page.reload();
+  await page.waitForFunction(() => "vault" in window);
+  await page.evaluate(async (session) => {
+    (window as Tab).ben = await window.vault.reopenOnDevice(session);
+  }, sessions.ben);
+  await page.clock.runFor(20 * minutes);
+  await page.evaluate(() => window.vault.noteActivity());
+  await page.clock.runFor(15 * minutes);
+  const later = await page.evaluate(async (ada) => {
+    const hers = await window.vault.reopenOnDevice(ada);
+    return { ada: hers !== undefined, ben: (window as Tab).ben?.locked === false };
+  }, sessions.ada);
+  expect(later).toEqual({ ada: false, ben: true });
+
+  // Then nobody touches the tab.
+  await page.clock.runFor(40 * minutes);
+  await page.waitForFunction(() => (window as Tab).ben?.locked === true);
 });
 
 test("no script but the password worker can start", async ({ page }) => {

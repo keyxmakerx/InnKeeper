@@ -124,7 +124,7 @@ pub struct Message {
 
 impl Message {
     /// What an AI may read of it, on one line. `None` if there is nothing.
-    fn story(&self) -> Option<String> {
+    pub(super) fn story(&self) -> Option<String> {
         if self.at.hidden || self.out_of_character {
             return None;
         }
@@ -133,6 +133,11 @@ impl Message {
             text = without_asides(&text);
         }
         (!text.is_empty()).then_some(text)
+    }
+
+    /// Whether this character was there, or said it.
+    pub(super) fn witnessed_by(&self, who: &str) -> bool {
+        self.speaker.as_deref() == Some(who) || self.present.iter().any(|id| id == who)
     }
 
     /// For [`View::due`].

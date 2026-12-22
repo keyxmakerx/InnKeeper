@@ -8,6 +8,7 @@ use aes_gcm::{
     aead::{Aead, Payload},
 };
 use hkdf::Hkdf;
+use hmac::{Hmac, Mac};
 use inn_vault::*;
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -77,12 +78,13 @@ fn record(collection: &str, id: Uuid, parent: Option<Uuid>, version: u32, text: 
     let key = from::<KEY_LEN>(0x80);
     let (key_nonce, outer_nonce, body_nonce) = (from(0xc0), from(0xe0), from(0xd0));
     let inner = encrypt(&session_key, &key_nonce, &key, &place.binding(Part::Key));
-    let sealed_key = encrypt(
-        &browser_key,
-        &outer_nonce,
-        &inner,
-        &place.binding(Part::Outer),
-    );
+    let once: [u8; KEY_LEN] = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&browser_key)
+        .unwrap()
+        .chain_update(place.outer_key_input(&outer_nonce))
+        .finalize()
+        .into_bytes()
+        .into();
+    let sealed_key = encrypt(&once, &outer_nonce, &inner, &place.binding(Part::Outer));
     let padded = pad(text.as_bytes()).unwrap();
     let sealed_body = encrypt(&key, &body_nonce, &padded, &place.binding(Part::Body));
     let blob = SealedRecord {

@@ -25,6 +25,8 @@ pub enum ErrorCode {
     /// The record changed since the browser last read it.
     Conflict,
     TooLarge,
+    /// The user has used up their storage. Deleting still works.
+    StorageFull,
     RateLimited,
     Internal,
 }

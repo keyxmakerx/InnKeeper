@@ -167,6 +167,22 @@ impl WrappedParts {
     }
 }
 
+fn place<'a>(
+    vault: &str,
+    collection: &'a str,
+    record: &str,
+    parent: Option<String>,
+    version: u32,
+) -> Result<Place<'a>, JsValue> {
+    Ok(Place {
+        vault: id(vault)?,
+        collection,
+        id: id(record)?,
+        parent: parent.as_deref().map(id).transpose()?,
+        version,
+    })
+}
+
 /// The associated data for one part of a record: 1 for its key, 2 for the outer
 /// layer around that, 3 for the content.
 #[wasm_bindgen(js_name = recordBinding)]
@@ -178,20 +194,27 @@ pub fn record_binding(
     parent: Option<String>,
     version: u32,
 ) -> Result<Vec<u8>, JsValue> {
-    let place = Place {
-        vault: id(vault)?,
-        collection,
-        id: id(record)?,
-        parent: parent.as_deref().map(id).transpose()?,
-        version,
-    };
     let part = match part {
         1 => Part::Key,
         2 => Part::Outer,
         3 => Part::Body,
         _ => return Err(thrown(Error::Malformed)),
     };
-    Ok(place.binding(part))
+    Ok(place(vault, collection, record, parent, version)?.binding(part))
+}
+
+/// What the browser key signs to make the key for the outer layer.
+#[wasm_bindgen(js_name = outerKeyInput)]
+pub fn outer_key_input(
+    outer_nonce: &[u8],
+    vault: &str,
+    collection: &str,
+    record: &str,
+    parent: Option<String>,
+    version: u32,
+) -> Result<Vec<u8>, JsValue> {
+    let place = place(vault, collection, record, parent, version)?;
+    Ok(place.outer_key_input(&fixed(outer_nonce)?))
 }
 
 #[wasm_bindgen(js_name = padContent)]

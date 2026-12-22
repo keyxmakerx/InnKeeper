@@ -1,13 +1,17 @@
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
   import Button from "./Button.svelte";
-  import type { Adjust, SectionValue } from "./readers";
+  import { type Adjust, type Reader, readers as everyReader, type SectionValue } from "./readers";
   import SectionField from "./SectionField.svelte";
 
   type Props = {
     sections: SectionValue[];
     /** Leave out where no assistant can be used. */
     adjust?: Adjust;
+    /** Who can be chosen to read a section. "character" fits only where there is one. */
+    readers?: readonly Reader[];
+    /** Who reads a new section. By default the narrowest: the user decides what everyone may know. */
+    start?: Reader;
     /** The most there may be. */
     limit?: number;
     /** `at` is a section's id, or "sections" when one was added or removed. */
@@ -16,7 +20,15 @@
     undo?: Snippet<[at: string, name: string]>;
   };
 
-  let { sections = $bindable(), adjust, limit = Infinity, onchange, undo: undoAt }: Props = $props();
+  let {
+    sections = $bindable(),
+    adjust,
+    readers = everyReader,
+    start = "character",
+    limit = Infinity,
+    onchange,
+    undo: undoAt,
+  }: Props = $props();
 
   let list: HTMLElement;
   let foot: HTMLElement;
@@ -35,8 +47,7 @@
       id: crypto.randomUUID(),
       title: "",
       text: "",
-      // Never open by accident: the user decides what everyone may know.
-      reader: "character",
+      reader: start,
       locked: false,
     };
     set([...sections, section]);
@@ -74,6 +85,7 @@
         <SectionField
           {section}
           {adjust}
+          {readers}
           first={index === 0}
           last={index === sections.length - 1}
           onchange={(changed, typing) =>

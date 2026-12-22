@@ -5,13 +5,14 @@
   import Choice from "./Choice.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
-  import { type Adjust, type Reader, readerNames, readers, type SectionValue } from "./readers";
+  import { type Adjust, type Reader, readerNames, type SectionValue } from "./readers";
 
   type Props = {
     section: SectionValue;
     first: boolean;
     last: boolean;
     adjust?: Adjust;
+    readers: readonly Reader[];
     /** Beside the reader, for an `UndoButton`. */
     undo?: Snippet;
     onchange: (section: SectionValue, typing: boolean) => void;
@@ -19,11 +20,13 @@
     onremove: () => void;
   };
 
-  let { section, first, last, adjust, undo, onchange, onmove, onremove }: Props = $props();
+  let { section, first, last, adjust, readers, undo, onchange, onmove, onremove }: Props = $props();
 
   const id = $props.id();
   const wishes = ["Shorter", "Darker", "Funnier", "More detail"];
-  const readerOptions = readers.map((value) => ({ value, label: readerNames[value] }));
+  // One set earlier or by an import stays in the list, so that it shows as it is.
+  const offered = $derived(readers.includes(section.reader) ? readers : [...readers, section.reader]);
+  const readerOptions = $derived(offered.map((value) => ({ value, label: readerNames[value] })));
   const named = $derived(section.title.trim() || "Untitled section");
 
   let asking = $state(false);

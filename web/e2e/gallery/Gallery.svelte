@@ -21,14 +21,21 @@
   import TopFrame from "../../src/ui/TopFrame.svelte";
   import Everyone from "./Everyone.svelte";
   import Pieces from "./Pieces.svelte";
+  import StoryShelf from "../../src/ui/StoryShelf.svelte";
+  import inn from "./art/inn.webp";
+  import Door from "./Door.svelte";
+  import Play from "./Play.svelte";
   import Whole from "./Whole.svelte";
 
   const nav: NavItem[] = [
-    { id: "home", label: "Home", icon: "home", href: "#home" },
+    { id: "stories", label: "Stories", icon: "stories", href: "#stories" },
     { id: "browse", label: "Browse", icon: "browse", href: "#browse" },
     { id: "library", label: "Library", icon: "library", href: "#library" },
-    { id: "stories", label: "Stories", icon: "stories", href: "#stories" },
-    { id: "tools", label: "Tools", icon: "settings", href: "#tools" },
+    { id: "home", label: "You", icon: "people", href: "#home" },
+  ];
+  const shelf = [
+    { id: "lantern", title: "The Last Room at the Lantern", when: "Tonight", src: inn, href: "#play" },
+    { id: "tide", title: "Slack Tide", when: "Last week", href: "#play" },
   ];
   const tools: NavItem[] = [
     { id: "people", label: "People", icon: "people", href: "#tools" },
@@ -43,6 +50,7 @@
   const accentChoices = accents.map((value) => ({ value, label: accentNames[value] }));
 
   let page = $state(location.hash.slice(1) || "home");
+  const playing = $derived(page.startsWith("play"));
   let theme = $state<Theme>("system");
   let tint = $state<Accent>("orange");
   let slim = $state(false);
@@ -69,28 +77,28 @@
 
 <svelte:window onhashchange={() => (page = location.hash.slice(1) || "home")} />
 
-{#if page === "tools"}
+{#if page === "door"}
+  <Door />
+{:else if page === "tools"}
   <TopFrame note="Admin" items={tools} current="people">
     <h1>People</h1>
     <p>The frame for /admin: a bar along the top and a page that scrolls.</p>
   </TopFrame>
 {:else}
-  <Frame items={nav} current={page} slim={slim || page === "stories"} bare={page === "stories"}>
+  <Frame items={nav} current={playing ? "stories" : page} slim={slim || playing || page === "stories"} bare={playing || page === "stories"} alone={playing}>
     {#snippet aside()}
-      <div class="aside">
-        <h2>Open stories</h2>
-        <p>The Last Room at the Lantern</p>
-      </div>
+      <StoryShelf stories={shelf} onnew={() => toast("A new story starts here")} />
     {/snippet}
 
     {#snippet helper()}
-      <Helper title="Keeper" bind:open={helping}>
+      <Helper title="Keeper" unseen={playing} bind:open={helping}>
         <p>Ask me to find someone, or to draft something for you to keep or leave.</p>
         {#snippet foot()}<TextField label="Ask" bind:value={question} />{/snippet}
       </Helper>
     {/snippet}
 
-    {#if page === "stories"}<Whole />
+    {#if playing}<Play long={page === "play-long"} onhelper={() => (helping = true)} />
+    {:else if page === "stories"}<Whole />
     {:else if page === "library"}<Pieces />
     {:else if page === "browse"}<Everyone />
     {:else}
@@ -98,6 +106,7 @@
       <header>
         <h1>Parts</h1>
         <p class="mut">Everything the screens are built from.</p>
+        <p class="row"><Button small href="#tools">The admin frame</Button><Button small href="#door">The way in</Button></p>
       </header>
 
       <section class="row">
@@ -263,13 +272,5 @@
     display: grid;
     justify-items: center;
     gap: 4px;
-  }
-  .aside {
-    padding: 0 20px;
-    font-size: 15px;
-  }
-  .aside h2 {
-    margin-bottom: 6px;
-    font: 600 14px var(--ui);
   }
 </style>

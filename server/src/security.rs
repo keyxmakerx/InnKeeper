@@ -72,6 +72,9 @@ pub async fn protect(State(site): State<Site>, request: Request, next: Next) -> 
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
+    // The vault depends on this one. Without it, script in the page could open
+    // another website and hand it a key from the vault, to use there for as long
+    // as it likes, even though the key cannot be read.
     headers.insert(
         "cross-origin-opener-policy",
         HeaderValue::from_static("same-origin"),
