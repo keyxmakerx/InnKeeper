@@ -33,7 +33,7 @@ mod tell;
 #[cfg(test)]
 mod tests;
 
-use inn_protocol::{Importance, LedgerNotes, LedgerSettings, Stamp};
+use inn_protocol::{Importance, LedgerNotes, LedgerSettings, SavedMessage, Speaker, Stamp};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -95,6 +95,27 @@ pub struct LedgerMessage {
 }
 
 private_debug!(LedgerPerson, LedgerMessage, Ledger);
+
+impl From<&SavedMessage> for LedgerMessage {
+    fn from(saved: &SavedMessage) -> Self {
+        let speaker = match saved.from {
+            Speaker::Persona(id) | Speaker::Character(id) => Some(id),
+            Speaker::Narrator | Speaker::Outside => None,
+        };
+        Self {
+            id: saved.id,
+            revision: saved.revision,
+            speaker,
+            text: saved.text.expose().clone(),
+            by_ai: !matches!(saved.from, Speaker::Persona(_)),
+            hidden: saved.hidden,
+            out_of_character: saved.out_of_character.is_some() || saved.from == Speaker::Outside,
+            present: saved.present.clone(),
+            stamp: saved.stamp.as_ref().map(|stamp| stamp.stamp.clone()),
+            notes: saved.ledger.clone(),
+        }
+    }
+}
 
 impl LedgerMessage {
     fn is_story(&self) -> bool {

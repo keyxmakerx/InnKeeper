@@ -42,8 +42,8 @@ pub use model::{
     ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
 };
 pub use picture::{
-    PictureError, PictureQuestion, picture_of_a_piece, picture_of_the_moment, picture_of_the_place,
-    read_description,
+    PictureError, PictureQuestion, named_in_a_description, picture_of_a_piece,
+    picture_of_the_moment, picture_of_the_place, read_description,
 };
 pub use prompt::{
     Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,
