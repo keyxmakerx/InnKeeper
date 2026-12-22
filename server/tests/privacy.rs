@@ -1163,6 +1163,9 @@ async fn decide_reports(desk: &mut Browser) {
         "library/highest-level",
         "shares/read",
         "shares/close",
+        "together/read",
+        "together/picture",
+        "together/close",
         "users/stop",
     ] {
         let path = format!("/admin/api/{path}");
@@ -1173,6 +1176,10 @@ async fn decide_reports(desk: &mut Browser) {
     let entry = &library["reported"][0]["entry"];
     let (status, shares) = desk.get("/admin/api/shares").await;
     assert_eq!(status, 200);
+    let (status, together) = desk.get("/admin/api/together").await;
+    assert_eq!(status, 200);
+    let report = json!({ "id": together[0]["report"], "note": MARK });
+    let one = json!({ "id": together[0]["messages"][0]["id"], "note": MARK });
     let read = json!({ "id": shares[0]["id"], "note": MARK });
     let read = read.to_string().into_bytes();
     let (status, copy) = desk
@@ -1205,6 +1212,9 @@ async fn decide_reports(desk: &mut Browser) {
             "shares/close",
             json!({ "id": shares[0]["id"], "note": MARK }),
         ),
+        ("together/read", report.clone()),
+        ("together/picture", one),
+        ("together/close", report),
         (
             "users/stop",
             json!({

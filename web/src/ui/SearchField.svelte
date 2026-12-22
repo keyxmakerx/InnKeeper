@@ -37,7 +37,7 @@
     gap: 9px;
     min-width: 0;
     padding: 0 12px;
-    border: 1.5px solid var(--edge);
+    border: 1px solid var(--edge);
     border-radius: var(--r);
     background: var(--field);
     color: var(--mut);
@@ -60,7 +60,7 @@
     width: 32px;
     height: 41px;
     margin-right: -9px;
-    border-radius: 4px;
+    border-radius: 8px;
   }
   button:hover {
     color: var(--ink);

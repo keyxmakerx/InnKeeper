@@ -16,7 +16,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, FromRequestParts, Query, State, rejection::QueryRejection},
-    http::{HeaderName, StatusCode, header, request::Parts},
+    http::{StatusCode, request::Parts},
+    response::Response,
     routing::{get, post, put},
 };
 use hmac::{Hmac, KeyInit, Mac};
@@ -31,6 +32,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    answers::Answers,
     auth::CurrentUser,
     error::ApiError,
     input::Input,
@@ -86,29 +88,35 @@ struct CatalogueQuery {
 
 async fn catalogue(
     State(state): State<AppState>,
-    _: CurrentUser,
+    answers: Answers,
     query: Result<Query<CatalogueQuery>, QueryRejection>,
-) -> Result<Json<CataloguePage>, ApiError> {
+) -> Result<Response, ApiError> {
     let since = query.ok().and_then(|query| i64::try_from(query.since).ok());
     let since = since.ok_or(ApiError(ErrorCode::BadRequest))?;
-    Ok(Json(store::catalogue(&state.db, since, MAX_PAGE).await?))
+    let answer = answers.place().await?;
+    let page: CataloguePage = store::catalogue(&state.db, since, MAX_PAGE).await?;
+    answer.json(&page)
 }
 
 async fn item(
     State(state): State<AppState>,
-    _: CurrentUser,
+    answers: Answers,
     Input(wanted): Input<LibraryId>,
-) -> Result<Json<LibraryItem>, ApiError> {
-    Ok(Json(store::item(&state.db, wanted.id).await?))
+) -> Result<Response, ApiError> {
+    let answer = answers.place().await?;
+    let item: LibraryItem = store::item(&state.db, wanted.id).await?;
+    answer.json(&item)
 }
 
 /// The type comes from the check at upload, never from the uploader.
 async fn show_picture(
     publisher: Publisher,
+    answers: Answers,
     Input(wanted): Input<LibraryId>,
-) -> Result<([(HeaderName, &'static str); 1], Vec<u8>), ApiError> {
+) -> Result<Response, ApiError> {
+    let answer = answers.place().await?;
     let (format, data) = publisher.picture(wanted.id).await?;
-    Ok(([(header::CONTENT_TYPE, format.mime())], data))
+    Ok(answer.bytes(format.mime(), data))
 }
 
 async fn report(

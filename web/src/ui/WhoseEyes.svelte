@@ -66,9 +66,8 @@
     place-items: center;
     width: 84px;
     height: 98px;
-    border-bottom: 4px solid var(--acc);
-    border-radius: 99px 99px 4px 4px;
-    background: var(--wine);
+        border-radius: 99px 99px 10px 10px;
+    background: linear-gradient(var(--wine) 45%, color-mix(in srgb, var(--acc) 70%, var(--wine)));
     color: var(--lamplight);
   }
   @media (max-width: 640px) {

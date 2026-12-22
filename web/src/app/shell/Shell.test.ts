@@ -10,6 +10,7 @@ const open = () => {
     email: "sam@inn.example",
     emailConfirmed: true,
     emailReset: true,
+    sendsEmail: true,
     notices: [],
     vault: "v",
     password: true,

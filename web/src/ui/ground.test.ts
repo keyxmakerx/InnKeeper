@@ -1,0 +1,79 @@
+import { expect, test } from "vitest";
+import { drawnFrom, type Ground, idOf, itemOf, ownOf, themeCalled, toPoint, toSpot, usualsOf } from "./ground";
+import { inside, walls } from "./map";
+import { themeOf } from "./map-themes";
+import { onTheWay } from "./walk";
+
+const zero = "00000000-0000-0000-0000-000000000000";
+const empty: Ground = { theme: { from: "", colours: [], forms: [] }, floors: [{ id: zero, name: "" }], stairs: [], spots: [], within: [], ways: [], shapes: [], things: [], sown: [], markers: [] };
+const shape = { line: false, width: 0, height: 0, name: "", colour: "", floor: zero, belongs: null };
+const known = [{ id: "piece:inn", name: "The inn" }, { id: "piece:mill", name: "The mill" }];
+
+test("a point of the stored map comes back as it was", () => {
+  for (const at of [[0, 0], [4095, 4095], [1234, 987]] as [number, number][]) expect(toPoint(toSpot(at))).toEqual(at);
+  expect(toPoint({ x: 99, y: -99 })).toEqual([4095, 0]);
+});
+
+test("a place without a spot is never drawn, and neither is who is there", () => {
+  const map = drawnFrom({ ...empty, spots: [{ place: "piece:inn", at: [2048, 2048], floor: zero }] }, known, [{ id: "ivo", name: "Ivo", place: "piece:mill" }, { id: "tam", name: "Tam", place: "piece:inn" }]);
+  expect(map.places.map((one) => one.id)).toEqual(["piece:inn"]);
+  expect(map.people.map((one) => one.id)).toEqual(["tam"]);
+  expect(map.floors).toEqual([]);
+});
+
+test("whoever is in a place inside another stands at the outer one", () => {
+  const map = drawnFrom({ ...empty, spots: [{ place: "piece:inn", at: [1, 1], floor: zero }], within: [{ place: "loose:Cellar", inside: "piece:inn" }] }, known, [{ id: "ivo", name: "Ivo", place: "loose:Cellar" }]);
+  expect(map.people[0]!.place).toBe("piece:inn");
+});
+
+test("a lake with an island is not touched on the island", () => {
+  const ring = (from: number, to: number): [number, number][] => [[from, from], [to, from], [to, to], [from, to]];
+  const [lake] = drawnFrom({ ...empty, shapes: [{ ...shape, id: "lake", ground: "water", edges: [ring(1000, 3000), ring(1800, 2200)] }] }, [], []).rooms;
+  expect(inside(lake!, toSpot([1200, 1200]))).toBe(true);
+  expect(inside(lake!, toSpot([2000, 2000]))).toBe(false);
+  expect(inside(lake!, toSpot([500, 2000]))).toBe(false);
+});
+
+test("a door leaves a gap in both rooms that touch", () => {
+  const box = (x: number): [number, number][][] => [[[x, 1000], [x + 500, 1000], [x + 500, 1500], [x, 1500]]];
+  const { rooms, scenery, indoors } = drawnFrom({ ...empty, shapes: [{ ...shape, id: "a", ground: "room", edges: box(1000) }, { ...shape, id: "b", ground: "room", edges: box(1500) }], things: [{ id: "d", thing: "door", form: "", colour: "", at: [1500, 1250], size: 100, turn: 0, floor: zero }] }, [], []);
+  expect(indoors).toBe(true);
+  expect(scenery).toEqual([]);
+  for (const room of rooms) expect(walls(room)).toHaveLength(5);
+});
+
+test("somebody walks along the way that is drawn", () => {
+  const { ways, moved } = drawnFrom({ ...empty, spots: [{ place: "piece:inn", at: [1000, 1000], floor: zero }, { place: "piece:mill", at: [2000, 2000], floor: zero }], ways: [{ from: "piece:inn", to: "piece:mill", points: [[1000, 1000], [2000, 1000], [2000, 2000]] }] }, known, []);
+  const spots = new Map(Object.entries(moved));
+  const corner = toSpot([2000, 1000]);
+  for (const [from, to] of [["piece:inn", "piece:mill"], ["piece:mill", "piece:inn"]] as const) {
+    const at = onTheWay(from, to, 0.5, spots, ways)!;
+    expect(at.x).toBeCloseTo(corner.x);
+    expect(at.y).toBeCloseTo(corner.y);
+  }
+});
+
+test("words that nobody knows mean the usual", () => {
+  expect(themeCalled("Countryside")).toBe("country");
+  expect(themeCalled("modern_city")).toBe("city");
+  expect(themeCalled("constructor")).toBe("plain");
+  expect(ownOf({ colours: [{ part: "constructor", word: "#112233" }, { part: "roof", word: "url(x)" }], forms: [{ part: "tall_plant", word: "none" }] })).toEqual({});
+  const things = [{ id: "t", thing: { own: "gone" }, form: "", colour: "javascript:1", at: [1, 1] as [number, number], size: 100, turn: 0, floor: zero }];
+  const [one] = drawnFrom({ ...empty, things }, [], []).scenery;
+  expect(one).toMatchObject({ kind: "other" });
+  expect(one!.colour).toBeUndefined();
+});
+
+test("what somebody changed about a theme survives being stored", () => {
+  const own = { colours: { roof: "#4a6fa5", land: "#ddeecc" }, tree: "palm", house: "dome" } as const;
+  expect(ownOf(usualsOf(own))).toEqual(own);
+  expect(themeOf("city", ownOf(usualsOf(own))).day.roof).toBe("#4a6fa5");
+});
+
+test("what is picked keeps its kind", () => {
+  const ground: Ground = { ...empty, spots: [{ place: "loose:Mill", at: [1, 1], floor: zero }], markers: [{ id: "m", sign: "", colour: "", note: "", at: [1, 1], floor: zero }] };
+  expect(itemOf(ground, "loose:Mill")).toEqual({ place: "loose:Mill" });
+  expect(itemOf(ground, "m")).toEqual({ marker: "m" });
+  expect(itemOf(ground, "gone")).toBeUndefined();
+  expect(idOf({ marker: "m" })).toBe("m");
+});

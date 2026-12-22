@@ -42,7 +42,7 @@
   .door {
     display: block;
     width: 100%;
-    border-radius: 80px 80px 6px 6px;
+    border-radius: 80px 80px 10px 10px;
     color: inherit;
     text-align: left;
     text-decoration: none;
@@ -55,6 +55,12 @@
   .name {
     margin-top: 8px;
     font: 700 18px/1.12 var(--head);
+  }
+  .door :global(img) {
+    transition: filter 0.3s;
+  }
+  .door:hover :global(img) {
+    filter: brightness(1.1) saturate(1.06);
   }
   .door:hover .name {
     text-decoration: underline 1px;

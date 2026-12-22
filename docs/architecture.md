@@ -198,7 +198,7 @@ parallel.
 
 - `id` is a random UUID made in the browser. `collection` is a fixed name from
   `inn-protocol` (`character`, `chat`, `message`, `persona`, `lorebook`,
-  `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`). `parent_id`
+  `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`, `map`). `parent_id`
   groups messages under a chat so they can be paged.
 - `seq` rises with each change by that user and drives sync between devices.
 - Deleting a record empties it and everything below it, pictures included, so a
@@ -267,10 +267,19 @@ not write their own `WHERE user_id`.
 
 **Large uploads.** Every route that takes more than 64 KB reads its body through
 `server/src/uploads.rs`. It finds out who the user is first, then waits up to 60
-seconds for a place, and gives the body 60 seconds to arrive. A user has two
-places. The server has 16 for raw bytes and what goes to an AI service, and 6 for
-other JSON, which takes many times its size in memory while it is read. A request to
-an AI service gives its place back before the reply begins.
+seconds for a place, and gives the body 60 seconds to arrive, as long as it is never
+silent for 15. A user has two places. The server has 16 for raw bytes and what goes to
+an AI service, and 6 for other JSON, which takes many times its size in memory while it
+is read. A request to an AI service gives its place back before the reply begins.
+
+A user's own records and their pictures have places apart from those, two for each user
+and 12 in all, so that a story is saved while replies are written. A picture may take
+three minutes. `server/tests/uploads.rs` goes through every route and fails for one that
+reads more than 64 KB without a place.
+
+**Large answers** hold a place too until the reader has them, through
+`server/src/answers.rs`: four for each user and 16 in all. A reader who takes nothing
+for a minute or two loses the rest.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
@@ -986,25 +995,36 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
-### Second version: a map of the story
+### The map of a story
 
-The owner asked for it on 2026-12-22. It shows where people are, as far as the
-user's persona knows.
+The owner asked for it on 2026-12-22. It shows the places of a story as far as
+the user's persona knows them. A story has as many maps as it needs: the inside
+of a place is a map of its own, with rooms and floors.
 
-- **Places** are the pieces of the kind "place" and the stamps of the story. A
-  stamp belongs to a place if it holds its name or one of its trigger words. One
-  that fits none can be made into a place with a tap.
-- **The picture.** The map starts as a simple sketch that the page draws itself
-  from the places and their links, without an AI. The user can put their own or
-  an AI's picture under it, and move the pins.
-- **Where someone stands** is worked out again each time from what is stored
-  with the messages, so rewinding undoes it. It is the place of the last message
-  at which both they and the persona were present, with "last seen" once the
-  story has moved on. A memory that the persona knows, such as "Mara left for
-  the harbour", may move them too, and is shown as "said to be".
-- **Never a secret.** Where someone is that only the narrator or other
-  characters know is not shown, and neither is that something is hidden. A place
-  marked as a spoiler appears once the persona has been there or heard of it.
+- **Places** are the pieces of the kind "place" and the names in the stamps of
+  the story. A name that belongs to no piece is a loose place. It becomes a
+  piece only when the user says so.
+- **Stored** are the maps in records of the kind `map` below their story: only
+  what somebody chose or drew. Where everything else lies is worked out from
+  the story's seed each time (`inn-engine`, `map/`), so a map needs no AI, no
+  wait, and looks the same on every device.
+- **Who knows a place** comes from the messages, so rewinding undoes it. Only the
+  places that the user thought of themselves have a list of their own on the
+  first map (`thought_of`), because no message names them.
+- **Changes** are steps, such as "put a room beside this one". Hands and the
+  assistant use the same steps, and they are checked in one place. A step can
+  name only what its user can see. All steps of one change are one Undo.
+- **Never a secret, and never a hint of one.** What the persona does not know is
+  left out before anything is drawn, and leaves no gap. That goes for rooms and
+  things that belong to such a place too. "Show hidden places" is the user's own
+  choice, and is off again when they leave the page.
+- **Signs** that the user puts on a map are for themselves. No AI is told.
+- **On the screen** the map draws itself from words: a theme, forms and colours
+  (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
+  list as well, without pointing at a drawing.
+- Where people are, and how they walk from place to place, comes from the
+  messages, so rewinding undoes it. It is not built yet, and neither are the map
+  in three dimensions and a picture under it.
 
 ### Second version: several people in one chat
 
@@ -1426,7 +1446,6 @@ same assistant with the open card in view.
 |---|---|
 | The points marked **[default]** | The owner |
 | Closing the tab mid-reply: the server could finish a global reply in memory and lock it to the user's public key | After the first version |
-| Licence. SillyTavern is AGPL, so its code is not copied | The owner |
 | The first ready-made image, so that nobody has to build it | The owner |
 
 Left out on purpose: replies while the user is away, credits, subscriptions paid

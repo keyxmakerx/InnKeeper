@@ -60,8 +60,10 @@
     gap: 8px;
     min-height: 44px;
     padding: 6px 18px;
-    border: 1.5px solid var(--edge);
+    border: 1.5px solid transparent;
     border-radius: var(--r);
+    background: var(--knob);
+    box-shadow: var(--low);
     color: var(--ink);
     font-weight: 600;
     line-height: 1.2;
@@ -69,13 +71,12 @@
     text-decoration: none;
   }
   .button:hover {
-    background: var(--soft);
+    background: var(--knob-over);
   }
   .button:active {
-    background: var(--line);
+    scale: 0.97;
   }
   .main {
-    border-color: transparent;
     background: var(--acc);
     color: var(--onacc);
     font-weight: 700;
@@ -83,11 +84,7 @@
   .main:hover {
     background: color-mix(in srgb, var(--acc) 88%, var(--ink));
   }
-  .main:active {
-    background: color-mix(in srgb, var(--acc) 76%, var(--ink));
-  }
   .danger {
-    border-color: currentColor;
     color: var(--bad);
   }
   .small {
@@ -97,8 +94,8 @@
     font-size: 14px;
   }
   .button:disabled {
-    border-color: var(--line);
     background: var(--soft);
+    box-shadow: none;
     color: var(--mut);
     cursor: not-allowed;
   }
