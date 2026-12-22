@@ -73,7 +73,8 @@
     U+2C60-2C7F, U+A720-A7FF;
 }
 
-:root {
+:root,
+.darkroom {
   color-scheme: light dark;
 
   /* Surfaces */
@@ -131,63 +132,88 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 }
+/* Stays dark in light rooms, because it stands on a picture. The colours are
+   set again on it, since for older browsers the build turns `light-dark()` into
+   something that is worked out where a colour is set, not where it is used. */
+.darkroom {
+  color-scheme: dark;
+}
 
 /* A scene's colour, which buttons and links inside it follow. */
 :root,
-.tint-orange {
+.darkroom,
+.tint-orange,
+.tint-orange .darkroom {
   --acc: var(--orange);
 }
-.tint-gray {
+.tint-gray,
+.tint-gray .darkroom {
   --acc: var(--gray);
 }
-.tint-red {
+.tint-red,
+.tint-red .darkroom {
   --acc: var(--red);
 }
-.tint-gold {
+.tint-gold,
+.tint-gold .darkroom {
   --acc: var(--gold);
 }
-.tint-green {
+.tint-green,
+.tint-green .darkroom {
   --acc: var(--green);
 }
-.tint-teal {
+.tint-teal,
+.tint-teal .darkroom {
   --acc: var(--teal);
 }
-.tint-blue {
+.tint-blue,
+.tint-blue .darkroom {
   --acc: var(--blue);
 }
-.tint-purple {
+.tint-purple,
+.tint-purple .darkroom {
   --acc: var(--purple);
 }
-.tint-pink {
+.tint-pink,
+.tint-pink .darkroom {
   --acc: var(--pink);
 }
 
 /* One character's colour: their name, doorway and speech. */
-.voice-gray {
+.voice-gray,
+.voice-gray .darkroom {
   --voice: var(--gray);
 }
-.voice-red {
+.voice-red,
+.voice-red .darkroom {
   --voice: var(--red);
 }
-.voice-orange {
+.voice-orange,
+.voice-orange .darkroom {
   --voice: var(--orange);
 }
-.voice-gold {
+.voice-gold,
+.voice-gold .darkroom {
   --voice: var(--gold);
 }
-.voice-green {
+.voice-green,
+.voice-green .darkroom {
   --voice: var(--green);
 }
-.voice-teal {
+.voice-teal,
+.voice-teal .darkroom {
   --voice: var(--teal);
 }
-.voice-blue {
+.voice-blue,
+.voice-blue .darkroom {
   --voice: var(--blue);
 }
-.voice-purple {
+.voice-purple,
+.voice-purple .darkroom {
   --voice: var(--purple);
 }
-.voice-pink {
+.voice-pink,
+.voice-pink .darkroom {
   --voice: var(--pink);
 }
 

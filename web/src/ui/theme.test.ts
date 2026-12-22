@@ -62,8 +62,8 @@ describe("readable text", () => {
   });
 
   test.each(accents)("%s has its classes", (accent) => {
-    expect(css).toContain(`.${tintClass(accent)} {\n  --acc: var(--${accent});`);
-    expect(css).toContain(`.${voiceClass(accent)} {\n  --voice: var(--${accent});`);
+    expect(css).toContain(`.${tintClass(accent)},\n.${tintClass(accent)} .darkroom {\n  --acc: var(--${accent});`);
+    expect(css).toContain(`.${voiceClass(accent)},\n.${voiceClass(accent)} .darkroom {\n  --voice: var(--${accent});`);
   });
 });
 

@@ -585,3 +585,12 @@ test("on a phone the Ledger goes from everyone to one page and back", async ({ p
   await back.press("Enter");
   await expect(pell).toBeFocused();
 });
+
+test("in the light theme, what stands on a picture keeps its light colours", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page, "/#play-long");
+  const letter = page.locator("[data-initial]").first();
+  await expect(letter).toHaveCSS("color", "rgb(201, 188, 192)");
+  await readBack(page);
+  await expect(letter).toHaveCSS("color", "rgb(201, 188, 192)");
+});

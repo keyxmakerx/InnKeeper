@@ -25,7 +25,7 @@
 </script>
 
 <!-- The top of a story's page. Changed where it stands, like everything below. -->
-<section aria-label="Front page" data-part="front">
+<section class="darkroom" aria-label="Front page" data-part="front">
   {#if src}<img {src} alt="" />{/if}
   <div class="over">
     <div class="change"><Button small icon="edit" onclick={onpicture}>Change picture</Button></div>
@@ -61,7 +61,6 @@
     overflow: hidden;
     background: var(--wine);
     color: var(--ink);
-    color-scheme: dark;
   }
   img {
     position: absolute;

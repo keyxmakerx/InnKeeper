@@ -10,6 +10,8 @@ part on one page at http://localhost:5176.
 - Give the part of a page that belongs to a scene a tint class (`tintClass`), and
   anything about one character a voice class (`voiceClass`). Then use `--acc` and
   `--voice`.
+- What stands on a picture stays dark in the light theme: give it the class
+  `darkroom`, not only `color-scheme`.
 - Below 640px wide is a phone.
 - Characters are shown in arches and scenes in rectangles. A character's model is
   always visible beside its name.
