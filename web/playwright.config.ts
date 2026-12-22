@@ -6,9 +6,28 @@ const server = {
   timeout: 300_000,
 };
 
+/** The code that `e2e/servers.ts` sets each server up with. */
+const known = { INNKEEPER_SETUP_CODE: "seven brass kettles" };
+
+/** New servers at each run, for the tests that set one up. */
+const newServer = (port: number, data: string) => ({
+  ...server,
+  command: `rm -rf ${data} && ${server.command}`,
+  url: `http://localhost:${port}/api/health`,
+  env: {
+    INNKEEPER_BIND: `127.0.0.1:${port}`,
+    INNKEEPER_DATA_DIR: data,
+    ...known,
+    INNKEEPER_WEB_DIR: "web/dist",
+  },
+});
+
 /** Runs against the real server and the built pages, content policy included. */
 export default defineConfig({
   testDir: "e2e",
+  globalSetup: "./e2e/servers.ts",
+  // GitHub's machines can take three times as long, above all for the accessibility checks.
+  timeout: process.env.CI ? 90_000 : 30_000,
   use: {
     baseURL: "http://localhost:8080",
     // Set CHROMIUM_PATH to use a browser that is already installed.
@@ -18,7 +37,7 @@ export default defineConfig({
     {
       ...server,
       url: "http://localhost:8080/api/health",
-      env: { INNKEEPER_DATA_DIR: "target/e2e-data", INNKEEPER_WEB_DIR: "web/dist" },
+      env: { INNKEEPER_DATA_DIR: "target/e2e-data", ...known, INNKEEPER_WEB_DIR: "web/dist" },
     },
     {
       // The app once more: an inn has one mail server, and the admin test sets up the other's.
@@ -28,6 +47,7 @@ export default defineConfig({
         INNKEEPER_BIND: "127.0.0.1:8097",
         INNKEEPER_ORIGIN: "http://localhost:8097",
         INNKEEPER_DATA_DIR: "target/e2e-email-data",
+        ...known,
         INNKEEPER_WEB_DIR: "web/dist",
       },
     },
@@ -40,6 +60,7 @@ export default defineConfig({
         INNKEEPER_BIND: "127.0.0.1:8090",
         INNKEEPER_ORIGIN: "http://localhost:8090",
         INNKEEPER_DATA_DIR: "target/e2e-vault-data",
+        ...known,
         INNKEEPER_WEB_DIR: "target/e2e-vault-web",
       },
     },
@@ -52,6 +73,7 @@ export default defineConfig({
         INNKEEPER_BIND: "127.0.0.1:8091",
         INNKEEPER_ORIGIN: "http://localhost:8091",
         INNKEEPER_DATA_DIR: "target/e2e-gallery-data",
+        ...known,
         INNKEEPER_WEB_DIR: "target/e2e-gallery-web",
       },
     },
@@ -64,6 +86,7 @@ export default defineConfig({
         INNKEEPER_BIND: "127.0.0.1:8092",
         INNKEEPER_ORIGIN: "http://localhost:8092",
         INNKEEPER_DATA_DIR: "target/e2e-ai-data",
+        ...known,
         INNKEEPER_WEB_DIR: "target/e2e-ai-web",
       },
     },
@@ -76,6 +99,7 @@ export default defineConfig({
         INNKEEPER_BIND: "127.0.0.1:8093",
         INNKEEPER_ORIGIN: "http://localhost:8093",
         INNKEEPER_DATA_DIR: "target/e2e-records-data",
+        ...known,
         INNKEEPER_WEB_DIR: "target/e2e-data-web",
       },
     },
@@ -88,6 +112,7 @@ export default defineConfig({
         INNKEEPER_BIND: "127.0.0.1:8094",
         INNKEEPER_ORIGIN: "http://localhost:8094",
         INNKEEPER_DATA_DIR: "target/e2e-story-data",
+        ...known,
         INNKEEPER_WEB_DIR: "target/e2e-story-web",
       },
     },
@@ -100,8 +125,11 @@ export default defineConfig({
         INNKEEPER_BIND: "127.0.0.1:8095",
         INNKEEPER_ORIGIN: "http://localhost:8095",
         INNKEEPER_DATA_DIR: "target/e2e-chat-data",
+        ...known,
         INNKEEPER_WEB_DIR: "target/e2e-chat-web",
       },
     },
+    newServer(8098, "target/e2e-new-data"),
+    newServer(8099, "target/e2e-restored-data"),
   ],
 });

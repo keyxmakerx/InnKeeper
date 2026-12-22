@@ -24,6 +24,7 @@ mod password;
 mod reset;
 pub(crate) mod second;
 pub mod sessions;
+pub mod setup;
 mod ticket;
 mod token;
 mod totp;

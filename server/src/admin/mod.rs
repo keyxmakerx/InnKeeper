@@ -3,6 +3,7 @@
 //! a `CurrentUser`.
 
 mod allowances;
+mod backups;
 mod director;
 mod people;
 mod reports;
@@ -13,14 +14,21 @@ use axum::{
     routing::{any, get},
 };
 
+use inn_protocol::SetupState;
+
 use crate::{AppState, api_not_found, auth, health, mail};
 
 /// Routes below `/admin/api`.
 pub fn api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
+        .merge(auth::setup::state(SetupState {
+            done: true,
+            at: None,
+        }))
         .nest("/auth", auth::admin::api())
         .merge(allowances::api())
+        .merge(backups::api())
         .merge(director::api())
         .merge(people::api())
         .merge(reports::api())
