@@ -60,6 +60,7 @@
     { id: "join", title: "Being invited", about: "What you agree to, whom you bring, and the code you compare.", at: "stories", src: things[14]!.src! },
     { id: "together", title: "Playing together", about: "Who is here, who is writing. Tap the people at the top.", at: "stories", src: faces.tam.src, tall: true, full: true },
     { id: "together-covered", title: "A scene you weren’t in", about: "Covered for the suspense. A tap opens it.", at: "stories", src: faces.ivo.src, tall: true, full: true },
+    { id: "together-apart", title: "When the group splits up", about: "Juno took everybody along. Tap “Stay here” and see what happens.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-away", title: "When the host is away", about: "You can go on writing. The characters wait.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-left", title: "After somebody has left", about: "Writing opens again once the host is back.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-asks", title: "When the host picks another AI", about: "It reads nothing of the story until everybody said yes.", at: "stories", src: faces.maren.src, tall: true, full: true },

@@ -3,7 +3,7 @@ import { expectAccessible, open, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8091" });
 
-const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent", "ledger", "clothes", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-away", "together-left", "together-asks", "together-host",
+const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent", "ledger", "clothes", "uses", "invite", "join", "ended", "moving", "together", "together-covered", "together-apart", "together-away", "together-left", "together-asks", "together-host",
   "map-drawn", "map-solid", "map-picture", "map-change", "map-paint", "map-floors", "map-floors-solid", "map-desert", "map-city", "map-world", "map-everyone"];
 const go = (page: Page, screen: string) => open(page, `/?screens#${screen}`);
 
@@ -408,5 +408,32 @@ test("a scene you were not in stays covered until you open it", async ({ page })
   await expect(secret).toHaveCount(0);
   await page.getByRole("button", { name: /^(Open|Uncover|Read)/ }).first().click();
   await expect(secret.first()).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("whoever stays is told that something happened elsewhere, in one line", async ({ page }) => {
+  await go(page, "together-apart");
+  await expect(page.getByText("You went along to the harbour.")).toBeVisible();
+  await page.getByRole("button", { name: "Stay here" }).click();
+  await expect(page.getByText("Tam leaves.")).toBeVisible();
+  const later = page.getByRole("button", { name: /^(Later|Next)/ }).first();
+  await expect(later).toBeEnabled();
+  await later.click();
+  await expect(page.getByText("Elsewhere, 3 messages")).toBeVisible();
+  await expect(page.getByText("This rope was cut")).toHaveCount(0);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Read it anyway" }).click();
+  await expect(page.getByText("This rope was cut")).toBeVisible();
+});
+
+test("the tag says that everyone comes along, until somebody is taken off it", async ({ page }) => {
+  await go(page, "moving");
+  await page.getByRole("button", { name: /Lantern/ }).first().click();
+  await page.getByRole("dialog", { name: "Here" }).getByRole("button", { name: /harbour/i }).first().click();
+  const tag = page.getByRole("status").filter({ hasText: "Going to the harbour" });
+  await expect(tag).toHaveText(/with everyone$/);
+  await page.getByRole("button", { name: "Tam comes along" }).click();
+  await expect(tag).toContainText("with Wren");
+  await expect(tag).toContainText("won’t read this");
   await expectAccessible(page);
 });
