@@ -120,6 +120,7 @@ pub enum StoryPart {
     Instructions,
     Message,
     Ledger,
+    Memory,
     Settings,
     Nudges,
 }
@@ -334,7 +335,11 @@ impl Meter {
         if kept.expose().is_empty() {
             return Ok(());
         }
-        self.add(serde_json::to_string(kept).map_or(usize::MAX / 2, |json| json.len()))
+        self.json(kept)
+    }
+
+    fn json(&mut self, value: &impl Serialize) -> Checked {
+        self.add(serde_json::to_string(value).map_or(usize::MAX / 2, |json| json.len()))
     }
 }
 
@@ -404,6 +409,8 @@ impl Piece {
             meter.text(StoryPart::Examples, &voice.examples, STORY_LIMITS.text)?;
             percent(StoryPart::Openings, voice.talkativeness)?;
             count(StoryPart::Books, voice.books.len(), STORY_LIMITS.books)?;
+            voice.ledger.check()?;
+            meter.json(&voice.ledger)?;
             let openings = &voice.openings;
             count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
             unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;

@@ -142,8 +142,8 @@ impl Ledger {
                 }
                 let key = Key::from(&line.line);
                 let known = others.iter().zip(&views).filter(|(_, view)| {
-                    let now = view.get(&key).and_then(|known| known.now.as_ref());
-                    now.is_some_and(|now| *now.expose() == line.now)
+                    let known = view.get(&key);
+                    known.is_some_and(|known| known.now.to_string() == line.now)
                 });
                 let known: Vec<String> = known
                     .map(|(other, _)| plain(&one_line(&other.name, LONGEST_NAME)))

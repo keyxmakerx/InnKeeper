@@ -14,7 +14,7 @@ use sqlx::{Row, SqliteConnection, SqliteExecutor, SqlitePool, sqlite::SqliteRow}
 use uuid::Uuid;
 
 use super::{MAX_RECORD, bad_request, check_sealed};
-use crate::{AppState, auth::CurrentUser, error::ApiError};
+use crate::{AppState, auth::CurrentUser, error::ApiError, storage};
 
 /// A page stops early once its records add up to this many bytes.
 const MAX_PAGE_BYTES: usize = 4 << 20;
@@ -132,7 +132,7 @@ impl Store {
         // `seq`. Dropping the transaction on an error undoes it.
         let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
         let mut seq = self.latest(&mut *tx).await?;
-        let used = self.used(&mut tx).await?;
+        let used = storage::used(&mut tx, self.user).await?;
         for write in writes {
             seq += 1;
             self.write_one(&mut tx, write, seq).await?;
@@ -140,32 +140,13 @@ impl Store {
                 seq += self.delete_below(&mut tx, write.id, seq).await?;
             }
         }
-        self.check_room(&mut tx, used).await?;
+        storage::check_room(&mut tx, self.user, used, self.limit).await?;
         tx.commit().await?;
         Ok(())
     }
 
     async fn latest(&self, db: impl SqliteExecutor<'_>) -> Result<i64, ApiError> {
         latest(db, self.user).await
-    }
-
-    async fn used(&self, db: &mut SqliteConnection) -> Result<i64, ApiError> {
-        Ok(
-            sqlx::query_scalar("SELECT bytes FROM storage WHERE user_id = ?1")
-                .bind(self.user)
-                .fetch_optional(db)
-                .await?
-                .unwrap_or(0),
-        )
-    }
-
-    /// Refuses a change that ends above the limit, unless it freed space.
-    async fn check_room(&self, db: &mut SqliteConnection, before: i64) -> Result<(), ApiError> {
-        let after = self.used(db).await?;
-        if after > before && after as u64 > self.limit {
-            return Err(ApiError(ErrorCode::StorageFull));
-        }
-        Ok(())
     }
 
     async fn write_one(
@@ -297,7 +278,7 @@ impl Store {
             Some((_, true)) => return Err(ApiError(ErrorCode::Conflict)),
             None => return Err(ApiError(ErrorCode::NotFound)),
         }
-        let used = self.used(&mut tx).await?;
+        let used = storage::used(&mut tx, self.user).await?;
         let done = sqlx::query(
             "INSERT INTO blobs (user_id, id, record_id, data) VALUES (?1, ?2, ?3, ?4) \
              ON CONFLICT DO NOTHING",
@@ -308,7 +289,7 @@ impl Store {
         .bind(data)
         .execute(&mut *tx)
         .await?;
-        self.check_room(&mut tx, used).await?;
+        storage::check_room(&mut tx, self.user, used, self.limit).await?;
         tx.commit().await?;
         if done.rows_affected() == 1 || self.get_blob(id).await? == data {
             Ok(())
@@ -401,6 +382,7 @@ fn name(collection: Collection) -> &'static str {
         Collection::Memory => "memory",
         Collection::Scene => "scene",
         Collection::Kind => "kind",
+        Collection::Share => "share",
     }
 }
 

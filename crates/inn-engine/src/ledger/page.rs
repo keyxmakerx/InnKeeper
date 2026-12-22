@@ -1,10 +1,11 @@
 //! Works out what is true now, for one reader.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use inn_protocol::{
-    Kept, LEDGER_LIMITS, LedgerChange, LedgerLine, LedgerNotes, Private, Stamp, StoryPart,
-    StoryProblem,
+    Kept, LEDGER_LIMITS, LedgerChange, LedgerLine, LedgerNotes, LedgerNumber, LedgerValue, Private,
+    Stamp, StoryPart, StoryProblem, Worn,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -43,7 +44,9 @@ pub struct LedgerPage {
 #[ts(export, export_to = "../engine/types/")]
 pub struct PageLine {
     pub line: LedgerLine,
+    /// A number reads "30 of 50" here.
     pub now: String,
+    pub number: Option<LedgerNumber>,
     /// The position of the message that it comes from.
     pub at: usize,
     pub secret: bool,
@@ -105,9 +108,58 @@ impl Key {
     }
 }
 
+/// What a line says, with the sums done.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Now<'a> {
+    Words(&'a str),
+    Number(LedgerNumber),
+}
+
+impl fmt::Display for Now<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Words(words) => f.write_str(words),
+            Self::Number(LedgerNumber { now, most }) => write!(f, "{now} of {most}"),
+        }
+    }
+}
+
+impl From<Now<'_>> for LedgerValue {
+    fn from(now: Now) -> Self {
+        match now {
+            Now::Words(words) => words.into(),
+            Now::Number(number) => Self::Number(number),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Entry<'a> {
+    /// The position of the message that it comes from.
+    pub at: usize,
+    pub change: &'a LedgerChange,
+    pub now: Now<'a>,
+    /// It holds since before the first message.
+    pub from_start: bool,
+}
+
+impl Entry<'_> {
+    /// Whoever is there when somebody is can see it, unless it is secret.
+    pub fn is_seen_on_meeting(&self) -> bool {
+        self.from_start || self.number().is_some()
+    }
+
+    pub fn number(&self) -> Option<LedgerNumber> {
+        match self.now {
+            Now::Number(number) => Some(number),
+            Now::Words(_) => None,
+        }
+    }
+}
+
 /// The lines that one reader knows of one character.
 #[derive(Clone, Default)]
-pub(super) struct Known<'a>(BTreeMap<Key, (usize, &'a LedgerChange)>);
+pub(super) struct Known<'a>(BTreeMap<Key, Entry<'a>>);
 
 /// The lines of one character that are secret, or were when they ended.
 #[derive(Clone, Default)]
@@ -155,10 +207,57 @@ pub(super) fn learns(
 impl<'a> Known<'a> {
     pub fn apply(&mut self, at: usize, change: &'a LedgerChange) {
         let key = Key::from(&change.line);
-        if change.now.is_some() {
-            self.0.insert(key, (at, change));
-        } else {
-            self.end(&key);
+        let now = match &change.now {
+            Some(LedgerValue::Words(words)) => Now::Words(words.expose()),
+            Some(LedgerValue::Number(number)) => Now::Number(*number),
+            Some(LedgerValue::Step(step)) => {
+                // Whoever does not know the number learns nothing from the step.
+                let Some(LedgerNumber { now, most }) = self.get(&key).and_then(Entry::number)
+                else {
+                    return;
+                };
+                let now = now.saturating_add_signed(step.by).min(most);
+                Now::Number(LedgerNumber { now, most })
+            }
+            None => return self.end(&key),
+        };
+        let from_start = false;
+        self.0.insert(
+            key,
+            Entry {
+                at,
+                change,
+                now,
+                from_start,
+            },
+        );
+    }
+
+    /// What `whose` brought into the story. `at` is the first message that they
+    /// were there for.
+    fn start(&mut self, at: usize, change: &'a LedgerChange) {
+        self.apply(at, change);
+        if let Some(entry) = self.0.get_mut(&Key::from(&change.line)) {
+            entry.from_start = true;
+        }
+    }
+
+    /// Whoever meets somebody sees what they brought along.
+    fn meet(&mut self, at: usize, truth: &Known<'a>, secrets: &Secrets) {
+        for (key, entry) in &truth.0 {
+            if entry.from_start && !secrets.has(key) && !self.0.contains_key(key) {
+                self.0.insert(key.clone(), Entry { at, ..*entry });
+            }
+        }
+    }
+
+    /// An open number is seen by whoever is there, as a wound is. So nobody goes on
+    /// counting from a number that changed while they were away.
+    fn see_numbers(&mut self, at: usize, truth: &Known<'a>, secrets: &Secrets) {
+        for (key, entry) in &truth.0 {
+            if entry.number().is_some() && !secrets.has(key) {
+                self.0.insert(key.clone(), Entry { at, ..*entry });
+            }
         }
     }
 
@@ -166,12 +265,12 @@ impl<'a> Known<'a> {
         self.0.retain(|known, _| !key.covers(known));
     }
 
-    pub fn get(&self, key: &Key) -> Option<&'a LedgerChange> {
-        self.0.get(key).map(|(_, change)| *change)
+    pub fn get(&self, key: &Key) -> Option<&Entry<'a>> {
+        self.0.get(key)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&Key, usize, &'a LedgerChange)> {
-        self.0.iter().map(|(key, (at, change))| (key, *at, *change))
+    pub fn iter(&self) -> impl Iterator<Item = (&Key, &Entry<'a>)> {
+        self.0.iter()
     }
 
     /// Whether anything stands on the page that a rule about `key` is for.
@@ -232,9 +331,35 @@ impl Ledger {
     ) -> (Vec<Known<'_>>, Secrets) {
         let mut views = vec![Known::default(); readers.len()];
         let mut secrets = Secrets::default();
+        let mut truth = Known::default();
+        let were_there = |message: &LedgerMessage| message.is_story() && message.was_there(whose);
+        let first = self.messages.iter().position(were_there).unwrap_or(0);
+        for change in self.settings.starts.iter().filter(|one| one.whose == whose) {
+            secrets.next(change);
+            truth.start(first, change);
+            for (reader, view) in readers.iter().zip(&mut views) {
+                let knows = match reader {
+                    LedgerReader::Narrator => true,
+                    LedgerReader::Character(id) => *id == whose,
+                };
+                if knows {
+                    view.start(first, change);
+                }
+            }
+        }
         for (at, message) in self.messages[..end].iter().enumerate() {
+            let meets = |reader: &LedgerReader| {
+                let there = matches!(reader, LedgerReader::Character(id) if message.was_there(*id));
+                there && were_there(message)
+            };
+            for (reader, view) in readers.iter().zip(&mut views) {
+                if meets(reader) {
+                    view.meet(at, &truth, &secrets);
+                }
+            }
             for change in message.changes().filter(|change| change.whose == whose) {
                 let is_secret = secrets.next(change);
+                truth.apply(at, change);
                 for (reader, view) in readers.iter().zip(&mut views) {
                     if learns(*reader, message, whose, is_secret) {
                         view.apply(at, change);
@@ -242,6 +367,11 @@ impl Ledger {
                         // The user takes it from everyone who had seen it.
                         view.end(&Key::from(&change.line));
                     }
+                }
+            }
+            for (reader, view) in readers.iter().zip(&mut views) {
+                if meets(reader) {
+                    view.see_numbers(at, &truth, &secrets);
                 }
             }
         }
@@ -308,38 +438,71 @@ impl Ledger {
             let at = self.messages.iter().position(|m| m.id == seen)?;
             self.known(whose, &[reader], at + 1).0.pop()
         });
-        let fresh = |key: &Key, change: &LedgerChange| {
+        let fresh = |key: &Key, entry: &Entry| {
             // The user knows what they wrote.
-            let looked = looked.as_ref().filter(|_| !change.by_hand)?;
+            let looked = looked.as_ref().filter(|_| !entry.change.by_hand)?;
             match looked.get(key) {
                 None => Some((LedgerFresh::New, None)),
-                Some(old) if old.now == change.now => None,
-                Some(old) => {
-                    let was = old.now.as_ref().map(|now| now.expose().clone());
-                    Some((LedgerFresh::Changed, was))
-                }
+                Some(old) if old.now == entry.now => None,
+                Some(old) => Some((LedgerFresh::Changed, Some(old.now.to_string()))),
             }
         };
-        let lines = known.map(|(key, at, change)| PageLine {
-            line: change.line.clone(),
-            now: change
-                .now
-                .as_ref()
-                .map(|now| now.expose().clone())
-                .unwrap_or_default(),
-            at,
+        let lines = known.map(|(key, entry)| PageLine {
+            line: entry.change.line.clone(),
+            now: entry.now.to_string(),
+            number: entry.number(),
+            at: entry.at,
             secret: own && secrets.has(key),
-            by_hand: change.by_hand,
+            by_hand: entry.change.by_hand,
             locked: self.is_locked(whose, key),
-            last_seen: !own && at < together,
-            fresh: fresh(key, change).map(|(fresh, _)| fresh),
-            was: fresh(key, change).and_then(|(_, was)| was),
+            last_seen: !own && entry.at < together,
+            fresh: fresh(key, entry).map(|(fresh, _)| fresh),
+            was: fresh(key, entry).and_then(|(_, was)| was),
         });
         LedgerPage {
             lines: lines.collect(),
             last_seen,
             place: place.cloned(),
         }
+    }
+
+    /// The user puts an outfit on somebody. What else they wear comes off, but
+    /// not what is secret, since nobody sees it. Store the notes it returns in the
+    /// messages they name.
+    pub fn wear(&mut self, whose: Uuid, outfit: &[Worn]) -> Result<Vec<Noted>, StoryProblem> {
+        let narrator = [LedgerReader::Narrator];
+        let (views, secrets) = self.known(whose, &narrator, self.messages.len());
+        let wanted: BTreeSet<Key> = outfit
+            .iter()
+            .map(|worn| Key::from(&LedgerLine::Piece(worn.name.clone())))
+            .collect();
+        let known = views.iter().flat_map(Known::iter);
+        let off: Vec<LedgerLine> = known
+            .filter(|(key, _)| matches!(key, Key::Piece(_)))
+            .filter(|(key, _)| !secrets.has(key) && !wanted.contains(key))
+            .map(|(_, entry)| entry.change.line.clone())
+            .collect();
+        let off = off.into_iter().map(|line| (line, None));
+        let on = outfit.iter().map(|worn| {
+            let state = LedgerValue::Words(worn.state.clone());
+            (LedgerLine::Piece(worn.name.clone()), Some(state))
+        });
+        // All of it or nothing.
+        let before = self.messages.clone();
+        let mut noted: Vec<Noted> = Vec::new();
+        for (line, now) in off.chain(on) {
+            match self.write(whose, &line, now, None) {
+                Ok(written) => {
+                    noted.retain(|old| written.iter().all(|new| new.message != old.message));
+                    noted.extend(written);
+                }
+                Err(problem) => {
+                    self.messages = before;
+                    return Err(problem);
+                }
+            }
+        }
+        Ok(noted)
     }
 
     /// The user writes, corrects or ends a line. Store the notes it returns in
@@ -360,7 +523,7 @@ impl Ledger {
         &mut self,
         whose: Uuid,
         line: &LedgerLine,
-        now: Option<&str>,
+        now: Option<LedgerValue>,
         secret: Option<bool>,
     ) -> Result<Vec<Noted>, StoryProblem> {
         let clean = |text: &str| Private::new(one_line(text, usize::MAX));
@@ -370,7 +533,10 @@ impl Ledger {
             other => other.clone(),
         };
         let key = Key::from(&line);
-        let now = now.map(clean);
+        let now = now.map(|now| match now {
+            LedgerValue::Words(words) => LedgerValue::Words(clean(words.expose())),
+            number => number,
+        });
         let narrator = [LedgerReader::Narrator];
         let (views, secrets) = self.known(whose, &narrator, self.messages.len());
         let everything = views.into_iter().next().unwrap_or_default();
@@ -404,17 +570,20 @@ impl Ledger {
         // A line becomes secret where it was written, not only in the newest message,
         // which the user may have written again. Others can still hold an older
         // value even if the AI made it secret since.
-        let old = everything.0.get(&key).filter(|(_, old)| {
-            let is_done = old.by_hand && old.is_secret() || key == Key::Feeling;
+        let old = everything.get(&key).filter(|old| {
+            let is_done = old.change.by_hand && old.change.is_secret() || key == Key::Feeling;
             secret && change.now.is_some() && !is_done
         });
-        if let Some((from, old)) = old.filter(|(from, _)| *from != at) {
+        if let Some(old) = old.filter(|old| old.at != at) {
             changes.push((
-                *from,
+                old.at,
                 LedgerChange {
+                    whose,
+                    line: old.change.line.clone(),
+                    // The sum, because a step counts from what is no longer seen.
+                    now: Some(old.now.into()),
                     secret,
                     by_hand: true,
-                    ..(*old).clone()
                 },
             ));
         }

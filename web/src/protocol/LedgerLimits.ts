@@ -17,10 +17,22 @@ pieces: number,
  */
 name: number, value: number, 
 /**
+ * The most that a number can be.
+ */
+number: number, 
+/**
  * Changes in one message.
  */
 changes: number, 
 /**
  * Locked and removed lines in one roleplay.
  */
-kept: number, };
+kept: number, 
+/**
+ * Lines in one roleplay that hold from the start.
+ */
+starts: number, 
+/**
+ * Outfits of one character.
+ */
+outfits: number, };

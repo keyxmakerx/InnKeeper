@@ -1,12 +1,16 @@
 //! What is remembered on one branch, and what still has to be read.
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
-use inn_protocol::Stamp;
+use inn_protocol::{MemoryMark, Stamp};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use super::book::{Book, Kind, MessageRef, Note, Run, Wording};
+use super::choose::Viewer;
+use super::request::Limits;
 use crate::private_debug;
 
 /// The messages from the start of the chat to the one on screen, in order.
@@ -45,8 +49,9 @@ impl<'a> Branch<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
+#[ts(export, rename = "MemorySettings", export_to = "../engine/types/")]
 pub struct Settings {
     pub on: bool,
     /// Messages per round.
@@ -66,36 +71,16 @@ impl Default for Settings {
     }
 }
 
-/// Why a message is worth remembering, chosen by the user or by the small AI
-/// that directs the scene. It is a hint: the next request carries every message
-/// all the same, and a mark says nothing about who knows something.
-///
-/// Store it with the version of the message it was made on, so that an edit or
-/// a rewind removes it. A message that was read already is not read again
-/// because of a mark. For that there is [`Book::read_again`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Mark {
-    Promise,
-    Decision,
-    SecretOut,
-    Hurt,
-    Feelings,
-    Item,
-    /// The scene has come to rest, which makes this a good message to end a
-    /// round on. It does not start one.
-    Rest,
-    /// The user gave no reason, or it is one from a newer version of the app.
-    #[serde(other)]
-    Other,
-}
-
 /// What [`View::due`] needs to know about a message, besides its place.
 #[derive(Clone, Copy, Default)]
 pub struct Cue<'a> {
     /// Ids of everyone who was there.
     pub present: &'a [String],
-    pub mark: Option<Mark>,
+    /// It is a hint: the next request carries every message all the same, and a
+    /// mark says nothing about who knows something. A message that was read
+    /// already is not read again because of one. For that there is
+    /// [`super::Book::read_again`].
+    pub mark: Option<MemoryMark>,
     /// Nothing in it is for remembering, as with an out of character message.
     pub skipped: bool,
 }
@@ -105,16 +90,28 @@ pub struct Cue<'a> {
 pub struct Version<'a> {
     pub kind: Kind,
     /// The user's wording if they edited this version.
-    pub wording: &'a Wording,
+    /// Known to those the user says.
+    pub wording: Cow<'a, Wording>,
     /// `None` for a memory the user wrote.
     pub run: Option<&'a str>,
     pub edited: bool,
     pub undone: bool,
     /// It adds to the older wordings instead of replacing them.
     pub apart: bool,
+    /// It was made from an older wording that no longer counts, because a message
+    /// was edited or the change undone. So it may be out of date. Having its run
+    /// read again settles that.
+    pub doubtful: bool,
+    /// It was made from an older wording that came from a message which is hidden
+    /// or deleted now. So nobody is told it and no AI is shown it, until its run
+    /// is read again. The screen should say so.
+    pub withheld: bool,
+    replaces: Option<&'a str>,
+    whole: bool,
     /// When and where it begins, and where it ends if that differs.
     pub stamps: &'a [Stamp],
     claimed: &'a [String],
+    forgotten: &'a [String],
     pub(super) messages: &'a [MessageRef],
     pub(super) sources: &'a [usize],
     pub(super) level: u8,
@@ -143,20 +140,29 @@ impl<'a> Version<'a> {
         sources.filter_map(|at| Some(messages.get(*at)?.id.as_str()))
     }
 
+    /// Whether it counts: neither undone nor withheld.
+    pub(super) fn stands(&self) -> bool {
+        !self.undone && !self.withheld
+    }
+
     /// Ids of those the AI says know this, although they were not there. The
     /// user can agree or not with [`Book::tell`]. The AI only gives names, so
     /// one may belong to a place or a thing. Offer only characters.
     pub fn claimed(&self) -> impl Iterator<Item = &'a str> {
         let known_by = &self.wording.known_by;
-        let claimed = self.claimed.iter().map(String::as_str);
+        // The user has said no already.
+        let open = self.claimed.iter();
+        let open = open.filter(|who| !self.forgotten.contains(who));
+        let claimed = open.map(String::as_str);
         claimed.filter(|who| !known_by.include(who))
     }
 }
 
 impl<'a> Remembered<'a> {
-    /// The newest wording. `None` if every version was undone.
+    /// The newest wording that counts. `None` if every version was undone or is
+    /// withheld.
     pub fn current(&self) -> Option<&Version<'a>> {
-        self.versions.iter().rev().find(|version| !version.undone)
+        self.versions.iter().rev().find(|version| version.stands())
     }
 
     /// The wordings to tell someone, oldest first: the newest they know, and
@@ -165,7 +171,7 @@ impl<'a> Remembered<'a> {
         const MOST: usize = 5;
         let mut told: Vec<&Version> = Vec::new();
         for version in self.versions.iter().rev() {
-            if version.undone || !knows(version) {
+            if !version.stands() || !knows(version) {
                 continue;
             }
             let repeats = |newer: &&Version| newer.wording.text == version.wording.text;
@@ -186,7 +192,7 @@ impl<'a> Remembered<'a> {
         self.versions
             .iter()
             .rev()
-            .find(|version| !version.undone && version.wording.known_by.include(who))
+            .find(|version| version.stands() && version.wording.known_by.include(who))
     }
 }
 
@@ -210,8 +216,13 @@ pub struct View<'a> {
     pub(super) branch: &'a Branch<'a>,
     /// Runs that belong here, oldest first, and whether they count in full.
     pub(super) runs: Vec<(&'a str, bool)>,
+    /// Where each of the runs ends.
+    ends: Vec<usize>,
     /// What each condensed summary was made from, also for those not shown.
     parts: HashMap<&'a str, &'a [String]>,
+    /// The condensed ones that were made for a character who missed part of the
+    /// story.
+    sides: HashSet<&'a str>,
     /// Parts of the branch already read, in order.
     read: Vec<Range<usize>>,
 }
@@ -248,15 +259,20 @@ impl Book {
                 locked: note.locked,
                 versions: vec![Version {
                     kind: *kind,
-                    wording,
+                    wording: note.known(wording),
                     run: None,
                     messages: &[],
                     sources: &[],
                     edited: false,
                     undone: false,
                     apart: false,
+                    doubtful: false,
+                    withheld: false,
+                    replaces: None,
+                    whole: true,
                     stamps: &[],
                     claimed: &[],
+                    forgotten: &[],
                     level: 0,
                     start: 0,
                     end: 0,
@@ -292,19 +308,49 @@ impl Book {
                 });
                 memories[index].versions.push(Version {
                     kind: change.kind,
-                    wording: edit.map_or(&change.wording, |edit| &edit.wording),
+                    wording: note.map_or(Cow::Borrowed(&change.wording), |note| {
+                        note.wording(&run.id, &change.wording)
+                    }),
                     run: Some(&run.id),
                     messages: &run.messages,
                     sources: &change.sources,
                     edited: edit.is_some(),
                     undone: change.undone,
                     apart: change.apart,
+                    doubtful: false,
+                    withheld: false,
+                    replaces: change.replaces.as_deref(),
+                    whole: *state == State::Whole,
                     stamps: &change.stamps,
                     claimed: &change.claimed,
+                    forgotten: note.map_or(&[], |note| &note.forgotten),
                     level: run.level,
                     start: start + change.sources.first().copied().unwrap_or(0),
                     end: *end,
                 });
+            }
+        }
+        for memory in &mut memories {
+            let note = notes.get(memory.id);
+            for version in &mut memory.versions {
+                let Some(run) = version.run.filter(|_| !version.apart) else {
+                    continue;
+                };
+                // What the user holds on to stays. The screen offers to delete it.
+                version.withheld = !note.is_some_and(|note| note.keeps(run))
+                    && self.comes_from_hidden(memory.id, version.replaces, branch);
+            }
+            for at in 0..memory.versions.len() {
+                let Some(source) = memory.versions[at].replaces else {
+                    continue;
+                };
+                // Oldest first, so the source is settled already.
+                let mut before = memory.versions[..at].iter();
+                let stands = before.any(|version| {
+                    let counts = version.whole && !version.undone && !version.doubtful;
+                    version.run == Some(source) && counts
+                });
+                memory.versions[at].doubtful = !stands;
             }
         }
         let parts = placed
@@ -313,9 +359,13 @@ impl Book {
             .flat_map(|p| p.run.changes.iter().map(|change| (change, p.run)))
             .map(|(change, run)| (change.memory.as_str(), run.parts.as_slice()))
             .collect();
+        let sides = placed.iter().filter(|p| p.run.side);
+        let sides = sides.flat_map(|p| p.run.changes.iter().map(|c| c.memory.as_str()));
         View {
             memories,
+            sides: sides.collect(),
             parts,
+            ends: placed.iter().map(|p| p.end).collect(),
             branch,
             runs: placed
                 .iter()
@@ -323,6 +373,31 @@ impl Book {
                 .collect(),
             read,
         }
+    }
+}
+
+impl Book {
+    /// Whether the wording from `run`, or one before it that it was made from,
+    /// came from a message that is hidden or deleted now.
+    fn comes_from_hidden(&self, memory: &str, run: Option<&str>, branch: &Branch) -> bool {
+        let mut next = run;
+        // More steps than runs would be a circle, from a damaged record.
+        for _ in 0..=self.runs.len() {
+            let Some(run) = next.and_then(|id| self.run(id)) else {
+                return false;
+            };
+            let Some(change) = run.changes.iter().find(|c| c.memory == memory) else {
+                return false;
+            };
+            let messages = change.sources.iter().filter_map(|at| run.messages.get(*at));
+            let mut places = messages.filter_map(|m| branch.at.get(m.id.as_str()));
+            if places.any(|at| branch.messages[*at].hidden) {
+                return true;
+            }
+            // One that only adds to those before it was not made from them.
+            next = change.replaces.as_deref().filter(|_| !change.apart);
+        }
+        false
     }
 }
 
@@ -388,6 +463,8 @@ impl Book {
             .map(|change| change.memory.as_str())
             .collect();
         let mut used: HashSet<&str> = HashSet::new();
+        // These may share scenes with others, but two devices can make the same.
+        let mut sides: HashSet<&[String]> = HashSet::new();
         for run in condensed {
             let built_on: Option<Vec<_>> = run
                 .built_on
@@ -410,11 +487,14 @@ impl Book {
                 if edited { State::Stale } else { State::Undone }
             } else if run.retired
                 || built_on.iter().any(|span| span.2 == State::Stale)
-                || parts.any(|part| used.contains(part))
+                || !run.side && parts.any(|part| used.contains(part))
+                || run.side && !sides.insert(run.parts.as_slice())
             {
                 State::Stale
             } else {
-                used.extend(run.parts.iter().map(String::as_str));
+                if !run.side {
+                    used.extend(run.parts.iter().map(String::as_str));
+                }
                 State::Whole
             };
             let start = built_on.iter().map(|span| span.0).min().unwrap_or(0);
@@ -437,6 +517,10 @@ const MARK_WAITS: usize = 10;
 const KEEP_SUMMARIES: usize = 16;
 /// Summaries condensed into one.
 const CONDENSE: usize = 10;
+/// The newest ones that a character keeps as they are, at the least.
+const KEEP_THEIRS: usize = 3;
+/// Tokens beside the text of a summary: its place in the story and its time.
+const AROUND: usize = 20;
 
 impl<'a> View<'a> {
     /// The messages to read now, as places on the branch.
@@ -475,7 +559,7 @@ impl<'a> View<'a> {
         let is_marked = || {
             batch.clone().any(|at| {
                 let cue = cue(at);
-                let calls = cue.mark.is_some_and(|mark| mark != Mark::Rest);
+                let calls = cue.mark.is_some_and(|mark| mark != MemoryMark::Rest);
                 calls && !self.is_skipped(at, &cue)
             })
         };
@@ -504,7 +588,7 @@ impl<'a> View<'a> {
             if at >= least && before.is_some_and(|before| before != present) {
                 return batch.start..at;
             }
-            if at + 1 >= least && cue.mark == Some(Mark::Rest) {
+            if at + 1 >= least && cue.mark == Some(MemoryMark::Rest) {
                 return batch.start..at + 1;
             }
             before = Some(present);
@@ -519,50 +603,128 @@ impl<'a> View<'a> {
     /// The oldest summaries, when there are enough to condense into one. Give
     /// them to [`View::ask_to_condense`].
     pub fn condense_due(&self) -> Option<Vec<&'a str>> {
+        let levels = self.to_condense(Viewer::Narrator);
+        oldest(levels.into_values().find(|l| l.len() >= KEEP_SUMMARIES)?)
+    }
+
+    /// The same for a character who missed part of the story. The condensed
+    /// summaries of the whole story are known only to those who were there for
+    /// all of it, so with a changing cast a character would lose the beginning.
+    /// Due when the summaries they know no longer fit the room for memories.
+    pub fn condense_due_for(&self, who: &str, room: Limits) -> Option<Vec<&'a str>> {
+        let viewer = Viewer::Character(who);
+        let hidden = self.hidden(viewer, false);
+        let known = self.memories.iter().filter(|m| !hidden.contains(m.id));
+        let known = known.filter_map(|memory| memory.known_to(who));
+        let known = known.filter(|version| version.kind == Kind::Summary);
+        let cost = known.map(|version| (room.count)(&version.wording.text) + AROUND);
+        if cost.sum::<usize>() <= room.tokens {
+            return None;
+        }
+        let levels = self.to_condense(viewer);
+        let enough = CONDENSE + KEEP_THEIRS;
+        oldest(levels.into_values().find(|level| level.len() >= enough)?)
+    }
+
+    /// The summaries this reader is told that may be condensed, by level.
+    fn to_condense(&self, viewer: Viewer) -> BTreeMap<u8, Vec<(usize, &'a str)>> {
         // Undone ones count too, or they would be made again at once.
-        let hidden = self.replaced(|_| true);
-        let mut levels: Vec<Vec<(usize, &'a str)>> = Vec::new();
+        let hidden = self.hidden(viewer, true);
+        let mut levels: BTreeMap<u8, Vec<(usize, &'a str)>> = BTreeMap::new();
         for memory in &self.memories {
             let Some(version) = memory.current() else {
                 continue;
             };
             // A summary the user wrote or holds on to is theirs to keep.
             let theirs = memory.pinned || memory.locked || version.run.is_none();
-            if version.kind != Kind::Summary || theirs || hidden.contains(memory.id) {
-                continue;
+            let is_told = !hidden.contains(memory.id) && viewer.knows(version);
+            if version.kind == Kind::Summary && !theirs && is_told {
+                let level = levels.entry(version.level).or_default();
+                level.push((version.start, memory.id));
             }
-            let level = usize::from(version.level);
-            if levels.len() <= level {
-                levels.resize(level + 1, Vec::new());
-            }
-            levels[level].push((version.start, memory.id));
         }
-        let mut full = levels
-            .into_iter()
-            .find(|level| level.len() >= KEEP_SUMMARIES)?;
-        full.sort_unstable();
-        full.truncate(CONDENSE);
-        Some(full.into_iter().map(|(_, id)| id).collect())
+        levels
     }
 
-    /// Summaries that a condensed one stands in for, for a reader who knows
-    /// that condensed one.
-    pub(super) fn replaced(&self, knows: impl Fn(&Remembered<'a>) -> bool) -> HashSet<&'a str> {
-        let known = self.memories.iter().filter(|memory| knows(memory));
-        let mut above: Vec<&'a str> = known.map(|memory| memory.id).collect();
-        let mut replaced = HashSet::new();
-        // Down through ones that are no longer shown themselves.
+    /// Summaries this reader is not told because another one stands in for them.
+    ///
+    /// Those of the whole story come first. One that was made for a character
+    /// who missed part of it is told only where it overlaps with none of them,
+    /// and never to the narrator, who has the whole story. `undone` counts the
+    /// ones that were undone as if they were told.
+    pub(super) fn hidden(&self, viewer: Viewer, undone: bool) -> HashSet<&'a str> {
+        let is_told = |memory: &&Remembered| {
+            let mut versions = memory.versions.iter();
+            versions.any(|version| (undone || !version.undone) && viewer.knows(version))
+        };
+        let condensed = self.memories.iter().filter(is_told);
+        let mut condensed: Vec<_> = condensed
+            .filter_map(|memory| {
+                let level = memory.versions.first()?.level;
+                (level > 0).then_some((memory, level))
+            })
+            .collect();
+        // Every device must settle an overlap the same way.
+        condensed.sort_by_key(|(memory, level)| {
+            let edited = memory.versions.iter().any(|version| version.edited);
+            let start = memory.versions.first().map_or(0, |version| version.start);
+            let side = self.sides.contains(memory.id);
+            (side, !edited, std::cmp::Reverse(*level), start, memory.id)
+        });
+        let mut hidden = HashSet::new();
+        let mut covered = HashSet::new();
+        for (memory, _) in condensed {
+            let below = self.below(memory.id);
+            let scenes = below.iter().filter(|id| !self.parts.contains_key(**id));
+            let scenes: Vec<&str> = scenes.copied().collect();
+            let is_side = self.sides.contains(memory.id);
+            let overlaps = scenes.iter().any(|scene| covered.contains(scene));
+            if hidden.contains(memory.id)
+                || is_side && (overlaps || matches!(viewer, Viewer::Narrator))
+            {
+                hidden.insert(memory.id);
+                continue;
+            }
+            covered.extend(scenes);
+            hidden.extend(below);
+        }
+        hidden
+    }
+
+    /// Everything a condensed summary was made from, down to the scenes, also
+    /// through ones that are no longer shown themselves.
+    fn below(&self, memory: &str) -> HashSet<&'a str> {
+        let mut below = HashSet::new();
+        let mut above = vec![memory];
         while let Some(memory) = above.pop() {
             for part in self.parts.get(memory).copied().unwrap_or_default() {
-                if replaced.insert(part.as_str()) {
+                if below.insert(part.as_str()) {
                     above.push(part);
                 }
             }
         }
-        replaced
+        below
+    }
+
+    /// Whether a condensed summary was made for a character who missed part of
+    /// the story.
+    pub(super) fn is_side(&self, memory: &str) -> bool {
+        self.sides.contains(memory)
+    }
+
+    /// How many of the runs come before this message.
+    pub(super) fn runs_before(&self, message: &MessageRef) -> usize {
+        let at = self.branch.place(&message.id).unwrap_or(0);
+        self.ends.iter().take_while(|end| **end <= at).count()
     }
 
     pub fn find(&self, memory: &str) -> Option<&Remembered<'a>> {
         self.memories.iter().find(|known| known.id == memory)
     }
+}
+
+fn oldest(mut level: Vec<(usize, &str)>) -> Option<Vec<&str>> {
+    level.sort_unstable();
+    level.truncate(CONDENSE);
+    Some(level.into_iter().map(|(_, id)| id).collect())
 }

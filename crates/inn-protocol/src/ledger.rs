@@ -9,6 +9,8 @@
 //! All of it is private and lives inside encrypted records: [`LedgerNotes`] in
 //! a message and [`LedgerSettings`] in a roleplay.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -28,10 +30,16 @@ pub struct LedgerLimits {
     /// The name of a line or of a piece of clothing.
     pub name: u32,
     pub value: u32,
+    /// The most that a number can be.
+    pub number: u32,
     /// Changes in one message.
     pub changes: u32,
     /// Locked and removed lines in one roleplay.
     pub kept: u32,
+    /// Lines in one roleplay that hold from the start.
+    pub starts: u32,
+    /// Outfits of one character.
+    pub outfits: u32,
 }
 
 pub const LEDGER_LIMITS: LedgerLimits = LedgerLimits {
@@ -39,8 +47,11 @@ pub const LEDGER_LIMITS: LedgerLimits = LedgerLimits {
     pieces: 12,
     name: 30,
     value: 120,
+    number: 9_999,
     changes: 200,
     kept: 1_000,
+    starts: 2_000,
+    outfits: 30,
 };
 
 /// What one message did to the pages. Part of the message.
@@ -68,8 +79,7 @@ pub struct LedgerChange {
     pub line: LedgerLine,
     /// None if the line no longer holds. Never left out of the data.
     #[serde(deserialize_with = "Option::deserialize")]
-    #[ts(as = "Option<String>")]
-    pub now: Option<Private<String>>,
+    pub now: Option<LedgerValue>,
     /// Only they themselves and the narrator know it, whoever else was there.
     /// Never left out of the data, or everyone who was there would be told. Read
     /// it with [`is_secret`](Self::is_secret).
@@ -77,6 +87,34 @@ pub struct LedgerChange {
     /// The user wrote it. It stays when the text of the message is edited.
     #[serde(default)]
     pub by_hand: bool,
+}
+
+/// What a line says. Only a line of the kind [`LedgerLine::Other`] can be a number.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum LedgerValue {
+    Words(#[ts(as = "String")] Private<String>),
+    /// Such as health at 30 of 50.
+    Number(LedgerNumber),
+    /// So much more or less than before. The engine works out the sum by going
+    /// through the branch, and keeps it between 0 and the most.
+    Step(LedgerStep),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LedgerNumber {
+    pub now: u32,
+    pub most: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LedgerStep {
+    pub by: i32,
 }
 
 /// Names a line on a page. Upper and lower case do not matter in a name.
@@ -104,9 +142,58 @@ pub struct LedgerSettings {
     pub runs: LedgerRuns,
     /// Each line of a character once at the most.
     pub kept: Vec<KeptLine>,
+    /// What was so before the first message, copied from each character's
+    /// [`LedgerStart`] when they join the cast. Changing the character later
+    /// does not change the story. Whoever meets them sees what is not secret.
+    pub starts: Vec<LedgerChange>,
     /// How far the story was when the user last closed the Ledger: the id of a
     /// message. What changed after it is marked. None marks nothing.
     pub seen: Option<Uuid>,
+}
+
+/// The page a character brings into a new story, and what they can wear. Part of
+/// the character.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct LedgerStart {
+    pub lines: Vec<StartLine>,
+    pub outfits: Vec<Outfit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct StartLine {
+    /// Not all clothing together, and once at the most.
+    pub line: LedgerLine,
+    /// Not a step.
+    pub now: LedgerValue,
+    /// As in a [`LedgerChange`]. Never left out of the data.
+    pub secret: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Outfit {
+    /// Stays the same when it is renamed.
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    pub pieces: Vec<Worn>,
+}
+
+/// One piece of an outfit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Worn {
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    /// Such as "worn" or "open".
+    #[ts(as = "String")]
+    pub state: Private<String>,
 }
 
 /// When the AI is asked for changes. Each time costs a short request.
@@ -162,10 +249,65 @@ fn text(text: &Private<String>, most: u32) -> Checked {
     Ok(())
 }
 
+impl From<&str> for LedgerValue {
+    fn from(words: &str) -> Self {
+        Self::Words(words.to_owned().into())
+    }
+}
+
+/// How hurt somebody is, is private too.
+impl fmt::Debug for LedgerValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LedgerValue(…)")
+    }
+}
+
+impl LedgerValue {
+    fn check(&self, line: &LedgerLine) -> Checked {
+        let most = LEDGER_LIMITS.number;
+        let fits = match self {
+            Self::Words(words) => {
+                text(words, LEDGER_LIMITS.value)?;
+                *line != LedgerLine::Clothing
+            }
+            Self::Number(number) => {
+                (1..=most).contains(&number.most) && number.now <= number.most && is_other(line)
+            }
+            Self::Step(step) => (1..=most).contains(&step.by.unsigned_abs()) && is_other(line),
+        };
+        if fits {
+            Ok(())
+        } else {
+            Err(StoryProblem::OutOfRange { part: PART })
+        }
+    }
+}
+
+fn is_other(line: &LedgerLine) -> bool {
+    matches!(line, LedgerLine::Other(_))
+}
+
 impl LedgerChange {
     /// A feeling always is.
     pub fn is_secret(&self) -> bool {
         self.secret || self.line == LedgerLine::Feeling
+    }
+
+    fn check(&self) -> Checked {
+        self.line.check()?;
+        if self.is_secret() != self.secret {
+            return Err(StoryProblem::OutOfRange { part: PART });
+        }
+        let mut now = self.now.iter();
+        now.try_for_each(|now| now.check(&self.line))
+    }
+
+    /// For one that holds from the start.
+    fn check_start(&self) -> Checked {
+        match self.now {
+            None | Some(LedgerValue::Step(_)) => Err(StoryProblem::OutOfRange { part: PART }),
+            _ => self.check(),
+        }
     }
 }
 
@@ -182,19 +324,7 @@ impl LedgerNotes {
     /// Call before saving.
     pub fn check(&self) -> Checked {
         count(PART, self.changes.len(), LEDGER_LIMITS.changes)?;
-        self.changes.iter().try_for_each(|change| {
-            change.line.check()?;
-            if change.is_secret() != change.secret {
-                return Err(StoryProblem::OutOfRange { part: PART });
-            }
-            match &change.now {
-                Some(_) if change.line == LedgerLine::Clothing => {
-                    Err(StoryProblem::OutOfRange { part: PART })
-                }
-                Some(now) => text(now, LEDGER_LIMITS.value),
-                None => Ok(()),
-            }
-        })
+        self.changes.iter().try_for_each(LedgerChange::check)
     }
 }
 
@@ -203,12 +333,56 @@ impl LedgerSettings {
     pub fn check(&self) -> Checked {
         count(PART, self.kept.len(), LEDGER_LIMITS.kept)?;
         unique(PART, self.kept.iter().map(|kept| (kept.whose, &kept.line)))?;
-        self.kept.iter().try_for_each(|kept| kept.line.check())
+        self.kept.iter().try_for_each(|kept| kept.line.check())?;
+        count(PART, self.starts.len(), LEDGER_LIMITS.starts)?;
+        unique(PART, self.starts.iter().map(|one| (one.whose, &one.line)))?;
+        self.starts.iter().try_for_each(LedgerChange::check_start)
+    }
+}
+
+impl LedgerStart {
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty() && self.outfits.is_empty()
+    }
+
+    /// For whoever holds it, before saving.
+    pub(crate) fn check(&self) -> Checked {
+        let is_piece = |one: &&StartLine| matches!(one.line, LedgerLine::Piece(_));
+        let pieces = self.lines.iter().filter(is_piece).count();
+        count(PART, pieces, LEDGER_LIMITS.pieces)?;
+        // Together they are one line.
+        let lines = self.lines.len() - pieces + usize::from(pieces > 0);
+        count(PART, lines, LEDGER_LIMITS.lines)?;
+        unique(PART, self.lines.iter().map(|one| &one.line))?;
+        for StartLine { line, now, secret } in &self.lines {
+            let change = LedgerChange {
+                whose: Uuid::nil(),
+                line: line.clone(),
+                now: Some(now.clone()),
+                secret: *secret,
+                by_hand: true,
+            };
+            change.check_start()?;
+        }
+        count(PART, self.outfits.len(), LEDGER_LIMITS.outfits)?;
+        unique(PART, self.outfits.iter().map(|outfit| outfit.id))?;
+        for outfit in &self.outfits {
+            text(&outfit.name, LEDGER_LIMITS.name)?;
+            count(PART, outfit.pieces.len(), LEDGER_LIMITS.pieces)?;
+            unique(PART, outfit.pieces.iter().map(|piece| &piece.name))?;
+            for piece in &outfit.pieces {
+                text(&piece.name, LEDGER_LIMITS.name)?;
+                text(&piece.state, LEDGER_LIMITS.value)?;
+            }
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn other(name: &str) -> LedgerLine {
@@ -219,7 +393,7 @@ mod tests {
         LedgerChange {
             whose: Uuid::nil(),
             line,
-            now: now.map(|now| now.to_owned().into()),
+            now: now.map(LedgerValue::from),
             secret: false,
             by_hand: false,
         }
@@ -306,6 +480,42 @@ mod tests {
         ] {
             assert_eq!(check(line, now.as_deref()), Err(problem));
         }
+        let number = |line: LedgerLine, now: serde_json::Value| {
+            let mut change = change(line, None);
+            change.now = Some(serde_json::from_value(now).unwrap());
+            let changes = vec![change];
+            LedgerNotes {
+                read: None,
+                changes,
+            }
+            .check()
+        };
+        let health = || other("Health");
+        for fits in [
+            json!({"now": 0, "most": 9_999}),
+            json!({"now": 50, "most": 50}),
+            json!({"by": -9_999}),
+        ] {
+            assert_eq!(number(health(), fits), Ok(()));
+        }
+        for (line, now) in [
+            (health(), json!({"now": 51, "most": 50})),
+            (health(), json!({"now": 0, "most": 0})),
+            (health(), json!({"now": 0, "most": 10_000})),
+            (health(), json!({"by": 0})),
+            (health(), json!({"by": i32::MIN})),
+            (LedgerLine::Doing, json!({"by": 1})),
+            (
+                LedgerLine::Piece("coat".to_owned().into()),
+                json!({"now": 1, "most": 2}),
+            ),
+        ] {
+            assert_eq!(number(line, now), Err(StoryProblem::OutOfRange { part }));
+        }
+        for unknown in [json!({"by": 1, "MARKER": 2}), json!({"now": 1}), json!(3)] {
+            let refused = serde_json::from_value::<LedgerValue>(unknown).unwrap_err();
+            assert!(!refused.to_string().contains("MARKER"));
+        }
         let kept = |how| KeptLine {
             whose: Uuid::nil(),
             line: other("Wound"),
@@ -318,5 +528,67 @@ mod tests {
         assert_eq!(settings.check(), Ok(()));
         settings.kept.push(kept(Kept::Removed));
         assert_eq!(settings.check(), Err(StoryProblem::Repeated { part }));
+    }
+
+    #[test]
+    fn a_starting_page_holds_only_what_can_stand_on_one() {
+        let start = |lines: serde_json::Value| -> LedgerStart {
+            serde_json::from_value(json!({"lines": lines})).unwrap()
+        };
+        let whole = start(json!([
+            {"line": "doing", "now": "resting", "secret": false},
+            {"line": {"piece": "coat"}, "now": "worn", "secret": false},
+            {"line": {"other": "Health"}, "now": {"now": 50, "most": 50}, "secret": true},
+        ]));
+        assert_eq!(whole.check(), Ok(()));
+        let problem = Err(StoryProblem::OutOfRange { part: PART });
+        for wrong in [
+            json!({"line": {"other": "Health"}, "now": {"by": 5}, "secret": false}),
+            json!({"line": "clothing", "now": "worn", "secret": false}),
+            json!({"line": "feeling", "now": "calm", "secret": false}),
+        ] {
+            assert_eq!(start(json!([wrong])).check(), problem);
+        }
+        let line =
+            |n: usize| json!({"line": {"other": format!("L{n}")}, "now": "a", "secret": false});
+        assert_eq!(start((0..12).map(line).collect()).check(), Ok(()));
+        let most = LEDGER_LIMITS.lines;
+        let too_many = Err(StoryProblem::TooMany { part: PART, most });
+        assert_eq!(start((0..13).map(line).collect()).check(), too_many);
+        let twice = start(json!([line(1), line(1)])).check();
+        assert_eq!(twice, Err(StoryProblem::Repeated { part: PART }));
+
+        let mut settings = LedgerSettings::default();
+        settings
+            .starts
+            .push(change(LedgerLine::Doing, Some("resting")));
+        assert_eq!(settings.check(), Ok(()));
+        settings.starts.push(change(other("Wound"), None));
+        assert_eq!(settings.check(), problem);
+    }
+
+    #[test]
+    fn an_outfit_is_a_name_and_pieces() {
+        let outfit = |name: &str, pieces: &[&str]| Outfit {
+            id: Uuid::nil(),
+            name: name.to_owned().into(),
+            pieces: pieces
+                .iter()
+                .map(|piece| Worn {
+                    name: (*piece).to_owned().into(),
+                    state: "worn".to_owned().into(),
+                })
+                .collect(),
+        };
+        let check = |outfits: Vec<Outfit>| {
+            let lines = Vec::new();
+            LedgerStart { lines, outfits }.check()
+        };
+        assert_eq!(check(vec![outfit("Travel", &["coat", "boots"])]), Ok(()));
+        let repeated = Err(StoryProblem::Repeated { part: PART });
+        assert_eq!(check(vec![outfit("Travel", &["coat", "coat"])]), repeated);
+        assert_eq!(check(vec![outfit("A", &[]), outfit("B", &[])]), repeated);
+        assert!(check(vec![outfit("", &[])]).is_err());
+        assert!(check(vec![outfit("A\nB", &[])]).is_err());
     }
 }
