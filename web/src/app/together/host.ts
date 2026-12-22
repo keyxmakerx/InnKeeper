@@ -36,7 +36,7 @@ export interface HostOptions {
   book: Bookmark<HostBook>;
   shared: Shared;
   /** What the others are told about an AI service. */
-  describe: (service: ServiceRef) => Omit<ServiceShown, "id">;
+  describe: (service: ServiceRef) => Omit<ServiceShown, "id"> | undefined;
   /** Whether this window is the one that plays. Another one changes nothing for the others. */
   plays: () => boolean;
   draw?: Draw;
@@ -239,7 +239,18 @@ export class HostStore implements StoryStore {
   }
 
   async show(service: ServiceRef): Promise<ServiceShown> {
-    return { id: await this.nameFor(`service/${JSON.stringify(service)}`), ...this.describe(service) };
+    const id = await this.nameFor(`service/${JSON.stringify(service)}`);
+    const known = this.book.now.described.find((one) => sameService(one.service, service));
+    const now = this.describe(service);
+    if (now && (now.name !== known?.name || now.local !== known.local)) {
+      await this.book.change((book) => {
+        const others = book.described.filter((one) => !sameService(one.service, service));
+        return { ...book, described: [...others, { service, ...now }] };
+      });
+    }
+    // Without a connection it is still the one that everybody said yes to.
+    const { name, local } = now ?? known ?? { name: "An AI service", local: false };
+    return { id, name, local };
   }
 
   /** Asks everybody whether these may read the story. */
@@ -270,6 +281,14 @@ export class HostStore implements StoryStore {
     const own = story?.personas.map(({ id }) => id).filter((id) => !this.personOf(id)) ?? [];
     const pieces = await Promise.all([...new Set([...own, ...this.known])].map((id) => this.get<Piece>(id)));
     return pieces.flatMap((item) => (item?.state === "open" && !isOldEnough(item.content) ? [item.content.name] : []));
+  }
+
+  /** Leaves everything until now with the host, for whoever comes in first. Once
+   * somebody is in it, a new key does that. */
+  async startHere(so_far: string): Promise<void> {
+    const newest = (await this.story())?.newest ?? null;
+    await this.book.change((now) => ({ ...now, from: newest, opened: newest, so_far }));
+    this.compared.clear();
   }
 
   async unanswered(): Promise<Unanswered[]> {
@@ -646,13 +665,16 @@ export class HostStore implements StoryStore {
     for (const own of [...new Set([...Object.keys(ids), ...book.now.known.met])]) {
       const item = await this.get<Piece>(own);
       if (item?.state !== "open") continue;
-      const player = this.personOf(own)?.player ?? (story.personas.some(({ id }) => id === own) ? shared.player : null);
+      const person = this.personOf(own);
+      const isHosts = !person && story.personas.some(({ id }) => id === own);
+      const player = person?.player ?? (isHosts ? shared.player : null);
+      const called = person?.name ?? (isHosts ? book.now.called : null);
       const seed = `cast/${shared.vault}/${own}`;
       let content: CastRecord | null = null;
       if (own in ids) {
         const { picture } = item.content;
         const cast = castOf(item.content, story, book.now.explicit, await this.withPicture(ids, picture));
-        content = { cast: { ...cast, picture: await this.album.show(seed, cast.picture && picture) }, player };
+        content = { cast: { ...cast, picture: await this.album.show(seed, cast.picture && picture) }, player, called };
       }
       await this.put(writes, "cast", seed, content);
     }

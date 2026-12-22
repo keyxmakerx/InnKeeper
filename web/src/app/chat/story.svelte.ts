@@ -314,7 +314,10 @@ export class Story {
       if (joining.length > 0) await this.loadPieces(after);
       if (this.isClosed()) return;
       for (const message of messages) this.tree.put(message);
-      this.saved = after;
+      // In a story with others the store decides which AI services may read it.
+      const kept = after === before ? undefined : await data.get<SavedRoleplay>(id);
+      if (this.isClosed()) return;
+      this.saved = kept?.state === "open" ? openRoleplay(JSON.stringify(kept.content)) : after;
       this.show();
     });
   }

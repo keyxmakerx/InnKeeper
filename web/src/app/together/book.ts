@@ -44,6 +44,8 @@ export interface Known {
 
 export interface HostBook extends Seat {
   role: "host";
+  /** What the host calls themselves in this story. */
+  called: string;
   /** The host's own story. */
   chat: string;
   /** The last message that stays with the host, because it was there before. */
@@ -53,6 +55,10 @@ export interface HostBook extends Seat {
   explicit: boolean;
   /** Waits until everybody has said yes. */
   wants_explicit: boolean;
+  /** What the others were told about each AI service, for when it cannot be asked. */
+  described: { service: ServiceRef; name: string; local: boolean }[];
+  /** The characters wait until everybody who is here has written. */
+  everyone_first: boolean;
   /** AI services that the host picked and that not everybody has agreed to. */
   wanted: ServiceRef[];
   /** The newest message when the story was opened. What was said out of character
@@ -78,6 +84,8 @@ export interface PlayerBook extends Seat {
   role: "player";
   /** Of the story, as the invite said. */
   name: string;
+  /** What the host calls themselves, as the invite said. */
+  by: string;
   state: "asking" | "in" | "out";
   /** What the person calls themselves. */
   called: string;
@@ -86,6 +94,8 @@ export interface PlayerBook extends Seat {
   terms: Agreed;
   agreed: Agreed;
   persona: Piece;
+  /** The story that they kept as a copy of their own. */
+  kept: string | null;
 }
 
 export type Book = HostBook | PlayerBook;

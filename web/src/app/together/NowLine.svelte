@@ -1,0 +1,174 @@
+<script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import Button from "../../ui/Button.svelte";
+  import HereNow from "../../ui/HereNow.svelte";
+  import { toast } from "../../ui/toasts.svelte";
+  import { address } from "../shell/address";
+  import type { Company } from "./company.svelte";
+  import type { Agreed } from "./parts";
+  import type { HostRoom, PlayerRoom } from "./room.svelte";
+  import { listed, why } from "./words";
+
+  type Props = {
+    company: Company;
+    /** For the host: whom the characters wait for, if everybody writes once first. */
+    first?: { names: readonly string[]; goOn: () => void };
+  };
+  let { company, first }: Props = $props();
+
+  const room = $derived(company.room);
+  const { table } = $derived(room);
+  const writing = $derived(table.people.filter((one) => one.writing));
+  const host = $derived(company.host);
+
+  /** What is not watched by itself. */
+  let count = $state(0);
+  const stop = untrack(() => {
+    const { room } = company;
+    const look = () => void count++;
+    return room.role === "host" ? room.store.onchange(look) : room.store.subscribe(look);
+  });
+  onDestroy(stop);
+  const behind = $derived.by(() => {
+    void count;
+    return room.role === "host" ? room.store.behind : undefined;
+  });
+  const adults = $derived.by(() => {
+    void count;
+    if (room.role !== "host" || !room.book.now.wants_explicit || room.book.now.explicit) return [];
+    return room.book.now.people.filter(({ gone, agreed }) => !gone && !agreed.explicit).map(({ name }) => name);
+  });
+
+  /** What this player has said no to, for as long as the page is open. */
+  let refused = $state.raw<ReadonlySet<string>>(new Set());
+  const asked = $derived.by((): Agreed => {
+    void count;
+    if (room.role === "host") return { services: [], explicit: false };
+    const { services, explicit } = room.store.asked;
+    return { services: services.filter((one) => !refused.has(one.id)), explicit: explicit && !refused.has("explicit") };
+  });
+  let busy = $state(false);
+  async function agree(what: Partial<Agreed>, { store }: PlayerRoom) {
+    busy = true;
+    try {
+      await store.agree((now) => ({
+        services: [...now.services.filter((one) => !what.services?.some(({ id }) => id === one.id)), ...(what.services ?? [])],
+        explicit: what.explicit ?? now.explicit,
+      }));
+      count++;
+    } catch (error) {
+      toast(why(error));
+    }
+    busy = false;
+  }
+  function refuse(what: string) {
+    refused = new Set([...refused, what]);
+    toast("The story stays as it is.");
+  }
+</script>
+
+{#snippet ofHost({ table, store }: HostRoom)}
+  {#if table.elsewhere}
+    <HereNow icon="computer" text="This story plays in another window." more="Here you can read it. The characters answer where it plays.">
+      <Button small look="main" onclick={() => void table.playHere()}>Play it here</Button>
+    </HereNow>
+  {:else if table.knocking > 0}
+    <HereNow icon="door" text="Somebody asks to join.">
+      <Button small look="main" href={address.together(room.role === "host" ? room.book.now.chat : "")}>See who</Button>
+    </HereNow>
+  {/if}
+  {#each table.asked as { service, shown, missing } (shown.id)}
+    {#if missing.length}
+      <HereNow
+        icon="key"
+        text="Waiting for {listed(missing)} to allow {shown.name}."
+        more="It gets nothing of this story until everybody has said yes."
+      >
+        <Button small onclick={() => void table.noLongerAsk(service)}>Don’t ask any more</Button>
+      </HereNow>
+    {/if}
+  {/each}
+  {#if adults.length}
+    <HereNow
+      icon="hourglass"
+      text="Waiting for {listed(adults)} to say that they are 18 or older."
+      more="Until then nothing sexual belongs in this story."
+    />
+  {/if}
+  {#if behind === "age"}
+    <HereNow
+      icon="warning"
+      text="The others don’t see the newest yet."
+      more="Somebody in it has no stated age of 18 or over. Write it down on the page “Play it with others”."
+    />
+  {:else if behind && !table.alone}
+    <HereNow icon="warning" text="The others don’t see the newest yet.">
+      <Button small onclick={() => store.kick()}>Try again</Button>
+    </HereNow>
+  {/if}
+{/snippet}
+
+{#snippet ofPlayer(mine: PlayerRoom)}
+  {#if table.waiting === "host away" && !table.alone}
+    <HereNow
+      people={company.faces(table.people.filter((one) => one.host))}
+      text="{host} is away."
+      more="Write on, all of you can read it. The characters answer when {host} is back."
+    />
+  {/if}
+  {#each asked.services as one (one.id)}
+    <HereNow
+      icon="key"
+      text="{host} wants to use another AI."
+      more="{one.name} would read what you wrote here and what you write from now on. It gets nothing of this story until everybody has said yes."
+    >
+      <Button small look="main" {busy} onclick={() => agree({ services: [one] }, mine)}>Allow it</Button>
+      <Button small onclick={() => refuse(one.id)}>No</Button>
+    </HereNow>
+  {/each}
+  {#if asked.explicit}
+    <HereNow
+      icon="warning"
+      text="{host} says that this story will be sexual."
+      more="Then everyone in it has to be 18 or older, also {mine.book.now.persona.name}. If you do not want that, you can leave at any time."
+    >
+      <Button small look="main" {busy} onclick={() => agree({ explicit: true }, mine)}>We are both 18 or older</Button>
+      <Button small onclick={() => refuse("explicit")}>No</Button>
+    </HereNow>
+  {/if}
+{/snippet}
+
+<!-- Over the message box: the one thing that matters most comes first. -->
+{#if table.alone}
+  <HereNow icon="warning" text="There is no connection to the others." more="It comes back by itself. What you have not sent stays here." />
+{:else if table.waiting === "new key"}
+  <HereNow
+    icon="hourglass"
+    text={room.role === "host" ? "Changing the lock." : `Waiting for ${host}.`}
+    more={room.role === "host"
+      ? "Somebody has left, and nobody can write until the others have a new key."
+      : `Somebody has left the story. Nobody can write until ${host} is back, because their browser first changes the lock.`}
+  />
+{:else if table.waiting === "held back"}
+  <HereNow
+    icon="warning"
+    text="The newest list of who plays is missing."
+    more="The server does not give it out. Nothing can be sent until it does."
+  />
+{/if}
+{#if room.role === "host"}{@render ofHost(room)}{:else}{@render ofPlayer(room)}{/if}
+{#if writing.length}
+  <HereNow
+    people={company.faces(writing)}
+    text="{listed(writing.map((one) => one.called))} {writing.length === 1 ? 'is' : 'are'} writing"
+    writing
+  />
+{:else if first?.names.length}
+  <HereNow icon="hourglass" text="Waiting for {listed(first.names)} to write." more="Everyone writes once before the characters answer.">
+    <Button small onclick={first.goOn}>Go on without</Button>
+  </HereNow>
+{:else if !table.quiet && table.waiting === undefined}
+  <HereNow icon="hourglass" text="The characters answer once nobody is writing." />
+{:else if room.role === "player" && room.table.goesOn}
+  <HereNow icon="stories" text="The story goes on" writing />
+{/if}

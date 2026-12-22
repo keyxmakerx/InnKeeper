@@ -1,0 +1,78 @@
+import type { Models } from "../ai/mine.svelte";
+import type { Data } from "../data";
+import type { OpenVault } from "../vault";
+import { togetherApi } from "./api";
+import { type Bookmark, bookmarks, type HostBook, type PlayerBook } from "./book";
+import { Desk } from "./desk";
+import { HostStore } from "./host";
+import type { Server } from "./parts";
+import { PlayerStore } from "./player";
+import { describe } from "./services";
+import { Shared } from "./shared";
+import { HostTable, PlayerTable } from "./table.svelte";
+
+/** Names this window for the server, whichever page of it has the story open. */
+const TAB = crypto.randomUUID();
+
+interface Around {
+  server: Server;
+  shared: Shared;
+  close: () => void;
+}
+
+/** All that a screen needs of a shared story while it is open. */
+export type HostRoom = Around & { role: "host"; book: Bookmark<HostBook>; store: HostStore; table: HostTable; desk: Desk };
+export type PlayerRoom = Around & { role: "player"; book: Bookmark<PlayerBook>; store: PlayerStore; table: PlayerTable };
+export type Room = HostRoom | PlayerRoom;
+
+export interface Home {
+  data: Data;
+  vault: OpenVault;
+}
+
+/** The one in which the host shares this story of theirs. */
+export async function sharedAs(data: Data, chat: string): Promise<Bookmark<HostBook> | undefined> {
+  return (await bookmarks(data)).find((one) => one.now.role === "host" && one.now.chat === chat) as Bookmark<HostBook> | undefined;
+}
+
+/**
+ * Opens a story as its host. `models` have to be read already: what the others are told
+ * about a service must not change because it is not known yet. Throws `not_found` if the
+ * server no longer has it.
+ */
+export async function openAsHost({ data, vault }: Home, book: Bookmark<HostBook>, models: Pick<Models, "services" | "offered">): Promise<HostRoom> {
+  const server = togetherApi(vault);
+  const shared = await Shared.open(server, book.now, vault, book.remember);
+  const desk = new Desk(server, vault, book, shared);
+  let table: HostTable;
+  const store: HostStore = new HostStore({ data, book, shared, describe: (service) => describe(models, service), plays: () => table.plays });
+  table = new HostTable(shared, server, store, desk, book, TAB);
+  void table.follow();
+  const close = () => {
+    table.close();
+    store.close();
+  };
+  return { role: "host", server, book, shared, desk, store, table, close };
+}
+
+export async function openAsPlayer({ data, vault }: Home, book: Bookmark<PlayerBook>): Promise<PlayerRoom> {
+  const server = togetherApi(vault);
+  const shared = await Shared.open(server, book.now, vault, book.remember);
+  const store = new PlayerStore(data, book, shared);
+  const table = new PlayerTable(shared, server, store, book, TAB);
+  try {
+    await shared.pull();
+    // Without a connection the host gets it later.
+    if (shared.state === "open") await store.bring();
+  } catch (error) {
+    table.close();
+    store.close();
+    throw error;
+  }
+  void table.follow();
+  const close = () => {
+    table.close();
+    store.close();
+  };
+  return { role: "player", server, book, shared, store, table, close };
+}

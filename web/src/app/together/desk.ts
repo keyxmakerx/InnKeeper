@@ -3,6 +3,7 @@ import { fromBase64, type OpenVault, toBase64, together, VaultError } from "../v
 import { Bookmark, type HostBook, type OpenLink, type Person } from "./book";
 import type { Agreed, Invitation, Server, ServiceShown } from "./parts";
 import type { Player, Shared } from "./shared";
+import { LONGEST_NAME } from "./words";
 
 /** Somebody at the door. */
 export interface Knock {
@@ -29,12 +30,13 @@ export interface NewTable {
   opened: string | null;
   so_far: string;
   explicit: boolean;
+  /** What the host calls themselves. */
+  called: string;
 }
 
 const DAY_MS = 86_400_000;
 /** As long as the server keeps a link. */
 const LINK_DAYS = 7;
-const LONGEST_NAME = 60;
 const MOST_SERVICES = 50;
 
 /** Opens one of the host's stories to others. Nothing of it is sent before the
@@ -58,6 +60,8 @@ export async function openTable(data: Data, server: Server, own: OpenVault, what
     // Once everybody's age is known.
     explicit: false,
     wants_explicit: explicit,
+    everyone_first: false,
+    described: [],
     wanted: [],
     known: { met: [], unseen: [] },
     earlier: [],

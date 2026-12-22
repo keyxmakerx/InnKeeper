@@ -53,7 +53,7 @@ export async function openInn(answers: Parameters<typeof playInn>[0] = [], befor
   const more = await before(own);
   const server = new PretendServer();
   const vault = await anyVault();
-  const what: NewTable = { chat: own.id, from: null, opened: own.saved!.newest, so_far: "", explicit: false, ...more };
+  const what: NewTable = { chat: own.id, from: null, opened: own.saved!.newest, so_far: "", explicit: false, called: "Robin", ...more };
   const book = await openTable(data, server.as("host"), vault, what);
   const shared = await Shared.open(server.as("host"), book.now, vault, book.remember);
   const desk = new Desk(server.as("host"), vault, book, shared);
@@ -62,6 +62,7 @@ export async function openInn(answers: Parameters<typeof playInn>[0] = [], befor
   await store.meet();
   const says = async (): Promise<Invitation> => ({
     name: TITLE,
+    host: "Robin",
     services: await Promise.all(own.saved!.readers.map((one) => store.show(one))),
     explicit: what.explicit,
   });
@@ -114,13 +115,13 @@ export async function reads(store: { list: Data["list"] }, chat: { id: string; n
 export async function playPlain() {
   const server = new PretendServer();
   const vault = await anyVault();
-  const what = { chat: crypto.randomUUID(), from: null, opened: null, so_far: "", explicit: false };
+  const what = { chat: crypto.randomUUID(), from: null, opened: null, so_far: "", explicit: false, called: "Robin" };
   const book = await openTable(pretendData().data, server.as("host"), vault, what);
   const host = await Shared.open(server.as("host"), book.now, vault, book.remember);
   const desk = new Desk(server.as("host"), vault, book, host);
   const letIn = async (name: string, since: Since = "from here on") => {
     const own = await anyVault();
-    const { link } = await desk.invite(name, { name: "", services: [], explicit: false });
+    const { link } = await desk.invite(name, { name: "", host: "Robin", services: [], explicit: false });
     const its = await ask(pretendData().data, server.as(name), own, await readInvite(server.as(name), link), name, personaOf(name));
     const who = (await desk.knocks()).find((one) => one.name === name)!;
     await desk.letIn(who, since);

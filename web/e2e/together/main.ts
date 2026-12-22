@@ -87,11 +87,11 @@ const harness = {
     await data.saveAll([...records, { id: persona.id, collection: "persona", parent: null, content: persona }, ...draftsOf(made)]);
     const { vault } = inside();
     const { id, newest } = made.roleplay;
-    book = await openTable(data, togetherApi(vault), vault, { chat: id, from: newest, opened: newest, so_far: "Snow.", explicit: false });
+    book = await openTable(data, togetherApi(vault), vault, { chat: id, from: newest, opened: newest, so_far: "Snow.", explicit: false, called: "Robin" });
     await sitDown();
     await story.open();
   },
-  invite: async (label: string) => (await desk.invite(label, { name: "The inn", services: [], explicit: false })).link,
+  invite: async (label: string) => (await desk.invite(label, { name: "The inn", host: "Robin", services: [], explicit: false })).link,
   knocks: async () => (await desk.knocks()).map(({ name, code }) => ({ name, code })),
   async letIn(name: string, since: Since): Promise<void> {
     await desk.letIn((await desk.knocks()).find((one) => one.name === name)!, since);

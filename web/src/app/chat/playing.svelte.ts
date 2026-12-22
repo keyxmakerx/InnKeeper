@@ -67,6 +67,9 @@ export interface PlayingOptions {
   deciders?: () => readonly Choice[];
   stream?: typeof stream;
   decide?: typeof decide;
+  /** Whether other people in the story are still writing. No reply begins before
+   * they are done. */
+  waits?: () => boolean;
 }
 
 /** A push for one reply: one of ours, or one in the user's own words. */
@@ -479,7 +482,10 @@ export class Playing {
     const { asking } = this;
     if (!asking) return;
     const saved = await this.story.allow(asking.model.ref);
-    if (saved && this.asking === asking) this.resume(asking.task);
+    if (!saved || this.asking !== asking) return;
+    // In a story with others it waits for them too. The screen says for whom.
+    if (this.story.saved && mayRead(this.story.saved, asking.model.ref)) this.resume(asking.task);
+    else this.decline();
   }
 
   /** Tries once more to save a reply that could not be saved. */
@@ -589,6 +595,8 @@ export class Playing {
 
   private async go(stretch: Stretch, task?: Task): Promise<void> {
     for (;;) {
+      const { waits } = this.options;
+      if (waits?.()) await this.until(stretch, Infinity, () => !waits());
       task ??= await this.next(stretch);
       if (!task) return;
       this.reply = { task, stopping: new AbortController() };

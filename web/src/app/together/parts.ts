@@ -96,6 +96,8 @@ export interface Agreed {
 /** What an invite says. Nothing of the story itself. */
 export interface Invitation extends Agreed {
   name: string;
+  /** What the host calls themselves. */
+  host: string;
 }
 
 /** The record `story`. */
@@ -116,6 +118,8 @@ export interface CastRecord {
   cast: Pictured<TogetherCast>;
   /** Whose persona it is. None for a character. */
   player: string | null;
+  /** What that person calls themselves in this story. */
+  called: string | null;
 }
 
 /** A record `message` of the host's. None if it is hidden, or another version was

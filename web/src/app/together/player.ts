@@ -9,7 +9,7 @@ import { ApiError, type Change, type Data, type Draft, type Item } from "../data
 import { Album, type Draw, drawAnew, shownIn, withPictureId } from "./album";
 import type { Bookmark, PlayerBook } from "./book";
 import type { TogetherNotes } from "../../protocol/TogetherNotes";
-import type { Agreed, CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, StoryRecord, StoryStore } from "./parts";
+import type { Agreed, CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, ServiceShown, StoryRecord, StoryStore } from "./parts";
 import type { Entry, Shared, Write } from "./shared";
 
 /** Something in the story that this browser cannot show. */
@@ -75,6 +75,19 @@ export class PlayerStore implements StoryStore {
   /** Everybody in the story, characters and players. */
   get cast(): readonly CastRecord[] {
     return this.people;
+  }
+
+  /** What the host asks of this person and they have not said yes to. */
+  get asked(): Agreed {
+    const { agreed } = this.book.now;
+    const { wanted = [], wants_explicit = false } = this.story ?? {};
+    const isKnown = (one: ServiceShown) => agreed.services.some((other) => isSame(other, one));
+    return { services: wanted.filter((one) => !isKnown(one)), explicit: wants_explicit && !agreed.explicit };
+  }
+
+  /** What reads the story now, as the host has named it. */
+  get services(): readonly ServiceShown[] {
+    return this.story?.services ?? [];
   }
 
   // Reading

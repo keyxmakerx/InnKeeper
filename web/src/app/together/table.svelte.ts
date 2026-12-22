@@ -20,6 +20,8 @@ export interface Seated {
   /** Their persona, by the id that it has in this store. */
   persona: string | null;
   name: string;
+  /** What they call themselves. */
+  called: string;
   host: boolean;
   here: boolean;
   writing: boolean;
@@ -244,6 +246,7 @@ export class HostTable extends Table {
         player,
         persona: persona?.id ?? null,
         name: persona?.name ?? name,
+        called: name,
         host: false,
         here: here.has(player),
         writing: writing.has(player),
@@ -337,10 +340,10 @@ export class PlayerTable extends Table {
     const { news, shared } = this;
     const here = new Set(news?.here);
     const writing = new Set(news?.writing);
-    this.people = this.store.cast.flatMap(({ cast: { id, name }, player }) =>
+    this.people = this.store.cast.flatMap(({ cast: { id, name }, player, called }) =>
       player === null || player === shared.player || !this.isSeated(player)
         ? []
-        : [{ player, persona: id, name, host: player === shared.host, here: here.has(player), writing: writing.has(player) }],
+        : [{ player, persona: id, name, called: called ?? name, host: player === shared.host, here: here.has(player), writing: writing.has(player) }],
     );
     this.waiting = this.waits(shared.state, (player) => here.has(player));
     this.troubles = this.store.troubles;

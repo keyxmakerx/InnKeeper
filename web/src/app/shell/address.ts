@@ -9,6 +9,12 @@ export type Screen =
   | { name: "begin"; scene: string }
   | { name: "play"; story: string }
   | { name: "write"; story: string }
+  /** Playing a story of one's own with others: inviting them, and who is in it. */
+  | { name: "together"; story: string }
+  /** Somebody else's story that this person asked to join, or was in. */
+  | { name: "joined"; place: string }
+  /** Playing it. */
+  | { name: "seat"; place: string }
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
@@ -35,6 +41,9 @@ export const address = {
   begin: (scene: string) => `#/begin/${scene}`,
   play: (story: string) => `#/story/${story}`,
   write: (story: string) => `#/story/${story}/write`,
+  together: (story: string) => `#/story/${story}/together`,
+  joined: (place: string) => `#/together/${place}`,
+  seat: (place: string) => `#/together/${place}/play`,
   changed: "#/changed",
   collection: "#/collection",
   change: (thing: string) => `#/collection/${thing}/change`,
@@ -74,6 +83,9 @@ export function screenAt(hash: string): Screen {
     if (kind === "story" && page === undefined) return { name: "play", story: id };
     if (kind === "collection" && page === "change") return { name: "change", thing: id };
     if (kind === "story" && page === "write") return { name: "write", story: id };
+    if (kind === "story" && page === "together") return { name: "together", story: id };
+    if (kind === "together" && page === undefined) return { name: "joined", place: id };
+    if (kind === "together" && page === "play") return { name: "seat", place: id };
   }
   return { name: "missing" };
 }

@@ -1,4 +1,5 @@
 import type { Piece } from "../../protocol/Piece";
+import type { TogetherState } from "../../protocol/TogetherState";
 import { ApiError, type Data } from "../data";
 import { fromBase64, type OpenVault, toBase64, together, VaultError } from "../vault";
 import { type Book, Bookmark, type PlayerBook } from "./book";
@@ -20,9 +21,9 @@ export async function readInvite(server: Server, link: string): Promise<Invite> 
   const opened = await together.openInvite(link, fromBase64(blob));
   if (opened.until < Date.now()) throw new ApiError("not_found");
   try {
-    const { name, ...rest } = fieldsOf(opened.about, ["name", "services", "explicit"]);
-    if (typeof name !== "string") throw new TypeError("Not a name");
-    return { link, opened, says: { name, ...agreedFrom(rest) } };
+    const { name, host, ...rest } = fieldsOf(opened.about, ["name", "host", "services", "explicit"]);
+    if (typeof name !== "string" || typeof host !== "string") throw new TypeError("Not a name");
+    return { link, opened, says: { name, host, ...agreedFrom(rest) } };
   } catch (error) {
     if (error instanceof TypeError) throw new VaultError("damaged");
     throw error;
@@ -52,13 +53,13 @@ export async function ask(
   persona: Piece,
 ): Promise<Bookmark<PlayerBook>> {
   const { story, host } = opened;
-  const { name, ...agreed } = says;
+  const { name, host: by, ...agreed } = says;
   const { me: player, secrets } = await together.newPlayer();
   const me = await together.Me.from(player, secrets, own);
   // The keys first. Without them the host would let somebody in who can open nothing.
   const book = await Bookmark.create<PlayerBook>(data, {
     role: "player", story, me: player, secrets, host, seen: null, story_keys: [],
-    name, state: "asking", called, link, terms: agreed, agreed, persona,
+    name, by, state: "asking", called, link, terms: agreed, agreed, persona, kept: null,
   });
   try {
     const blob = toBase64(await together.sealAsk(me, link, opened, { name: called, about: agreed satisfies Agreed }));
@@ -75,15 +76,24 @@ export async function ask(
 export const codeFor = ({ link, story, host, me, called }: PlayerBook): Promise<string> =>
   together.codeOf(link, story, host, me, called);
 
-/** Whether the host has opened. `gone`: they said no, the link ran out, or this person
- * is no longer in it. */
-export async function whereAt(server: Server, book: Bookmark<PlayerBook>): Promise<"in" | "waiting" | "gone"> {
-  const { story, me, state } = book.now;
-  const { stories, asked } = await server.list();
-  if (!stories.some((one) => one.story === story && one.player === me.player)) return asked.includes(me.player) ? "waiting" : "gone";
-  if (state === "asking") await book.change((now) => ({ ...now, state: "in", link: "" }));
-  return "in";
+export type Standing =
+  | { at: "in"; state: TogetherState; /** Once it has ended: the last day on which it can be read. */ last_day: number | null }
+  | { at: "waiting" }
+  /** They said no, the link ran out, or this person is no longer in it. */
+  | { at: "gone"; /** The last day on which they can delete what they wrote. */ erase_until: number | null };
+
+/** Whether the host has opened, and how the story stands. */
+export async function standing(server: Server, book: Bookmark<PlayerBook>): Promise<Standing> {
+  const { story, me } = book.now;
+  const isMine = (one: { story: string; player: string }) => one.story === story && one.player === me.player;
+  const { stories, asked, left } = await server.list();
+  const found = stories.find(isMine);
+  if (!found) return asked.includes(me.player) ? { at: "waiting" } : { at: "gone", erase_until: left.find(isMine)?.last_day ?? null };
+  if (book.now.state === "asking") await book.change((now) => ({ ...now, state: "in", link: "" }));
+  return { at: "in", state: found.state, last_day: found.last_day };
 }
+
+export const whereAt = async (server: Server, book: Bookmark<PlayerBook>): Promise<Standing["at"]> => (await standing(server, book)).at;
 
 /** Leaves at once. `erase` also takes away everything this person wrote. */
 export async function leave(server: Server, book: Bookmark<PlayerBook>, erase: boolean): Promise<void> {

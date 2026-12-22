@@ -5,6 +5,7 @@ import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { withMeanwhile } from "../chat/personas";
 import { Tree } from "../chat/tree";
 import { ApiError, type Data, type Draft, type Item } from "../data";
+import type { Bookmark, HostBook, PlayerBook } from "./book";
 import type { PlayerStore } from "./player";
 
 /** One record of the copy. `shown` is its picture in the shared story. */
@@ -70,6 +71,46 @@ export async function keepCopy(
     }
   }
   return { story: told.id, lost };
+}
+
+/** The same for the page of a story that ends or that they leave. They play on as the
+ * persona that they brought, which is saved again if it was deleted meanwhile. */
+export async function keepOwn(data: Data, store: PlayerStore, book: Bookmark<PlayerBook>): ReturnType<typeof keepCopy> {
+  const { persona } = book.now;
+  const known = contentOf(await data.get<Piece>(persona.id));
+  if (!known) await data.save({ id: persona.id, collection: "persona", parent: null, content: { ...persona, picture: null } });
+  const kept = await keepCopy(data, store, known ?? { ...persona, picture: null });
+  await book.change((now) => ({ ...now, kept: kept.story }));
+  return kept;
+}
+
+/**
+ * After the end the host's story is theirs alone again. The others' personas stay in
+ * it as characters who stand by, with records of their own. Call it when nothing else
+ * has the story open. If it breaks off, it can be called again.
+ */
+export async function takeBack(data: Data, book: Bookmark<HostBook>): Promise<void> {
+  const { chat, people } = book.now;
+  const item = await data.get<SavedRoleplay>(chat);
+  if (item && item.state !== "open") throw new ApiError("closed");
+  if (item) {
+    for (const { persona, portrait } of people) {
+      if (!persona) continue;
+      const draft = { id: persona.id, collection: "character", parent: null } as const;
+      if (await data.get(persona.id)) continue;
+      await data.save({ ...draft, content: { ...persona, picture: null } });
+      if (!portrait) continue;
+      try {
+        const picture = await data.savePicture(persona.id, await data.loadPicture(portrait.own));
+        await data.save({ ...draft, content: { ...persona, picture } });
+      } catch (error) {
+        if (data.problem === "closed") throw error;
+      }
+    }
+    const personas = item.content.personas.map((one) => (one.kind === "player" ? { ...one, kind: "character" as const } : one));
+    await data.save({ id: chat, collection: "chat", content: JSON.parse(saveRoleplay({ ...item.content, personas })) });
+  }
+  await data.remove(book.id);
 }
 
 const contentOf = <T>(item: Item<T> | undefined): T | undefined => (item?.state === "open" ? item.content : undefined);

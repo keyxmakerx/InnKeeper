@@ -12,7 +12,10 @@ export const quiet = { ms: 20_000 };
  */
 export function isAtHome({ target }: Choice): boolean {
   if ("global" in target) return target.global.local;
-  const address = target.own.base_url ?? "";
+  return isHomeAddress(target.own.base_url ?? "");
+}
+
+export function isHomeAddress(address: string): boolean {
   if (isLocal(address)) return true;
   const host = URL.parse(address)?.hostname ?? "";
   // A name without a dot is one of the home network, or of another container.
