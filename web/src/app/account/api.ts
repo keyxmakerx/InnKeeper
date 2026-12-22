@@ -86,6 +86,7 @@ const CODES: Record<ErrorCode, true> = {
   storage_full: true,
   rate_limited: true,
   allowance_spent: true,
+  story_closed: true,
   internal: true,
 };
 

@@ -1,0 +1,777 @@
+import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
+import type { ServiceRef } from "../../protocol/ServiceRef";
+import type { ToolCall } from "../../protocol/ToolCall";
+import type { ToolDefinition } from "../../protocol/ToolDefinition";
+import { sameService } from "../ai";
+import { LibraryError } from "../library/api";
+import { address, type Screen } from "../shell/address";
+import { collectionOf, type Draft, type Drafts, isNewKind, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+import { isTopic, TOPICS } from "./help";
+import type { Published } from "./published";
+import { find } from "./search";
+import { givenAway, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
+import {
+  kindForAi,
+  lineForAi,
+  sectionsForAi,
+  type Thing,
+  type ThingKind,
+  type Things,
+} from "./things";
+
+/** What the person is asked before something goes to the AI service. */
+export interface Question {
+  things: readonly Thing[];
+  /** Only the names and lines, as a list of what was found. */
+  onlyNames: boolean;
+  /** Some of it is from a story that this service was never allowed to read. */
+  newReader: boolean;
+  /** The conversation holds text that somebody else may have written. */
+  fromOutside: boolean;
+}
+
+/** What a search found, for the screen. */
+export interface Found {
+  thing: Thing;
+  /** The service may not read it. The AI was not told that it exists. */
+  keptBack: boolean;
+}
+
+export interface Link {
+  label: string;
+  href: string;
+}
+
+export interface DeskOptions {
+  things: Things;
+  drafts: Drafts;
+  published: Published;
+  /** The screens this app has. */
+  has: (screen: Screen["name"]) => boolean;
+  /** Asks the person. Only their own press may answer yes. */
+  ask: (question: Question) => Promise<boolean>;
+  showFound: (found: readonly Found[]) => unknown;
+  showPublished: (found: readonly CatalogueEntry[]) => unknown;
+  showLink: (link: Link) => unknown;
+  showDraft: (draft: Draft) => unknown;
+  showAnswers: (answers: readonly string[]) => unknown;
+}
+
+/** The most things that one search names. */
+const MOST_FOUND = 12;
+const MOST_KEPT_BACK = 5;
+/** Drafts that wait for the person at the same time. */
+const MOST_DRAFTS = 10;
+/** Short answers to choose from. */
+const MOST_ANSWERS = 4;
+const LONGEST_ANSWER = 60;
+/** Characters of a thing that go out at once. */
+const PAGE = 12_000;
+
+const KINDS: Record<string, readonly ThingKind[]> = {
+  any: ["character", "persona", "lore", "lorebook", "scene", "chat"],
+  character: ["character"],
+  persona: ["persona"],
+  lore: ["lore"],
+  lorebook: ["lorebook"],
+  scene: ["scene"],
+  story: ["chat"],
+};
+
+const LIBRARY_KINDS = ["character", "lorebook", "scene"] as const;
+
+const TEXT = { type: "string" };
+const titled = (more: Record<string, object> = {}) => ({
+  type: "object",
+  properties: { title: TEXT, text: TEXT, ...more },
+  required: ["title", "text"],
+});
+
+const tool = (
+  name: string,
+  description: string,
+  properties: Record<string, object>,
+  required: string[],
+): ToolDefinition => ({ name, description, parameters: { type: "object", properties, required } });
+
+/**
+ * All that the assistant can do. There is no tool to publish, delete, spend, or
+ * to change security, AI services or keys, and none may be added.
+ */
+export const TOOLS: readonly ToolDefinition[] = [
+  tool(
+    "search",
+    "Looks for the person's own characters, personas, lore, lorebooks, scenes and stories. Returns a name, a line and a ref for each. The person sees the list too, and may see more than you are told.",
+    {
+      words: {
+        type: "string",
+        description: "Words to look for, such as a name, a role or a trait. Empty lists everything.",
+      },
+      kind: { type: "string", enum: Object.keys(KINDS) },
+    },
+    ["words"],
+  ),
+  tool(
+    "library",
+    "Looks through what people on this server have published for each other. Returns a name, a line, tags and a ref for each, and the person sees the list. You cannot read what is inside: the person can open it.",
+    {
+      words: { type: "string", description: "Words to look for. Empty lists the newest." },
+      kind: { type: "string", enum: ["any", ...LIBRARY_KINDS] },
+    },
+    ["words"],
+  ),
+  tool(
+    "read",
+    "Reads one of the person's own things by its ref. Long ones come in pages. Page 1 of a story has its newest messages, and later pages have older ones.",
+    { ref: { type: "string" }, page: { type: "integer" } },
+    ["ref"],
+  ),
+  tool(
+    "open",
+    "Puts a button on the person's screen that opens a page of the app, or a story, scene or published item by its ref.",
+    {
+      page: {
+        type: "string",
+        enum: ["start", "collection", "services", "settings", "security", "library", "item", "play", "write", "begin"],
+        description:
+          "start: all stories. services: AI services. play and write need the ref of a story, begin that of a scene, item that of something in the library.",
+      },
+      ref: { type: "string" },
+    },
+    ["page"],
+  ),
+  tool(
+    "explain",
+    "How this app works. Use it before you answer a question about the app.",
+    { topic: { type: "string", enum: Object.keys(TOPICS) } },
+    ["topic"],
+  ),
+  tool(
+    "draft",
+    "Shows the person a draft of something new or of a change. They keep, change or throw away each part, and nothing is saved before that. Something new: give kind and name, no ref. A change: read the thing first, then give its ref and only what should be different, each text complete. To go on with a draft, give its ref, such as draft-1, and only what is new or different.",
+    {
+      ref: TEXT,
+      kind: {
+        type: "string",
+        enum: NEW_KINDS,
+        description: "Only for something new. persona: whom the person plays. place to other: lore.",
+      },
+      name: TEXT,
+      line: { type: "string", description: "What any stranger could know of it, in one line. Every AI in the story reads it, so never hint at what is hidden." },
+      age: { type: "integer" },
+      sections: {
+        type: "array",
+        items: titled({
+          reader: {
+            type: "string",
+            enum: ["everyone", "character", "narrator"],
+            description: "Only for a new section. Who is told of it: secrets are for character or narrator.",
+          },
+        }),
+      },
+      words: { type: "array", items: TEXT, description: "For lore: words in the chat that bring it up." },
+      examples: { type: "string", description: "For a character: a few lines that show how they talk." },
+      opening: { ...titled(), description: "For a character or scene: a first message that begins the story." },
+      cast: { type: "array", items: TEXT, description: "For a scene: refs or names of the characters in it. Search for them first." },
+      book: { type: "string", description: "For new lore: the ref of the lorebook it goes into." },
+    },
+    [],
+  ),
+  tool(
+    "offer",
+    "Puts up to four short answers as buttons under the question that you ask next. The person can press one or write their own.",
+    { answers: { type: "array", items: TEXT } },
+    ["answers"],
+  ),
+];
+
+/** Models tell the person that a draft is ready if this does not say that it is not. */
+const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
+
+/** The same whether nothing was found or the person said no, so that no AI can
+ * find out by asking whether something is there. */
+const NOTHING = { found: [], note: "Nothing to tell you about." };
+const problem = (text: string) => ({ problem: text });
+
+/**
+ * Runs the tools of one conversation and holds all rules about what may go to
+ * an AI service. Nothing here trusts the model: what it asks for may come from a
+ * trick in somebody's character card.
+ */
+export class Desk {
+  /** The AI knows things only by these, and only those it was told of. */
+  private readonly refs = new Map<string, string>();
+  /** What it was told of in the library. */
+  private readonly items = new Map<string, CatalogueEntry>();
+  /** What the conversation holds something of, as it was then. */
+  private readonly sources = new Map<string, Thing>();
+  /** What the person let it read in full. */
+  private readonly opened = new Set<string>();
+  /** Yes to things that are not a story counts for this conversation only. */
+  private readonly allowed: { thing: string; service: ServiceRef }[] = [];
+  /** What a service has drafted here, it knows. */
+  private readonly wrote: { thing: string; service: ServiceRef }[] = [];
+  /** What the person said no to since they last wrote. */
+  private readonly refused = new Set<string>();
+  /** What the AI has read a page of. */
+  private readonly seen = new Set<string>();
+  /** It holds text that somebody else may have written. Never false again. */
+  private outside = false;
+  /** It holds something that others have published. Never false again. */
+  private published = false;
+
+  constructor(private readonly options: DeskOptions) {}
+
+  /** The person wrote something of their own. A no from before no longer counts. */
+  begin(): void {
+    this.refused.clear();
+    this.options.published.expire();
+  }
+
+  /** What to tell the AI of the open page and of its drafts. No names. */
+  async where(screen: Screen): Promise<string> {
+    const drafts = this.options.drafts.state();
+    return [await this.page(screen), ...(drafts ? [`drafts: ${drafts}`] : [])].join(", ");
+  }
+
+  private async page(screen: Screen): Promise<string> {
+    const id = "story" in screen ? screen.story : "scene" in screen ? screen.scene : "thing" in screen ? screen.thing : undefined;
+    if (!id) return `Open page: ${screen.name}`;
+    await this.options.things.ready();
+    const thing = this.options.things.get(id);
+    return thing && !this.options.things.isSpoiler(thing) ? `Open page: ${screen.name}, ref ${this.refOf(thing)}` : `Open page: ${screen.name}`;
+  }
+
+  /**
+   * Whether everything that the conversation holds may go to this service. Asks
+   * if not. Call it before every request, because the person can pick another
+   * model or take a story's permission back at any time.
+   */
+  async mayContinue(service: ServiceRef): Promise<boolean> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const now = [...this.sources].map(([id, then]) => things.get(id) ?? then);
+    // What was kept of a draft is a thing of its own by now.
+    for (const { id, exists } of drafts.all) {
+      const thing = this.sources.has(id) || !exists ? undefined : things.get(id);
+      if (thing) now.push(thing);
+    }
+    const missing = now.filter((thing) => !this.mayGoTo(thing, service));
+    if (!missing.length) return true;
+    return this.askFor(missing, service, false);
+  }
+
+  /** The person hands a thing over, so nothing asks again. Returns its ref. */
+  async handOver(id: string, service: ServiceRef): Promise<string | undefined> {
+    await this.options.things.ready();
+    const thing = this.options.things.get(id);
+    if (!thing || this.options.things.isSpoiler(thing)) return undefined;
+    await this.allow([thing], service);
+    this.opened.add(id);
+    // The message that says so names it, whether or not the AI then reads it.
+    this.take(thing);
+    return this.refOf(thing);
+  }
+
+  /** The answer for the AI. Throws only if the conversation ended. */
+  async run(call: ToolCall, service: ServiceRef): Promise<string> {
+    const wanted = argumentsOf(call.arguments);
+    if (!wanted) return JSON.stringify(problem("The arguments are not a JSON object."));
+    const result = await this.pick(call.name, wanted, service);
+    return JSON.stringify(result);
+  }
+
+  private pick(name: string, wanted: Record<string, unknown>, service: ServiceRef) {
+    switch (name) {
+      case "search":
+        return this.search(wanted, service);
+      case "library":
+        return this.library(wanted);
+      case "read":
+        return this.read(wanted, service);
+      case "open":
+        return this.open(wanted);
+      case "draft":
+        return this.draft(wanted, service);
+      case "offer":
+        return this.offer(wanted);
+      case "explain":
+        return isTopic(wanted.topic) ? { text: TOPICS[wanted.topic] } : problem("No such topic.");
+      default:
+        return problem("There is no such tool.");
+    }
+  }
+
+  // The tools
+
+  private async search(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
+    const { things, showFound } = this.options;
+    const words = typeof wanted.words === "string" ? wanted.words.slice(0, 200) : "";
+    const kind = typeof wanted.kind === "string" && Object.hasOwn(KINDS, wanted.kind) ? wanted.kind : "any";
+    await things.ready();
+    const among = things
+      .list()
+      .filter((one) => KINDS[kind]!.includes(one.collection) && !things.isSpoiler(one));
+    const all = find(among, (one) => things.kindOf(one), words);
+    const free = all.filter((one) => this.mayGoTo(one, service));
+    const told = free.slice(0, MOST_FOUND);
+    const back = all.filter((one) => !free.includes(one)).slice(0, MOST_KEPT_BACK);
+    showFound([
+      ...told.map((thing) => ({ thing, keptBack: false })),
+      ...back.map((thing) => ({ thing, keptBack: true })),
+    ]);
+    if (!told.length) return NOTHING;
+    if (this.outside && !(await this.askFor(told, service, true))) return NOTHING;
+    for (const thing of told) this.take(thing, true);
+    // One alone is what the question is about, and reading it would ask nobody.
+    const [only] = told;
+    if (told.length === 1 && this.isPlain(only!)) return { found: [await this.read({ ref: this.refOf(only!) }, service)] };
+    return {
+      found: told.map((thing) => this.lineOf(thing)),
+      ...(free.length > told.length ? { more: free.length - told.length } : {}),
+    };
+  }
+
+  /** One of the person's own that no question stands before, now or later. */
+  private isPlain(thing: Thing): boolean {
+    if (this.outside || this.options.things.isFromOutside(thing)) return false;
+    return ["character", "persona", "lore"].includes(thing.collection);
+  }
+
+  /** Everybody on this server can see these, so nobody is asked. Which of them
+   * the person made or copied is private, and is not told. */
+  private async library(wanted: Record<string, unknown>): Promise<object> {
+    const { published, has, showPublished } = this.options;
+    if (!has("library")) return problem("This app does not have a library yet.");
+    const words = typeof wanted.words === "string" ? wanted.words.slice(0, 200) : "";
+    const kind = LIBRARY_KINDS.find((one) => one === wanted.kind) ?? "any";
+    let all: CatalogueEntry[];
+    try {
+      all = await published.find(words, kind);
+    } catch (error) {
+      if (!(error instanceof LibraryError) || error.code === "unauthorized") throw error;
+      return problem("The library cannot be reached right now.");
+    }
+    const told = all.slice(0, MOST_FOUND);
+    showPublished(told);
+    if (!told.length) return NOTHING;
+    this.outside = this.published = true;
+    return {
+      found: told.map((entry) => ({
+        ref: this.itemRefOf(entry),
+        kind: entry.kind,
+        name: entry.name,
+        ...(entry.summary ? { line: entry.summary } : {}),
+        ...(entry.tags.length ? { tags: entry.tags } : {}),
+        by: entry.creator.name,
+      })),
+      ...(all.length > told.length ? { more: all.length - told.length } : {}),
+    };
+  }
+
+  private itemRefOf(entry: CatalogueEntry): string {
+    for (const [ref, { id }] of this.items) if (id === entry.id) return ref;
+    const ref = `item-${this.items.size + 1}`;
+    this.items.set(ref, entry);
+    return ref;
+  }
+
+  private async read(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
+    const { things } = this.options;
+    if (this.items.has(String(wanted.ref))) {
+      return problem("Only the person can look into it. Show them where it is with the open tool.");
+    }
+    const draft = this.options.drafts.byRef(String(wanted.ref));
+    if (draft && !draft.exists) return problem("The person has not kept any of it yet.");
+    const id = draft?.id ?? (typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined);
+    if (!id) return problem("No such ref. Search first.");
+    await things.ready();
+    const known = things.get(id);
+    if (!known || things.isSpoiler(known)) return problem("It is not there any more.");
+    const needsYes = !this.mayGoTo(known, service) || (this.outside && !this.opened.has(id));
+    if (needsYes && !(await this.askFor([known], service, false))) {
+      return problem("The person did not let you read it. Go on without it.");
+    }
+    // It may have changed while the question was open.
+    await things.ready();
+    const thing = things.get(id);
+    if (!thing || things.isSpoiler(thing) || !this.mayGoTo(thing, service)) {
+      return problem("It is not there any more.");
+    }
+    this.opened.add(id);
+    this.seen.add(id);
+    this.take(thing);
+    const pages = await this.pagesOf(thing, service);
+    const page = Number.isInteger(wanted.page) ? Math.max(1, wanted.page as number) : 1;
+    const text = pages[page - 1];
+    if (text === undefined) return problem(`It has ${pages.length} pages.`);
+    return { ...this.lineOf(thing), page, pages: pages.length, text };
+  }
+
+  private open(wanted: Record<string, unknown>): object {
+    const { things, has, showLink } = this.options;
+    const id = typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined;
+    const thing = id ? things.get(id) : undefined;
+    const item = this.items.get(String(wanted.ref));
+    const link = linkTo(wanted.page, thing, item);
+    if (!link) return problem("There is no such page, or it needs another ref.");
+    if (!has(link.screen)) return problem("This app does not have that page yet.");
+    showLink({ label: link.label, href: link.href });
+    return { done: "The person sees a button that opens it." };
+  }
+
+  /** Pressing one sends it as the person's own words, which approve nothing. */
+  private offer({ answers }: Record<string, unknown>): object {
+    const short = (Array.isArray(answers) ? answers : []).flatMap((one) => {
+      const text = typeof one === "string" ? one.trim().replace(/\s+/g, " ") : "";
+      return text && [...text].length <= LONGEST_ANSWER ? [text] : [];
+    });
+    const offered = [...new Set(short)].slice(0, MOST_ANSWERS);
+    if (!offered.length) return problem("Give a few short answers.");
+    this.options.showAnswers(offered);
+    return { done: "They show under your question. Ask it now." };
+  }
+
+  /** Changes nothing. Only what the person then keeps is saved, by `Drafts`. */
+  private async draft(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
+    const { things, drafts } = this.options;
+    await things.ready();
+    const ref = typeof wanted.ref === "string" ? wanted.ref : "";
+    const id = this.refs.get(ref);
+    let draft = drafts.byRef(ref);
+    let thing = id ? things.get(id) : undefined;
+    if (!draft && !thing) {
+      const { kind } = wanted;
+      if (!isNewKind(kind)) {
+        return notDrafted(ref ? "No such ref. Search first." : "Give a ref, or the kind of something new.");
+      }
+      const tidied = tidy(wantedIn(wanted));
+      const name = tidied.name?.trim() || (kind === "scene" ? ownTitle(tidied) : undefined);
+      if (!name) return notDrafted("Something new needs a name, even one for now.");
+      if (!textIn(wanted.name)?.trim()) wanted = { ...wanted, name };
+      draft = drafts.named(kind, name);
+      thing = draft ? undefined : this.namesake(kind, name, service);
+    }
+    if (draft) return this.fill(draft, wanted, service);
+    if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
+      return notDrafted("Too many drafts wait for the person. Let them decide first.");
+    }
+    if (!thing) return this.fill(drafts.begin(wanted.kind as NewKind), wanted, service);
+    if (things.isSpoiler(thing)) return notDrafted("No such ref. Search first.");
+    // Or it would write over what it does not know.
+    if (!this.seen.has(thing.id)) {
+      const now = await this.read({ ref: this.refOf(thing) }, service);
+      if (!("text" in now)) return notDrafted("problem" in now ? String(now.problem) : "");
+      return {
+        ...notDrafted(
+          `${id ? "" : "The person already has one of that name. "}This is what stands there now. To change it, draft again with this ref, and give each section that changes under its own title, with all of its old text and the change in it.${id ? "" : " If the person wants somebody else, use another name."}`,
+        ),
+        ...now,
+      };
+    }
+    return this.fill(drafts.beginFor(thing), wanted, service);
+  }
+
+  /** What the person has under that name, if the AI could find it without a question. */
+  private namesake(kind: NewKind, name: string, service: ServiceRef): Thing | undefined {
+    const { things } = this.options;
+    return things.list().find(
+      (one) =>
+        one.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase() &&
+        one.collection === collectionOf(kind) &&
+        !things.isSpoiler(one) &&
+        this.mayGoTo(one, service) &&
+        (!this.outside || this.sources.has(one.id)),
+    );
+  }
+
+  /** From a model that wrote a draft in its answer, as one without tools does. */
+  async draftInWords(
+    kind: string,
+    wanted: Record<string, unknown>,
+    service: ServiceRef,
+  ): Promise<boolean> {
+    const { drafts } = this.options;
+    if (!isNewKind(kind)) return false;
+    await this.options.things.ready();
+    const name = tidy(wantedIn(wanted)).name?.trim();
+    const last = drafts.all.findLast((one) => one.kind === kind);
+    if (!name) return "draft" in this.fill(last ?? drafts.begin(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
+    const known = this.namesake(kind, name, service);
+    const draft =
+      drafts.named(kind, name) ??
+      // A model with tools may have read it.
+      (known && this.seen.has(known.id) ? drafts.beginFor(known) : drafts.begin(kind));
+    return "draft" in this.fill(draft, wanted, service);
+  }
+
+  private fill(draft: Draft, wanted: Record<string, unknown>, service: ServiceRef): object {
+    const { things, drafts, showDraft } = this.options;
+    const now = draft.exists ? things.get(draft.id) : { content: draft.start };
+    if (!now) return notDrafted("It is not there any more.");
+    const { cast, unknown } = this.castOf(wanted.cast);
+    const book = typeof wanted.book === "string" ? things.get(this.refs.get(wanted.book) ?? "") : undefined;
+    if (book?.collection === "lorebook" && !draft.exists) draft.suggestBook(book.id);
+    // Told of anything but the thing itself, a draft may hold some of that. A
+    // story's page may hold some of its messages.
+    const isStory = draft.collection === "chat";
+    draft.marked ||= isStory || [...this.sources.keys()].some((id) => id !== draft.id);
+    draft.borrowed ||= this.published;
+    draft.careful ||= this.outside;
+    this.wrote.push({ thing: draft.id, service });
+    const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast })];
+    if (!draft.fields.length) {
+      drafts.drop(draft);
+      return notDrafted(["Nothing in it is new.", ...problems].join(" "));
+    }
+    const told = "line" in wanted ? givenAway(draft, true) : undefined;
+    if (told && !draft.fields.some(({ what, own }) => what === "line" && own)) {
+      problems.push(
+        `The line gives away what stands in “${told}”, and every AI in the story reads the line. Draft only the line again with this ref, about what any stranger could see.`,
+      );
+    }
+    const open = tellSecrets(draft).filter(({ what, own }) => !own && (what === "line" ? !told : true));
+    if (open.length && ("line" in wanted || "sections" in wanted)) {
+      problems.push(
+        `Every AI in the story reads ${open.map(({ what, title }) => (what === "line" ? "the line" : `“${title}”`)).join(" and ")}, which tells what is done in secret. Draft that again without it, and put it into “Secrets”.`,
+      );
+    }
+    showDraft(draft);
+    return {
+      draft: draft.ref,
+      note: "The person sees it and decides about each part. Nothing is saved yet.",
+      ...(problems.length ? { problems } : {}),
+    };
+  }
+
+  private castOf(refs: unknown): { cast: { id: string; name: string }[]; unknown: string[] } {
+    const cast = new Map<string, { id: string; name: string }>();
+    // Small models give names. Only what they were told of counts.
+    const called = (name: string) =>
+      [...this.refs.values()].find(
+        (id) => this.options.things.get(id)?.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
+      );
+    const unknown: string[] = [];
+    for (const ref of Array.isArray(refs) ? refs.slice(0, 50) : []) {
+      const { things, drafts } = this.options;
+      const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id ?? called(ref)) : undefined;
+      const thing = id ? things.get(id) : undefined;
+      if (thing?.collection === "character" && !things.isSpoiler(thing)) {
+        cast.set(thing.id, { id: thing.id, name: thing.name });
+      } else unknown.push(`No character ${String(ref).slice(0, 40)}, or it is not kept yet.`);
+    }
+    return { cast: [...cast.values()], unknown };
+  }
+
+  // What goes out
+
+  private refOf(thing: Thing): string {
+    for (const [ref, id] of this.refs) if (id === thing.id) return ref;
+    const ref = `${thing.collection === "chat" ? "story" : thing.collection}-${this.refs.size + 1}`;
+    this.refs.set(ref, thing.id);
+    return ref;
+  }
+
+  private lineOf(thing: Thing): object {
+    const line = lineForAi(thing);
+    return {
+      ref: this.refOf(thing),
+      kind: kindForAi(thing),
+      name: thing.name,
+      ...(line ? { line } : {}),
+    };
+  }
+
+  /** Text of this thing goes to the AI from here on. */
+  private take(thing: Thing, onlyName = false): void {
+    this.sources.set(thing.id, thing);
+    this.outside ||= this.options.things.isFromOutside(thing, onlyName);
+  }
+
+  /** Those of a list inside another thing that may be named along with it. */
+  private named(ids: readonly string[], service: ServiceRef): object[] {
+    return ids.flatMap((id) => {
+      const thing = this.options.things.get(id);
+      if (!thing || this.options.things.isSpoiler(thing) || !this.mayGoTo(thing, service)) return [];
+      this.take(thing);
+      return [this.lineOf(thing)];
+    });
+  }
+
+  private async pagesOf(thing: Thing, service: ServiceRef): Promise<string[]> {
+    const { things } = this.options;
+    const parts: string[] = sectionsForAi(thing).map(
+      ({ title, text, locked }) => `## ${title}${locked ? " (locked)" : ""}\n${text}`,
+    );
+    const list = (title: string, ids: readonly string[]) => {
+      const names = this.named(ids, service);
+      if (names.length) parts.push(`## ${title}\n${names.map((one) => JSON.stringify(one)).join("\n")}`);
+    };
+    const { content } = thing;
+    if ("tags" in content && content.tags.length) parts.unshift(`Tags: ${content.tags.join(", ")}`);
+    if ("voice" in content && "kind" in content) {
+      if (content.age !== null) parts.unshift(`Age: ${content.age}`);
+      if (content.voice?.examples) parts.push(`## Example lines\n${content.voice.examples}`);
+      for (const { title, text } of content.voice?.openings ?? []) {
+        parts.push(`## Opening ${title}\n${text}`);
+      }
+      const { any } = content.usage.words;
+      if (any.length) parts.push(`## Trigger words\n${any.join(", ")}`);
+    }
+    if (thing.collection === "lorebook") {
+      list("Lore in it", things.of("lore").flatMap((one) => (one.book === thing.id ? [one.id] : [])));
+    }
+    if (thing.collection === "scene" || thing.collection === "chat") {
+      list("Cast", thing.content.cast.map(({ piece }) => piece));
+      list("Lorebooks", thing.content.books);
+    }
+    if (thing.collection === "scene") {
+      for (const { title, text } of thing.content.openings) parts.push(`## Opening ${title}\n${text}`);
+    }
+    if (thing.collection !== "chat") return cut(parts.join("\n\n"));
+    list("Played by the person", thing.content.personas.map(({ id }) => id));
+    const messages = (await things.messagesOf(thing.content)).map(
+      ({ name, text }) => `${name || "Narrator"}: ${text}`,
+    );
+    const [first = "", ...more] = cut(parts.join("\n\n"));
+    const [newest, ...older] = newestFirst(messages);
+    return [newest ? `${first}\n\n## Newest messages\n${newest}` : first, ...older, ...more];
+  }
+
+  // Asking
+
+  private mayGoTo(thing: Thing, service: ServiceRef): boolean {
+    const isIn = (list: readonly { thing: string; service: ServiceRef }[]) =>
+      list.some((one) => one.thing === thing.id && sameService(one.service, service));
+    return (
+      this.options.things.mayGoTo(thing, service, isIn(this.wrote)) || isIn(this.allowed)
+    );
+  }
+
+  private async askFor(
+    things: readonly Thing[],
+    service: ServiceRef,
+    onlyNames: boolean,
+  ): Promise<boolean> {
+    // Or a trick could go on asking until somebody presses the wrong button.
+    if (things.some(({ id }) => this.refused.has(id))) return false;
+    const newReader = things.some((thing) => !this.mayGoTo(thing, service));
+    const question = { things, onlyNames, newReader, fromOutside: this.outside };
+    if (!(await this.options.ask(question))) {
+      for (const { id } of things) this.refused.add(id);
+      return false;
+    }
+    await this.allow(things, service);
+    return true;
+  }
+
+  private async allow(things: readonly Thing[], service: ServiceRef): Promise<void> {
+    for (const thing of things) {
+      if (this.mayGoTo(thing, service)) continue;
+      // A story remembers who may read it. Taking that back must work here too.
+      const isKept = thing.collection === "chat" && this.options.things.get(thing.id);
+      if (isKept) await this.options.things.allow(thing.id, service);
+      else this.allowed.push({ thing: thing.id, service });
+    }
+    await this.options.things.ready();
+  }
+}
+
+const textIn = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
+
+/** Small models name a scene only in the title of its first section. */
+const ownTitle = ({ sections: [first] }: Wanted): string | undefined =>
+  first && isForAll(first) && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
+
+/** Takes what has the right shape, and leaves out the rest. */
+function wantedIn(wanted: Record<string, unknown>): Wanted {
+  const titled = (value: unknown) => {
+    const { title, text, reader } = (value ?? {}) as Record<string, unknown>;
+    const [name, words] = [textIn(title), textIn(text)];
+    if (name === undefined || words === undefined) return [];
+    return [{ title: name, text: words, ...(typeof reader === "string" ? { reader } : {}) }];
+  };
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  return {
+    name: textIn(wanted.name),
+    line: textIn(wanted.line),
+    age: textIn(wanted.age),
+    examples: textIn(wanted.examples),
+    words: list(wanted.words).flatMap((one) => textIn(one) ?? []),
+    sections: list(wanted.sections).flatMap(titled),
+    opening: titled(wanted.opening)[0],
+  };
+}
+
+function argumentsOf(text: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(text || "{}");
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Only pages of this app, by name. An address is never taken from anywhere. */
+function linkTo(
+  page: unknown,
+  thing: Thing | undefined,
+  item: CatalogueEntry | undefined,
+): (Link & { screen: Screen["name"] }) | undefined {
+  switch (page) {
+    case "start":
+      return { screen: page, label: "Your stories", href: address.start };
+    case "collection":
+      return { screen: page, label: "Your collection", href: address.collection };
+    case "services":
+      return { screen: page, label: "AI services", href: address.services };
+    case "settings":
+      return { screen: page, label: "Settings", href: address.settings };
+    case "security":
+      return { screen: page, label: "Security", href: address.security };
+    case "library":
+      return { screen: page, label: "The library", href: address.library };
+    case "item":
+      if (!item) return undefined;
+      return { screen: "library", label: `Look at ${item.name}`, href: address.libraryItem(item.id) };
+    case "play":
+    case "write": {
+      if (thing?.collection !== "chat") return undefined;
+      const label = `${page === "play" ? "Play" : "Open the page of"} ${thing.name || "the story"}`;
+      return { screen: page, label, href: address[page](thing.id) };
+    }
+    case "begin":
+      if (thing?.collection !== "scene") return undefined;
+      return { screen: page, label: `Begin ${thing.name || "the scene"}`, href: address.begin(thing.id) };
+    default:
+      return undefined;
+  }
+}
+
+/** In pages. Never empty, and never through the middle of a character. */
+function cut(text: string): string[] {
+  const letters = [...text];
+  const pages: string[] = [];
+  for (let at = 0; at < letters.length; at += PAGE) pages.push(letters.slice(at, at + PAGE).join(""));
+  return pages.length ? pages : [""];
+}
+
+/** Pages of messages, the newest page first and each in reading order. */
+function newestFirst(messages: readonly string[]): string[] {
+  const pages: string[] = [];
+  let page: string[] = [];
+  let size = 0;
+  for (const message of messages.toReversed()) {
+    const [text = ""] = cut(message);
+    if (size && size + text.length > PAGE) {
+      pages.push(page.reverse().join("\n\n"));
+      [page, size] = [[], 0];
+    }
+    page.push(text);
+    size += text.length;
+  }
+  return page.length ? [...pages, page.reverse().join("\n\n")] : pages;
+}

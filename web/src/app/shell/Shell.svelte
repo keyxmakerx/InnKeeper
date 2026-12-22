@@ -6,6 +6,7 @@
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
   import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
+  import Keeper from "../assistant/Keeper.svelte";
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
   import { address, screenAt } from "./address";
@@ -119,6 +120,8 @@
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
+  const has = (name: typeof screen.name) => ["start", "settings", "security"].includes(name) || name in screens;
+
   async function moved() {
     screen = screenAt(location.hash);
     // A link that was just followed has left the address empty.
@@ -186,6 +189,9 @@
       <div><Button look="main" href={address.start}>Your stories</Button></div>
     </div>
   {/if}
+  {#snippet helper()}
+    {#if data}<Keeper {data} {screen} {has} unseen={playing} />{/if}
+  {/snippet}
 </Frame>
 <Toasts />
 

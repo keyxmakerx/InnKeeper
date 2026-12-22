@@ -95,6 +95,7 @@
 
 <dialog
   bind:this={panel}
+  class={{ above: unseen }}
   id="{id}-panel"
   aria-labelledby="{id}-title"
   onclose={(event) => {
@@ -226,6 +227,14 @@
     from {
       opacity: 0;
       translate: 0 40px;
+    }
+  }
+
+  @media (min-width: 641px) {
+    /* The page has its message box down there, with the button that opens this. */
+    .above {
+      bottom: 126px;
+      height: min(620px, calc(100% - 144px));
     }
   }
 

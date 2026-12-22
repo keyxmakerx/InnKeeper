@@ -271,6 +271,12 @@ pub fn fill_placeholders(text: &str, char: &str, user: &str, chat_seed: u32) -> 
     .expand(text)
 }
 
+/// Belongs in every request that can lead to story text.
+#[wasm_bindgen(js_name = adultsRule)]
+pub fn adults_rule() -> String {
+    inn_engine::ADULTS.to_owned()
+}
+
 #[wasm_bindgen(js_name = estimateTokens)]
 pub fn estimate_tokens(text: &str) -> usize {
     inn_engine::estimate_tokens(text)

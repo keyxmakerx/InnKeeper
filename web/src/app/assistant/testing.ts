@@ -1,0 +1,72 @@
+import { newPiece } from "../../engine";
+import type { Collection } from "../../protocol/Collection";
+import type { Piece } from "../../protocol/Piece";
+import type { Reader } from "../../protocol/Reader";
+import type { Section } from "../../protocol/Section";
+import type { ModelRef } from "../../protocol/ModelRef";
+import type { Choice, Models } from "../ai/mine.svelte";
+import type { Change, Data, Draft, Item } from "../data";
+
+/** The parts of `Data` that the assistant uses, without a server or locks. */
+export class Store {
+  problem: string | null = null;
+  private readonly items = new Map<string, Item>();
+  private readonly listeners = new Set<(changes: Change[]) => void>();
+
+  put(collection: Collection, content: { id: string }, parent: string | null = null): void {
+    const { id } = content;
+    this.items.set(id, { id, collection, parent, synced: true, state: "open", content });
+    this.tell([{ id, collection, parent }]);
+  }
+  /** The record stays, but does not open. */
+  breaks(id: string, state: "locked" | "damaged" | "newer"): void {
+    const { collection, parent } = this.items.get(id)!;
+    this.items.set(id, { id, collection, parent, synced: true, state });
+    this.tell([{ id, collection, parent }]);
+  }
+  close(): void {
+    this.problem = "closed";
+    this.items.clear();
+    this.tell([]);
+  }
+  get = async (id: string) => this.items.get(id);
+  list = async (collection: Collection, parent: string | null = null) =>
+    [...this.items.values()].filter((one) => one.collection === collection && one.parent === parent);
+  save = async ({ id, collection, parent, content }: Draft) => {
+    this.put(collection, { ...(content as object), id: id! }, parent ?? this.items.get(id!)?.parent);
+    return id!;
+  };
+  saveAll = async (drafts: Draft[]) => Promise.all(drafts.map((one) => this.save(one)));
+  subscribe = (listener: (changes: Change[]) => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  private tell(changes: Change[]): void {
+    for (const listener of this.listeners) listener(changes);
+  }
+  get data(): Data {
+    return this as unknown as Data;
+  }
+}
+
+export const section = (title: string, text: string, reader: Reader = "everyone"): Section => ({
+  id: crypto.randomUUID(),
+  title,
+  text,
+  reader,
+  locked: false,
+  place: null,
+});
+
+export const person = (name: string, part: Partial<Piece> = {}): Piece => ({
+  ...newPiece({ built_in: "person" }, []),
+  name,
+  ...part,
+});
+
+export const modelsOf = (choices: Choice[]): Models =>
+  ({
+    choices,
+    default: choices[0]?.ref ?? null,
+    find: (ref: ModelRef) => choices.find((one) => JSON.stringify(one.ref) === JSON.stringify(ref)),
+  }) as unknown as Models;
