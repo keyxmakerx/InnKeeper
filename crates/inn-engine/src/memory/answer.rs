@@ -2,7 +2,7 @@
 //! short, misshapen, or steered by something in the story.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use inn_protocol::Stamp;
@@ -201,11 +201,57 @@ impl Book {
             if run.changes.is_empty() && run.held.is_empty() {
                 return Err(AnswerError::NotUsable);
             }
+            for change in run.changes.iter_mut().chain(&mut run.held) {
+                let forgotten = self.wishes(pending, change);
+                if let Knowers::Only(ids) = &mut change.wording.known_by {
+                    ids.retain(|id| !forgotten.contains(id));
+                }
+                change.claimed.retain(|id| !forgotten.contains(id));
+                change.forgotten = forgotten;
+            }
             let claims = run.changes.iter().chain(&run.held);
             outcome.claimed = claims.map(|change| change.claimed.len()).sum();
         }
         self.runs.push(run);
         Ok(outcome)
+    }
+
+    /// Those whom the user took off this memory in an earlier reading of the same
+    /// messages. The memory has a new id then. It is the one with the same title,
+    /// or else any that came from one of its messages: rather too many than one.
+    fn wishes(&self, pending: &Pending, change: &Change) -> Vec<String> {
+        let ids: HashSet<&str> = pending.messages.iter().map(|m| m.id.as_str()).collect();
+        let sources = change
+            .sources
+            .iter()
+            .filter_map(|at| pending.messages.get(*at));
+        let sources: HashSet<&str> = sources.map(|m| m.id.as_str()).collect();
+        let is_summary = change.kind == Kind::Summary;
+        let key = title_key(&change.wording.title);
+        let mut titled = Vec::new();
+        let mut near = Vec::new();
+        for run in self.runs.iter().filter(|run| !run.outcome) {
+            let is_same_round = run.messages.iter().any(|m| ids.contains(m.id.as_str()));
+            for old in &run.changes {
+                if old.memory == change.memory {
+                    titled.push(old);
+                } else if is_same_round && is_summary == (old.kind == Kind::Summary) {
+                    let mut from = old.sources.iter().filter_map(|at| run.messages.get(*at));
+                    if !key.is_empty() && title_key(&old.wording.title) == key {
+                        titled.push(old);
+                    } else if from.any(|m| sources.contains(m.id.as_str())) {
+                        near.push(old);
+                    }
+                }
+            }
+        }
+        let before = if titled.is_empty() { near } else { titled };
+        let wishes = before.into_iter().flat_map(|old| {
+            let noted = self.note(&old.memory).map(|note| &note.forgotten);
+            old.forgotten.iter().chain(noted.into_iter().flatten())
+        });
+        let wishes: BTreeSet<&String> = wishes.collect();
+        wishes.into_iter().cloned().collect()
     }
 
     /// Lets a batch go that no model would read, so that the ones after it are
@@ -302,6 +348,7 @@ fn summary(
         undone: false,
         replaces: None,
         claimed: Vec::new(),
+        forgotten: Vec::new(),
         stamps,
     }
 }
@@ -579,6 +626,7 @@ impl Reader<'_> {
             // Set below, where the memory is settled.
             replaces: None,
             claimed,
+            forgotten: Vec::new(),
             stamps,
         };
         self.store(target, change, new_id)

@@ -2500,3 +2500,56 @@ fn who_knows_what_the_user_wrote_can_change() {
     book.set_knows("all", None, "teo", false);
     assert!(!knows(&book, "all", "teo"));
 }
+
+#[test]
+fn a_wish_holds_after_the_messages_are_read_again() {
+    let mut chat = talk("a", 10);
+    let item = |title: &str, message: usize| {
+        let mut item = fact(title, &format!("About the {title}."));
+        item["messages"] = json!([message]);
+        item
+    };
+    let first = || answer(vec![item("Lantern", 3), item("Boat", 3), item("Mill", 5)]);
+    let mut book = Book::default();
+    read(&mut book, "r1", &chat, 0, &first());
+    // The first is the summary.
+    book.set_knows("r1-2", Some("r1"), "teo", false);
+    let knows = |book: &Book, chat: &[Message], who: &str, title: &str| {
+        let told = told(book, chat, who);
+        told.iter().any(|line| line.starts_with(title))
+    };
+    let check = |book: &Book, chat: &[Message]| {
+        assert!(!knows(book, chat, "teo", "Lantern"));
+        assert!(knows(book, chat, "mara", "Lantern"));
+        assert!(knows(book, chat, "teo", "Boat") && knows(book, chat, "teo", "Mill"));
+    };
+    check(&book, &chat);
+
+    book.read_again("r1");
+    read(&mut book, "r2", &chat, 0, &first());
+    check(&book, &chat);
+    // Somebody edits another message of the round.
+    chat[7].at.revision += 1;
+    read(&mut book, "r3", &chat, 0, &first());
+    check(&book, &chat);
+
+    // Under a new title it is found by its message.
+    book.read_again("r3");
+    let renamed = answer(vec![item("Lamp", 3), item("Boat", 3), item("Fire", 5)]);
+    read(&mut book, "r4", &chat, 0, &renamed);
+    assert!(!knows(&book, &chat, "teo", "Lamp") && knows(&book, &chat, "mara", "Lamp"));
+    assert!(knows(&book, &chat, "teo", "Boat") && knows(&book, &chat, "teo", "Fire"));
+
+    // A later wording keeps to it too, until the user says yes.
+    let mut chat = [chat, talk("b", 10)].concat();
+    let later = |run: &str| answer(vec![fact("Lamp", &format!("It is out since {run}."))]);
+    read(&mut book, "r5", &chat, 10, &later("r5"));
+    assert!(!knows(&book, &chat, "teo", "Lamp"));
+    let touched = book.set_knows("r4-2", Some("r5"), "teo", true);
+    assert_eq!(touched.saved, ["r4", "r4-2", "r5"]);
+    assert!(knows(&book, &chat, "teo", "Lamp"));
+    chat.extend(talk("c", 10));
+    read(&mut book, "r6", &chat, 20, &later("r6"));
+    let both = "Lamp: It is out since r5. Later: It is out since r6.";
+    assert!(told(&book, &chat, "teo").contains(&both.into()));
+}

@@ -105,6 +105,10 @@ pub struct Change {
     /// them nothing until the user agrees, with [`Book::tell`].
     #[serde(default)]
     pub claimed: Vec<String>,
+    /// Ids of those whom the user took off the memory that this one follows, such as
+    /// before its messages were read again. They are not in the wording either.
+    #[serde(default)]
+    pub forgotten: Vec<String>,
     /// When and where it begins, and where it ends if that differs. This is how
     /// the messages were stamped when they were read.
     #[serde(default)]
@@ -429,6 +433,7 @@ impl Book {
                 undone: false,
                 replaces: None,
                 claimed: Vec::new(),
+                forgotten: Vec::new(),
                 stamps: Vec::new(),
             });
         }
@@ -616,6 +621,16 @@ impl Book {
         }
         // Who knows a condensed summary follows from its parts.
         let mut touched = self.drop_made_from(memory, true);
+        if knows {
+            for run in &mut self.runs {
+                let changes = run.changes.iter_mut().chain(&mut run.held);
+                let changes = changes.filter(|change| change.memory == memory);
+                for change in changes.filter(|c| c.forgotten.iter().any(|id| id == who)) {
+                    change.forgotten.retain(|id| id != who);
+                    touched.saved.push(run.id.clone());
+                }
+            }
+        }
         if knows && let Some(run) = run {
             touched
                 .saved
