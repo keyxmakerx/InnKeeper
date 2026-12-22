@@ -3,6 +3,7 @@ import { expectAccessible, open, settled, sizes } from "./gallery/checks";
 
 test.use({
   baseURL: "http://localhost:8091",
+  contextOptions: { reducedMotion: "no-preference" },
   // Draws without a graphics card, which test machines don't have.
   launchOptions: {
     executablePath: process.env.CHROMIUM_PATH,
