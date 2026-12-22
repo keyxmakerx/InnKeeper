@@ -8,6 +8,7 @@ import type { Aim } from "./types/Aim";
 import type { Audience } from "../protocol/Audience";
 import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
+import type { Copied } from "./types/Copied";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { Lorebook } from "./types/Lorebook";
@@ -27,6 +28,9 @@ import type { Over } from "./types/Over";
 import type { Stretch } from "./types/Stretch";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
+import type { Kind } from "../protocol/Kind";
+import type { Piece } from "../protocol/Piece";
+import type { PublicStory } from "../protocol/PublicStory";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
@@ -225,3 +229,19 @@ export const fillPlaceholders = (text: string, char: string, user: string, chatS
   core.fillPlaceholders(text, char, user, chatSeed);
 
 export const estimateTokens = (text: string) => core.estimateTokens(text);
+
+/** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
+export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));
+
+/** Throws if a published item breaks a rule. `pictures` is how many come with it. */
+export const checkStory = (story: PublicStory, explicit: boolean, pictures: number) =>
+  run(() => core.checkStory(json(story), explicit, pictures));
+
+/**
+ * A copy of the user's own, with new ids. Only for an item that has passed
+ * `checkStory`. `creator` is the pen name, and `kinds` are the user's own.
+ */
+export const copyStory = (story: PublicStory, creator: string, kinds: Kind[]) =>
+  answer<Copied>(() =>
+    core.copyStory(json(story), creator, json(kinds), () => crypto.randomUUID()),
+  );
