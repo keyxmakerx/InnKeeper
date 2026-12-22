@@ -13,10 +13,20 @@ export type Screen =
   | { name: "changed" }
   | { name: "collection" }
   | { name: "share"; what: Shareable; id: string }
+  | { name: "library"; page: LibraryPage }
   | { name: "services" }
   | { name: "settings" }
   | { name: "security" }
   | { name: "missing" };
+
+/** Where someone is in the public library. */
+export type LibraryPage =
+  | { at: "browse" }
+  | { at: "item"; id: string }
+  | { at: "creator"; id: string }
+  | { at: "yours" }
+  /** With an id, an update of that item. */
+  | { at: "publish"; id?: string };
 
 export const address = {
   start: "#/",
@@ -26,6 +36,11 @@ export const address = {
   changed: "#/changed",
   collection: "#/collection",
   share: (what: Shareable, id: string) => `#/share/${what}/${id}`,
+  library: "#/library",
+  libraryItem: (item: string) => `#/library/item/${item}`,
+  libraryCreator: (creator: string) => `#/library/by/${creator}`,
+  libraryYours: "#/library/yours",
+  libraryPublish: (item?: string) => `#/library/publish${item ? `/${item}` : ""}`,
   services: "#/services",
   settings: "#/settings",
   security: "#/settings/security",
@@ -44,6 +59,8 @@ export function screenAt(hash: string): Screen {
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
   if (hash === address.security) return { name: "security" };
+  const inLibrary = libraryAt(hash);
+  if (inLibrary) return { name: "library", page: inLibrary };
   const [start, kind, id, page, ...more] = hash.split("/");
   const what = shareable.find((one) => one === id);
   if (start === "#" && kind === "share" && what && page && ID.test(page) && more.length === 0) {
@@ -55,4 +72,14 @@ export function screenAt(hash: string): Screen {
     if (kind === "story" && page === "write") return { name: "write", story: id };
   }
   return { name: "missing" };
+}
+
+function libraryAt(hash: string): LibraryPage | undefined {
+  if (hash === address.library) return { at: "browse" };
+  if (hash === address.libraryYours) return { at: "yours" };
+  if (hash === address.libraryPublish()) return { at: "publish" };
+  const [, , at, id, ...more] = hash.split("/");
+  if (!hash.startsWith(`${address.library}/`) || !id || !ID.test(id) || more.length) return undefined;
+  if (at === "item" || at === "publish") return { at, id };
+  return at === "by" ? { at: "creator", id } : undefined;
 }

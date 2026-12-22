@@ -1,0 +1,136 @@
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { Piece } from "../../protocol/Piece";
+import type { Data } from "../data";
+import type { Part } from "./lines";
+
+/** Something in an item that looks like it belongs to the user's private life here. */
+export interface Found {
+  what: "email" | "persona" | "chat";
+  /** The words as they stand in the item. */
+  words: string;
+  /** Where, such as "Wren: Personality". */
+  at: string;
+}
+
+/** As many words in a row are no accident. */
+const PASSAGE = 8;
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+
+type Text = { at: string; text: string };
+
+const textsOf = (parts: readonly Part[]): Text[] =>
+  parts.flatMap(({ title, lines }) => [
+    { at: title, text: title },
+    ...lines.filter(({ setting }) => !setting).map(({ label, text }) => ({ at: `${title}: ${label}`, text })),
+  ]);
+
+const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+const whole = (text: string, flags: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${escaped(text)}(?![\\p{L}\\p{N}])`, flags);
+
+function namesIn(texts: readonly Text[], what: Found["what"], names: Iterable<RegExp>): Found[] {
+  const found: Found[] = [];
+  for (const name of names) {
+    for (const { at, text } of texts) {
+      const words = name.exec(text)?.[0];
+      if (words) found.push({ what, words, at });
+    }
+  }
+  return found;
+}
+
+/** The whole name in any case, and its longer parts as they are written. */
+function* namesOf(personas: Iterable<string>): Iterable<RegExp> {
+  const parts = new Set<string>();
+  const names = new Set([...personas].map((name) => name.trim()).filter((name) => name.length > 1));
+  for (const name of names) {
+    yield whole(name, "iu");
+    for (const [part] of name.matchAll(WORD)) {
+      if (part.length > 2 && part !== name && part.toLowerCase() !== part) parts.add(part);
+    }
+  }
+  for (const part of parts) if (!names.has(part)) yield whole(part, "u");
+}
+
+type Word = { word: string; start: number; end: number };
+const wordsOf = (text: string): Word[] =>
+  [...text.matchAll(WORD)].map((match) => ({
+    word: match[0].toLowerCase(),
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+
+/** Finds what an item and a message both say. */
+export class Passages {
+  /** Each run of words, with where it first stands in the item. */
+  private readonly runs = new Map<string, { text: number; from: number }>();
+  private readonly words: Word[][];
+
+  constructor(private readonly texts: readonly Text[]) {
+    this.words = texts.map(({ text }) => wordsOf(text));
+    this.words.forEach((words, text) => {
+      for (let from = 0; from + PASSAGE <= words.length; from++) {
+        const run = this.run(words, from);
+        if (!this.runs.has(run)) this.runs.set(run, { text, from });
+      }
+    });
+  }
+
+  private run = (words: readonly Word[], from: number) =>
+    words.slice(from, from + PASSAGE).map(({ word }) => word).join(" ");
+
+  /** The passages of the item that a message holds, each once and in full. */
+  in(message: string): Found[] {
+    if (!this.runs.size) return [];
+    const words = wordsOf(message);
+    const found: Found[] = [];
+    for (let at = 0; at + PASSAGE <= words.length; at++) {
+      const place = this.runs.get(this.run(words, at));
+      if (!place) continue;
+      const own = this.words[place.text]!;
+      let length = PASSAGE;
+      while (words[at + length] && words[at + length]!.word === own[place.from + length]?.word) length++;
+      const { text, at: where } = this.texts[place.text]!;
+      const quote = text.slice(own[place.from]!.start, own[place.from + length - 1]!.end);
+      found.push({ what: "chat", words: quote, at: where });
+      at += length - 1;
+    }
+    return found;
+  }
+}
+
+/**
+ * Looks for the user's email, the names of their personas and passages from
+ * their own chats. All of it happens in the browser. `email` is the account's.
+ */
+export async function findPrivate(
+  data: Pick<Data, "list">,
+  email: string,
+  parts: readonly Part[],
+): Promise<Found[]> {
+  const texts = textsOf(parts);
+  const personas = await data.list<Piece>("persona");
+  const names = personas.flatMap((one) => (one.state === "open" ? [one.content.name] : []));
+  const local = email.split("@")[0]!;
+  const emails = [whole(email, "iu"), ...(local.length > 4 ? [whole(local, "iu")] : [])];
+  const found = [...namesIn(texts, "email", emails)];
+
+  const passages = new Passages(texts);
+  const fromChats: Found[] = [];
+  for (const { id } of await data.list("chat")) {
+    for (const item of await data.list<SavedMessage>("message", id)) {
+      if (item.state !== "open") continue;
+      const { text, opening, from, name } = item.content;
+      // A persona may have had another name when it was written.
+      if (typeof from === "object" && "persona" in from) names.push(name);
+      // The first message of a chat is the opening that is being published.
+      if (!opening) fromChats.push(...passages.in(text));
+    }
+  }
+  found.push(...namesIn(texts, "persona", namesOf(new Set(names))), ...fromChats);
+  const seen = new Set<string>();
+  return found.filter(({ what, words, at }) => {
+    const key = `${what}\n${words}\n${at}`;
+    return !seen.has(key) && seen.add(key);
+  });
+}

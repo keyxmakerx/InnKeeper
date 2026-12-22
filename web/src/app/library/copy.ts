@@ -1,0 +1,112 @@
+import { checkStory, copyStory, EngineError } from "../../engine";
+import type { Kind } from "../../protocol/Kind";
+import type { LibraryItem } from "../../protocol/LibraryItem";
+import { recordsOf } from "../characters/records";
+import type { Data } from "../data";
+import { type LibraryApi, LibraryError } from "./api";
+import { saveTaken } from "./notes";
+
+/** The item breaks a rule of this app, so nothing of it was kept. */
+export class NotCopied extends Error {}
+
+export interface Copy {
+  /** The character, lorebook or scene in the collection. */
+  record: string;
+  /** Pictures that could not be brought along. */
+  missing: number;
+}
+
+const AT_ONCE = 2;
+
+/** Does all of them, two at a time, in any order. */
+export async function twoAtATime<T>(all: readonly T[], work: (one: T) => Promise<void>): Promise<void> {
+  const left = [...all];
+  const next = async () => {
+    for (let one = left.shift(); one !== undefined; one = left.shift()) await work(one);
+  };
+  const ends = await Promise.allSettled(Array.from({ length: AT_ONCE }, next));
+  const failed = ends.find((end) => end.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+/**
+ * Makes the item the user's own, with new ids. An update becomes a copy beside
+ * the older one, so that nothing the user changed and no story in progress is
+ * touched.
+ */
+export async function copyItem(
+  api: Pick<LibraryApi, "picture">,
+  data: Pick<Data, "list" | "saveAll" | "save" | "remove" | "savePicture">,
+  { entry, story, pictures }: LibraryItem,
+): Promise<Copy> {
+  // The server checked it too, but may be an older version or not honest.
+  try {
+    checkStory(story, entry.level !== "sfw", pictures.length);
+  } catch (error) {
+    if (error instanceof EngineError) throw new NotCopied();
+    throw error;
+  }
+  const kinds = (await data.list<Kind>("kind")).flatMap((one) =>
+    one.state === "open" ? [one.content] : [],
+  );
+  const copied = copyStory(story, entry.creator.name, kinds);
+
+  // Before anything is saved, so that no copy is left half done.
+  const blobs = new Map<number, Uint8Array>();
+  await twoAtATime([...new Set(copied.pictures.map(({ number }) => number))], async (number) => {
+    try {
+      const blob = await api.picture(pictures[number]!);
+      blobs.set(number, new Uint8Array(await blob.arrayBuffer()));
+    } catch (error) {
+      // One that is gone can stay away. Without a connection nothing starts.
+      if (!(error instanceof LibraryError) || error.code !== "not_found") throw error;
+    }
+  });
+
+  const records = recordsOf(copied);
+  const none = new Map(copied.pictures.map(({ id }) => [id, null]));
+  await data.saveAll(records.map((one) => ({ ...one, content: withPictures(one.content, none) })));
+  const { subject, books } = copied;
+  const record =
+    subject === "lorebook"
+      ? books[0]!.book.id
+      : "character" in subject
+        ? subject.character.id
+        : subject.scene[0].id;
+  await saveTaken(data, { item: entry.id, revision: entry.revision, passed: entry.revision, record });
+
+  const saved = new Map<string, string | null>(none);
+  let missing = 0;
+  await twoAtATime(copied.pictures, async ({ number, id, record }) => {
+    const bytes = blobs.get(number);
+    try {
+      if (!bytes) throw new LibraryError("not_found");
+      saved.set(id, await data.savePicture(record, bytes));
+    } catch {
+      missing += 1;
+    }
+  });
+  const shown = new Set(copied.pictures.filter(({ id }) => saved.get(id)).map(({ record }) => record));
+  const changed = records.filter(({ id }) => shown.has(id));
+  if (changed.length) {
+    await data.saveAll(changed.map((one) => ({ ...one, content: withPictures(one.content, saved) })));
+  }
+  return { record, missing };
+}
+
+/**
+ * Puts the saved pictures in the place of those that the copy names. One that
+ * was not saved leaves nothing behind, also not on a scene's page.
+ */
+export function withPictures(content: unknown, saved: ReadonlyMap<string, string | null>): unknown {
+  if (typeof content === "string") return saved.has(content) ? saved.get(content) : content;
+  if (Array.isArray(content)) {
+    return content.flatMap((one) => {
+      const picture: unknown = one?.picture?.picture;
+      const isGone = typeof picture === "string" && saved.get(picture) === null;
+      return isGone ? [] : [withPictures(one, saved)];
+    });
+  }
+  if (typeof content !== "object" || content === null) return content;
+  return Object.fromEntries(Object.entries(content).map(([key, value]) => [key, withPictures(value, saved)]));
+}

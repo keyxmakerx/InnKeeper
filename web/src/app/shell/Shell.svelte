@@ -60,8 +60,16 @@
     };
   });
   const inside = $derived(data && { account, vault, data });
-  const { begin: Begin, play: Play, write: Write, collection: Collection, services: Services } = screens;
-  const { followed: Followed, share: Share } = screens;
+  const {
+    begin: Begin,
+    play: Play,
+    write: Write,
+    collection: Collection,
+    followed: Followed,
+    library: Library,
+    services: Services,
+    share: Share,
+  } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
   // page. The first call is for one that came after the vault had locked.
@@ -74,7 +82,10 @@
   const items: NavItem[] = [
     { id: "start", label: "Stories", icon: "stories", href: address.start },
     ...(Collection
-      ? [{ id: "collection", label: "Collection", icon: "library", href: address.collection } as const]
+      ? [{ id: "collection", label: "Collection", icon: "people", href: address.collection } as const]
+      : []),
+    ...(Library
+      ? [{ id: "library", label: "Library", icon: "library", href: address.library } as const]
       : []),
     { id: "settings", label: "Settings", icon: "settings", href: address.settings },
   ];
@@ -88,6 +99,7 @@
     changed: "Changed in two places",
     collection: "Your collection",
     share: "Share with one person",
+    library: "Library",
     services: "AI services",
     settings: "Settings",
     security: "Security",
@@ -152,6 +164,7 @@
   {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
   {:else if screen.name === "collection" && Collection}<Collection {...inside} />
   {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
+  {:else if screen.name === "library" && Library}<Library {...inside} page={screen.page} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "share" && Share}
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}

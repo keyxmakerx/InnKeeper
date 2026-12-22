@@ -1,4 +1,5 @@
 /** Calls into the WebAssembly core and turns what it throws into errors. */
+import type { PublishProblem } from "../protocol/PublishProblem";
 import type { StoryProblem } from "../protocol/StoryProblem";
 import type { AnswerError } from "./types/AnswerError";
 import type { ImportError } from "./types/ImportError";
@@ -6,7 +7,12 @@ import type { LedgerError } from "./types/LedgerError";
 import type { PictureError } from "./types/PictureError";
 import type { PromptError } from "./types/PromptError";
 
+/** The kind of a piece was deleted, or there is too much for one item. */
+type PrepareProblem = "too_many" | { kind_missing: { piece: string } };
+
 export type EngineProblem =
+  | PublishProblem
+  | PrepareProblem
   | ImportError
   | PromptError
   | AnswerError

@@ -15,7 +15,7 @@ use unicode_script::{Script, ScriptExtension, UnicodeScript};
 use uuid::Uuid;
 
 use crate::text::{is_line, is_tag, is_text};
-use crate::{PublicBody, PublicStory};
+use crate::{PublicBody, PublicStory, StoryProblem};
 
 pub const MAX_NAME: usize = 100;
 pub const MAX_SUMMARY: usize = 300;
@@ -191,15 +191,42 @@ pub struct Listing {
     pub picture: Option<Uuid>,
 }
 
+/// Why an item cannot be published. Never quotes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum PublishProblem {
+    /// A lorebook item without a lorebook.
+    Nothing,
+    /// The name is empty, too long or has a line break.
+    Name,
+    Summary,
+    Tags,
+    Themes,
+    /// An SFW item has no themes, and an Edge item at least one.
+    ThemesForLevel,
+    Note,
+    Pictures,
+    Story(StoryProblem),
+}
+
 impl Publish {
-    /// What the catalogue will show, or none if the server refuses the item. The
-    /// browser can ask the same before sending. Text is never corrected: what
-    /// the user saw on the confirmation screen is what gets published, or nothing
-    /// is.
+    /// What the catalogue will show, or none if the server refuses the item. Text
+    /// is never corrected: what the user saw on the confirmation screen is what
+    /// gets published, or nothing is.
     pub fn check(&self) -> Option<Listing> {
-        let shown = self.story.listing()?;
+        self.look().ok()
+    }
+
+    /// The same, with the reason. For the browser, before it sends.
+    pub fn look(&self) -> Result<Listing, PublishProblem> {
+        let shown = self.story.listing().ok_or(PublishProblem::Nothing)?;
+        let need = |fits: bool, problem| if fits { Ok(()) } else { Err(problem) };
         let picture = match shown.picture {
-            Some(at) => Some(*self.pictures.get(usize::from(at))?),
+            Some(at) => {
+                let id = self.pictures.get(usize::from(at));
+                Some(*id.ok_or(PublishProblem::Pictures)?)
+            }
             None => None,
         };
         let listing = Listing {
@@ -213,20 +240,54 @@ impl Publish {
             tags: shown.tags.iter().map(|tag| tag.expose().clone()).collect(),
             picture,
         };
-        let accepted = is_line(&listing.name, 1, MAX_NAME)
-            && is_line(&listing.summary, 0, MAX_SUMMARY)
-            && are_labels(&listing.tags, MAX_TAGS)
-            && are_labels(&self.themes, MAX_THEMES)
-            && self.level.accepts(&self.themes)
-            && is_text(&self.note, MAX_NOTE)
-            && self.pictures.len() <= MAX_PICTURES
-            && no_repeats(&self.pictures)
-            && self
-                .story
-                .check(self.level.is_explicit(), self.pictures.len())
-                .is_ok();
-        accepted.then_some(listing)
+        need(is_line(&listing.name, 1, MAX_NAME), PublishProblem::Name)?;
+        need(
+            is_line(&listing.summary, 0, MAX_SUMMARY),
+            PublishProblem::Summary,
+        )?;
+        need(are_labels(&listing.tags, MAX_TAGS), PublishProblem::Tags)?;
+        need(are_labels(&self.themes, MAX_THEMES), PublishProblem::Themes)?;
+        need(
+            self.level.accepts(&self.themes),
+            PublishProblem::ThemesForLevel,
+        )?;
+        need(is_text(&self.note, MAX_NOTE), PublishProblem::Note)?;
+        need(
+            self.pictures.len() <= MAX_PICTURES && no_repeats(&self.pictures),
+            PublishProblem::Pictures,
+        )?;
+        self.story
+            .check(self.level.is_explicit(), self.pictures.len())
+            .map_err(PublishProblem::Story)?;
+        Ok(listing)
     }
+}
+
+/// How a word is spelled as a tag or theme: in lower case, with single spaces or
+/// dashes between letters and digits. None if nothing is left, or too much.
+pub fn tidy_label(text: &str) -> Option<String> {
+    let spaced: String = text
+        .to_lowercase()
+        .chars()
+        // An apostrophe, and the dot that a Turkish capital I leaves behind.
+        .filter(|c| !matches!(c, '\'' | '’' | '\u{307}'))
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    let words = spaced.split(' ').map(|word| {
+        let parts = word.split('-').filter(|part| !part.is_empty());
+        parts.collect::<Vec<_>>().join("-")
+    });
+    let label = words
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    is_tag(&label, MAX_TAG).then_some(label)
 }
 
 /// What the admin changed about an item that was marked wrongly. It counts on
@@ -628,6 +689,43 @@ mod tests {
             bad.pointer_mut(place).unwrap()["model"] = "some-model".into();
             assert!(serde_json::from_value::<Publish>(bad).is_err(), "{place}");
         }
+    }
+
+    #[test]
+    fn labels_are_spelled_in_one_way() {
+        for (typed, label) in [
+            ("Slice of Life", Some("slice of life")),
+            ("  Sci-Fi,  space! ", Some("sci-fi space")),
+            ("-- found--family --", Some("found-family")),
+            ("Don't", Some("dont")),
+            ("İstanbul", Some("istanbul")),
+            ("???", None),
+            ("a word that is much too long for a label", None),
+        ] {
+            assert_eq!(tidy_label(typed).as_deref(), label, "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_item_says_why() {
+        let look = |change: &dyn Fn(&mut Publish)| {
+            let mut item = publish();
+            change(&mut item);
+            item.look().err()
+        };
+        assert_eq!(look(&|_| {}), None);
+        assert_eq!(
+            look(&|item| item.themes = vec!["horror".into()]),
+            Some(PublishProblem::ThemesForLevel)
+        );
+        assert_eq!(
+            look(&|item| item.level = LibraryLevel::Nsfw),
+            Some(PublishProblem::Story(StoryProblem::AgeNeeded))
+        );
+        assert_eq!(
+            look(&|item| item.note = "x".repeat(501)),
+            Some(PublishProblem::Note)
+        );
     }
 
     #[test]
