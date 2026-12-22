@@ -68,6 +68,7 @@ async function derive(password: string, salt: Bytes, kdf: number): Promise<Passw
   const root = await hashPassword({ password: password.normalize("NFKC"), salt, kdf });
   const opener = await unlocker("password", root, salt);
   root.fill(0);
+  if (!opener.secret) throw new VaultError("locked");
   const info = new TextEncoder().encode(wasm.authLabel());
   const signIn = await crypto.subtle.deriveBits(
     { name: "HKDF", hash: "SHA-256", salt, info },

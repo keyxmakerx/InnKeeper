@@ -8,7 +8,9 @@ const HEADER_LEN: usize = 3 + ID_LEN + SALT_LEN;
 
 /// The vault key itself encrypts nothing but gives two keys by HKDF, with the
 /// vault id as salt. Every record needs both. This one stays in the browser,
-/// where script can use it but not read it.
+/// where script can use it but not read it. It is an HMAC key and encrypts
+/// nothing itself: the answers of AES-GCM would tell script enough to forge
+/// any record later.
 pub const BROWSER_KEY_LABEL: &str = "innkeeper/v1/browser-key";
 
 /// The other one. Between page loads the server's session holds it, wrapped
