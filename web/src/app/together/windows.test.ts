@@ -4,7 +4,7 @@ import { beforeAll, expect, test } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
 import { Things } from "../assistant/things";
 import { StoryPage } from "../characters/story/page.svelte";
-import { Bookmark, NoKeys } from "./book";
+import { Bookmark, type HostBook, NoKeys } from "./book";
 import { HostStore } from "./host";
 import { sharedAs } from "./room.svelte";
 import { Shared } from "./shared";
@@ -100,4 +100,13 @@ test.each(["damaged", "newer", "locked"] as const)("no AI service reads a shared
   // One that was never shared goes on.
   expect(await sharedAs(data, alone)).toBeUndefined();
   expect(things.mayGoTo(things.get(alone)!, readers[0]!)).toBe(true);
+});
+
+test("what two windows change in the same moment is all kept", async () => {
+  const inn = await openInn();
+  const second = await another(inn, () => false);
+  const labels = ["Tom", "Una", "Vic", "Wim"];
+  const add = (label: string) => (now: HostBook) => ({ ...now, links: [...now.links, { id: label, label, link: "", last_day: 0, state: "open" as const }] });
+  await Promise.all(labels.map((label, at) => (at % 2 ? second : inn).book.change(add(label))));
+  expect((await inn.book.read()).links.map(({ label }) => label).toSorted()).toEqual(labels);
 });

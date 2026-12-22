@@ -2,6 +2,7 @@ import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { ApiError, type Data } from "../data";
+import { withLock } from "../data/lock";
 import type { Agreed } from "./parts";
 import type { Learned, Player, Seat } from "./shared";
 
@@ -111,8 +112,6 @@ export class NoKeys extends Error {}
 
 /** The record of one shared story among a person's own, which holds their keys. */
 export class Bookmark<T extends Book = Book> {
-  private queue: Promise<unknown> = Promise.resolve();
-
   constructor(
     private readonly data: Pick<Data, "get" | "save">,
     readonly id: string,
@@ -127,18 +126,17 @@ export class Bookmark<T extends Book = Book> {
 
   /** As another window or device may have left it. Once it is gone, it stays as it was. */
   read(): Promise<T> {
-    const result = this.queue.then(async () => {
+    return this.inTurn(async () => {
       const item = await this.data.get<T>(this.id);
       if (item?.state === "open") this.now = item.content;
       return this.now;
     });
-    this.queue = result.catch(() => undefined);
-    return result;
   }
 
-  /** One change after another, each made from what is saved. */
+  /** One change after another, in all windows of this device, each made from what is
+   * saved. A key that another window made must not be lost. */
   change(change: (now: T) => T): Promise<T> {
-    const result = this.queue.then(async () => {
+    return this.inTurn(async () => {
       const item = await this.data.get<T>(this.id);
       // Another window or device may have changed it.
       if (item?.state !== "open") throw new ApiError("closed");
@@ -149,8 +147,10 @@ export class Bookmark<T extends Book = Book> {
       this.now = next;
       return next;
     });
-    this.queue = result.catch(() => undefined);
-    return result;
+  }
+
+  private inTurn(task: () => Promise<T>): Promise<T> {
+    return withLock(`innkeeper-together-${this.id}`, task);
   }
 
   /** Never goes back to an older list, whichever window saw the newer one. */
