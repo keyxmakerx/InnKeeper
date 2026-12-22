@@ -348,6 +348,7 @@ async fn starting_fresh_adds_a_vault_and_keeps_the_old_keys() {
     let fresh = |a, b| {
         json!({
             "password": new_password(4), "keys": [key("password", a, 6), key("recovery", b, 7)],
+            "vault_proof": blob(11, 32),
         })
     };
     assert_eq!(wren.post(FRESH, fresh(vault, Uuid::new_v4())).await.0, 400);
@@ -483,7 +484,10 @@ async fn a_passkey_finds_its_copy_after_a_stranger() {
             let keys = keys.map(|(kind, fill)| key(kind, theirs, fill));
             (
                 FRESH,
-                json!({ "password": new_password(4), "passkey": id, "keys": keys }),
+                json!({
+                    "password": new_password(4), "passkey": id, "keys": keys,
+                    "vault_proof": blob(11, 32),
+                }),
             )
         } else {
             (
@@ -538,6 +542,7 @@ async fn starting_fresh_works_with_a_passkey_and_no_password() {
     let fresh = json!({
         "password": null, "passkey": second,
         "keys": [key("passkey", vault, 6), key("recovery", vault, 7)],
+        "vault_proof": blob(11, 32),
     });
     // An old password would go on signing in without opening anything.
     assert_eq!(wren.post(FRESH, fresh.clone()).await.0, 409);
@@ -711,6 +716,7 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
     let theirs = Uuid::new_v4();
     let fresh = json!({
         "password": new_password(4), "keys": [key("password", theirs, 23), key("recovery", theirs, 24)],
+        "vault_proof": blob(11, 32),
     });
     assert_eq!(stranger.post(FRESH, fresh).await.0, 204);
     let delete = "/api/auth/account/delete";

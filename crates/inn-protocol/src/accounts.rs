@@ -92,11 +92,9 @@ pub struct SignUp {
     /// passkey has opened its copy.
     pub keys: Vec<WrappedKey>,
     /// What later shows that a session holds the new vault's key: base64 of 32
-    /// bytes. It can never be added or changed afterwards. Without it, nobody can
-    /// replace or delete what the vault locks.
-    #[serde(default)]
-    #[ts(as = "Option<String>", optional)]
-    pub vault_proof: Option<Private<String>>,
+    /// bytes. It can never be added or changed afterwards.
+    #[ts(as = "String")]
+    pub vault_proof: Private<String>,
     /// Keep this device signed in for longer.
     pub trust_device: bool,
 }

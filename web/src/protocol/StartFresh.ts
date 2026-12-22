@@ -21,7 +21,6 @@ passkey: string | null,
 keys: Array<WrappedKey>, 
 /**
  * What later shows that a session holds the new vault's key: base64 of 32
- * bytes. It can never be added or changed afterwards. Without it, nobody can
- * replace or delete what the vault locks.
+ * bytes. It can never be added or changed afterwards.
  */
-vault_proof?: string, };
+vault_proof: string, };

@@ -35,19 +35,13 @@ pub(super) async fn begin(
     user: Uuid,
     session: Uuid,
     vault: Uuid,
-    proof: Option<&Private<String>>,
+    proof: &Private<String>,
 ) -> Result<(), ApiError> {
-    let hash = proof
-        .map(|proof| fixed_bytes(proof.expose()))
-        .transpose()?
-        .map(|proof| auth.vault_proof(user, vault, &proof).finalize())
-        .map(|mac| mac.into_bytes().into());
+    let proof = fixed_bytes(proof.expose())?;
+    let hash = auth.vault_proof(user, vault, &proof).finalize();
     leave(db, user).await?;
-    add(db, user, vault, hash).await?;
-    if hash.is_some() {
-        note(db, session, vault).await?;
-    }
-    Ok(())
+    add(db, user, vault, hash.into_bytes().into()).await?;
+    note(db, session, vault).await
 }
 
 /// Takes the vault in use out of use. Only once, so nothing moves the date later.
@@ -66,7 +60,7 @@ async fn add(
     db: &mut SqliteConnection,
     user: Uuid,
     vault: Uuid,
-    hash: Option<token::Hash>,
+    hash: token::Hash,
 ) -> Result<(), ApiError> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM vaults WHERE user_id = ?")
         .bind(user)
@@ -78,7 +72,7 @@ async fn add(
     sqlx::query("INSERT INTO vaults (user_id, vault, proof) VALUES (?, ?, ?)")
         .bind(user)
         .bind(vault)
-        .bind(hash.as_ref().map(|hash| &hash[..]))
+        .bind(&hash[..])
         .execute(db)
         .await
         .map_err(conflict_if_taken)?;
@@ -98,13 +92,7 @@ pub(super) async fn prepare(
     let mac = state.auth.vault_proof(user, vault, &proof);
     let mut db = session.write(&state.db).await?;
     require_shown_in_use(&mut db, user, session.id).await?;
-    add(
-        &mut db,
-        user,
-        vault,
-        Some(mac.finalize().into_bytes().into()),
-    )
-    .await?;
+    add(&mut db, user, vault, mac.finalize().into_bytes().into()).await?;
     sqlx::query("UPDATE vaults SET left_at = ?, prepared_by = ? WHERE user_id = ? AND vault = ?")
         .bind(now())
         .bind(session.id)

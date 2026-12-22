@@ -224,7 +224,7 @@ pub(super) async fn start_fresh(
     if vaults >= MOST_VAULTS {
         return Err(ApiError(ErrorCode::TooLarge));
     }
-    let proof = input.vault_proof.as_ref();
+    let proof = &input.vault_proof;
     vaults::begin(&state.auth, &mut db, session.user, session.id, vault, proof).await?;
     sqlx::query("UPDATE users SET vault = ? WHERE id = ?")
         .bind(vault)

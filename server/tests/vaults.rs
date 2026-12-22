@@ -19,14 +19,9 @@ const SESSION: &str = "/api/auth/session";
 
 /// Someone with a vault, whose browser made it and so has shown its key.
 async fn guest(inn: &Inn, email: &str) -> (Browser, Uuid) {
-    guest_with(inn, email, |_| {}).await
-}
-
-async fn guest_with(inn: &Inn, email: &str, edit: impl Fn(&mut Value)) -> (Browser, Uuid) {
     let mut browser = Browser::new(inn);
     let invite = invites::create(&inn.db, "").await.unwrap();
-    let mut body = sign_up_body(invite.expose(), email);
-    edit(&mut body);
+    let body = sign_up_body(invite.expose(), email);
     let (status, answer) = browser.post("/api/auth/sign-up", body).await;
     assert_eq!(status, 200);
     let vault = answer["account"]["vault"].as_str().unwrap();
@@ -62,16 +57,17 @@ fn show(vault: Uuid, fill: u8) -> Value {
     json!({ "vault": vault, "proof": blob(fill, 32) })
 }
 
-fn fresh(vault: Uuid, proof: Option<u8>) -> Value {
+fn fresh(vault: Uuid, proof: u8) -> Value {
     json!({
         "password": { "kdf": 1, "salt": blob(8, 16), "proof": blob(1, 32) },
         "keys": [key("password", vault, 6), key("recovery", vault, 7)],
-        "vault_proof": proof.map(|fill| blob(fill, 32)),
+        "vault_proof": blob(proof, 32),
     })
 }
 
 fn change(from: Uuid, to: Uuid) -> Value {
-    let mut body = fresh(to, None);
+    let mut body = fresh(to, 0);
+    body.as_object_mut().unwrap().remove("vault_proof");
     body["from"] = json!(from);
     body["seq"] = json!(0);
     body["passkeys"] = json!([]);
@@ -134,12 +130,17 @@ async fn a_session_counts_only_once_it_has_shown_the_right_value() {
 #[tokio::test]
 async fn a_vault_without_a_value_never_gets_one() {
     let inn = inn(false).await;
-    let without = |body: &mut Value| body["vault_proof"] = Value::Null;
-    let (mut wren, wrens) = guest_with(&inn, "wren@inn.example", without).await;
+    let (_, wrens) = guest(&inn, "wren@inn.example").await;
+    // As the migration leaves a vault from before.
+    sqlx::query("UPDATE vaults SET proof = NULL")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let mut wren = elsewhere(&inn, "wren@inn.example").await;
     assert_eq!(wren.post(SHOW, show(wrens, 9)).await, unproven());
     assert_eq!(seen(&inn, &mut wren).await, [vault(wrens, false, false)]);
     // The same vault again, now with a value.
-    assert_eq!(wren.post(FRESH, fresh(wrens, Some(9))).await.0, 409);
+    assert_eq!(wren.post(FRESH, fresh(wrens, 9)).await.0, 409);
     assert_eq!(wren.post(CHANGE, change(wrens, wrens)).await.0, 409);
     assert_eq!(wren.post(SHOW, show(wrens, 9)).await, unproven());
     assert_eq!(wren.post(PREPARE, show(wrens, 9)).await.0, 409);
@@ -156,9 +157,18 @@ async fn a_value_that_does_not_fit_makes_no_vault() {
     let inn = inn(false).await;
     let (mut wren, wrens) = guest(&inn, "wren@inn.example").await;
     let new = Uuid::new_v4();
-    let mut body = fresh(new, None);
-    body["vault_proof"] = blob(9, 31).into();
-    assert_eq!(wren.post(FRESH, body).await.0, 400);
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let sign_up = sign_up_body(invite.expose(), "finch@inn.example");
+    for (path, body) in [(FRESH, fresh(new, 9)), ("/api/auth/sign-up", sign_up)] {
+        for wrong in [Value::Null, blob(9, 31).into()] {
+            let mut body = body.clone();
+            body["vault_proof"] = wrong;
+            assert_eq!(wren.post(path, body).await.0, 400, "{path}");
+        }
+        let mut without = body.clone();
+        without.as_object_mut().unwrap().remove("vault_proof");
+        assert_eq!(wren.post(path, without).await.0, 400, "{path}");
+    }
     let body = json!({ "vault": new, "proof": blob(9, 31) });
     assert_eq!(wren.post(PREPARE, body).await.0, 400);
     assert_eq!(wren.get(SESSION).await.1["vault"], json!(wrens));
@@ -178,7 +188,7 @@ async fn a_fresh_start_leaves_the_old_vault_to_whoever_holds_its_key() {
     assert_eq!(refused, unproven());
     let refused = stranger.post(CHANGE, change(wrens, theirs)).await;
     assert_eq!(refused, unproven());
-    let body = fresh(theirs, Some(11));
+    let body = fresh(theirs, 11);
     assert_eq!(stranger.post(FRESH, body).await.0, 204);
     let now = [vault(theirs, true, false), vault(wrens, false, false)];
     assert_eq!(seen(&inn, &mut stranger).await, now);
@@ -204,7 +214,7 @@ async fn a_fresh_start_leaves_the_old_vault_to_whoever_holds_its_key() {
     later(29).await;
     // Another vault now does not move the date of the first.
     let third = Uuid::new_v4();
-    let body = fresh(third, Some(12));
+    let body = fresh(third, 12);
     assert_eq!(stranger.post(FRESH, body).await.0, 204);
     let released = async |browser: &mut Browser| -> Vec<Uuid> {
         let all = seen(&inn, browser).await.into_iter();
@@ -214,7 +224,7 @@ async fn a_fresh_start_leaves_the_old_vault_to_whoever_holds_its_key() {
     later(1).await;
     assert_eq!(released(&mut stranger).await, [wrens]);
     // Nor can the first come back.
-    let again = stranger.post(FRESH, fresh(wrens, Some(11))).await.0;
+    let again = stranger.post(FRESH, fresh(wrens, 11)).await.0;
     assert_eq!(again, 409);
 }
 
@@ -232,7 +242,7 @@ async fn nobody_collects_vaults_without_end() {
     .unwrap();
     for (path, body) in [
         (PREPARE, show(Uuid::new_v4(), 10)),
-        (FRESH, fresh(Uuid::new_v4(), Some(10))),
+        (FRESH, fresh(Uuid::new_v4(), 10)),
     ] {
         assert_eq!(wren.post(path, body).await.0, 413, "{path}");
     }

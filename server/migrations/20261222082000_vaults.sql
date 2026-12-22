@@ -2,8 +2,8 @@
 CREATE TABLE vaults (
     user_id BLOB    NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     vault   BLOB    NOT NULL CHECK (length(vault) = 16),
-    -- A keyed hash of a value that only the vault's key gives. Null: nobody can
-    -- ever show that they hold this one's key.
+    -- A keyed hash of a value that only the vault's key gives. Null for a vault
+    -- from before this table: nobody can ever show that they hold its key.
     proof   BLOB    CHECK (length(proof) = 32),
     -- When another vault took its place, or when this one was made ready for a
     -- change of the lock. Null: in use.
