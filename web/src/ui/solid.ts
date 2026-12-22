@@ -127,7 +127,8 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
   };
   /** Anything with an outline, as high as it is said to be. */
   function upright(outline: readonly Spot[], low: number, high: number, colour: Rgb, cap = colour) {
-    const ring = area(outline) < 0 ? [...outline].reverse() : outline;
+    const fine = every(outline, mostCorners);
+    const ring = area(fine) < 0 ? fine.toReversed() : fine;
     ring.forEach((a, index) => {
       const b = ring[(index + 1) % ring.length]!;
       face([[a.x, a.y, low], [b.x, b.y, low], [b.x, b.y, high], [a.x, a.y, high]], colour);
@@ -219,7 +220,11 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
       });
     }
     // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
-    for (const one of rooms) if (one.ground && one.ground !== "colour") for (const [spot, wide] of cover(one)) disc(spot.x, spot.y, wide, 9);
+    // Where there is very much of it, every piece gets fewer and larger ones.
+    const grounds = rooms.filter((one) => one.ground && one.ground !== "colour").map(cover);
+    discs.splice(mostLand);
+    const fits = fairShare(grounds.map((all) => all.length), mostLand - discs.length);
+    for (const all of grounds) for (const [spot, wide] of thinned(all, fits)) disc(spot.x, spot.y, wide, 9);
     for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.35)) disc(x, y, one.wide / 2 + 0.08, 9);
     // Sides that lie under other land are left out: they cost time, and would show through as thin dark lines.
     // Each square of one step knows the land that reaches into it, or a large map would take seconds here.
@@ -227,8 +232,9 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     for (const one of discs) {
       for (let x = Math.floor(one.x - one.wide); x <= one.x + one.wide; x++) for (let y = Math.floor(one.y - one.wide); y <= one.y + one.wide; y++) {
         const [key, list] = [`${x} ${y}`, squares.get(`${x} ${y}`)];
-        if (list) list.push(one);
-        else squares.set(key, [one]);
+        if (list) {
+          if (list.length < mostNear) list.push(one);
+        } else squares.set(key, [one]);
       }
     }
     const hidden = (spot: Spot, own: Spot) => !!squares.get(`${Math.floor(spot.x)} ${Math.floor(spot.y)}`)?.some((one) => one !== own && Math.hypot(spot.x - one.x, spot.y - one.y) < one.wide * Math.cos(Math.PI / one.sides));
@@ -322,6 +328,27 @@ export function ears(outline: readonly Spot[]): [Spot, Spot, Spot][] {
   if (ring.length === 3) out.push(ring as [Spot, Spot, Spot]);
   return out;
 }
+/** How many circles of land a map can have, and how many of them are looked at in one square of one step. */
+const [mostLand, mostNear] = [4000, 150];
+/** Corners of anything that stands upright. */
+const mostCorners = 240;
+/** Evenly taken from all of them, if there are more than `most`. */
+const every = <T>(all: readonly T[], most: number): readonly T[] => (all.length <= most ? all : Array.from({ length: most }, (_, index) => all[Math.floor((index * all.length) / most)]!));
+/** The most that each can have, so that all of them together have no more than `most`. */
+function fairShare(counts: readonly number[], most: number): number {
+  let left = Math.max(0, most);
+  for (const [index, count] of counts.toSorted((a, b) => a - b).entries()) {
+    const share = Math.floor(left / (counts.length - index));
+    if (count > share) return share;
+    left -= count;
+  }
+  return Infinity;
+}
+/** Fewer circles, and each a little larger. */
+const thinned = (all: readonly [Spot, number][], most: number) => {
+  const larger = Math.min(2, Math.sqrt(all.length / Math.max(1, most)));
+  return all.length <= most ? all : every(all, most).map(([spot, wide]): [Spot, number] => [spot, wide * larger]);
+};
 /** Points along a line that are no further apart than this. */
 function spaced(line: readonly Spot[], apart: number): Spot[] {
   const out = line.slice(0, 1);

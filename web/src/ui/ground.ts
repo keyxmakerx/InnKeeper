@@ -172,8 +172,12 @@ const mostDoors = 60;
 /** The doors in the walls of this room. */
 function doorsOf(edges: readonly Spot[][], doors: readonly { at: Spot }[]): Spot[] {
   const found: Spot[] = [];
+  const all = edges.flat();
+  const [left, top] = [least(all.map(({ x }) => x)) - DOOR, least(all.map(({ y }) => y)) - DOOR];
+  const [right, bottom] = [DOOR - least(all.map(({ x }) => -x)), DOOR - least(all.map(({ y }) => -y))];
   for (const { at } of doors) {
     if (found.length === mostDoors) break;
+    if (at.x < left || at.x > right || at.y < top || at.y > bottom) continue;
     if (edges.some((edge) => edge.some((a, index) => passes(at, a, edge[(index + 1) % edge.length]!) < DOOR))) found.push(at);
   }
   return found;
