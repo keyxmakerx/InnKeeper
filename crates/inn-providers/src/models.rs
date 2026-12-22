@@ -15,9 +15,11 @@ pub struct ModelInfo {
 }
 
 /// Asks which models a service has. It also shows whether the key works, at no
-/// cost, except on OpenRouter, where the list is public.
+/// cost. OpenRouter's usual list is public, so this asks for the one that belongs
+/// to the key. That one also leaves out what the account's own settings rule out.
 pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
     let path = match service.kind {
+        ProviderKind::OpenaiCompatible if service.is_at("openrouter.ai") => "/models/user",
         ProviderKind::OpenaiCompatible => "/models",
         ProviderKind::Anthropic => "/v1/models?limit=1000",
         ProviderKind::Gemini => "/models?pageSize=1000",

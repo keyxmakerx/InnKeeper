@@ -18,6 +18,12 @@ export interface ModelInfo {
   context_tokens: number | null;
 }
 
+/** The same limits as on our server. */
+const MAX_FAILURE_BYTES = 64 * 1024;
+const MAX_LIST_BYTES = 8 * 1024 * 1024;
+const LIST_TIME = 60_000;
+const REPLY_TIME = 15 * 60_000;
+
 /** Streams a reply straight from the user's own service. Our server is not involved. */
 export async function* streamOwn(
   service: OwnService,
@@ -28,9 +34,10 @@ export async function* streamOwn(
   checkAgreed(readers, { own: service.id });
   const { chatCall, StreamReader } = await core();
   const json = toJson(service);
-  const request = chatCall(json, JSON.stringify(chat));
-  const reader = new StreamReader(json);
-  const silence = limitSilence(signal);
+  const request = readable(() => chatCall(json, JSON.stringify(chat)));
+  const reader = readable(() => new StreamReader(json));
+  const whole = limitTime(REPLY_TIME, signal);
+  const silence = limitSilence(whole.signal);
   try {
     silence.allow(reader.patience());
     const response = await call(request, silence.signal);
@@ -45,23 +52,59 @@ export async function* streamOwn(
     yield* checked(JSON.parse(reader.finish()) as ChatEvent[]);
   } finally {
     silence.stop();
+    whole.stop();
     reader.free();
   }
 }
 
 /** Hangs up when the service sends nothing for longer than it was last allowed. */
-function limitSilence(signal?: AbortSignal) {
+function limitSilence(signal: AbortSignal) {
   const silent = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = () => clearTimeout(timer);
   return {
-    signal: signal ? AbortSignal.any([signal, silent.signal]) : silent.signal,
+    signal: AbortSignal.any([signal, silent.signal]),
     allow(milliseconds: number) {
       stop();
       timer = setTimeout(() => silent.abort(new AiError("silent")), milliseconds);
     },
     stop,
   };
+}
+
+/** Hangs up after this time, whatever still arrives. */
+function limitTime(milliseconds: number, signal?: AbortSignal) {
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(new AiError("timed_out")), milliseconds);
+  return {
+    signal: signal ? AbortSignal.any([signal, late.signal]) : late.signal,
+    stop: () => clearTimeout(timer),
+  };
+}
+
+/** The Rust side throws a plain string when it cannot read what it is given. */
+function readable<T>(work: () => T): T {
+  try {
+    return work();
+  } catch {
+    throw new AiError("bad_input");
+  }
+}
+
+/** The whole body, or nothing if there is more than `limit`. */
+async function readAll(
+  response: Response,
+  limit: number,
+  signal: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for await (const piece of pieces(response, signal)) {
+    size += piece.length;
+    if (size > limit) return undefined;
+    parts.push(piece);
+  }
+  return new Blob(parts).bytes();
 }
 
 /** The models a service has. Also shows whether the address and key work. */
@@ -71,14 +114,22 @@ export async function listOwnModels(
 ): Promise<ModelInfo[]> {
   const { modelsCall, readModels } = await core();
   const json = toJson(service);
-  const response = await call(modelsCall(json), signal);
-  const models = readModels(json, await response.bytes());
-  if (models === undefined) throw new AiError("service_failed");
-  return JSON.parse(models) as ModelInfo[];
+  const request = readable(() => modelsCall(json));
+  const time = limitTime(LIST_TIME, signal);
+  try {
+    const body = await readAll(await call(request, time.signal), MAX_LIST_BYTES, time.signal);
+    const models = body && readModels(json, body);
+    if (models === undefined) throw new AiError("service_failed");
+    return JSON.parse(models) as ModelInfo[];
+  } finally {
+    time.stop();
+  }
 }
 
 export async function ownAccepts(service: OwnService): Promise<Accepts> {
-  return JSON.parse((await core()).serviceAccepts(toJson(service))) as Accepts;
+  const { serviceAccepts } = await core();
+  const json = toJson(service);
+  return JSON.parse(readable(() => serviceAccepts(json))) as Accepts;
 }
 
 function toJson(service: OwnService): string {
@@ -87,7 +138,7 @@ function toJson(service: OwnService): string {
   return JSON.stringify({ ...service, base_url });
 }
 
-async function call(json: string, signal?: AbortSignal): Promise<Response> {
+async function call(json: string, signal: AbortSignal): Promise<Response> {
   const { method, url, headers, body } = JSON.parse(json) as Call;
   const origin = originOf(url);
   if (origin === null) throw new AiError("bad_address");
@@ -96,7 +147,7 @@ async function call(json: string, signal?: AbortSignal): Promise<Response> {
     method,
     headers,
     body,
-    signal: signal ?? null,
+    signal,
     credentials: "omit",
     referrerPolicy: "no-referrer",
     cache: "no-store",
@@ -112,7 +163,7 @@ async function call(json: string, signal?: AbortSignal): Promise<Response> {
   try {
     response = await fetch(url, options);
   } catch (thrown) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     // The browser hides why. The report of a blocked address comes a moment later.
     if (await policy.blocked()) throw new AiError("address_not_allowed");
     if (!local) throw new AiError("unreachable");
@@ -121,7 +172,8 @@ async function call(json: string, signal?: AbortSignal): Promise<Response> {
     policy.stop();
   }
   if (!response.ok) {
-    const body = await response.bytes().catch(() => new Uint8Array());
+    // Without its words, the status still says what is wrong.
+    const body = (await readAll(response, MAX_FAILURE_BYTES, signal)) ?? new Uint8Array();
     const failure = JSON.parse((await core()).readFailure(response.status, body)) as ChatEvent;
     throw failure.type === "error"
       ? new AiError(failure.code, failure.detail)

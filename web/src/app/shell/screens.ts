@@ -1,5 +1,6 @@
 import type { Component } from "svelte";
 import type { Account } from "../account";
+import Services from "../ai/Services.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 
@@ -30,4 +31,4 @@ interface Screens {
   services?: Component<Inside>;
 }
 
-export const screens: Screens = {};
+export const screens: Screens = { services: Services };

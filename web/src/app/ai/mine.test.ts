@@ -1,0 +1,160 @@
+import { flushSync } from "svelte";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Item } from "../data";
+import { AiError, readerOf, stream } from "./index";
+import { Models, type MyService, type Records } from "./mine.svelte";
+
+const service = (id: string, name: string, models = ["small"]): MyService => ({
+  id,
+  name,
+  kind: "openai_compatible",
+  base_url: "http://localhost:1/v1",
+  key: null,
+  no_retention: true,
+  models: models.map((id) => ({ id, name: id, context_tokens: null })),
+});
+
+const S1 = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a11";
+const S2 = "3f0c2f0e-8f5b-4c0e-9a51-0d6c3f0b7a12";
+
+const settings = (id: string, content: unknown): Item => ({
+  id,
+  collection: "settings",
+  parent: null,
+  synced: true,
+  state: "open",
+  content,
+});
+
+/** Records that take a moment, as the real ones do. */
+function memory(...start: Item[]) {
+  const all = new Map(start.map((item) => [item.id, item]));
+  const listeners = new Set<Parameters<Records["subscribe"]>[0]>();
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 1));
+  const records: { -readonly [Part in keyof Records]: Records[Part] } = {
+    problem: null,
+    list: async <T>(collection: Item["collection"]) => {
+      const found = [...all.values()].filter((item) => item.collection === collection);
+      await soon();
+      return found as Item<T>[];
+    },
+    save: async ({ id = "new", collection, content }) => {
+      await soon();
+      const item: Item = { id, collection, parent: null, synced: false, state: "open", content };
+      all.set(id, item);
+      for (const listener of listeners) listener([item]);
+      return id;
+    },
+    remove: async (id) => {
+      all.delete(id);
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  const close = () => {
+    records.problem = "closed";
+    for (const listener of listeners) listener([]);
+  };
+  return { records, all, close };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response("[]"));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+test("quick changes are all kept", async () => {
+  const { records, all } = memory();
+  const models = new Models(records);
+  await settled();
+  models.put(service(S1, "Attic", []));
+  for (let count = 1; count <= 5; count += 1) {
+    models.put(service(S1, "Attic", ["a", "b", "c", "d", "e"].slice(0, count)));
+    await new Promise((resolve) => setTimeout(resolve, count % 3));
+  }
+  await settled();
+  expect(models.services[0]?.models).toHaveLength(5);
+  expect(all.get(S1)).toMatchObject({ content: { models: { length: 5 } } });
+  models.close();
+});
+
+test("the default stays what it was, and is never replaced by itself", async () => {
+  const { records } = memory();
+  const models = new Models(records);
+  await settled();
+  expect(models.default).toBeNull();
+  models.put(service(S1, "Yard"));
+  models.put(service(S2, "Attic"));
+  await settled();
+  flushSync();
+  expect(models.choices.map(({ service }) => service)).toEqual(["Attic", "Yard"]);
+  expect(models.default).toEqual({ service: { own: S1 }, model: "small" });
+  models.remove(S1);
+  await settled();
+  expect(models.default).toBeNull();
+  models.close();
+});
+
+test("nothing is left once the store has closed", async () => {
+  const { records, close } = memory();
+  const models = new Models(records);
+  await settled();
+  models.put(service(S1, "Attic"));
+  await settled();
+  // One of these is still being read when the store closes.
+  models.setDefault({ service: { own: S1 }, model: "small" });
+  await new Promise((resolve) => setTimeout(resolve, 1));
+  close();
+  expect(models.closed).toBe(true);
+  await settled();
+  expect(models.services).toEqual([]);
+  expect(models.default).toBeNull();
+});
+
+test("two devices that each chose a default end up with the same one", async () => {
+  const choice = (model: string) => ({ about: "ai", default_model: { service: { own: S1 }, model } });
+  const { records, all } = memory(
+    settings("b", choice("b")),
+    settings("0", { about: "looks" }),
+    settings("a", choice("a")),
+  );
+  const models = new Models(records);
+  await settled();
+  models.put(service(S1, "Attic", ["a", "b"]));
+  await settled();
+  expect(models.default?.model).toBe("a");
+  models.setDefault({ service: { own: S1 }, model: "b" });
+  await settled();
+  expect([...all.keys()].sort()).toEqual(["0", S1, "a", "b"]);
+  expect(all.get("a")).toMatchObject({ content: { default_model: { model: "b" } } });
+  models.close();
+});
+
+test("a roleplay is asked again once a service has another address", async () => {
+  const { records, all } = memory();
+  const models = new Models(records);
+  await settled();
+  models.put(service(S1, "Attic"));
+  const stored = { service: { own: S1 }, model: "small" };
+  const agreed = [readerOf(models.find(stored)!.target)];
+  models.put({ ...service(S1, "Loft"), key: "sk-new" });
+  expect(agreed).toContainEqual(readerOf(models.find(stored)!.target));
+
+  expect(() => models.put({ ...service(S1, "Loft"), base_url: "http://localhost:2/v1" })).toThrow();
+  expect(models.find(stored)).toBeDefined();
+  models.move(S1, { ...service(S2, "Loft"), base_url: "http://localhost:2/v1" });
+  await settled();
+  expect([...all.keys()]).not.toContain(S1);
+  expect(models.find(stored)).toBeUndefined();
+  // The default follows it, which allows nothing yet.
+  const { target } = models.find(models.default!)!;
+  const reply = stream(target, { messages: [], params: {} }, agreed);
+  await expect(reply.next()).rejects.toEqual(new AiError("not_agreed"));
+  models.close();
+});

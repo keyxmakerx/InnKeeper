@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
-import { createServer, type RequestListener, type Server } from "node:http";
+import { createServer, type RequestListener, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { OfferedModel } from "../../protocol/OfferedModel";
@@ -181,6 +181,59 @@ test("gives up on a service that falls silent", async () => {
     vi.advanceTimersByTime(1000);
     expect(await failure).toEqual(["silent", null]);
   }
+});
+
+test("gives up on a service that never ends", async () => {
+  let response: ServerResponse | undefined;
+  const address = await serve((_, answer) => {
+    answer.write(": still here\n\n");
+    response = answer;
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const settle = async () => {
+    for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  for (const work of [
+    () => collect(ask({ own: own(address) })),
+    () => listOwnModels(own(address)),
+  ]) {
+    response = undefined;
+    const failure = problem(work());
+    while (!response) await settle();
+    // Each time a little before the service counts as silent.
+    for (let minutes = 0; minutes < 16; minutes += 4) {
+      await settle();
+      vi.advanceTimersByTime(4 * 60_000);
+      (response as ServerResponse).write(": still here\n\n");
+    }
+    expect(await failure).toEqual(["timed_out", null]);
+  }
+});
+
+test("reads no more than it has to from a service", async () => {
+  let sent = 0;
+  const address = await serve((request, response) => {
+    sent = 0;
+    response.writeHead(request.method === "GET" ? 200 : 429);
+    const more = () => {
+      while (!response.destroyed && response.write(Buffer.alloc(1 << 20, "x"))) sent += 1;
+    };
+    response.on("drain", more);
+    more();
+  });
+  expect(await problem(collect(ask({ own: own(address) })))).toEqual(["rate_limited", null]);
+  expect(sent).toBeLessThan(40);
+  expect(await problem(listOwnModels(own(address)))).toEqual(["service_failed", null]);
+  expect(sent).toBeLessThan(40);
+});
+
+test("what cannot be sent is an error like any other", async () => {
+  const target = { own: own("http://localhost:1") };
+  const half = { messages: [{ role: "user" as const, content: "\ud83c" }], params: {} };
+  const reply = stream(target, half, [readerOf(target)]);
+  expect(await problem(collect(reply))).toEqual(["bad_input", null]);
+  const kind = "other" as ProviderKind;
+  expect(await problem(accepts({ own: own("http://localhost:1", kind) }))).toEqual(["bad_input", null]);
 });
 
 test("a refusal is an error and not a reply", async () => {
