@@ -24,7 +24,8 @@ import type { Data, Item } from "../data";
 
 /** One thing of the person's own that the assistant can find. */
 export type Thing = { id: string; name: string } & (
-  | { collection: "character" | "persona"; content: Piece }
+  | { collection: "character"; content: Piece }
+  | { collection: "persona"; content: Piece }
   | { collection: "lore"; content: Piece; book: string }
   | { collection: "lorebook"; content: Book }
   | { collection: "scene"; content: Scene }
@@ -34,6 +35,8 @@ export type Thing = { id: string; name: string } & (
 export type ThingKind = Thing["collection"];
 
 const SHOWN = ["character", "persona", "lorebook", "scene", "chat"] as const;
+/** What names other things that it uses. */
+const USERS: readonly Collection[] = ["chat", "character", "persona"];
 const WATCHED: readonly Collection[] = [...SHOWN, "lore", "kind"];
 
 /**
@@ -45,6 +48,9 @@ export class Things {
   private kinds: readonly Kind[] = [];
   /** The stories that use a thing, by its id. */
   private users: ReadonlyMap<string, readonly SavedRoleplay[]> = new Map();
+  /** A story, or somebody whose lorebooks a story uses, does not open. So what
+   * seems to be in no story may be in one. */
+  private someUnread = false;
   private stale = true;
   private loading: Promise<void> | undefined;
   private closed = false;
@@ -91,6 +97,9 @@ export class Things {
       }),
     );
     this.users = this.countUsers();
+    this.someUnread = items.some(
+      ({ id, collection }) => USERS.includes(collection) && !this.all.has(id),
+    );
   }
 
   private countUsers(): Map<string, SavedRoleplay[]> {
@@ -143,27 +152,49 @@ export class Things {
   /**
    * Whether this service may be told anything of it. A story lists the services
    * that may read it. What stories are made of may go where one of those stories
-   * may go, and what no story uses is free.
+   * may go, and what no story uses is free, as long as every story can be read.
    */
   mayGoTo(thing: Thing, service: ServiceRef): boolean {
     const allows = ({ readers }: SavedRoleplay) => readers.some((one) => sameService(one, service));
-    if (thing.collection === "chat") return allows(thing.content);
+    // One that is gone or no longer opens may have lost the permission since.
+    if (thing.collection === "chat") return this.all.has(thing.id) && allows(thing.content);
     const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
-    return users.length === 0 || users.some(allows);
+    return users.length === 0 ? !this.someUnread : users.some(allows);
   }
 
   /**
    * Whether somebody else may have written some of it. A copied item names its
    * creator, and an imported one keeps what the file held. A story always
-   * counts, because an AI wrote its replies.
+   * counts once it is read, because an AI wrote its replies. Its name alone
+   * counts if it may be from a scene by somebody else.
    */
-  isFromOutside(thing: Thing): boolean {
-    if (thing.collection === "chat") return true;
+  isFromOutside(thing: Thing, onlyName = false): boolean {
+    if (thing.collection === "chat") {
+      const { scene } = thing.content;
+      if (!onlyName) return true;
+      if (scene === null) return false;
+      const from = this.all.get(scene);
+      return !from || this.isFromOutside(from);
+    }
     const marked = ({ creator, kept }: { creator: string; kept?: object }) =>
       creator !== "" || Object.keys(kept ?? {}).length > 0;
     if (marked(thing.content)) return true;
     const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
     return book?.collection === "lorebook" && marked(book.content);
+  }
+
+  /** Hidden from whoever plays, so the assistant says nothing of it either. That
+   * goes for the lorebooks of nobody but such a character too. */
+  isSpoiler(thing: Thing): boolean {
+    if (thing.collection === "lorebook") {
+      const people = [...this.of("character"), ...this.of("persona")].map(({ content }) => content);
+      const owners = people.filter(({ voice }) => voice?.books.includes(thing.id));
+      return owners.length > 0 && owners.every(({ spoiler }) => spoiler);
+    }
+    if (thing.collection === "chat" || thing.collection === "scene") return false;
+    if (thing.content.spoiler) return true;
+    const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
+    return book !== undefined && this.isSpoiler(book);
   }
 
   /** Lets a service read one story from now on, as the question in the chat does. */
@@ -241,13 +272,6 @@ export function kindForAi(thing: Thing): string {
   if (thing.collection !== "lore") return thing.collection;
   return "built_in" in thing.content.kind ? thing.content.kind.built_in : "lore";
 }
-
-const isPiece = (thing: Thing) =>
-  thing.collection === "character" || thing.collection === "persona" || thing.collection === "lore";
-
-/** Hidden from whoever plays, so the assistant says nothing of it either. */
-export const isSpoiler = (thing: Thing): boolean =>
-  isPiece(thing) && (thing.content as Piece).spoiler;
 
 const contentOf = (item: Item): unknown => {
   if (item.state !== "open") throw new Unreadable();

@@ -10,6 +10,9 @@
   const question = $derived(talk.question);
   const service = $derived(question?.choice.service ?? "");
   const stories = $derived(question?.things.filter(({ collection }) => collection === "chat") ?? []);
+  const holdsOthers = $derived(
+    question?.things.some(({ collection }) => ["chat", "scene", "lorebook"].includes(collection)) ?? false,
+  );
 </script>
 
 {#if question}
@@ -18,7 +21,8 @@
       {#if question.onlyNames}
         {NAME} wants to tell {service} the names and lines of these:
       {:else}
-        {NAME} wants to read this and send it to {service}:
+        {NAME} wants to read this{holdsOthers ? ", and the names of what is in it," : ""} and send it
+        to {service}:
       {/if}
     </p>
     <ul>
@@ -29,10 +33,11 @@
     <p class="why">
       {#if question.newReader && stories.length}
         {service} was never allowed to read {stories.length > 1 ? "these stories" : "this story"}. If
-        you let it, it may read the story and its chat from now on.
+        you let it, it may read {stories.length > 1 ? "them and their chats" : "the story and its chat"}
+        from now on, also to play.
       {:else if question.newReader}
-        It is part of a story that {service} may not read. If you let it, that counts for this
-        conversation.
+        It is or may be part of a story that {service} may not read. If you let it, that counts for
+        this conversation.
       {:else}
         This conversation holds text that somebody else or an AI may have written, and such text can
         hold tricks. So {NAME} asks each time.

@@ -56,7 +56,10 @@
   <div>
     <p class="note" id="{id}-back">
       Also found, but not told to {talk.choice?.service ?? "the AI"}, because it may not read
-      {back.length > 1 ? "these" : "this"}:
+      {back.length > 1 ? "these" : "this"}.
+      {#if back.some(({ thing }) => thing.collection === "chat")}
+        If you let it read a story, it may do so from now on, also to play.
+      {/if}
     </p>
     <ul aria-labelledby="{id}-back">
       {#each back as one (one.thing.id)}{@render row(one)}{/each}

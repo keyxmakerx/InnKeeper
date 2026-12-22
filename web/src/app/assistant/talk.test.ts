@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openRoleplay } from "../../engine/saved";
+import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Choice } from "../ai/mine.svelte";
@@ -240,17 +241,125 @@ test("after a stranger's text every other private thing needs a press", async ()
   expect(await readersOf(saved.id)).toEqual([{ own: HOME }]);
 });
 
-test("a story counts as a stranger's text, because an AI wrote in it", async () => {
+test("a story counts as a stranger's text once it is read, because an AI wrote in it", async () => {
   story("The Lantern", [{ own: HOME }]);
   store.put("character", person("Wren", { summary: "SECRET LINE" }));
+  store.put("character", person("Tolly", { summary: "Repairs radios." }));
   const talk = begin();
-  ai.moves = [{ search: { words: "lantern", kind: "story" } }, { search: { words: "wren" } }];
+  ai.moves = [
+    { search: { words: "lantern", kind: "story" } },
+    { search: { words: "tolly" } },
+    { read: { ref: "story-1" } },
+    { search: { words: "wren" } },
+  ];
   const sending = talk.send("Look");
   await asks(talk);
   expect(talk.question).toMatchObject({ fromOutside: true, onlyNames: true });
   talk.reply(false);
   await sending;
+  expect(ai.sent).toContain("Repairs radios.");
   expect(ai.sent).not.toContain("SECRET LINE");
+});
+
+test("the name of a story counts as a stranger's text if its scene is somebody's or gone", async () => {
+  for (const [creator, isAsked] of [
+    ["", false],
+    ["Gull", true],
+    [undefined, true],
+  ] as const) {
+    store = new Store();
+    store.put("character", person("Wren", { summary: "A ferry pilot." }));
+    const scene = crypto.randomUUID();
+    if (creator !== undefined) {
+      store.put("scene", { id: scene, name: "Harbour", summary: "", tags: [], creator } as { id: string });
+    }
+    const { saved } = story("The Lantern", [{ own: HOME }]);
+    store.put("chat", { ...saved, scene } as SavedRoleplay);
+    const talk = begin();
+    ai.moves = [{ search: { words: "lantern", kind: "story" } }, { search: { words: "wren" } }, "Done."];
+    const sending = talk.send("Look");
+    if (isAsked) {
+      await asks(talk);
+      expect(talk.question).toMatchObject({ fromOutside: true, onlyNames: true });
+      talk.reply(true);
+    }
+    await sending;
+    expect(talk.said.at(-1)!.text).toBe("Done.");
+  }
+});
+
+test("while a story or somebody in it does not open, what seems unused needs a yes", async () => {
+  for (const state of ["newer", "damaged", "locked"] as const) {
+    for (const which of ["story", "character"] as const) {
+      store = new Store();
+      const { saved, marta } = story("The Lantern", [{ own: AWAY }]);
+      const book = crypto.randomUUID();
+      const about = { summary: "", picture: null, tags: [], creator: "", look_back: null, kept: {} };
+      store.put("lorebook", { id: book, name: "Inn secrets", ...about } as { id: string });
+      store.put("character", { ...marta, voice: { ...marta.voice!, books: [book] } } as Piece);
+      store.breaks(which === "story" ? saved.id : marta.id, state);
+      const talk = begin();
+      ai.moves = [{ search: { words: "" } }, { read: { ref: "character-1" } }, "Nothing."];
+      const from = ai.asked.length;
+      await talk.send("Find them");
+      const sent = JSON.stringify(ai.asked.slice(from));
+      expect(sent).not.toMatch(/Marta|Grey braid|Inn secrets/);
+      expect(talk.question).toBeNull();
+      const back = talk.said[1]!.found.filter(({ keptBack }) => keptBack);
+      expect(back.map(({ thing }) => thing.name)).toContain("Inn secrets");
+    }
+  }
+});
+
+test("a story that no longer opens is asked about again, because it may have lost the permission", async () => {
+  const { saved } = story("The Lantern", [{ own: HOME }]);
+  const talk = begin();
+  ai.moves = [{ search: { words: "lantern", kind: "story" } }, "Found."];
+  await talk.send("Find it");
+  store.breaks(saved.id, "newer");
+  const before = ai.asked.length;
+  const sending = talk.send("Go on");
+  await asks(talk);
+  talk.reply(false);
+  await sending;
+  expect(ai.asked).toHaveLength(before);
+});
+
+test("a name that was handed over counts, even if the AI did not read the thing", async () => {
+  const { saved } = story("The Lantern", [{ own: HOME }]);
+  store.put("chat", { ...saved, readers: [] } as SavedRoleplay);
+  const other = ai.choice(AWAY, "Far Away");
+  const talk = begin([ai.choice(HOME), other]);
+  ai.moves = [{ search: { words: "lantern", kind: "story" } }];
+  await talk.send("Find it");
+  ai.moves = ["Fine."];
+  await talk.handOver(talk.said[1]!.found[0]!.thing);
+  talk.use(other.ref);
+  const before = ai.asked.length;
+  const sending = talk.send("Hi");
+  await asks(talk);
+  expect(talk.question!.things.map(({ name }) => name)).toEqual(["The Lantern"]);
+  talk.reply(false);
+  await sending;
+  expect(ai.asked).toHaveLength(before);
+});
+
+test("lorebooks of nobody but a spoiler are a spoiler too", async () => {
+  const book = crypto.randomUUID();
+  const about = { summary: "", picture: null, tags: [], creator: "", look_back: null, kept: {} };
+  store.put("lorebook", { id: book, name: "Heir papers", ...about } as { id: string });
+  store.put("lore", person("Lost crown", { voice: null }), book);
+  const heir = person("Hidden Heir", { spoiler: true });
+  store.put("character", { ...heir, voice: { ...heir.voice!, books: [book] } } as Piece);
+  const talk = begin();
+  ai.moves = [{ search: { words: "" } }];
+  await talk.send("List all");
+  expect(ai.results[0]).toMatchObject({ found: [] });
+  const wren = person("Wren");
+  store.put("character", { ...wren, voice: { ...wren.voice!, books: [book] } } as Piece);
+  ai.moves = [{ search: { words: "crown" } }];
+  await talk.send("And now?");
+  expect(ai.sent).toContain("Lost crown");
 });
 
 test("the name of a kind of one's own is not told, because it can come with somebody's item", async () => {

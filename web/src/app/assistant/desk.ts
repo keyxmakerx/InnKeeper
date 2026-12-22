@@ -6,7 +6,6 @@ import { address, type Screen } from "../shell/address";
 import { isTopic, TOPICS } from "./help";
 import { find } from "./search";
 import {
-  isSpoiler,
   kindForAi,
   lineForAi,
   sectionsForAi,
@@ -174,9 +173,11 @@ export class Desk {
   async handOver(id: string, service: ServiceRef): Promise<string | undefined> {
     await this.options.things.ready();
     const thing = this.options.things.get(id);
-    if (!thing || isSpoiler(thing)) return undefined;
+    if (!thing || this.options.things.isSpoiler(thing)) return undefined;
     await this.allow([thing], service);
     this.opened.add(id);
+    // The message that says so names it, whether or not the AI then reads it.
+    this.take(thing);
     return this.refOf(thing);
   }
 
@@ -212,7 +213,7 @@ export class Desk {
     await things.ready();
     const among = things
       .list()
-      .filter((one) => KINDS[kind]!.includes(one.collection) && !isSpoiler(one));
+      .filter((one) => KINDS[kind]!.includes(one.collection) && !things.isSpoiler(one));
     const all = find(among, (one) => things.kindOf(one), words);
     const free = all.filter((one) => this.mayGoTo(one, service));
     const told = free.slice(0, MOST_FOUND);
@@ -223,7 +224,7 @@ export class Desk {
     ]);
     if (!told.length) return NOTHING;
     if (this.outside && !(await this.askFor(told, service, true))) return NOTHING;
-    for (const thing of told) this.take(thing);
+    for (const thing of told) this.take(thing, true);
     return {
       found: told.map((thing) => this.lineOf(thing)),
       ...(free.length > told.length ? { more: free.length - told.length } : {}),
@@ -236,7 +237,7 @@ export class Desk {
     if (!id) return problem("No such ref. Search first.");
     await things.ready();
     const known = things.get(id);
-    if (!known || isSpoiler(known)) return problem("It is not there any more.");
+    if (!known || things.isSpoiler(known)) return problem("It is not there any more.");
     const needsYes = !this.mayGoTo(known, service) || (this.outside && !this.opened.has(id));
     if (needsYes && !(await this.askFor([known], service, false))) {
       return problem("The person did not let you read it. Go on without it.");
@@ -244,7 +245,7 @@ export class Desk {
     // It may have changed while the question was open.
     await things.ready();
     const thing = things.get(id);
-    if (!thing || isSpoiler(thing) || !this.mayGoTo(thing, service)) {
+    if (!thing || things.isSpoiler(thing) || !this.mayGoTo(thing, service)) {
       return problem("It is not there any more.");
     }
     this.opened.add(id);
@@ -287,16 +288,16 @@ export class Desk {
   }
 
   /** Text of this thing goes to the AI from here on. */
-  private take(thing: Thing): void {
+  private take(thing: Thing, onlyName = false): void {
     this.sources.set(thing.id, thing);
-    this.outside ||= this.options.things.isFromOutside(thing);
+    this.outside ||= this.options.things.isFromOutside(thing, onlyName);
   }
 
   /** Those of a list inside another thing that may be named along with it. */
   private named(ids: readonly string[], service: ServiceRef): object[] {
     return ids.flatMap((id) => {
       const thing = this.options.things.get(id);
-      if (!thing || isSpoiler(thing) || !this.mayGoTo(thing, service)) return [];
+      if (!thing || this.options.things.isSpoiler(thing) || !this.mayGoTo(thing, service)) return [];
       this.take(thing);
       return [this.lineOf(thing)];
     });

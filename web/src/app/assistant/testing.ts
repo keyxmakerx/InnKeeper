@@ -17,6 +17,12 @@ export class Store {
     this.items.set(id, { id, collection, parent, synced: true, state: "open", content });
     this.tell([{ id, collection, parent }]);
   }
+  /** The record stays, but does not open. */
+  breaks(id: string, state: "locked" | "damaged" | "newer"): void {
+    const { collection, parent } = this.items.get(id)!;
+    this.items.set(id, { id, collection, parent, synced: true, state });
+    this.tell([{ id, collection, parent }]);
+  }
   close(): void {
     this.problem = "closed";
     this.items.clear();

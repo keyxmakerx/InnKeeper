@@ -40,6 +40,10 @@
       this conversation is not saved.
     </p>
     {#if talk.choice}
+      <p>
+        {talk.choice.service} gets what you write here. It may also read your characters and lore,
+        except those from a story that it may not read.
+      </p>
       <div class="ideas">
         {#each ideasFor(screen) as idea (idea)}
           <Button small onclick={() => talk.send(idea)}>{idea}</Button>
