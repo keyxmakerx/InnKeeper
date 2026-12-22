@@ -132,6 +132,17 @@ impl Ledger {
             && message.story().is_some()
     }
 
+    /// What to store as `seen` in the settings when the user closes the Ledger: the
+    /// last message before those that still wait to be read. What the AI finds in
+    /// these later is then marked too.
+    pub fn seen_now(&self) -> Option<Uuid> {
+        let newest = self.messages.len().saturating_sub(NEWEST);
+        let mut waiting = newest..self.messages.len();
+        let end = waiting.find(|at| self.is_waiting(*at));
+        let end = end.unwrap_or(self.messages.len());
+        Some(self.messages.get(end.checked_sub(1)?)?.id)
+    }
+
     /// Asks what changed in the messages that [`Ledger::due`] gave. `people` are
     /// all characters and personas of the roleplay.
     ///

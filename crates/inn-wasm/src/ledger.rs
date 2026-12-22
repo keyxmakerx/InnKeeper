@@ -43,6 +43,11 @@ impl LedgerKeeper {
         write(&self.0.page(read(whose)?, read(reader)?))
     }
 
+    #[wasm_bindgen(js_name = seenNow)]
+    pub fn seen_now(&self) -> Answer {
+        write(&self.0.seen_now())
+    }
+
     pub fn due(&self, from: usize, at_least: usize) -> Answer {
         write(&self.0.due(from, at_least))
     }

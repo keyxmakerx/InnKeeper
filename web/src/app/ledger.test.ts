@@ -34,12 +34,13 @@ const saved = (n: number, more: object) =>
   );
 
 test("a round of the Ledger, from stored messages and back", () => {
-  const ledger = new RoleplayLedger({ runs: "by_itself", kept: [] });
+  const ledger = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null });
   const first = saved(3, { from: { persona: sam }, text: "Hello. ((slower please))" });
   const reply = saved(4, {});
   const outside = saved(5, { from: "outside", text: "Of course.", out_of_character: { reader: "everyone" } });
   ledger.setChat(0, [first, reply, outside].map(forLedger));
 
+  expect(ledger.seenNow()).toBeNull();
   const due = ledger.due(0, 1);
   expect(due).toEqual({ from: 0, to: 2 });
   const request = ledger.ask(due!, people, 4000);
@@ -50,10 +51,11 @@ test("a round of the Ledger, from stored messages and back", () => {
   const noted = ledger.answer(JSON.stringify({ changes: [change] }));
   expect(noted.map((note) => note.message)).toEqual([first.id, reply.id]);
   expect(ledger.due(0, 1)).toBeNull();
+  expect(ledger.seenNow()).toBe(outside.id);
 
   // Stored and opened again, the page is the same.
   const stored = openMessage(saveMessage({ ...reply, ledger: noted[1]!.notes }));
-  const again = new RoleplayLedger({ runs: "by_itself", kept: [] });
+  const again = new RoleplayLedger({ runs: "by_itself", kept: [], seen: null });
   again.setChat(0, [{ ...forLedger(first), notes: noted[0]!.notes }, forLedger(stored)]);
   expect(again.page(ilse, { character: sam })).toEqual(ledger.page(ilse, { character: sam }));
   expect(again.tell("narrator", [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: apron."]);

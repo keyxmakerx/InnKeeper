@@ -104,6 +104,9 @@ pub struct LedgerSettings {
     pub runs: LedgerRuns,
     /// Each line of a character once at the most.
     pub kept: Vec<KeptLine>,
+    /// How far the story was when the user last closed the Ledger: the id of a
+    /// message. What changed after it is marked. None marks nothing.
+    pub seen: Option<Uuid>,
 }
 
 /// When the AI is asked for changes. Each time costs a short request.

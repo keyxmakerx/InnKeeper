@@ -51,6 +51,18 @@ pub struct PageLine {
     pub locked: bool,
     /// The two were apart since then, so it may have changed.
     pub last_seen: bool,
+    /// Whether the AI wrote it since the user last looked.
+    pub fresh: Option<LedgerFresh>,
+    /// What it said when the user last looked, for one that is changed.
+    pub was: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum LedgerFresh {
+    New,
+    Changed,
 }
 
 private_debug!(LedgerPage, PageLine);
@@ -266,6 +278,23 @@ impl Ledger {
         };
         let (known, secrets) = self.known(whose, &[reader], self.messages.len());
         let known = known.iter().flat_map(Known::iter);
+        // None if that message is not on this branch.
+        let looked = self.settings.seen.and_then(|seen| {
+            let at = self.messages.iter().position(|m| m.id == seen)?;
+            self.known(whose, &[reader], at + 1).0.pop()
+        });
+        let fresh = |key: &Key, change: &LedgerChange| {
+            // The user knows what they wrote.
+            let looked = looked.as_ref().filter(|_| !change.by_hand)?;
+            match looked.get(key) {
+                None => Some((LedgerFresh::New, None)),
+                Some(old) if old.now == change.now => None,
+                Some(old) => {
+                    let was = old.now.as_ref().map(|now| now.expose().clone());
+                    Some((LedgerFresh::Changed, was))
+                }
+            }
+        };
         let lines = known.map(|(key, at, change)| PageLine {
             line: change.line.clone(),
             now: change
@@ -278,6 +307,8 @@ impl Ledger {
             by_hand: change.by_hand,
             locked: self.is_locked(whose, key),
             last_seen: !own && at < together,
+            fresh: fresh(key, change).map(|(fresh, _)| fresh),
+            was: fresh(key, change).and_then(|(_, was)| was),
         });
         LedgerPage {
             lines: lines.collect(),

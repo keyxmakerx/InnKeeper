@@ -66,6 +66,14 @@ export class RoleplayLedger {
   }
 
   /**
+   * What to store as `seen` in the settings when the user closes the Ledger, so
+   * that `page` marks what changes from then on.
+   */
+  seenNow(): string | null {
+    return answer(() => this.#core.seenNow());
+  }
+
+  /**
    * The messages to read now, or null if fewer than `atLeast` wait. Use 1 after a
    * round and 5 while characters talk among themselves. `from` is 0, or after a
    * failed answer the end of what it covered.

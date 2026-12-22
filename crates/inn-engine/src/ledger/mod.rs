@@ -39,7 +39,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 pub use answer::{LedgerError, Noted};
-pub use page::{LedgerPage, LedgerReader, PageLine};
+pub use page::{LedgerFresh, LedgerPage, LedgerReader, PageLine};
 pub use request::{LedgerDue, LedgerRequest};
 
 use crate::memory::text::{one_line, without_asides};

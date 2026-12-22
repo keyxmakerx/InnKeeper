@@ -550,3 +550,62 @@ fn nothing_private_shows_in_debug() {
     );
     assert!(!all.contains("MARKER"), "{all}");
 }
+
+#[test]
+fn what_changed_since_the_user_looked_is_marked() {
+    let mut ledger = Ledger::default();
+    let first = vec![
+        said(1, "p1", "Doing", json!("reading")),
+        said(1, "p1", "Wound", json!("a cut")),
+        wears(1, "p1", "coat", json!("worn")),
+    ];
+    round(&mut ledger, &ALL, 1, first);
+    let marks = |ledger: &Ledger| {
+        let page = ledger.page(MARA, NARRATOR);
+        let lines = page.lines.into_iter().filter(|line| line.fresh.is_some());
+        let lines = lines.map(|l| (request::line_name(&l.line).to_owned(), l.fresh, l.was));
+        lines.collect::<Vec<_>>()
+    };
+    assert!(marks(&ledger).is_empty());
+
+    // The Ledger is closed while another message still waits to be read.
+    let looked = ledger.messages[0].id;
+    assert_eq!(ledger.seen_now(), Some(looked));
+    ledger.set_chat(1, vec![message(1, &ALL)]);
+    assert_eq!(ledger.seen_now(), Some(looked));
+    ledger.set_settings(LedgerSettings {
+        seen: Some(looked),
+        ..LedgerSettings::default()
+    });
+    let due = ledger.due(0, 1).unwrap();
+    ledger.ask(due, &people(), PLENTY).unwrap();
+    let changes = json!({"changes": [
+        said(1, "p1", "Doing", json!("running")),
+        said(1, "p1", "Wound", Value::Null),
+        wears(1, "p1", "hat", json!("worn")),
+    ]});
+    ledger.answer(&changes.to_string()).unwrap();
+    let was = Some("reading".to_owned());
+    assert_eq!(
+        marks(&ledger),
+        [
+            ("Doing".to_owned(), Some(LedgerFresh::Changed), was),
+            ("hat".to_owned(), Some(LedgerFresh::New), None),
+        ]
+    );
+    // What the user writes is no news to them.
+    ledger
+        .write(MARA, &LedgerLine::Doing, Some("resting"), false)
+        .unwrap();
+    assert_eq!(marks(&ledger).len(), 1);
+
+    // On a branch without that message nothing is marked.
+    ledger.set_chat(0, vec![message(8, &ALL)]);
+    round(
+        &mut ledger,
+        &ALL,
+        1,
+        vec![wears(1, "p1", "hat", json!("worn"))],
+    );
+    assert!(marks(&ledger).is_empty());
+}
