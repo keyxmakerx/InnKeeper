@@ -200,6 +200,20 @@ test("a brush lays a wood that one Undo takes away, and one tree of it can be ch
   expect(await things.count()).toBeGreaterThan(laid / 2);
 });
 
+test("two places are joined in the list", async ({ page }) => {
+  await openMap(page);
+  await change(page);
+  await add(page, "Place");
+  await lookAt(page, "List");
+  const place = (name: string) => page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  await place("New place").getByRole("button", { name: "Join" }).click();
+  await expect(page.getByText("Where does the way from New place lead?")).toBeVisible();
+  await expect(place("New place").getByRole("button")).toHaveCount(0);
+  await expectAccessible(page);
+  await place("Greywether Pass").getByRole("button", { name: "To here" }).click();
+  await expect(place("New place")).toContainText("From here to Greywether Pass");
+});
+
 test("the list paints without a finger", async ({ page }) => {
   await openMap(page);
   await change(page);
