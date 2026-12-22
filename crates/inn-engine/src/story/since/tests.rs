@@ -165,6 +165,14 @@ fn what_holds_now_is_added_below_and_can_be_taken_back() {
     assert_eq!(before.own[0].state, OwnState::Undone);
     assert!(ask_about_lore(&story, &before.own, &[fallen()]).is_empty());
 
+    // The next change to it holds only as long as this one does.
+    let next = fact("The gorge at Hask has a new bridge of iron.", &[103]);
+    let asked = ask_about_lore(&now, &new, &[next]);
+    let next = lore_since(&now, &new, &asked, &likely(YES), &writing());
+    let from: Vec<Uuid> = next[0].because.iter().map(|one| one.message).collect();
+    assert_eq!(from, [103, 101, 102].map(id));
+    assert_eq!(next[0].original, version.original);
+
     // On a branch without the messages that it came from, the bridge still stands.
     let here = |branch: &[SavedMessage], own: &[OwnPiece]| {
         let steps = branch.iter().map(|one| BranchStep {

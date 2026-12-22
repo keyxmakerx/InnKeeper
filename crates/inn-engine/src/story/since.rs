@@ -13,15 +13,15 @@
 use std::collections::HashSet;
 
 use inn_protocol::{
-    AnswerOption, Because, BuiltInKind, KindRef, OwnBy, OwnChange, OwnContent, OwnKind, OwnPiece,
-    OwnState, Piece, Private, Question, Reader, Section, Tidying,
+    AnswerOption, Because, BuiltInKind, KindRef, OWN_LIMITS, OwnBy, OwnChange, OwnContent, OwnKind,
+    OwnPiece, OwnState, Piece, Private, Question, Reader, Section, Tidying,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::own::{BranchStep, original_of};
+use super::own::{BranchStep, holding_on, print_of};
 use super::scene::Story;
 use crate::memory::recall::{COMMON, best_part, each_term};
 use crate::private_debug;
@@ -262,7 +262,17 @@ pub fn lore_since(
         let Some((book, piece)) = found.filter(|(_, piece)| may_change(piece)) else {
             continue;
         };
-        let because = &pair.fact.because;
+        // What it is made from holds only as long as the messages behind that do.
+        let before = holding_on(&steps, own, piece.id);
+        let mut because = pair.fact.because.clone();
+        for one in before.iter().flat_map(|before| &before.because) {
+            if !because.iter().any(|new| new.message == one.message) {
+                because.push(*one);
+            }
+        }
+        if because.len() > OWN_LIMITS.because as usize {
+            continue;
+        }
         let stands = because.iter().all(|one| {
             let mut steps = steps.iter();
             steps
@@ -309,8 +319,11 @@ pub fn lore_since(
                 false => OwnState::Waits,
             },
             did: Some(OwnChange::Updated),
-            because: because.clone(),
-            original: original_of(&steps, own, piece),
+            because,
+            original: match before {
+                Some(before) => before.original.clone(),
+                None => Some(print_of(piece)),
+            },
         });
     }
     written
