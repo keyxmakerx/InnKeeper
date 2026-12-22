@@ -1236,6 +1236,14 @@ const WAYS_TOKENS: usize = 60;
 ///
 /// Not if it was imported: there an entry without keys never comes in by itself,
 /// and its name is often only a note for whoever wrote it.
+/// When it is used in this story.
+pub(super) fn usage_in<'a>(saved: &'a SavedRoleplay, piece: &'a Piece) -> &'a Usage {
+    let mut adjusted = saved.adjusted.iter();
+    let adjusted = adjusted.find(|adjusted| adjusted.piece == piece.id);
+    let usage = adjusted.and_then(|adjusted| adjusted.usage.as_ref());
+    usage.unwrap_or(&piece.usage)
+}
+
 pub(super) fn words_of(piece: &Piece, usage: &Usage) -> Triggers {
     let mut words = usage.words.clone();
     let name = piece.name.expose().trim();

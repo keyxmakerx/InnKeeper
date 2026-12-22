@@ -22,7 +22,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::own::{BranchStep, holding_on, print_of};
-use super::scene::Story;
+use super::scene::{Story, usage_in};
 use crate::memory::recall::{COMMON, best_part, each_term};
 use crate::private_debug;
 use crate::text::estimate_tokens;
@@ -158,7 +158,7 @@ pub fn ask_about_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec
         let ais: Vec<&OwnPiece> = ais.filter(|one| one.short().is_none()).collect();
         // A second change would be made to a text that the first may still alter.
         let waits = ais.iter().any(|one| one.state == OwnState::Waits);
-        if waits || !may_change(piece) {
+        if waits || !may_change(story, piece) {
             continue;
         }
         for section in piece.sections.iter().filter(|one| is_open(one)) {
@@ -259,7 +259,7 @@ pub fn lore_since(
             Some((from.book.id, pieces.find(|one| one.id == pair.piece)?))
         });
         // It can have changed while the model was asked.
-        let Some((book, piece)) = found.filter(|(_, piece)| may_change(piece)) else {
+        let Some((book, piece)) = found.filter(|(_, piece)| may_change(story, piece)) else {
             continue;
         };
         // What it is made from holds only as long as the messages behind that do.
@@ -296,11 +296,7 @@ pub fn lore_since(
         let (Some(id), Some(change)) = (ids.next(), ids.next()) else {
             break;
         };
-        let everybody_knows = pair.fact.known_by.as_ref().is_none_or(|known| {
-            let cast = saved.cast.iter().map(|member| member.piece);
-            let mut all = cast.chain(saved.personas.iter().map(|one| one.id));
-            all.all(|id| known.contains(&id))
-        });
+        let everybody_knows = unaware(story, &pair.fact).is_empty();
         let counts = saved.tidying == Tidying::ByItself && writing.is_measured && everybody_knows;
         written.push(OwnPiece {
             id,
@@ -329,10 +325,82 @@ pub fn lore_since(
     written
 }
 
+/// Whether a change that rests on what memory wrote down still may stand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct LoreCheck {
+    pub change: Uuid,
+    /// The memory was deleted, taken back or corrected since, so the change has to be
+    /// taken back as well.
+    pub is_gone: bool,
+    /// Who is in the story and does not know it, by id. While there is anybody, it may
+    /// only wait for a yes, and the yes has to make them know the memory.
+    pub unaware: Vec<Uuid>,
+}
+
+/// Looks again at everything that [`lore_since`] added and that rests on this branch.
+/// `facts` is all that memory holds now, and never only a part of it. Ask before every
+/// prompt: somebody can have joined the story, or the person deleted the memory, and
+/// everybody is sent the lore.
+///
+/// What a person wrote on top is theirs and is not looked at.
+pub fn check_lore(story: &Story, own: &[OwnPiece], facts: &[NewFact]) -> Vec<LoreCheck> {
+    let is_here = |one: &Because| {
+        let mut branch = story.branch.iter();
+        branch.any(|message| {
+            message.id == one.message && message.revision == one.revision && !message.hidden
+        })
+    };
+    let lines: Vec<(String, &NewFact)> = facts
+        .iter()
+        .map(|fact| (in_one_line(fact.text.expose()), fact))
+        .collect();
+    let ours = own.iter().filter(|one| {
+        one.by == OwnBy::Ai
+            && one.did == Some(OwnChange::Updated)
+            && one.state != OwnState::Undone
+            && one.because.iter().all(is_here)
+    });
+    let checked = ours.filter_map(|one| {
+        let sections = one.piece_now()?.sections.iter();
+        let added = sections.flat_map(|section| section.text.expose().lines());
+        let added = added.filter_map(|line| line.strip_prefix(SINCE));
+        let mut check = LoreCheck {
+            change: one.change,
+            is_gone: false,
+            unaware: Vec::new(),
+        };
+        for line in added {
+            // Of two that say the same, the one that more people know.
+            let same = lines.iter().filter(|(text, _)| text == line);
+            let same = same.map(|(_, fact)| unaware(story, fact));
+            match same.min_by_key(Vec::len) {
+                Some(unaware) => check.unaware.extend(unaware),
+                None => check.is_gone = true,
+            }
+        }
+        check.unaware.sort_unstable();
+        check.unaware.dedup();
+        Some(check)
+    });
+    checked.collect()
+}
+
+/// Who is in the story, on stage or not, and does not know this.
+fn unaware(story: &Story, fact: &NewFact) -> Vec<Uuid> {
+    let Some(known) = &fact.known_by else {
+        return Vec::new();
+    };
+    let saved = &story.roleplay;
+    let cast = saved.cast.iter().map(|member| member.piece);
+    let all = cast.chain(saved.personas.iter().map(|one| one.id));
+    all.filter(|id| !known.contains(id)).collect()
+}
+
 /// An event has its own way to go on, and a secret is not for everybody.
-fn may_change(piece: &Piece) -> bool {
+fn may_change(story: &Story, piece: &Piece) -> bool {
     let is_event = piece.kind == KindRef::BuiltIn(BuiltInKind::Event);
-    piece.usage.enabled && !piece.spoiler && piece.plan.is_none() && !is_event
+    usage_in(&story.roleplay, piece).enabled && !piece.spoiler && piece.plan.is_none() && !is_event
 }
 
 fn is_open(section: &Section) -> bool {

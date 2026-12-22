@@ -14,7 +14,7 @@ const MILL: u128 = 6;
 /// About 700 words, with three facts.
 fn long(name: &str) -> String {
     let padding = "She walks along the river and looks at the water for a while. ".repeat(60);
-    format!("{padding}In 1743 {name} met Osric at Dorrow. {padding}")
+    format!("{padding}In 1743 {name} met Osric at Dorrow. He was fifteen. {padding}")
 }
 
 fn story() -> Story {
@@ -55,7 +55,7 @@ fn story() -> Story {
 
 fn answer(name: &str) -> String {
     let habits = "Walks by the river. Watches the water. ".repeat(20);
-    format!("In 1743 {name} met Osric at Dorrow. {habits}")
+    format!("In 1743 {name} met Osric at Dorrow. He was fifteen. {habits}")
 }
 
 fn read(story: &Story, asked: &ShortQuestion, answer: &str) -> Option<OwnPiece> {
@@ -119,6 +119,10 @@ fn only_what_may_be_and_is_worth_it_is_asked_about() {
     let mut story = story();
     story.characters[1].sections.clear();
     assert!(ask_for_short(&story, &[]).is_some());
+    let adjusted = json!([{ "piece": id(MILL), "usage": { "enabled": false } }]);
+    let mut off = story.clone();
+    off.roleplay.adjusted = serde_json::from_value(adjusted).unwrap();
+    assert!(ask_for_short(&off, &[]).is_none());
     story.branch[0].text = "Shall we go?".to_owned().into();
     assert!(ask_for_short(&story, &[]).is_none());
 }
@@ -137,6 +141,7 @@ fn an_answer_that_lost_something_is_not_used() {
         "In 1743 Marta met Osric at Dorrow.".into(),
         long("Marta"),
         good.replace("1743", "long ago"),
+        good.replace("fifteen", "young"),
         good.replace("Osric", "a man"),
         good.replace("Dorrow", "a place"),
         format!("{good} {{{{user}}}} knows."),

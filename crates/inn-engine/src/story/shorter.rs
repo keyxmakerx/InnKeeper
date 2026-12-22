@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use super::Audience;
 use super::own::print_of_text;
-use super::scene::{Story, called, words_of};
+use super::scene::{Story, called, usage_in, words_of};
 use crate::private_debug;
 use crate::text::{estimate_tokens, find_word};
 
@@ -85,13 +85,13 @@ pub fn ask_for_short(story: &Story, own: &[OwnPiece]) -> Option<ShortQuestion> {
         .map(|message| message.text.expose().to_lowercase())
         .collect();
     let is_used = |piece: &&Piece| {
-        let words = words_of(piece, &piece.usage);
+        let usage = usage_in(saved, piece);
+        let words = words_of(piece, usage);
         let named = |word: &Private<String>| {
             let word = word.expose().trim().to_lowercase();
             !word.is_empty() && lately.iter().any(|text| find_word(text, &word).is_some())
         };
-        piece.usage.enabled
-            && (piece.usage.always || (!words.patterns && words.any.iter().any(named)))
+        usage.enabled && (usage.always || (!words.patterns && words.any.iter().any(named)))
     };
     let people = story.characters.iter().filter(on_stage);
     let people = people.map(|piece| (OwnKind::Character, piece));
@@ -231,6 +231,10 @@ fn without_an_opening(answer: &str) -> &str {
     }
 }
 
+/// An age is often written out. Smaller numbers are words like any other.
+const NUMBERS: &str = "ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen \
+    nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand";
+
 /// Every number, every `{{macro}}` and everybody in the story who is named, and nearly
 /// all of what else looks like a name.
 fn keeps_what_counts(story: &Story, whole: &str, short: &str) -> bool {
@@ -257,7 +261,8 @@ fn keeps_what_counts(story: &Story, whole: &str, short: &str) -> bool {
     let lost = |name: &String| {
         find_word(&whole_low, name).is_some() && find_word(&short_low, name).is_none()
     };
-    if names.any(|name| lost(&name)) {
+    let mut written_out = NUMBERS.split_whitespace().map(str::to_owned);
+    if names.any(|name| lost(&name)) || written_out.any(|number| lost(&number)) {
         return false;
     }
     let mut seen = HashSet::new();

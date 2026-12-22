@@ -13,6 +13,7 @@ import type { ShortForm } from "../protocol/ShortForm";
 import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { BranchStep } from "./types/BranchStep";
+import type { LoreCheck } from "./types/LoreCheck";
 import type { LorePair } from "./types/LorePair";
 import type { Leaving } from "./types/Leaving";
 import type { NewFact } from "./types/NewFact";
@@ -90,6 +91,13 @@ export const shortForm = (
 
 /** For a short form's `of`. */
 export const printOfText = (text: string): string => core.printOfText(text);
+
+/**
+ * Which changes to lore do not stand any more, because the memory behind them is gone or
+ * somebody is in the story who does not know it. `facts` is all that memory holds.
+ */
+export const checkLore = (story: Story, own: OwnPiece[], facts: NewFact[]): LoreCheck[] =>
+  answer(() => core.checkLore(json(story), json(own), json(facts)));
 
 /**
  * Which lore to ask about, because memory has just written down something that is about

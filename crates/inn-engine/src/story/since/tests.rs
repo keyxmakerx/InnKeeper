@@ -121,6 +121,14 @@ fn what_is_not_for_everybody_or_locked_is_never_asked_about() {
         // Nor written, if it was changed while the model was asked.
         assert!(lore_since(&story, &[], &asked, &likely(YES), &writing()).is_empty());
     }
+    // Off in this story alone, or on in it alone.
+    let mut here = story();
+    let adjusted = json!([{ "piece": id(BRIDGE), "usage": { "enabled": false } }]);
+    here.roleplay.adjusted = serde_json::from_value(adjusted).unwrap();
+    assert!(ask_about_lore(&here, &[], &[fallen()]).is_empty());
+    here.books[0].pieces[0].usage.enabled = false;
+    here.roleplay.adjusted[0].usage.as_mut().unwrap().enabled = true;
+    assert_eq!(ask_about_lore(&here, &[], &[fallen()]).len(), 1);
     let mut story = story();
     story.roleplay.tidying = Tidying::Off;
     assert!(ask_about_lore(&story, &[], &[fallen()]).is_empty());
@@ -260,4 +268,53 @@ fn only_a_clear_answer_changes_anything() {
         change(&mut story.branch[0]);
         assert!(written(&story, fallen(), &writing()).is_empty());
     }
+}
+
+#[test]
+fn what_was_added_goes_with_the_memory_and_is_never_told_to_a_newcomer() {
+    let mut story = story();
+    let known = NewFact {
+        known_by: Some(vec![id(PERSONA), id(MARTA)]),
+        ..fallen()
+    };
+    let own = written(&story, known.clone(), &writing());
+    assert_eq!(own[0].state, OwnState::Holds);
+    let check = |story: &Story, own: &[OwnPiece], facts: &[NewFact]| {
+        let [one] = check_lore(story, own, facts).try_into().unwrap();
+        let LoreCheck {
+            is_gone, unaware, ..
+        } = one;
+        (is_gone, unaware)
+    };
+    assert_eq!(check(&story, &own, std::slice::from_ref(&known)), (false, vec![]));
+    // Deleted or taken back, and corrected.
+    assert_eq!(check(&story, &own, &[]), (true, vec![]));
+    let other = fact("The bridge at Hask leans over the gorge.", &[101, 102]);
+    assert_eq!(check(&story, &own, &[other]), (true, vec![]));
+    // Somebody was not there after all.
+    let mut less = known.clone();
+    less.known_by = Some(vec![id(PERSONA)]);
+    assert_eq!(
+        check(&story, &own, &[less.clone()]),
+        (false, vec![id(MARTA)])
+    );
+    assert_eq!(check(&story, &own, &[less, known.clone()]), (false, vec![]));
+
+    // Osric comes in.
+    let osric = json!({ "piece": id(4), "place": "away" });
+    let osric = serde_json::from_value(osric).unwrap();
+    story.roleplay.cast.push(osric);
+    assert_eq!(check(&story, &own, std::slice::from_ref(&known)), (false, vec![id(4)]));
+    let everyone = std::slice::from_ref(&known);
+    assert_eq!(
+        check(&story, &own, &[everyone[0].clone(), fallen()]),
+        (false, vec![])
+    );
+
+    // On another branch the memory is not here either, and nothing is taken back.
+    story.branch.truncate(1);
+    assert!(check_lore(&story, &own, &[]).is_empty());
+    let mut undone = own;
+    undone[0].state = OwnState::Undone;
+    assert!(check_lore(&story, &undone, &[]).is_empty());
 }

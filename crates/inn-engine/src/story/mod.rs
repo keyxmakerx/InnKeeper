@@ -60,7 +60,9 @@ pub use share::{
     share_story,
 };
 pub use shorter::{ShortQuestion, ask_for_short, read_short};
-pub use since::{LorePair, NewFact, PairAnswer, Writing, ask_about_lore, lore_since};
+pub use since::{
+    LoreCheck, LorePair, NewFact, PairAnswer, Writing, ask_about_lore, check_lore, lore_since,
+};
 pub use together::{
     Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
     Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, take_going,
