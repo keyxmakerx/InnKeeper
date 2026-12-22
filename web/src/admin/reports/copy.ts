@@ -1,12 +1,22 @@
+import { fromBase64 } from "../../app/vault/bytes";
 import { type Line, linesOf } from "./everything";
 import { drawable, NoPicture, pictureFromBase64 } from "./picture";
 import type { Reading } from "./Reading.svelte";
 
 const TITLE = "A private share";
 const WHOLE = "What was sent";
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
-const mayBePicture = (one: unknown): one is string => typeof one === "string" && BASE64.test(one);
+/** Asks the same function as the page of whoever got the copy, so that the admin
+    can open whatever that person saw. */
+function mayBePicture(one: unknown): one is string {
+  if (typeof one !== "string") return false;
+  try {
+    fromBase64(one);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Whoever made the copy decided what is in it, so it may be anything. */
 export function readingOf(content: Uint8Array): Reading {

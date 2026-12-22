@@ -54,6 +54,10 @@ test("words among the pictures are text", () => {
   const reading = (pictures: unknown) =>
     readingOf(new TextEncoder().encode(JSON.stringify({ pictures })));
   expect(reading([PNG]).pictures).toHaveLength(1);
+  // As the receiver's page does, whatever spaces and line breaks are in it.
+  const spread = reading([`${PNG}\n`, ` ${PNG.slice(0, 9)}\t\r\n\f${PNG.slice(9)}`]);
+  expect(spread.pictures).toHaveLength(2);
+  expect(spread.lines.flatMap(({ text }) => text ?? [])).toEqual([]);
   // The others keep their numbers and can still be opened.
   const odd = reading([PNG, "words, not a picture", PNG, { deeper: "more words" }]);
   expect(odd.pictures).toHaveLength(4);
