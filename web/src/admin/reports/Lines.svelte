@@ -30,6 +30,7 @@
     gap: 2px;
     padding: 8px 0 8px calc(var(--depth) * 12px);
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .label {
     color: var(--mut);

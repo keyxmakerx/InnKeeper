@@ -275,6 +275,7 @@
   .items li {
     padding: 14px 0;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
     overflow-wrap: anywhere;
   }
   .what {

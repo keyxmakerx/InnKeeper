@@ -185,9 +185,11 @@
 {:else}
   <article>
     <header class="darkroom">
-      {#if library.picture(entry.picture)}
-        <img src={library.picture(entry.picture)} alt="" class={entry.kind} />
-      {/if}
+      <div class="view melts">
+        {#if library.picture(entry.picture)}
+          <img src={library.picture(entry.picture)} alt="" class={entry.kind} />
+        {/if}
+      </div>
       <div class="over">
         <a class="back" href={address.library}><Icon name="back" size={18} />Library</a>
         <div class="badge"><LevelBadge level={entry.level} large /></div>
@@ -360,11 +362,22 @@
   header {
     position: relative;
     display: grid;
-    min-height: 340px;
+    min-height: 380px;
     margin: -26px -30px 0;
+    color: var(--ink);
+  }
+  .view {
+    --melt: 64px;
+    position: absolute;
+    inset: 0;
     overflow: hidden;
     background: var(--wine);
-    color: var(--ink);
+  }
+  .view::after {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 48%, #1a0a1000 80%);
+    content: "";
   }
   img {
     position: absolute;
@@ -376,7 +389,7 @@
   img.character {
     inset: 24px 8% 0 auto;
     width: 300px;
-    height: auto;
+    height: calc(100% - 24px);
     border-radius: 200px 200px 0 0;
     object-position: 50% 0;
   }
@@ -387,8 +400,7 @@
     justify-content: flex-end;
     gap: 8px;
     min-width: 0;
-    padding: 60px 30px 24px;
-    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 48%, #1a0a1000 80%);
+    padding: 60px 30px 74px;
     overflow-wrap: anywhere;
   }
   .back {
@@ -421,16 +433,12 @@
     gap: 10px;
     margin-top: 8px;
   }
-  header .row :global(.plain) {
-    border-color: #ffffff90;
-    background: #1a0a10b0;
-  }
   .cols {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 260px;
     gap: 44px;
     max-width: 1040px;
-    padding-top: 26px;
+    padding-top: 6px;
   }
   .main {
     min-width: 0;
@@ -453,8 +461,8 @@
     gap: 10px;
     margin-top: 18px;
     padding: 12px 14px;
-    border: 1.5px dashed var(--edge);
     border-radius: var(--r);
+    background: var(--soft);
   }
   dt {
     margin-top: 18px;
@@ -520,17 +528,18 @@
       margin: -18px -16px 0;
     }
     .over {
-      padding: 170px 16px 18px;
+      padding: 170px 16px 70px;
+    }
+    .view::after {
       background: linear-gradient(#1a0a1090, #1a0a1000 18%, #1a0a1000 30%, #1a0a10e8 62%);
     }
-    img.scene,
-    img.lorebook {
-      height: 78%;
-    }
+    img,
     img.character {
       inset: 0;
       width: 100%;
+      height: 78%;
       border-radius: 0;
+      mask-image: linear-gradient(#000 60%, #0000);
     }
     .back {
       top: 4px;

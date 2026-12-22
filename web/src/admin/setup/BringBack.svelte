@@ -159,9 +159,9 @@
     min-height: 44px;
     margin-right: 12px;
     padding: 6px 18px;
-    border: 1.5px solid var(--edge);
+    border: 1.5px solid transparent;
     border-radius: var(--r);
-    background: none;
+    background: var(--knob);
     color: var(--ink);
     font: 600 16px var(--ui);
     cursor: pointer;
