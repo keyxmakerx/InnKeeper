@@ -295,13 +295,15 @@ pub struct TogetherRecord {
     pub only: Option<Uuid>,
     /// Starts at 1 and rises by one with each write to this record.
     pub version: u32,
+    /// The vault it was first written for. None for a record for one player.
+    pub vault: Option<Uuid>,
     /// For a message: the first of its vault has 1, the next one 2, and so on. It
     /// never changes. 0 for everything else.
     #[ts(type = "number")]
     pub place: u64,
     /// Rises with every change. Records for one player have a count of their own.
     /// Somebody who came in later has lower numbers, so that they do not see how
-    /// much there was before.
+    /// much there was before. A gap says nothing: something may have changed again.
     #[ts(type = "number")]
     pub seq: u64,
     /// Its content is gone for good, and `blob` says who took it away.
@@ -323,8 +325,9 @@ pub struct TogetherWrite {
     pub only: Option<Uuid>,
     /// The version being replaced, or 0 to create. A mismatch is a conflict.
     pub base_version: u32,
-    /// `blob` is a signed removal, locked with the key that the record had. Takes the
-    /// record's pictures along, and nothing can be written in its place.
+    /// `blob` is a signed removal, locked with the key that the record had. It has
+    /// no content, so it has the smallest size there is. Takes the record's pictures
+    /// along, and nothing can be written in its place.
     pub removes: bool,
     /// Base64. For a record for one player: locked for that player.
     pub blob: String,
@@ -390,6 +393,8 @@ pub struct ListenTogether {
     pub story: Uuid,
     /// Random, for this one tab.
     pub tab: Uuid,
+    /// Nobody is told that this tab is here. The host cannot play in it.
+    pub unseen: bool,
 }
 
 /// What comes over the open request, one JSON object in each line, whenever any
@@ -397,7 +402,7 @@ pub struct ListenTogether {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TogetherNews {
-    /// The highest `seq` that everybody gets.
+    /// The highest `seq` of all that this player gets, except records for one player.
     #[ts(type = "number")]
     pub latest: u64,
     /// The highest `seq` among the records for one player.

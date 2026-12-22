@@ -692,6 +692,8 @@ async fn go(db: &mut SqliteConnection, story: Uuid, player: Uuid) -> Result<(), 
 
 /// Deletes the content of all that a player wrote, with its pictures. Their
 /// places stay, and the host's browser signs the removal when it is next open.
+/// Closings stay too: they hold nothing that anybody wrote, and without them
+/// nobody can read what the others did.
 async fn empty_all_by(
     db: &mut SqliteConnection,
     story: Uuid,
@@ -704,7 +706,8 @@ async fn empty_all_by(
         .await?;
     let written: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
         "SELECT id, only_for FROM together_records \
-         WHERE story = ? AND author = ? AND removed = 0 AND blob IS NOT NULL ORDER BY rowid",
+         WHERE story = ? AND author = ? AND kind <> 'closing' AND removed = 0 \
+         AND (blob IS NOT NULL OR host_blob IS NOT NULL) ORDER BY rowid",
     )
     .bind(story)
     .bind(player)

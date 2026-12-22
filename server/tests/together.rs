@@ -242,6 +242,10 @@ async fn three(inn: &Inn) -> (Table, Person, Person, Person) {
     (table, host, wren, finch)
 }
 
+fn all(table: &Table) -> Value {
+    json!({ "story": table.story, "private": false, "since": 0 })
+}
+
 fn ids(records: &[Value]) -> Vec<&Value> {
     records.iter().map(|one| &one["id"]).collect()
 }
@@ -764,9 +768,13 @@ async fn somebody_let_in_from_here_on_gets_nothing_from_before() {
         204
     );
     table.invite(&mut host, &mut finch).await;
+    let old = table.vault;
     let joins = Some(finch.player);
     table.change_key(&mut host, joins, &[&wren, &finch]).await;
     let second = table.say(&mut host, 2).await;
+    let ask = json!({ "story": table.story, "id": picture });
+    assert_eq!(finch.post("pictures/get", ask.clone()).await.0, 404);
+    assert_eq!(wren.post("pictures/get", ask).await.0, 200);
 
     let found = finch.changes(&table, false).await;
     assert_eq!(ids(&found), [&second["id"]]);
@@ -779,10 +787,13 @@ async fn somebody_let_in_from_here_on_gets_nothing_from_before() {
     let rest = finch.ok("changes", query).await;
     assert_eq!(rest, json!({ "records": [], "next": null, "latest": 1 }));
     assert_eq!(first_line(&inn, &finch, &table).await["latest"], 1);
-    let ask = json!({ "story": table.story, "id": picture });
-    assert_eq!(finch.post("pictures/get", ask.clone()).await.0, 404);
-    assert_eq!(wren.changes(&table, false).await.len(), 3);
-    assert_eq!(wren.post("pictures/get", ask).await.0, 200);
+    assert_eq!(found[0]["vault"], json!(table.vault));
+    // Nothing moves for them when something older goes.
+    let gone = again(&first, 1, true, sealed(old, 1));
+    host.ok("write", table.batch([&gone])).await;
+    assert_eq!(finch.ok("changes", all(&table)).await["latest"], 1);
+    assert_eq!(first_line(&inn, &finch, &table).await["latest"], 1);
+    assert_eq!(wren.changes(&table, false).await[2]["vault"], json!(old));
     let story = &finch.stories().await["stories"][0];
     assert_eq!(story["handed"].as_array().unwrap().len(), 1);
 }
@@ -1182,27 +1193,108 @@ async fn a_story_has_a_limit_and_each_player_a_share_of_it() {
     table.say(&mut host, 1).await;
 }
 
+type Receipt = (Vec<u8>, Option<Uuid>, Uuid);
+
+async fn receipts(inn: &Inn) -> Vec<Receipt> {
+    sqlx::query_as("SELECT hash, user_id, player FROM together_receipts")
+        .fetch_all(&inn.db)
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
-async fn who_sent_a_record_is_known_for_90_days() {
+async fn who_sent_a_message_is_known_for_90_days() {
     let inn = inn(false).await;
     let (mut table, _, mut wren, _) = three(&inn).await;
     let message = table.say(&mut wren, 9).await;
     let gone = again(&message, 1, true, sealed(table.vault, 3));
-    wren.ok("write", table.batch([&gone])).await;
-    let receipts = async || -> Vec<(Vec<u8>, Option<Uuid>, String)> {
-        sqlx::query_as("SELECT hash, user_id, kind FROM together_receipts")
-            .fetch_all(&inn.db)
-            .await
-            .unwrap()
-    };
-    // Removing the message does not take the proof away.
+    let wish = table.record("wish", 4);
+    let yes = private("yes", wren.player);
+    wren.ok("write", table.batch([&gone, &wish, &yes])).await;
+    // Removing the message does not take the proof away, and nothing else has one.
     let hash = Sha256::digest(sealed_in(table.vault, 256, 9)).to_vec();
-    let mine = (hash, Some(wren.account), "message".into());
-    assert_eq!(receipts().await, [mine]);
+    let mine = (hash, Some(wren.account), wren.player);
+    assert_eq!(receipts(&inn).await, [mine]);
     wait(&inn, 90).await;
-    assert_eq!(receipts().await.len(), 1);
+    assert_eq!(receipts(&inn).await.len(), 1);
     wait(&inn, 1).await;
-    assert_eq!(receipts().await.len(), 0);
+    assert_eq!(receipts(&inn).await.len(), 0);
+}
+
+#[tokio::test]
+async fn receipts_go_30_days_after_the_story_has_ended() {
+    let inn = inn(false).await;
+    let (mut table, mut host, mut wren, _) = three(&inn).await;
+    table.say(&mut wren, 9).await;
+    let mut other = Table::open(&mut host).await;
+    other.say(&mut host, 8).await;
+    host.ok("end", table.id()).await;
+    wait(&inn, 30).await;
+    assert_eq!(receipts(&inn).await.len(), 2);
+    wait(&inn, 1).await;
+    let left = receipts(&inn).await;
+    assert_eq!(left.len(), 1, "the other story goes on");
+    assert_eq!(left[0].1, Some(host.account));
+}
+
+/// Neither counts towards a limit, so both have to be small.
+#[tokio::test]
+async fn removals_and_closings_have_little_room() {
+    let inn = inn(false).await;
+    let (mut table, mut host, mut wren, finch) = three(&inn).await;
+    let big = |vault, size| base64(&sealed_in(vault, size, 1));
+    let wish = table.record("wish", 1);
+    let yes = private("yes", wren.player);
+    wren.ok("write", table.batch([&wish, &yes])).await;
+    let mut boxes = again(&yes, 1, true, boxed(1, 2));
+    let mut large = vec![7; BOX_OVERHEAD + 512];
+    large[..2].copy_from_slice(&[BOX_FORMAT, 1]);
+    boxes["for_host"] = base64(&large).into();
+    for removal in [again(&wish, 1, true, big(table.vault, 512)), boxes] {
+        let answer = wren.post("write", table.batch([&removal])).await;
+        assert_eq!(answer, (413, code("too_large")));
+    }
+
+    let players = [&wren, &finch];
+    let key = table.new_key(Uuid::new_v4(), None, &players);
+    let refused = async |host: &mut Person, closing: Value, status: u16| {
+        let mut key = key.clone();
+        key["closing"] = closing;
+        assert_eq!(host.post("key", key).await.0, status);
+    };
+    refused(&mut host, json!([]), 400).await;
+    let part = |size| {
+        let mut part = table.record("closing", 1);
+        part["blob"] = big(table.vault, size).into();
+        part
+    };
+    refused(&mut host, json!([part(16_384)]), 413).await;
+    refused(&mut host, json!([part(4096), part(4096), part(256)]), 413).await;
+    // Each record of the vault makes room for its line.
+    for fill in 0..5 {
+        let many: Vec<Value> = (0..10).map(|_| table.record("cast", fill)).collect();
+        let batch = json!({
+            "story": table.story, "vault": table.vault, "seen": 0, "writes": many,
+        });
+        host.ok("write", batch).await;
+    }
+    let closing = part(16_384);
+    let mut key = key.clone();
+    key["closing"] = json!([closing]);
+    let vault = key["vault"].clone();
+    host.ok("key", key).await;
+
+    // And nobody takes it away again.
+    let gone = again(&closing, 1, true, sealed(table.vault, 1));
+    table.vault = vault.as_str().unwrap().parse().unwrap();
+    let answer = host.post("write", table.batch([&gone])).await;
+    assert_eq!(answer, (403, code("forbidden")));
+    host.ok("erase", table.of(host.player)).await;
+    let records = host.changes(&table, false).await;
+    let closing = records.iter().find(|one| one["kind"] == "closing").unwrap();
+    assert!(closing["blob"].is_string());
+    let cast = records.iter().find(|one| one["kind"] == "cast").unwrap();
+    assert!(cast["blob"].is_null());
 }
 
 /// An open request for news.
@@ -1210,7 +1302,17 @@ struct News(Body);
 
 impl News {
     async fn open(inn: &Inn, person: &Person, table: &Table, tab: Uuid) -> Result<Self, u16> {
-        let body = json!({ "story": table.story, "tab": tab }).to_string();
+        Self::open_as(inn, person, table, tab, false).await
+    }
+
+    async fn open_as(
+        inn: &Inn,
+        person: &Person,
+        table: &Table,
+        tab: Uuid,
+        unseen: bool,
+    ) -> Result<Self, u16> {
+        let body = json!({ "story": table.story, "tab": tab, "unseen": unseen }).to_string();
         let request = Request::builder()
             .method(Method::POST)
             .uri("/api/together/news")
@@ -1315,6 +1417,23 @@ async fn news_say_that_something_is_new_and_never_what() {
 }
 
 #[tokio::test]
+async fn whoever_wants_to_is_here_unseen() {
+    let inn = inn(false).await;
+    let (table, mut host, wren, finch) = three(&inn).await;
+    let tab = Uuid::new_v4();
+    let mut his = News::open_as(&inn, &host, &table, tab, true).await.unwrap();
+    assert_eq!(his.next().await.unwrap()["here"], json!([]));
+    let play = json!({ "story": table.story, "tab": tab, "take": true });
+    let answer = host.post("play", play).await;
+    assert_eq!(answer, (409, code("conflict")), "nobody would know why");
+    let _hers = News::open_as(&inn, &wren, &table, Uuid::new_v4(), true)
+        .await
+        .unwrap();
+    let line = first_line(&inn, &finch, &table).await;
+    assert_eq!(line["here"], json!([finch.player]));
+}
+
+#[tokio::test]
 async fn an_open_request_ends_with_the_right_to_it() {
     let inn = inn(false).await;
     let (mut table, mut host, wren, mut finch) = three(&inn).await;
@@ -1358,7 +1477,7 @@ async fn an_open_request_ends_with_the_right_to_it() {
 async fn listening_does_not_count_as_use() {
     let inn = inn(false).await;
     let (table, host, mut wren, _) = three(&inn).await;
-    let ask = json!({ "story": table.story, "tab": Uuid::new_v4() });
+    let ask = json!({ "story": table.story, "tab": Uuid::new_v4(), "unseen": false });
     let answer = wren.post("news", ask).await;
     assert_eq!(
         answer,

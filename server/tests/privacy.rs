@@ -881,7 +881,7 @@ async fn together_calls(inn: &Inn) {
     let doing = json!({ "story": story, "what": "writing", "on": true });
     post(&mut guest, "doing", doing).await;
     let tab = Uuid::new_v4();
-    let listen = json!({ "story": story, "tab": tab, "note": MARK });
+    let listen = json!({ "story": story, "tab": tab, "unseen": false, "note": MARK });
     let request = Request::builder()
         .method(Method::POST)
         .uri("/api/together/news")

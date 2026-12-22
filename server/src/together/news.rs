@@ -35,7 +35,7 @@ impl Visitor {
         let me = member(&mut *self.db.acquire().await?, ask.story, self.session.user).await?;
         let seat = self
             .rooms
-            .enter(ask.story, self.session.user, me.id, ask.tab)?;
+            .enter(ask.story, self.session.user, me.id, ask.tab, ask.unseen)?;
         // After taking the seat, so that nothing falls between the two.
         let news = self.news(ask.story).await?;
         let listener = Listener {

@@ -5,8 +5,9 @@ use std::collections::HashSet;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use futures_util::TryStreamExt;
 use inn_protocol::{
-    BOX_RECORD, ErrorCode, NowDoing, PlayHere, TogetherBatch, TogetherKind, TogetherPage,
-    TogetherPicture, TogetherQuery, TogetherRecord, TogetherState, TogetherWrite,
+    BOX_OVERHEAD, BOX_RECORD, ErrorCode, NowDoing, PlayHere, SEALED_OVERHEAD, TogetherBatch,
+    TogetherKind, TogetherPage, TogetherPicture, TogetherQuery, TogetherRecord, TogetherState,
+    TogetherWrite,
 };
 use serde::{
     Deserialize,
@@ -26,7 +27,14 @@ use crate::{
 const PAGE: usize = 500;
 /// A page stops early once its records add up to this many bytes.
 const PAGE_BYTES: usize = 4 << 20;
-/// How long the server can say who sent a record, for a report.
+/// The least that a locked part is padded to.
+const SMALLEST: usize = 256;
+/// What the closing of a vault may take up, in all its parts together, and how
+/// much more for each record of the vault. An entry is about 70 bytes, and padding
+/// can double it.
+const CLOSING: usize = 8 << 10;
+const CLOSING_ENTRY: usize = 200;
+/// How long the server can say who sent a message, for a report.
 const REPORTABLE_FOR: i64 = 90 * DAY;
 
 /// Somebody who is in a story, and how the story stands.
@@ -46,6 +54,7 @@ pub(super) struct Member {
     pub last_day: Option<i64>,
     pub list_number: i64,
     pub list: Vec<u8>,
+    /// The highest number of what everybody gets and this player may.
     latest: i64,
     all_private: i64,
     pub messages: i64,
@@ -110,8 +119,13 @@ pub(super) async fn member(
          s.id AS story, s.user_id AS user, s.host, s.vault, \
          (s.waiting OR EXISTS (SELECT 1 FROM users WHERE id = s.user_id AND disabled = 1)) \
              AS waiting, \
-         s.last_day, s.list_number, s.list, s.latest, s.latest_private AS all_private, \
-         s.messages, s.bytes \
+         s.last_day, s.list_number, s.list, s.latest_private AS all_private, \
+         s.messages, s.bytes, \
+         coalesce((SELECT seq FROM together_records AS r WHERE r.story = s.id \
+             AND only_for IS NULL AND seq > p.begins AND (p.id = s.host OR EXISTS ( \
+                 SELECT 1 FROM together_keys AS k \
+                 WHERE k.story = s.id AND k.player = p.id AND k.vault = r.vault)) \
+             ORDER BY seq DESC LIMIT 1), p.begins) AS latest \
          FROM together_players AS p JOIN together_stories AS s ON s.id = p.story \
          WHERE p.story = ?1 AND p.user_id = ?2 AND p.left_day IS NULL \
          AND (s.last_day IS NULL OR s.last_day >= ?3)",
@@ -133,17 +147,22 @@ struct Write<'a> {
 
 impl<'a> Write<'a> {
     fn new(asked: &'a TogetherWrite, vault: Uuid) -> Result<Self, ApiError> {
+        // A removal holds nothing, so it needs no more than the smallest size.
+        let max = |overhead| match asked.removes {
+            true => overhead + SMALLEST,
+            false => MAX_RECORD,
+        };
         let (blob, for_host) = match (asked.only, &asked.for_host) {
             // For which vault shows once the record is found.
             (None, None) if asked.removes => {
                 let blob = decode(&asked.blob)?;
-                check_sealed(&blob, MAX_RECORD)?;
+                check_sealed(&blob, max(SEALED_OVERHEAD))?;
                 (blob, None)
             }
             (None, None) => (sealed_for(vault, &asked.blob, MAX_RECORD)?, None),
             (Some(_), Some(for_host)) => (
-                boxed(BOX_RECORD, &asked.blob, MAX_RECORD)?,
-                Some(boxed(BOX_RECORD, for_host, MAX_RECORD)?),
+                boxed(BOX_RECORD, &asked.blob, max(BOX_OVERHEAD))?,
+                Some(boxed(BOX_RECORD, for_host, max(BOX_OVERHEAD))?),
             ),
             _ => return Err(ApiError(ErrorCode::BadRequest)),
         };
@@ -160,6 +179,11 @@ impl<'a> Write<'a> {
 
     fn is_new_message(&self) -> bool {
         self.asked.kind == TogetherKind::Message && self.asked.base_version == 0
+    }
+
+    /// Whose it is shows once the record is found. Nobody takes a closing away.
+    fn takes_away(&self) -> bool {
+        self.asked.removes && self.asked.kind != TogetherKind::Closing
     }
 
     /// Whether this player may write such a record at all.
@@ -232,25 +256,25 @@ impl Visitor {
         // Each of these binds the story, the player and `since`.
         let sql = match (query.private, me.is_host()) {
             (false, true) => {
-                "SELECT id, kind, author, only_for, version, place, seq, removed, hash, blob \
+                "SELECT id, kind, author, only_for, version, vault, place, seq, removed, hash, blob \
                  FROM together_records WHERE story = ?1 AND only_for IS NULL AND seq > ?3 \
                  ORDER BY seq LIMIT ?4"
             }
             (false, false) => {
-                "SELECT id, kind, author, only_for, version, place, seq, removed, hash, blob \
+                "SELECT id, kind, author, only_for, version, vault, place, seq, removed, hash, blob \
                  FROM together_records AS r WHERE story = ?1 AND only_for IS NULL AND seq > ?3 \
                  AND EXISTS (SELECT 1 FROM together_keys AS o \
                              WHERE o.story = ?1 AND o.player = ?2 AND o.vault = r.vault) \
                  ORDER BY seq LIMIT ?4"
             }
             (true, true) => {
-                "SELECT id, kind, author, only_for, version, place, host_seq AS seq, \
+                "SELECT id, kind, author, only_for, version, vault, place, host_seq AS seq, \
                  removed, host_hash AS hash, host_blob AS blob \
                  FROM together_records WHERE story = ?1 AND only_for IS NOT NULL \
                  AND host_seq > ?3 ORDER BY host_seq LIMIT ?4"
             }
             (true, false) => {
-                "SELECT id, kind, author, only_for, version, place, seq, removed, hash, blob \
+                "SELECT id, kind, author, only_for, version, vault, place, seq, removed, hash, blob \
                  FROM together_records WHERE story = ?1 AND only_for = ?2 AND seq > ?3 \
                  ORDER BY seq LIMIT ?4"
             }
@@ -309,7 +333,7 @@ impl Visitor {
         }
         if !writes
             .iter()
-            .all(|write| write.allowed(&me) || write.asked.removes)
+            .all(|write| write.allowed(&me) || write.takes_away())
         {
             return Err(ApiError(ErrorCode::Forbidden));
         }
@@ -318,7 +342,8 @@ impl Visitor {
             self.rooms.check_turn(me.story, me.id)?;
             if seen != me.messages {
                 if seen < me.messages {
-                    self.rooms.came_too_late(me.story, me.id);
+                    let tried = (me.vault, seen, me.messages);
+                    self.rooms.came_too_late(me.story, me.id, tried);
                 }
                 return Err(ApiError(ErrorCode::Conflict));
             }
@@ -348,14 +373,31 @@ impl Visitor {
         me: &Member,
         closing: &[TogetherWrite],
     ) -> Result<(), ApiError> {
+        let records: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM together_records WHERE story = ? AND vault = ?",
+        )
+        .bind(me.story)
+        .bind(me.vault)
+        .fetch_one(&mut *db)
+        .await?;
+        if closing.is_empty() {
+            return Err(ApiError(ErrorCode::BadRequest));
+        }
+        // A host whose storage is full still has to be able to do this. So it is
+        // held to what a list of these records takes up.
+        let mut left = CLOSING + CLOSING_ENTRY * records as usize;
         for write in closing {
             let fits = write.kind == TogetherKind::Closing
                 && write.base_version == 0
+                && !write.removes
                 && write.only.is_none();
             if !fits {
                 return Err(ApiError(ErrorCode::BadRequest));
             }
             let write = Write::new(write, me.vault)?;
+            left = left
+                .checked_sub(write.blob.len())
+                .ok_or(ApiError(ErrorCode::TooLarge))?;
             self.put(db, me, &write).await?;
         }
         Ok(())
@@ -370,7 +412,7 @@ impl Visitor {
     ) -> Result<(), ApiError> {
         let asked = write.asked;
         let stored: Option<Stored> = sqlx::query_as(
-            "SELECT kind, author, only_for, version, place, vault, removed \
+            "SELECT kind, author, only_for, version, vault, place, vault, removed \
              FROM together_records WHERE story = ? AND id = ?",
         )
         .bind(me.story)
@@ -459,8 +501,8 @@ impl Visitor {
                 .await?;
             return Ok(());
         }
-        for hash in [Some(hash), host_hash].into_iter().flatten() {
-            self.keep_receipt(db, asked.kind, hash).await?;
+        if asked.kind == TogetherKind::Message {
+            self.keep_receipt(db, me, hash).await?;
         }
         Ok(())
     }
@@ -468,17 +510,19 @@ impl Visitor {
     async fn keep_receipt(
         &self,
         db: &mut SqliteConnection,
-        kind: TogetherKind,
+        me: &Member,
         hash: Hash,
     ) -> Result<(), ApiError> {
         // The same bytes a second time stay with whoever sent them first.
         sqlx::query(
-            "INSERT INTO together_receipts (hash, user_id, kind, last_day) \
-             VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            "INSERT INTO together_receipts (hash, user_id, story, player, day, last_day) \
+             VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
         )
         .bind(&hash[..])
         .bind(self.session.user)
-        .bind(name(kind))
+        .bind(me.story)
+        .bind(me.id)
+        .bind(today())
         .bind(today() + REPORTABLE_FOR)
         .execute(db)
         .await?;
@@ -620,8 +664,7 @@ impl Visitor {
         if now.what == inn_protocol::Doing::Playing {
             me.require_host()?;
         }
-        self.rooms.doing(me.story, me.id, now.what, now.on);
-        Ok(())
+        self.rooms.doing(me.story, me.id, now.what, now.on)
     }
 
     pub async fn play(&self, here: &PlayHere) -> Result<(), ApiError> {
@@ -678,6 +721,7 @@ fn record(row: &SqliteRow, begins: i64) -> Result<TogetherRecord, sqlx::Error> {
         author: row.try_get("author")?,
         only: row.try_get("only_for")?,
         version: row.try_get("version")?,
+        vault: row.try_get("vault")?,
         place: row.try_get::<i64, _>("place")? as u64,
         seq: (row.try_get::<i64, _>("seq")? - begins) as u64,
         removed: row.try_get("removed")?,
