@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, test } from "vitest";
 import { newPiece } from "../../engine";
+import { firstMap } from "../../engine/map";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
@@ -205,4 +206,76 @@ test("a mix is kept with the story's map, and can be forgotten", async () => {
   expect(page.sowing.mixes[0]).toMatchObject({ name: "My wood", own: true, mix });
   page.forgetMix(page.sowing.mixes[0]!.id);
   expect(page.sowing.mixes.some(({ own }) => own)).toBe(false);
+});
+
+/** The innkeeper says where she is heading, and then the two part. */
+async function parted(secret: boolean, after = 1) {
+  const { data, store } = pretendData();
+  const records = await storyRecords();
+  const { id, content } = records.at(-1)!;
+  const story = content as SavedRoleplay;
+  const other = story.cast[0]!.piece;
+  const map = firstMap(id);
+  const messages = Array.from({ length: 2 + after }, (_, index) => ({
+    id: crypto.randomUUID() as string,
+    after: null as string | null,
+    written: index,
+    from: "narrator",
+    name: "",
+    text: "Rain.",
+    revision: 0,
+    hidden: false,
+    present: { known: index < 2 ? [story.playing, other] : [story.playing] },
+    stamp: index ? null : { stamp: { time: "Day 1", place: "The Lantern Inn" }, by_hand: false },
+    out_of_character: null,
+    ledger: {
+      read: 0,
+      changes:
+        index === 1
+          ? [{ whose: other, line: "heading", now: "Greywether Pass", secret, by_hand: false }]
+          : [],
+    },
+  }));
+  for (const [index, one] of messages.entries()) one.after = messages[index - 1]?.id ?? null;
+  await store.saveAll([
+    ...records,
+    ...messages.map((one) => ({ id: one.id, collection: "message" as const, parent: id, content: one })),
+    { id, collection: "chat", content: { ...story, newest: messages.at(-1)!.id } },
+    // A walk takes some time on it.
+    { id: map, collection: "map", parent: id, content: { id: map, name: "", distance: "far" } },
+  ]);
+  const page = new MapPage(data, id);
+  await page.open();
+  const named = (name: string) =>
+    page.ground.spots.find(({ place }) => page.nameOf(place) === name)!.place;
+  const [inn, pass] = [named("The Lantern Inn"), named("Greywether Pass")];
+  const who = () => page.crowd.people.find((one) => one.id === other);
+  return { page, who, inn, pass, self: story.playing };
+}
+
+test("somebody walks where they said they would, and arrives", async () => {
+  const { page, who, inn, pass, self } = await parted(false);
+  expect(page.crowd.people.find(({ id }) => id === self)).toMatchObject({ self: true, place: inn });
+  expect(who()).toMatchObject({ said: true, place: inn, heading: { to: pass } });
+  const { done, path } = who()!.heading!;
+  expect(done).toBeGreaterThan(0);
+  expect(done).toBeLessThan(1);
+  expect(path!.length).toBeGreaterThan(1);
+  // While the map is changed nobody walks along an old way.
+  page.begin();
+  expect(who()!.heading).not.toHaveProperty("path");
+
+  const later = await parted(false, 12);
+  expect(later.who()).toMatchObject({ said: true, place: later.pass });
+  expect(later.who()).not.toHaveProperty("heading");
+});
+
+test("a secret walk shows only with everyone, and moves nobody otherwise", async () => {
+  const { page, who, inn } = await parted(true);
+  expect(who()).toMatchObject({ seen: "Day 1", place: inn });
+  expect(who()).not.toHaveProperty("heading");
+  await page.showEveryone(true);
+  expect(who()).toMatchObject({ revealed: true, heading: {} });
+  await page.showEveryone(false);
+  expect(who()).not.toHaveProperty("heading");
 });

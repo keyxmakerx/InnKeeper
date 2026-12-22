@@ -201,6 +201,8 @@
   const stuck = $derived((held ? pins.map((one) => (one.id === held!.id ? { ...one, ...held!.spot } : one)) : pins).filter(onLevel));
   const shown = $derived(editing ? undefined : places.find((one) => one.id === open));
   const lost = $derived(people.filter((one) => one.somewhere));
+  /** For the list: those who are at no place of this map and on the way to none. */
+  const away = $derived([...lost, ...people.filter((one) => one.heading && !spots.has(one.heading.to))]);
   const byId = (place: string) => places.find((one) => one.id === place);
   const next = (place: string) => [...new Set(ways.flatMap(([a, b]) => (a === place ? [b] : b === place ? [a] : [])))].flatMap((one) => byId(one) ?? []);
   const px = (spot: Spot, high = 0): Spot =>
@@ -610,12 +612,13 @@
     ...stairs.map((one) => ({ id: one.id, floor: undefined, name: "Stairs" })),
     ...pins.map((one) => ({ id: one.id, floor: one.floor, name: one.note ? `Your mark: ${one.note}` : "Your mark" })),
   ]);
-  const say = (one: MapPerson) => (one.revealed ? "Here. Your character doesn’t know" : one.self ? "You are here" : one.said ? "Said to be here" : one.seen ? `Last seen here, ${one.seen}` : "Here now");
+  const isPast = (one: MapPerson) => one.seen !== undefined || one.said;
+  const say = (one: MapPerson) => (one.revealed ? "Here. Your character doesn’t know" : one.self ? "You are here" : one.said ? "Said to be here" : one.seen === undefined ? "Here now" : one.seen ? `Last seen here, ${one.seen}` : "Last seen here");
 </script>
 
 {#snippet who(place: MapPlace)}
   {#each at(place.id) as one (one.id)}
-    <li class={{ past: one.seen || one.said, revealed: one.revealed }}>
+    <li class={{ past: isPast(one), revealed: one.revealed }}>
       <Portrait name={one.name} src={one.src} accent={one.accent} size="small" />
       <span><b>{one.name}</b>{say(one)}</span>
     </li>
@@ -648,7 +651,7 @@
 
 {#snippet faces(crowd: readonly MapPerson[])}
   {#each crowd.slice(0, crowd.length > 4 ? 3 : 4) as one (one.id)}
-    <span class={{ past: one.seen || one.said, hearsay: one.said, revealed: one.revealed }}><Portrait name={one.name} src={one.src} accent={one.accent} size={solid ? "small" : "tiny"} /></span>
+    <span class={{ past: isPast(one), hearsay: one.said, revealed: one.revealed }}><Portrait name={one.name} src={one.src} accent={one.accent} size={solid ? "small" : "tiny"} /></span>
   {/each}
   {#if crowd.length > 4}<b>+{crowd.length - 3}</b>{/if}
 {/snippet}
@@ -669,6 +672,19 @@
         {#if next(place.id).length}<p class="mut">From here to {next(place.id).map((one) => one.name).join(", ")}</p>{/if}
       </li>
     {/each}
+    {#if away.length && !editing}
+      <li>
+        <h2>Somewhere else</h2>
+        <ul class="who">
+          {#each away as one (one.id)}
+            <li class={{ past: isPast(one), revealed: one.revealed }}>
+              <Portrait name={one.name} src={one.src} accent={one.accent} size="small" />
+              <span><b>{one.name}</b>{one.somewhere ? "Somewhere you don’t know" : "On the way out of here"}</span>
+            </li>
+          {/each}
+        </ul>
+      </li>
+    {/if}
     <!-- What else can be changed. -->
     {#each editing ? others : [] as one (one.id)}
       <li>
@@ -820,6 +836,7 @@
           <span class="name">{one.name}</span>
         </span>
       {/each}
+      {#each away.filter((one) => one.heading) as one (one.id)}<p class="unseen">{one.name} is on the way out of here</p>{/each}
       {#if lost.length && !editing}
         <p class="lost still">{@render faces(lost)}<span>{lost.map((one) => one.name).join(", ")}: somewhere you don’t know</span></p>
       {/if}

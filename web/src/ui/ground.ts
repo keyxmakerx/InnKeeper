@@ -150,7 +150,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     places: places.filter((one) => spots.has(one.id)).map((one) => ({ ...one, ...on(spots.get(one.id)!.floor) })),
     moved: Object.fromEntries(ground.spots.map((one) => [one.place, toSpot(one.at)])),
     ways: ground.ways.map(({ from, to, points }): Way => [from, to, points.map(toSpot)]),
-    people: people.map((one) => ({ ...one, place: marked(one.place), ...(one.heading ? { heading: { ...one.heading, to: marked(one.heading.to) } } : {}) })).filter((one) => one.somewhere || spots.has(one.place)),
+    people: people.map((one) => ({ ...one, place: marked(one.place), ...(one.heading ? { heading: { ...one.heading, to: marked(one.heading.to) } } : {}) })).filter((one) => one.somewhere || one.heading?.path || spots.has(one.place)),
     floors, rooms,
     stairs: ground.stairs.map(({ id, at, floors }) => ({ id, ...toSpot(at), floors })),
     scenery: [

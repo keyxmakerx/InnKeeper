@@ -1,5 +1,6 @@
 import { EngineError } from "../../engine";
 import { RoleplayMemory } from "../../engine/memory";
+import type { MapMemory } from "../../engine/types/MapMemory";
 import type { MemoryAction } from "../../engine/types/MemoryAction";
 import type { MemoryAsked } from "../../engine/types/MemoryAsked";
 import type { MemoryMessage } from "../../engine/types/MemoryMessage";
@@ -425,6 +426,12 @@ export class StoryMemory {
   shown(): ShownMemory[] {
     void this.version;
     return this.current()?.shown() ?? [];
+  }
+
+  /** What somebody knows by heart, for the map as they know it. */
+  knownTo(who: string): MapMemory[] {
+    void this.version;
+    return this.current()?.knownTo(who) ?? [];
   }
 
   /** Messages that no model would read. `read_again` has them read after all. */

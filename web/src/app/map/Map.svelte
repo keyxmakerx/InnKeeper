@@ -94,6 +94,7 @@
   // What is known about each place
 
   const been = $derived(new Map(maps.knowing.places.map((one) => [one.place, one.been])));
+  const inside = $derived(page.crowd.inside);
   const places = $derived(
     ground.spots.map(({ place }): MapPlace => {
       const piece = page.piece(place);
@@ -110,7 +111,7 @@
         ...(src ? { src } : {}),
         ...(been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
         ...(holds.length ? { holds } : {}),
-        ...(page.mapIn(place) ? { map: { inside: 0 } } : {}),
+        ...(page.mapIn(place) ? { map: { inside: inside.get(place) ?? 0 } } : {}),
       };
     }),
   );
@@ -118,15 +119,15 @@
     const shown = places.filter((one) => view === "list" || one.id === open);
     for (const one of shown) pictures.want(page.pictureOf(one.id as Place));
   });
-  const people = $derived.by((): MapPerson[] => {
-    const { persona } = story;
-    if (!persona || !page.here) return [];
-    const src = pictures.get(persona.picture);
-    const { id, name, accent } = persona;
-    const look = { ...(accent ? { accent } : {}), ...(src ? { src } : {}) };
-    return [{ id, name, ...look, place: page.here, self: true }];
+  const people = $derived(
+    page.crowd.people.map((one): MapPerson => {
+      const src = pictures.get(story.pieces.get(one.id)?.picture ?? null);
+      return src ? { ...one, src } : one;
+    }),
+  );
+  $effect(() => {
+    for (const { id } of page.crowd.people) pictures.want(story.pieces.get(id)?.picture ?? null);
   });
-  $effect(() => pictures.want(story.persona?.picture ?? null));
 
   function visit(map: string) {
     open = undefined;
