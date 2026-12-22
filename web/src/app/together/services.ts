@@ -30,6 +30,8 @@ export function describe(
   }
   const own = services.find(({ id }) => id === ref.own);
   if (!own) return undefined;
+  // Its program at home only hands the text on, and says to whom.
+  if (own.through === "maple") return { name: "Maple", local: false };
   const address = own.base_url ?? "";
   // Some of these pass everything on to a company, and nobody here can tell which.
   if (isHomeAddress(address)) return { name: "A program that the host runs", local: false };
