@@ -230,9 +230,9 @@ test("somebody has decided about every field that could say who reads", () => {
   expect(seen.size).toBeGreaterThan(50);
 });
 
-/** Switches and lists that let nobody read more. */
+/** Switches and lists that let nobody read more. `both` keeps the mark of a private draft. */
 const HARMLESS = [
-  "also", "always", "any", "begins_stretch", "books", "by_hand", "exact_case", "group", "known",
+  "also", "always", "any", "begins_stretch", "books", "by_hand", "drafted_from_private", "exact_case", "group", "known",
   "links", "locked", "marks", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
   "stage", "standing", "stop", "tags", "voice", "watched", "when_it_fits", "when_linked",
   "whole_words",
