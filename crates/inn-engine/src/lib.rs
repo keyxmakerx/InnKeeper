@@ -29,6 +29,7 @@ pub mod story;
 #[cfg(test)]
 mod testing;
 mod text;
+mod text_file;
 mod tuning;
 mod turns;
 mod work;
@@ -59,6 +60,7 @@ pub use story::{
     KeptBack, Story, StoryBook, WhyKept, arrivals_in, kept_back, models_for, scene_for,
 };
 pub use text::estimate_tokens;
+pub use text_file::{TextChoice, story_as_text};
 pub use tuning::{SettingFrom, TurnSettings, settings_for};
 pub use turns::{
     Arrival, ArrivalReason, Direction, DirectorQuestion, Left, NextQuestion, NextTurn, Over,

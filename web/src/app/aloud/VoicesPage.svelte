@@ -89,7 +89,8 @@
           onchange={(event) => use(event.currentTarget.value)}
         />
         {#if source === "device"}
-          <p class="mut">What is read stays on this device. How good it sounds depends on the device.</p>
+          <p class="mut">What is read goes to this device’s own speech program. On some phones that program can use
+            the internet.</p>
         {:else if choice}
           <p class="mut">
             {choice.service} gets the text of each message that you have read aloud. The sound is

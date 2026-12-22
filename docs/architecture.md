@@ -416,7 +416,9 @@ device itself.
   Whoever plays in somebody else's story hears it only from their own device.
 - **What is covered is never read aloud.** Neither is what is hidden.
 - **Of the device's voices, only those count that the browser calls local**, because the
-  others send the text to the browser's maker. The voice is looked up again right before
+  others send the text to the browser's maker. Chromium on Android calls every voice
+  local without knowing it, and the phone's own speech program may use the internet. The
+  page says so. The voice is looked up again right before
   each part. If it is gone, nothing is read, or the browser would take another one.
 - **Text goes out part by part**, and at most the next part is made ahead, so nobody
   pays for what they do not hear.

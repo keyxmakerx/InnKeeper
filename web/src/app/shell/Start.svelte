@@ -48,6 +48,10 @@
   {#if Stories}<Stories {...inside} />{/if}
   {#if JoinedStories}<JoinedStories {...inside} />{/if}
 
+  {#if screens.bring}
+    <div><Button icon="scroll" href={address.bring}>Bring in a chat from SillyTavern</Button></div>
+  {/if}
+
   {#if Examples}
     <section aria-labelledby="examples">
       <h2 id="examples">Stories to try</h2>

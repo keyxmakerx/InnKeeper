@@ -151,6 +151,17 @@ test("each part is read in the voice of whoever says it", async () => {
   expect(asked.every(([, , readers]) => readers[0] === service)).toBe(true);
 });
 
+test("a yes that is taken back while it reads holds for the next part", async () => {
+  const { aloud, asked, readers } = setUp();
+  aloud.toggle(line);
+  await settled();
+  expect(asked).toHaveLength(2);
+  readers.clear();
+  heard[0]!.ends();
+  await settled(1200);
+  expect(asked.map(([, , given]) => given.length)).toEqual([1, 1, 0]);
+});
+
 test("without a yes for this story nothing is sent, and the page opens", async () => {
   const { aloud, asked, readers } = setUp({ allowed: false });
   aloud.toggle(line);

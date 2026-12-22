@@ -195,10 +195,8 @@ export class Aloud {
     this.unlock();
     void this.run(`${TRY} ${who}`, async (signal) => {
       // It holds nothing of the story, so no yes is needed.
-      const mouth = this.mouthFor(
-        this.choice ? [this.choice.ref.service] : [],
-        this.options.askTry,
-      );
+      const readers = this.choice ? [this.choice.ref.service] : [];
+      const mouth = this.mouthFor(() => readers, this.options.askTry);
       await playAll([{ of: { ...sound, text: TRY }, pause: 0 }], mouth, signal, () => {});
     });
   }
@@ -245,7 +243,7 @@ export class Aloud {
         if (!sound) throw new NoVoice();
         return { of: { ...sound, text: part.text, part }, pause: part.pause };
       });
-      const mouth = this.mouthFor(this.tale.readers, this.options.ask);
+      const mouth = this.mouthFor(() => this.tale.readers, this.options.ask);
       await playAll<Said & { part: Part }>(pieces, mouth, signal, ({ part }) => (this.part = part));
     });
   }
@@ -272,7 +270,7 @@ export class Aloud {
 
   /** Before anything else on a tap. After a wait, a browser no longer counts it as one. */
   private unlock(): void {
-    if (this.source) this.mouthFor([]).open();
+    if (this.source) this.mouthFor(() => []).open();
   }
 
   private send!: (
@@ -280,9 +278,10 @@ export class Aloud {
     said: Said,
     signal: AbortSignal,
   ) => Promise<ArrayBuffer>;
-  private mouthFor(readers: Readers, ask = speak): Mouth<Said> {
+  /** `readers` is asked again before each part, because a yes can be taken back meanwhile. */
+  private mouthFor(readers: () => Readers, ask = speak): Mouth<Said> {
     this.send = (target, { text, voice, pace }, signal) =>
-      ask(target, { text, voice, speed: pace }, readers, signal);
+      ask(target, { text, voice, speed: pace }, readers(), signal);
     const key = sourceKey(this.source!);
     if (this.mouth?.key !== key) {
       this.mouth?.mouth.close();
