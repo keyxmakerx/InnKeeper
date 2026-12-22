@@ -330,6 +330,7 @@ impl Pending {
         let mut short = self.clone();
         short.messages.truncate(end);
         short.present.truncate(end);
+        short.speakers.truncate(end);
         short.stamps.truncate(end);
         // `said` stays whole: a text can also hold something from after the end.
         short
@@ -399,6 +400,13 @@ impl Pending {
         let mut ids = first.unwrap_or_default();
         ids.retain(|id| sources.iter().all(|at| self.was_at(id, *at)));
         ids
+    }
+
+    /// Who wrote these messages, if it is one person.
+    fn only_speaker(&self, sources: &[usize]) -> Option<&str> {
+        let mut speakers = sources.iter().map(|at| self.speakers.get(*at)?.as_deref());
+        let first = speakers.next()??;
+        speakers.all(|other| other == Some(first)).then_some(first)
     }
 
     fn stamps_at(&self, sources: &[usize]) -> Vec<Stamp> {
@@ -591,10 +599,26 @@ impl Reader<'_> {
         let twice = so_far.find(twice);
         let mut target = target;
         if let Some(other) = twice {
-            if other.wording.known_by == change.wording.known_by {
-                if words(&other.wording.text).contains(&words(&change.wording.text)) {
+            let is_repeated = words(&other.wording.text).contains(&words(&change.wording.text));
+            // Those who know only one of the two would learn the other.
+            let known_by = match (&other.wording.known_by, &change.wording.known_by) {
+                (one, new) if one == new => Some(one.clone()),
+                (Knowers::Only(one), Knowers::Only(new)) => {
+                    let (both, more): (Vec<_>, Vec<_>) =
+                        new.iter().cloned().partition(|id| one.contains(id));
+                    if is_repeated && more.is_empty() {
+                        return None;
+                    }
+                    let is_same = says_the_same(&other.wording, &change.wording);
+                    (is_same && !is_repeated && !both.is_empty()).then_some(Knowers::Only(both))
+                }
+                _ => None,
+            };
+            if let Some(known_by) = known_by {
+                if is_repeated {
                     return None;
                 }
+                other.wording.known_by = known_by;
                 let joined = format!("{} {}", other.wording.text, change.wording.text);
                 other.wording.text = one_line(&joined, 2 * LONGEST_FACT);
                 other.sources.extend(change.sources);
@@ -694,6 +718,10 @@ impl Reader<'_> {
     /// not count and is not replaced by others, so it can leave the narrator
     /// only. A mistake here forgets something. It does not give away a secret.
     ///
+    /// Whoever wrote all of its messages knows it, also if the AI leaves them out:
+    /// small models often name only the others. With a message of someone else
+    /// among them it can be about what that one hid, so then the AI is followed.
+    ///
     /// Second are the ids of those others, so that the user can decide.
     fn known_by(
         &self,
@@ -714,7 +742,11 @@ impl Reader<'_> {
         let names = name_list(given);
         if !names.is_empty() && !names.iter().any(|name| ALL.contains(&words(name).as_str())) {
             let named: Vec<String> = names.iter().filter_map(|name| self.piece(name)).collect();
-            let (known, others) = named.into_iter().partition(|id| ids.contains(id));
+            let speaker = self.pending.only_speaker(sources);
+            let speaker = speaker.filter(|id| ids.iter().any(|known| known == id));
+            let (mut known, others): (Vec<_>, _) =
+                named.into_iter().partition(|id| ids.contains(id));
+            known.extend(speaker.map(str::to_owned));
             (ids, claimed) = (known, others);
             claimed.sort_unstable();
             claimed.dedup();
@@ -746,6 +778,22 @@ impl Reader<'_> {
             _ => None,
         }
     }
+}
+
+/// Whether two texts under one title repeat each other: at least half the words of
+/// the shorter one are in the other, beside the title and the names.
+fn says_the_same(one: &Wording, other: &Wording) -> bool {
+    let known = [&one.title, &other.title].into_iter();
+    let known = terms(
+        known
+            .chain(&one.about)
+            .chain(&other.about)
+            .map(String::as_str),
+    );
+    let one = &terms([one.text.as_str()]) - &known;
+    let other = &terms([other.text.as_str()]) - &known;
+    let shared = one.intersection(&other).count();
+    shared > 0 && shared * 2 >= one.len().min(other.len())
 }
 
 /// Whether at least a fifth of the shorter one is in the other.

@@ -2307,3 +2307,65 @@ fn the_short_version_reaches_only_those_who_know_all_of_it() {
     assert!(knows("ilse"));
     assert!(!knows("teo") && !knows("mara") && !knows("narrator"));
 }
+
+#[test]
+fn whoever_wrote_all_of_its_messages_knows_a_memory() {
+    let mut book = Book::default();
+    let mut chat = talk("a", 5);
+    chat[3].speaker = Some("teo".into());
+    chat[4].speaker = None;
+    let known_to_teo = |title: &str, messages: Value| {
+        let mut item = fact(title, "It is so.");
+        item["messages"] = messages;
+        item["known_by"] = json!(["Teodor"]);
+        item
+    };
+    let items = vec![
+        known_to_teo("Hers", json!([1, 2])),
+        known_to_teo("With his", json!([3, 4])),
+        known_to_teo("Told", json!([5])),
+    ];
+    read(&mut book, "r1", &chat, 0, &answer(items));
+    let mara = told(&book, &chat, "mara");
+    assert!(mara.contains(&"Hers: It is so.".into()), "{mara:?}");
+    // The second can be about what he hid from her.
+    assert!(
+        !mara
+            .iter()
+            .any(|line| line.starts_with("With") || line.starts_with("Told"))
+    );
+    assert!(
+        !told(&book, &chat, "user")
+            .iter()
+            .any(|line| line.contains("It is so"))
+    );
+}
+
+#[test]
+fn one_thing_told_twice_is_one_memory_for_those_who_know_both() {
+    let mut book = Book::default();
+    let chat = talk("a", 5);
+    let lamp = |text: &str, known_by: Value| {
+        let mut item = fact("Lamp", text);
+        item["known_by"] = known_by;
+        item
+    };
+    let items = vec![
+        lamp("It burns blue at night.", json!("everyone")),
+        lamp("It burns blue near salt.", json!(["Mara Venn", "Teodor"])),
+        lamp("Teodor broke the glass.", json!(["Mara Venn"])),
+    ];
+    let outcome = read(&mut book, "r1", &chat, 0, &answer(items));
+    assert_eq!(outcome.added, 3);
+    let mara = told(&book, &chat, "mara");
+    assert!(
+        mara.contains(&"Lamp: It burns blue at night. It burns blue near salt.".into()),
+        "{mara:?}"
+    );
+    assert!(mara.contains(&"Lamp: Teodor broke the glass.".into()));
+    let user = told(&book, &chat, "user");
+    assert!(
+        !user.iter().any(|line| line.starts_with("Lamp")),
+        "{user:?}"
+    );
+}

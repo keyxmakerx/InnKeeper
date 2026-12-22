@@ -194,6 +194,9 @@ pub struct Pending {
     pub(super) messages: Vec<MessageRef>,
     /// Who witnessed each message. `None` if it was not sent.
     pub(super) present: Vec<Option<Vec<String>>>,
+    /// Who wrote each message. `None` for narration.
+    #[serde(default)]
+    pub(super) speakers: Vec<Option<String>>,
     /// When and where each message happened, if known.
     pub(super) stamps: Vec<Option<Stamp>>,
     /// The words of each message, to notice when the answer mixes them up.
@@ -468,6 +471,10 @@ impl View<'_> {
             run,
             messages: refs[..taken].to_vec(),
             present: witnessed,
+            speakers: messages[..taken]
+                .iter()
+                .map(|m| m.speaker.clone())
+                .collect(),
             stamps,
             said,
             listed,
@@ -547,6 +554,7 @@ impl View<'_> {
             run,
             messages: Vec::new(),
             present: Vec::new(),
+            speakers: Vec::new(),
             stamps: Vec::new(),
             said: Vec::new(),
             listed: Vec::new(),
