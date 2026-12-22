@@ -19,6 +19,8 @@ async function play(page: Page) {
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
   await button(page, "Begin the story").click();
+  // Its first words can be read before the story is saved, the message box cannot.
+  await expect(page.getByRole("textbox", { name: /^Your message/ })).toBeVisible();
   await expect(page.getByText("The wind takes the door")).toBeVisible();
   await page.evaluate(async () => {
     const { data } = window as unknown as { data: Data };
