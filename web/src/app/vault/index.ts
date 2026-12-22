@@ -49,3 +49,5 @@ export {
   shareLink,
   takeShareFromAddress,
 } from "./share";
+/** A story with several people. Its many names stay together: `together.sealRecord`. */
+export * as together from "./together";

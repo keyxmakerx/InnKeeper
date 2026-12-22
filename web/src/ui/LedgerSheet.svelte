@@ -109,9 +109,11 @@
           {/if}
         {/snippet}
         {#if "text" in line}
+          <!-- By itself, so that what is being typed stays when only something else changes. -->
+          {const saved = $derived(line.text)}
           <TextField
             label={line.name}
-            value={line.text}
+            value={saved}
             maxlength={longestValue}
             onchange={(event) => onchange({ ...line, text: cleanWords(event.currentTarget.value, longestValue), fresh: undefined, was: undefined })}
           />
