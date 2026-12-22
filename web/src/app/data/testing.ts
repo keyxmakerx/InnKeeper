@@ -21,6 +21,7 @@ import {
   type Unlocker,
   type WrappedCopy,
 } from "../vault";
+import { SETUP_CODE, setUp } from "../../../e2e/servers";
 import { acceptPassword } from "../vault/strength";
 import { unlocker } from "../vault/unlocker";
 import { Data } from "./index";
@@ -96,6 +97,7 @@ export class TestServer {
     const server = new TestServer(root, await freePort(), env);
     mkdirSync(server.dir);
     await server.run();
+    await setUp(server.url(""));
     return server;
   }
 
@@ -233,6 +235,7 @@ export class TestServer {
         INNKEEPER_BIND: `127.0.0.1:${this.port}`,
         INNKEEPER_ORIGIN: this.url(""),
         INNKEEPER_DATA_DIR: this.dir,
+        INNKEEPER_SETUP_CODE: SETUP_CODE,
         ...this.env,
       },
       stdio: ["ignore", "ignore", "inherit"],

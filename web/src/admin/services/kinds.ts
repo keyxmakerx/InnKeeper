@@ -171,7 +171,7 @@ export function onTime(milliseconds: number): { said: string; slow: boolean } {
   return {
     slow,
     said: slow
-      ? `${took} The usual pause between two messages is ${PAUSE} seconds, so it often comes too late. The chat does not wait for it: the model that writes the story then decides who is next. On this server, the graphics chip or more processor cores (INNKEEPER_DIRECTOR_CPUS in .env) make it faster.`
+      ? `${took} The usual pause between two messages is ${PAUSE} seconds, so it often comes too late. The chat does not wait for it: the model that writes the story then decides who is next. On this server, the graphics chip or more processor cores (INNKEEPER_DIRECTOR_CPUS) make it faster.`
       : `${took} The usual pause between two messages is ${PAUSE} seconds, so it is ready in time.`,
   };
 }

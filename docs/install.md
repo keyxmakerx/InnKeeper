@@ -1,10 +1,14 @@
 # Installing InnKeeper
 
-For the person who runs the server. You need a Linux machine with
-[Docker](https://docs.docker.com/engine/install/) and about 1 GB of free memory,
-a name such as `inn.example` that leads to your home, and a reverse proxy that
-gives it https. Without https, browsers switch off the encryption InnKeeper
-depends on, so it works only at `localhost`.
+For the person who runs the server. You need:
+
+- A Linux machine with Docker and about 1 GB of free memory.
+- A program that runs compose files, such as [Portainer](https://docs.portainer.io/start/install-ce)
+  or [Dockge](https://github.com/louislam/dockge). You can also do it all
+  [with commands](#with-commands).
+- A name such as `inn.example` that leads to your home, and a reverse proxy that
+  gives it https. Without https, browsers switch off the encryption InnKeeper
+  depends on, so it works only at `localhost`.
 
 Below, `inn.example` stands for your own name.
 
@@ -14,60 +18,39 @@ Below, `inn.example` stands for your own name.
 4. [Connect an AI](#connect-an-ai)
 5. [Back up](#back-up)
 6. [Update](#update)
-7. [If something does not work](#if-something-does-not-work)
+7. [With commands](#with-commands)
+8. [If something does not work](#if-something-does-not-work)
 
 ## First start
 
-1. Get the files:
+1. Open [compose.yaml](../compose.yaml) and copy all of it.
+2. Paste it into a new stack named `innkeeper`. In Portainer that is Stacks, Add
+   stack, Web editor. In Dockge it is Compose.
+3. Think of a setup code of at least 12 characters, and give it as the
+   environment variable `INNKEEPER_SETUP_CODE`. Portainer has a list for these
+   below the editor, and Dockge a field named `.env`. The code proves that the
+   server is yours. If you leave it out, InnKeeper makes one at every start and
+   shows it in the container's log.
+4. Start the stack.
+5. [Point your proxy at it](#your-reverse-proxy).
+6. Open `https://inn.example`. It leads you through the rest: the setup code, your
+   admin account, and an authenticator app on your phone.
 
-   ```
-   git clone https://github.com/keyxmakerx/InnKeeper.git innkeeper
-   cd innkeeper
-   ```
+In `/admin` you then invite people, connect an AI and switch on
+[backups](#back-up). **Your admin account cannot play.** To play, invite yourself
+and make an ordinary account.
 
-2. In that folder, make a file named `.env` with your address in it:
+The address where you do the setup becomes the app's address. To move to another
+one later, fill in `INNKEEPER_ORIGIN`, such as `https://inn.example`. Passkeys
+belong to one address and must then be added again.
 
-   ```
-   INNKEEPER_ORIGIN=https://inn.example
-   ```
-
-3. Start it:
-
-   ```
-   docker compose up -d
-   ```
-
-   The first start downloads the ready image. If there is none yet, Docker
-   builds it, which takes 5 to 20 minutes.
-
-4. [Set up your proxy](#your-reverse-proxy), so that the address works.
-
-5. Ask for the link that makes you the admin, and open it. It works once, for a
-   day. Every restart makes a new one until there is an admin.
-
-   ```
-   docker compose logs innkeeper | grep setup=
-   ```
-
-You need an authenticator app on your phone for the admin account. In `/admin`
-you then invite people and connect an AI. **Your admin account cannot play.** To
-play, invite yourself and make an ordinary account.
-
-If you ever lose the authenticator, this makes a new link:
-`docker compose exec innkeeper innkeeper admin-code`
+All other settings are explained in the compose file. Change one in the same list
+as the setup code, and start the stack again.
 
 ## Your reverse proxy
 
-InnKeeper answers at two ports of this machine:
-
-| Port | What |
-|---|---|
-| 8080 | The app. `/admin` is answered with "not found" here |
-| 8081 | Only `/admin` |
-
-So your proxy sends `/admin` to 8081 and everything else to 8080. If you leave
-out the rule for `/admin`, the app works and the admin pages cannot be reached
-from outside.
+InnKeeper answers at port 8080 of this machine. Send everything for `inn.example`
+there.
 
 **Two things matter for safety:**
 
@@ -76,31 +59,13 @@ from outside.
   such as Cloudflare. [Check it](#check-the-headers) once.
 - The proxy must let uploads of up to 80 MB through. Only nginx needs to be told.
 
-### Safer: a name of its own for /admin
-
-With `/admin` at the same address, a flaw in the app could reach an admin who is
-signed in. A second name keeps them apart, and lets you open that name only at
-home. Add it to `.env`:
-
-```
-INNKEEPER_ADMIN_ORIGIN=https://inn-admin.example
-```
-
-Then send all of `inn-admin.example` to port 8081, and all of `inn.example` to
-port 8080. The examples show the way with one name.
-
 ### A proxy on the same machine
 
 Caddy, in the `Caddyfile`:
 
 ```
 inn.example {
-	handle /admin* {
-		reverse_proxy 127.0.0.1:8081
-	}
-	handle {
-		reverse_proxy 127.0.0.1:8080
-	}
+	reverse_proxy 127.0.0.1:8080
 }
 ```
 
@@ -111,9 +76,6 @@ client_max_body_size 80m;
 proxy_set_header Host $host;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 
-location /admin {
-    proxy_pass http://127.0.0.1:8081;
-}
 location / {
     proxy_pass http://127.0.0.1:8080;
 }
@@ -122,37 +84,35 @@ location / {
 ### A proxy in a container
 
 A container cannot reach `127.0.0.1` of the machine, so InnKeeper joins the
-proxy's network. Find that network's name with `docker network ls`. Then make a
-file named `compose.override.yaml` beside `compose.yaml`, here for a network
-named `proxy`, and run `docker compose up -d` again:
+proxy's network. Find that network's name, in Portainer under Networks. For one
+named `proxy`, add a line to `innkeeper` in the compose file, on the same level
+as `image:`
 
 ```yaml
-services:
-  innkeeper:
     networks: [default, proxy]
+```
+
+and this at the very end:
+
+```yaml
 networks:
   proxy:
     external: true
 ```
 
-If your `.env` has a line `COMPOSE_FILE`, add `:compose.override.yaml` to it.
+The file with the scene director has both places already. Add only the word
+`proxy` to the first, and the last two lines to the second.
+
+Then use `innkeeper:8080` in the proxy in place of `127.0.0.1:8080`.
 
 **Nginx Proxy Manager.** Its network is often named `npm_default`. Add a proxy
-host:
+host with your domain name, scheme `http`, forward host `innkeeper` and port
+`8080`. Under SSL, ask for a certificate and switch on "Force SSL".
 
-- Details: your domain name, scheme `http`, forward host `innkeeper`, port
-  `8080`.
-- Custom locations: location `/admin`, scheme `http`, forward host `innkeeper`,
-  port `8081`.
-- SSL: ask for a certificate, and switch on "Force SSL".
-
-**Traefik.** Add labels to the same `compose.override.yaml`. `websecure` and
+**Traefik.** Add labels to `innkeeper` in the same way. `websecure` and
 `letsencrypt` stand for the names in your own Traefik settings:
 
 ```yaml
-services:
-  innkeeper:
-    networks: [default, proxy]
     labels:
       traefik.enable: "true"
       traefik.docker.network: proxy
@@ -161,56 +121,82 @@ services:
       traefik.http.routers.inn.tls.certresolver: letsencrypt
       traefik.http.routers.inn.service: inn
       traefik.http.services.inn.loadbalancer.server.port: "8080"
-      traefik.http.routers.inn-admin.rule: Host(`inn.example`) && PathPrefix(`/admin`)
-      traefik.http.routers.inn-admin.entrypoints: websecure
-      traefik.http.routers.inn-admin.tls.certresolver: letsencrypt
-      traefik.http.routers.inn-admin.service: inn-admin
-      traefik.http.services.inn-admin.loadbalancer.server.port: "8081"
-networks:
-  proxy:
-    external: true
 ```
-
-Caddy and nginx in a container work as above, with `innkeeper:8080` and
-`innkeeper:8081` in place of the addresses.
 
 ### A proxy on another machine
 
-Give this machine's address in your home network in `.env`, and use it in the
-proxy in place of `127.0.0.1`:
-
-```
-INNKEEPER_LISTEN=192.168.1.20
-```
+Give this machine's address in your home network in `INNKEEPER_LISTEN`, such as
+`192.168.1.20`, and use it in the proxy in place of `127.0.0.1`.
 
 The way between the two machines is then not encrypted. Do this only in a
-network where you trust every device. Everybody in it can reach both ports,
-`/admin` too, and `ufw` does not change that, because Docker opens its ports
-past it.
+network where you trust every device. Everybody in it can reach the port, and
+`ufw` does not change that, because Docker opens its ports past it.
+
+### Safer: only allow /admin at an address of its own
+
+With `/admin` at the same address, a flaw in the app could reach an admin who is
+signed in. A second name keeps them apart, and lets you open that name only at
+home. It is easiest to do this before the setup:
+
+1. Fill in both `INNKEEPER_ORIGIN`, such as `https://inn.example`, and
+   `INNKEEPER_ADMIN_ORIGIN`, such as `https://inn-admin.example`.
+2. In the compose file, take away the `#` before the line with `8081`. A proxy in a
+   container does not need this.
+3. Send all of `inn-admin.example` to port 8081, in the same way as the first name
+   to 8080. For Traefik, that is a second router and a second service.
+
+`/admin` then answers "not found" at `inn.example`, and a new server leads you to
+the second name for the setup.
+
+**If you have only one address**, let the proxy refuse `/admin` from outside. In
+Caddy:
+
+```
+inn.example {
+	@outside {
+		path /admin*
+		not remote_ip private_ranges
+	}
+	respond @outside 404
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+In nginx, with the range of your own home network:
+
+```
+location /admin {
+    allow 192.168.1.0/24;
+    deny all;
+    proxy_pass http://127.0.0.1:8080;
+}
+```
+
+If another proxy or a service such as Cloudflare stands in front of yours, every
+visitor comes from there. Set the limit there in that case.
 
 ### Check the headers
 
-```
-curl -sI https://inn.example | grep -iE 'content-security|cross-origin-opener'
-```
-
-This must show two lines, `content-security-policy: default-src 'none'; …` and
+In the browser, open `https://inn.example`, press F12, choose Network, load the
+page again and click the first line. Under "Response headers" there must be
+`content-security-policy`, which begins with `default-src 'none'`, and
 `cross-origin-opener-policy: same-origin`.
 
 ## Limit password guessing
 
 InnKeeper always slows down guessing at one account. To also stop one visitor
 who tries many accounts, it has to know who is who, and only your proxy can tell
-it. Until you name the proxy, that second limit is off. In `.env`:
+it. Until you name the proxy, that second limit is off. Fill in
+`INNKEEPER_TRUSTED_PROXY`:
 
-| Your proxy | Line |
+| Your proxy | Value |
 |---|---|
-| On the same machine | `INNKEEPER_TRUSTED_PROXY=172.16.0.0/12` |
-| In a container | The range of the proxy's network, from `docker network inspect proxy \| grep Subnet` |
-| On another machine | That machine's address, such as `INNKEEPER_TRUSTED_PROXY=192.168.1.5` |
+| On the same machine | `172.16.0.0/12` |
+| In a container | The range of the proxy's network. Portainer shows it under Networks as "IPV4 IPAM Subnet" |
+| On another machine | That machine's address, such as `192.168.1.5` |
 
-Then run `docker compose up -d`. Name no more than this: whatever is in that
-range can pretend to be any visitor. A wrong value is worse than none, because
+Then start InnKeeper again. Name no more than this: whatever is in that range
+can pretend to be any visitor. A wrong value is worse than none, because
 all visitors then count as one, and a few wrong passwords can hold up everybody
 for ten minutes. If the proxy sends no address, the log says so after the next
 sign-in.
@@ -254,30 +240,116 @@ a [proxy in a container](#a-proxy-in-a-container).
 
 A small AI that only chooses, for example who speaks next. It is optional and
 runs on this machine, on the processor or on a graphics chip. It needs Docker 28
-or newer (`docker version` shows yours), 3 GB of free memory and 1 GB of disk.
-InnKeeper without it runs on older versions too. Add two lines to `.env` and run
-`docker compose up -d`:
+or newer, 3 GB of free memory and 1 GB of disk. InnKeeper without it runs on older
+versions too.
 
-```
-COMPOSE_FILE=compose.yaml:compose.director.yaml
-COMPOSE_PROFILES=scene-director
-```
-
-The first line names every file Docker should read. If you have a
-`compose.override.yaml`, add `:compose.override.yaml` to its end. The second says
-which kind to run. How to use a graphics chip, and what to do without internet
-access, stands at the top of `compose.director.yaml` and beside the model there.
+To switch it on, open the stack and put all of
+[compose.director.yaml](../compose.director.yaml) in the place of what is there.
+It is the same file with the scene director beside it, so your data and your
+environment variables stay. **What you changed in the file itself does not.** Carry
+those lines over, such as your proxy's network and above all
+`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How to use a graphics chip, and what to do
+without internet access, stands in the file. Then start the stack, and press "Look
+for it" in `/admin` under AI services.
 
 ## Back up
 
-There are two things to save, **in two different places**. Whoever has both can
-read the keys of the AI services you offer and has an easier time guessing
-passwords.
+Under Backups in `/admin`:
 
-What people wrote stays locked in a backup. It does show who has an account, with
-the email address, when and how much each person stores, and how much they use
-the AI. Keep it as safe as the server itself. A new password does not protect
-older backups: they still open with the old one.
+1. Make a **restore code**. It is shown once, and you type it back to show that you
+   have it. Write it down and keep it away from the server. Every backup is locked
+   with it. **Without it, no backup can be opened, by anybody.**
+2. Switch on nightly backups, and choose how many days to keep them.
+3. Copy them to another machine now and then, because a backup on the same disk is
+   lost with it. You can download each one, or let another program copy the volume
+   `backups`. To have them on another disk, change that line in the compose file.
+
+A backup is one file with everything in it, also the server secret that password
+sign-in depends on. What people wrote stays locked in it a second time, with keys
+that only they have.
+
+Whoever has both the file and the restore code sees what an admin with full access
+to the server sees: who has an account, with the email address, when and how much
+each person stores, and the keys of the AI services you offer. A new password does
+not protect older backups: they still open with the old one. A deleted chat stays
+in older backups until they are deleted too.
+
+If you lose the restore code, make a new one. It counts for the backups made from
+then on.
+
+### Bring a backup back
+
+This works only on a server that has not been set up yet, so nothing can be
+overwritten by mistake.
+
+1. If InnKeeper still runs, stop its stack, but do not delete it.
+2. Make a new stack as in [First start](#first-start), under another name, such as
+   `innkeeper2`. Its storage is new and empty. Leave the scene director out for
+   now. A proxy in a container can reach it by the same name as before.
+3. Open the address. Enter the setup code, choose to bring back a backup, and give
+   the file and its restore code.
+4. When all is well, delete the old stack and its volumes.
+
+Everybody has to sign in again. Open invites, emailed links and links to shared
+stories stop working. Browsers that have newer things than the backup notice it
+and offer to send them again. A backup from an older version works in a newer
+one, but not the other way round.
+
+Everything else is again as it was on the day of the backup. So before you let
+others in:
+
+- Look through the people and admins in `/admin`. Whoever you removed or switched
+  off since then is back.
+- Tell people that their password, passkeys, codes and email address from that day
+  count again. Whoever changed one because somebody else could use it must change
+  it again.
+- Things that people deleted since then are back on the server. So are library
+  items that you took down or their creators withdrew.
+
+## Update
+
+Make a [backup](#back-up) first, because there is no way back to an older version
+without one. Then:
+
+- **Portainer:** open the stack, choose Editor, Update the stack, and switch on
+  "Re-pull image and redeploy".
+- **Dockge:** open the stack and press Update.
+
+To stay on one version, give it in `INNKEEPER_VERSION`, such as `0.1.0`. Now and
+then, compare your file with the newest [compose.yaml](../compose.yaml), because
+settings are added.
+
+## With commands
+
+Everything above also works without such a program. Put `compose.yaml` into a folder
+of its own, give the settings in a file named `.env` beside it, one
+`NAME=value` on each line, and run `docker compose up -d` there. After a change, run
+it again.
+
+| What | Command |
+|---|---|
+| Update | `docker compose pull && docker compose up -d` |
+| See the log | `docker compose logs innkeeper` |
+| A new way in for an admin who lost the authenticator | `docker compose exec innkeeper innkeeper admin-code` |
+
+In Portainer or Dockge, the last one is `innkeeper admin-code`, with the container's
+console set to run that in place of a shell. The image has no shell.
+
+Never add `-v` to `docker compose down`. It deletes everything.
+
+**Build the image yourself.** This takes 5 to 20 minutes:
+
+```
+git clone https://github.com/keyxmakerx/InnKeeper.git innkeeper
+cd innkeeper
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+### Backups with commands
+
+These are not locked with a restore code, and there are two things to save, **in two
+different places**. Whoever has both can read the keys of the AI services you offer
+and has an easier time guessing passwords.
 
 1. The server secret, once. It never changes, and without it nobody can sign in
    with a password:
@@ -299,28 +371,7 @@ older backups: they still open with the old one.
 Do not copy the database file itself while the server runs. The copy can be
 broken without a sign of it.
 
-To do it every night, put this into a file, make it executable, and call it from
-`crontab -e` with `30 3 * * * /home/you/innkeeper-backup.sh`. It keeps 14 days:
-
-```
-#!/bin/sh
-set -eu
-umask 077
-cd /home/you/innkeeper
-mkdir -p backups
-new=backups/$(date +%F).db
-docker compose exec -T innkeeper innkeeper backup - > "$new.part"
-mv "$new.part" "$new"
-find backups -name '*.db' -mtime +14 -delete
-```
-
-Then copy the folder `backups` to another machine with whatever you use for that.
-A deleted chat stays in older backups until they are deleted too.
-
-### Bring a backup back
-
-On a new machine, do steps 1 and 2 of [First start](#first-start), and then this
-**in place of** step 3, with the two files in your home folder:
+To bring them back on a new machine, before the first `docker compose up`:
 
 ```
 docker compose run --rm -T innkeeper restore-secret - < ~/server.secret
@@ -337,52 +388,17 @@ docker compose run --rm -T innkeeper restore - --replace < ~/innkeeper-backup.db
 docker compose up -d
 ```
 
-Everybody has to sign in again. Open invites, emailed links and links to shared
-stories stop working. Browsers that have newer things than the backup notice it
-and offer to send them again. A backup from an older version works in a newer
-one, but not the other way round.
-
-Everything else is again as it was on the day of the backup. So before you let
-others in:
-
-- Look through the people and admins in `/admin`. Whoever you removed or switched
-  off since then is back.
-- Tell people that their password, passkeys, codes and email address from that day
-  count again. Whoever changed one because somebody else could use it must change
-  it again.
-- Things that people deleted since then are back on the server. So are library
-  items that you took down or their creators withdrew.
-
-Never add `-v` to `docker compose down`. It deletes everything.
-
-## Update
-
-Make a [backup](#back-up) first, because there is no way back to an older version
-without one.
-
-```
-git pull
-docker compose pull
-docker compose up -d
-```
-
-If you build the image yourself, the last two lines become
-`docker compose up -d --build`. To stay on one version, put
-`INNKEEPER_VERSION=0.1.0` into `.env`.
-
 ## If something does not work
 
-`docker compose logs innkeeper` shows what the server says. The log never holds
-anything people write.
+The container's log says what went wrong. It never holds anything people write.
 
 | What you see | Why |
 |---|---|
-| The server does not start and names a setting | The value in `.env` is not right. The line says what it should look like |
-| Pages open, but signing in or saving fails with "forbidden" | `INNKEEPER_ORIGIN` is not exactly what stands in your browser's address bar. For `/admin` with a name of its own, the same goes for `INNKEEPER_ADMIN_ORIGIN` |
-| `/admin` shows "not found" | The proxy sends it to 8080. It must go to 8081 |
+| The server does not start and names a setting | The value is not right. The line in the log says what it should look like |
+| The setup code is not taken | It is the one in `INNKEEPER_SETUP_CODE`. If that is empty, it is the newest one in the log, because every start makes another |
+| The page says that it needs https | You opened it by its number or without a proxy. Use the name your proxy has for it |
+| Pages open, but signing in or saving fails with "forbidden" | The address in your browser is not the one where you did the setup, or not exactly the one in `INNKEEPER_ORIGIN`. For `/admin` with an address of its own, the same goes for `INNKEEPER_ADMIN_ORIGIN` |
+| `/admin` shows "not found" | It has an address of its own in `INNKEEPER_ADMIN_ORIGIN`. Send that address to port 8081 |
 | "Bad gateway" from your proxy | The proxy cannot reach InnKeeper. In a container, it needs a [shared network](#a-proxy-in-a-container) |
-| Pictures cannot be uploaded | nginx needs `client_max_body_size 80m;` |
-| "The server secret and the database do not belong together" | One of the two comes from another installation. Bring back the secret that was saved with this database |
-
-Settings that are not named above: `INNKEEPER_USER_STORAGE_MB`, how much each
-person may store (2048 if you say nothing).
+| Pictures or a backup cannot be uploaded | nginx needs `client_max_body_size 80m;` |
+| "The server secret and the database do not belong together" | The storage named `secret` or the one named `data` comes from another installation. Bring back a backup, or the secret that was saved with this database |

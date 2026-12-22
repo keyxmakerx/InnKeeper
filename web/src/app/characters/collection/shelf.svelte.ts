@@ -9,7 +9,7 @@ import type { Change, Data, Item } from "../../data";
 
 type Held = { collection: Collection; parent: string | null; content: Piece | Book | Scene };
 
-const SHOWN: readonly Collection[] = ["character", "lorebook", "lore", "scene"];
+const SHOWN: readonly Collection[] = ["character", "persona", "lorebook", "lore", "scene"];
 
 const byName = (one: { name: string }, two: { name: string }) => 
   one.name.localeCompare(two.name, undefined, { numeric: true });
@@ -30,6 +30,8 @@ export class Shelf {
   }
 
   readonly characters = $derived.by(() => this.all<Piece>("character").sort(byName));
+  /** Whom the user plays. */
+  readonly personas = $derived.by(() => this.all<Piece>("persona").sort(byName));
   readonly books = $derived.by(() => this.all<Book>("lorebook").sort(byName));
   readonly scenes = $derived.by(() => this.all<Scene>("scene").sort(byName));
   readonly lore = $derived.by(() => this.all<Piece>("lore").sort(byName));
@@ -40,7 +42,7 @@ export class Shelf {
     );
   }
 
-  get<T extends Piece | Book>(id: string): T | undefined {
+  get<T extends Piece | Book | Scene>(id: string): T | undefined {
     return this.records.get(id)?.content as T | undefined;
   }
 
@@ -63,7 +65,7 @@ export class Shelf {
   async open(): Promise<void> {
     await this.inTurn(async () => {
       const lists = await Promise.all(
-        (["character", "lorebook", "scene"] as const).map((one) => this.data.list(one)),
+        (["character", "persona", "lorebook", "scene"] as const).map((one) => this.data.list(one)),
       );
       const items = lists.flat();
       const books = items.filter((item) => item.collection === "lorebook");

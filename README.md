@@ -11,5 +11,6 @@ Early development. Nothing here is ready to use yet.
 - [What a change must pass](docs/SIGNOFF.md)
 - [How to install it, back it up and update it](docs/install.md)
 
-To try it on your own computer: `docker compose up --build`, then open
-<http://localhost:8080> and <http://localhost:8081/admin>.
+To try it on your own computer, run
+`docker compose -f compose.yaml -f compose.build.yaml up --build`, then open
+<http://localhost:8080>.

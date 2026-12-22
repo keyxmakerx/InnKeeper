@@ -47,6 +47,12 @@ impl ServerSecret {
         Ok(Self(Arc::new(bytes)))
     }
 
+    /// What a locked backup starts with: the secret itself, and when the backup
+    /// was made. The only way out of here for the secret.
+    pub(crate) fn with_date(&self, made_at: i64) -> Vec<u8> {
+        [&self.0[..], &made_at.to_be_bytes()].concat()
+    }
+
     /// A separate key for each purpose, so no two uses share one. Changing a
     /// purpose string changes its key.
     pub fn derive(&self, purpose: &str) -> [u8; 32] {
