@@ -32,6 +32,68 @@ test("each screen has an address that the server never sees", async ({ page }) =
   expect(asked.filter((url) => url.includes("story"))).toEqual([]);
 });
 
+test("a form with something typed asks before it is left", async ({ page }) => {
+  await join(page);
+  await page.goto("/#/services");
+  await button(page, "Add a service").click();
+  // A pick is not typing.
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await link(page, "Settings").click();
+  await expect(heading(page, "Settings")).toBeVisible();
+  await page.goBack();
+
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  const typed = page.getByLabel("Address");
+  await typed.fill("http://127.0.0.1:9/v1");
+  const asks = page.getByRole("dialog", { name: "Leave this page?" });
+  await link(page, "Stories").click();
+  await expect(asks).toBeVisible();
+  await expect(page).toHaveURL(/#\/services$/);
+  await expectAccessible(page);
+  await button(page, "Stay here").click();
+  await expect(asks).toBeHidden();
+  await expect(typed).toHaveValue("http://127.0.0.1:9/v1");
+
+  // The browser's own back button, and Escape for staying.
+  await page.goBack();
+  await expect(asks).toBeVisible();
+  await expect(page).toHaveURL(/#\/services$/);
+  await page.keyboard.press("Escape");
+  await expect(typed).toHaveValue("http://127.0.0.1:9/v1");
+  await expect(heading(page, "AI services")).toBeVisible();
+
+  await page.goBack();
+  await button(page, "Leave").click();
+  await expect(heading(page, "Your stories")).toBeVisible();
+  // Forward is the form's page still, as after any step back, and empty.
+  await page.goForward();
+  await expect(heading(page, "AI services")).toBeVisible();
+  await expect(typed).toBeHidden();
+
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await typed.fill("http://127.0.0.1:9/v1");
+  await link(page, "Stories").click();
+  await button(page, "Leave").click();
+  await expect(heading(page, "Your stories")).toBeVisible();
+  await page.goBack();
+  await expect(heading(page, "AI services")).toBeVisible();
+  await expect(asks).toBeHidden();
+
+  // Closing the tab or loading the page again is asked about by the browser itself.
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await typed.fill("http://127.0.0.1:9/v1");
+  const kinds: string[] = [];
+  page.on("dialog", (dialog) => {
+    kinds.push(dialog.type());
+    void dialog.accept();
+  });
+  await page.reload();
+  expect(kinds).toEqual(["beforeunload"]);
+});
+
 test("unlocking leads back to the same screen, signing out to the start", async ({ page }) => {
   const { email } = await join(page);
   await leave(page, "Lock");

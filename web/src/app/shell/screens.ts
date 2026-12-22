@@ -28,6 +28,9 @@ export interface Inside {
 /**
  * The screens that other folders build. Each adds itself here with one line.
  * What is missing is left out of the app: no link leads to it.
+ *
+ * A screen saves what is typed by itself, or its form calls `askBeforeLeaving`
+ * from `unsent.svelte.ts`, so that a link elsewhere does not lose it unasked.
  */
 interface Screens {
   /** Own stories, on the start page. Shows nothing while there are none. */
