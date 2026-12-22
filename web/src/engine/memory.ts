@@ -15,6 +15,7 @@ import type { MemoryAsked } from "./types/MemoryAsked";
 import type { MemoryMessage } from "./types/MemoryMessage";
 import type { MemoryOutcome } from "./types/MemoryOutcome";
 import type { MemoryPiece } from "./types/MemoryPiece";
+import type { MemoryQuestion } from "./types/MemoryQuestion";
 import type { MemorySettings } from "./types/MemorySettings";
 import type { MemoryTouched } from "./types/MemoryTouched";
 import type { Passage } from "./types/Passage";
@@ -88,6 +89,15 @@ export class RoleplayMemory {
     tries: number,
   ): MemoryAsked | null {
     return answer(() => this.#core.ask(id, from, to, json(pieces), tokens, tries));
+  }
+
+  /**
+   * What to ask along with the next round, the most important first, in place of what
+   * waited before. It never causes a request. The answers come with `answer`. One in free
+   * words can repeat what only a part of those present heard: show it to the user only.
+   */
+  setQuestions(questions: MemoryQuestion[]): void {
+    run(() => this.#core.setQuestions(json(questions)));
   }
 
   /**

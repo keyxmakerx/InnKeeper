@@ -22,14 +22,17 @@ each of these: \"answers\": {\"q1\": \"...\"}. They bring no memories of their o
 ";
 
 /// Something to ask along with the next round.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "MemoryQuestion", export_to = "../engine/types/")]
 pub struct Question {
     /// Any id. The answer has it too.
     pub id: String,
     pub about: Subject,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "MemorySubject", export_to = "../engine/types/")]
 pub enum Subject {
     /// Whether these two memories, by id, say the same thing. Asked only if the request
     /// lists both and the same people know them. A yes is an AI's word: what is not

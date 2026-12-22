@@ -26,6 +26,9 @@ const MOST_ASKED = 6_000;
 export const MOST_ANSWERED = 1_000;
 /** While they talk among themselves, so many messages are read at once. */
 const WHILE_TALKING = 5;
+/** From here on the next reply waits for them. The engine reads the newest 20, so what
+ * waits for longer is never noted. */
+const TOO_MANY = 15;
 /** `LEDGER_LIMITS.outfits` in inn-protocol. */
 const MOST_OUTFITS = 30;
 
@@ -196,6 +199,23 @@ export class StoryLedger {
     return this.queue;
   }
 
+  /** Whether so many messages wait that the first ones would soon be missed, and an
+   * AI may read them. */
+  get isBehind(): boolean {
+    const { story, models, fallback } = this.options;
+    const { saved } = story;
+    if (saved?.ledger.runs !== "by_itself") return false;
+    const model = backgroundModel(saved, models(), fallback());
+    if (!model || !mayRead(saved, model.ref)) return false;
+    return (this.current()?.due(0, TOO_MANY) ?? null) !== null;
+  }
+
+  /** Reads them, although a reply is waiting for it. */
+  catchUp(signal: AbortSignal): Promise<void> {
+    this.queue = this.queue.then(() => this.readAll(TOO_MANY, signal));
+    return this.queue;
+  }
+
   /** The user agreed that this AI service reads the story. */
   async allow(): Promise<void> {
     const { asking } = this;
@@ -205,12 +225,14 @@ export class StoryLedger {
     }
   }
 
-  private async readAll(atLeast: number): Promise<void> {
+  /** With `ahead`, which ends it, it goes before a reply. */
+  private async readAll(atLeast: number, ahead?: AbortSignal): Promise<void> {
     const { story, models, fallback } = this.options;
     for (let from = 0; ; ) {
       const core = this.current();
       const due = core?.due(from, atLeast);
-      if (!core || !due || !story.saved || this.options.busy?.()) return;
+      if (!core || !due || !story.saved) return;
+      if (ahead ? ahead.aborted : this.options.busy?.()) return;
       const model = backgroundModel(story.saved, models(), fallback());
       if (!model) return;
       this.asking = mayRead(story.saved, model.ref) ? undefined : model;
@@ -223,13 +245,14 @@ export class StoryLedger {
       if (!request) return;
       let noted: Noted[];
       const round = (this.round = new AbortController());
+      const signal = ahead ? AbortSignal.any([round.signal, ahead]) : round.signal;
       try {
-        const answer = await this.send(model, request.system, request.user, story.saved.readers);
+        const answer = await this.send(model, request.system, request.user, story.saved.readers, signal);
         // Edited or taken back in the meantime: the engine then says so.
         noted = this.current()?.answer(answer) ?? [];
         this.interrupted = 0;
       } catch (error) {
-        if (round.signal.aborted) {
+        if (signal.aborted) {
           this.interrupted += 1;
           return;
         }
@@ -252,6 +275,7 @@ export class StoryLedger {
     system: string,
     user: string,
     readers: Parameters<typeof stream>[2],
+    round: AbortSignal,
   ): Promise<string> {
     const messages = [
       { role: "system" as const, content: system },
@@ -259,7 +283,7 @@ export class StoryLedger {
     ];
     const chat = { messages, params: { max_tokens: MOST_ANSWERED }, isBackground: true };
     let answer = "";
-    const signal = AbortSignal.any([this.stopping.signal, this.round!.signal]);
+    const signal = AbortSignal.any([this.stopping.signal, round]);
     for await (const event of this.options.stream(model.target, chat, readers, signal)) {
       if (event.type === "delta") answer += event.text;
     }

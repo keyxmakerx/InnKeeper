@@ -69,6 +69,12 @@ impl MemoryKeeper {
         write(&self.0.ask(run, from..to, &pieces, tokens, tries))
     }
 
+    #[wasm_bindgen(js_name = setQuestions)]
+    pub fn set_questions(&mut self, questions: &str) -> Result<(), String> {
+        self.0.set_questions(read(questions)?);
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = askToCondense)]
     pub fn ask_to_condense(
         &mut self,
@@ -134,6 +140,7 @@ mod tests {
         let bad = Err("\"bad_input\"".to_owned());
         assert_eq!(keeper.put(r#"{"MARKER":1}"#), bad);
         assert_eq!(keeper.set_chat(0, "MARKER", "[]"), bad);
+        assert_eq!(keeper.set_questions(r#"[{"MARKER":1}]"#), bad);
         assert_eq!(keeper.set_chat(3, "[]", "[]"), bad);
         assert_eq!(keeper.choose("MARKER", 10), Err("\"bad_input\"".into()));
     }
@@ -142,6 +149,9 @@ mod tests {
     fn an_empty_roleplay_has_nothing_due() {
         let mut keeper = MemoryKeeper::new();
         assert_eq!(keeper.due("{}", 0), Ok("null".into()));
+        let about = r#"{"other": {"text": "Is the bridge whole?", "known_by": "everyone"}}"#;
+        let question = format!(r#"[{{"id": "q", "about": {about}}}]"#);
+        assert_eq!(keeper.set_questions(&question), Ok(()));
         assert_eq!(
             keeper.ask("r".into(), 0, 5, "[]", 100, 0),
             Ok("null".into())
