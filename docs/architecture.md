@@ -1433,7 +1433,6 @@ same assistant with the open card in view.
 |---|---|
 | The points marked **[default]** | The owner |
 | Closing the tab mid-reply: the server could finish a global reply in memory and lock it to the user's public key | After the first version |
-| Licence. SillyTavern is AGPL, so its code is not copied | The owner |
 | The first ready-made image, so that nobody has to build it | The owner |
 
 Left out on purpose: replies while the user is away, credits, subscriptions paid
