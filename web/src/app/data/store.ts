@@ -19,7 +19,9 @@ export type Item<T = unknown> = {
    * `newer` was written by a newer InnKeeper: reloading the page helps.
    * `last` is the content of the last version that did open here, if any. Show
    * it, and say that the server sent something that does not open. Saving it
-   * again repairs the record.
+   * again repairs the record, except for `newer`, which refuses to be saved.
+   *
+   * Nothing that is not `open` ever goes to an AI, with `last` or without.
    */
   | { state: "locked" | "damaged" | "newer"; last?: T }
 );
@@ -162,7 +164,11 @@ export class Data {
     return (await this.saveAll([draft]))[0]!;
   }
 
-  /** Saves many records at once, as an import needs. Stores all or none. */
+  /**
+   * Saves many records at once, as an import needs. Stores all or none. Throws
+   * `unsupported` over a version from a newer InnKeeper, whose content would be
+   * lost. The page has to reload first.
+   */
   async saveAll(drafts: Draft[]): Promise<string[]> {
     const ids = drafts.map((draft) => draft.id ?? crypto.randomUUID());
     const pending = await this.locally(async () => {
@@ -173,6 +179,9 @@ export class Data {
         drafts.map(async ({ collection, parent, content }, n): Promise<Pending> => {
           const id = ids[n]!;
           const { pending: before, confirmed: known } = found.get(id)!;
+          if (known?.blob && !before && (await this.problemWith(known)) === "unsupported") {
+            throw new VaultError("unsupported");
+          }
           const base = before?.base ?? known?.version ?? 0;
           const above =
             parent === undefined ? ((before ?? known)?.parent ?? "") : (parent ?? "");
