@@ -788,6 +788,50 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
+### Second version: a map of the story
+
+The owner asked for it on 2026-12-22. It shows where people are, as far as the
+user's persona knows.
+
+- **Places** are the pieces of the kind "place" and the stamps of the story. A
+  stamp belongs to a place if it holds its name or one of its trigger words. One
+  that fits none can be made into a place with a tap.
+- **The picture.** The map starts as a simple sketch that the page draws itself
+  from the places and their links, without an AI. The user can put their own or
+  an AI's picture under it, and move the pins.
+- **Where someone stands** is worked out again each time from what is stored
+  with the messages, so rewinding undoes it. It is the place of the last message
+  at which both they and the persona were present, with "last seen" once the
+  story has moved on. A memory that the persona knows, such as "Mara left for
+  the harbour", may move them too, and is shown as "said to be".
+- **Never a secret.** Where someone is that only the narrator or other
+  characters know is not shown, and neither is that something is hidden. A place
+  marked as a spoiler appears once the persona has been there or heard of it.
+
+### Second version: several people in one chat
+
+The owner asked for it on 2026-12-22. Each plays their own persona with the same
+cast.
+
+- **Keys.** A shared chat is a small vault of its own, with its own vault id and
+  random key. Each member keeps that key as a record in their own vault, so
+  neither the vault format nor the record format changes. The server gets tables
+  of its own for it, with who is a member and what was sent, never the key.
+- **Joining** is by a link that works once, like a private share. Someone who
+  leaves or is taken out cannot open what is written after that, because the
+  chat gets a new key. They may have kept what they read before.
+- **Whose AI answers.** One member, the host, runs the characters in their
+  browser with their AI service. Before joining, everyone sees which service will
+  read the chat and says yes, and again if it changes. When the host is away,
+  the characters wait, or another member takes over.
+- **Secrets.** The host's browser holds the narrator's secrets and every
+  character's private sections, because it writes the prompts. The others'
+  browsers get only what their persona may read.
+- An admin sees that a shared chat exists, who is in it, and its size and times.
+
+So that neither needs old chats to be converted, the stored roleplay has a list
+of personas from the start, and each message by a person names its persona.
+
 ### Models and settings
 
 The model for a turn is the first one set of: this character in this roleplay,
