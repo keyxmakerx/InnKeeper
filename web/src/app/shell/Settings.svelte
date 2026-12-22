@@ -1,12 +1,13 @@
 <script lang="ts">
   import Button from "../../ui/Button.svelte";
+  import Dialog from "../../ui/Dialog.svelte";
   import Segments from "../../ui/Segments.svelte";
   import { here, lock, signOut } from "../account";
   import { address } from "./address";
   import type { Inside } from "./screens";
   import { chooseTheme, savedTheme } from "./theme";
 
-  let { account }: Inside = $props();
+  let { account, data }: Inside = $props();
 
   const themes = [
     { value: "system", label: "Same as device" },
@@ -16,12 +17,33 @@
   let theme = $state(savedTheme());
   let leaving = $state(false);
 
+  /** Undefined if they could not be counted. */
+  let unsent = $state<number>();
+  let asking = $state(false);
+
+  async function askToLeave() {
+    leaving = true;
+    // One more try to send what exists only here, but not for long: whoever
+    // signs out wants to go.
+    const enough = new Promise((resolve) => setTimeout(resolve, 5000));
+    await Promise.race([data.sync().catch(() => {}), enough]);
+    unsent = await data.unsent().catch(() => undefined);
+    if (unsent === 0) return leave();
+    leaving = false;
+    asking = true;
+  }
+
   async function leave() {
+    asking = false;
     leaving = true;
     await signOut();
     // Whoever signs in next begins at the start. Without a connection the
     // person stays signed in, and here.
-    if (here.place.at === "out") history.replaceState(null, "", address.start);
+    if (here.place.at !== "out") return;
+    history.replaceState(null, "", address.start);
+    // Signing out on a page before the app keeps the encrypted copy, because
+    // nobody could be asked there about changes that were not sent.
+    await data.forget();
   }
 </script>
 
@@ -41,13 +63,35 @@
     <p>Signed in as <b>{account.email}</b></p>
     <div class="row">
       <Button icon="lock" onclick={lock}>Lock</Button>
-      <Button icon="leave" busy={leaving} onclick={leave}>Sign out</Button>
+      <Button icon="leave" busy={leaving} onclick={askToLeave}>Sign out</Button>
     </div>
     <p class="mut">
       Both close your stories in every tab. After locking, your password opens them again.
     </p>
   </section>
 </div>
+
+<Dialog
+  bind:open={asking}
+  title={unsent === undefined
+    ? "There may be changes that are only on this device"
+    : "Some changes are only on this device"}
+>
+  <p>
+    {#if unsent === undefined}
+      InnKeeper could not check whether everything reached the server. Signing out deletes what
+      did not, for good.
+    {:else}
+      {unsent === 1 ? "One change has" : `${unsent} changes have`} not reached the server yet.
+      Signing out deletes {unsent === 1 ? "it" : "them"} for good.
+    {/if}
+    To keep everything, stay signed in until you have a connection again.
+  </p>
+  {#snippet actions()}
+    <Button look="danger" onclick={leave}>Sign out and delete</Button>
+    <Button look="main" onclick={() => (asking = false)}>Stay signed in</Button>
+  {/snippet}
+</Dialog>
 
 <style>
   .settings {

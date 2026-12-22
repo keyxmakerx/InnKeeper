@@ -1,16 +1,44 @@
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Frame from "../../ui/Frame.svelte";
   import type { NavItem } from "../../ui/nav";
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
+  import { sessionEnded, signOut } from "../account";
+  import { Data, type Problem } from "../data";
   import { address, screenAt } from "./address";
   import { type Inside, screens } from "./screens";
   import Settings from "./Settings.svelte";
   import Start from "./Start.svelte";
+  import SyncNotice from "./SyncNotice.svelte";
 
-  let inside: Inside = $props();
+  let { account, vault }: Omit<Inside, "data"> = $props();
+  let data = $state.raw<Data>();
+  let problem = $state.raw<Problem | null>(null);
+  let failed = $state(false);
+
+  onMount(() => {
+    let gone = false;
+    Data.open({ user: account.user, vault }).then(
+      (opened) => {
+        if (gone) return opened.close();
+        opened.subscribe(() => {
+          problem = opened.problem;
+          if (problem === "unauthorized") void sessionEnded();
+        });
+        opened.start();
+        data = opened;
+      },
+      // Locked in the meantime, or the browser allows no storage.
+      () => (failed = !vault.locked),
+    );
+    return () => {
+      gone = true;
+      data?.close();
+    };
+  });
+  const inside = $derived(data && { account, vault, data });
   const { begin: Begin, play: Play, write: Write, services: Services } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
@@ -58,7 +86,22 @@
 <svelte:window onhashchange={moved} />
 
 <Frame {items} {current} slim={playing || writing} bare={playing || writing} alone={playing}>
-  {#if screen.name === "start"}<Start {...inside} />
+  <!-- A screen that fills the window says it in its own way. -->
+  {#if data && !playing && !writing}
+    <div class={{ notice: problem }}><SyncNotice {data} {problem} /></div>
+  {/if}
+  {#if failed}
+    <div class="missing">
+      <h1>No room to work</h1>
+      <p>
+        Your browser does not let InnKeeper keep anything on this device, not even locked. Private
+        windows often do that. Try a normal window, or allow storage for this address.
+      </p>
+      <div><Button icon="leave" onclick={signOut}>Sign out</Button></div>
+    </div>
+  {:else if !inside}
+    <p class="unseen" role="status">Opening your stories…</p>
+  {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "begin" && Begin}
@@ -78,6 +121,10 @@
 <Toasts />
 
 <style>
+  .notice {
+    max-width: 1080px;
+    margin-bottom: 22px;
+  }
   .missing {
     display: grid;
     gap: 16px;
