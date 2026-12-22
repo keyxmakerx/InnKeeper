@@ -5,7 +5,7 @@ use inn_protocol::{ChangeRecovery, ErrorCode, UnlockKind, WrappedKey};
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-use super::{now, sessions::ConfirmedSession};
+use super::{conflict_if_taken, now, sessions::ConfirmedSession, token};
 use crate::{
     AppState,
     error::ApiError,
@@ -23,7 +23,19 @@ const fn name(kind: UnlockKind) -> &'static str {
     }
 }
 
-pub async fn list(db: &SqlitePool, user: Uuid) -> Result<Vec<WrappedKey>, ApiError> {
+/// How someone has just proved who they are.
+#[derive(Debug, Clone, Copy)]
+pub enum Proof {
+    /// Which one, as `password::fingerprint` says it.
+    Password(token::Hash),
+    /// `key` is the wrapped key that the passkey opens, if there is one.
+    Passkey { id: Uuid, key: Option<Uuid> },
+}
+
+/// The wrapped keys that fit the proof. After a passkey those are its own and
+/// the recovery code's. A password's copy lets its holder guess the password
+/// without limits, so it goes only to someone who has just given it.
+pub async fn list(db: &SqlitePool, user: Uuid, proof: Proof) -> Result<Vec<WrappedKey>, ApiError> {
     let rows: Vec<(Uuid, Uuid, String, Vec<u8>)> = sqlx::query_as(
         "SELECT id, vault, kind, blob FROM wrapped_keys WHERE user_id = ? ORDER BY created_at, id",
     )
@@ -31,6 +43,10 @@ pub async fn list(db: &SqlitePool, user: Uuid) -> Result<Vec<WrappedKey>, ApiErr
     .fetch_all(db)
     .await?;
     rows.into_iter()
+        .filter(|(id, _, kind, _)| match proof {
+            Proof::Password(_) => true,
+            Proof::Passkey { key, .. } => Some(*id) == key || kind == name(UnlockKind::Recovery),
+        })
         .map(|(id, vault, kind, blob)| {
             let kind = [
                 UnlockKind::Password,
@@ -64,10 +80,7 @@ pub async fn add(db: &mut SqliteConnection, user: Uuid, key: &WrappedKey) -> Res
     .bind(now())
     .execute(db)
     .await
-    .map_err(|error| match error.as_database_error() {
-        Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
-        _ => error.into(),
-    })?;
+    .map_err(conflict_if_taken)?;
     Ok(())
 }
 
@@ -95,12 +108,42 @@ pub async fn replace(
     add(db, user, key).await
 }
 
+/// Drops the wrapped key of the password for the vault in use.
+pub async fn drop_password(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
+    sqlx::query(
+        "DELETE FROM wrapped_keys WHERE user_id = ? AND kind = 'password'
+           AND vault = (SELECT vault FROM users WHERE id = ?)",
+    )
+    .bind(user)
+    .bind(user)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Fails as a conflict unless a password or a passkey is left that opens the
+/// vault in use. The recovery code must never be the only way.
+pub async fn require_way_in(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
+    let way_in: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM users JOIN wrapped_keys AS k ON k.user_id = users.id
+           WHERE users.id = ? AND k.vault = users.vault AND (
+             (k.kind = 'password'
+               AND EXISTS (SELECT 1 FROM passwords WHERE user_id = users.id))
+             OR EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id AND key_id = k.id)))",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await?;
+    way_in.then_some(()).ok_or(ApiError(ErrorCode::Conflict))
+}
+
 pub async fn change_recovery(
     State(state): State<AppState>,
     session: ConfirmedSession,
     Input(input): Input<ChangeRecovery>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut db = session.write(&state.db).await?;
     replace(&mut db, session.user, UnlockKind::Recovery, &input.key).await?;
     db.commit().await?;
     tracing::info!("recovery code changed");

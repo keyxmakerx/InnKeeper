@@ -1,5 +1,6 @@
 import type { AdminNoticeKind } from "../protocol/AdminNoticeKind";
 import { ApiFailure, type FailureCode } from "./api";
+import { NoPasskey } from "./passkey";
 
 const FAILURES: Partial<Record<FailureCode, string>> = {
   offline: "The server did not answer. Check your connection and try again.",
@@ -18,6 +19,11 @@ export function words(error: unknown, own: Partial<Record<FailureCode, string>> 
     const said = own[error.code] ?? FAILURES[error.code];
     if (said) return said;
   }
+  if (error instanceof NoPasskey) {
+    return error.known
+      ? "This device already has a passkey for you."
+      : "No passkey was used. Try again, or use your password and a code.";
+  }
   return "Something went wrong. Try again in a moment.";
 }
 
@@ -25,6 +31,9 @@ export function words(error: unknown, own: Partial<Record<FailureCode, string>> 
     right code wrong, and this must not give that away. */
 export const NO_MATCH =
   "That did not match. Each code works only once, so wait for a new one. If it keeps failing, use a browser you have signed in with before, or wait ten minutes.";
+
+export const WRONG_PASSKEY =
+  "This passkey does not open these pages. Use your password and a code.";
 
 export const ADMIN_CODE = "docker compose exec innkeeper innkeeper admin-code";
 

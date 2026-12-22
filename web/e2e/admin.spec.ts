@@ -54,7 +54,7 @@ async function signIn(page: Page, email: string, code: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Code", { exact: true }).fill(code);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
 // One after the other: a new setup link replaces the one before.
@@ -123,6 +123,61 @@ test("a risky change asks for proof once the last one is old", async ({ page }) 
   await dialog.getByLabel("Code", { exact: true }).fill(totp(secret, 1));
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("You are now signed in only here.")).toBeVisible();
+});
+
+/** A passkey that Chromium keeps and answers for, as a phone or computer would. */
+async function pretendDevice(page: Page) {
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("WebAuthn.enable");
+  const { authenticatorId } = await browser.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+    },
+  });
+  return (verified: boolean) =>
+    browser.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: verified });
+}
+
+test("an admin adds a passkey, signs in and confirms with it, and removes it", async ({ page }) => {
+  await setUp(page);
+  const setVerified = await pretendDevice(page);
+  await page.getByRole("link", { name: "Admins" }).click();
+  await page.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(page.getByText("Passkey added.")).toBeVisible();
+  const list = page.getByRole("list", { name: "Your passkeys" });
+  await expect(list.getByText("Not used yet")).toBeVisible();
+  await page.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(page.getByText("This device already has a passkey for you.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  // Without the finger, face or PIN it does nothing.
+  await setVerified(false);
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(page.getByText("No passkey was used.")).toBeVisible();
+  await setVerified(true);
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(heading(page, "Admins")).toBeVisible();
+  await expect(list.getByText("Last used")).toBeVisible();
+
+  let asked = false;
+  await page.route("**/admin/api/auth/passkeys/remove", (route) => {
+    if (asked) return route.continue();
+    asked = true;
+    return route.fulfill({ status: 403, json: { code: "confirm_needed" } });
+  });
+  await list.getByRole("button").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  const dialog = page.getByRole("dialog", { name: "Is it you?" });
+  await dialog.getByRole("button", { name: "Use a passkey" }).click();
+  await expect(page.getByText("Passkey removed.")).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(page.getByText("This passkey does not open these pages.")).toBeVisible();
 });
 
 /** A program on this computer that lists two models and wants a key. */

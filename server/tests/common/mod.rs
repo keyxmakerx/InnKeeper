@@ -4,6 +4,7 @@
 
 pub mod entries;
 pub mod leaks;
+pub mod passkey;
 pub mod routes;
 pub mod service;
 

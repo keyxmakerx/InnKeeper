@@ -12,6 +12,7 @@
   import { Sending } from "../form.svelte";
   import Rows from "../Rows.svelte";
   import { ADMIN_CODE, day } from "../words";
+  import Passkeys from "./Passkeys.svelte";
 
   let admins = $state.raw<AdminInfo[]>();
   let removing = $state.raw<AdminInfo>();
@@ -81,6 +82,8 @@
     <Command text={ADMIN_CODE} />
   </details>
 </section>
+
+<Passkeys />
 
 <section aria-labelledby="password">
   <h2 id="password">Your password</h2>
