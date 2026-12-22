@@ -183,10 +183,10 @@ export class MapPage {
     const first = this.told.known.places.slice(0, 4).map(({ place }) => this.nameOf(place));
     return themeFor([this.story.saved?.name ?? "", ...first]);
   });
-  /** The theme that the app chose by itself, until the user says something to it. */
+  /** The theme that the app chose by itself, until the user answers or changes the map. */
   get guessed(): string | undefined {
     const { maps, guess, ground } = this;
-    const isChosen = maps.saved(ground.map)?.theme.from || guess === "plain";
+    const isChosen = !!maps.saved(ground.map) || guess === "plain";
     return isChosen || !ground.spots.length ? undefined : guess;
   }
 

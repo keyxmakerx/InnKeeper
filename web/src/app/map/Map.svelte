@@ -401,14 +401,14 @@
         </div>
       {:else if page.guessed && maps.canChange && view === "map" && !open}
         <div class="guess" role="group" aria-label="The look of this map">
-          <span>Drawn as “{themes[themeCalled(page.guessed)].name}”.</span>
+          <span>Does “{themes[themeCalled(page.guessed)].name}” suit this map?</span>
           <span>
-            <Button small onclick={() => (settings = true)}>Change</Button>
+            <Button small onclick={() => (settings = true)}>Pick another look</Button>
             <Button
               small
               onclick={() =>
                 page.setTheme({ from: page.guessed!, name: "", colours: [], forms: [] })}
-              >Keep it</Button
+              >Yes</Button
             >
           </span>
         </div>
