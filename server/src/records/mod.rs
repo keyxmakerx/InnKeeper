@@ -154,20 +154,24 @@ fn id(headers: &HeaderMap, name: &str) -> Result<Uuid, ApiError> {
 /// This stops a browser bug from storing readable text. It is no proof of
 /// encryption, which the server cannot check.
 fn check_sealed(data: &[u8], max: usize) -> Result<(), ApiError> {
-    const STEP: usize = 64 << 10;
     if data.len() > max {
         return Err(ApiError(ErrorCode::TooLarge));
     }
     let padded = data.len().saturating_sub(SEALED_OVERHEAD);
-    let valid = if padded <= STEP {
-        padded >= 256 && padded.is_power_of_two()
-    } else {
-        padded.is_multiple_of(STEP)
-    };
-    if valid && data[0] == SEALED_FORMAT {
+    if is_padded_length(padded) && data[0] == SEALED_FORMAT {
         Ok(())
     } else {
         Err(ApiError(ErrorCode::BadRequest))
+    }
+}
+
+/// Whether the browser's padding ends in this length. Shares use the same steps.
+pub(crate) fn is_padded_length(length: usize) -> bool {
+    const STEP: usize = 64 << 10;
+    if length <= STEP {
+        length >= 256 && length.is_power_of_two()
+    } else {
+        length.is_multiple_of(STEP)
     }
 }
 
