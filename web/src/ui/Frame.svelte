@@ -65,7 +65,7 @@
     position: relative;
     padding: 20px 0;
     overflow-y: auto;
-    background: var(--wine);
+    background: linear-gradient(170deg, color-mix(in srgb, var(--wine) 88%, #a3452f), var(--wine) 42%);
     color: var(--onwine);
     scrollbar-color: #ffffff30 transparent;
     scrollbar-width: thin;
@@ -79,7 +79,9 @@
     align-items: center;
     gap: 13px;
     min-height: 46px;
-    padding: 0 20px;
+    margin: 0 10px 2px;
+    padding: 0 12px;
+    border-radius: var(--r);
     color: inherit;
     font-weight: 600;
     text-decoration: none;
@@ -87,16 +89,30 @@
   a:hover {
     background: #ffffff12;
   }
+  nav {
+    position: relative;
+    anchor-scope: --here;
+  }
   a[aria-current] {
-    background: var(--bg);
-    color: var(--ink);
+    color: var(--lamplight);
+    anchor-name: --here;
+  }
+  /* Lamplight behind the page that is open. It glides along to the next one. */
+  nav:has([aria-current])::before {
+    content: "";
+    position: absolute;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    border-radius: var(--r);
+    background: linear-gradient(100deg, #f1cd8638, #f1cd860f);
+    position-anchor: --here;
+    transition: inset 0.36s var(--ease);
+  }
+  li {
+    position: relative;
   }
   .side :global(:focus-visible) {
     outline-color: var(--lamplight);
     outline-offset: -3px;
-  }
-  a[aria-current]:focus-visible {
-    outline-color: var(--acc);
   }
   .aside {
     margin-top: 26px;
@@ -106,6 +122,11 @@
     padding: 26px 30px 90px;
     overflow-y: auto;
     outline: 0;
+    --wall: light-dark(#4b152642, #33101cb0);
+    /* The wine wall fades into the room, and lamplight falls in from above. */
+    background:
+      linear-gradient(90deg, var(--wall), #0000 24px),
+      radial-gradient(110% 460px at 34% -120px, color-mix(in srgb, var(--acc) 15%, #0000), #0000);
     scrollbar-color: var(--edge) transparent;
     scrollbar-width: thin;
   }
@@ -127,6 +148,7 @@
     justify-content: center;
     gap: 2px;
     min-height: 58px;
+    margin: 0 5px 2px;
     padding: 0;
     font-size: 13px;
     line-height: 1.1;
@@ -140,12 +162,32 @@
       grid-template-rows: minmax(0, 1fr) auto;
     }
     main {
-      grid-row: 1;
+      grid-area: 1 / 1;
+    }
+    .frame:not(.alone) main {
+      margin-bottom: -20px;
     }
     .side {
-      grid-row: 2;
+      z-index: 2;
+      grid-area: 2 / 1;
       padding: 0 0 env(safe-area-inset-bottom);
       overflow: visible;
+      border-radius: 20px 20px 0 0;
+    }
+    /* The page fades out under the navigation, whose corners are round. */
+    .frame::after {
+      content: "";
+      position: relative;
+      z-index: 1;
+      grid-area: 1 / 1;
+      align-self: end;
+      height: 48px;
+      margin-bottom: -20px;
+      background: linear-gradient(#0000, var(--bg) 62%);
+      pointer-events: none;
+    }
+    .alone::after {
+      display: none;
     }
     .brand,
     .slim .brand,
@@ -163,17 +205,14 @@
       justify-content: center;
       gap: 2px;
       min-height: 54px;
+      margin: 0;
       padding: 0;
       font-size: 13px;
       line-height: 1.2;
     }
-    a[aria-current] {
-      background: none;
-      box-shadow: inset 0 3px var(--lamplight);
-      color: var(--lamplight);
-    }
-    a[aria-current]:focus-visible {
-      outline-color: var(--lamplight);
+    nav:has([aria-current])::before {
+      border-radius: 20px 20px 0 0;
+      background: radial-gradient(60% 62% at 50% 0, #f1cd8652, #0000);
     }
     /* The assistant's own button stands in the gap. */
     .helped ul {
@@ -189,7 +228,8 @@
       display: none;
     }
     main {
-      padding: 18px 16px 46px;
+      --wall: #0000;
+      padding: 18px 16px 72px;
     }
   }
 </style>

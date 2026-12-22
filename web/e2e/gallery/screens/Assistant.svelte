@@ -120,7 +120,7 @@
   .talk { display: grid; gap: 14px; }
   .hello { font-size: 17px; }
   .starts { display: grid; gap: 8px; }
-  .starts button { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px; border: 1.5px solid var(--edge); border-radius: var(--r); font-weight: 600; text-align: left; }
+  .starts button { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px; background: var(--knob); box-shadow: var(--low); border-radius: var(--r); font-weight: 600; text-align: left; }
   .starts button:hover { background: var(--soft); }
   .starts :global(svg) { color: var(--mut); }
   .you { justify-self: end; max-width: 84%; padding: 9px 14px; border-radius: 12px 12px 3px; background: var(--yours); color: var(--onyours); }
@@ -131,7 +131,7 @@
   .choices { display: flex; flex-wrap: wrap; gap: 8px; }
   .busy { color: var(--mut); font-style: italic; }
   form { display: flex; gap: 8px; }
-  .go { display: grid; flex: none; place-items: center; width: 46px; border-radius: 5px; background: var(--acc); color: var(--onacc); }
+  .go { display: grid; flex: none; place-items: center; width: 46px; border-radius: var(--r); background: var(--acc); color: var(--onacc); }
   .reader { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--mut); font-size: 14px; }
   .reader button { min-height: 36px; margin-left: auto; text-decoration: underline; }
 </style>

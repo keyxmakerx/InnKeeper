@@ -73,7 +73,7 @@
     gap: 12px;
     width: 100%;
     min-height: 62px;
-    border-radius: 4px;
+    border-radius: var(--r);
     text-align: left;
   }
   .picture {
@@ -83,12 +83,13 @@
     overflow: hidden;
     width: 92px;
     height: 62px;
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--soft);
     color: var(--mut);
   }
   [aria-expanded="true"] .picture {
     outline: 2.5px solid var(--acc);
+    outline-offset: 2px;
   }
   img {
     width: 100%;
@@ -118,24 +119,24 @@
   .add button {
     justify-content: center;
     gap: 6px;
-    border: 1.5px dashed var(--edge);
     border-radius: var(--r);
+    background: color-mix(in srgb, var(--soft) 55%, #0000);
+    color: var(--acc);
     font-size: 14px;
     font-weight: 600;
   }
   .add button:hover {
-    border-style: solid;
     background: var(--soft);
   }
   .opened {
     margin-top: 14px;
     padding: 18px 22px 22px;
     scroll-margin-top: 10px;
-    border-top: 4px solid var(--acc);
-    border-radius: var(--r);
+    border-radius: var(--r-big);
     outline: 0;
-    background: var(--panel);
-    box-shadow: 0 2px 14px #0003;
+    background: linear-gradient(color-mix(in srgb, var(--acc) 13%, var(--panel)), var(--panel) 120px);
+    box-shadow: var(--low);
+    animation: come var(--calm) var(--ease);
   }
   @media (max-width: 640px) {
     /* A row to swipe, so that People is not far down. */

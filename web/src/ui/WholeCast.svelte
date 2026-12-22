@@ -64,7 +64,7 @@
     overflow: hidden;
     border: 2px solid transparent;
     border-bottom: 0;
-    border-radius: 60px 60px 0 0;
+    border-radius: 60px 60px 12px 12px;
     font-size: 20px;
   }
   .lit .arch {

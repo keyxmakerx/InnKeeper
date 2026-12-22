@@ -98,6 +98,7 @@
     gap: 9px;
     min-height: 46px;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .at {
     min-width: 20px;

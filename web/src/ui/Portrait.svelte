@@ -28,17 +28,24 @@
     display: grid;
     flex: none;
     place-items: center;
+    position: relative;
     overflow: hidden;
-    border-radius: 999px 999px 4px 4px;
-    border-bottom: 4px solid var(--voice);
-    background: color-mix(in srgb, var(--voice) 22%, var(--panel));
-    color: var(--voice);
+    border-radius: 50% 50% var(--foot, 10px) var(--foot, 10px) / 46% 46% var(--foot, 10px) var(--foot, 10px);
+    background: linear-gradient(color-mix(in srgb, var(--voice) 7%, var(--panel)), color-mix(in srgb, var(--voice) 20%, var(--panel)));
+    color: color-mix(in srgb, var(--voice) 72%, var(--ink));
     font: 700 20px/1 var(--head);
+  }
+  /* Their colour rises from the floor and fades, under whatever the picture shows. */
+  .arch:has(img)::after {
+    content: "";
+    position: absolute;
+    inset: 58% 0 0;
+    background: linear-gradient(#0000, color-mix(in srgb, var(--voice) 82%, #0000));
   }
   .tiny {
     width: 30px;
     height: 32px;
-    border-bottom-width: 2px;
+    --foot: 5px;
     font-size: 15px;
   }
   .tiny + :global(.tiny) {
@@ -47,7 +54,7 @@
   .small {
     width: 40px;
     height: 44px;
-    border-bottom-width: 3px;
+    --foot: 7px;
   }
   .medium {
     width: 56px;
@@ -68,6 +75,7 @@
     width: 100%;
     height: 100%;
     object-position: 50% 0;
+    animation: fade 0.6s ease-out;
   }
   @media (max-width: 640px) {
     .large {

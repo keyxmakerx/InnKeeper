@@ -246,13 +246,17 @@
     gap: 4px;
     min-width: 0;
     padding: 4px;
-    border: 1.5px solid var(--edge);
-    border-radius: 9px;
-    background: var(--glass);
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    background: var(--field);
+    transition:
+      border-color var(--quick),
+      box-shadow var(--quick);
   }
   .box:has(textarea:focus) {
     border-color: var(--acc);
-    outline: 1.5px solid var(--acc);
+    outline: 1px solid var(--acc);
+    box-shadow: var(--ring);
   }
   .aside .box {
     border-style: dashed;
@@ -272,7 +276,7 @@
     gap: 3px;
     height: 44px;
     padding: 0 5px 0 3px;
-    border-radius: 5px;
+    border-radius: 12px;
   }
   .playing:hover {
     background: var(--soft);
@@ -298,8 +302,8 @@
     min-height: 32px;
     margin: 0 6px 0 4px;
     padding: 0 9px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
+    border: 1px solid var(--edge);
+    border-radius: 99px;
     color: var(--mut);
     font-size: 12px;
     font-weight: 700;
@@ -320,12 +324,15 @@
     place-items: center;
     width: 46px;
     height: 44px;
-    border-radius: 5px;
+    border-radius: 14px;
     background: var(--acc);
     color: var(--onacc);
   }
   .go:hover {
     background: color-mix(in srgb, var(--acc) 88%, var(--ink));
+  }
+  .go:active {
+    scale: 0.94;
   }
   .quiet,
   .quiet:hover {
@@ -345,17 +352,20 @@
     align-items: center;
     gap: 6px;
     min-height: 34px;
-    padding: 0 11px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
-    background: var(--glass);
+    padding: 0 14px;
+    border-radius: 99px;
+    background: var(--knob);
+    box-shadow: var(--low);
     color: var(--ink);
     font-size: 14px;
     font-weight: 600;
     white-space: nowrap;
   }
   .bar button:hover {
-    background: var(--panel);
+    background: var(--knob-over);
+  }
+  .bar button:active {
+    scale: 0.96;
   }
   .held {
     flex: 1;

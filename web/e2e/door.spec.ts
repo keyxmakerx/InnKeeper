@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { expectAccessible, open, sizes } from "./gallery/checks";
+import { expectAccessible, open, settled, sizes } from "./gallery/checks";
 
 test.use({
   baseURL: "http://localhost:8091",
@@ -15,6 +15,7 @@ const door = (page: Page, name: string) => page.getByRole("button", { name, exac
 /** Whether the picture changes within half a second. */
 async function moves(page: Page) {
   const shot = () => page.locator("canvas").screenshot({ animations: "allow" });
+  await settled(page); // the buttons on it
   const before = await shot();
   await page.waitForTimeout(500);
   return !before.equals(await shot());
