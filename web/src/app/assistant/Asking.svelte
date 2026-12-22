@@ -37,7 +37,7 @@
         you let it, it may read {stories.length > 1 ? "them and their chats" : "the story and its chat"}
         from now on, also to play.
       {:else if question.newReader}
-        It is or may be part of a story that {service} may not read. If you let it, that counts for
+        It may hold something from a story that {service} may not read. If you let it, that counts for
         this conversation.
       {:else}
         This conversation holds text that somebody else or an AI may have written, and such text can

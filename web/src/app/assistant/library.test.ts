@@ -154,7 +154,11 @@ test("published text is a stranger's: private things need a press after it, and 
 
   ai.moves = [{ draft: { kind: "character", name: "Wren", line: "A sailor." } }, "Here."];
   await talk.send("Make me one like that");
-  expect(talk.drafts.all[0]).toMatchObject({ careful: true, marked: false });
+  expect(talk.drafts.all[0]).toMatchObject({ careful: true, marked: false, borrowed: true });
+  const [draft] = talk.drafts.all;
+  await talk.drafts.keep(draft!, draft!.fields[1]!.id);
+  const item = await store.get(draft!.id);
+  expect(item).toMatchObject({ content: { summary: "A sailor.", drafted_from_private: true } });
 });
 
 test("it opens the library and an item it found, and nothing it made up", async () => {

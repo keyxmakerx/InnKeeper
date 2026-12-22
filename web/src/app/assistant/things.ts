@@ -154,13 +154,21 @@ export class Things {
    * Whether this service may be told anything of it. A story lists the services
    * that may read it. What stories are made of may go where one of those stories
    * may go, and what no story uses is free, as long as every story can be read.
+   * What was drafted from other things may hold words of a story, so it is free
+   * only for the service that `wrote` it.
    */
-  mayGoTo(thing: Thing, service: ServiceRef): boolean {
+  mayGoTo(thing: Thing, service: ServiceRef, wrote = false): boolean {
     const allows = ({ readers }: SavedRoleplay) => readers.some((one) => sameService(one, service));
     // One that is gone or no longer opens may have lost the permission since.
     if (thing.collection === "chat") return this.all.has(thing.id) && allows(thing.content);
     const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
-    return users.length === 0 ? !this.someUnread : users.some(allows);
+    if (users.length) return users.some(allows);
+    return !this.someUnread && (wrote || !this.isDrafted(thing));
+  }
+
+  private isDrafted(thing: Thing): boolean {
+    const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
+    return thing.content.drafted_from_private || (book?.content.drafted_from_private ?? false);
   }
 
   /**

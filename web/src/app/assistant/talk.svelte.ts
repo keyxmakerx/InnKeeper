@@ -2,6 +2,7 @@ import type { Accent } from "../../protocol/Accent";
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { FinishReason } from "../../protocol/FinishReason";
+import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import { accepts, AiError, type Chat, explain, readerOf, stream } from "../ai";
 import { type Choice, type ModelRef, type Models, sameModel } from "../ai/mine.svelte";
@@ -211,8 +212,13 @@ export class Talk {
     await this.send(`You may read “${thing.name}” now.`, ref);
   }
 
+  /** The person pressed an answer. The AI wrote it, so what they refused stays refused. */
+  press(answer: string): Promise<void> {
+    return this.send(answer, undefined, true);
+  }
+
   /** `ref` is something that the text is about. */
-  async send(text: string, ref?: string): Promise<void> {
+  async send(text: string, ref?: string, pressed = false): Promise<void> {
     const { choice } = this;
     const words = text.trim();
     if (!words || !choice || this.busy || this.closed) return;
@@ -223,7 +229,7 @@ export class Talk {
     this.add("person", words);
     this.add("assistant", "");
     const { desk } = this;
-    desk.begin();
+    if (!pressed) desk.begin();
     try {
       const where = await desk.where(this.options.screen());
       const about = ref ? `, the message is about ref ${ref}` : "";
@@ -291,7 +297,7 @@ export class Talk {
       spent += sizeOf([{ role: "assistant", content: text, tool_calls: calls }]);
       if (!calls.length) {
         if (!text.trim()) throw new NotAnswered("No words came back. Try again, or pick another AI.");
-        if (this.plain) await this.takeDrafts(text, desk);
+        if (this.plain) await this.takeDrafts(text, desk, service);
         signal.throwIfAborted();
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
@@ -307,11 +313,11 @@ export class Talk {
   }
 
   /** The parts of a draft go into it, and what was said stays. */
-  private async takeDrafts(text: string, desk: Desk): Promise<void> {
+  private async takeDrafts(text: string, desk: Desk, service: ServiceRef): Promise<void> {
     const { said, drafts } = readDrafts(text);
     let all = drafts.length > 0;
     for (const { kind, wanted } of drafts.slice(0, MOST_CALLS)) {
-      all = (await desk.draftInWords(kind, wanted)) && all;
+      all = (await desk.draftInWords(kind, wanted, service)) && all;
     }
     // One that could not be read stays on the screen as it was written.
     if (all && desk === this.desk) this.update(() => ({ text: said }));

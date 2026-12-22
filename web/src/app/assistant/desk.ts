@@ -205,16 +205,20 @@ export class Desk {
   private readonly opened = new Set<string>();
   /** Yes to things that are not a story counts for this conversation only. */
   private readonly allowed: { thing: string; service: ServiceRef }[] = [];
+  /** What a service has drafted here, it knows. */
+  private readonly wrote: { thing: string; service: ServiceRef }[] = [];
   /** What the person said no to since they last wrote. */
   private readonly refused = new Set<string>();
   /** What the AI has read a page of. */
   private readonly seen = new Set<string>();
   /** It holds text that somebody else may have written. Never false again. */
   private outside = false;
+  /** It holds something that others have published. Never false again. */
+  private published = false;
 
   constructor(private readonly options: DeskOptions) {}
 
-  /** The person wrote something. A no from before no longer counts. */
+  /** The person wrote something of their own. A no from before no longer counts. */
   begin(): void {
     this.refused.clear();
     this.options.published.expire();
@@ -284,7 +288,7 @@ export class Desk {
       case "open":
         return this.open(wanted);
       case "draft":
-        return this.draft(wanted);
+        return this.draft(wanted, service);
       case "offer":
         return this.offer(wanted);
       case "explain":
@@ -338,7 +342,7 @@ export class Desk {
     const told = all.slice(0, MOST_FOUND);
     showPublished(told);
     if (!told.length) return NOTHING;
-    this.outside = true;
+    this.outside = this.published = true;
     return {
       found: told.map((entry) => ({
         ref: this.itemRefOf(entry),
@@ -416,7 +420,7 @@ export class Desk {
   }
 
   /** Changes nothing. Only what the person then keeps is saved, by `Drafts`. */
-  private async draft(wanted: Record<string, unknown>): Promise<object> {
+  private async draft(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
     const { things, drafts } = this.options;
     await things.ready();
     const ref = typeof wanted.ref === "string" ? wanted.ref : "";
@@ -435,28 +439,36 @@ export class Desk {
       } else if (isNewKind(wanted.kind)) draft = drafts.begin(wanted.kind);
       else return problem("Give a ref, or the kind of something new.");
     }
-    return this.fill(draft, wanted);
+    return this.fill(draft, wanted, service);
   }
 
   /** From a model that cannot call tools. It is only told of what is new. */
-  async draftInWords(kind: string, wanted: Record<string, unknown>): Promise<boolean> {
+  async draftInWords(
+    kind: string,
+    wanted: Record<string, unknown>,
+    service: ServiceRef,
+  ): Promise<boolean> {
     const { drafts } = this.options;
     if (!isNewKind(kind) || typeof wanted.name !== "string") return false;
     await this.options.things.ready();
     const before = drafts.all.find((one) => one.isNew && one.kind === kind && one.title === wanted.name);
-    return "draft" in this.fill(before ?? drafts.begin(kind), wanted);
+    return "draft" in this.fill(before ?? drafts.begin(kind), wanted, service);
   }
 
-  private fill(draft: Draft, wanted: Record<string, unknown>): object {
+  private fill(draft: Draft, wanted: Record<string, unknown>, service: ServiceRef): object {
     const { things, drafts, showDraft } = this.options;
     const now = draft.exists ? things.get(draft.id) : { content: draft.start };
     if (!now) return problem("It is not there any more.");
     const { cast, unknown } = this.castOf(wanted.cast);
     const book = typeof wanted.book === "string" ? things.get(this.refs.get(wanted.book) ?? "") : undefined;
-    if (book?.collection === "lorebook" && !draft.exists) draft.book = book.id;
-    // Told of anything but the thing itself, a draft may hold some of that.
-    draft.marked ||= [...this.sources.keys()].some((id) => id !== draft.id);
+    if (book?.collection === "lorebook" && !draft.exists) draft.suggestBook(book.id);
+    // Told of anything but the thing itself, a draft may hold some of that. A
+    // story's page may hold some of its messages.
+    const isStory = draft.collection === "chat";
+    draft.marked ||= isStory || [...this.sources.keys()].some((id) => id !== draft.id);
+    draft.borrowed ||= this.published;
     draft.careful ||= this.outside;
+    this.wrote.push({ thing: draft.id, service });
     const problems = [...unknown, ...drafts.fill(draft, now.content, { ...wantedIn(wanted), cast })];
     if (!draft.fields.length) {
       drafts.drop(draft);
@@ -562,9 +574,10 @@ export class Desk {
   // Asking
 
   private mayGoTo(thing: Thing, service: ServiceRef): boolean {
+    const isIn = (list: readonly { thing: string; service: ServiceRef }[]) =>
+      list.some((one) => one.thing === thing.id && sameService(one.service, service));
     return (
-      this.options.things.mayGoTo(thing, service) ||
-      this.allowed.some((one) => one.thing === thing.id && sameService(one.service, service))
+      this.options.things.mayGoTo(thing, service, isIn(this.wrote)) || isIn(this.allowed)
     );
   }
 

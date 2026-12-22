@@ -68,8 +68,11 @@ export class Draft {
   careful = $state(false);
   /** The AI had been told of other things of the person's own. */
   marked = $state(false);
+  /** The AI had been told of things that others have published. */
+  borrowed = $state(false);
   /** The lorebook that new lore goes into. Null for a new one. */
   book = $state<string | null>(null);
+  private picked = false;
   /** The story that the person put it into from here. */
   joined = $state<string | null>(null);
   /** Why the last part was not saved. */
@@ -84,6 +87,15 @@ export class Draft {
     readonly start: Content,
   ) {
     this.exists = !this.isNew;
+  }
+
+  /** The person decides where it goes. */
+  pickBook(book: string | null): void {
+    this.picked = true;
+    this.book = book;
+  }
+  suggestBook(book: string): void {
+    if (!this.picked) this.book = book;
   }
 
   get isNew(): boolean {
@@ -159,7 +171,19 @@ export class Drafts {
       const at = fields.findIndex((other) => isSamePlace(other, one));
       // A kept part that is written again has its place in the record by now.
       const id = at >= 0 && fields[at]!.state !== "kept" ? fields[at]!.id : crypto.randomUUID();
-      const field: Field = { ...one, id, before };
+      const old = fields[at];
+      const isTheirs = old?.own && !old.state;
+      const field: Field = isTheirs
+        ? {
+            ...one,
+            ...(one.target ? {} : { reader: old.reader }),
+            id,
+            before,
+            text: old.text,
+            own: true,
+            ...(one.text === old.text ? {} : { again: one.text }),
+          }
+        : { ...one, id, before };
       if (at >= 0) fields[at] = field;
       else if (fields.length < MOST_FIELDS) fields.push(field);
       else problems.push(`${labelOf(one)} is one too many.`);
@@ -197,6 +221,9 @@ export class Drafts {
           text: text.trim(),
           reader: there?.reader ?? readerFor(draft.collection, reader),
           ...(there ? { target: there.id } : {}),
+          ...(!there && "sections" in now && now.sections.some((one) => isSame(one.title, title))
+            ? { twin: true }
+            : {}),
         });
       }
     }
@@ -225,11 +252,18 @@ export class Drafts {
     const field = draft.fields.find((one) => one.id === id);
     if (field?.what === "cast") {
       draft.problem = "To change who is in it, throw this away and ask for others.";
-    } else this.set(draft, id, (one) => (one.state ? one : { ...one, text }));
+    } else this.set(draft, id, (one) =>
+      one.state || one.text === text ? one : { ...one, text, own: true },
+    );
   }
 
+  /** If the AI wrote it again in the meantime, that one is next to decide. */
   throwAway(draft: Draft, id: string): void {
-    this.set(draft, id, (one) => (one.state ? one : { ...one, state: "gone" }));
+    this.set(draft, id, (one) => {
+      if (one.state) return one;
+      const { again, own: _, ...rest } = one;
+      return again === undefined ? { ...one, state: "gone" } : { ...rest, text: again };
+    });
   }
 
   async keep(draft: Draft, id: string): Promise<void> {
@@ -291,7 +325,7 @@ export class Drafts {
       try {
         now = await this.read(draft);
         const changed = change(now);
-        const content = draft.marked ? mark(changed) : changed;
+        const content = draft.marked || draft.borrowed ? mark(changed) : changed;
         check(draft.collection, content);
         await this.write(draft, content);
       } catch (error) {

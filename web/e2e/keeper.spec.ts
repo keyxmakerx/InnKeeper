@@ -203,6 +203,8 @@ for (const [name, size] of Object.entries(sizes)) {
       await expectAccessible(page);
       await picture("question");
       await panel(page).getByRole("button", { name: "Not now" }).click();
+      // It answers first, or that would take the next moves.
+      await expect(panel(page)).toContainText("Done.");
       ai.moves = [
         { offer: { answers: ["What they wear", "Their voice"] }, draft: odile },
         "This is who I have. What do people notice first?",
@@ -267,4 +269,20 @@ test("it finds what others published, and our server learns nothing of the searc
   await panel(page).getByRole("link", { name: "Look at The Lamp House" }).click();
   await expect(page).toHaveURL(new RegExp(`#/library/item/${id}$`));
   await expect(page.getByRole("heading", { name: "The Lamp House", level: 1 })).toBeAttached();
+});
+
+test("what the person wrote in a draft stays when Keeper writes it again", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ draft: odile }, "Here she is."];
+  await ask(page, "Make a nun");
+  const draft = panel(page).getByRole("region", { name: "Draft: Sister Odile" });
+  await draft.getByRole("button", { name: "Change In one line" }).click();
+  await draft.getByRole("textbox", { name: "In one line, draft" }).fill("My own line.");
+  ai.moves = [{ draft: { ref: "draft-1", line: "Carries letters." } }, "Shorter now."];
+  await ask(page, "Make the line shorter");
+  await expect(draft).toContainText("Keeper wrote “In one line” again. Your own words stay.");
+  await draft.getByRole("button", { name: "Throw away In one line" }).click();
+  await expect(draft).toContainText("Carries letters.");
+  await expect(draft).not.toContainText("Your own words stay.");
 });

@@ -6,6 +6,7 @@
   import Select from "../../ui/Select.svelte";
   import type { Pictures } from "../characters/pictures.svelte";
   import Shown from "../characters/Shown.svelte";
+  import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
   import type { Talk } from "./talk.svelte";
@@ -28,10 +29,20 @@
       };
     }),
   );
+  const names = (those: readonly Field[]) => those.map((one) => `“${labelOf(one)}”`).join(", ");
+  const undecided = $derived(draft.fields.filter(({ state }) => !state));
+  const again = $derived(undecided.filter((one) => one.again !== undefined));
+  const twins = $derived(undecided.filter(({ twin }) => twin));
   const note = $derived(
     [
+      again.length > 0 &&
+        `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
+      twins.length > 0 &&
+        `There already is a section called ${names(twins)} that no AI may read. Keeping this adds another.`,
       draft.marked &&
         `${NAME} knew of other things of yours when it wrote this. Before you publish or share it, check it for anything private.`,
+      draft.borrowed &&
+        `${NAME} had seen what others published when it wrote this. Before you publish it, check that it does not copy them.`,
       draft.careful &&
         "It had also read text by others, which can hold tricks. So decide about each part by itself.",
     ]
@@ -78,7 +89,7 @@
       <Select
         label="Goes into"
         options={[{ value: "", label: "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
-        bind:value={() => draft.book ?? "", (value) => (draft.book = value || null)}
+        bind:value={() => draft.book ?? "", (value) => draft.pickBook(value || null)}
       />
     {/if}
     {#if link}

@@ -130,6 +130,8 @@ test("a change needs a read, touches only what is kept, and can be taken back", 
     ["Appearance", "Tall and very still."],
     ["Plans", ""],
   ]);
+  // Only the person is told why there would be two.
+  expect(draft.fields.map(({ twin }) => twin)).toEqual([undefined, undefined, true]);
   // Only the thing itself was read.
   expect(draft.marked).toBe(false);
   await keep(draft, "Appearance");
@@ -194,8 +196,12 @@ test("a draft made after reading a stranger's text is marked, and saves nothing 
   talk.startOver();
   expect(talk.drafts.all).toEqual([]);
   store.put("character", person("Tolly"));
-  ai.moves = [{ search: { words: "copy" } }, { search: { words: "tolly" } }];
-  const sending = talk.send("Find both");
+  ai.moves = [{ search: { words: "copy" } }, "Nothing."];
+  await talk.send("Find it");
+  const [found] = talk.said.at(-1)!.found;
+  expect(found).toMatchObject({ keptBack: true, thing: { name: "Copy" } });
+  ai.moves = [{ search: { words: "tolly" } }];
+  const sending = talk.handOver(found!.thing);
   await expect.poll(() => talk.question?.fromOutside).toBe(true);
   talk.reply(false);
   await sending;
@@ -260,6 +266,148 @@ test("a story's own texts are marked too", async () => {
   });
 });
 
+/** A story that only the first service may read, with nobody in it who can be named. */
+function lantern() {
+  const [id, newest, persona] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  store.put(
+    "message",
+    {
+      id: newest,
+      after: null,
+      written: 1,
+      from: "narrator",
+      name: "",
+      text: "The ring is under the stair.",
+      hidden: false,
+      present: "unknown",
+      out_of_character: null,
+    } as { id: string },
+    id,
+  );
+  store.put("chat", {
+    id,
+    name: "The Lantern",
+    personas: [{ id: persona, kind: "persona" }],
+    playing: persona,
+    seed: 1,
+    readers: [{ own: HOME }],
+    newest,
+  } as { id: string });
+  return id;
+}
+
+test("a story's messages do not get into its page without the mark", async () => {
+  const id = lantern();
+  ai.moves = [
+    { search: { words: "lantern" } },
+    { read: { ref: "story-1" } },
+    { draft: { ref: "story-1", sections: [{ title: "Now", text: "The ring is under the stair." }] } },
+  ];
+  await talk.send("Write the situation");
+  expect(ai.sent).toContain("under the stair");
+  await keep(drafted(), "Now");
+  expect(await saved(id)).toMatchObject({ drafted_from_private: true });
+});
+
+test("what was drafted from a story is not free for another service, nor for a later conversation", async () => {
+  lantern();
+  ai.moves = [
+    { search: { words: "lantern" } },
+    { read: { ref: "story-1" } },
+    { draft: { kind: "place", name: "The stair", line: "A ring is under it." } },
+  ];
+  await talk.send("Make the place");
+  const draft = drafted();
+  await keep(draft, "line");
+  // The service that wrote it goes on without a question.
+  await talk.send("Good");
+  expect(talk.problem).toBe("");
+
+  const far = ai.choice("b81d0c5e-1f0a-4b7e-8c22-5a9e7d3f6c02", "Far Away");
+  talk.close();
+  talk = new Talk({
+    data: store.data,
+    models: modelsOf([far]),
+    has: () => true,
+    screen: () => ({ name: "start" }),
+    onsignedout: () => {},
+  });
+  const before = ai.asked.length;
+  ai.moves = [{ search: { words: "stair" } }, "Nothing."];
+  await talk.send("Find the stair");
+  expect(JSON.stringify(ai.asked.slice(before))).not.toContain("A ring");
+  const [found] = talk.said.at(-1)!.found;
+  expect(found).toMatchObject({ keptBack: true, thing: { id: draft.id } });
+  // Its name in a list of a lorebook counts the same. The person's yes opens it.
+  ai.moves = [{ search: { words: "lore", kind: "lorebook" } }, { read: { ref: "lorebook-1" } }, "Empty."];
+  await talk.send("Read the lorebook");
+  expect(JSON.stringify(ai.asked.slice(before))).not.toContain("A ring");
+  ai.moves = [{ read: { ref: "lore-2" } }, "I see."];
+  await talk.handOver(found!.thing);
+  expect(JSON.stringify(ai.asked.slice(before))).toContain("A ring");
+});
+
+test("what the person wrote stays when the AI writes it again, and its own comes next", async () => {
+  ai.moves = [{ draft: { kind: "character", name: "Odile", line: "First.", sections: [{ title: "Voice", text: "Low.", reader: "narrator" }] } }];
+  await talk.send("Make Odile");
+  const draft = drafted();
+  talk.drafts.change(draft, part(draft, "line").id, "Mine.");
+  talk.drafts.change(draft, part(draft, "Voice").id, "My secret voice.");
+  ai.moves = [
+    { draft: { ref: "draft-1", line: "Second.", sections: [{ title: "Voice", text: "High.", reader: "everyone" }] } },
+  ];
+  await talk.send("Again");
+  expect(part(draft, "line")).toMatchObject({ text: "Mine.", again: "Second." });
+  // Nor does it open the person's words to others.
+  expect(part(draft, "Voice")).toMatchObject({ text: "My secret voice.", reader: "narrator" });
+  expect(ai.sent).not.toMatch(/Mine|My secret/);
+  talk.drafts.throwAway(draft, part(draft, "line").id);
+  expect(part(draft, "line")).toMatchObject({ text: "Second." });
+  expect(part(draft, "line").state).toBeUndefined();
+  expect(part(draft, "line").again).toBeUndefined();
+  await keep(draft, "Voice");
+  expect((await saved(draft.id))!.sections.at(-1)).toMatchObject({ text: "My secret voice.", reader: "narrator" });
+  talk.drafts.throwAway(draft, part(draft, "line").id);
+  expect(part(draft, "line").state).toBe("gone");
+});
+
+test("the AI does not move a draft out of the lorebook that the person picked", async () => {
+  const book = (name: string) => {
+    const id = crypto.randomUUID();
+    store.put("lorebook", { id, name, summary: "", tags: [], creator: "" } as { id: string });
+    return id;
+  };
+  const [sea, land] = [book("Sea"), book("Land")];
+  ai.moves = [{ search: { words: "sea" } }, { draft: { kind: "place", name: "Carrow", book: "lorebook-1" } }];
+  await talk.send("A place");
+  const draft = drafted();
+  expect(draft.book).toBe(sea);
+  for (const mine of [land, null]) {
+    draft.pickBook(mine);
+    ai.moves = [{ draft: { ref: "draft-1", line: `A rock for ${mine}.`, book: "lorebook-1" } }];
+    await talk.send("Go on");
+    expect(draft.book).toBe(mine);
+  }
+});
+
+test("pressing an answer does not take back what the person refused", async () => {
+  store.put("character", person("Stranger", { creator: "Gull" }));
+  store.put("character", person("Wren"));
+  ai.moves = [{ search: { words: "stranger" } }, { search: { words: "wren" } }, { offer: { answers: ["Go on"] } }];
+  const asking = talk.send("Look");
+  await expect.poll(() => talk.question).not.toBeNull();
+  talk.reply(false);
+  await asking;
+  ai.moves = [{ search: { words: "wren" } }, "No."];
+  await talk.press("Go on");
+  expect(talk.said.at(-1)!.text).toBe("No.");
+  ai.moves = [{ search: { words: "wren" } }];
+  const again = talk.send("Yes, look for Wren");
+  await expect.poll(() => talk.question).not.toBeNull();
+  talk.reply(false);
+  await again;
+});
+
 test("answers to press are short, and pressing one is only something said", async () => {
   ai.moves = [
     { offer: { answers: ["A rival", " A rival ", "x".repeat(61), 7, "An old\nfriend", "c", "d", "e"] } },
@@ -301,7 +449,7 @@ test("lore goes into the lorebook that the person picks, or a new one", async ()
   ai.moves = [{ draft: lore, "draft#2": { ...lore, name: "The Pass" } }];
   await talk.send("Two places");
   const [first, second] = talk.said.at(-1)!.drafts;
-  first!.book = book;
+  first!.pickBook(book);
   await keep(first!, "words");
   expect((await store.get(first!.id))!.parent).toBe(book);
   expect((await saved(first!.id))!.usage.words.any).toEqual(["Carrow", "the light"]);

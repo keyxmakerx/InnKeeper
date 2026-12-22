@@ -33,6 +33,12 @@ export interface Field {
   /** Who joins the cast. `text` has their names. */
   people?: readonly string[];
   state?: "kept" | "gone";
+  /** The person changed the text. */
+  own?: boolean;
+  /** What the AI wrote after that. Theirs stays until they throw it away. */
+  again?: string;
+  /** A section that no AI may read has the same title. Only the person is told. */
+  twin?: boolean;
 }
 
 /** Why a part of a draft was not saved. */

@@ -75,7 +75,7 @@
         {#if one.answers.length && one === talk.said.at(-1) && !talk.busy}
           <div class="ideas" role="group" aria-label="Answers to choose from">
             {#each one.answers as answer (answer)}
-              <Button small onclick={() => talk.send(answer)}><Shown text={answer} /></Button>
+              <Button small onclick={() => talk.press(answer)}><Shown text={answer} /></Button>
             {/each}
           </div>
         {/if}
