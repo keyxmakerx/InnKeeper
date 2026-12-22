@@ -73,9 +73,6 @@
     gap: 6px;
     max-width: 100%;
   }
-  .two .stamp {
-    min-width: 0;
-  }
   .stamp {
     position: relative;
     display: flex;
@@ -102,6 +99,19 @@
     height: 4px;
     border-radius: 50%;
     background: currentColor;
+  }
+  /* Next to each other each stays on one line, and what is too long is cut. */
+  .two .stamp {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .two span:not(.unseen) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .two :global(svg) {
+    flex: none;
   }
   form {
     display: grid;

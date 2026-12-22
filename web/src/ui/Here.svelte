@@ -1,66 +1,75 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
+  import type { Speaker } from "./cast";
   import Icon from "./Icon.svelte";
-  import type { MapTheme } from "./map-themes";
-  import type { MapPerson, MapPlace, Scenery, Spot, Way } from "./map";
+  import type { MapPerson, MapPlace } from "./map";
   import Portrait from "./Portrait.svelte";
-  import StoryMap from "./StoryMap.svelte";
 
   type Props = {
-    places: readonly MapPlace[];
-    ways: readonly Way[];
+    /** Where the persona is. */
+    here: MapPlace;
+    /** Where that lies, such as "In the Lantern Inn". */
+    lies?: string;
+    /** Who is in the scene with the persona. */
+    company: readonly Speaker[];
+    /** Who is on the way here, as far as the persona knows. */
+    coming: readonly MapPerson[];
+    /** Everybody on this map, for saying who is where one can go. */
     people: readonly MapPerson[];
-    scenery?: readonly Scenery[];
-    moved?: Readonly<Record<string, Spot>>;
-    look?: "drawn" | "solid" | "picture";
-    src?: string;
-    theme?: MapTheme;
+    near: readonly MapPlace[];
+    /** The way out of a map that lies in a place of another one. */
+    out?: Pick<MapPlace, "id" | "name">;
+    /** A small piece of the map, with nothing to press. */
+    map: Snippet;
     onmap: () => void;
-    ongo: (place: MapPlace) => void;
+    ongo: (place: Pick<MapPlace, "id" | "name">) => void;
     /** Corrects where the story is. */
     onwrong?: () => void;
   };
 
-  let { places, ways, people, scenery, moved, look, src, theme, onmap, ongo, onwrong }: Props = $props();
-  const self = $derived(people.find((one) => one.self));
-  const here = $derived(places.find((one) => one.id === self?.place));
-  const near = $derived(places.filter((one) => ways.some(([a, b]) => (a === here?.id && b === one.id) || (b === here?.id && a === one.id))));
-  const around = $derived(people.filter((one) => !one.self && one.place === here?.id && !one.heading && !one.seen && !one.said));
-  const coming = $derived(people.filter((one) => one.heading?.to === here?.id));
-  const at = (place: string) => people.filter((one) => one.place === place && !one.heading);
+  let { here, lies, company, coming, people, near, out, map, onmap, ongo, onwrong }: Props = $props();
+  const at = (place: string) => people.filter((one) => one.place === place && !one.heading && !one.self);
 </script>
 
 <!-- Where the persona is, in a `Dialog` that a tap on the place opens. -->
-{#if here}
-  <h3>{here.name}</h3>
-  <div class="peek"><StoryMap {places} {ways} {people} {scenery} {moved} {look} {src} {theme} peek /></div>
-  {#if here.text}<p>{here.text}</p>{/if}
-  {#if around.length || coming.length}
-    <ul class="who" aria-label="Who is here">
-      {#each around as one (one.id)}<li><Portrait name={one.name} src={one.src} accent={one.accent} size="small" /><span><b>{one.name}</b>Here</span></li>{/each}
-      {#each coming as one (one.id)}<li><Portrait name={one.name} src={one.src} accent={one.accent} size="small" /><span><b>{one.name}</b>On the way here</span></li>{/each}
-    </ul>
-  {/if}
-  {#if near.length}
-    <h4>From here you can go to</h4>
-    <ul class="near">
-      {#each near as place (place.id)}
-        <li>
-          <button type="button" onclick={() => ongo(place)}>
-            <span class="words"><b>{place.name}</b>
-              {#each at(place.id) as one (one.id)}<span>{one.name} {one.said ? "is said to be there" : one.seen ? `was there, ${one.seen}` : "is there"}</span>{/each}
-            </span>
-            <Icon name="next" size={18} />
-          </button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  <div class="do">
-    <Button icon="map" onclick={onmap}>Whole map</Button>
-    {#if onwrong}<Button onclick={onwrong}>We are somewhere else</Button>{/if}
-  </div>
+<h3>{here.name}</h3>
+{#if lies}<p class="lies">{lies}</p>{/if}
+<div class="peek">{@render map()}</div>
+{#if here.text}<p>{here.text}</p>{:else}<p class="lies">No description yet.</p>{/if}
+{#if company.length || coming.length}
+  <ul class="who" aria-label="Who is here">
+    {#each company as one (one.id)}<li><Portrait name={one.name} src={one.src} accent={one.accent} size="small" /><span><b>{one.name}</b>Here</span></li>{/each}
+    {#each coming as one (one.id)}<li><Portrait name={one.name} src={one.src} accent={one.accent} size="small" /><span><b>{one.name}</b>On the way here</span></li>{/each}
+  </ul>
 {/if}
+{#if near.length || out}
+  <h4>From here you can go to</h4>
+  <ul class="near">
+    {#each near as place (place.id)}
+      <li>
+        <button type="button" onclick={() => ongo(place)}>
+          <span class="words"><b>{place.name}</b>
+            {#each at(place.id) as one (one.id)}<span>{one.name} {one.said ? "is said to be there" : one.seen !== undefined ? `was there${one.seen ? `, ${one.seen}` : ""}` : "is there"}</span>{/each}
+          </span>
+          <Icon name="next" size={18} />
+        </button>
+      </li>
+    {/each}
+    {#if out}
+      <li>
+        <button type="button" onclick={() => ongo(out)}>
+          <span class="words"><b>Out to {out.name}</b></span>
+          <Icon name="door" size={18} />
+        </button>
+      </li>
+    {/if}
+  </ul>
+{/if}
+<div class="do">
+  <Button icon="map" onclick={onmap}>Whole map</Button>
+  {#if onwrong}<Button onclick={onwrong}>We are somewhere else</Button>{/if}
+</div>
 
 <style>
   h3 {
@@ -69,6 +78,10 @@
   h4 {
     margin: 18px 0 4px;
     font: 600 15px/1.3 var(--ui);
+  }
+  .lies {
+    color: var(--mut);
+    font-size: 15px;
   }
   .peek {
     height: 210px;

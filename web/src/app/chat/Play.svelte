@@ -9,6 +9,7 @@
   import { outside, type Speaker as Shown } from "../../ui/cast";
   import Compose from "../../ui/Compose.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import GoingTo from "../../ui/GoingTo.svelte";
   import Message from "../../ui/Message.svelte";
   import Ledger from "../../ui/Ledger.svelte";
   import LedgerNews from "../../ui/LedgerNews.svelte";
@@ -33,6 +34,9 @@
   import AllowReader from "./AllowReader.svelte";
   import ChooseModel from "./ChooseModel.svelte";
   import DeleteMessage from "./DeleteMessage.svelte";
+  import HereSheet from "./HereSheet.svelte";
+  import { journey } from "./journey.svelte";
+  import LeaveBehind from "./LeaveBehind.svelte";
   import MemoryScreen from "../memory/MemoryScreen.svelte";
   import { YOU } from "./ledger.svelte";
   import { markText } from "./marks";
@@ -42,6 +46,7 @@
   import PictureOfMessage from "./PictureOfMessage.svelte";
   import Personas from "./Personas.svelte";
   import { Pictures } from "./pictures.svelte";
+  import { inOneLine, type Passing, placeInWords } from "./places.svelte";
   import { Playing } from "./playing.svelte";
   import { isDeleted, isPerson, speakerId } from "./story.svelte";
   import Nudges from "./Nudges.svelte";
@@ -50,8 +55,13 @@
   import StorySettings from "./StorySettings.svelte";
   import { turnsOf, whyEnded } from "./turns";
 
-  type Props = { data: Data; story: string };
-  let { data, story: id }: Props = $props();
+  type Props = {
+    data: Data;
+    story: string;
+    /** The page of its map lies over it. The reply being written goes on. */
+    under?: boolean;
+  };
+  let { data, story: id, under = false }: Props = $props();
 
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
@@ -66,7 +76,7 @@
         tuningOf: (model) => models.tuningOf(model),
       }),
   );
-  const { story, ledger, memory } = playing;
+  const { story, ledger, memory, places } = playing;
 
   const opened = playing.open();
   let problem = $state.raw(untrack(() => data.problem));
@@ -98,6 +108,9 @@
   let remembering = $state(false);
   let nudging = $state(false);
   let deleting = $state.raw<SavedMessage>();
+  let hereOpen = $state(false);
+  /** The move that somebody was not meant to come along with. */
+  let leaving = $state.raw<Extract<Passing, { what: "moved" }>>();
   /** The message whose picture is shown or made. */
   let pictured = $state<string>();
   const picturing = $derived(pictured === undefined ? undefined : story.find(pictured));
@@ -106,6 +119,9 @@
   // Nobody can cut in on what they cannot see.
   $effect(() => {
     playing.covered =
+      under ||
+      hereOpen ||
+      leaving !== undefined ||
       bringing ||
       everybody ||
       settings ||
@@ -185,8 +201,10 @@
       .map(({ piece }) => shown({ character: piece })),
   );
   $effect(() => {
-    const ids = bringing || everybody ? (saved?.cast ?? []).map(({ piece }) => piece) : story.stage;
-    pictures.want([saved?.picture, ...ids.map((one) => story.pieces.get(one)?.picture)]);
+    const all = bringing || everybody || hereOpen;
+    const ids = all ? (saved?.cast ?? []).map(({ piece }) => piece) : story.stage;
+    const own = hereOpen ? [story.persona?.picture] : [];
+    pictures.want([saved?.picture, ...own, ...ids.map((one) => story.pieces.get(one)?.picture)]);
   });
 
   // The reply being written stands at the end until it is saved under its id.
@@ -290,6 +308,31 @@
     where = undefined;
     void playing.send(aside ? readerOf(picked ?? usual) : undefined);
   }
+  /** Puts it in the message box. The scene moves once that is sent. */
+  function goTo(place: string) {
+    aside = false;
+    where = undefined;
+    playing.draft = places.goTo(place, playing.draft);
+  }
+  $effect(() => {
+    // Nothing may lie over the page of the map.
+    if (under) hereOpen = settings = false;
+  });
+  $effect(() => {
+    if (under || story.state !== "open") return;
+    const place = journey.take(id);
+    if (place) untrack(() => goTo(place));
+  });
+  const nameIn = (piece: string) => story.nameOf({ character: piece });
+  const passed = (one: Passing): string => {
+    if (one.what === "came") return `${nameIn(one.who)} is here.`;
+    if (one.what === "left") {
+      return `${nameIn(one.who)} leaves${one.to ? ` for ${placeInWords(one.to)}` : ""}.`;
+    }
+    const names = places.company.map(nameIn);
+    const others = names.length ? `, with ${inOneLine(names)}` : "";
+    return `You are at ${placeInWords(one.place)} now${others}.`;
+  };
   function talk() {
     where = undefined;
     playing.talk();
@@ -313,7 +356,11 @@
 </script>
 
 {#snippet place()}
-  <Stamp {...story.stamp!} onchange={(stamp) => story.correctStamp(stamp)} />
+  <Stamp
+    {...story.stamp!}
+    onchange={(stamp) => story.correctStamp(stamp)}
+    onplace={places.on && places.map.maps.state !== "opening" ? () => (hereOpen = true) : undefined}
+  />
 {/snippet}
 
 {#snippet menu()}
@@ -358,6 +405,22 @@
       action={{ label: "Undo", onclick: () => (playing.push = undefined) }}
     />
   {/if}
+  {#each places.news as one (one)}
+    {#if one.what === "moved"}
+      <StoryNote
+        text={passed(one)}
+        action={places.couldStay(one).length > 0
+          ? { label: "Leave somebody behind", onclick: () => (leaving = one) }
+          : undefined}
+        also={{ label: "That’s wrong", onclick: () => void places.notMoved(one) }}
+      />
+    {:else}
+      <StoryNote
+        text={passed(one)}
+        action={{ label: "Not yet", onclick: () => void places.notYet(one) }}
+      />
+    {/if}
+  {/each}
   {#if ledger.news.length > 0}
     <LedgerNews
       news={ledger.news.map(({ text }) => text)}
@@ -473,6 +536,18 @@
       from={asked.from}
       to={{ ...shown({ persona: asked.id }) }}
       onanswer={() => void story.trySave([], (now) => playAs(now, asked.id))}
+    />
+  {/if}
+  {#if places.going && !aside}
+    {const { place, stays } = $derived(places.going)}
+    <GoingTo
+      place={placeInWords(place)}
+      people={places.company.map((one) => ({
+        ...shown({ character: one }),
+        comes: !stays.includes(one),
+      }))}
+      onchange={(who, comes) => places.take(who, comes)}
+      onstay={() => (playing.draft = places.stay(playing.draft))}
     />
   {/if}
   <Compose
@@ -689,6 +764,13 @@
   />
 {/if}
 <Nudges {playing} bind:open={nudging} />
+<HereSheet
+  {playing}
+  bind:open={hereOpen}
+  face={(piece) => shown(piece === saved?.playing ? { persona: piece } : { character: piece })}
+  ongo={goTo}
+/>
+<LeaveBehind {places} bind:move={leaving} face={(piece) => shown({ character: piece })} />
 <Dialog title="Ledger" wide bind:open={keeping} onclose={() => ledger.looked()}>
   {#if keeping}
     {#if ledger.asking}

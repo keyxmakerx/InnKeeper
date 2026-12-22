@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Frame from "../../ui/Frame.svelte";
   import type { NavItem } from "../../ui/nav";
@@ -80,6 +80,9 @@
   onDestroy(clearToast);
 
   let screen = $state.raw(screenAt(location.hash));
+  /** The story that is being played, also while its map lies over it. A reply goes on
+   * being written there, and the way back leads to the same spot. */
+  let played = $state(untrack(() => (screen.name === "play" ? screen.story : undefined)));
 
   const items: NavItem[] = [
     { id: "start", label: "Stories", icon: "stories", href: address.start },
@@ -126,6 +129,8 @@
 
   async function moved() {
     screen = screenAt(location.hash);
+    const isOver = screen.name === "map" && screen.story === played;
+    if (!isOver) played = screen.name === "play" ? screen.story : undefined;
     // A link that was just followed has left the address empty.
     if (location.hash) putAside();
     await tick();
@@ -180,12 +185,19 @@
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}
     {#key screen.scene}<Begin {...inside} scene={screen.scene} />{/key}
-  {:else if screen.name === "play" && Play}
-    {#key screen.story}<Play {...inside} story={screen.story} />{/key}
   {:else if screen.name === "write" && Write}
     {#key screen.story}<Write {...inside} story={screen.story} piece={screen.piece} />{/key}
-  {:else if screen.name === "map" && StoryMap}
-    {#key screen.story}<StoryMap {...inside} story={screen.story} />{/key}
+  {:else if (screen.name === "play" || screen.name === "map") && Play && StoryMap}
+    {#if played}
+      {#key played}
+        <div class="played" hidden={screen.name === "map"}>
+          <Play {...inside} story={played} under={screen.name === "map"} />
+        </div>
+      {/key}
+    {/if}
+    {#if screen.name === "map"}
+      {#key screen.story}<StoryMap {...inside} story={screen.story} />{/key}
+    {/if}
   {:else}
     <div class="missing">
       <h1>Nothing here</h1>
@@ -202,6 +214,9 @@
   }
   .notices > :global(*) {
     margin-bottom: 22px;
+  }
+  .played:not([hidden]) {
+    display: contents;
   }
   .missing {
     display: grid;

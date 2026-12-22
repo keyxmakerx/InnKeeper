@@ -40,6 +40,7 @@ import { isAtHome, quiet } from "./athome";
 import { type Look, StoryDirector } from "./director.svelte";
 import { StoryLedger } from "./ledger.svelte";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
+import { StoryPlaces } from "./places.svelte";
 import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
@@ -204,6 +205,7 @@ export class Playing {
   readonly ledger: StoryLedger;
   readonly memory: StoryMemory;
   readonly director: StoryDirector;
+  readonly places: StoryPlaces;
   /** The message box. Kept here so that closing takes it off the screen too. */
   draft = $state("");
   writing = $state<Writing>();
@@ -255,15 +257,22 @@ export class Playing {
     const models = () => options.models().map((model) => asTuned(model, this.tuningOf(model)));
     const busy = () => this.stretch !== undefined && this.isOneAtATime;
     const background = { story: this.story, models, fallback, stream: this.stream, busy };
-    this.ledger = new StoryLedger(background);
+    this.ledger = new StoryLedger({
+      ...background,
+      map: () => this.places.forLedger,
+      onsetout: (headings) => this.places.setOut(headings),
+    });
     this.memory = new StoryMemory({ ...background, data: options.data });
+    const { data, id } = options;
+    const { story, memory } = this;
+    this.places = new StoryPlaces({ data, id, story, memory, ledger: () => this.ledger });
     const deciders = options.deciders ?? (() => []);
     this.director = new StoryDirector({ story: this.story, deciders, decide: options.decide ?? decide });
   }
 
   async open(): Promise<void> {
     await this.story.open();
-    await this.memory.open();
+    await Promise.all([this.memory.open(), this.places.open()]);
   }
 
   close(): void {
@@ -277,6 +286,7 @@ export class Playing {
     this.ledger.close();
     this.memory.close();
     this.director.close();
+    this.places.close();
     this.clear();
     this.writing = this.soon = this.chosen = this.push = undefined;
     this.draft = "";
@@ -342,15 +352,25 @@ export class Playing {
     // Only here, at the moment of sending. Elsewhere these are ordinary signs.
     const marked = typedOutOfCharacter(typed);
     const reader = aside ?? (marked === undefined ? undefined : story.usualReader);
+    // Nobody goes anywhere by what is said about the story.
+    const going = reader === undefined && this.places.on ? this.places.going : undefined;
+    const trip = going && this.places.arrive(going);
     const message = story.message({
+      ...trip?.message,
       from: { persona: story.saved.playing },
       name: story.persona?.name ?? "",
       text: marked ?? typed.trim(),
       out_of_character: reader === undefined ? null : { reader, standing: false },
     });
     this.clear();
-    const saved = await story.trySave([message], (now) => ({ ...now, newest: message.id }));
+    const saved = await story.trySave([message], (now) => ({
+      ...(trip?.change(now) ?? now),
+      newest: message.id,
+    }));
     if (!saved) return;
+    this.places.news = [];
+    if (going) this.places.going = undefined;
+    await this.places.follow(message, true);
     // Words added while it was being saved stay.
     this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
     this.look(new Stretch(null, null), newSeed());
@@ -411,6 +431,7 @@ export class Playing {
     const { ended } = this;
     if (!ended || this.stretch) return;
     this.clear();
+    this.places.news = [];
     this.chosen = undefined;
     await this.story.rewind(ended.from);
   }
@@ -464,6 +485,7 @@ export class Playing {
 
   private async leave(): Promise<void> {
     await this.halt();
+    this.places.news = [];
     this.clear();
     this.chosen = undefined;
   }
@@ -952,6 +974,8 @@ export class Playing {
           after,
         );
         await save([message], (now) => ({ ...onStage(now, then), newest: id }));
+        // Whoever is where the scene goes hears what comes next.
+        await this.places.follow(message);
       }
       if (problem) throw problem;
       if (stopping.signal.aborted) return "stop";

@@ -17,6 +17,7 @@
   import TextField from "../../ui/TextField.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
   import { Pictures } from "../characters/pictures.svelte";
+  import { journey } from "../chat/journey.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
@@ -358,6 +359,12 @@
                 }
               : undefined}
             onkeep={maps.canChange ? makePiece : undefined}
+            ongo={maps.changing
+              ? undefined
+              : ({ name }) => {
+                  journey.begin(id, name);
+                  location.hash = address.play(id);
+                }}
             onwrite={(place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
           >
             {#snippet beside(id)}

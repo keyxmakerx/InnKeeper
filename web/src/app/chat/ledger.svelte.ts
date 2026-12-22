@@ -1,5 +1,6 @@
 import { roomForModel } from "../../engine";
 import { forLedger, RoleplayLedger } from "../../engine/ledger";
+import type { LedgerMap } from "../../engine/types/LedgerMap";
 import type { LedgerPerson } from "../../engine/types/LedgerPerson";
 import type { LedgerReader } from "../../engine/types/LedgerReader";
 import type { Noted } from "../../engine/types/Noted";
@@ -17,6 +18,7 @@ import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } fr
 import { AiError, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
+import type { Heading } from "./places.svelte";
 import type { Story } from "./story.svelte";
 
 /** The most of a model's context that one request about the Ledger fills. */
@@ -71,6 +73,10 @@ interface Options {
   stream: typeof stream;
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
+  /** Where the places of the story lie. The same object while nothing changes. */
+  map?: () => LedgerMap | null;
+  /** Somebody sets out for another place. */
+  onsetout?: (headings: readonly Heading[]) => Promise<void>;
 }
 
 /**
@@ -89,6 +95,7 @@ export class StoryLedger {
   private core: RoleplayLedger | undefined;
   private known: readonly SavedMessage[] = [];
   private settings: LedgerSettings | undefined;
+  private map: LedgerMap | null = null;
   /** Goes up when a page changes in a way that the story does not show yet. */
   private version = $state(0);
   private begun = $state.raw<readonly Begun[]>([]);
@@ -121,6 +128,7 @@ export class StoryLedger {
     this.ids.clear();
     this.waiting.clear();
     this.asking = this.problem = this.settings = undefined;
+    this.map = null;
   }
 
   /** Ends the round that is running. A reply goes first. Its messages wait. */
@@ -140,6 +148,9 @@ export class StoryLedger {
       this.core = new RoleplayLedger(saved.ledger);
     } else if (this.settings !== saved.ledger) this.core.setSettings(saved.ledger);
     this.settings = saved.ledger;
+    const map = this.options.map?.() ?? null;
+    if (map !== this.map) this.core.setMap(map);
+    this.map = map;
     if (this.known !== branch) {
       const same = branch.findIndex((message, at) => message !== this.known[at]);
       const from = same < 0 ? branch.length : same;
@@ -283,18 +294,41 @@ export class StoryLedger {
           : [];
       });
     if (noted.length === 0) return true;
+    const headings = this.newHeadings(noted);
     const entries = noted.map(({ message, notes }) => {
       const entry = { notes, revision: revisions.get(message) };
       this.waiting.set(message, entry);
       return [message, entry] as const;
     });
     try {
-      return await story.trySave(messages);
+      const isSaved = await story.trySave(messages);
+      if (isSaved && headings.length > 0) await this.options.onsetout?.(headings);
+      return isSaved;
     } finally {
       for (const [message, entry] of entries) {
         if (this.waiting.get(message) === entry) this.waiting.delete(message);
       }
     }
+  }
+
+  /** Who sets out now and did not before. */
+  private newHeadings(noted: readonly Noted[]): Heading[] {
+    const headings = noted.flatMap(({ message, notes }) =>
+      notes.changes.flatMap(({ whose, line, now, secret }): Heading[] => {
+        if (line !== "heading" || typeof now !== "string") return [];
+        const before = this.options.story.find(message)?.ledger.changes ?? [];
+        const isOld = before.some((one) => one.whose === whose && one.line === line && one.now === now);
+        return isOld ? [] : [{ message, who: whose, to: now, secret }];
+      }),
+    );
+    // Who changed their mind goes where they said last.
+    return headings.filter(({ who }, at) => !headings.slice(at + 1).some((one) => one.who === who));
+  }
+
+  /** They are not going anywhere after all. */
+  async stays(whose: string): Promise<void> {
+    const noted = this.current()?.write(whose, "heading", null) ?? [];
+    await this.store(noted);
   }
 
   private tellNews(noted: readonly Noted[]): void {
