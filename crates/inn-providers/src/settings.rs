@@ -356,6 +356,8 @@ mod tests {
             (OpenaiCompatible, GROK, "grok-4.3", false),
             (Anthropic, "", "claude-sonnet-5-6", true),
             (Anthropic, "", "claude-haiku-4-5", false),
+            // Every Claude that has the setting thinks more by itself.
+            (Anthropic, "", "claude-future-9", true),
             (Gemini, "", "gemini-3.8-flash", true),
             (Gemini, "", "gemini-3.5-flash-lite", false),
             (Gemini, "", "gemini-2.5-pro", false),
