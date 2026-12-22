@@ -1,0 +1,178 @@
+//! Accounts, sign-in, sessions and wrapped keys.
+//!
+//! Binary values travel as standard base64 with padding.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Private;
+
+/// What opens a wrapped copy of the vault key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum UnlockKind {
+    Password,
+    Passkey,
+    Recovery,
+}
+
+/// One wrapped copy of a vault key. The server cannot open it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WrappedKey {
+    /// Made in the browser. Names this way of unlocking. The copy is bound to
+    /// it, so it must come back exactly as it was sent.
+    pub id: Uuid,
+    /// Which vault key is inside. A user who starts fresh after a reset has
+    /// more than one.
+    pub vault: Uuid,
+    pub kind: UnlockKind,
+    /// Base64, in the format of the `inn-vault` crate.
+    #[ts(as = "String")]
+    pub blob: Private<String>,
+}
+
+/// Asks how to turn a password into the half that signs in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PasswordHintRequest {
+    #[ts(as = "String")]
+    pub email: Private<String>,
+}
+
+/// Unknown emails get a made-up answer that stays the same each time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PasswordHint {
+    /// A fixed set of Argon2id settings. The browser refuses versions it does
+    /// not know, so the server cannot ask for weak ones.
+    pub kdf: u32,
+    /// 16 bytes, base64.
+    pub salt: String,
+}
+
+/// A new password, as far as the server learns about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NewPassword {
+    pub kdf: u32,
+    /// 16 random bytes, base64.
+    pub salt: String,
+    /// The sign-in half: 32 bytes, base64. Never the unlocking half.
+    #[ts(as = "String")]
+    pub proof: Private<String>,
+}
+
+/// Asks whether an invite can still be used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct InviteCheck {
+    #[ts(as = "String")]
+    pub invite: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SignUp {
+    #[ts(as = "String")]
+    pub invite: Private<String>,
+    #[ts(as = "String")]
+    pub email: Private<String>,
+    /// The person confirmed they are 18 or older. Must be true.
+    pub adult: bool,
+    pub password: NewPassword,
+    /// Exactly one for the password and one for the recovery code, both holding
+    /// the same vault key.
+    pub keys: Vec<WrappedKey>,
+    /// Keep this device signed in for longer.
+    pub trust_device: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PasswordSignIn {
+    #[ts(as = "String")]
+    pub email: Private<String>,
+    #[ts(as = "String")]
+    pub proof: Private<String>,
+    pub trust_device: bool,
+}
+
+/// The signed-in account. Answers sign-up, sign-in and `GET /api/auth/session`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Account {
+    pub user: Uuid,
+    #[ts(as = "String")]
+    pub email: Private<String>,
+    /// The vault key that new records use.
+    pub vault: Uuid,
+    pub keys: Vec<WrappedKey>,
+    /// This session's own copy, if the browser has saved one.
+    pub session_key: Option<SessionKey>,
+}
+
+/// The vault key wrapped by a key that only one browser holds, so that a reload
+/// does not lock the vault. It ends with the session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionKey {
+    pub vault: Uuid,
+    /// Base64, in the format of the `inn-vault` crate.
+    #[ts(as = "String")]
+    pub blob: Private<String>,
+}
+
+/// None removes this session's copy, which locks the vault here on the next
+/// page load.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SaveSessionKey {
+    pub key: Option<SessionKey>,
+}
+
+/// Proves again who is asking. Needed within the 10 minutes before a change to
+/// how the account is protected. Without it the answer is `confirm_needed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConfirmPassword {
+    #[ts(as = "String")]
+    pub proof: Private<String>,
+}
+
+/// Replaces the password and its wrapped key, and ends all other sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChangePassword {
+    pub password: NewPassword,
+    pub key: WrappedKey,
+}
+
+/// Replaces the recovery code's wrapped key. The old code stops working.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChangeRecovery {
+    pub key: WrappedKey,
+}
+
+/// A place where the user is signed in. Times are seconds since 1970.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionInfo {
+    pub id: Uuid,
+    #[ts(type = "number")]
+    pub created_at: i64,
+    #[ts(type = "number")]
+    pub last_seen_at: i64,
+    pub trusted: bool,
+    /// The session that is asking.
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EndSession {
+    pub id: Uuid,
+}

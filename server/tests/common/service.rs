@@ -9,13 +9,10 @@ use axum::{
     http::{HeaderMap, Request, Response, Uri, header},
 };
 use inn_protocol::{OfferedModel, ProviderKind};
-use innkeeper_server::{
-    auth::CurrentUser,
-    relay::services::{self, ModelSettings, ServiceSettings},
-};
+use innkeeper_server::relay::services::{self, ModelSettings, ServiceSettings};
 use serde_json::json;
 
-use super::{Inn, ORIGIN};
+use super::{Inn, ORIGIN, User};
 
 pub type Received = (Uri, HeaderMap, String);
 
@@ -115,10 +112,10 @@ pub fn chat_body(model: &OfferedModel, text: &str) -> String {
     json!({ "model": model.id, "reader": model.reader, "messages": messages }).to_string()
 }
 
-pub fn request(user: CurrentUser, body: String) -> Request<Body> {
+pub fn request(user: &User, body: String) -> Request<Body> {
     Request::post("/api/relay/chat")
         .header(header::ORIGIN, ORIGIN)
-        .extension(user)
+        .header(header::COOKIE, &user.cookie)
         .body(Body::from(body))
         .unwrap()
 }

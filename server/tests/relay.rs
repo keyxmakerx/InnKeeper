@@ -12,7 +12,7 @@ use axum::{
     response::Response,
 };
 use common::{
-    Inn, ORIGIN, inn,
+    Inn, ORIGIN, User, inn,
     service::{self, Fake, chat_body, offer, offer_at, request},
     user,
 };
@@ -22,7 +22,6 @@ use inn_protocol::{
     ChatEvent, ErrorCode, FinishReason, OfferedModel, ProviderKind, RelayErrorCode,
 };
 use innkeeper_server::{
-    auth::CurrentUser,
     error::ApiError,
     relay::{
         available_models,
@@ -44,7 +43,7 @@ async fn send(inn: &Inn, request: Request<Body>) -> Response {
     inn.app.clone().oneshot(request).await.unwrap()
 }
 
-async fn chat(inn: &Inn, user: CurrentUser, model: &OfferedModel) -> Vec<ChatEvent> {
+async fn chat(inn: &Inn, user: &User, model: &OfferedModel) -> Vec<ChatEvent> {
     let response = send(inn, request(user, chat_body(model, "Any rooms?"))).await;
     read(response).await
 }
@@ -87,7 +86,7 @@ fn failed(events: Vec<ChatEvent>) -> (RelayErrorCode, Option<String>) {
 }
 
 /// Tokens in and out, over all days.
-async fn spent(inn: &Inn, user: CurrentUser) -> Option<(i64, i64)> {
+async fn spent(inn: &Inn, user: &User) -> Option<(i64, i64)> {
     sqlx::query_as("SELECT input_tokens, output_tokens FROM token_usage WHERE user_id = ?")
         .bind(user.id)
         .fetch_optional(&inn.state.db)
@@ -96,7 +95,7 @@ async fn spent(inn: &Inn, user: CurrentUser) -> Option<(i64, i64)> {
 }
 
 /// The count is written just after the reply ends.
-async fn spent_soon(inn: &Inn, user: CurrentUser) -> (i64, i64) {
+async fn spent_soon(inn: &Inn, user: &User) -> (i64, i64) {
     for _ in 0..100 {
         if let Some(spent) = spent(inn, user).await {
             return spent;
@@ -138,7 +137,7 @@ async fn replies_stream_from_all_three_kinds_of_service() {
             "sk-test",
         ),
     ] {
-        let user = user(&inn).await;
+        let user = &user(&inn).await;
         let fake = service::start(200, reply.into()).await;
         let model = offer_at(&inn, kind, &fake.address, "sk-test").await;
         assert_eq!(chat(&inn, user, &model).await, done("Come in", 30, 12));
@@ -191,9 +190,9 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
         .await
         .unwrap();
 
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     let list = Request::get("/api/relay/models")
-        .extension(user)
+        .header(header::COOKIE, &user.cookie)
         .body(Body::empty())
         .unwrap();
     let body = send(&inn, list).await.into_body();
@@ -241,7 +240,7 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
 #[tokio::test]
 async fn a_refusal_shows_nothing_of_the_admin_s_account() {
     let inn = inn(false).await;
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     for (status, message, code, expected) in [
         (
             400,
@@ -295,7 +294,7 @@ async fn a_refusal_shows_nothing_of_the_admin_s_account() {
 #[tokio::test]
 async fn refused_requests_cost_nothing() {
     let inn = inn(false).await;
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     let fake = service::start(400, "{}".into()).await;
     let model = offer(&inn, &fake, "sk-test").await;
     failed(chat(&inn, user, &model).await);
@@ -307,7 +306,7 @@ async fn one_user_cannot_fill_the_memory() {
     let inn = inn(false).await;
     let fake = service::start(200, REPLY.into()).await;
     let model = offer(&inn, &fake, "sk-test").await;
-    let ada = user(&inn).await;
+    let ada = &user(&inn).await;
 
     // Free JSON takes many times its size once it is read.
     let zeros = format!("[{}0]", "0,".repeat(300_000));
@@ -340,7 +339,7 @@ async fn one_user_cannot_fill_the_memory() {
     assert!(fake.received().is_empty());
 
     // Uploads that never finish hold a place each.
-    let ben = user(&inn).await;
+    let ben = &user(&inn).await;
     let mut waiting = tokio::task::JoinSet::new();
     for _ in 0..5 {
         let mut request = request(ben, String::new());
@@ -356,7 +355,7 @@ async fn one_user_cannot_fill_the_memory() {
 #[tokio::test]
 async fn tool_calls_pass_through() {
     let inn = inn(false).await;
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     let reply = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"2\",\
         \"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n\
         data: [DONE]\n\n";
@@ -390,7 +389,7 @@ async fn tool_calls_pass_through() {
 #[tokio::test]
 async fn a_redirect_is_not_followed() {
     let inn = inn(false).await;
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     let elsewhere = service::start(200, REPLY.into()).await;
     let fake = service::start(307, elsewhere.address.clone()).await;
     let model = offer(&inn, &fake, "sk-test").await;
@@ -403,7 +402,7 @@ async fn a_redirect_is_not_followed() {
 #[tokio::test]
 async fn a_service_that_is_off_is_unreachable() {
     let inn = inn(false).await;
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     // Port 9 is reserved for discarding, and nothing listens on it here.
     let kind = ProviderKind::OpenaiCompatible;
     let model = offer_at(&inn, kind, "http://127.0.0.1:9", "sk-test").await;
@@ -445,7 +444,7 @@ async fn endless() -> (Fake, oneshot::Receiver<()>) {
 #[tokio::test]
 async fn closing_the_page_stops_the_service_and_still_counts() {
     let inn = inn(false).await;
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     let (fake, stopped) = endless().await;
     let model = offer(&inn, &fake, "sk-test").await;
     let response = send(&inn, request(user, chat_body(&model, "Any rooms?"))).await;
@@ -470,7 +469,7 @@ async fn closing_the_page_stops_the_service_and_still_counts() {
 #[tokio::test]
 async fn closing_the_page_early_does_not_hide_what_the_service_counted() {
     let inn = inn(false).await;
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     let router = Router::new().fallback(async || {
         let start = "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":50000}}}\n\n\
             data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Come in\"}}\n\n\
@@ -491,7 +490,7 @@ async fn closing_the_page_early_does_not_hide_what_the_service_counted() {
 async fn a_spent_allowance_stops_the_next_request() {
     let inn = inn(false).await;
     let db = &inn.state.db;
-    let (ada, ben) = (user(&inn).await, user(&inn).await);
+    let (ada, ben) = (&user(&inn).await, &user(&inn).await);
     let fake = service::start(200, REPLY.into()).await;
     let model = offer(&inn, &fake, "sk-test").await;
     let status = async |user| {
@@ -522,7 +521,7 @@ async fn a_spent_allowance_stops_the_next_request() {
 async fn a_key_stays_with_the_address_it_was_entered_for() {
     let inn = inn(false).await;
     let (db, secret) = (&inn.state.db, &inn.state.secret);
-    let user = user(&inn).await;
+    let user = &user(&inn).await;
     let kind = ProviderKind::OpenaiCompatible;
     let (home, away) = (
         service::start(200, REPLY.into()).await,
