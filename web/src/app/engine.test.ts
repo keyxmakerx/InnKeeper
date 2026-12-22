@@ -365,3 +365,10 @@ test("a group splits up and meets again", () => {
   expect(engine.groupsAt(apart, [message]).elsewhere).toHaveLength(1);
   expect(engine.joinGroups(apart, null, harbour).elsewhere).toEqual([]);
 });
+
+test("the box for main instructions and the advice on lengths have what they need", () => {
+  const { usual, always } = engine.mainInstructions("none");
+  expect(usual).toContain("{{user}}");
+  expect(always.join()).toContain("adult");
+  expect(engine.mainInstructions("voices_everyone").usual).not.toBe(usual);
+});
