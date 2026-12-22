@@ -95,9 +95,6 @@ pub fn picture_of_the_moment(
         })
         .collect();
     lines.reverse();
-    if intimate {
-        all_are_adults(involved(story, &newest, &lines), &story.characters)?;
-    }
     if lines.is_empty() {
         return Err(PictureError::NothingToShow);
     }
@@ -116,6 +113,10 @@ pub fn picture_of_the_moment(
         "The newest part of the story, the oldest first:\n{}",
         lines.join("\n")
     ));
+    if intimate {
+        let shown = involved(story, &newest, &parts.join("\n"));
+        all_are_adults(shown, &story.characters)?;
+    }
     parts.push("Describe a picture of the moment at the very end.".to_owned());
     Ok(ask(
         &parts,
@@ -178,9 +179,12 @@ fn ask(parts: &[String], people: Vec<Uuid>, intimate: bool) -> PictureQuestion {
     }
 }
 
-/// Everyone whom a picture of these messages could show: whoever is there, wrote
-/// one of them or is named in one, even if they have left since.
-fn involved(story: &Story, messages: &[&SavedMessage], lines: &[String]) -> Vec<Uuid> {
+/// Everyone whom the picture could show: whoever is there, wrote one of the
+/// messages, or is named anywhere in what is sent, even if they have left since.
+///
+/// Somebody who has no piece of their own, or stands only in lore, cannot be
+/// known here. So the request also says that everyone has to be an adult.
+fn involved(story: &Story, messages: &[&SavedMessage], sent: &str) -> Vec<Uuid> {
     let saved = &story.roleplay;
     let there = |piece: Uuid| story.characters.iter().any(|other| other.id == piece);
     let cast = saved.cast.iter();
@@ -190,12 +194,15 @@ fn involved(story: &Story, messages: &[&SavedMessage], lines: &[String]) -> Vec<
         inn_protocol::Speaker::Persona(id) | inn_protocol::Speaker::Character(id) => Some(id),
         inn_protocol::Speaker::Narrator | inn_protocol::Speaker::Outside => None,
     });
-    let text = lines.join("\n").to_lowercase();
+    let text = sent.to_lowercase();
     // One word of a name is enough, also if two people share it.
     let named = story.characters.iter().filter(|piece| {
-        let name = one_line(piece.name.expose()).to_lowercase();
-        find_word(&text, &name).is_some()
-            || name_words(&name).any(|word| find_word(&text, word).is_some())
+        let called = piece.voice.as_ref().map(|voice| &voice.called);
+        std::iter::once(&piece.name).chain(called).any(|name| {
+            let name = one_line(name.expose()).to_lowercase();
+            find_word(&text, &name).is_some()
+                || name_words(&name).any(|word| find_word(&text, word).is_some())
+        })
     });
     let mut ids = vec![saved.playing];
     let others = stage.map(|member| member.piece).chain(wrote);
@@ -436,6 +443,18 @@ mod tests {
         named.characters[2].name = "Ilse Brandt".to_owned().into();
         named.branch[0].text = "ILSE's hand is cold.".to_owned().into();
         needs(&named, &[id(3)]);
+        // By the name that prompts use, or on a page that is sent too.
+        named.characters[2].voice.as_mut().unwrap().called = "Pip".to_owned().into();
+        named.branch[0].text = "Pip's hand is cold.".to_owned().into();
+        needs(&named, &[id(3)]);
+        named.branch[0].text = "The rope slips.".to_owned().into();
+        let by_the_window = "Ilse Brandt sits by the window.";
+        let mut scene = named.clone();
+        scene.roleplay.sections = vec![section(90, "Now", by_the_window, Reader::Everyone)];
+        needs(&scene, &[id(3)]);
+        let mut page = named.clone();
+        page.characters[0].sections = vec![section(91, "", by_the_window, Reader::Everyone)];
+        needs(&page, &[id(3)]);
         // What is not sent shows nobody.
         named.branch[0].text = "The rope slips.".to_owned().into();
         assert!(picture_of_the_moment(&named, true).is_ok());
