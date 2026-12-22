@@ -228,25 +228,47 @@ async fn a_fresh_start_leaves_the_old_vault_to_whoever_holds_its_key() {
     assert_eq!(again, 409);
 }
 
+/// Somebody who got in for a moment starts fresh and changes their own lock over
+/// and over. The owner can still do so after 30 days.
 #[tokio::test]
-async fn nobody_collects_vaults_without_end() {
+async fn nobody_uses_up_the_vaults_of_somebody_else() {
     let inn = inn(false).await;
-    let (mut wren, wrens) = guest(&inn, "wren@inn.example").await;
-    sqlx::query(
-        "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 999)
+    guest(&inn, "wren@inn.example").await;
+    let mut stranger = elsewhere(&inn, "wren@inn.example").await;
+    let mut last = Uuid::new_v4();
+    assert_eq!(stranger.post(FRESH, fresh(last, 11)).await.0, 204);
+    for _ in 0..18 {
+        let next = Uuid::new_v4();
+        assert_eq!(stranger.post(PREPARE, show(next, 10)).await.0, 204);
+        assert_eq!(stranger.post(CHANGE, change(last, next)).await.0, 204);
+        last = next;
+    }
+    let refused = async |browser: &mut Browser| {
+        for (path, body) in [
+            (PREPARE, show(Uuid::new_v4(), 10)),
+            (FRESH, fresh(Uuid::new_v4(), 10)),
+        ] {
+            assert_eq!(browser.post(path, body).await.0, 413, "{path}");
+        }
+    };
+    refused(&mut stranger).await;
+    assert_eq!(stranger.get(SESSION).await.1["vault"], json!(last));
+
+    let run = async |sql: &'static str| {
+        sqlx::query(sql).execute(&inn.db).await.unwrap();
+    };
+    run("UPDATE vaults SET left_at = left_at - 2592000").await;
+    let mut wren = elsewhere(&inn, "wren@inn.example").await;
+    let own = fresh(Uuid::new_v4(), 12);
+    assert_eq!(wren.post(FRESH, own).await.0, 204);
+
+    run(
+        "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 979)
          INSERT INTO vaults (user_id, vault, left_at)
          SELECT users.id, randomblob(16), 0 FROM n, users",
     )
-    .execute(&inn.db)
-    .await
-    .unwrap();
-    for (path, body) in [
-        (PREPARE, show(Uuid::new_v4(), 10)),
-        (FRESH, fresh(Uuid::new_v4(), 10)),
-    ] {
-        assert_eq!(wren.post(path, body).await.0, 413, "{path}");
-    }
-    assert_eq!(wren.get(SESSION).await.1["vault"], json!(wrens));
+    .await;
+    refused(&mut wren).await;
 }
 
 #[tokio::test]

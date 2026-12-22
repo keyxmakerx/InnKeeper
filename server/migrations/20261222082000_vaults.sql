@@ -20,6 +20,10 @@ SELECT user_id, wrapped_keys.vault,
 FROM wrapped_keys JOIN users ON users.id = user_id
 GROUP BY user_id, wrapped_keys.vault;
 
+-- The last fresh start. Deleting the account waits 30 days after it, as after an
+-- emailed reset.
+ALTER TABLE users ADD COLUMN fresh_at INTEGER;
+
 -- The vaults whose key a session has shown it holds.
 CREATE TABLE shown_vaults (
     session_id BLOB NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,

@@ -41,7 +41,6 @@ use crate::{
 const PAUSE: i64 = 5 * 60;
 /// A message leaves after a random part of this.
 const LONGEST_WAIT: Duration = Duration::from_secs(3);
-const MOST_VAULTS: i64 = 20;
 
 pub(super) async fn request(
     State(state): State<AppState>,
@@ -210,24 +209,17 @@ pub(super) async fn start_fresh(
     };
     let vault = keys::new_vault(&input.keys, ways)?;
     let mut db = session.write(&state.db).await?;
-    let vaults: i64 =
-        sqlx::query_scalar("SELECT COUNT(DISTINCT vault) FROM wrapped_keys WHERE user_id = ?")
-            .bind(session.user)
-            .fetch_one(&mut *db)
-            .await?;
     // Without a new one, an old password would sign in and open nothing.
     let old_password =
         input.password.is_none() && password::has_one(&mut *db, session.user).await?;
     if old_password {
         return Err(ApiError(ErrorCode::Conflict));
     }
-    if vaults >= MOST_VAULTS {
-        return Err(ApiError(ErrorCode::TooLarge));
-    }
     let proof = &input.vault_proof;
     vaults::begin(&state.auth, &mut db, session.user, session.id, vault, proof).await?;
-    sqlx::query("UPDATE users SET vault = ? WHERE id = ?")
+    sqlx::query("UPDATE users SET vault = ?, fresh_at = ? WHERE id = ?")
         .bind(vault)
+        .bind(now())
         .bind(session.user)
         .execute(&mut *db)
         .await?;

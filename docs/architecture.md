@@ -179,7 +179,8 @@ limits.
   shows it after unlocking. The server keeps only a keyed hash, which nothing can
   add or change later, and notes for each session which vaults it has shown. That
   is how it tells somebody who can open a vault from somebody who can only sign
-  in. A vault that goes out of use gets a date, once.
+  in. A vault that goes out of use gets a date, once. Known limit: this belongs
+  to the session, so a stolen cookie of one that has unlocked counts as well.
 
 ## 6. Record store
 

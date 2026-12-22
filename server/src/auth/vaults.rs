@@ -26,6 +26,10 @@ use crate::{
 
 /// More than anyone needs, so that nobody can fill the disk with them.
 const MOST: i64 = 1000;
+/// Those in use or out of use for less than 30 days. Without this, somebody who
+/// got in for a moment could use up all the others, and the owner could never
+/// change their lock again.
+const MOST_LATELY: i64 = 20;
 
 /// Notes a new vault that takes the place of the one in use, in the transaction
 /// that makes it. Fails as a conflict if the account has had this one.
@@ -62,11 +66,15 @@ async fn add(
     vault: Uuid,
     hash: token::Hash,
 ) -> Result<(), ApiError> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM vaults WHERE user_id = ?")
-        .bind(user)
-        .fetch_one(&mut *db)
-        .await?;
-    if count >= MOST {
+    let (all, lately): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COUNT(*) FILTER (WHERE left_at IS NULL OR left_at > ?)
+         FROM vaults WHERE user_id = ?",
+    )
+    .bind(now() - KEPT_FOR)
+    .bind(user)
+    .fetch_one(&mut *db)
+    .await?;
+    if all >= MOST || lately >= MOST_LATELY {
         return Err(ApiError(ErrorCode::TooLarge));
     }
     sqlx::query("INSERT INTO vaults (user_id, vault, proof) VALUES (?, ?, ?)")
