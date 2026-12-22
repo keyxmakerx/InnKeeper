@@ -184,7 +184,7 @@
             {host} sees that <b>{book.now.called}</b> would like to play. Tell {host} this code, by phone or
             in person. It shows them that it is you.
           </p>
-          <Code letters={code} />
+          <Code letters={code.replaceAll("-", "")} />
           <p class="mut">You can close this page. The story stays under Stories, and opens once you are in.</p>
         </div>
       </div>

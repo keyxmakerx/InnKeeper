@@ -79,15 +79,15 @@
 </script>
 
 {#each knocks as who (who.member.player)}
-  <Panel title="Somebody asks to join" icon="door">
+  <Panel title="{who.name} asks to join" icon="door">
     <div class="ask">
-      <p class="big">Somebody who calls themselves <b><Shown text={who.name} /></b></p>
+      <p class="big">Somebody who calls themselves <b><Shown text={who.name} /></b> would like to play.</p>
       {#if who.label}<p class="mut">They came by the link that you made for “{who.label}”.</p>{/if}
       <p>
         Ask them for their code, by phone or in person. Not in the same place where you sent the link.
         Whoever has the same code is the one who has your link.
       </p>
-      <Code letters={who.code} />
+      <Code letters={who.code.replaceAll("-", "")} />
       <Switch
         look="box"
         label="They told me the same code"

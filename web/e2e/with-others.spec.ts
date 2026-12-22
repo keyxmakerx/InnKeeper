@@ -1,0 +1,201 @@
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import type { SavedService } from "../src/app/ai/mine.svelte";
+import type { Data } from "../src/app/data";
+import { button, heading, join, someone } from "./account/people";
+import { PretendService, say } from "./chat/service";
+import { expectAccessible } from "./gallery/checks";
+
+const ORIGIN = "http://localhost:8095";
+test.use({ baseURL: ORIGIN });
+test.setTimeout(90_000);
+
+let service: PretendService;
+test.beforeEach(async () => {
+  service = await PretendService.start();
+});
+test.afterEach(() => service.stop());
+
+const main = (page: Page) => page.getByRole("main");
+const box = (page: Page) => page.getByRole("textbox", { name: /^Your message/ });
+const newest = (page: Page) => page.getByRole("article").last();
+const playedBy = (page: Page) => page.getByRole("list", { name: "Who plays" }).getByRole("listitem");
+
+async function picture(page: Page, name: string) {
+  if (!process.env.PICTURES) return;
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${process.env.PICTURES}/${name}.png`, fullPage: true });
+}
+
+async function person(browser: Browser, viewport = { width: 1280, height: 900 }): Promise<Page> {
+  const context = await browser.newContext({
+    reducedMotion: "reduce",
+    permissions: ["clipboard-read", "clipboard-write"],
+    viewport,
+  });
+  const page = await context.newPage();
+  await join(page, someone(), "e2e-chat-data");
+  return page;
+}
+
+async function addPersona(page: Page, name: string) {
+  await button(page, "Add a persona").click();
+  const form = page.getByRole("dialog", { name: "Add a persona" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel("Description").fill(`${name} wears a green scarf.`);
+  await button(page, "Add").click();
+  await expect(form).toHaveCount(0);
+}
+
+/** Begins the inn story as Sam, with one answer in it. */
+async function begin(page: Page) {
+  await page.waitForFunction(() => "data" in window);
+  const own: SavedService = {
+    name: "Lamp under the stairs",
+    kind: "openai_compatible",
+    base_url: `${service.address}/v1`,
+    key: null,
+    models: [{ id: "small-lantern", name: "small-lantern", context_tokens: 8000 }],
+    no_retention: true,
+  };
+  await page.evaluate(
+    (content) => (window as unknown as { data: Data }).data.save({ collection: "provider", parent: null, content }),
+    own,
+  );
+  await page.getByRole("button", { name: /Snowed In at the Lantern/ }).click();
+  await addPersona(page, "Sam");
+  await button(page, "Begin the story").click();
+  await expect(box(page)).toBeVisible();
+  service.answers = [say("“Boots off,” says Marta.")];
+  await write(page, "I shake off the snow.");
+  await button(page, "Allow for this story").click();
+  await expect(newest(page)).toContainText("Boots off");
+}
+
+async function write(page: Page, text: string) {
+  await box(page).fill(text);
+  await button(page, "Send").click();
+}
+
+/** From the playing screen to the page for inviting. */
+async function toInvites(host: Page) {
+  await button(host, "Turns and settings").click();
+  await host.getByRole("link", { name: "Play it with others" }).click();
+  await expect(heading(host, "Play it with others")).toBeVisible();
+}
+
+async function linkFrom(host: Page, label: string): Promise<string> {
+  await host.getByLabel("Who is it for?").fill(label);
+  await host.getByRole("button", { name: /^(Make a link|A link for somebody else)$/ }).click();
+  await expect(main(host)).toContainText(`For ${label}`);
+  await button(host, "Copy link").last().click();
+  const link = await host.evaluate(() => navigator.clipboard.readText());
+  expect(link).toMatch(/^http:\/\/localhost:8095\/#join=/);
+  await expect(main(host)).not.toContainText(link.split("=")[1]!);
+  return link;
+}
+
+/** Follows the link and asks, as somebody who plays `persona`. Gives the code. */
+async function knock(page: Page, link: string, name: string, persona: string): Promise<string> {
+  await page.goto(link);
+  await expect(heading(page, "Snowed In at the Lantern")).toBeVisible();
+  expect(page.url()).not.toContain("join");
+  await addPersona(page, persona);
+  await page.getByLabel("What the others call you").fill(name);
+  await expect(button(page, "Ask to join")).toBeDisabled();
+  await page.getByLabel(/may read what I write here/).check();
+  await button(page, "Ask to join").click();
+  await expect(page.getByRole("heading", { name: "Waiting for Robin to let you in" })).toBeVisible();
+  return codeOn(page);
+}
+const codeOn = async (page: Page) => (await page.getByText(/^Code: /).textContent())!;
+
+async function letIn(host: Page, name: string, code: string) {
+  const door = host.getByRole("region", { name: `${name} asks to join` });
+  await expect(door).toContainText(code, { timeout: 15_000 });
+  await expect(door.getByRole("button", { name: "Let them in" })).toBeDisabled();
+  await door.getByLabel("They told me the same code").check();
+  await door.getByRole("button", { name: "Let them in" }).click();
+  await expect(playedBy(host).filter({ hasText: name })).toBeVisible({ timeout: 15_000 });
+}
+
+async function sit(page: Page) {
+  await page.getByRole("link", { name: "Play", exact: true }).click({ timeout: 25_000 });
+  await expect(box(page)).toBeVisible({ timeout: 15_000 });
+}
+
+test("three people play one story, one leaves with a copy, and the host ends it", async ({ browser }) => {
+  const [host, tom, una] = await Promise.all([person(browser), person(browser), person(browser, { width: 411, height: 801 })]);
+  await begin(host);
+  await toInvites(host);
+  await expect(button(host, "Make a link")).toBeDisabled();
+  await expectAccessible(host);
+  await host.getByLabel("What the others call you").fill("Robin");
+  await host.getByRole("radio", { name: "No", exact: true }).check();
+  await host.getByLabel("What happened so far").fill("Snow has closed the road.");
+  await picture(host, "invite");
+  const forTom = await linkFrom(host, "Tom");
+  const forUna = await linkFrom(host, "Una");
+  await picture(host, "links");
+
+  const [tomsCode, unasCode] = [await knock(tom, forTom, "Tom", "Tam"), await knock(una, forUna, "Una", "Ilse")];
+  await picture(una, "waiting-phone");
+  await expectAccessible(tom);
+  await expect(host.getByRole("region", { name: "Una asks to join" })).toBeVisible({ timeout: 15_000 });
+  await picture(host, "door");
+  await expectAccessible(host);
+  expect(tomsCode).not.toBe(unasCode);
+  await letIn(host, "Tom", tomsCode);
+  await letIn(host, "Una", unasCode);
+
+  await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
+  await expect(box(host)).toBeVisible();
+  await Promise.all([sit(tom), sit(una)]);
+  // Nothing from before, but what the host wrote about it.
+  await expect(tom.getByText("Snow has closed the road.").first()).toBeVisible();
+  await expect(tom.getByText("Boots off")).toHaveCount(0);
+
+  service.answers = [say("“Another one?” says Marta.\n[Next: Sam]")];
+  await write(tom, "Tam stamps the snow from his boots.");
+  await expect(newest(host)).toContainText("Tam stamps", { timeout: 15_000 });
+  for (const page of [host, tom, una]) await expect(newest(page)).toContainText("“Another one?”", { timeout: 25_000 });
+  await picture(tom, "playing");
+  await picture(una, "playing-phone");
+  await picture(host, "playing-host");
+  await expectAccessible(tom);
+  await expectAccessible(una);
+  expect(service.asked.at(-1)!.messages.map(({ content }) => content).join("\n")).toContain("Tam stamps");
+
+  await box(una).pressSequentially("Ilse", { delay: 50 });
+  await expect(tom.getByText("Una is writing")).toBeVisible({ timeout: 10_000 });
+  await box(una).fill("");
+
+  // Tom leaves and keeps what he could read.
+  await tom.getByRole("button", { name: /^Who plays/ }).click();
+  await picture(tom, "who-plays");
+  await button(tom, "Leave the story").click();
+  await expectAccessible(tom);
+  await button(tom, "Leave").click();
+  await tom.getByRole("link", { name: "Open my copy" }).click({ timeout: 20_000 });
+  await expect(newest(tom)).toContainText("“Another one?”");
+
+  // The host's browser changes the lock, and the two of them go on.
+  service.answers = [say("“Sit,” says Osric.\n[Next: Sam]")];
+  await expect(una.getByText("Waiting for Robin.")).toHaveCount(0, { timeout: 15_000 });
+  await write(una, "Ilse looks for a chair.");
+  for (const page of [host, una]) await expect(newest(page)).toContainText("“Sit,”", { timeout: 25_000 });
+
+  await toInvites(host);
+  await button(host, "End it for everyone").click();
+  await button(host, "End it").click();
+  await expect(button(host, "Make a link")).toBeVisible({ timeout: 15_000 });
+  await una.getByRole("link", { name: "Keep a copy" }).click({ timeout: 20_000 });
+  await expect(main(una)).toContainText("Robin has ended this story.");
+  await picture(una, "ended-phone");
+  await expectAccessible(una);
+  await button(una, "Keep a copy").click();
+  await una.getByRole("link", { name: "Open my copy" }).click({ timeout: 20_000 });
+  await expect(newest(una)).toContainText("“Sit,”");
+  // The host's story goes on without them.
+  await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
+  await expect(newest(host)).toContainText("“Sit,”");
+});

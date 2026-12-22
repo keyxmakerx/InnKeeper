@@ -5,8 +5,10 @@ import "../../src/ui/theme.css";
 import App from "../../src/app/App.svelte";
 import { screens } from "../../src/app/shell/screens";
 import { quiet } from "../../src/app/chat/athome";
+import { watchForInvites } from "../../src/app/together/link.svelte";
 import Examples from "./Examples.svelte";
 
+watchForInvites();
 screens.examples = Examples;
 // The pretend AI is on this computer, and nobody waits 20 seconds in a test.
 quiet.ms = 300;
