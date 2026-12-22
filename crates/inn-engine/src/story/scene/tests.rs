@@ -1,6 +1,6 @@
 use inn_protocol::{
     Again, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength, RoleplayGroup,
-    RoleplayMember, RoleplayPersona, ServiceRef, Voice, Wordiness,
+    RoleplayMember, RoleplayPersona, ServiceRef, Voice, VoiceSettings, Wordiness,
 };
 
 use super::super::testing::{id, piece, section};
@@ -242,8 +242,8 @@ fn a_member_gets_the_settings_of_the_piece_and_the_group() {
         id: id(30),
         name: Private::default(),
         voice: VoiceSettings {
-            model: None,
             length: Some(ReplyLength::Short),
+            ..VoiceSettings::default()
         },
     }];
     for member in &mut story.roleplay.cast {
@@ -471,7 +471,7 @@ fn models_come_from_the_closest_setting() {
     };
     let voice = |n| VoiceSettings {
         model: model(n),
-        length: None,
+        ..VoiceSettings::default()
     };
     roleplay.cast[0].voice = voice(1);
     roleplay.cast[0].group = Some(id(30));

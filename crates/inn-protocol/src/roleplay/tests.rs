@@ -25,6 +25,11 @@ fn voice() -> VoiceSettings {
     VoiceSettings {
         model: model(),
         length: Some(ReplyLength::Short),
+        settings: Tuning {
+            temperature: Some(0.8),
+            stop: Some(vec![text("MARKER")]),
+            ..Tuning::default()
+        },
     }
 }
 

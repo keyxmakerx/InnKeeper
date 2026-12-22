@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{
     Book, EventState, EventStep, Importance, LedgerRuns, NarratorStyle, Piece, Private,
-    PromptPlace, Reader, SavedMessage, SavedRoleplay, Section, Usage, VoiceSettings,
+    PromptPlace, Reader, SavedMessage, SavedRoleplay, Section, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -16,9 +16,10 @@ use super::{
 };
 use crate::memory::recall::NEWEST;
 use crate::text::find_word;
+use crate::tuning::voices;
 use crate::{
-    Card, DepthNote, Line, LorePiece, Macros, Member, ModelRef, ModelSettings, NoteRole, Persona,
-    PlacedText, Presence, Roleplay, Speaker, private_debug,
+    Card, DepthNote, Line, LorePiece, Macros, Member, ModelRef, ModelSettings, ModelSource,
+    NoteRole, Persona, PlacedText, Presence, Roleplay, Speaker, private_debug,
 };
 
 /// A stored roleplay with everything it names. Pieces and books that are gone are
@@ -300,26 +301,20 @@ pub fn models_for(
     voice: Audience,
     user: Option<ModelRef>,
 ) -> ModelSettings {
-    let model = |settings: &VoiceSettings| settings.model.clone();
     let mut models = ModelSettings {
-        roleplay: model(&roleplay.voice),
         user,
         ..ModelSettings::default()
     };
-    match voice {
-        Audience::Character(id) => {
-            let member = roleplay.cast.iter().find(|member| member.piece == id);
-            let group = member.and_then(|member| member.group);
-            let group = roleplay.groups.iter().find(|other| Some(other.id) == group);
-            models.member = member.and_then(|member| model(&member.voice));
-            models.group = group.and_then(|group| model(&group.voice));
-        }
-        Audience::Narrator => models.narrator = model(&roleplay.narrator_voice),
-        Audience::Outside => {
-            models.outside = model(&roleplay.outside_voice);
-            models.narrator = model(&roleplay.narrator_voice)
-                .filter(|_| roleplay.narrator.style != NarratorStyle::None);
-        }
+    for (source, settings) in voices(roleplay, voice) {
+        let place = match source {
+            ModelSource::Member => &mut models.member,
+            ModelSource::Group => &mut models.group,
+            ModelSource::Outside => &mut models.outside,
+            ModelSource::Narrator => &mut models.narrator,
+            ModelSource::Roleplay => &mut models.roleplay,
+            ModelSource::Character | ModelSource::User => continue,
+        };
+        place.clone_from(&settings.model);
     }
     models
 }

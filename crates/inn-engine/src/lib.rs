@@ -26,6 +26,7 @@ pub mod story;
 #[cfg(test)]
 mod testing;
 mod text;
+mod tuning;
 mod turns;
 mod work;
 
@@ -49,6 +50,7 @@ pub use roleplay::{
 };
 pub use story::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
 pub use text::estimate_tokens;
+pub use tuning::{SettingFrom, TurnSettings, settings_for};
 pub use turns::{
     Arrival, ArrivalReason, Left, NextQuestion, NextTurn, Over, StopReason, Stretch, after_empty,
     arrivals, ask_who_is_next, came_out, has_words, next_turn, read_who_is_next, says_it_again,

@@ -118,11 +118,20 @@ test("a stored roleplay becomes a prompt for one voice", () => {
   expect(text).toContain("A yellow coat.");
   expect(text).not.toContain("Will leave soon.");
   expect(() => engine.buildPrompt(scene, { ...turn, speaker: "narrator" })).toThrow();
+  const { parts } = engine.buildPrompt(scene, turn);
+  expect(parts.find(({ what }) => what === "messages")).toMatchObject({ count: 1, sent: "all" });
+  expect(engine.keptBack(story, { character: wren })).toEqual([
+    { piece: wren, section: other, why: "not_for_this_voice" },
+  ]);
   expect(engine.sceneFor({ ...story, characters: [] }, "narrator")).toBeNull();
 
   const model = { service: { own: other }, model: "small" };
   const models = engine.modelsFor(roleplay, { character: wren }, model);
   expect(engine.chooseModel(models, [model])?.source).toBe("user");
+  roleplay.voice.settings = { temperature: 0.7 };
+  const settings = engine.settingsFor(roleplay, "narrator", { top_k: 40 }, null);
+  expect(settings.params).toMatchObject({ temperature: 0.7, top_k: 40, max_tokens: 1500 });
+  expect(settings.from).toContainEqual({ key: "top_k", source: "user" });
   expect(engine.readers([model], [])).toEqual({ services: [{ own: other }], to_ask: [{ own: other }] });
 });
 

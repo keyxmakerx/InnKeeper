@@ -26,8 +26,10 @@ import type { NextTurn } from "./types/NextTurn";
 import type { ReplyEnd } from "./types/ReplyEnd";
 import type { Over } from "./types/Over";
 import type { Stretch } from "./types/Stretch";
+import type { TurnSettings } from "./types/TurnSettings";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
+import type { Tuning } from "../protocol/Tuning";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
@@ -80,6 +82,22 @@ export const keptBack = (story: Story, voice: Audience) =>
 /** The models set for a voice, for `chooseModel`. `user` is the user's default. */
 export const modelsFor = (roleplay: SavedRoleplay, voice: Audience, user: ModelRef | null) =>
   answer<ModelSettings>(() => core.modelsFor(json(roleplay), json(voice), json(user)));
+
+/**
+ * Temperature and the like for a turn, how much to send, and where each comes from.
+ * `own` are the user's settings for the chosen model, `context` how much it reads,
+ * or null if it does not say. Put the prompt's stop words behind those in `params`,
+ * because a service may take only the first few.
+ */
+export const settingsFor = (
+  roleplay: SavedRoleplay,
+  voice: Audience,
+  own: Tuning | null,
+  context: number | null,
+) =>
+  answer<TurnSettings>(() =>
+    core.settingsFor(json(roleplay), json(voice), json(own), context ?? undefined),
+  );
 
 /**
  * Who speaks now, or why nobody does. Call it again after every reply, with the

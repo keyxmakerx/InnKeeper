@@ -6,7 +6,7 @@ use inn_engine::{
     Aim, Card, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room, Speaker, Story,
     Stretch, Turns,
 };
-use inn_protocol::{ModelRef, SavedRoleplay, ServiceRef};
+use inn_protocol::{ModelRef, SavedRoleplay, ServiceRef, Tuning};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -76,6 +76,14 @@ pub fn models_for(roleplay: &str, voice: &str, user: &str) -> Answer {
         read(voice)?,
         read(user)?,
     ))
+}
+
+#[wasm_bindgen(js_name = settingsFor)]
+pub fn settings_for(roleplay: &str, voice: &str, own: &str, context: Option<u32>) -> Answer {
+    let own: Option<Tuning> = read(own)?;
+    let roleplay = read::<SavedRoleplay>(roleplay)?;
+    let settings = inn_engine::settings_for(&roleplay, read(voice)?, own.as_ref(), context);
+    write(&settings)
 }
 
 #[wasm_bindgen(js_name = nextTurn)]

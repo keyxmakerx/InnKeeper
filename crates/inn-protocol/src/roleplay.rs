@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::story::{Meter, count, turns, unique, within};
 use crate::{
     EventChange, Importance, LedgerNotes, LedgerSettings, Narrator, Private, STORY_LIMITS,
-    SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Turns, Usage,
+    SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Tuning, Turns, Usage,
 };
 
 /// What fits in a roleplay, beside [`STORY_LIMITS`].
@@ -232,6 +232,9 @@ pub enum PersonaKind {
 pub struct VoiceSettings {
     pub model: Option<ModelRef>,
     pub length: Option<ReplyLength>,
+    /// Temperature and the like. Each one by itself, and after the roleplay's come
+    /// the user's own for the model that writes.
+    pub settings: Tuning,
 }
 
 /// A model the user has chosen in InnKeeper. Never taken from an imported card
@@ -520,6 +523,13 @@ impl SavedRoleplay {
         unique(part, self.personas.iter().map(|p| p.id))?;
         if !self.personas.iter().any(|p| p.id == self.playing) {
             return Err(StoryProblem::Missing { part });
+        }
+
+        let voices = [&self.voice, &self.narrator_voice, &self.outside_voice];
+        let groups = self.groups.iter().map(|group| &group.voice);
+        let cast = self.cast.iter().map(|member| &member.voice);
+        for voice in voices.into_iter().chain(groups).chain(cast) {
+            voice.settings.check()?;
         }
 
         let readers = self.readers.len();
