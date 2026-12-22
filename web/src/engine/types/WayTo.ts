@@ -6,6 +6,10 @@ export type WayTo = { place: string | null,
  */
 since: string, 
 /**
+ * How much of the way was done with that message. 0 if they set out then.
+ */
+done: number, 
+/**
  * How many messages the way takes.
  */
 takes: number, };

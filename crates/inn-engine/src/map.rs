@@ -25,8 +25,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use inn_protocol::{
-    BuiltInKind, KindRef, LedgerSettings, MapPlace, MapPoint, Piece, Present, Reader, SavedMessage,
-    StoryMap,
+    BuiltInKind, KindRef, LedgerSettings, MapPlace, MapSettings, Piece, Present, Reader,
+    SavedMessage, StoryMap, first_map,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -43,23 +43,34 @@ use crate::{Macros, private_debug, stamp};
 mod ground;
 mod words;
 
-use ground::Ground;
+pub use ground::{Atlas, Ground, GroundWay, KnownPlace, Leg, Route, Standing, draw};
 use words::{bare, goes_to, main_part};
 
 /// How many messages somebody stays where they went: this many, and up to
 /// `STAY_MORE` more.
 const STAY: usize = 4;
 const STAY_MORE: usize = 8;
+/// Whoever was on the way has come this far when the story jumps to another time,
+/// as if so many messages had passed.
+const JUMP: u32 = 3;
 
 /// What a map is worked out from.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapQuestion {
+    /// The id of the roleplay.
+    pub story: Uuid,
     /// Whose map it is.
     pub persona: Uuid,
     /// As stored. With `everyone` it also shows those whom the persona cannot
     /// see.
-    pub map: StoryMap,
+    pub settings: MapSettings,
+    /// All maps of the story, in any order.
+    pub maps: Vec<StoryMap>,
+    /// For the editor's "Show hidden places": every place of the story, also those
+    /// that the persona does not know. It moves none of the others.
+    #[serde(default)]
+    pub hidden: bool,
     /// The cast and all personas.
     pub people: Vec<MapName>,
     /// All pieces of the story. Only places are used.
@@ -76,6 +87,10 @@ pub struct MapQuestion {
     /// secret lines are not here.
     #[serde(default)]
     pub told: Option<Vec<Whereabouts>>,
+    /// For the host of a shared story: the shared ids of people and messages. How
+    /// long somebody stays is drawn from ids, and all browsers must draw the same.
+    #[serde(default)]
+    pub shared_ids: HashMap<Uuid, Uuid>,
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
@@ -120,6 +135,8 @@ pub struct WayTo {
     pub place: Option<MapPlace>,
     /// The message after which they set out.
     pub since: Uuid,
+    /// How much of the way was done with that message. 0 if they set out then.
+    pub done: u32,
     /// How many messages the way takes.
     pub takes: u32,
 }
@@ -132,6 +149,8 @@ pub struct MapView {
     pub places: Vec<ShownPlace>,
     /// Pairs of places, each once.
     pub ways: Vec<[MapPlace; 2]>,
+    /// Where all this lies.
+    pub atlas: Atlas,
     /// In the order of [`MapQuestion::people`].
     pub people: Vec<ShownPerson>,
 }
@@ -203,8 +222,8 @@ pub struct ShownPerson {
 pub struct Walk {
     pub from: Option<MapPlace>,
     pub to: MapPlace,
-    /// The way on the map.
-    pub points: Vec<MapPoint>,
+    /// The way on the maps. None if one of the two is on none.
+    pub route: Option<Route>,
     /// How many messages of the way are behind them. At least one, and fewer than
     /// `takes`.
     pub begun: u32,
@@ -257,11 +276,13 @@ struct Found<'a> {
     stamped: bool,
     /// The words it was first found by.
     words: String,
+    /// A place known before it, which it lies near to.
+    near: Option<MapPlace>,
     last_there: Option<MapMoment>,
 }
 
 /// The places that one reader knows.
-struct Atlas<'a> {
+struct Gazetteer<'a> {
     /// By id. Without spoilers that the reader has not heard of there is still
     /// every one here: only `found` is what they know.
     pieces: Vec<&'a Piece>,
@@ -269,26 +290,33 @@ struct Atlas<'a> {
     names: Vec<String>,
     found: Vec<Found<'a>>,
     /// Which piece a place in words belongs to. The same stamp comes back often.
-    fits: HashMap<String, Option<usize>>,
+    /// Of two places with the same name, the one nearer to the scene counts.
+    fits: HashMap<(String, Uuid), Option<usize>>,
+    /// For each map that is stored, the places on it.
+    maps: Nested,
+    /// Where the reader is now.
+    scene: Option<MapPlace>,
     macros: Macros,
     work: Work,
     knows_all: bool,
 }
 
-impl<'a> Atlas<'a> {
-    fn new(pieces: &'a [Piece], persona: &str, knows_all: bool) -> Self {
+impl<'a> Gazetteer<'a> {
+    fn new(sources: &Sources<'a>, persona: &str, knows_all: bool) -> Self {
         let is_place = |piece: &&Piece| {
             piece.kind == KindRef::BuiltIn(BuiltInKind::Place) && piece.usage.enabled
         };
-        let mut pieces: Vec<&Piece> = pieces.iter().filter(is_place).collect();
+        let mut pieces: Vec<&Piece> = sources.pieces.iter().filter(is_place).collect();
         // Whatever order the app loaded them in.
         pieces.sort_unstable_by_key(|piece| piece.id);
         pieces.dedup_by_key(|piece| piece.id);
         let names = pieces.iter().map(|piece| bare(piece.name.expose()));
-        let mut atlas = Self {
+        let mut places = Self {
             names: names.collect(),
             found: Vec::new(),
             fits: HashMap::new(),
+            maps: Nested::new(sources.story, sources.maps),
+            scene: None,
             macros: Macros {
                 char: String::new(),
                 user: persona.to_owned(),
@@ -299,12 +327,22 @@ impl<'a> Atlas<'a> {
             pieces,
             knows_all,
         };
-        for at in 0..atlas.pieces.len() {
-            if knows_all || !atlas.pieces[at].spoiler {
-                atlas.add_piece(at, MapKnown::Open);
+        for at in 0..places.pieces.len() {
+            if knows_all || !places.pieces[at].spoiler {
+                places.add_piece(at, MapKnown::Open);
             }
         }
-        atlas
+        // Each near the first that it is linked with, of those before it.
+        let links = places.links();
+        for at in 0..places.found.len() {
+            let near = links
+                .iter()
+                .filter(|(_, to)| *to == at)
+                .map(|(from, _)| *from)
+                .min();
+            places.found[at].near = near.map(|near| places.found[near].id.clone());
+        }
+        places
     }
 
     fn macros(&self, piece: &Piece) -> Macros {
@@ -324,7 +362,10 @@ impl<'a> Atlas<'a> {
             found.known = found.known.max(place.known);
             return at;
         }
-        self.found.push(place);
+        self.found.push(Found {
+            near: self.scene.clone(),
+            ..place
+        });
         self.found.len() - 1
     }
 
@@ -337,6 +378,7 @@ impl<'a> Atlas<'a> {
             known,
             stamped: false,
             words: String::new(),
+            near: None,
             last_there: None,
         })
     }
@@ -344,13 +386,15 @@ impl<'a> Atlas<'a> {
     /// The piece that a place in words belongs to: the one with the longest name
     /// in it, or else the first that a trigger word calls.
     fn fit(&mut self, place: &str) -> Option<usize> {
-        if let Some(fit) = self.fits.get(place) {
+        let map = self.maps.map_of(self.scene.as_ref());
+        let key = (place.to_owned(), map);
+        if let Some(fit) = self.fits.get(&key) {
             return *fit;
         }
         let small = place.to_lowercase();
         let named = (0..self.pieces.len())
             .filter(|&at| find_word(&small, &self.names[at]).is_some())
-            .max_by_key(|&at| (self.names[at].chars().count(), Reverse(at)));
+            .max_by_key(|&at| (self.names[at].chars().count(), Reverse((self.far(at), at))));
         let fit = named.or_else(|| {
             (0..self.pieces.len())
                 .filter(|&at| self.knows_all || !self.pieces[at].spoiler)
@@ -359,13 +403,13 @@ impl<'a> Atlas<'a> {
                     calls(&piece.usage.words, &self.macros(piece), place, &self.work)
                 })
         });
-        self.fits.insert(place.to_owned(), fit);
+        self.fits.insert(key, fit);
         fit
     }
 
     fn loose(place: &str) -> Option<MapPlace> {
         let small = bare(main_part(place));
-        (!small.is_empty()).then(|| MapPlace::Loose(small.into()))
+        (!small.is_empty()).then(|| MapPlace::loose(&small))
     }
 
     /// The place that these words stand for. It is on the map from now on.
@@ -380,17 +424,36 @@ impl<'a> Atlas<'a> {
             known,
             stamped: false,
             words: place.to_owned(),
+            near: None,
             last_there: None,
         }))
     }
 
-    /// The reader reads or hears this.
+    /// How far a piece's map is from the one the reader is on.
+    fn far(&self, piece: usize) -> usize {
+        let own = MapPlace::Piece(self.pieces[piece].id);
+        let scene = self.maps.map_of(self.scene.as_ref());
+        self.maps.far(scene, self.maps.map_of(Some(&own)))
+    }
+
+    /// The reader reads or hears this. Of two places with the same name, it speaks
+    /// of the nearer one.
     fn hear(&mut self, text: &str) {
         let small = text.to_lowercase();
-        for at in 0..self.pieces.len() {
-            if find_word(&small, &self.names[at]).is_some() {
-                self.add_piece(at, MapKnown::Named);
+        let mut named: HashMap<&str, usize> = HashMap::new();
+        for (at, name) in self.names.iter().enumerate() {
+            if find_word(&small, name).is_none() {
+                continue;
             }
+            let nearest = named.entry(name).or_insert(at);
+            if self.far(at) < self.far(*nearest) {
+                *nearest = at;
+            }
+        }
+        let mut named: Vec<usize> = named.into_values().collect();
+        named.sort_unstable();
+        for at in named {
+            self.add_piece(at, MapKnown::Named);
         }
     }
 
@@ -410,6 +473,30 @@ impl<'a> Atlas<'a> {
             return same;
         }
         self.at(&truth.words, MapKnown::Shown)
+    }
+
+    fn pairs(&self, ways: &BTreeSet<(usize, usize)>) -> Vec<[MapPlace; 2]> {
+        let id = |at: usize| self.found[at].id.clone();
+        ways.iter().map(|&(a, b)| [id(a), id(b)]).collect()
+    }
+
+    fn draw(&self, sources: &Sources, ways: &BTreeSet<(usize, usize)>) -> Atlas {
+        let places: Vec<KnownPlace> = self
+            .found
+            .iter()
+            .map(|found| KnownPlace {
+                place: found.id.clone(),
+                near: found.near.clone().filter(|near| *near != found.id),
+                been: self.knows_all || found.known == MapKnown::Visited,
+            })
+            .collect();
+        ground::draw(
+            sources.story,
+            sources.settings.seed,
+            sources.maps,
+            &places,
+            &self.pairs(ways),
+        )
     }
 
     /// Whether this place may say more than its name.
@@ -465,6 +552,57 @@ impl<'a> Atlas<'a> {
     }
 }
 
+/// Which stored map lies in which, whatever anybody knows of them. It only decides
+/// between places with the same name.
+struct Nested {
+    first: Uuid,
+    on: HashMap<MapPlace, Uuid>,
+    inside: HashMap<Uuid, MapPlace>,
+}
+
+impl Nested {
+    fn new(story: Uuid, maps: &[StoryMap]) -> Self {
+        let mut maps: Vec<&StoryMap> = maps.iter().collect();
+        maps.sort_unstable_by_key(|map| map.id);
+        let mut nested = Self {
+            first: first_map(story),
+            on: HashMap::new(),
+            inside: HashMap::new(),
+        };
+        for map in maps {
+            let spots = map.spots.iter().map(|spot| &spot.place);
+            for place in spots.chain(map.within.iter().map(|one| &one.place)) {
+                nested.on.entry(place.clone()).or_insert(map.id);
+            }
+            if let Some(place) = &map.inside {
+                nested.inside.insert(map.id, place.clone());
+            }
+        }
+        nested
+    }
+
+    fn map_of(&self, place: Option<&MapPlace>) -> Uuid {
+        let on = place.and_then(|place| self.on.get(place));
+        on.copied().unwrap_or(self.first)
+    }
+
+    /// A map and those that it lies in, outwards. A circle ends.
+    fn outwards(&self, map: Uuid) -> impl Iterator<Item = Uuid> {
+        let next = |map: &Uuid| self.inside.get(map).map(|place| self.map_of(Some(place)));
+        std::iter::successors(Some(map), next).take(self.inside.len() + 1)
+    }
+
+    /// How far another map is from this one: the same, then those it lies in, then
+    /// those inside it, then the others.
+    fn far(&self, map: Uuid, other: Uuid) -> usize {
+        let out = self.outwards(map).position(|one| one == other);
+        out.unwrap_or_else(|| {
+            let within = self.outwards(other).any(|one| one == map);
+            usize::MAX - usize::from(within)
+        })
+    }
+}
+
 /// When and where a reader last saw somebody.
 struct Seen {
     place: Option<usize>,
@@ -496,6 +634,8 @@ enum Stand {
         to: usize,
         /// The position after which they set out.
         since: usize,
+        /// How much was done by then.
+        done: u32,
         begun: u32,
         takes: u32,
     },
@@ -530,7 +670,10 @@ impl Person {
 
 /// What a map needs besides the Ledger, which holds the messages.
 struct Sources<'a> {
-    map: &'a StoryMap,
+    story: Uuid,
+    settings: &'a MapSettings,
+    maps: &'a [StoryMap],
+    shared_ids: &'a HashMap<Uuid, Uuid>,
     pieces: &'a [Piece],
     people: &'a [MapName],
     memories: &'a [MapMemory],
@@ -538,9 +681,9 @@ struct Sources<'a> {
 
 /// The story as one reader knows it.
 struct Chart<'a> {
-    atlas: Atlas<'a>,
+    places: Gazetteer<'a>,
     ways: BTreeSet<(usize, usize)>,
-    ground: Ground,
+    atlas: Atlas,
     people: HashMap<Uuid, Person>,
     /// Those whose name the reader has heard.
     heard: HashSet<Uuid>,
@@ -555,34 +698,39 @@ fn is_seen(message: &LedgerMessage, who: Uuid) -> bool {
         || matches!(&message.present, Present::Known(ids) if ids.contains(&who))
 }
 
-/// Counts the messages of the story.
+/// Counts the messages of the story. One in which the story's time changes counts
+/// for more.
 struct Clock(Vec<u32>);
 
 impl Clock {
     fn new(messages: &[LedgerMessage]) -> Self {
         let mut count = 0;
+        let mut time = "";
         let counts = messages.iter().map(|message| {
-            count += u32::from(message.is_story());
+            if message.is_story() {
+                let stamp = message.stamp.as_ref();
+                let new = stamp.filter(|stamp| stamp::is_valid(stamp));
+                let new = new.map_or("", |stamp| stamp.time.expose());
+                let jumps = !new.is_empty() && !time.is_empty() && new != time;
+                count += if jumps { JUMP } else { 1 };
+                if !new.is_empty() {
+                    time = new;
+                }
+            }
             count
         });
         Self(counts.collect())
     }
 
-    /// How many come after `since`, up to and with `until`.
+    /// How much passes after `since`, up to and with `until`.
     fn between(&self, since: usize, until: usize) -> u32 {
         self.0[until].saturating_sub(self.0[since])
     }
 
-    /// The first position at which `count` have come after `since`.
+    /// The first position by which so much has passed after `since`.
     fn after(&self, since: usize, count: u32) -> usize {
         self.0.partition_point(|n| *n < self.0[since] + count)
     }
-}
-
-/// How long the way is, in messages. Without a place to start from it is short.
-fn way(ground: &Ground, atlas: &Atlas, from: Option<usize>, to: usize) -> u32 {
-    let route = from.and_then(|from| ground.route(&atlas.found[from].id, &atlas.found[to].id));
-    route.map_or(1, |route| route.messages.max(1))
 }
 
 impl<'a> Chart<'a> {
@@ -595,7 +743,7 @@ impl<'a> Chart<'a> {
         let reads = |message: &LedgerMessage| own.is_none_or(|id| message.was_there(id));
         let user = sources.people.iter().find(|person| Some(person.id) == own);
         let user = user.map_or("", |person| person.name.as_str());
-        let mut atlas = Atlas::new(sources.pieces, user, own.is_none());
+        let mut places = Gazetteer::new(sources, user, own.is_none());
         let names: Vec<(Uuid, Vec<String>)> = sources
             .people
             .iter()
@@ -636,20 +784,21 @@ impl<'a> Chart<'a> {
                 time: time.clone(),
             };
             if own.is_some() {
-                atlas.hear(&text);
-                atlas.hear(&place);
+                places.hear(&text);
+                places.hear(&place);
                 let small = text.to_lowercase();
                 let named = names.iter().filter(|(_, names)| {
                     names.iter().any(|name| find_word(&small, name).is_some())
                 });
                 heard.extend(named.map(|(id, _)| *id));
             }
+            places.scene = last.map(|at| places.found[at].id.clone());
             // Whoever comes in sees where they are, also if the story went there
             // without them.
-            let here = atlas.at(&place, MapKnown::Visited);
+            let here = places.at(&place, MapKnown::Visited);
             if let Some(here) = here {
-                atlas.found[here].stamped = true;
-                atlas.found[here].last_there = Some(moment.clone());
+                places.found[here].stamped = true;
+                places.found[here].last_there = Some(moment.clone());
                 if let Some(from) = last.replace(here).filter(|from| *from != here) {
                     ways.insert((from.min(here), from.max(here)));
                 }
@@ -673,8 +822,9 @@ impl<'a> Chart<'a> {
                 );
             }
             now = Some(at);
+            places.scene = last.map(|at| places.found[at].id.clone());
             while let Some(note) = notes.next_if(|note| note.at <= at) {
-                let to = note.to.and_then(|to| atlas.at(to, MapKnown::Named));
+                let to = note.to.and_then(|to| places.at(to, MapKnown::Named));
                 leaves.entry(note.whose).or_default().push(Leaves {
                     since: note.at,
                     to,
@@ -683,14 +833,12 @@ impl<'a> Chart<'a> {
                 });
             }
         }
-        ways.extend(atlas.links());
+        ways.extend(places.links());
 
-        let ids = |at: usize| atlas.found[at].id.clone();
-        let places: Vec<MapPlace> = (0..atlas.found.len()).map(ids).collect();
-        let pairs: Vec<[MapPlace; 2]> = ways.iter().map(|&(a, b)| [ids(a), ids(b)]).collect();
+        let atlas = places.draw(sources, &ways);
         let mut chart = Self {
-            ground: ground::draw(sources.map, &places, &pairs),
             atlas,
+            places,
             ways,
             people: HashMap::new(),
             heard,
@@ -702,7 +850,7 @@ impl<'a> Chart<'a> {
         let clock = Clock::new(messages);
         for (who, seen) in seen {
             let leaves = leaves.remove(&who).unwrap_or_default();
-            let person = chart.follow(who, seen, leaves, sources.map, &clock);
+            let person = chart.follow(who, seen, leaves, sources, &clock);
             chart.people.insert(who, person);
         }
         chart
@@ -766,7 +914,7 @@ impl<'a> Chart<'a> {
 
     /// The known place that this memory says somebody went to.
     fn goal(&self, text: &str, who: &str) -> Option<usize> {
-        let found = self.atlas.found.iter().enumerate();
+        let found = self.places.found.iter().enumerate();
         let goals = found.filter(|(_, found)| goes_to(text, &found.name, who));
         let goal = goals.max_by_key(|(at, found)| (found.name.chars().count(), Reverse(*at)));
         goal.map(|(at, _)| at)
@@ -778,18 +926,25 @@ impl<'a> Chart<'a> {
         who: Uuid,
         seen: Seen,
         leaves: Vec<Leaves>,
-        map: &StoryMap,
+        sources: &Sources,
         clock: &Clock,
     ) -> Person {
         // What was said before the two last met is settled. The rest begins when
         // they part.
-        let (mut before, after): (Vec<Leaves>, Vec<Leaves>) = leaves
-            .into_iter()
-            .filter(|one| match one.said {
-                Said::Message(_) => one.since >= seen.together,
-                Said::Memory(_) => one.since >= seen.at,
-            })
-            .partition(|one| one.since <= seen.at);
+        let mut leaves = leaves;
+        leaves.retain(|one| match one.said {
+            Said::Message(_) => one.since >= seen.together,
+            // Only newer ones were taken in.
+            Said::Memory(_) => true,
+        });
+        // The Ledger counts more than a memory.
+        let is_line = |one: &&Leaves| matches!(one.said, Said::Message(_));
+        let line = leaves.iter().rfind(is_line).map(|one| (one.since, one.to));
+        if let Some((since, to)) = line {
+            leaves.retain(|one| is_line(&one) || to.is_none() && one.since > since);
+        }
+        let (mut before, after): (Vec<Leaves>, Vec<Leaves>) =
+            leaves.into_iter().partition(|one| one.since <= seen.at);
         let first = before.pop().map(|one| Leaves {
             since: seen.at,
             ..one
@@ -799,7 +954,7 @@ impl<'a> Chart<'a> {
         let mut said = None;
         for one in first.into_iter().chain(after) {
             if let Some((leaves, from)) = &now {
-                stand = self.stand(who, *from, leaves, map, clock, one.since);
+                stand = self.stand(who, *from, leaves, sources, clock, one.since);
                 let to = match stand {
                     Stand::At(at) => at,
                     Stand::Way { to, .. } => Some(to),
@@ -818,7 +973,7 @@ impl<'a> Chart<'a> {
         }
         if let Some((leaves, from)) = now {
             let end = clock.0.len() - 1;
-            stand = self.stand(who, from, &leaves, map, clock, end);
+            stand = self.stand(who, from, &leaves, sources, clock, end);
             if stand != Stand::At(from) {
                 said = Some(leaves.said);
             }
@@ -827,13 +982,20 @@ impl<'a> Chart<'a> {
         Person { seen, stand, said }
     }
 
+    /// How long the way is, in messages.
+    fn way(&self, from: Option<usize>, to: usize) -> u32 {
+        let id = |at: usize| &self.places.found[at].id;
+        let route = from.and_then(|from| self.atlas.route(id(from), id(to)));
+        route.map_or(1, |route| route.messages)
+    }
+
     /// Where somebody is at the message `until` who set out from `from`.
     fn stand(
         &self,
         who: Uuid,
         from: Option<usize>,
         leaves: &Leaves,
-        map: &StoryMap,
+        sources: &Sources,
         clock: &Clock,
         until: usize,
     ) -> Stand {
@@ -841,30 +1003,34 @@ impl<'a> Chart<'a> {
             return Stand::At(from);
         };
         let gone = clock.between(leaves.since, until);
-        let step = |from, to, since, gone: u32, takes| match gone {
+        let step = |from, to, since, done, gone: u32, takes| match gone {
             0 => Stand::At(from),
             _ if gone >= takes => Stand::At(Some(to)),
             begun => Stand::Way {
                 from,
                 to,
                 since,
+                done,
                 begun,
                 takes,
             },
         };
-        let takes = way(&self.ground, &self.atlas, from, to);
-        let lot = format!("{}:{who}", leaves.message);
-        let stay = STAY + Random::from_text(map.seed, &lot).below(STAY_MORE + 1);
+        let takes = self.way(from, to);
+        let shared = |id: Uuid| sources.shared_ids.get(&id).copied().unwrap_or(id);
+        let lot = format!("{}:{}", shared(leaves.message), shared(who));
+        let settings = sources.settings;
+        let stay = STAY + Random::from_text(settings.seed, &lot).below(STAY_MORE + 1);
         let away = takes + stay as u32;
-        let home = map.homes.iter().find(|home| home.who == who);
+        let home = settings.homes.iter().find(|home| home.who == who);
         // A home that the reader has not heard of is not given away.
-        let home = home.and_then(|home| self.atlas.position(&home.place));
+        let home = home.and_then(|home| self.places.position(&home.place));
         match home.filter(|home| *home != to && gone > away) {
-            None => step(from, to, leaves.since, gone, takes),
+            None => step(from, to, leaves.since, 0, gone, takes),
             Some(home) => {
-                let takes = way(&self.ground, &self.atlas, Some(to), home);
+                let takes = self.way(Some(to), home);
                 let since = clock.after(leaves.since, away);
-                step(Some(to), home, since, gone - away, takes)
+                let done = clock.between(leaves.since, since) - away;
+                step(Some(to), home, since, done, gone - away, takes)
             }
         }
     }
@@ -882,7 +1048,10 @@ struct Real {
 impl MapQuestion {
     fn sources(&self) -> Sources<'_> {
         Sources {
-            map: &self.map,
+            story: self.story,
+            settings: &self.settings,
+            maps: &self.maps,
+            shared_ids: &self.shared_ids,
             pieces: &self.pieces,
             people: &self.people,
             memories: &self.memories,
@@ -902,7 +1071,7 @@ impl MapQuestion {
         let sources = self.sources();
         let mut chart = Chart::new(&ledger, &sources, LedgerReader::Character(self.persona));
         let real = match &self.told {
-            _ if !self.map.everyone => Vec::new(),
+            _ if !self.settings.everyone => Vec::new(),
             Some(told) => read_told(&chart, told, ledger.messages()),
             None => {
                 let truth = Chart::new(&ledger, &sources, LedgerReader::Narrator);
@@ -919,9 +1088,9 @@ impl MapQuestion {
                                 // A spoiler can stand on the persona's map under the words
                                 // of the stamp.
                                 let stamp = there.stamp_here();
-                                let same = stamp.and_then(|stamp| chart.atlas.look(stamp));
-                                let place =
-                                    same.or_else(|| chart.atlas.true_place(&truth.atlas.found[at]));
+                                let same = stamp.and_then(|stamp| chart.places.look(stamp));
+                                let place = same
+                                    .or_else(|| chart.places.true_place(&truth.places.found[at]));
                                 (place, None)
                             }
                             Stand::Way {
@@ -932,7 +1101,7 @@ impl MapQuestion {
                                 ..
                             } => {
                                 let mut place =
-                                    |at: usize| chart.atlas.true_place(&truth.atlas.found[at]);
+                                    |at: usize| chart.places.true_place(&truth.places.found[at]);
                                 (from.and_then(&mut place), Some((place(to), begun, takes)))
                             }
                         };
@@ -944,21 +1113,23 @@ impl MapQuestion {
             }
         };
         let last = ledger.messages().iter().rposition(LedgerMessage::is_story);
+        if self.hidden {
+            // After all others, so that these stay where they are.
+            for at in 0..chart.places.pieces.len() {
+                chart.places.add_piece(at, MapKnown::Shown);
+            }
+            chart.places.knows_all = true;
+            chart.ways.extend(chart.places.links());
+        }
         // Places may have come with it.
-        let id_of = |at: usize| chart.atlas.found[at].id.clone();
-        let ids: Vec<MapPlace> = (0..chart.atlas.found.len()).map(id_of).collect();
-        let ways: Vec<[MapPlace; 2]> = chart
-            .ways
-            .iter()
-            .map(|&(from, to)| [id_of(from), id_of(to)])
-            .collect();
-        let ground = ground::draw(&self.map, &ids, &ways);
+        let id_of = |at: usize| chart.places.found[at].id.clone();
+        let atlas = chart.places.draw(&sources, &chart.ways);
         let walk = |from: Option<usize>, to: usize, begun, takes| {
             let from = from.map(id_of);
             let to = id_of(to);
-            let route = from.as_ref().and_then(|from| ground.route(from, &to));
+            let route = from.as_ref().and_then(|from| atlas.route(from, &to));
             Walk {
-                points: route.map_or(Vec::new(), |route| route.points),
+                route,
                 from,
                 to,
                 begun,
@@ -1020,12 +1191,13 @@ impl MapQuestion {
         MapView {
             people: people.collect(),
             places: chart
-                .atlas
+                .places
                 .found
                 .iter()
-                .map(|found| chart.atlas.shown(found))
+                .map(|found| chart.places.shown(found))
                 .collect(),
-            ways,
+            ways: chart.places.pairs(&chart.ways),
+            atlas,
         }
     }
 
@@ -1053,18 +1225,18 @@ impl MapQuestion {
             .filter_map(|(who, there)| {
                 let stamp = there.stamp_here()?;
                 let place = charts.iter_mut().find_map(|chart| {
-                    let at = chart.atlas.look(stamp)?;
-                    let found = &chart.atlas.found[at];
+                    let at = chart.places.look(stamp)?;
+                    let found = &chart.places.found[at];
                     (found.known >= MapKnown::Named).then(|| found.id.clone())
                 });
                 Some((*who, place?))
             })
             .collect();
         let place = |at: usize| {
-            let found = &truth.atlas.found[at];
+            let found = &truth.places.found[at];
             let is_known = charts.iter().any(|chart| {
-                let known = chart.atlas.position(&found.id);
-                known.is_some_and(|at| chart.atlas.found[at].known >= MapKnown::Named)
+                let known = chart.places.position(&found.id);
+                known.is_some_and(|at| chart.places.found[at].known >= MapKnown::Named)
             });
             let is_open = found.piece.is_none() && found.stamped;
             (is_known || is_open).then(|| found.id.clone())
@@ -1078,12 +1250,14 @@ impl MapQuestion {
                     from,
                     to,
                     since,
+                    done,
                     takes,
                     ..
                 } => {
                     let to = WayTo {
                         place: place(to),
                         since: ledger.messages()[since].id,
+                        done,
                         takes,
                     };
                     (from.and_then(place), Some(to))
@@ -1099,13 +1273,14 @@ impl MapQuestion {
 fn read_told(chart: &Chart, told: &[Whereabouts], messages: &[LedgerMessage]) -> Vec<Real> {
     let clock = Clock::new(messages);
     let is_known = |who: &Uuid| chart.people.contains_key(who) || chart.heard.contains(who);
-    let place = |place: &Option<MapPlace>| chart.atlas.position(place.as_ref()?);
+    let place = |place: &Option<MapPlace>| chart.places.position(place.as_ref()?);
     told.iter()
         .filter(|one| is_known(&one.who))
         .map(|one| {
             let way = one.to.as_ref().and_then(|to| {
                 let since = messages.iter().position(|m| m.id == to.since)?;
-                Some((to, clock.between(since, messages.len() - 1)))
+                let since = clock.between(since, messages.len() - 1);
+                Some((to, to.done + since))
             });
             let (at, way) = match way {
                 None => (place(&one.at), None),
@@ -1123,12 +1298,18 @@ fn read_told(chart: &Chart, told: &[Whereabouts], messages: &[LedgerMessage]) ->
 }
 
 /// What the prompt needs so that a character knows of others on the way.
-#[derive(Clone, Default, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LedgerMap {
-    pub map: StoryMap,
+    /// The id of the roleplay.
+    pub story: Uuid,
+    pub settings: MapSettings,
+    pub maps: Vec<StoryMap>,
     /// All pieces of the story. Only places are used.
     pub pieces: Vec<Piece>,
+    /// As in [`MapQuestion::shared_ids`].
+    #[serde(default)]
+    pub shared_ids: HashMap<Uuid, Uuid>,
 }
 
 private_debug!(LedgerMap);
@@ -1145,6 +1326,9 @@ pub(crate) fn whereabouts_told(
     people: &[LedgerPerson],
     reader: LedgerReader,
 ) -> HashMap<Uuid, String> {
+    if !map.settings.on {
+        return HashMap::new();
+    }
     let names: Vec<MapName> = people
         .iter()
         .map(|person| MapName {
@@ -1153,13 +1337,16 @@ pub(crate) fn whereabouts_told(
         })
         .collect();
     let sources = Sources {
-        map: &map.map,
+        story: map.story,
+        settings: &map.settings,
+        maps: &map.maps,
+        shared_ids: &map.shared_ids,
         pieces: &map.pieces,
         people: &names,
         memories: &[],
     };
     let chart = Chart::new(ledger, &sources, reader);
-    let name = |at: usize| chart.atlas.found[at].name.as_str();
+    let name = |at: usize| chart.places.found[at].name.as_str();
     let told = chart.people.iter().filter_map(|(who, person)| {
         person.said.as_ref()?;
         let told = match person.stand {

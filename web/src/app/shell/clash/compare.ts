@@ -213,6 +213,13 @@ export function keyOf(entry: unknown): string | undefined {
   if (!isFields(entry)) return undefined;
   const key = entry.id ?? entry.piece;
   if (typeof key === "string") return key;
+  // Things on a map.
+  if (typeof entry.place === "string") return entry.place;
+  if (typeof entry.from === "string" && typeof entry.to === "string") {
+    return JSON.stringify([entry.from, entry.to].sort());
+  }
+  if (typeof entry.part === "string") return entry.part;
+  if (typeof entry.who === "string") return entry.who;
   // A line that the Ledger keeps as it is.
   if (typeof entry.whose === "string") return JSON.stringify([entry.whose, entry.line]);
   const [[kind, id] = [], ...more] = Object.entries(entry);

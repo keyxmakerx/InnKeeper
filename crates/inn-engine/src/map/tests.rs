@@ -1,5 +1,6 @@
 use inn_protocol::{
-    LedgerChange, LedgerLine, LedgerNotes, LedgerRuns, MapHome, MessageStamp, Speaker, Stamp,
+    LedgerChange, LedgerLine, LedgerNotes, LedgerRuns, MapDistance, MapHome, MapPoint, MapShape,
+    MapSpot, MapWithin, MessageStamp, Speaker, Stamp,
 };
 use serde_json::json;
 
@@ -60,9 +61,16 @@ fn question() -> MapQuestion {
         id,
         name: name.to_owned(),
     };
+    // One message for every way.
+    let mut first = StoryMap::new(first_map(id(50)), String::new().into());
+    first.distance = MapDistance::Near;
     MapQuestion {
         persona: TOM,
-        map: StoryMap::default(),
+        story: id(50),
+        settings: MapSettings::default(),
+        maps: vec![first],
+        hidden: false,
+        shared_ids: HashMap::new(),
         people: vec![
             person(TOM, "Tom"),
             person(MARA, "Mara Venn"),
@@ -82,7 +90,7 @@ impl MapQuestion {
         let number = 1_000 + self.messages.len() as u128;
         let stamp = (!stamp.is_empty()).then(|| {
             json!({"stamp": Stamp {
-                time: format!("Hour {number}").into(),
+                time: "Evening".to_owned().into(),
                 place: stamp.to_owned().into(),
             }})
         });
@@ -167,10 +175,7 @@ fn places_come_from_pieces_and_stamps_and_ways_from_links_and_steps() {
     assert_eq!(view.places[3].name, "Smithy");
     assert_eq!(view.places[3].known, MapKnown::Visited);
     let there = view.places[3].last_there.as_ref().unwrap();
-    assert_eq!(
-        (there.message, there.time.as_str()),
-        (id(1_003), "Hour 1003")
-    );
+    assert_eq!((there.message, there.time.as_str()), (id(1_003), "Evening"));
     assert_eq!(
         view.ways,
         [
@@ -308,11 +313,7 @@ fn whoever_comes_in_sees_where_they_are() {
 #[test]
 fn an_open_line_sets_somebody_walking_once_they_part() {
     let mut question = parting(false);
-    // One more place between, so that the way is two messages long.
-    question.pieces.retain(|piece| piece.id != id(HARBOUR));
-    question.pieces.push(place(HARBOUR, "Harbour"));
-    question.pieces[0].links.push(id(HARBOUR));
-    question.pieces[2].links = vec![id(MARKET)];
+    question.maps[0].distance = MapDistance::Far;
     let mara = question.person(MARA).unwrap();
     assert!(mara.here && mara.at == Some(on(INN)) && mara.said.is_none());
     question.pass(1, &[TOM, MARA]);
@@ -321,10 +322,11 @@ fn an_open_line_sets_somebody_walking_once_they_part() {
     let mara = question.person(MARA).unwrap();
     let walk = mara.walk.unwrap();
     assert_eq!((walk.from, walk.to), (Some(on(INN)), on(HARBOUR)));
-    assert_eq!((walk.begun, walk.takes), (1, 2));
+    assert!(walk.begun == 1 && walk.takes >= 3);
+    assert_eq!(walk.route.unwrap().messages, walk.takes);
     assert_eq!(mara.said, Some(Said::Message(id(1_001))));
     assert_eq!((mara.at, mara.here), (None, false));
-    question.pass(1, &[TOM]);
+    question.pass(walk.takes as usize - 1, &[TOM]);
     let mara = question.person(MARA).unwrap();
     assert_eq!((mara.at, mara.walk.is_none()), (Some(on(HARBOUR)), true));
     // Without a usual place they stay.
@@ -414,10 +416,10 @@ fn after_a_stay_they_go_to_their_usual_place() {
             place: on(place),
         }]
     };
-    question.map.homes = home(MARKET);
+    question.settings.homes = home(MARKET);
     let mut left = Vec::new();
     for seed in 0..40 {
-        question.map.seed = seed;
+        question.settings.seed = seed;
         question.messages.truncate(2);
         let mut there = 0;
         for _ in 0..30 {
@@ -433,7 +435,7 @@ fn after_a_stay_they_go_to_their_usual_place() {
     assert!(left.len() > 5, "{left:?}");
     assert!(left[0] > STAY && left[left.len() - 1] <= 1 + STAY + STAY_MORE);
     // A usual place that Tom has not heard of is not given away.
-    question.map.homes = home(DEN);
+    question.settings.homes = home(DEN);
     assert_eq!(question.person(MARA).unwrap().at, Some(on(HARBOUR)));
     assert!(!question.json().contains("Den"));
 }
@@ -448,7 +450,7 @@ fn two_who_were_both_there_see_the_same_walk() {
         Some("the harbour"),
         false,
     );
-    question.map.homes = vec![MapHome {
+    question.settings.homes = vec![MapHome {
         who: MARA,
         place: on(MARKET),
     }];
@@ -502,7 +504,7 @@ fn show_everyone_shows_where_people_really_are_and_no_more() {
     question.say("Smithy", &[ILSE], "Ilse works.");
     question.say("The old mill", &[DUKE], "SECRET SCENE");
     let before = question.view();
-    question.map.everyone = true;
+    question.settings.everyone = true;
     let view = question.view();
     let mara = question.person(MARA).unwrap();
     assert_eq!(mara.at, Some(on(HARBOUR)));
@@ -534,7 +536,7 @@ fn show_everyone_shows_where_people_really_are_and_no_more() {
 #[test]
 fn the_other_players_get_no_more_than_where_somebody_is() {
     let mut host = parting(true);
-    host.map.everyone = true;
+    host.settings.everyone = true;
     host.say("The Grey Den", &[MARA, DUKE], "SECRET SCENE");
     heads(
         host.messages.last_mut().unwrap(),
@@ -564,7 +566,7 @@ fn the_other_players_get_no_more_than_where_somebody_is() {
     let mara = player.person(MARA).unwrap();
     assert!(mara.somewhere && mara.shown);
     // Switched off, it changes nothing.
-    player.map.everyone = false;
+    player.settings.everyone = false;
     let off = player.json();
     player.told = None;
     assert_eq!(off, player.json());
@@ -573,7 +575,7 @@ fn the_other_players_get_no_more_than_where_somebody_is() {
 #[test]
 fn a_spoiler_that_the_persona_knows_by_another_name_keeps_it() {
     let mut host = question();
-    host.map.everyone = true;
+    host.settings.everyone = true;
     host.say("The old mill", &[TOM, MARA], "They look around.");
     let known = |question: &MapQuestion, who| {
         let person = question.person(who).unwrap();
@@ -595,7 +597,7 @@ fn a_spoiler_that_the_persona_knows_by_another_name_keeps_it() {
 #[test]
 fn what_the_host_sent_neither_adds_people_nor_moves_those_in_sight() {
     let mut player = question();
-    player.map.everyone = true;
+    player.settings.everyone = true;
     player.say("The Inn", &[TOM, MARA], "Evening.");
     let at = |who, place| Whereabouts {
         who,
@@ -614,7 +616,7 @@ fn what_the_host_sent_neither_adds_people_nor_moves_those_in_sight() {
 #[test]
 fn a_piece_that_no_persona_has_met_is_not_sent() {
     let mut host = question();
-    host.map.everyone = true;
+    host.settings.everyone = true;
     host.say("The Inn", &[TOM, MARA], "Evening.");
     host.say("Harbour", &[MARA], "Mara waits.");
     let told = host.whereabouts(&[TOM]);
@@ -627,16 +629,15 @@ fn a_piece_that_no_persona_has_met_is_not_sent() {
 #[test]
 fn the_other_players_see_the_walk_that_the_host_sees() {
     let mut host = parting(true);
-    host.map.everyone = true;
-    // Four messages long.
-    for piece in &mut host.pieces {
-        piece.links.clear();
-    }
+    host.settings.everyone = true;
+    host.maps[0].distance = MapDistance::Far;
     host.pass(1, &[TOM]);
     let told = host.whereabouts(&[TOM]);
     let mara = told.iter().find(|one| one.who == MARA).unwrap();
     let to = mara.to.as_ref().unwrap();
-    assert_eq!((to.since, to.takes), (id(1_001), 2));
+    assert_eq!((to.since, to.done), (id(1_001), 0));
+    assert!(to.takes >= 3);
+    let takes = to.takes as usize;
     // No player has heard of the harbour yet, so it is not named.
     assert!(to.place.is_none());
     host.say("", &[TOM], "The harbour bell rings.");
@@ -647,15 +648,18 @@ fn the_other_players_see_the_walk_that_the_host_sees() {
     assert!(host.person(MARA).unwrap().walk.is_some());
     assert!(host.person(MARA) == player.person(MARA));
     // The players write on while the host is away.
-    player.pass(1, &[TOM]);
+    player.pass(takes, &[TOM]);
     assert_eq!(player.person(MARA).unwrap().at, Some(on(HARBOUR)));
 }
 
 fn told(question: &MapQuestion, reader: LedgerReader) -> String {
     let mut ledger = question.open_ledger();
     ledger.set_map(Some(LedgerMap {
-        map: question.map.clone(),
+        story: question.story,
+        settings: question.settings.clone(),
+        maps: question.maps.clone(),
         pieces: question.pieces.clone(),
+        shared_ids: HashMap::new(),
     }));
     let person =
         |name: &MapName| serde_json::from_value(json!({"id": name.id, "name": name.name})).unwrap();
@@ -688,12 +692,20 @@ fn the_prompt_says_what_the_map_shows() {
         "{narrator}"
     );
     // The setting is for the screen alone.
-    question.map.everyone = true;
+    question.settings.everyone = true;
     assert_eq!(told(&question, tom), text);
+
+    // Without a map there is only the line.
+    question.settings.on = false;
+    let text = told(&question, tom);
+    assert!(
+        text.contains("the harbour") && !text.contains("by now"),
+        "{text}"
+    );
 
     let mut secret = parting(true);
     secret.say("", &[TOM, ILSE], "Where is Mara Venn?");
-    secret.map.everyone = true;
+    secret.settings.everyone = true;
     assert!(!told(&secret, tom).contains("arbour"));
     assert!(told(&secret, LedgerReader::Narrator).contains("nobody else knows"));
 }
@@ -728,4 +740,181 @@ fn a_stamp_without_a_place_changes_only_the_time() {
         (seen.place, seen.moment.time.as_str()),
         (Some(on(INN)), "Night")
     );
+}
+
+#[test]
+fn a_jump_in_time_lets_somebody_arrive() {
+    let mut question = parting(false);
+    question.maps[0].distance = MapDistance::Far;
+    let mut slow = question.clone();
+    slow.pass(1, &[TOM]);
+    question.say("", &[TOM], "They sleep.").stamp = Some(MessageStamp {
+        stamp: Stamp {
+            time: "Next morning".to_owned().into(),
+            place: String::new().into(),
+        },
+        by_hand: false,
+    });
+    let begun = |question: &MapQuestion| question.person(MARA).unwrap().walk.map(|w| w.begun);
+    assert_eq!(begun(&slow), Some(1));
+    assert!(matches!(begun(&question), None | Some(JUMP)));
+}
+
+#[test]
+fn a_line_of_the_ledger_counts_more_than_a_memory() {
+    let mut question = parting(false);
+    question.pass(6, &[TOM]);
+    question.memories = vec![remembers(1_003, "Mara went to the market.")];
+    assert_eq!(question.person(MARA).unwrap().at, Some(on(HARBOUR)));
+}
+
+/// Two towns, each with an inn, and Tom in one of them.
+#[test]
+fn of_two_places_with_one_name_the_nearer_counts() {
+    let mut question = question();
+    let (east, west) = (20, 21);
+    question.pieces = vec![
+        place(east, "East Town"),
+        place(west, "West Town"),
+        place(22, "The Inn"),
+        place(23, "Inn"),
+        place(24, "Common room"),
+    ];
+    let spot = |number| MapSpot {
+        place: on(number),
+        floor: Uuid::nil(),
+        at: MapPoint(1_000, 1_000),
+    };
+    let town = |map, inside, inn| {
+        let mut town = StoryMap::new(id(map), "Town".to_owned().into());
+        town.inside = Some(on(inside));
+        town.spots = vec![spot(inn)];
+        town
+    };
+    question.maps = vec![town(31, west, 23), town(30, east, 22)];
+    question.maps[0].within = vec![MapWithin {
+        place: on(24),
+        inside: on(23),
+    }];
+    question.say("West Town", &[TOM], "Tom arrives.");
+    question.say("The common room", &[TOM], "Tom sits down.");
+    question.say("The inn", &[TOM], "He looks around.");
+    assert!(question.person(TOM).unwrap().at == Some(on(23)));
+    // The map of the other town is there, since its places are no secret.
+    question.pieces[0].spoiler = true;
+    question.pieces[2].spoiler = true;
+    let text = question.json();
+    assert!(!text.contains(&id(30).to_string()) && !text.contains(&id(22).to_string()));
+}
+
+#[test]
+fn hidden_places_are_added_for_the_editor_and_move_nothing() {
+    let mut question = question();
+    question.say("Smithy", &[TOM], "Tom works.");
+    question.say("Mill pond", &[MARA], "Mara swims.");
+    let plain = question.view();
+    question.hidden = true;
+    let all = question.view();
+    let ids: Vec<_> = all.places.iter().map(|place| place.id.clone()).collect();
+    assert_eq!(ids[..4], question_ids(&plain));
+    assert_eq!(ids[4..], [on(DEN)]);
+    assert!(all.people == plain.people);
+    let spots = |view: &MapView| view.atlas.maps[0].spots.clone();
+    assert_eq!(spots(&all)[..4], spots(&plain));
+    assert_eq!(spots(&all).len(), 5);
+}
+
+fn question_ids(view: &MapView) -> Vec<MapPlace> {
+    view.places.iter().map(|place| place.id.clone()).collect()
+}
+
+#[test]
+fn a_new_place_moves_no_other() {
+    let mut question = question();
+    let mut before: Vec<MapSpot> = Vec::new();
+    for stamp in [
+        "The Inn",
+        "Smithy",
+        "The Grey Den",
+        "Market",
+        "Mill pond",
+        "Harbour",
+        "Hill",
+    ] {
+        question.say(stamp, &[TOM], "Tom walks on. They talk of the Grey Den.");
+        let spots = question.view().atlas.maps[0].spots.clone();
+        assert_eq!(spots[..before.len()], before);
+        before = spots;
+    }
+}
+
+#[test]
+fn a_shared_story_draws_the_same_stay_in_every_browser() {
+    let mut host = parting(false);
+    host.settings.homes = vec![MapHome {
+        who: MARA,
+        place: on(MARKET),
+    }];
+    host.settings.seed = 9;
+    let swap = |id: Uuid| Uuid::from_u128(id.as_u128() + 70_000);
+    let mut differs = 0;
+    host.pass(5, &[TOM]);
+    for _ in 0..9 {
+        host.pass(1, &[TOM]);
+        let mut player = host.clone();
+        player.persona = swap(TOM);
+        for person in &mut player.people {
+            person.id = swap(person.id);
+        }
+        player.settings.homes[0].who = swap(MARA);
+        for message in &mut player.messages {
+            message.id = swap(message.id);
+            message.present = Present::Known(vec![swap(TOM)]);
+            if message.text.expose() != "Rain." {
+                message.present = Present::Known(vec![swap(TOM), swap(MARA)]);
+            }
+            for change in &mut message.ledger.changes {
+                change.whose = swap(change.whose);
+            }
+        }
+        let there = |question: &MapQuestion, who| {
+            let person = question.person(who).unwrap();
+            (person.at, person.walk.map(|walk| walk.begun))
+        };
+        host.shared_ids.clear();
+        differs += usize::from(there(&host, MARA) != there(&player, swap(MARA)));
+        let ids = (1_000..1_020).map(id).chain([TOM, MARA]);
+        host.shared_ids = ids.map(|id| (id, swap(id))).collect();
+        assert!(there(&host, MARA) == there(&player, swap(MARA)));
+    }
+    assert!(differs > 0, "choose another seed");
+}
+
+#[test]
+fn ground_of_a_map_shows_only_to_those_who_were_there() {
+    let mut question = question();
+    let ground: MapShape = serde_json::from_value(json!({
+        "id": id(70), "ground": "water", "points": [[0, 0], [900, 0], [900, 900]],
+    }))
+    .unwrap();
+    let mut cellar = StoryMap::new(id(32), "Below".to_owned().into());
+    cellar.inside = Some(on(INN));
+    cellar.shapes = vec![ground];
+    cellar.spots = vec![MapSpot {
+        place: on(DEN),
+        floor: Uuid::nil(),
+        at: MapPoint(1_000, 1_000),
+    }];
+    question.maps.push(cellar);
+    let below = |question: &MapQuestion| {
+        let maps = question.view().atlas.maps;
+        let map = maps.into_iter().find(|map| map.map == id(32));
+        map.map(|map| map.shapes.len())
+    };
+    question.say("The Inn", &[TOM], "Tom drinks.");
+    assert_eq!(below(&question), None);
+    question.say("", &[TOM], "They whisper of the Grey Den.");
+    assert_eq!(below(&question), Some(0));
+    question.say("The Grey Den", &[TOM], "Tom goes down.");
+    assert_eq!(below(&question), Some(1));
 }
