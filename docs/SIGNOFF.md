@@ -47,6 +47,12 @@ the page never needs republishing for them.
 | `decisions/<id>` | the page | `choice` (`approve`, `change`, `draft`), `answers.pick`, `note`, `version`, `at` |
 | `log/<id>` | Claude | `at` (YYYY-MM-DD), `order`, `who`, `what`, `why` |
 
+**Pictures on a card.** Give the card `pics`: a list of `{src, alt, caption}`. Each `src` is a file of the
+page, `pics/<name>.png` (or jpg, webp; letters, digits, - and _ in the name). Add the file first by publishing
+it to the page as `pics/<name>.png` with the page's newest version as the base and nothing else changed, then
+write the card. Every picture opens large on a tap, zooms with a second tap or a pinch, and closes with
+"Close", a tap beside it or a swipe down. A card without `opts` shows only the two buttons.
+
 Writing a card: plain words, no code names. One question a card. Two to four options, each with
 `pic` (a small HTML mockup, no scripts) and a one-line consequence. Mark your pick with
 `rec: true`, except on a card that grants a standing permission. Raise `version` when an answered
