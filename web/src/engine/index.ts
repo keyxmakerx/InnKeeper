@@ -305,9 +305,13 @@ export const pictureOfTheMoment = (story: Story, intimate: boolean) =>
 export const pictureOfThePlace = (story: Story) =>
   answer<PictureQuestion>(() => core.pictureOfThePlace(json(story)));
 
-/** The same for a portrait, or a picture of a place or a thing. */
-export const pictureOfAPiece = (piece: Piece, intimate: boolean) =>
-  answer<PictureQuestion>(() => core.pictureOfAPiece(json(piece), intimate));
+/**
+ * The same for a portrait, or a picture of a place or a thing. `others` are all
+ * the user's characters and personas: an intimate portrait is refused if the
+ * page names one of them without a stated age of 18 or over.
+ */
+export const pictureOfAPiece = (piece: Piece, others: Piece[], intimate: boolean) =>
+  answer<PictureQuestion>(() => core.pictureOfAPiece(json(piece), json(others), intimate));
 
 /** Null if the answer holds no description. */
 export const readDescription = (reply: string) => core.readDescription(reply) ?? null;
