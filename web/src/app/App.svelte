@@ -1,24 +1,29 @@
 <script lang="ts">
-  import type { Health } from "../protocol/Health";
-  import init, { coreVersion } from "../wasm/inn_wasm";
+  import Button from "../ui/Button.svelte";
+  import TopFrame from "../ui/TopFrame.svelte";
+  import { Entrance, here, lock, signOut } from "./account";
 
-  // A placeholder until the first screens are designed. It proves that the
-  // page, the shared Rust core and the server all work together.
-  async function load() {
-    const [response] = await Promise.all([fetch("/api/health"), init()]);
-    if (!response.ok) throw new Error("The server did not answer");
-    const health = (await response.json()) as Health;
-    return { server: health.version, core: coreVersion() };
-  }
+  const email = $derived(here.place.at === "open" ? here.place.account.email : "");
 </script>
 
-<main>
-  <h1>InnKeeper</h1>
-  {#await load()}
-    <p>Opening…</p>
-  {:then version}
-    <p>Server {version.server}, core {version.core}</p>
-  {:catch}
-    <p role="alert">InnKeeper could not start. Reload the page to try again.</p>
-  {/await}
-</main>
+<Entrance>
+  <!-- A placeholder until the story screens arrive. -->
+  <TopFrame>
+    <h1>You are in</h1>
+    <p>Signed in as {email}. Your stories will live here soon.</p>
+    <div>
+      <Button icon="lock" onclick={lock}>Lock</Button>
+      <Button icon="leave" onclick={signOut}>Sign out</Button>
+    </div>
+  </TopFrame>
+</Entrance>
+
+<style>
+  p {
+    margin-block: 10px 20px;
+  }
+  div {
+    display: flex;
+    gap: 10px;
+  }
+</style>
