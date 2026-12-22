@@ -5,6 +5,8 @@ export type DraftField = {
   text: string;
   /** What stands there now, when the draft would replace it. */
   before?: string;
+  /** Who may read this section once it is kept, such as "Everyone in the scene". It decides which AI is told of it. */
+  reader?: string;
   /** Not decided yet while it is undefined. */
   state?: "kept" | "gone";
 };

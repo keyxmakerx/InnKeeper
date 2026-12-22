@@ -107,7 +107,7 @@ gallery, or `/?screens#memory` for one of them.
 | `SeenPicker` | Which levels a person comes across, and the themes they never want to see |
 | `AgesField` | How old everyone is, before something sexual is shared |
 | `LinkTicket` | A link that works once: copy it, stop it, when it ends |
-| `Draft` | What the assistant proposes, kept or thrown away part by part. `single` takes away "keep all", for a draft made after reading a stranger's text, and `note` says why |
+| `Draft` | What the assistant proposes, kept or thrown away part by part. `single` takes away "keep all", for a draft made after reading a stranger's text, and `note` says why. `words` draws every text, so that the app can reveal characters nobody can see |
 | `Easel` | A picture by an AI: waiting, being made, choosing, and a file of your own |
 | `WhoseEyes`, `KnownBy` | Seeing a page as one person sees it, and who knows a thing |
 | `Remembered` | One memory, with everything a person can do to it. Give it a `MemoryView` and handle the `MemoryChange`s, both in `memory.ts` |

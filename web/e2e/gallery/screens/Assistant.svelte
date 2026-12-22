@@ -64,10 +64,10 @@
       say(
         { type: "it", text: "Then this is who I have. Keep what fits. You can add more questions or stop here." },
         { type: "draft", title: "Sister Odile", fields: [
-          { id: "In one line", name: "In one line", text: "Brings bread to the inn every morning, and leaves with letters." },
-          { id: "Appearance", name: "Appearance", text: "Fifty, broad-shouldered, flour on a grey habit. A key ring that never rattles." },
-          { id: "How they talk", name: "How they talk", text: "Kindly, in short sentences. Changes the subject by offering food." },
-          { id: "What they hide", name: "What they hide", text: "She reads every letter before she carries it." },
+          { id: "In one line", name: "In one line", text: "Brings bread to the inn every morning, and leaves with letters.", reader: "Everyone in the scene" },
+          { id: "Appearance", name: "Appearance", text: "Fifty, broad-shouldered, flour on a grey habit. A key ring that never rattles.", reader: "Everyone in the scene" },
+          { id: "How they talk", name: "How they talk", text: "Kindly, in short sentences. Changes the subject by offering food.", reader: "Sister Odile and the narrator" },
+          { id: "What they hide", name: "What they hide", text: "She reads every letter before she carries it.", reader: "The narrator" },
         ] },
       );
     }
@@ -98,7 +98,9 @@
         <Draft title={bit.title} src={bit.src} fields={bit.fields} onchange={(field) => {
           bit.fields = bit.fields.map((one) => (one.id === field.id ? field : one));
           if (bit.fields.every((one) => one.state)) toast(bit.fields.some((one) => one.state === "kept") ? `${bit.title} is in your collection` : "Nothing was changed");
-        }} />
+        }}>
+          {#snippet foot()}{#if bit.fields.some((one) => one.state === "kept")}<a href="#assistant">Open {bit.title}</a>{:else}Goes into your collection{/if}{/snippet}
+        </Draft>
       {/if}
     {/each}
     {#if busy}<p class="busy" role="status">Keeper is thinking</p>{/if}
