@@ -23,7 +23,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use super::{
-    Auth, Side,
+    Auth, Side, admin_care,
     caller::Caller,
     email, limits, now,
     sessions::{build_cookie, cookie, in_background},
@@ -70,6 +70,7 @@ impl<S: Sync> FromRequestParts<S> for CurrentAdmin {
 #[derive(Debug, Clone, Copy)]
 pub struct ConfirmedAdmin {
     pub id: Uuid,
+    pub(super) session: Uuid,
 }
 
 impl<S: Sync> FromRequestParts<S> for ConfirmedAdmin {
@@ -78,7 +79,10 @@ impl<S: Sync> FromRequestParts<S> for ConfirmedAdmin {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
         let admin = CurrentAdmin::from_request_parts(parts, state).await?;
         if now() - admin.confirmed_at < CONFIRMED_FOR {
-            Ok(Self { id: admin.id })
+            Ok(Self {
+                id: admin.id,
+                session: admin.session,
+            })
         } else {
             Err(ApiError(ErrorCode::ConfirmNeeded))
         }
@@ -95,6 +99,7 @@ pub fn api() -> Router<AppState> {
         .route("/session", get(session))
         .route("/notices/read", post(notices_read))
         .route("/sign-out", post(sign_out))
+        .merge(admin_care::api())
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
@@ -146,7 +151,7 @@ pub async fn new_setup_code(state: &AppState) -> Result<Private<String>, ApiErro
 }
 
 /// Leaves a notice for every admin but one.
-async fn notify(
+pub(super) async fn notify(
     db: &mut SqliteConnection,
     kind: AdminNoticeKind,
     except: Uuid,
@@ -159,6 +164,7 @@ async fn notify(
         AdminNoticeKind::SetupLinkMade => "setup_link_made",
         AdminNoticeKind::AdminAdded => "admin_added",
         AdminNoticeKind::WrongCodes => "wrong_codes",
+        AdminNoticeKind::AdminRemoved => "admin_removed",
     })
     .bind(now())
     .bind(except)
@@ -215,12 +221,21 @@ async fn account(db: &SqlitePool, admin: Uuid) -> Result<AdminAccount, ApiError>
             kind: match kind.as_str() {
                 "admin_added" => AdminNoticeKind::AdminAdded,
                 "wrong_codes" => AdminNoticeKind::WrongCodes,
+                "admin_removed" => AdminNoticeKind::AdminRemoved,
                 _ => AdminNoticeKind::SetupLinkMade,
             },
             at,
         })
         .collect();
     Ok(AdminAccount { email, notices })
+}
+
+pub(super) fn check_new_password(password: &Private<String>) -> Result<(), ApiError> {
+    let length = password.expose().chars().count();
+    (MIN_PASSWORD..=MAX_PASSWORD)
+        .contains(&length)
+        .then_some(())
+        .ok_or(ApiError(ErrorCode::BadRequest))
 }
 
 /// Gives out a new authenticator secret each time, in place of the one before.
@@ -254,10 +269,7 @@ async fn setup_finish(
     Input(input): Input<AdminSetup>,
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
-    let length = input.password.expose().chars().count();
-    if !(MIN_PASSWORD..=MAX_PASSWORD).contains(&length) {
-        return Err(ApiError(ErrorCode::BadRequest));
-    }
+    check_new_password(&input.password)?;
     let hash = token::hash(input.code.expose()).ok_or(ApiError(ErrorCode::NotFound))?;
     let given: Vec<u8> =
         sqlx::query_scalar("SELECT totp FROM admin_setup WHERE token_hash = ? AND expires_at > ?")
@@ -473,7 +485,7 @@ async fn check(
 /// Argon2id with 64 MiB, 3 passes and 1 lane, keyed with the server secret. A
 /// few run at a time and few may wait, so that a flood of sign-ins cannot use up
 /// the memory.
-async fn stretch(
+pub(super) async fn stretch(
     auth: &Auth,
     password: Private<String>,
     salt: [u8; 16],

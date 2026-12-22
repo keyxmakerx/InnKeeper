@@ -18,7 +18,7 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, Inn, ORIGIN, blob, inn, key, sign_up_body, totp};
+use common::{Browser, Inn, ORIGIN, blob, inn, key, set_up_admin, sign_up_body, totp};
 use inn_protocol::SEALED_OVERHEAD;
 use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
@@ -291,7 +291,7 @@ async fn real_account_calls(inn: &Inn) {
         answer
     };
     let mut browser = from_afar(Browser::new(inn));
-    let invite = invites::create(&inn.db).await.unwrap();
+    let invite = invites::create(&inn.db, "").await.unwrap();
     post(&mut browser, "invite", json!({ "invite": invite.expose() })).await;
     let mut sign_up = sign_up_body(invite.expose(), &email);
     sign_up["password"]["proof"] = proof.clone().into();
@@ -342,7 +342,7 @@ async fn real_account_calls(inn: &Inn) {
         browser.post("/api/auth/password/sign-in", wrong).await.0,
         401
     );
-    let invite = invites::create(&inn.db).await.unwrap();
+    let invite = invites::create(&inn.db, "").await.unwrap();
     let taken = sign_up_body(invite.expose(), &email);
     assert_eq!(browser.post("/api/auth/sign-up", taken).await.0, 409);
 }
@@ -355,6 +355,7 @@ async fn refused_admin_calls(desk: &mut Browser) {
         "sign-in",
         "confirm",
         "notices/read",
+        "admins/remove",
     ] {
         // The second email gets further before it is refused.
         for email in [MARK, "nobody@desk.example"] {
@@ -408,7 +409,43 @@ async fn real_admin_calls(inn: &Inn) {
         .unwrap();
     let mut sign_in = json!({ "email": email, "password": password, "totp": totp(secret, 0) });
     post(&mut desk, "sign-in", sign_in.clone()).await;
+    let other = format!("other-{EMAIL_MARK}@desk.example");
+    set_up_admin(inn, &mut Browser::admin(inn), &other).await;
+    let (status, admins) = desk.get("/admin/api/auth/admins").await;
+    assert_eq!(status, 200);
+    let mut admins = admins.as_array().unwrap().iter();
+    let other = admins.find(|a| a["you"] == false).unwrap();
+    post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
+    use_people(&mut desk).await;
+    let change = json!({ "password": format!("{PROOF_MARK} by the door") });
+    post(&mut desk, "password/change", change).await;
+    post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
+}
+
+/// Invites and users, with marks in the note and in the user's email. The
+/// link's secret must not reach the log either.
+async fn use_people(desk: &mut Browser) {
+    let long = json!({ "note": MARK.repeat(4) });
+    for (path, body) in [
+        ("invites", long),
+        ("invites", json!({ "note": [MARK] })),
+        ("invites/cancel", json!({ "id": MARK })),
+    ] {
+        let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
+        assert_eq!(status, 400, "{path}");
+    }
+    // Admins read notes, so like emails they may be in the database.
+    let body = json!({ "note": EMAIL_MARK });
+    assert_eq!(desk.post("/admin/api/invites", body).await.0, 200);
+    let (status, open) = desk.get("/admin/api/invites").await;
+    assert_eq!(status, 200);
+    let cancel = json!({ "id": open[0]["id"], "note": MARK });
+    let status = desk.post("/admin/api/invites/cancel", cancel).await.0;
+    assert_eq!(status, 204);
+    let (status, users) = desk.get("/admin/api/users").await;
+    assert_eq!(status, 200);
+    assert!(users.to_string().contains(EMAIL_MARK));
 }

@@ -5,6 +5,7 @@
 
 mod accounts;
 mod admin_accounts;
+mod admin_people;
 mod error;
 mod private;
 mod records;
@@ -15,6 +16,7 @@ pub mod text;
 
 pub use accounts::*;
 pub use admin_accounts::*;
+pub use admin_people::*;
 pub use error::*;
 pub use private::*;
 pub use records::*;

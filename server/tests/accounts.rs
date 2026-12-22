@@ -16,7 +16,7 @@ const SIGN_IN: &str = "/api/auth/password/sign-in";
 const SIGN_UP: &str = "/api/auth/sign-up";
 
 async fn invite(inn: &Inn) -> String {
-    invites::create(&inn.db).await.unwrap().into_inner()
+    invites::create(&inn.db, "").await.unwrap().into_inner()
 }
 
 /// Signs up and returns the browser and its account.
