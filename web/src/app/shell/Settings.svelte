@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Segments from "../../ui/Segments.svelte";
   import SourceLink from "../../ui/SourceLink.svelte";
   import { here, lock, signOut } from "../account";
@@ -53,39 +54,37 @@
 <div class="settings">
   <h1>Settings</h1>
 
-  <section aria-labelledby="look">
-    <h2 id="look">Look</h2>
-    <div>
-      <Segments label="Light or dark" options={themes} bind:value={theme} onchange={chooseTheme} />
-    </div>
-    <p class="mut">Only for this device.</p>
-  </section>
+  <div class="panels">
+    <Panel title="Account" icon="person">
+      <p>Signed in as <b>{account.email}</b></p>
+      <div class="row">
+        <Button icon="lock" onclick={lock}>Lock</Button>
+        <Button icon="leave" busy={leaving} onclick={askToLeave}>Sign out</Button>
+      </div>
+      <p class="mut">
+        Both close your stories in every tab. After locking, your {account.password ? "password" : "passkey"} opens them again.
+      </p>
+    </Panel>
 
-  <section aria-labelledby="account">
-    <h2 id="account">Account</h2>
-    <p>Signed in as <b>{account.email}</b></p>
-    <div class="row">
-      <Button icon="lock" onclick={lock}>Lock</Button>
-      <Button icon="leave" busy={leaving} onclick={askToLeave}>Sign out</Button>
-    </div>
-    <p class="mut">
-      Both close your stories in every tab. After locking, your {account.password ? "password" : "passkey"} opens them again.
-    </p>
-  </section>
+    <Panel title="Look" icon="moon">
+      <div>
+        <Segments label="Light or dark" options={themes} bind:value={theme} onchange={chooseTheme} />
+      </div>
+      <p class="mut">Only for this device.</p>
+    </Panel>
 
-  {#if screens.services}
-    <section aria-labelledby="services">
-      <h2 id="services">AI services</h2>
-      <p>Which AI writes with you, with your own keys or on your own computer.</p>
-      <div><Button icon="key" href={address.services}>AI services</Button></div>
-    </section>
-  {/if}
+    {#if screens.services}
+      <Panel title="AI services" icon="key">
+        <p>Which AI writes with you, with your own keys or on your own computer.</p>
+        <div><Button icon="key" href={address.services}>AI services</Button></div>
+      </Panel>
+    {/if}
 
-  <section aria-labelledby="security">
-    <h2 id="security">Security</h2>
-    <p>What opens your stories, codes from your phone and where you are signed in.</p>
-    <div><Button icon="shield" href={address.security}>Security settings</Button></div>
-  </section>
+    <Panel title="Security" icon="shield">
+      <p>What opens your stories, codes from your phone and where you are signed in.</p>
+      <div><Button icon="shield" href={address.security}>Security settings</Button></div>
+    </Panel>
+  </div>
 
   <SourceLink />
 </div>
@@ -115,12 +114,13 @@
 <style>
   .settings {
     display: grid;
-    gap: 34px;
-    max-width: 640px;
+    gap: 22px;
+    max-width: 980px;
   }
-  section {
+  .panels {
     display: grid;
-    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 16px;
   }
   .row {
     display: flex;

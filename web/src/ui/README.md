@@ -12,6 +12,8 @@ part on one page at http://localhost:5176.
   `--voice`.
 - What stands on a picture stays dark in the light theme: give it the class
   `darkroom`, not only `color-scheme`.
+- Where a picture will be and there is none, the class `unlit` draws a dark room
+  with one lamp lit. A flat block of wine reads as something that failed to load.
 - Below 640px wide is a phone.
 - Characters are shown in arches and scenes in rectangles. A character's model is
   always visible beside its name.
@@ -30,6 +32,9 @@ part on one page at http://localhost:5176.
 | `NumberField`, `WordsField` | A number in a sentence, a list of words |
 | `SearchField` | Searching a list |
 | `Notice` | Something to know, a warning or a problem |
+| `Panel` | Things that belong together, on a surface of their own with a title and an icon. A form page is a few of these |
+| `Empty` | Where a list will be, while it has nothing: what is missing, and the buttons that put something there |
+| `Banner` | The top of a page about one story or scene: its picture with its name on it |
 | `Dialog` | A question or short form. Comes up from the bottom on a phone |
 | `Toasts`, `toast()` | A short word about what just happened |
 | `Helper` | The assistant: a button on a computer, pulled up on a phone |
@@ -108,9 +113,10 @@ gallery, or `/?screens#memory` for one of them.
 | `LevelBadge` | SFW, NSFW or Edge. `LibraryWall` puts it on every card, `large` stands above the title of an item |
 | `SeenPicker` | Which levels a person comes across, and the themes they never want to see |
 | `AgesField` | How old everyone is, before something sexual is shared |
-| `LinkTicket` | A link that works once: copy it, stop it, when it ends |
+| `LinkTicket` | A link that works once: copy it, stop it, when it ends. `cast` shows who is in it when it has no picture |
+| `Parcel` | The copy one person gets, as a ticket: what goes along, what stays behind. Give it new `lines` at every choice |
 | `Draft` | What the assistant proposes, kept or thrown away part by part. `single` takes away "keep all", for a draft made after reading a stranger's text, and `note` says why. `words` draws every text, so that the app can reveal characters nobody can see |
-| `Easel` | A picture by an AI: waiting, being made, choosing, and a file of your own |
+| `Easel` | A picture by an AI: waiting, being made, choosing, and a file of your own. `now` is the picture it has, shown until another is made |
 | `WhoseEyes`, `KnownBy` | Seeing a page as one person sees it, and who knows a thing |
 | `Remembered` | One memory, with everything a person can do to it. Give it a `MemoryView` and handle the `MemoryChange`s, both in `memory.ts` |
 | `StorySoFar`, `MemoryNews`, `WriteMemory` | The summaries along a line, what the AI wrote down lately, and a memory in your own words |

@@ -187,6 +187,10 @@ async fn nothing_is_offered_that_cannot_be_asked_to_keep_nothing() {
         assert_eq!(desk.post(CHANGE_MODEL, body).await.0, 400, "{settings}");
     }
 
+    let router = add(&mut desk, "https://openrouter.ai/api/v1").await;
+    let body = json!({ "service": router, "settings": model("a/b:online") });
+    assert_eq!(desk.post(MODELS, body).await.0, 400);
+
     // One from before this was checked is not shown to anyone.
     let mut guest = Browser::new(&inn);
     let token = innkeeper_server::auth::invites::create(&inn.db, "")

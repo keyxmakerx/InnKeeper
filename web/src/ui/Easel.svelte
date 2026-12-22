@@ -9,6 +9,8 @@
     made: readonly string[];
     /** The one being looked at. */
     shown: string | undefined;
+    /** The picture it has now, until another is made or brought in. */
+    now?: string;
     onshow: (src: string) => void;
     /** While one is being made: how far, from 0 to 1, or "waiting" when the service does not say. */
     working?: number | "waiting";
@@ -19,7 +21,7 @@
     onfile: (file: File) => void;
   };
 
-  let { shape, made, shown, onshow, working, onstop, onkeep, onagain, onfile }: Props = $props();
+  let { shape, made, shown, now, onshow, working, onstop, onkeep, onagain, onfile }: Props = $props();
   const id = $props.id();
   let input: HTMLInputElement;
   let easel: HTMLElement;
@@ -46,7 +48,7 @@
 <!-- Where a picture is made, or brought in. Nothing is kept before `onkeep`. -->
 <div class={["easel", shape]} bind:this={easel}>
   <div
-    class={["canvas", { over }]}
+    class={["canvas", "unlit", "darkroom", { over }]}
     role="group"
     aria-label="Picture"
     ondragover={(event) => {
@@ -60,7 +62,8 @@
       if (!busy) take(event.dataTransfer?.files);
     }}
   >
-    {#if shown}<img src={shown} alt="Number {made.indexOf(shown) + 1} of {made.length}" class={{ dim: busy }} />{/if}
+    {#if shown}<img src={shown} alt="Number {made.indexOf(shown) + 1} of {made.length}" class={{ dim: busy }} />
+    {:else if now}<img src={now} alt="" class={{ dim: busy }} />{/if}
     {#if busy}
       <div class="under">
         <p role="status">Being made</p>
@@ -71,7 +74,12 @@
         <Button small onclick={onstop}>Stop</Button>
       </div>
     {:else if !shown}
-      <label for="{id}-file"><Icon name="add" size={26} /><b>Use a picture of your own</b><span>Choose, drop or paste it here. No AI sees it.</span></label>
+      <label for="{id}-file" class={{ over: now }}>
+        {#if now}<span class="tag">The picture now</span>
+        {:else}<Icon name="picture" size={34} /><span class="none">No picture yet</span>{/if}
+        <b><Icon name="add" size={18} />Use a picture of your own</b>
+        <span>Choose, drop or paste it here. No AI sees it.</span>
+      </label>
     {/if}
   </div>
   <input bind:this={input} id="{id}-file" class="unseen" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Use a picture of your own" onchange={() => { take(input.files); input.value = ""; }} />
@@ -102,8 +110,6 @@
     overflow: hidden;
     aspect-ratio: 16 / 9.5;
     border-radius: 6px;
-    background: var(--wine);
-    color: var(--onwine);
   }
   .arch .canvas {
     aspect-ratio: 1 / 1.1;
@@ -153,18 +159,48 @@
     text-align: center;
   }
   label {
-    gap: 4px;
+    gap: 6px;
     padding: 20px;
     text-align: center;
     cursor: pointer;
   }
-  label:hover b {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+  label > :global(svg) {
+    color: var(--lamplight);
   }
-  label span {
-    max-width: 210px;
+  .none {
+    margin-bottom: 8px;
+    font: 700 21px/1.1 var(--head);
+  }
+  label b {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1.5px solid #ffffff90;
+    border-radius: var(--r);
+    background: #1a0a10b0;
+    color: #fff;
+  }
+  label:hover b {
+    background: #1a0a10e6;
+  }
+  label span:last-child {
+    max-width: 230px;
     font-size: 14px;
+  }
+  /* Over the picture it has now: at the bottom, on a shade. */
+  label.over {
+    align-content: end;
+    padding-top: 40%;
+    background: linear-gradient(180deg, #1a0a1000 35%, #1a0a10e0 78%);
+  }
+  .tag {
+    padding: 2px 10px;
+    border-radius: 99px;
+    background: #1a0a10c4;
+    font-size: 13px;
+    font-weight: 700;
   }
   ul {
     display: flex;
