@@ -197,6 +197,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         nudge: None,
         own_nudge: None,
         left: None,
+        draft: None,
     };
     let mut cast = std::mem::take(&mut scene.cast);
     cast.retain(|member| {
@@ -524,8 +525,11 @@ impl<'a> Telling<'a> {
         let id = self.story.roleplay.playing;
         let piece = self.story.characters.iter().find(|piece| piece.id == id)?;
         let summary = readable_summary(piece, self.voice).map(str::to_owned);
-        let (description, more) = if self.knows_all() {
-            let told = self.told(piece, Some(piece.id), |_| true);
+        let own = self.is_own(piece);
+        let (description, more) = if self.knows_all() || own {
+            // `notes` has those of the speaker that stand elsewhere.
+            let here = |section: &Section| !own || !is_among(piece, section);
+            let told = self.told(piece, Some(piece.id), here);
             let about: Vec<String> = summary.into_iter().chain(told).collect();
             (about.join("\n"), None)
         } else {
@@ -696,13 +700,7 @@ impl<'a> Telling<'a> {
     fn notes(&self) -> Option<LorePiece> {
         let mut characters = self.story.characters.iter();
         let piece = characters.find(|piece| self.is_own(piece))?;
-        let among = |section: &Section| {
-            let place = section.place.unwrap_or(piece.place);
-            matches!(
-                place,
-                PromptPlace::Scenario | PromptPlace::AmongMessages { .. }
-            )
-        };
+        let among = |section: &Section| is_among(piece, section);
         self.steady(piece, self.placed(piece, Some(piece.id), among))
     }
 
@@ -1069,6 +1067,15 @@ fn called(piece: &Piece) -> &str {
     called
         .filter(|called| !called.trim().is_empty())
         .unwrap_or(piece.name.expose())
+}
+
+/// Whether this section of the speaker's stands with the scenario or among the
+/// messages.
+fn is_among(piece: &Piece, section: &Section) -> bool {
+    matches!(
+        section.place.unwrap_or(piece.place),
+        PromptPlace::Scenario | PromptPlace::AmongMessages { .. }
+    )
 }
 
 /// Stands in for the name of a piece that this voice may not know. The same for

@@ -36,6 +36,8 @@
     mine?: { next: boolean; onclick: () => void };
     /** A narrator who stands beside the cast. Leave out where one voices everyone. */
     narrator?: { name: string; next: boolean; onclick: () => void };
+    /** Has the message written for the person. It goes into the box and is not sent. */
+    suggest?: { label: string; onclick: () => void };
     /** Who speaks after whom, such as "Order: Natural", and where to change it. */
     turns?: { label: string; onclick: () => void };
     /** Who the person is playing, once they have several to choose from. */
@@ -58,6 +60,7 @@
     onpause,
     mine,
     narrator,
+    suggest,
     turns,
     playing,
   }: Props = $props();
@@ -165,6 +168,11 @@
         send();
       }}
     ></textarea>
+    {#if suggest && !talk && !aside}
+      <button type="button" class="ooc suggest" aria-label={suggest.label} title={suggest.label} onclick={suggest.onclick}>
+        <Icon name="edit" size={16} /><span class="word">{suggest.label}</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="ooc"
@@ -313,6 +321,13 @@
     background: var(--soft);
     color: var(--ink);
   }
+  .suggest {
+    margin-right: 0;
+    border: 0;
+    color: var(--ink);
+    font-size: 14px;
+    letter-spacing: 0;
+  }
   .ooc[aria-pressed="true"] {
     border-color: var(--ink);
     background: var(--ink);
@@ -379,12 +394,21 @@
     .bar button {
       min-height: 44px;
     }
+    .word {
+      display: none;
+    }
     .ooc,
     .switch {
       min-height: 44px;
     }
     .ooc {
       margin: 0 4px 0 0;
+    }
+    .suggest {
+      justify-content: center;
+      min-width: 44px;
+      margin: 0;
+      padding: 0;
     }
   }
 </style>
