@@ -384,7 +384,19 @@
   let naming = $state(false);
   const NEW = "new";
   let sent = $state<string>();
+  /** What it was made from, until that is saved. */
+  let unsaved = $state.raw<Link>();
   let top = $state<HTMLElement>();
+
+  /** Kept with the user's encrypted data, and never sent. It is published by now, whatever happens here. */
+  async function remember(note: Link) {
+    try {
+      await saveLink(library.data, note);
+      unsaved = undefined;
+    } catch {
+      unsaved = note;
+    }
+  }
 
   async function send() {
     if (!ready || !own || !canSend) return;
@@ -395,9 +407,9 @@
     const kept = { source: sourceOf(own), books: [...books], words: changedWords() };
     try {
       const { id, pictures } = await sender.send(item);
-      // Kept with the user's encrypted data, and never sent.
-      await saveLink(library.data, { item: id, ...kept, numbers: item.draft.numbers, pictures });
+      // From here on it must not look as if it could be sent again.
       sent = id;
+      await remember({ item: id, ...kept, numbers: item.draft.numbers, pictures });
       void library.refresh();
       await tick();
       document.querySelector("main")?.scrollTo(0, 0);
@@ -451,6 +463,13 @@
   {#if failed}
     <Notice look="problem">{failed} <Button small onclick={open}>Try again</Button></Notice>
   {:else if sent}
+    {#if unsaved}
+      {const note = $derived(unsaved)}
+      <Notice look="warning" title="It is published, but your browser could not note what it was made from">
+        Without that note, an update has to be put together from the start.
+        <Button small onclick={() => remember(note)}>Try again</Button>
+      </Notice>
+    {/if}
     {@render card(address.libraryItem(sent))}
     <p>
       Your own copy stays private, and playing it changes nothing here. When you improve it, come back

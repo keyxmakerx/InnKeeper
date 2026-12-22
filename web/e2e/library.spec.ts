@@ -64,6 +64,24 @@ async function publish(page: Page, what = "Publish") {
   await expect(h1(page, "It is on the shelf")).toBeFocused();
 }
 
+/** The browser's storage takes nothing more from now on, or after some more changes. */
+const full = (page: Page, on: boolean, after = 0) =>
+  page.evaluate(
+    ([on, after]) => {
+      const store = IDBObjectStore.prototype as IDBObjectStore & { was?: IDBObjectStore["put"] };
+      const put = (store.was ??= store.put);
+      const changes = new Set<IDBTransaction>();
+      store.put = function (...given) {
+        if (on && this.name === "pending") {
+          changes.add(this.transaction);
+          if (changes.size > after) throw new DOMException("full", "QuotaExceededError");
+        }
+        return put.apply(this, given);
+      };
+    },
+    [on, after] as const,
+  );
+
 /** From the page that says it worked to the item. */
 const seeIt = (page: Page) => page.getByRole("link", { name: "See it in the library" }).click();
 
@@ -153,6 +171,52 @@ test("a character is published, copied, updated and withdrawn", async ({ browser
   await expect(ada.page.getByText("Nothing yet. What you publish stands here.")).toBeVisible();
   await search(sam.page, "People", name);
   await expect(link(sam.page, name)).toHaveCount(0);
+  expect([...ada.problems, ...sam.problems]).toEqual([]);
+});
+
+test("what is published once stays published once, also if the browser cannot save", async ({ browser }) => {
+  const ada = await person(browser);
+  const sam = await person(browser);
+  const { page } = ada;
+  await writeStory(page);
+  await pick(page, "Characters", "Marta Quill");
+  await penName(page, `Ada ${own()}`);
+  const name = `Marta ${own()}`;
+  await describe(page, name);
+
+  let sent = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/library/publish")) sent += 1;
+  });
+  await full(page, true);
+  await publish(page);
+  await expect(page.getByText("could not note what it was made from")).toBeVisible();
+  await expect(button(page, "Publish")).toHaveCount(0);
+  await full(page, false);
+  await button(page, "Try again").click();
+  await expect(page.getByText("could not note what it was made from")).toHaveCount(0);
+  expect(sent).toBe(1);
+
+  // The note was saved, so an update starts from what is there.
+  await link(page, "What you published").last().click();
+  await link(page, "Update").click();
+  await expect(page.getByText("Nothing in the texts, the settings or the pictures.")).toBeVisible();
+
+  // A copy that is there is not copied again only because the note failed.
+  await search(sam.page, "People", name);
+  await link(sam.page, name).click();
+  await expect(button(sam.page, "Make it mine")).toBeEnabled();
+  await full(sam.page, true, 1);
+  await button(sam.page, "Make it mine").click();
+  await expect(sam.page.getByText("could not note where it came from")).toBeVisible();
+  await expect(button(sam.page, "Make it mine")).toHaveCount(0);
+
+  await page.goto("/#/library/yours");
+  await full(page, true);
+  await button(page, "Withdraw").click();
+  await dialog(page).getByRole("button", { name: "Withdraw" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByText("Nothing yet. What you publish stands here.")).toBeVisible();
   expect([...ada.problems, ...sam.problems]).toEqual([]);
 });
 

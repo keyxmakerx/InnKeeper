@@ -66,7 +66,8 @@
     try {
       if ("withdraw" in asked) {
         await library.api.withdraw(asked.withdraw.id);
-        await dropLink(library.data, asked.withdraw.id);
+        // Only the user's own note of what it was made from. It is withdrawn by now.
+        await dropLink(library.data, asked.withdraw.id).catch(() => {});
         toast("Withdrawn from the library.");
       } else {
         await library.api.deleteCreator(asked.delete.id);

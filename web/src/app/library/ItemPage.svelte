@@ -230,6 +230,9 @@
               {#if copied.missing}
                 {copied.missing === 1 ? "One picture" : `${copied.missing} pictures`} could not be brought along.
               {/if}
+              {#if !copied.noted}
+                Your browser could not note where it came from, so you will not be told about new versions.
+              {/if}
             </Notice>
           </div>
         {/if}

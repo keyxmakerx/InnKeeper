@@ -14,6 +14,8 @@ export interface Copy {
   record: string;
   /** Pictures that could not be brought along. */
   missing: number;
+  /** Where it came from is remembered, so that updates can be found. */
+  noted: boolean;
 }
 
 const AT_ONCE = 2;
@@ -73,7 +75,12 @@ export async function copyItem(
       : "character" in subject
         ? subject.character.id
         : subject.scene[0].id;
-  await saveTaken(data, { item: entry.id, revision: entry.revision, passed: entry.revision, record, numbers: copied.numbers });
+  // The copy is there from here on. Failing now would have the user copy it twice.
+  const { id: item, revision } = entry;
+  const noted = await saveTaken(data, { item, revision, passed: revision, record, numbers: copied.numbers }).then(
+    () => true,
+    () => false,
+  );
 
   const saved = new Map<string, string | null>(none);
   let missing = 0;
@@ -89,9 +96,13 @@ export async function copyItem(
   const shown = new Set(copied.pictures.filter(({ id }) => saved.get(id)).map(({ record }) => record));
   const changed = records.filter(({ id }) => shown.has(id));
   if (changed.length) {
-    await data.saveAll(changed.map((one) => ({ ...one, content: withPictures(one.content, saved) })));
+    try {
+      await data.saveAll(changed.map((one) => ({ ...one, content: withPictures(one.content, saved) })));
+    } catch {
+      missing = copied.pictures.length;
+    }
   }
-  return { record, missing };
+  return { record, missing, noted };
 }
 
 /**
