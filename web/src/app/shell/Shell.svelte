@@ -126,7 +126,7 @@
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
   {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
-  {:else if screen.name === "security"}<Security {account} data={inside.data} back={address.settings} />
+  {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "begin" && Begin}
     {#key screen.scene}<Begin {...inside} scene={screen.scene} />{/key}

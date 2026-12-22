@@ -1,4 +1,5 @@
 import type { Collection } from "../../protocol/Collection";
+import type { PictureInfo } from "../../protocol/PictureInfo";
 import type { Record as WireRecord } from "../../protocol/Record";
 import type { RecordPage } from "../../protocol/RecordPage";
 import { fromBase64, onLock, openOldVault, type OpenVault, type Place, toBase64, VaultError, vaultOf } from "../vault";
@@ -64,6 +65,27 @@ export interface SeenService {
   id: string;
   /** The hash of its sealed record. */
   seal: string;
+}
+
+/** As the vault seals it, for a copy in a file. */
+export interface SealedRecord {
+  id: string;
+  collection: Collection;
+  parent: string | null;
+  version: number;
+  /** Base64. */
+  blob: string;
+}
+
+/** How many records of a copy went where. */
+export interface PutBack {
+  saved: number;
+  /** Nothing to do. */
+  same: number;
+  /** Something else was here, and stays. */
+  kept: number;
+  /** What it belongs to is not here. */
+  alone: number;
 }
 
 export interface Draft {
@@ -429,7 +451,13 @@ export class Data {
   }
 
   async loadPicture(id: string): Promise<Uint8Array<ArrayBuffer>> {
-    const blob = await this.api.getPicture(id);
+    return this.openPicture(id, await this.api.getPicture(id));
+  }
+
+  private async openPicture(
+    id: string,
+    blob: Uint8Array<ArrayBuffer>,
+  ): Promise<Uint8Array<ArrayBuffer>> {
     try {
       return await this.vault.open(picture(id), blob);
     } catch (error) {
@@ -440,6 +468,110 @@ export class Data {
 
   async removePicture(id: string): Promise<void> {
     await this.api.deletePicture(id);
+  }
+
+  // A copy in a file
+
+  /**
+   * Every record of this account, as it is sealed, with those first that others
+   * belong to. Leaves out what no longer opens, unless this browser still has the
+   * version before. Throws `NotReady` if somebody has to pick a side first.
+   */
+  async *forCopy(): AsyncGenerator<SealedRecord[]> {
+    await this.sync().catch((error) => {
+      // What is only here goes into the copy all the same.
+      if (!(error instanceof ApiError) || error.code !== "storage_full") throw error;
+    });
+    if ((await this.local.conflicts()).length > 0) throw new NotReady("conflicts");
+    for (const below of [false, true]) {
+      const pick = async (rows: readonly (Confirmed | Pending)[]) => {
+        const some = rows.filter((row) => row.blob !== null && (row.parent !== "") === below);
+        return (await Promise.all(some.map((row) => this.sealedForCopy(row)))).flat();
+      };
+      for await (const some of this.local.all(RESEND_AT_ONCE)) {
+        yield pick(some.flatMap(({ confirmed, pending }) => pending ?? confirmed ?? []));
+      }
+      yield pick((await this.local.queue()).filter(({ base }) => base === 0));
+    }
+  }
+
+  private async sealedForCopy(row: Confirmed | Pending): Promise<SealedRecord[]> {
+    const { id, collection, parent } = row;
+    const { version } = place(row);
+    const as = (blob: string) => [{ id, collection, parent: parent || null, version, blob }];
+    const problem = await this.problemWith(row);
+    // A newer InnKeeper can open its own.
+    if (!problem || problem === "unsupported") {
+      return as(("base" in row ? await this.freshSeal(row) : row.blob)!);
+    }
+    const content = "base" in row || !row.opened ? undefined : await this.contentOf(row.opened);
+    if (content === undefined) return [];
+    return as(await this.seal(collection, id, parent, version, encode(content)));
+  }
+
+  async *pictures(): AsyncGenerator<PictureInfo[]> {
+    for (let after: string | null = null; ; ) {
+      const { pictures, next } = await this.api.pictures(after);
+      yield pictures;
+      if (next === null) return;
+      after = next;
+    }
+  }
+
+  /** A picture as it is sealed. Undefined if it does not open, or is gone. */
+  async sealedPicture(id: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
+    try {
+      const blob = await this.api.getPicture(id);
+      await this.openPicture(id, blob);
+      return blob;
+    } catch (error) {
+      if (cannotOpen(error) || (error instanceof ApiError && error.code === "not_found")) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Saves records of a copy under the ids they had, also where they were deleted
+   * since. What others belong to has to come first. `over`: where something else
+   * is here now, the copy counts. Does not send them: call `sync` afterwards.
+   */
+  async putBack(
+    records: readonly (Draft & { id: string; parent: string | null })[],
+    over: boolean,
+  ): Promise<PutBack> {
+    const found = await this.local.findAll(records.flatMap(({ id, parent }) => [id, parent ?? ""]));
+    const done: PutBack = { saved: 0, same: 0, kept: 0, alone: 0 };
+    const drafts: Draft[] = [];
+    for (const record of records) {
+      const { id, collection, parent, content } = record;
+      const { confirmed, pending } = found.get(id)!;
+      const row = pending ?? confirmed;
+      const now = row?.blob ? await this.contentOf(row) : undefined;
+      const newer = row?.blob && (await this.problemWith(row)) === "unsupported";
+      const above = parent === null ? undefined : found.get(parent);
+      if (!fits(collection, parent, above)) done.alone += 1;
+      else if (now !== undefined && JSON.stringify(now) === JSON.stringify(content)) done.same += 1;
+      else if (
+        (row && row.collection !== collection) ||
+        newer ||
+        pending?.conflict ||
+        (now !== undefined && !over)
+      ) {
+        done.kept += 1;
+      } else {
+        done.saved += 1;
+        drafts.push(record);
+      }
+    }
+    if (drafts.length > 0) await this.saveAll(drafts);
+    return done;
+  }
+
+  /** The same for a picture that is not here. Its record has to be on the server. */
+  async putBackPicture(id: string, record: string, bytes: Uint8Array): Promise<void> {
+    await this.api.putPicture(id, record, await this.vault.seal(picture(id), bytes));
   }
 
   // Sync
@@ -871,7 +1003,7 @@ export class Data {
   }
 
   /** Undefined if it does not open. */
-  private async contentOf(row: Confirmed): Promise<unknown> {
+  private async contentOf(row: Confirmed | Pending): Promise<unknown> {
     try {
       return decode(await this.unseal(row));
     } catch (error) {
@@ -1447,6 +1579,13 @@ function checked(page: RecordPage): RecordPage {
     };
   });
   return { ...page, records };
+}
+
+/** Whether it can stand below this parent, which has to be here. */
+function fits(collection: Collection, parent: string | null, above: Found | undefined): boolean {
+  if (parent === null) return collection !== "lore";
+  const row = above?.pending ?? above?.confirmed;
+  return Boolean(row?.blob) && row?.collection === PARENTS[collection];
 }
 
 function lastOpened(known: Confirmed): Confirmed {

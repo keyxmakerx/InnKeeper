@@ -8,6 +8,7 @@
   import Row from "../../../ui/Row.svelte";
   import Switch from "../../../ui/Switch.svelte";
   import type { Data } from "../../data";
+  import type { OpenVault } from "../../vault";
   import { accountChanged, orSignedOut } from "../account.svelte";
   import { type Account, allowReset, passkeys, removePassword, sessions, stopAuthenticator } from "../api";
   import { passkeysWork } from "../passkeys";
@@ -23,11 +24,13 @@
   import History from "./History.svelte";
   import { Names } from "./names.svelte";
   import OpenLocked from "./OpenLocked.svelte";
+  import OwnCopy from "./OwnCopy.svelte";
   import Passkey from "./Passkey.svelte";
   import TakeAway from "./TakeAway.svelte";
   import { when } from "./when";
 
-  let { account, data, back }: { account: Account; data: Data; back: string } = $props();
+  type Props = { account: Account; data: Data; vault: OpenVault; back: string };
+  let { account, data, vault, back }: Props = $props();
 
   const names = new Names(untrack(() => data));
   /** What is unfolded: one thing at a time, so that no half-filled form is left behind. */
@@ -304,6 +307,18 @@
         />
       {/if}
     </div>
+  </section>
+
+  <section aria-labelledby="copy">
+    <h2 id="copy">Your own copy</h2>
+    <Row
+      icon="box"
+      title="Save everything to a file"
+      line="Or bring one back"
+      bind:open={() => open === "copy", unfold("copy")}
+    >
+      <OwnCopy {account} passkey={form.passkey} {data} {vault} onclose={close} />
+    </Row>
   </section>
 
   <section aria-labelledby="seldom">

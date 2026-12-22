@@ -91,6 +91,23 @@ export const keyFrom = (account: Account, proof: Proof): Promise<string> =>
   withCopy(account, proof, takeOutKey);
 
 /**
+ * What a copy in a file gets, to open with today's recovery code and password.
+ * The password's is one that has just opened the vault. Nobody can say that of
+ * the code's, so it is the one that the server names first: the one in use.
+ */
+export async function waysIn(account: Account, proof: Proof): Promise<WrappedCopy[]> {
+  const mine = proof.copies.filter(({ vault }) => vault === account.vault);
+  const code = mine.find(({ kind }) => kind === "recovery");
+  if (!code) throw new VaultError("damaged");
+  if (proof.unlocker?.kind !== "password") return [code];
+  const password = await withCopy(account, proof, async (copy, unlocker) => {
+    await takeOutKey(copy, unlocker);
+    return copy;
+  });
+  return [password, code];
+}
+
+/**
  * The key of a vault from before a fresh start. Undefined if none of the copies
  * for one of these vaults opens with it.
  */

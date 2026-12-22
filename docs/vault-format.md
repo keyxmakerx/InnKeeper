@@ -160,6 +160,38 @@ If it stops halfway, the browser deletes those records at its next start.
 Known limit: with a recovery code from before a changed lock, which works for 30
 days, what somebody else wrote with that key since comes back too. The page says so.
 
+## A copy in a file
+
+"Save everything to a file" puts all records and pictures into one file, sealed as
+they are, with the wrapped keys that open them. It starts with the text
+`InnKeeper copy 1` and a line break. Then come entries, each with one byte for the
+kind, four for the length (big-endian) and the content:
+
+| Kind | Content |
+|---|---|
+| 1, first | JSON `{id, vault, copies}`: the file's own random id, the vault, and the wrapped copies of its key for the recovery code and, if it was used to make the file, the password |
+| 2 | JSON list of up to a few thousand records `{id, collection, parent, version, blob}`. Those that others belong to come first |
+| 3 | A picture: its id (16 bytes), its record's id (16 bytes), the sealed picture |
+| 4, last | The end, sealed by the vault like a `settings` record with the file's id and version 1: `{about: "copy", made, records, pictures, whole}`. `whole` is the SHA-256 of the joined SHA-256 of every entry before it (kind and content) |
+
+- A copy holds what this browser has not sent yet, and waits until conflicts are
+  settled. What no longer opens is left out, and pictures that do not open are counted.
+- "Old key" records are in it, because pictures from before a changed lock need them.
+- The file opens with the password and code of the day it was made. Changing them
+  later does not change the file, and changing the lock does not either.
+- Whoever finds it learns what the server knows: how much there is, of which kind and
+  how large.
+
+Bringing it back trusts nothing in the file but what its vault opens. Everything is
+sealed again with the vault in use, under the same ids, also where it was deleted
+since. AI services come along only if the person says they are theirs, and with them
+which model is the usual one. Names of devices and old keys stay behind. If the end is
+missing or does not fit, the page says that the file is not whole, and what still
+opens can come back all the same. Doing it twice makes nothing twice.
+
+Known limit: someone who has the key can make a file that opens and holds things of
+their own. An old file can be passed off as the newest one: the page shows its date.
+
 ## A private share
 
 Section 13 of `architecture.md` says how sharing works. The link is

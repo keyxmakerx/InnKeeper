@@ -9,4 +9,6 @@ export {
   type Item,
   NotReady,
   type SeenService,
+  type PutBack,
+  type SealedRecord,
 } from "./store";

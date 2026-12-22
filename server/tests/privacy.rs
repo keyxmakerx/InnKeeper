@@ -239,6 +239,20 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         ("PUT", "/api/blobs", &ids, sealed.to_vec(), 204),
         (
             "POST",
+            "/api/blobs/list",
+            MARK,
+            json!({ "after": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/blobs/list",
+            MARK,
+            json!({ "after": id }).to_string().into(),
+            200,
+        ),
+        (
+            "POST",
             "/api/blobs/get",
             MARK,
             json!({ "id": MARK }).to_string().into(),

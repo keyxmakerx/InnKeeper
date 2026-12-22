@@ -282,6 +282,23 @@ test("lore that the other device moved before deleting its book goes along", asy
   expect(await phone.data.unsent()).toBe(0);
 });
 
+test("the same change to lore that was moved in time needs nobody", async () => {
+  const [book, other] = await phone.data.saveAll([
+    { collection: "lorebook", content: "old book" },
+    { collection: "lorebook", content: "new book" },
+  ]);
+  const id = await phone.data.save({ collection: "lore", parent: book!, content: "a" });
+  await bothSync();
+  await laptop.data.save({ id, collection: "lore", parent: other!, content: "the bell" });
+  await laptop.data.sync();
+  await laptop.data.remove(book!);
+  await laptop.data.sync();
+  await phone.data.save({ id, collection: "lore", parent: other!, content: "the bell" });
+  await phone.data.sync();
+  expect(await phone.data.conflicts()).toEqual([]);
+  expect(await phone.data.unsent()).toBe(0);
+});
+
 test("many changes go out in several batches", async () => {
   const chat = await phone.data.save({ collection: "chat", content: "long" });
   const drafts = Array.from({ length: 430 }, (_, content) => ({ content, parent: chat }));

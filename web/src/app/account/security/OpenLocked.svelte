@@ -3,14 +3,11 @@
   import Button from "../../../ui/Button.svelte";
   import Notice from "../../../ui/Notice.svelte";
   import Switch from "../../../ui/Switch.svelte";
-  import TextField from "../../../ui/TextField.svelte";
   import { toast } from "../../../ui/toasts.svelte.ts";
   import type { SavedService } from "../../ai/mine.svelte";
   import { type Data, type FoundBefore, NotReady } from "../../data";
   import {
     dropUnlocker,
-    oldPasswordUnlocker,
-    recoveryUnlocker,
     type Unlocker,
     VaultError,
     type WrappedCopy,
@@ -18,6 +15,8 @@
   import { orSignedOut } from "../account.svelte";
   import type { Account } from "../api";
   import { Sending } from "../form.svelte";
+  import { Old } from "./old.svelte";
+  import OldWay from "./OldWay.svelte";
   import { keyBefore, proving, Who } from "./proof.svelte";
   import WhoFields from "./WhoFields.svelte";
   import { proofWords } from "./words";
@@ -35,8 +34,7 @@
   let { account, passkey, data, vaults, onclose }: Props = $props();
 
   let step = $state<"who" | "old" | "nothing" | "found">("who");
-  let by = $state<"code" | "password">("code");
-  let old = $state("");
+  const old = new Old();
   let copies = $state.raw<WrappedCopy[]>([]);
   let opened = $state.raw<{ vault: string; key: string; found: FoundBefore }>();
   let mine = $state(false);
@@ -47,13 +45,12 @@
     ...(step === "who" ? proofWords(who, account.authenticator) : {}),
     ...(step === "old" && {
       wrong_unlock:
-        by === "code"
+        old.by === "code"
           ? "This code does not open what is locked. Is it from before you started fresh?"
           : "That is not the password from then.",
     }),
   }));
 
-  const passwords = $derived(copies.filter(({ kind }) => kind === "password"));
   const services = $derived(
     (opened?.found.services ?? []).flatMap(({ id, seal, content }) => {
       const { name, base_url } = (content ?? {}) as Partial<SavedService>;
@@ -77,6 +74,7 @@
       try {
         await proving(account, who, async (proof) => {
           copies = proof.copies.filter(({ vault }) => vaults.has(vault));
+          old.copies = copies;
           // A passkey from before may have done it already.
           if (proof.unlocker?.kind === "passkey" && (await tryWith(proof.unlocker))) return;
           step = copies.length > 0 ? "old" : "nothing";
@@ -87,15 +85,11 @@
     });
 
   async function open() {
-    const make = async () =>
-      by === "code"
-        ? [await recoveryUnlocker(old)]
-        : Promise.all(passwords.map(({ blob }) => oldPasswordUnlocker(old, blob)));
-    const unlockers = await make();
+    const unlockers = await old.unlockers();
     try {
       for (const unlocker of unlockers) {
         if (await tryWith(unlocker)) {
-          old = "";
+          old.text = "";
           return;
         }
       }
@@ -158,43 +152,11 @@
       </p>
       <WhoFields {account} {who} {passkey} />
     {:else if step === "old"}
-      {#if by === "code"}
-        <TextField
-          label="Your recovery code from then"
-          hint="Capital letters and dashes don't matter."
-          autocomplete="off"
-          autocapitalize="characters"
-          spellcheck="false"
-          required
-          bind:value={old}
-        />
-      {:else}
-        <!-- Or a password manager would save the old one as the new one. -->
-        <TextField
-          label="Your password from then"
-          type="password"
-          autocomplete="new-password"
-          required
-          bind:value={old}
-        />
-      {/if}
-      {#if passwords.length > 0}
-        <div>
-          <Button
-            small
-            onclick={() => {
-              old = "";
-              by = by === "code" ? "password" : "code";
-            }}
-          >
-            {by === "code" ? "Use the password from then" : "Use the recovery code from then"}
-          </Button>
-        </div>
-      {/if}
+      <OldWay {old} />
     {:else}
       <p><b>It opens.</b> {what}.</p>
       <p>
-        Somebody who had this {by} too may have added things of their own. If you changed your lock
+        Somebody who had this {old.by} too may have added things of their own. If you changed your lock
         before you started fresh, use the recovery code from after that.
       </p>
       {#if changed}
