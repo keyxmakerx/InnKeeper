@@ -3,6 +3,7 @@
 mod engine;
 mod picture;
 mod providers;
+mod saved;
 mod vault;
 
 use wasm_bindgen::prelude::wasm_bindgen;
