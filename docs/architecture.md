@@ -867,7 +867,17 @@ background work, and the screen says which one.
   the engine writes a request asking for a scene summary and for changes to
   known facts about people, relationships, places, items and events.
 - A change updates the fact it is about, so the same thing is not remembered
-  twice.
+  twice. A change that names one fact and talks about another becomes a new
+  memory. Facts say when in the story they are from, and the prompt says that
+  the later one holds.
+- **An answer that leaves out many of the messages is refused** and asked for
+  again. If the AI keeps refusing, or only its last try is usable in part, the
+  rest is marked as not read, and memory goes on with what comes after. The
+  screen shows such a part and offers to read it again, also with another model.
+  The word search below still finds it.
+- **Old summaries are condensed** when they no longer fit. A character who does
+  not know all the parts gets a condensed one of the parts they do know, once
+  they need it, so nobody loses the early story in a long chat.
 - **A message can be marked as worth remembering**, by the user with one press,
   or by the small director AI if it is on (section 11). It picks one of a few
   reasons, such as "a promise", "a secret came out" or "someone was hurt", or
@@ -902,12 +912,16 @@ background work, and the screen says which one.
   encrypted or not at all, and deleted with the message.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
-  found by comparing words, in the browser and without an AI. A character is only
-  shown messages they were present for, and nobody is shown hidden or out of
-  character ones.
+  found by comparing words, in the browser and without an AI. Half of the room is
+  for what fits the newest message and half for what fits the user's last one,
+  because another character may have spoken since. A character is only shown
+  messages they were present for, and nobody is shown hidden or out of character
+  ones. A narrator is also told who heard each of them.
 - Deleting a memory does not make a character forget. The message it came from
   can still be found and shown to them word for word. The screen says so and
   offers to hide those messages.
+- Deleting one message leaves an empty, hidden one in its place, so that the
+  branch and the pinned memories of its round stay whole.
 
 The engine writes the request and reads the answer. It never calls a model.
 
