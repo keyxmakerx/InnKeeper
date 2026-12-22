@@ -1,16 +1,27 @@
 //! Everything the engine needs to know about a roleplay to take a turn.
 
-use inn_protocol::Stamp;
+use inn_protocol::{Importance, Narrator, NarratorStyle, NarratorTurn, Stamp, Wordiness};
+pub use inn_protocol::{MessageReader, OutOfCharacter, Presence, Present, ReplyLength, Stamps};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Card, DepthNote, Lorebook, Macros, private_debug};
+use crate::stamp::is_valid;
+use crate::story::Audience;
+use crate::turns::name_words;
+use crate::{Card, DepthNote, Left, LorePiece, Lorebook, Macros, private_debug};
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct Roleplay {
-    pub style: Style,
+    /// The one voice this may be sent to, from [`crate::scene_for`]. It may hold
+    /// what the others must not read. None if it is the same for all.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub made_for: Option<Audience>,
+    /// Whether a narrator writes everyone, stands beside the cast with a model
+    /// of their own each, or is not there.
+    pub narrator: Narrator,
     /// Everyone in the roleplay, on stage or not.
     pub cast: Vec<Member>,
     pub persona: Persona,
@@ -22,6 +33,18 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub lorebooks: Vec<Lorebook>,
+    /// Lore and events from pieces.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub lore: Vec<LorePiece>,
+    /// The pieces that those on stage link to.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub links: Vec<Uuid>,
+    /// An event has begun and the narrator has not told of it yet.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub event_waits: bool,
     /// The messages of the current branch, oldest first. Never the whole tree.
     /// Send all of it: leaving old messages out moves the point where the prompt
     /// is cut, and a prompt that begins differently costs the user more.
@@ -31,11 +54,17 @@ pub struct Roleplay {
     #[ts(optional = nullable)]
     pub greeting: Option<usize>,
     /// Memories chosen for this turn, one line of text each, most important
-    /// first. The last are left out if they do not fit. In Cast style, only what
-    /// the speaker knows.
+    /// first. Any that does not fit is left out. For a character, only what
+    /// they know.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub memories: Vec<String>,
+    /// What the speaker knows of how everyone is now, one finished line each, from
+    /// the Ledger. None if the story keeps none. Any that does not fit is left
+    /// out.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub ledger: Option<Vec<String>>,
     /// Parts of old messages chosen for this turn, word for word. The oldest are
     /// left out if they do not fit. Any that the speaker may not know, or that
     /// the prompt holds anyway, is left out too.
@@ -61,21 +90,33 @@ pub struct Roleplay {
     pub chat_seed: u32,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
+    /// For every voice that has no length of its own.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub length: ReplyLength,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub narrator_length: Option<ReplyLength>,
+    /// For this turn: whom the user picked to speak next. Take it out again once
+    /// they have.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub chosen: Option<Speaker>,
     /// For this turn: whether another reply may follow without the user. The
     /// model is then asked to say whose.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub more_to_come: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Style {
-    /// Characters take turns, each through its own model.
-    Cast,
-    /// One model writes everyone.
-    Narrator,
+    /// For this turn: whether the reply that this one replaces said an earlier line
+    /// again, see [`crate::says_it_again`].
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub again: bool,
+    /// For this turn: how close "Let them talk" is to its limit. Near the end,
+    /// the model is asked to bring the scene to a close.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub left: Option<Left>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -93,19 +134,18 @@ pub struct Member {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub muted: bool,
-}
-
-/// Where a member is, seen from the current scene.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Presence {
-    /// In the scene. Only these take turns.
-    Stage,
-    /// Could walk in. Gets one line in the prompt.
-    Nearby,
-    /// Not mentioned in the prompt, unless somebody just spoke of them.
-    Away,
+    /// This character in this roleplay. None follows the roleplay.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub length: Option<ReplyLength>,
+    /// The character's own lean. Counts only while the length fits the moment.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub wordiness: Wordiness,
+    /// Those who matter more take more turns when nobody is asked.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub importance: Importance,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -152,75 +192,21 @@ pub struct Line {
     pub out_of_character: Option<OutOfCharacter>,
 }
 
-/// Has no default, because leaving it out must not show a message to everyone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Present {
-    /// The ids of the persona and the characters.
-    Known(Vec<Uuid>),
-    /// Every character reads the message, also one who joins later. Only for
-    /// messages from an imported chat.
-    Unknown,
-}
-
-/// Something said earlier in the story.
+/// Something said earlier in the story, as [`crate::memory::View::recall`]
+/// finds it. The prompt leaves it out unless `id` and `revision` are those of
+/// the message at `at`, because who may read it is judged by that message.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct Passage {
     /// The message's position in the branch.
     pub at: usize,
+    /// The message's id.
+    pub id: String,
+    #[ts(type = "number")]
+    pub revision: u64,
     /// All or part of its text, without the name of who said it.
     pub text: String,
-}
-
-/// Whether the prompt keeps track of where and when the story is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Stamps {
-    /// On screen, above each message.
-    #[default]
-    Shown,
-    /// Only in the prompt.
-    Background,
-    Off,
-}
-
-/// A message between the user and an AI, outside the story.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, export_to = "../engine/types/")]
-pub struct OutOfCharacter {
-    pub reader: MessageReader,
-    /// Stays in the prompt after the message has scrolled out of it. Counts only
-    /// on the user's own messages.
-    #[serde(default)]
-    #[ts(as = "Option<_>", optional)]
-    pub standing: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum MessageReader {
-    Everyone,
-    /// The model behind this one voice. If that voice is not in the roleplay,
-    /// nobody.
-    Only(Speaker),
-}
-
-/// Whom a request that carries messages is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Audience {
-    /// The model that writes this voice.
-    Voice(Speaker),
-    /// Anything that needs only the story, such as memory, the judging of events
-    /// and the assistant.
-    Story,
 }
 
 /// The words of a message that the user marked as out of character by how they
@@ -254,6 +240,9 @@ pub enum Speaker {
     User,
     Character(Uuid),
     Narrator,
+    /// The AI that answers out of character. It is nobody in the story, takes no
+    /// turns, and what it writes is never story.
+    Outside,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -263,8 +252,8 @@ pub enum Aim {
     Reply,
     /// Carry on the last message, which the AI side wrote.
     Continue,
-    /// Answer the user's last message, which is out of character. Store the reply
-    /// as the prompt's `out_of_character` says.
+    /// Answer the user's last message, which is out of character. Only for the
+    /// voice outside the story, and the only thing it does. Store the reply as the prompt's `out_of_character` says.
     Answer,
 }
 
@@ -273,8 +262,19 @@ pub enum Aim {
 #[ts(export, export_to = "../engine/types/")]
 pub struct Room {
     pub context: usize,
-    /// Kept free for the answer.
+    /// Kept free for the answer. Only a safety stop: the wording of the prompt
+    /// decides how long a reply is.
     pub reply: usize,
+}
+
+impl Room {
+    /// What to start with for a model, until the user sets something else.
+    pub fn for_model(context: usize) -> Self {
+        Self {
+            context,
+            reply: (context / 4).min(1_500),
+        }
+    }
 }
 
 private_debug!(Roleplay, Member, Persona, Line, Passage);
@@ -298,51 +298,121 @@ impl Roleplay {
         }
     }
 
-    /// The messages that may be sent to `audience`, with their positions in the
-    /// branch. Every request that carries messages must take them from here.
+    /// The messages that may be sent to the model that writes as `audience`, with
+    /// their positions in the branch. Every request that carries messages must
+    /// take them from here or from [`Self::story`].
     pub fn messages_for(
         &self,
         audience: Audience,
     ) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
-        self.branch.iter().enumerate().filter(move |(_, line)| {
-            let readable = match (line.out_of_character.map(|mark| mark.reader), audience) {
-                (None, Audience::Voice(Speaker::Character(id))) => line.known_to(id),
-                (None, _) => true,
-                (Some(_), Audience::Story) => false,
+        self.sendable()
+            .filter(move |(_, line)| match (line.aside(), audience) {
+                (None, Audience::Narrator) | (_, Audience::Outside) => true,
                 // The user chose these readers, wherever they are in the story.
-                (Some(MessageReader::Everyone), Audience::Voice(_)) => true,
-                (Some(MessageReader::Only(reader)), Audience::Voice(voice)) => reader == voice,
-            };
-            readable && !line.hidden && !line.text.trim().is_empty()
-        })
+                (Some(MessageReader::Everyone), _) => true,
+                (Some(MessageReader::Only(reader)), _) => reader == audience,
+                (None, Audience::Character(id)) => line.known_to(id),
+            })
     }
 
-    pub(crate) fn story(&self) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
-        self.messages_for(Audience::Story)
+    /// All of the story and nothing else, for a request that is nobody's voice,
+    /// such as memory, the judging of events and the assistant.
+    pub fn story(&self) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
+        self.sendable().filter(|(_, line)| line.aside().is_none())
     }
 
-    /// Whose model answers an out of character message, unless the user picks
-    /// another: the narrator's, or that of whoever spoke last.
-    pub fn answers_out_of_character(&self) -> Option<Speaker> {
-        if self.style == Style::Narrator {
-            return Some(Speaker::Narrator);
+    fn sendable(&self) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
+        let lines = self.branch.iter().enumerate();
+        lines.filter(|(_, line)| !line.hidden && !line.text.trim().is_empty())
+    }
+
+    pub(crate) fn is_on_stage(&self, id: Uuid) -> bool {
+        let mut stage = self.cast.iter().filter(|member| member.on_stage());
+        stage.any(|member| member.id == id)
+    }
+
+    /// Whether this speaker is asked to say where and when the story is. Someone
+    /// off stage is not, because everyone in the scene can read the answer.
+    pub(crate) fn asks_for_a_stamp(&self, speaker: Speaker) -> bool {
+        let in_the_scene = match speaker {
+            Speaker::Character(id) => self.is_on_stage(id),
+            Speaker::Narrator => true,
+            Speaker::User | Speaker::Outside => false,
+        };
+        self.stamps != Stamps::Off && in_the_scene
+    }
+
+    fn has_narrator(&self) -> bool {
+        self.narrator.style != NarratorStyle::None
+    }
+
+    pub(crate) fn one_voice(&self) -> bool {
+        self.narrator.style == NarratorStyle::VoicesEveryone
+    }
+
+    /// When the narrator beside the cast speaks. None if there is none.
+    pub(crate) fn beside(&self) -> Option<NarratorTurn> {
+        match self.narrator.style {
+            NarratorStyle::BesideCast { speaks } => Some(speaks),
+            NarratorStyle::None | NarratorStyle::VoicesEveryone => None,
         }
-        let in_cast = |id: &Uuid| self.cast.iter().any(|member| member.id == *id);
-        self.story()
-            .rev()
-            .find_map(|(_, line)| match line.from {
-                Speaker::Character(id) => Some(id).filter(in_cast),
-                _ => None,
-            })
-            .or_else(|| {
-                let first = self.cast.iter().find(|member| member.on_stage())?;
-                Some(first.id)
-            })
-            .map(Speaker::Character)
+    }
+
+    /// Whether the newest message brings the story to another place, or there is
+    /// none yet.
+    pub(crate) fn is_new_scene(&self) -> bool {
+        let mut lines = self.story().rev().map(|(_, line)| line);
+        let Some(newest) = lines.next() else {
+            return true;
+        };
+        let place = |line: &Line| -> Option<String> {
+            let stamp = line.stamp.as_ref().filter(|stamp| is_valid(stamp))?;
+            let place = stamp.place.expose().trim().to_lowercase();
+            (!place.is_empty()).then_some(place)
+        };
+        let (Some(now), Some(before)) = (place(newest), lines.find_map(place)) else {
+            return false;
+        };
+        // "The kitchen" and "Old kitchen, by the fire" are the same place.
+        // Missing a new one costs less than a narrator who interrupts.
+        let shared = name_words(&now).any(|word| name_words(&before).any(|other| other == word));
+        !shared && !now.contains(&before) && !before.contains(&now)
+    }
+
+    /// Who reads what the user says out of character, unless they choose. Without
+    /// a narrator it is everyone, or it would change nothing.
+    pub fn message_reader(&self) -> MessageReader {
+        if self.has_narrator() {
+            MessageReader::Only(Audience::Narrator)
+        } else {
+            MessageReader::Everyone
+        }
+    }
+
+    /// Who reads the answer to a message with this reader. It may repeat the
+    /// question and hold a secret, so only a narrator who read that ever does.
+    pub(crate) fn answer_reader(&self, question: MessageReader) -> MessageReader {
+        let narrator = MessageReader::Only(Audience::Narrator);
+        let heard = question == MessageReader::Everyone || question == narrator;
+        if self.has_narrator() && heard {
+            narrator
+        } else {
+            MessageReader::Only(Audience::Outside)
+        }
     }
 }
 
 impl Line {
+    /// Who reads this, if it is not part of the story. What the voice outside the
+    /// story wrote never is.
+    pub(crate) fn aside(&self) -> Option<MessageReader> {
+        match (self.out_of_character, self.from) {
+            (Some(mark), _) => Some(mark.reader),
+            (None, Speaker::Outside) => Some(MessageReader::Only(Audience::Outside)),
+            (None, _) => None,
+        }
+    }
+
     fn known_to(&self, character: Uuid) -> bool {
         self.from == Speaker::Character(character)
             || match &self.present {
@@ -364,6 +434,8 @@ impl Member {
 
 #[cfg(test)]
 mod tests {
+    use inn_protocol::NarratorStyle;
+
     use super::*;
     use crate::testing::{line, scene};
 
@@ -388,15 +460,61 @@ mod tests {
     }
 
     #[test]
-    fn whoever_spoke_last_answers() {
+    fn only_a_narrator_who_read_the_question_reads_the_answer() {
+        use Audience::{Character, Narrator, Outside};
+        use MessageReader::{Everyone, Only};
+        let mut scene = scene(&["Ilse"]);
+        let ilse = Character(scene.cast[0].id);
+        assert_eq!(scene.message_reader(), Everyone);
+        for question in [Everyone, Only(ilse), Only(Narrator), Only(Outside)] {
+            assert_eq!(scene.answer_reader(question), Only(Outside));
+        }
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
+        assert_eq!(scene.message_reader(), Only(Narrator));
+        for (question, answer) in [
+            (Everyone, Narrator),
+            (Only(Narrator), Narrator),
+            (Only(ilse), Outside),
+            (Only(Outside), Outside),
+        ] {
+            assert_eq!(scene.answer_reader(question), Only(answer));
+        }
+    }
+
+    #[test]
+    fn the_voice_outside_reads_all_but_what_is_hidden() {
         let mut scene = scene(&["Ilse", "Teodor"]);
-        let voice = |id| Some(Speaker::Character(Uuid::from_u128(id)));
-        assert_eq!(scene.answers_out_of_character(), voice(1));
-        scene.branch = [2, 9]
-            .map(|id| line(Speaker::Character(Uuid::from_u128(id)), "Hm."))
-            .to_vec();
-        assert_eq!(scene.answers_out_of_character(), voice(2));
-        scene.style = Style::Narrator;
-        assert_eq!(scene.answers_out_of_character(), Some(Speaker::Narrator));
+        let from = |n| Speaker::Character(Uuid::from_u128(n));
+        let aside = |reader| Line {
+            out_of_character: Some(OutOfCharacter {
+                reader,
+                standing: false,
+            }),
+            ..line(Speaker::User, "Slower.")
+        };
+        let missed = Line {
+            present: Present::Known(vec![Uuid::from_u128(2)]),
+            ..line(from(2), "Alone at last.")
+        };
+        let hidden = Line {
+            hidden: true,
+            ..line(from(1), "Never mind.")
+        };
+        scene.branch = vec![
+            missed,
+            aside(MessageReader::Only(Audience::Character(Uuid::from_u128(2)))),
+            aside(MessageReader::Only(Audience::Outside)),
+            // Not story, even if the app lost the mark.
+            line(Speaker::Outside, "Will do."),
+            hidden,
+            aside(MessageReader::Everyone),
+        ];
+        let read =
+            |audience| -> Vec<usize> { scene.messages_for(audience).map(|(at, _)| at).collect() };
+        assert_eq!(read(Audience::Outside), [0, 1, 2, 3, 5]);
+        assert_eq!(read(Audience::Narrator), [0, 5]);
+        assert_eq!(read(Audience::Character(Uuid::from_u128(1))), [5]);
+        assert_eq!(read(Audience::Character(Uuid::from_u128(2))), [0, 1, 5]);
+        assert_eq!(scene.story().count(), 1);
     }
 }

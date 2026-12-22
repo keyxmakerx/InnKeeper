@@ -5,7 +5,12 @@ import type { VoiceSettings } from "./VoiceSettings";
 /**
  * A character in a roleplay.
  */
-export type RoleplayMember = { piece: string, place: Presence, 
+export type RoleplayMember = { 
+/**
+ * May also name a persona who stays in the story while the user plays
+ * another.
+ */
+piece: string, place: Presence, 
 /**
  * Speaks only when the user picks them.
  */
