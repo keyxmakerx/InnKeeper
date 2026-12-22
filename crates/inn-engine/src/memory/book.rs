@@ -129,6 +129,10 @@ pub struct Run {
     /// The summaries this one stands in for.
     #[serde(default)]
     pub parts: Vec<String>,
+    /// It condenses for characters who missed part of the story, beside the
+    /// summaries of the whole story.
+    #[serde(default)]
+    pub side: bool,
     /// The runs those summaries came from.
     #[serde(default)]
     pub built_on: Vec<String>,
@@ -166,6 +170,7 @@ impl Run {
             held: Vec::new(),
             level: 0,
             parts: Vec::new(),
+            side: false,
             built_on: Vec::new(),
             outcome: false,
             skipped: false,

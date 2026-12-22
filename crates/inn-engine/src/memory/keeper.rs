@@ -1,6 +1,7 @@
 //! The memory of one open roleplay, as the app uses it: it holds the records and
 //! the messages, so that neither has to be handed over again for every step.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use inn_protocol::{Outcome as EventOutcome, Stamp};
@@ -9,7 +10,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::answer::{AnswerError, Outcome};
-use super::book::{Book, Fact, Kind, MessageRef, Record, Touched, Wording};
+use super::book::{Book, Fact, Kind, Knowers, MessageRef, Record, Touched, Wording};
 use super::choose::{Chosen, Moment, Viewer};
 use super::recall::newest;
 use super::request::{Limits, Message, Pending, PieceRef, Request};
@@ -148,6 +149,11 @@ pub struct ShownMemory {
     pub locked: bool,
     /// A condensed summary stands in for it.
     pub condensed: bool,
+    /// A short version for characters who missed part of the story. The narrator
+    /// is told the whole story instead.
+    pub side: bool,
+    /// Ids of those who know this summary and are told another one in its place.
+    pub untold: Vec<String>,
     /// Oldest first, undone ones included. The last that is not undone counts.
     pub versions: Vec<ShownVersion>,
     /// Changes that wait for the user, because the memory is locked.
@@ -290,11 +296,23 @@ impl Keeper {
         self.wait_for(asked?)
     }
 
-    /// Asks for one summary in place of the oldest ones, if there are enough.
-    pub fn ask_to_condense(&mut self, run: String, tokens: usize) -> Option<Asked> {
+    /// Asks for one summary in place of the oldest ones, if there are enough:
+    /// first of the whole story, and then of what someone on `stage` knows, if
+    /// that no longer fits in the `memories` tokens a prompt has for it.
+    pub fn ask_to_condense(
+        &mut self,
+        run: String,
+        stage: &[String],
+        memories: usize,
+        tokens: usize,
+    ) -> Option<Asked> {
         let asked = self.look(|view| {
-            let due = view.condense_due()?;
-            view.ask_to_condense(run, &due, room(tokens))
+            if let Some(due) = view.condense_due() {
+                return view.ask_to_condense(run, &due, false, room(tokens));
+            }
+            let mut stage = stage.iter();
+            let due = stage.find_map(|who| view.condense_due_for(who, room(memories)))?;
+            view.ask_to_condense(run, &due, true, room(tokens))
         });
         self.wait_for(asked?)
     }
@@ -377,7 +395,27 @@ impl Keeper {
     /// Everything remembered on this branch, for the screen.
     pub fn shown(&self) -> Vec<ShownMemory> {
         self.look(|view| {
-            let condensed = view.replaced(|_| true);
+            let condensed = view.hidden(Viewer::Narrator, true);
+            let is_summary = |version: &&Version| version.kind == Kind::Summary;
+            let versions = view.memories.iter().flat_map(|memory| &memory.versions);
+            let readers: BTreeSet<&String> = versions
+                .filter(is_summary)
+                .filter_map(|version| match &version.wording.known_by {
+                    Knowers::Only(ids) => Some(ids),
+                    Knowers::Everyone => None,
+                })
+                .flatten()
+                .collect();
+            let replaced: Vec<_> = readers
+                .into_iter()
+                .map(|who| (who, view.hidden(Viewer::Character(who), false)))
+                .collect();
+            let untold = |memory: &str| {
+                let untold = replaced
+                    .iter()
+                    .filter(|(_, hidden)| hidden.contains(memory));
+                untold.map(|(who, _)| (*who).clone()).collect()
+            };
             let held = |memory: &str| {
                 let whole = view.runs.iter().filter(|(_, whole)| *whole);
                 let runs = whole.filter_map(|(id, _)| self.book.run(id));
@@ -396,7 +434,9 @@ impl Keeper {
                     id: memory.id.to_owned(),
                     pinned: memory.pinned,
                     locked: memory.locked,
-                    condensed: condensed.contains(memory.id),
+                    condensed: condensed.contains(memory.id) && !view.is_side(memory.id),
+                    side: view.is_side(memory.id),
+                    untold: untold(memory.id),
                     versions: memory.versions.iter().map(show).collect(),
                     held: held(memory.id),
                 })
@@ -642,6 +682,61 @@ mod tests {
         aside.out_of_character = true;
         keeper.set_chat(10, vec![message("b1", "ilse", "Hello.", &["ilse"]), aside]);
         assert_eq!(texts(&keeper), "Hello.");
+    }
+
+    #[test]
+    fn the_screen_can_tell_which_summaries_someone_is_told() {
+        let mut keeper = Keeper::default();
+        for n in 0..40 {
+            // Ilse is there for every other scene.
+            let present: &[&str] = if n % 2 == 0 {
+                &["mara", "ilse"]
+            } else {
+                &["mara"]
+            };
+            let chat = (0..2).map(|m| message(&format!("a{n}-{m}"), "mara", "Hello.", present));
+            assert!(keeper.set_chat(2 * n, chat.collect()));
+            let run = format!("r{n:02}");
+            let (from, answer) = (2 * n, json!({"scenes": [{"text": format!("Scene {n}.")}]}));
+            keeper.ask(run.clone(), from..from + 2, &pieces(), 8_000, 0);
+            let answer = answer.to_string();
+            keeper.answer(&run, &answer, &pieces(), ids(&run)).unwrap();
+        }
+        // Three of the whole story leave too little for a fourth. Then it is her turn.
+        for run in ["one", "two", "three", "hers"] {
+            let stage = ["ilse".to_owned()];
+            keeper
+                .ask_to_condense(run.into(), &stage, 20, 8_000)
+                .unwrap();
+            let answer = json!({"scenes": [{"text": format!("From {run}.")}]}).to_string();
+            keeper.answer(run, &answer, &pieces(), ids(run)).unwrap();
+        }
+        for who in ["mara", "ilse"] {
+            let shown = keeper.shown();
+            let texts = shown.iter().filter_map(|memory| {
+                let wording = &memory.versions[0].wording;
+                let is_told =
+                    wording.known_by.include(who) && !memory.untold.iter().any(|w| w == who);
+                is_told.then_some(wording.text.as_str())
+            });
+            let texts: Vec<&str> = texts.collect();
+            let wanted = Remembering {
+                reader: MemoryReader::Character(who.into()),
+                pieces: pieces(),
+                stage: Vec::new(),
+                history_from: 80,
+            };
+            let told: Vec<_> = keeper.choose(&wanted, 2_000);
+            let told: Vec<String> = told.into_iter().map(|told| told.text).collect();
+            assert!(
+                texts
+                    .iter()
+                    .all(|text| told.iter().any(|line| line.contains(text))),
+                "{told:?}"
+            );
+            assert_eq!(texts.len(), told.len(), "{told:?}");
+        }
+        assert!(keeper.shown().iter().any(|memory| memory.side));
     }
 
     #[test]

@@ -728,7 +728,9 @@ fn old_summaries_are_condensed_and_come_back_when_that_is_undone() {
     let view = book.view(&branch);
     let old = view.condense_due().unwrap();
     assert_eq!(old.len(), 10);
-    let (request, pending) = view.ask_to_condense("c".into(), &old, PLENTY).unwrap();
+    let (request, pending) = view
+        .ask_to_condense("c".into(), &old, false, PLENTY)
+        .unwrap();
     assert!(request.user.contains("- Scene 0.\n- Scene 1.\n"));
 
     let mut other = book.clone();
@@ -1472,7 +1474,9 @@ fn a_summary_says_when_and_where() {
     let branch = Branch::new(&refs);
     let view = book.view(&branch);
     let parts = ["r1-3", "r1-2", "r1-1"];
-    let (request, pending) = view.ask_to_condense("c".into(), &parts, PLENTY).unwrap();
+    let (request, pending) = view
+        .ask_to_condense("c".into(), &parts, false, PLENTY)
+        .unwrap();
     let lines = "- They met.\n- (Day 1, noon, The mill) They worked.\n";
     assert!(request.user.contains(lines), "{}", request.user);
     let good = "{\"scenes\": [{\"text\": \"Much happened.\"}]}";
@@ -1550,7 +1554,10 @@ fn condensed_twice() -> (Book, Vec<Message>) {
     ];
     for (run, parts) in steps {
         let view = book.view(&branch);
-        let pending = view.ask_to_condense(run.into(), &parts, PLENTY).unwrap().1;
+        let pending = view
+            .ask_to_condense(run.into(), &parts, false, PLENTY)
+            .unwrap()
+            .1;
         let text = json!({"scenes": [{"text": format!("From {run}.")}]}).to_string();
         book.read_answer(&pending, &text, &cast(), || format!("{run}-text"))
             .unwrap();
@@ -1759,7 +1766,7 @@ fn catch_up(book: &mut Book, chat: &[Message], cast: &[PieceRef], dice: &mut Dic
         let view = book.view(&branch);
         if let Some(old) = view.condense_due() {
             let run = format!("run{}", dice.roll(usize::MAX));
-            if let Some((request, pending)) = view.ask_to_condense(run, &old, PLENTY) {
+            if let Some((request, pending)) = view.ask_to_condense(run, &old, false, PLENTY) {
                 let text = request.user.replace("# Summaries, oldest first", "");
                 let text: String = text.replace("Now answer with the JSON object.", "");
                 let answer = json!({"scenes": [{"text": text}]}).to_string();
@@ -2188,4 +2195,115 @@ fn what_came_from_a_hidden_message_does_not_live_on_in_a_later_wording() {
     assert_eq!(anyone(&book, &chat), (false, false, false));
     let told = told(&book, &chat, "teo").concat();
     assert!(told.contains("A broken lamp."), "{told}");
+}
+
+/// Forty scenes. Ilse is there for every other one, and the first ten were
+/// condensed for everyone.
+fn half_heard() -> (Book, Vec<Message>) {
+    let mut book = Book::default();
+    let mut chat = Vec::new();
+    for n in 0..40 {
+        let mut present = vec!["user", "mara", "teo"];
+        if n % 2 == 0 {
+            present.push("ilse");
+        }
+        let from = chat.len();
+        chat.extend((0..5).map(|m| message(&format!("a{}", n * 5 + m), "mara", &present)));
+        let scene = json!({"scenes": [{"text": format!("Scene {n}.")}]});
+        read(&mut book, &format!("r{n:02}"), &chat, from, &scene);
+    }
+    condense(&mut book, &chat, "whole", None);
+    (book, chat)
+}
+
+const LITTLE: Limits<'static> = Limits {
+    tokens: 200,
+    count: &|text| text.len() / 4,
+};
+
+/// Condenses the whole story, or what someone knows of it.
+fn condense(book: &mut Book, chat: &[Message], run: &str, who: Option<&str>) {
+    let refs = refs(chat);
+    let branch = Branch::new(&refs);
+    let view = book.view(&branch);
+    let due = match who {
+        Some(who) => view.condense_due_for(who, LITTLE),
+        None => view.condense_due(),
+    };
+    let asked = view.ask_to_condense(run.into(), &due.unwrap(), who.is_some(), PLENTY);
+    let text = json!({"scenes": [{"text": format!("From {run}.")}]}).to_string();
+    book.read_answer(&asked.unwrap().1, &text, &cast(), || format!("{run}-text"))
+        .unwrap();
+}
+
+#[test]
+fn someone_who_missed_scenes_gets_a_short_version_of_what_they_know() {
+    let (mut book, chat) = half_heard();
+    let all = |book: &Book| ["teo", "narrator"].map(|who| told(book, &chat, who));
+    let before = all(&book);
+    assert_eq!(before[0].len(), 31);
+    // The condensed one also tells what Ilse missed, so she keeps her scenes.
+    assert_eq!(told(&book, &chat, "ilse").len(), 20);
+
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let view = book.view(&branch);
+    assert!(view.condense_due_for("ilse", PLENTY).is_none());
+    let due = view.condense_due_for("ilse", LITTLE).unwrap();
+    let theirs: Vec<String> = (0..10).map(|n| format!("r{:02}-1", n * 2)).collect();
+    assert_eq!(due, theirs);
+    // Nobody is given what they do not know.
+    assert!(view.condense_due_for("stranger", LITTLE).is_none());
+
+    condense(&mut book, &chat, "hers", Some("ilse"));
+    let story = told(&book, &chat, "ilse");
+    assert_eq!(story.len(), 11);
+    assert!(story.contains(&"Story part 1 of 11: From hers.".into()));
+    assert!(story.contains(&"Story part 2 of 11: Scene 20.".into()));
+    // Those who have the whole story are not told parts of it twice, and it can
+    // still be condensed further.
+    assert_eq!(all(&book), before);
+    let view = book.view(&branch);
+    assert!(view.condense_due_for("ilse", LITTLE).is_none());
+    let whole = view.condense_due().unwrap();
+    assert!(whole.contains(&"r10-1") && !whole.contains(&"hers-text"));
+
+    // Taken back, it is not made again at once.
+    let mut undone = book.clone();
+    undone.undo_run("hers", true);
+    assert_eq!(told(&undone, &chat, "ilse").len(), 20);
+    assert!(
+        undone
+            .view(&branch)
+            .condense_due_for("ilse", LITTLE)
+            .is_none()
+    );
+
+    // It goes with a scene that it was made from.
+    let mut edited = book.clone();
+    let touched = edited.edit("r14-1", Some("r14"), wording("Changed."));
+    assert_eq!(touched.deleted, ["hers"]);
+    assert_eq!(told(&edited, &chat, "ilse").len(), 20);
+
+    // Another device made the same one: only one is told.
+    let mut twice = undone.clone();
+    twice.delete("hers-text");
+    condense(&mut twice, &chat, "also", Some("ilse"));
+    twice.put(book.record("hers").unwrap());
+    assert_eq!(told(&twice, &chat, "ilse").len(), 11);
+}
+
+#[test]
+fn the_short_version_reaches_only_those_who_know_all_of_it() {
+    let (mut book, chat) = half_heard();
+    // Robin tells Ilse of a scene that nobody else knows.
+    let secret = Wording {
+        known_by: Knowers::Only(vec!["ilse".into()]),
+        ..wording("MARKER.")
+    };
+    book.edit("r12-1", Some("r12"), secret);
+    condense(&mut book, &chat, "hers", Some("ilse"));
+    let knows = |who| told(&book, &chat, who).concat().contains("From hers");
+    assert!(knows("ilse"));
+    assert!(!knows("teo") && !knows("mara") && !knows("narrator"));
 }

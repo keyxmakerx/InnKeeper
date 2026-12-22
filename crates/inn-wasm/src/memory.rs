@@ -70,8 +70,15 @@ impl MemoryKeeper {
     }
 
     #[wasm_bindgen(js_name = askToCondense)]
-    pub fn ask_to_condense(&mut self, run: String, tokens: usize) -> Answer {
-        write(&self.0.ask_to_condense(run, tokens))
+    pub fn ask_to_condense(
+        &mut self,
+        run: String,
+        stage: &str,
+        memories: usize,
+        tokens: usize,
+    ) -> Answer {
+        let stage: Vec<String> = read(stage)?;
+        write(&self.0.ask_to_condense(run, &stage, memories, tokens))
     }
 
     pub fn answer(&mut self, run: &str, answer: &str, pieces: &str, new_id: &Function) -> Answer {
@@ -132,7 +139,10 @@ mod tests {
             keeper.ask("r".into(), 5, 2, "[]", 100, 0),
             Ok("null".into())
         );
-        assert_eq!(keeper.ask_to_condense("r".into(), 100), Ok("null".into()));
+        assert_eq!(
+            keeper.ask_to_condense("r".into(), "[]", 100, 100),
+            Ok("null".into())
+        );
         assert_eq!(keeper.shown(), Ok("[]".into()));
     }
 }

@@ -11,6 +11,15 @@ export type ShownMemory = { id: string, pinned: boolean, locked: boolean,
  */
 condensed: boolean, 
 /**
+ * A short version for characters who missed part of the story. The narrator
+ * is told the whole story instead.
+ */
+side: boolean, 
+/**
+ * Ids of those who know this summary and are told another one in its place.
+ */
+untold: Array<string>, 
+/**
  * Oldest first, undone ones included. The last that is not undone counts.
  */
 versions: Array<ShownVersion>, 

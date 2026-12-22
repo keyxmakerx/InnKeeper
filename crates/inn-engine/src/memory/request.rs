@@ -211,6 +211,7 @@ pub struct Pending {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Condense {
     pub level: u8,
+    pub side: bool,
     pub parts: Vec<String>,
     pub built_on: Vec<String>,
     pub known_by: Knowers,
@@ -480,17 +481,20 @@ impl View<'_> {
         Some((request, pending))
     }
 
-    /// Asks for one summary in place of several from [`View::condense_due`].
+    /// Asks for one summary in place of several from [`View::condense_due`], or
+    /// with `side` from [`View::condense_due_for`].
     pub fn ask_to_condense(
         &self,
         run: String,
         summaries: &[&str],
+        side: bool,
         limits: Limits,
     ) -> Option<(Request, Pending)> {
         let mut left = limits.tokens.saturating_sub((limits.count)(CONDENSE_TASK));
         let mut story = String::new();
         let mut condense = Condense {
             level: 0,
+            side,
             parts: Vec::new(),
             built_on: Vec::new(),
             known_by: Knowers::Everyone,

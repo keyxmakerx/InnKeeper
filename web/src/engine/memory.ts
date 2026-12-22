@@ -88,9 +88,22 @@ export class RoleplayMemory {
     return answer(() => this.#core.ask(id, from, to, json(pieces), tokens, tries));
   }
 
-  /** The same for joining the oldest summaries. Null when there are too few. */
-  askToCondense(id: string, tokens: number): MemoryAsked | null {
-    return answer(() => this.#core.askToCondense(id, tokens));
+  /**
+   * The same for joining the oldest summaries. Null when there is nothing to
+   * join. `stage` are the ids of the characters taking part now, and `memories`
+   * is the room for memories in a character's prompt: what someone knows is
+   * joined for them when it no longer fits. Each call asks for one summary, so
+   * ask again after the answer.
+   */
+  askToCondense(
+    id: string,
+    stage: string[],
+    memories: number,
+    tokens: number,
+  ): MemoryAsked | null {
+    return answer(() =>
+      this.#core.askToCondense(id, json(stage), memories, tokens),
+    );
   }
 
   /**

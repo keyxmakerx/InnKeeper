@@ -48,6 +48,15 @@ pub struct Chosen {
 
 private_debug!(Viewer<'_>, Moment<'_>, Chosen);
 
+impl Viewer<'_> {
+    pub(super) fn knows(&self, version: &Version) -> bool {
+        match self {
+            Self::Character(who) => version.wording.known_by.include(who),
+            Self::Narrator => true,
+        }
+    }
+}
+
 impl<'a> View<'a> {
     /// The memories that matter now, most important first, so that a prompt
     /// with too little room can drop from the end. Pinned ones lead.
@@ -56,7 +65,7 @@ impl<'a> View<'a> {
     /// those about minor pieces are shortened first, and then those left out
     /// that find no more room.
     pub fn choose(&self, viewer: Viewer, moment: &Moment, limits: Limits) -> Vec<Chosen> {
-        let replaced = self.replaced(|memory| seen_by(memory, viewer).is_some());
+        let replaced = self.hidden(viewer, false);
         let mut ranked: Vec<_> = self
             .rank(moment, |memory| {
                 seen_by(memory, viewer)

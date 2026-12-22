@@ -131,6 +131,7 @@ impl Book {
                 condense.stamps.clone(),
             ));
             run.level = condense.level;
+            run.side = condense.side;
             run.parts = condense.parts.clone();
             run.built_on = condense.built_on.clone();
             outcome.added = 1;

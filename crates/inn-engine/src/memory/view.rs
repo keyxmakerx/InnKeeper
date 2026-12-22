@@ -1,6 +1,6 @@
 //! What is remembered on one branch, and what still has to be read.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use inn_protocol::{MemoryMark, Stamp};
@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::book::{Book, Kind, MessageRef, Note, Run, Wording};
+use super::choose::Viewer;
+use super::request::Limits;
 use crate::private_debug;
 
 /// The messages from the start of the chat to the one on screen, in order.
@@ -212,6 +214,9 @@ pub struct View<'a> {
     ends: Vec<usize>,
     /// What each condensed summary was made from, also for those not shown.
     parts: HashMap<&'a str, &'a [String]>,
+    /// The condensed ones that were made for a character who missed part of the
+    /// story.
+    sides: HashSet<&'a str>,
     /// Parts of the branch already read, in order.
     read: Vec<Range<usize>>,
 }
@@ -344,8 +349,11 @@ impl Book {
             .flat_map(|p| p.run.changes.iter().map(|change| (change, p.run)))
             .map(|(change, run)| (change.memory.as_str(), run.parts.as_slice()))
             .collect();
+        let sides = placed.iter().filter(|p| p.run.side);
+        let sides = sides.flat_map(|p| p.run.changes.iter().map(|c| c.memory.as_str()));
         View {
             memories,
+            sides: sides.collect(),
             parts,
             ends: placed.iter().map(|p| p.end).collect(),
             branch,
@@ -445,6 +453,8 @@ impl Book {
             .map(|change| change.memory.as_str())
             .collect();
         let mut used: HashSet<&str> = HashSet::new();
+        // These may share scenes with others, but two devices can make the same.
+        let mut sides: HashSet<&[String]> = HashSet::new();
         for run in condensed {
             let built_on: Option<Vec<_>> = run
                 .built_on
@@ -467,11 +477,14 @@ impl Book {
                 if edited { State::Stale } else { State::Undone }
             } else if run.retired
                 || built_on.iter().any(|span| span.2 == State::Stale)
-                || parts.any(|part| used.contains(part))
+                || !run.side && parts.any(|part| used.contains(part))
+                || run.side && !sides.insert(run.parts.as_slice())
             {
                 State::Stale
             } else {
-                used.extend(run.parts.iter().map(String::as_str));
+                if !run.side {
+                    used.extend(run.parts.iter().map(String::as_str));
+                }
                 State::Whole
             };
             let start = built_on.iter().map(|span| span.0).min().unwrap_or(0);
@@ -494,6 +507,10 @@ const MARK_WAITS: usize = 10;
 const KEEP_SUMMARIES: usize = 16;
 /// Summaries condensed into one.
 const CONDENSE: usize = 10;
+/// The newest ones that a character keeps as they are, at the least.
+const KEEP_THEIRS: usize = 3;
+/// Tokens beside the text of a summary: its place in the story and its time.
+const AROUND: usize = 20;
 
 impl<'a> View<'a> {
     /// The messages to read now, as places on the branch.
@@ -576,47 +593,113 @@ impl<'a> View<'a> {
     /// The oldest summaries, when there are enough to condense into one. Give
     /// them to [`View::ask_to_condense`].
     pub fn condense_due(&self) -> Option<Vec<&'a str>> {
+        let levels = self.to_condense(Viewer::Narrator);
+        oldest(levels.into_values().find(|l| l.len() >= KEEP_SUMMARIES)?)
+    }
+
+    /// The same for a character who missed part of the story. The condensed
+    /// summaries of the whole story are known only to those who were there for
+    /// all of it, so with a changing cast a character would lose the beginning.
+    /// Due when the summaries they know no longer fit the room for memories.
+    pub fn condense_due_for(&self, who: &str, room: Limits) -> Option<Vec<&'a str>> {
+        let viewer = Viewer::Character(who);
+        let hidden = self.hidden(viewer, false);
+        let known = self.memories.iter().filter(|m| !hidden.contains(m.id));
+        let known = known.filter_map(|memory| memory.known_to(who));
+        let known = known.filter(|version| version.kind == Kind::Summary);
+        let cost = known.map(|version| (room.count)(&version.wording.text) + AROUND);
+        if cost.sum::<usize>() <= room.tokens {
+            return None;
+        }
+        let levels = self.to_condense(viewer);
+        let enough = CONDENSE + KEEP_THEIRS;
+        oldest(levels.into_values().find(|level| level.len() >= enough)?)
+    }
+
+    /// The summaries this reader is told that may be condensed, by level.
+    fn to_condense(&self, viewer: Viewer) -> BTreeMap<u8, Vec<(usize, &'a str)>> {
         // Undone ones count too, or they would be made again at once.
-        let hidden = self.replaced(|_| true);
-        let mut levels: Vec<Vec<(usize, &'a str)>> = Vec::new();
+        let hidden = self.hidden(viewer, true);
+        let mut levels: BTreeMap<u8, Vec<(usize, &'a str)>> = BTreeMap::new();
         for memory in &self.memories {
             let Some(version) = memory.current() else {
                 continue;
             };
             // A summary the user wrote or holds on to is theirs to keep.
             let theirs = memory.pinned || memory.locked || version.run.is_none();
-            if version.kind != Kind::Summary || theirs || hidden.contains(memory.id) {
-                continue;
+            let is_told = !hidden.contains(memory.id) && viewer.knows(version);
+            if version.kind == Kind::Summary && !theirs && is_told {
+                let level = levels.entry(version.level).or_default();
+                level.push((version.start, memory.id));
             }
-            let level = usize::from(version.level);
-            if levels.len() <= level {
-                levels.resize(level + 1, Vec::new());
-            }
-            levels[level].push((version.start, memory.id));
         }
-        let mut full = levels
-            .into_iter()
-            .find(|level| level.len() >= KEEP_SUMMARIES)?;
-        full.sort_unstable();
-        full.truncate(CONDENSE);
-        Some(full.into_iter().map(|(_, id)| id).collect())
+        levels
     }
 
-    /// Summaries that a condensed one stands in for, for a reader who knows
-    /// that condensed one.
-    pub(super) fn replaced(&self, knows: impl Fn(&Remembered<'a>) -> bool) -> HashSet<&'a str> {
-        let known = self.memories.iter().filter(|memory| knows(memory));
-        let mut above: Vec<&'a str> = known.map(|memory| memory.id).collect();
-        let mut replaced = HashSet::new();
-        // Down through ones that are no longer shown themselves.
+    /// Summaries this reader is not told because another one stands in for them.
+    ///
+    /// Those of the whole story come first. One that was made for a character
+    /// who missed part of it is told only where it overlaps with none of them,
+    /// and never to the narrator, who has the whole story. `undone` counts the
+    /// ones that were undone as if they were told.
+    pub(super) fn hidden(&self, viewer: Viewer, undone: bool) -> HashSet<&'a str> {
+        let is_told = |memory: &&Remembered| {
+            let mut versions = memory.versions.iter();
+            versions.any(|version| (undone || !version.undone) && viewer.knows(version))
+        };
+        let condensed = self.memories.iter().filter(is_told);
+        let mut condensed: Vec<_> = condensed
+            .filter_map(|memory| {
+                let level = memory.versions.first()?.level;
+                (level > 0).then_some((memory, level))
+            })
+            .collect();
+        // Every device must settle an overlap the same way.
+        condensed.sort_by_key(|(memory, level)| {
+            let edited = memory.versions.iter().any(|version| version.edited);
+            let start = memory.versions.first().map_or(0, |version| version.start);
+            let side = self.sides.contains(memory.id);
+            (side, !edited, std::cmp::Reverse(*level), start, memory.id)
+        });
+        let mut hidden = HashSet::new();
+        let mut covered = HashSet::new();
+        for (memory, _) in condensed {
+            let below = self.below(memory.id);
+            let scenes = below.iter().filter(|id| !self.parts.contains_key(**id));
+            let scenes: Vec<&str> = scenes.copied().collect();
+            let is_side = self.sides.contains(memory.id);
+            let overlaps = scenes.iter().any(|scene| covered.contains(scene));
+            if hidden.contains(memory.id)
+                || is_side && (overlaps || matches!(viewer, Viewer::Narrator))
+            {
+                hidden.insert(memory.id);
+                continue;
+            }
+            covered.extend(scenes);
+            hidden.extend(below);
+        }
+        hidden
+    }
+
+    /// Everything a condensed summary was made from, down to the scenes, also
+    /// through ones that are no longer shown themselves.
+    fn below(&self, memory: &str) -> HashSet<&'a str> {
+        let mut below = HashSet::new();
+        let mut above = vec![memory];
         while let Some(memory) = above.pop() {
             for part in self.parts.get(memory).copied().unwrap_or_default() {
-                if replaced.insert(part.as_str()) {
+                if below.insert(part.as_str()) {
                     above.push(part);
                 }
             }
         }
-        replaced
+        below
+    }
+
+    /// Whether a condensed summary was made for a character who missed part of
+    /// the story.
+    pub(super) fn is_side(&self, memory: &str) -> bool {
+        self.sides.contains(memory)
     }
 
     /// How many of the runs come before this message.
@@ -628,4 +711,10 @@ impl<'a> View<'a> {
     pub fn find(&self, memory: &str) -> Option<&Remembered<'a>> {
         self.memories.iter().find(|known| known.id == memory)
     }
+}
+
+fn oldest(mut level: Vec<(usize, &str)>) -> Option<Vec<&str>> {
+    level.sort_unstable();
+    level.truncate(CONDENSE);
+    Some(level.into_iter().map(|(_, id)| id).collect())
 }
