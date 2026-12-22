@@ -38,6 +38,7 @@ const calls: Partial<Record<ApiError["code"], string>> = {
   conflict: "Something changed in the meantime. Look again, and then try once more.",
   not_found: "It is no longer there.",
   story_closed: "The story takes nothing new at the moment.",
+  vault_unproven: "Your lock was changed since you joined, so this can no longer be done from here.",
 };
 
 /** What joining means, for whoever invites and whoever is invited. */

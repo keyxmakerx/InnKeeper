@@ -422,7 +422,8 @@ export class HostStore implements StoryStore {
   }
 
   private async once(): Promise<void> {
-    if (!this.plays()) return;
+    // After the end nobody plays, and any window may take in what is left.
+    if (!this.plays() && this.shared.state !== ("ended" satisfies TogetherState)) return;
     for (let round = 0; round < ROUNDS && !this.closed; round++) {
       await this.inTurn(async () => {
         await this.takePeople();

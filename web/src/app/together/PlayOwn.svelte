@@ -7,7 +7,7 @@
   import type { Inside } from "../shell/screens";
   import HostPlay from "./HostPlay.svelte";
   import { takeBack } from "./keep";
-  import { type HostRoom, openAsHost, sharedAs } from "./room.svelte";
+  import { finish, type HostRoom, openAsHost, sharedAs } from "./room.svelte";
   import { why } from "./words";
 
   let { data, vault, story }: Inside & { story: string } = $props();
@@ -30,8 +30,7 @@
       const opened = await openAsHost({ data, vault }, book, models);
       if (gone) return opened.close();
       if (opened.shared.state !== "ended") return void (room = opened);
-      opened.close();
-      await takeBack(data, book);
+      await finish(data, opened);
     } catch (error) {
       if (gone || data.problem === "closed") return;
       if (error instanceof ApiError && error.code === "not_found") return takeBack(data, book);

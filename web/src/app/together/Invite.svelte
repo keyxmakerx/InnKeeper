@@ -29,7 +29,7 @@
   import Door from "./Door.svelte";
   import { takeBack } from "./keep";
   import Links from "./Links.svelte";
-  import { type HostRoom, openAsHost, sharedAs } from "./room.svelte";
+  import { finish, type HostRoom, openAsHost, sharedAs } from "./room.svelte";
   import Sexual from "./Sexual.svelte";
   import { type Described, describe, servicesFor } from "./services";
   import WhoIsIn from "./WhoIsIn.svelte";
@@ -82,8 +82,7 @@
       const opened = await openAsHost({ data, vault }, mark, models);
       if (gone) return opened.close();
       if (opened.shared.state === "ended") {
-        opened.close();
-        await takeBack(data, mark);
+        await finish(data, opened);
         return;
       }
       room = opened;

@@ -163,7 +163,7 @@ export class OpenVault {
    */
   async recordKey(place: Place, blob: Uint8Array): Promise<Bytes> {
     const isReported = place.collection === "together/message" || place.collection === "together/blob";
-    if (!isReported) throw new Error("Only messages are reported");
+    if (!isReported) throw new Error("Only messages and their pictures are reported");
     const keys = this.#open();
     const wasm = await core();
     const parts = checked(() => new wasm.RecordParts(blob));
