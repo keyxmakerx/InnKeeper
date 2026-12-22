@@ -68,8 +68,8 @@
   {/if}
   {#if maps.canChange}
     <p class="mut">
-      A picture does not know where your places are, so move them afterwards with “Change the map”.
-      What you painted or built lies under it. “Drawn” shows that again.
+      Move the places to fit it with “Change the map”. Your drawn map is kept, and “Drawn” shows it
+      again.
     </p>
     <div>
       <Button icon="picture" onclick={choose}>
