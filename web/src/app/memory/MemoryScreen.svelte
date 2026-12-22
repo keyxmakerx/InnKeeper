@@ -31,9 +31,9 @@
     /** Every character of the story, on stage or not. */
     people: readonly { id: string; name: string; src?: string; accent?: Accent }[];
     models: readonly Choice[];
-    /** Goes to a message in the story. */
     /** The model that the user picked for this work in all stories, if they did. */
     usual?: string | undefined;
+    /** Goes to a message in the story. */
     onopen: (message: string) => void;
   };
   let { memory, story, saved, people, models, usual, onopen }: Props = $props();
