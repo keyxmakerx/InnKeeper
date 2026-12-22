@@ -1,11 +1,14 @@
 //! Writes what is true now into a prompt.
 
+use std::collections::HashMap;
+
 use inn_protocol::LedgerLine;
 use uuid::Uuid;
 
 use super::page::{Key, LedgerPage, LedgerReader, PageLine};
 use super::request::line_name;
 use super::{Ledger, LedgerPerson};
+use crate::map::whereabouts_told;
 use crate::memory::text::{Haystack, one_line};
 use crate::memory::{Limits, when_and_where};
 use crate::stamp;
@@ -57,10 +60,10 @@ impl LedgerPage {
         name: &str,
         is_here: bool,
         limits: Limits,
-        note: impl Fn(&PageLine) -> Option<String>,
+        notes: Vec<Option<String>>,
     ) -> Option<String> {
         let name = plain(&one_line(name, LONGEST_NAME));
-        let mut lines: Vec<Told> = self.lines.iter().map(|line| (line, note(line))).collect();
+        let mut lines: Vec<Told> = self.lines.iter().zip(notes).collect();
         let place = self.place.as_ref().filter(|stamp| stamp::is_valid(stamp));
         let place = place.filter(|_| !is_here).map_or(String::new(), |stamp| {
             let stamp = when_and_where(std::slice::from_ref(stamp));
@@ -138,8 +141,13 @@ impl Ledger {
             std::cmp::Reverse(first)
         });
         let mut lines = Vec::new();
+        // The same as on the reader's map.
+        let walks = match &self.map {
+            Some(map) => whereabouts_told(self, map, people, reader),
+            None => HashMap::new(),
+        };
         for person in told {
-            let page = self.page(person.id, reader);
+            let mut page = self.page(person.id, reader);
             // The narrator knows everything, and must not tell it to everyone.
             let others = people.iter().filter(|other| {
                 let is_narrator = reader == LedgerReader::Narrator;
@@ -174,7 +182,15 @@ impl Ledger {
                     ))
                 }
             };
-            let told = page.told(&person.name, is_here(person), limits, note);
+            let notes = page.lines.iter().map(note).collect();
+            if let Some(walk) = walks.get(&person.id).filter(|_| !is_here(person)) {
+                for line in &mut page.lines {
+                    if line.line == LedgerLine::Heading {
+                        line.now = format!("{} ({walk})", line.now);
+                    }
+                }
+            }
+            let told = page.told(&person.name, is_here(person), limits, notes);
             if let Some(line) = told {
                 limits.tokens -= (limits.count)(&line);
                 lines.push(line);

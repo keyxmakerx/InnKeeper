@@ -42,6 +42,7 @@ pub use answer::{LedgerError, Noted};
 pub use page::{LedgerFresh, LedgerPage, LedgerReader, PageLine};
 pub use request::{LedgerDue, LedgerRequest};
 
+use crate::map::LedgerMap;
 use crate::memory::text::{one_line, without_asides};
 use crate::{Present, private_debug};
 use request::Pending;
@@ -118,12 +119,12 @@ impl From<&SavedMessage> for LedgerMessage {
 }
 
 impl LedgerMessage {
-    fn is_story(&self) -> bool {
+    pub(crate) fn is_story(&self) -> bool {
         !self.hidden && !self.out_of_character && !self.text.trim().is_empty()
     }
 
     /// What an AI may read of it, on one line.
-    fn story(&self) -> Option<String> {
+    pub(crate) fn story(&self) -> Option<String> {
         let mut text = one_line(&self.text, usize::MAX);
         if !self.by_ai {
             text = without_asides(&text);
@@ -131,7 +132,7 @@ impl LedgerMessage {
         (self.is_story() && !text.is_empty()).then_some(text)
     }
 
-    fn was_there(&self, who: Uuid) -> bool {
+    pub(crate) fn was_there(&self, who: Uuid) -> bool {
         self.speaker == Some(who)
             || match &self.present {
                 Present::Known(ids) => ids.contains(&who),
@@ -156,6 +157,8 @@ impl LedgerMessage {
 pub struct Ledger {
     settings: LedgerSettings,
     messages: Vec<LedgerMessage>,
+    /// For who is on the way, in a prompt. None if the story has no map.
+    map: Option<LedgerMap>,
     /// The request that is out. It never leaves here.
     waiting: Option<Pending>,
 }
@@ -170,6 +173,11 @@ impl Ledger {
 
     pub fn set_settings(&mut self, settings: LedgerSettings) {
         self.settings = settings;
+    }
+
+    /// Without it a prompt says "Heading to" and not how far they are.
+    pub fn set_map(&mut self, map: Option<LedgerMap>) {
+        self.map = map;
     }
 
     /// Replaces everything from position `from` in the branch on. Call it when a

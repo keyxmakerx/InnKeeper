@@ -432,6 +432,7 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
     };
     let line = match words(&name).as_str() {
         "doing" => LedgerLine::Doing,
+        "heading to" | "heading" => LedgerLine::Heading,
         "feeling" => LedgerLine::Feeling,
         // The page takes it from the messages.
         "place" | "location" | "where" => return None,

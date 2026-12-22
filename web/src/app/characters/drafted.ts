@@ -28,7 +28,7 @@ function open(collection: Collection, saved: unknown): Marked["content"] {
 export const stampText = (stamp: Stamp | null): string =>
   [stamp?.time, stamp?.place].filter(Boolean).join(", ");
 
-const lineNames = { doing: "Doing", feeling: "Feeling", clothing: "Clothing" };
+const lineNames = { doing: "Doing", heading: "Heading to", feeling: "Feeling", clothing: "Clothing" };
 
 export function lineName(line: LedgerLine): string {
   if (typeof line === "string") return lineNames[line];

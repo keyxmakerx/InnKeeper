@@ -42,12 +42,14 @@ const keyOf = (line: LedgerLine): string => {
 function named(name: string): LedgerLine {
   const words = wordsOf(name);
   if (words === "doing" || words === "feeling") return words;
+  if (words === "heading to" || words === "heading") return "heading";
   if (["clothing", "clothes", "wearing"].includes(words)) return "clothing";
   return { other: name };
 }
 const isPiece = (line: LedgerLine): line is { piece: string } =>
   typeof line === "object" && "piece" in line;
 const nameOf = (line: LedgerLine): string => {
+  if (line === "heading") return "Heading to";
   if (typeof line === "string") return line[0]!.toUpperCase() + line.slice(1);
   return "piece" in line ? line.piece : line.other;
 };
@@ -275,7 +277,7 @@ export class StoryLedger {
       return notes.changes.filter((one) => !one.by_hand && !before.has(JSON.stringify(one)));
     });
     const rank = ({ line }: LedgerChange) =>
-      isPiece(line) ? 0 : typeof line === "object" ? 1 : line === "feeling" ? 2 : 3;
+      isPiece(line) ? 0 : typeof line === "object" || line === "heading" ? 1 : line === "feeling" ? 2 : 3;
     const news = changes
       .sort((a, b) => rank(a) - rank(b))
       .map((change) => ({ whose: change.whose, text: newsOf(change, this.called(change.whose), this.sum(change)) }));
@@ -610,6 +612,10 @@ function newsOf({ line, now: said }: LedgerChange, name: string, sum: string): s
     if (now === null) return `${whose} ${line.piece} is gone`;
     if (now === "worn") return `${name} ${you ? "wear" : "wears"}: ${line.piece}`;
     return `${whose} ${line.piece} is ${now}`;
+  }
+  if (line === "heading") {
+    if (now === null) return `${name} ${you ? "are" : "is"} not on the way any more`;
+    return `${name} ${you ? "are" : "is"} heading to ${now}`;
   }
   if (now === null) return `${whose} ${nameOf(line).toLowerCase()} no longer holds`;
   if (line === "doing") return `${name}: ${now}`;

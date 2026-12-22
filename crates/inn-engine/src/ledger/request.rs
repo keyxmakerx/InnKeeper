@@ -34,6 +34,7 @@ messages changed:
 {\"message\": 2, \"who\": \"Ada\", \"line\": \"Clothing\", \"piece\": \"scarf\", \"now\": \"worn\"},
 {\"message\": 2, \"who\": \"Ada\", \"line\": \"Carries\", \"now\": \"a hidden letter\", \"secret\": true},
 {\"message\": 3, \"who\": \"Bo\", \"line\": \"Clothing\", \"piece\": \"mask\", \"now\": \"off\"},
+{\"message\": 3, \"who\": \"Bo\", \"line\": \"Heading to\", \"now\": \"the lighthouse\"},
 {\"message\": 3, \"who\": \"Bo\", \"line\": \"Wound\", \"now\": null}]}
 
 - message is the number of the message that shows the change. who is the name \
@@ -41,6 +42,9 @@ of the person it is true of, as the ledger writes it. That is often not the one 
 who speaks.
 - Doing: what they are doing now, in a few words. Change it when they begin \
 something else, not for each gesture.
+- Heading to: only when they set out for another place. now is the name of that \
+place and nothing more, as the messages or the ledger write it. When they \
+arrive, turn back or change their mind, now is null.
 - Clothing: one entry for each piece that is put on, taken off or changes. piece \
 is its short name. now is \"worn\", \"open\", \"torn\", \"off\" or another word. If a \
 piece is gone for good, now is null. Add pieces that the messages describe and \
@@ -58,16 +62,17 @@ there already.
 lines listed as not wanted.
 - If nothing changed, answer {\"changes\": []}.
 
-Write in the language of the messages, but keep the names Doing, Clothing and \
-Feeling.";
+Write in the language of the messages, but keep the names Doing, Heading to, \
+Clothing and Feeling.";
 
 /// What stands in the example: a piece or a value, and the word that has to be in
 /// the request for it to be more than a copy. Small models do copy it.
-pub(super) const EXAMPLES: [(&str, &str); 4] = [
+pub(super) const EXAMPLES: [(&str, &str); 5] = [
     ("mending a net", "net"),
     ("scarf", "scarf"),
     ("a hidden letter", "letter"),
     ("mask", "mask"),
+    ("the lighthouse", "lighthouse"),
 ];
 
 /// Added when there is a number in the ledger.
@@ -118,6 +123,7 @@ private_debug!(LedgerRequest, Pending);
 pub(super) fn line_name(line: &LedgerLine) -> &str {
     match line {
         LedgerLine::Doing => "Doing",
+        LedgerLine::Heading => "Heading to",
         LedgerLine::Feeling => "Feeling",
         LedgerLine::Clothing => "Clothing",
         LedgerLine::Piece(name) | LedgerLine::Other(name) => name.expose(),
@@ -305,6 +311,7 @@ impl Ledger {
             let mut removed: Vec<&str> = Vec::new();
             for (key, name) in [
                 (Key::Doing, "Doing"),
+                (Key::Heading, "Heading to"),
                 (Key::Clothing, "Clothing"),
                 (Key::Feeling, "Feeling"),
             ] {
