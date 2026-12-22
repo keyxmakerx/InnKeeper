@@ -259,9 +259,10 @@ test("two devices that change the same piece both keep their version", async () 
   await one.sync();
   await two.sync();
   await vi.waitFor(() => expect(there.conflicts).toHaveLength(1));
-  await there.settle(there.conflicts[0]!, "theirs");
+  // As the page for what was changed in two places does it, in another tab.
+  await two.pick(marta, "theirs");
+  await vi.waitFor(() => expect(there.piece(marta)?.name).toBe("From here"));
   expect(there.conflicts).toEqual([]);
-  expect(there.piece(marta)?.name).toBe("From here");
   const names = (await two.list<{ name: string }>("character")).map(
     (item) => item.state === "open" && item.content.name,
   );

@@ -172,3 +172,42 @@ for (const size of ["computer", "phone"] as const) {
       lookAt(browser, size, colorScheme));
   }
 }
+
+test("what somebody wears when a story begins, and their outfits, are kept", async ({ page }) => {
+  await collection(page, true);
+  await page.getByRole("searchbox").fill("marta");
+  await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
+  await dialog(page).getByRole("link", { name: "Change" }).click();
+  const starts = page.getByRole("article", { name: /begins a story$/ });
+  const name = starts.getByRole("textbox", { name: "What it is" });
+
+  await button(page, "Add a piece").click();
+  // Not there yet, so nothing is wrong with it either.
+  await expect(page.getByText("Not all of this is saved")).toHaveCount(0);
+  await name.fill("Green dress");
+  await name.press("Tab");
+  await saved(page);
+  await starts.getByRole("textbox", { name: "Add a line" }).fill("feeling");
+  await starts.getByRole("textbox", { name: "Add a line" }).press("Enter");
+  await starts.getByRole("textbox", { name: "feeling" }).fill("Homesick");
+  await starts.getByRole("textbox", { name: "feeling" }).press("Tab");
+  await starts.getByRole("button", { name: "Outfits" }).click();
+  await starts.getByRole("textbox", { name: /^Save what/ }).fill("Working day");
+  await starts.getByRole("button", { name: "Save", exact: true }).click();
+  await saved(page);
+  await expectAccessible(page);
+
+  await page.reload();
+  await expect(starts).toContainText("Green dress");
+  await expect(starts).toContainText("Homesick");
+  await expect(page.getByText("Working day")).toBeVisible();
+  await expect(page.getByText("Green dress").first()).toBeVisible();
+
+  // Twice the same piece cannot be stored, and the page says so.
+  await button(page, "Add a piece").last().click();
+  await name.fill("green dress");
+  await name.press("Tab");
+  await expect(page.getByText("is there twice")).toBeVisible();
+  await starts.getByRole("button", { name: "Remove green dress" }).click();
+  await expect(page.getByText("is there twice")).toHaveCount(0);
+});

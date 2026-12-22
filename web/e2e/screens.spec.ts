@@ -258,10 +258,20 @@ test("a line can hold a number", async ({ page }) => {
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Health/ })).toHaveText(/80 of 80/);
   await page.getByRole("button", { name: /^Health/ }).click();
+  await expect(page.getByRole("switch", { name: "Lock" })).toBeVisible();
   const seen = page.getByText("Anyone who is there sees it.", { exact: true });
   await expect(seen).toBeVisible();
   await page.getByRole("switch", { name: "Only Ivo and the narrator know" }).click();
   await expect(seen).toHaveCount(0);
+});
+
+test("what a story begins with has no lock", async ({ page }) => {
+  await go(page, "clothes");
+  const begins = page.getByRole("article", { name: /begins a story$/ });
+  await begins.getByRole("textbox", { name: "Add a line" }).fill("Mood");
+  await begins.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(begins.getByRole("button", { name: "Remove mood" })).toBeVisible();
+  await expect(begins.getByRole("switch", { name: "Lock" })).toHaveCount(0);
 });
 
 test("a character's outfits are changed on their page", async ({ page }) => {

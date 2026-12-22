@@ -15,7 +15,7 @@
   import { AiError, explain } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import ServiceForm from "./ServiceForm.svelte";
-  import { decidesPictures, GOOGLE_READS, isLocal, PURPOSES } from "./service";
+  import { decidesPictures, GOOGLE_READS, isLocal, purposesAt } from "./service";
 
   type Props = {
     service: MyService;
@@ -67,7 +67,8 @@
     pictures: "Makes pictures",
     decisions: "Only directs scenes",
   };
-  const purposes = $derived(PURPOSES[service.kind].map((value) => ({ value, label: DOES[value] })));
+  const uses = $derived(purposesAt(service.kind, service.base_url));
+  const purposes = $derived(uses.map((value) => ({ value, label: DOES[value] })));
   /** The model that is being set up. */
   let setting = $state<string>();
 
@@ -241,7 +242,7 @@
     </div>
     {#if failure}<ProblemNote problem={failure} {local} />{/if}
     {#if found}
-      {#if local && PURPOSES[service.kind].includes("chat")}
+      {#if local && uses.includes("chat")}
         <p class="quiet">
           Some models think before they answer. Without a graphics card that can take minutes. Switch
           thinking off in the program that runs the model.
@@ -251,7 +252,7 @@
         {found}
         picked={service.models}
         onchange={(models) => {
-          const usual = PURPOSES[service.kind][0]!;
+          const usual = uses[0]!;
           onchange({ ...service, models: models.map((one) => ({ purpose: usual, ...one })) });
         }}
       />

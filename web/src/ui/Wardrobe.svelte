@@ -32,12 +32,14 @@
 <!-- On a character's page: everything they could wear, by name. -->
 <div class={voiceClass(accent)}>
   {#each outfits as outfit (outfit.id)}
+    <!-- By itself, so that what is being typed stays when only something else changes. -->
+    {const saved = $derived(outfit.name)}
     <Row title={outfit.name} line={wears(outfit.pieces) || "Nothing in it yet"} open={outfit.id === added}>
       <div class="in">
         <ul><WornPieces pieces={outfit.pieces} onchange={(pieces) => onchange({ ...outfit, pieces })} /></ul>
         <TextField
           label="Name of this outfit"
-          value={outfit.name}
+          value={saved}
           maxlength={longestName}
           onchange={(event) => {
             const next = cleanWords(event.currentTarget.value, longestName);

@@ -228,7 +228,9 @@ test("a session that ended elsewhere closes the page", async ({ context, page })
   await press(page, "Password");
   await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
   await page.getByLabel("New password", { exact: true }).fill(NEW);
-  // Only now, because the next sync in the background closes the page too.
+  // A sync in the background would notice as well and close the page before the
+  // click. Here the change of the password has to.
+  await page.route("**/api/records/**", (route) => route.abort());
   await context.clearCookies();
   await button(page, "Change password").click();
   await expect(heading(page, "Sign in")).toBeVisible();

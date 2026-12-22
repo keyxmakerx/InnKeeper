@@ -2,17 +2,20 @@
 //!
 //! No network, storage or random numbers in this crate. It fixes the byte
 //! formats and does the password hashing; the caller supplies random bytes and
-//! does HKDF and AES-256-GCM, which in a browser means WebCrypto. The formats
-//! are described in `docs/vault-format.md`.
+//! does HKDF and AES-256-GCM, which in a browser means WebCrypto. The one
+//! exception is a reported message, which the server opens. The formats are
+//! described in `docs/vault-format.md`.
 
 mod password;
 mod record;
 mod recovery;
+mod together;
 mod wrap;
 
 pub use password::*;
 pub use record::*;
 pub use recovery::*;
+pub use together::*;
 pub use wrap::*;
 
 pub const KEY_LEN: usize = 32;

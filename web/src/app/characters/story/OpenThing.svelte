@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { newPiece } from "../../../engine";
   import type { KindRef } from "../../../protocol/KindRef";
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
@@ -24,6 +25,7 @@
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
   import type { Editing } from "../editing.svelte";
+  import Starting from "../Starting.svelte";
   import { StoryPage } from "./page.svelte";
   import {
     adjust,
@@ -61,6 +63,8 @@
 
   let { page, assistant, piece, line, member, persona, linkable, onpicture, onvisit, onopen, more }: Props = $props();
 
+  /** A persona has none until they have an outfit or a starting page. */
+  const usualVoice = newPiece({ built_in: "person" }, []).voice!;
   const id = $derived(piece.id);
   /** Outside of a story, everything here is the piece's own. */
   const inside = $derived(page instanceof StoryPage ? page : undefined);
@@ -176,6 +180,17 @@
       />
       {@render back("examples", "the lines")}
     </div>
+  {/if}
+  {#if speaks || persona}
+    {const voice = $derived(piece.voice ?? usualVoice)}
+    {#key id}
+      <Starting
+        who={{ id, name: piece.voice?.called || piece.name, src: line.src, accent: line.accent }}
+        start={voice.ledger}
+        onchange={(ledger, where) => edit(where, { voice: { ...voice, ledger } })}
+        undo={back}
+      />
+    {/key}
   {/if}
 
   {#snippet side()}
