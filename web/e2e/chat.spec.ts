@@ -333,6 +333,11 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await button(page, "You play Sam").click();
       await look("who-you-play");
       await page.keyboard.press("Escape");
+      await button(page, "Turns and settings").click();
+      await button(page, "What will be sent").click();
+      await expect(page.getByText("Left out this time")).toBeVisible();
+      await look("what-will-be-sent");
+      await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: /^Ledger: / })).toBeVisible();
       await look("news");
       await page.getByRole("button", { name: /^Ledger: / }).click();
@@ -381,9 +386,9 @@ test("a reply is written again, edited, hidden, gone back to and deleted", async
   await expect(newest(page)).toContainText("Worth remembering: a promise");
 
   await button(page, "Hide from the AI").click();
-  await expect(newest(page)).toContainText("No AI is sent this.");
+  await expect(newest(page)).toContainText("No AI is told about it.");
   await button(page, "Let the AI read it again").click();
-  await expect(newest(page)).not.toContainText("No AI is sent this.");
+  await expect(newest(page)).not.toContainText("No AI is told about it.");
 
   // Back to the user's own words, and on again.
   await page.getByText("Marta, is there supper?").click();
@@ -430,7 +435,7 @@ test("a story is renamed, pinned, put in a folder, archived and deleted", async 
   await dialog.getByLabel("Folder").selectOption({ label: "A new folder" });
   await dialog.getByLabel("Name of the folder").fill("Inns");
   await button(page, "Save").click();
-  await expect(page.getByRole("link", { name: /The long winter.*Pinned\. Played today/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Pinned\. *The long winter.*Played today/ })).toBeVisible();
   await page.getByRole("radio", { name: "Inns" }).check();
   await expect(page.getByRole("link", { name: /The long winter/ })).toBeVisible();
 
@@ -465,25 +470,32 @@ test("the services that read a story are listed, and one can be taken back", asy
   expect(service.asked).toHaveLength(1);
 });
 
-test("the user plays somebody else, and the one before stands by", async ({ page }) => {
+test("the user plays somebody else, and answers as the one who stands by", async ({ page }) => {
   await play(page);
-  service.answers = [say("“Evening, Sam.”", YOURS), say("“And who are you?”", "\n[Next: Mara]")];
+  service.answers = [say("“Evening, Sam.”", YOURS), say("“And who is this, Sam?”", "\n[Next: Sam]")];
   await write(page, "Good evening, Marta.");
   await allow(page);
   await expect(newest(page)).toContainText("“Evening, Sam.”");
   await quiet(page);
   await button(page, "You play Sam").click();
+  await button(page, "Bring in another of yours").click();
   await button(page, "Add a persona").click();
   await page.getByLabel("Name").fill("Mara");
   await button(page, "Add").click();
-  await expect(page.getByLabel("Sam, while you play somebody else")).toHaveValue("stands_by");
-  await page.keyboard.press("Escape");
+  await expect(button(page, "You play Mara. Change")).toBeVisible();
   await write(page, "Good evening too, Marta.");
-  await expect(newest(page)).toContainText("“And who are you?”");
-  await quiet(page);
+  await expect(newest(page)).toContainText("“And who is this, Sam?”");
+  await expect(page.getByText("asks Sam")).toBeVisible();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/asks-you.png` });
+  await button(page, "Answer as Sam").click();
+  await expect(button(page, "You play Sam. Change")).toBeVisible();
+  await expect(page.getByText("asks Sam")).toBeHidden();
+  await button(page, "You play Sam. Change").click();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/two-personas.png` });
+  await expect(page.getByText("Is there, sees everything and says nothing.")).toBeVisible();
+  await page.keyboard.press("Escape");
   await button(page, "Read back").click();
   await expect(page.getByRole("article").filter({ hasText: "Good evening, Marta." })).toContainText("Sam");
   await expect(page.getByRole("article").filter({ hasText: "Good evening too" })).toContainText("Mara");
-  await expect(button(page, "You play Mara")).toBeVisible();
   expect(said.join("\n")).not.toMatch(/Mara|Sam/);
 });
