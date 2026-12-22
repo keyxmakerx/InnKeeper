@@ -83,6 +83,7 @@ fn answer(data: &[u8]) -> String {
 #[tokio::test]
 async fn a_picture_comes_back_whole() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     // As large as an answer may be, and a little more.
     let most: Vec<u8> = PNG.iter().copied().cycle().take(18_000_000).collect();
     let more: Vec<u8> = PNG.iter().copied().cycle().take(19_000_000).collect();
@@ -109,6 +110,7 @@ async fn a_picture_comes_back_whole() {
 #[tokio::test]
 async fn gemini_can_refuse_in_a_good_answer() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let data = BASE64_STANDARD.encode(PNG);
     let drawn = json!({ "content": { "parts": [{ "inlineData": { "data": data } }] } });
     for (candidate, expected) in [
@@ -134,6 +136,7 @@ async fn gemini_can_refuse_in_a_good_answer() {
 #[tokio::test]
 async fn a_program_that_writes_descriptions_down_gets_none() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     for (flags, expected) in [
         (Some(json!({ "no_prompt_history": true })), Ok(PNG.to_vec())),
         (
@@ -173,6 +176,7 @@ fn http_status(status: u16) -> Response {
 #[tokio::test]
 async fn whatever_is_no_picture_is_a_failure_with_only_a_code() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let failed = RelayErrorCode::ServiceFailed;
     for (status, body, code, count) in [
         (
@@ -225,6 +229,7 @@ async fn stuck() -> (String, mpsc::Receiver<&'static str>) {
 #[tokio::test]
 async fn one_at_a_time_and_hanging_up_makes_room() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let user = &user(&inn).await;
     let (address, mut events) = stuck().await;
     let model = offer_pictures(&inn, OPENAI, &address).await;
@@ -333,6 +338,7 @@ async fn cleaned(comfy: &comfy::Comfy) {
 #[tokio::test]
 async fn comfyui_sends_the_finished_picture_and_keeps_nothing() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let most: Vec<u8> = PNG.iter().copied().cycle().take(18_000_000).collect();
     let more: Vec<u8> = PNG.iter().copied().cycle().take(19_000_000).collect();
     let failed = RelayErrorCode::ServiceFailed;
@@ -434,6 +440,7 @@ async fn a_comfyui_that_does_not_know_our_jobs_is_refused() {
 #[tokio::test]
 async fn a_workflow_that_saves_on_the_way_gets_no_description() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let user = &user(&inn).await;
     let comfy = comfy::start(Mood::Works, PNG).await;
     let mut saves = workflow();

@@ -34,7 +34,7 @@
   import TextArea from "../../ui/TextArea.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { sessionEnded } from "../account";
-  import { AiError, explain, isLocal, makePicture, pictureWords, type Readers, sameService } from "../ai";
+  import { AiError, explain, makePicture, pictureWords, type Readers, sameService, staysHere } from "../ai";
   import type { Choice, Models } from "../ai/mine.svelte";
   import { address } from "../shell/address";
   import { NotAPicture, redraw } from "./pictures.svelte";
@@ -71,7 +71,7 @@
   const key = (one: Choice) => JSON.stringify([one.ref.service, one.ref.model]);
   const painter = $derived(models.painters.find((one) => key(one) === picked) ?? models.painters[0]);
   const local = $derived(
-    !!painter && "own" in painter.target && isLocal(painter.target.own.base_url),
+    !!painter && "own" in painter.target && staysHere(painter.target.own),
   );
   const known = $derived(!!painter && readers.some((one) => sameService(one, painter.ref.service)));
 

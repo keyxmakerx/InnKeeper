@@ -47,14 +47,12 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
         ProviderKind::Automatic1111 => "/sdapi/v1/sd-models",
         ProviderKind::Comfyui => "/api/system_stats",
     };
-    let mut url = service.url(path);
-    if service.is_at("nano-gpt.com") {
+    let url = if service.is_at("nano-gpt.com") {
         // Its usual list also has models that cost extra.
-        url = url
-            .expose()
-            .replacen("/api/v1/", "/api/subscription/v1/", 1)
-            .into();
-    }
+        service.subscription_url(path)
+    } else {
+        service.url(path)
+    };
     let headers = if service.is_at("lebrel.ai") {
         Vec::new()
     } else {
