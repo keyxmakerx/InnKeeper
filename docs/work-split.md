@@ -160,7 +160,8 @@ written while the user is away, because only an open browser can read the chat.
   marked body. The test fails until it has one.
 - No content in logs (architecture section 9).
 - A route that takes more than 64 KB reads its body through
-  `server/src/uploads.rs`.
+  `server/src/uploads.rs`. One with a large answer sends it through
+  `server/src/answers.rs`.
 - The number of a migration is the real date and time to the second. Git does
   not notice when two pull requests choose the same one, and the server then
   cannot start, so compare it with main and with the open ones before a merge.
