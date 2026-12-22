@@ -359,6 +359,29 @@ test("a name that was handed over counts, even if the AI did not read the thing"
   expect(ai.asked).toHaveLength(before);
 });
 
+test("a question names the AI that the answer runs with, also if another is picked meanwhile", async () => {
+  const { saved } = story("The Lantern");
+  screen = { name: "write", story: saved.id };
+  const other = ai.choice(AWAY, "Far Away");
+  const models = modelsOf([ai.choice(HOME), other]);
+  const talk = new Talk({ data: store.data, models, has: () => true, screen: () => screen, onsignedout: () => {} });
+  talks.push(talk);
+  ai.moves = [{ read: { ref: "story-1" } }, "Snow."];
+  const sending = talk.send("What happened?");
+  // As on the page of AI services, which does not know of the answer.
+  models.setKeeper(other.ref);
+  expect(talk.choice!.service).toBe("The Attic");
+  await asks(talk);
+  expect(talk.question!.choice.service).toBe("The Attic");
+  models.setKeeper(null);
+  models.setKeeper(other.ref);
+  expect(talk.choice!.service).toBe("The Attic");
+  talk.reply(true);
+  await sending;
+  expect(await readersOf(saved.id)).toEqual([{ own: HOME }]);
+  expect(talk.choice!.service).toBe("Far Away");
+});
+
 test("lorebooks of nobody but a spoiler are a spoiler too", async () => {
   const book = crypto.randomUUID();
   const about = { summary: "", picture: null, tags: [], creator: "", look_back: null, kept: {} };

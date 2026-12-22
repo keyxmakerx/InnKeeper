@@ -95,7 +95,11 @@ export class Talk {
   private closed = false;
   private readonly unsubscribe: () => void;
 
+  /** With whom the answer began that is being written. */
+  private running = $state.raw<Choice>();
+  /** Who gets what is written. Another pick, also one on another page, counts from the next answer on. */
   readonly choice: Choice | undefined = $derived.by(() => {
+    if (this.running) return this.running;
     const { models } = this.options;
     const ref = models.keeper ?? models.default;
     return ref ? models.find(ref) : undefined;
@@ -199,6 +203,7 @@ export class Talk {
     this.stop();
     this.stopper = undefined;
     this.busy = false;
+    this.running = undefined;
     this.said = [];
     this.messages = [];
     this.problem = "";
@@ -230,7 +235,12 @@ export class Talk {
     const { choice, desk } = this;
     if (!choice || this.busy || this.closed) return;
     this.busy = true;
-    const ref = await desk.handOver(thing.id, readerOf(choice.target)).finally(() => (this.busy = false));
+    this.running = choice;
+    const ref = await desk.handOver(thing.id, readerOf(choice.target)).finally(() => {
+      if (desk !== this.desk) return;
+      this.busy = false;
+      this.running = undefined;
+    });
     if (desk !== this.desk || this.closed) return;
     if (!ref) return void (this.problem = "It is not there any more.");
     this.said = this.said.map((one) => ({
@@ -253,6 +263,7 @@ export class Talk {
     const stopper = new AbortController();
     this.stopper = stopper;
     this.busy = true;
+    this.running = choice;
     this.problem = "";
     this.add("person", words);
     this.add("assistant", "");
@@ -282,6 +293,7 @@ export class Talk {
       if (this.stopper === stopper) {
         this.stopper = undefined;
         this.busy = false;
+        this.running = undefined;
         this.said = this.said.filter(
           ({ text, found, published, links, drafts, from }) =>
             from === "person" || [text, found, published, links, drafts].some(({ length }) => length > 0),
