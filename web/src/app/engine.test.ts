@@ -168,6 +168,29 @@ test("the small question about who is next is read back", () => {
   expect(engine.readWhoIsNext(question, "Two")).toBeNull();
 });
 
+test("the scene director chooses, nudges and marks", () => {
+  const id = "00000000-0000-0000-0000-000000000001";
+  const story = openRoleplay(
+    JSON.stringify({ id, name: "", personas: [{ id, kind: "persona" }], playing: id, seed: 7 }),
+  );
+  expect(story.director).toEqual({ model: null, nudges: true, marks: true });
+  const question = {
+    state: "{}",
+    questions: [
+      { ask: "Who?", options: [{ name: "Wren" }, { name: "nobody" }] },
+      { ask: "Ended?" },
+      { ask: "Secret?" },
+    ],
+    means: [{ next: [id, null] }, { ended: "nobody" }, { mark: "secret_out" as const }],
+  };
+  expect(engine.readTheDirector(question, [[0.4, 0.6], [0.1], [0.8]])).toEqual({
+    said: id,
+    nudge: null,
+    mark: "secret_out",
+  });
+  expect(engine.readTheDirector(question, [null, null, null]).said).toBeNull();
+});
+
 test("failures arrive as codes", () => {
   const read = () => engine.importCard(new TextEncoder().encode("nonsense"));
   expect(read).toThrow(engine.EngineError);

@@ -22,4 +22,9 @@ count: number,
 /**
  * What it takes up, or would have. An estimate that leans high.
  */
-tokens: number, sent: Sent, };
+tokens: number, sent: Sent, 
+/**
+ * Its words as they went into the prompt, without the headings around them.
+ * Empty if it was not sent.
+ */
+text: string, };

@@ -22,6 +22,9 @@ pub struct Part {
     /// What it takes up, or would have. An estimate that leans high.
     pub tokens: usize,
     pub sent: Sent,
+    /// Its words as they went into the prompt, without the headings around them.
+    /// Empty if it was not sent.
+    pub text: String,
 }
 
 private_debug!(Part);
@@ -81,9 +84,14 @@ pub enum Sent {
 
 impl Part {
     pub fn text(what: PartKind, text: &str) -> Self {
-        Self::of(what, 1, estimate_tokens(text))
+        Self::several(what, 1, text)
     }
 
+    pub fn several(what: PartKind, count: usize, text: &str) -> Self {
+        Self::of(what, count, estimate_tokens(text)).holding(text)
+    }
+
+    /// Without its words, for what was not sent.
     pub fn of(what: PartKind, count: usize, tokens: usize) -> Self {
         Self {
             what,
@@ -92,6 +100,7 @@ impl Part {
             count,
             tokens,
             sent: Sent::All,
+            text: String::new(),
         }
     }
 
@@ -102,7 +111,15 @@ impl Part {
     }
 
     pub fn sent(mut self, sent: Sent) -> Self {
+        if !matches!(sent, Sent::All | Sent::InPart | Sent::NameOnly) {
+            self.text.clear();
+        }
         self.sent = sent;
+        self
+    }
+
+    pub fn holding(mut self, text: &str) -> Self {
+        text.clone_into(&mut self.text);
         self
     }
 }

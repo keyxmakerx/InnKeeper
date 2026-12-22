@@ -206,6 +206,8 @@ pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry
             let mut parts = parts.iter_mut();
             if let Some(part) = parts.find(|part| part.id == Some(piece.id)) {
                 part.sent = Sent::All;
+                let words: Vec<&str> = texts.iter().map(|entry| entry.text.as_str()).collect();
+                part.text = words.join("\n\n");
                 part.tokens = cost;
             }
             fitting.push(((piece.usage.order, at), texts));

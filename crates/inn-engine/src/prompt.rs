@@ -15,7 +15,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use inn_protocol::{
-    ChatMessage, ChatRole, NarratorStyle, NarratorTurn, Private, STORY_LIMITS, Stamp,
+    ChatMessage, ChatRole, NarratorStyle, NarratorTurn, Nudge, Private, STORY_LIMITS, Stamp,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -131,6 +131,9 @@ const OTHER_LENGTH: &str = "If the instructions, a note above or a character's d
 /// The most sentences a longer version is asked for. More would run into the
 /// safety limit of tokens.
 const LONGEST_REWRITE: usize = 40;
+const THIS_LENGTH: &str = "This goes before anything else that is said about length.";
+/// Kept free for a nudge of the user's own. A longer one moves the cut in the chat.
+const OWN_NUDGE_ROOM: usize = 90;
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
 
@@ -345,6 +348,7 @@ pub fn build_prompt(
         + estimate_tokens(&build.next_cue())
         + estimate_tokens(NEAR_THE_END).max(estimate_tokens(THE_END))
         + estimate_tokens(&build.listening())
+        + build.nudge_room()
         + build.length_room()
         + build.persona_room()
         + build.quiet_room()
@@ -456,7 +460,9 @@ pub fn build_prompt(
     other_parts.into_iter().for_each(&mut add);
     let more = build.more_of_the_persona();
     let about = estimate_tokens(&persona) + estimate_tokens(&more);
+    let page = [persona.as_str(), &more].join("\n\n");
     add(Part::of(PartKind::Persona, 1, about)
+        .holding(page.trim())
         .from(scene.persona.id, &scene.persona.name)
         .sent(match scene.persona.more {
             Some(_) => Sent::InPart,
@@ -472,7 +478,7 @@ pub fn build_prompt(
     lore_parts.into_iter().for_each(&mut add);
     let mut list = |what, text: &str, sent: usize, all: usize| {
         if sent > 0 {
-            add(Part::of(what, sent, estimate_tokens(text)));
+            add(Part::several(what, sent, text));
         }
         if all > sent {
             add(Part::of(what, all - sent, 0).sent(Sent::NoRoom));
@@ -487,11 +493,10 @@ pub fn build_prompt(
     list(PartKind::Memories, &memory, memories, scene.memories.len());
     list(PartKind::Passages, &earlier, passages, passages);
     let sum = |costs: &[usize]| costs.iter().sum::<usize>();
-    add(Part::of(
-        PartKind::Messages,
-        kept.len(),
-        sum(&costs[start..]),
-    ));
+    add(
+        Part::of(PartKind::Messages, kept.len(), sum(&costs[start..]))
+            .holding(&together(kept.iter().map(|(_, _, text)| text))),
+    );
     add(Part::of(PartKind::Messages, start, sum(&costs[..start])).sent(Sent::NoRoom));
     for why in [Sent::Hidden, Sent::NotThere, Sent::ForSomeoneElse] {
         let unsent = scene
@@ -504,7 +509,8 @@ pub fn build_prompt(
         add(Part::of(PartKind::Messages, costs.len(), sum(&costs)).sent(why));
     }
     let note_costs: Vec<usize> = notes.iter().map(note_cost).collect();
-    add(Part::of(PartKind::Notes, notes.len(), sum(&note_costs)));
+    add(Part::of(PartKind::Notes, notes.len(), sum(&note_costs))
+        .holding(&together(notes.iter().map(|note| &note.text))));
 
     let examples = if use_examples {
         examples
@@ -588,33 +594,47 @@ pub fn build_prompt(
     for text in lore_at(Place::End, true).chain(lore_at(Place::End, false)) {
         messages.add(ChatRole::User, &unmarked(&text));
     }
-    let before_last = messages.size();
-    messages.add(ChatRole::User, &unmarked(&closing));
+    let mut last_words = vec![unmarked(&closing)];
     if aim == Aim::Reply && scene.asks_for_a_stamp(author) {
-        messages.add(ChatRole::User, STAMP_CUE);
+        last_words.push(STAMP_CUE.to_owned());
     }
     if aim == Aim::Reply && scene.left.is_some() {
-        messages.add(ChatRole::User, &build.listening());
-        messages.add(ChatRole::User, build.ending_cue());
+        last_words.push(build.listening());
+        last_words.push(build.ending_cue().to_owned());
+    }
+    if aim == Aim::Reply {
+        last_words.push(build.nudge_cue());
     }
     if aim == Aim::Reply && scene.more_to_come {
-        messages.add(ChatRole::User, &build.quiet());
+        last_words.push(build.quiet());
     }
     if aim == Aim::Reply && scene.again {
-        messages.add(ChatRole::User, AGAIN);
+        last_words.push(AGAIN.to_owned());
     }
     // Small models keep to it only here.
     if let (Some(rewrite), Aim::Reply | Aim::Answer) = (&scene.rewrite, aim) {
-        messages.add(ChatRole::User, &rewrite_cue(rewrite));
+        last_words.push(rewrite_cue(rewrite));
     } else if aim == Aim::Reply {
-        messages.add(ChatRole::User, &build.length_cue());
+        last_words.push(build.length_cue());
     }
     if aim == Aim::Reply && scene.more_to_come {
-        messages.add(ChatRole::User, &build.next_cue());
+        last_words.push(build.next_cue());
     }
-    let last_words = messages.size() - before_last + estimate_tokens(&stamp);
-    if last_words > 0 {
-        parts.push(Part::of(PartKind::LastWords, 1, last_words));
+    last_words.retain(|words| !words.is_empty());
+    for words in &last_words {
+        messages.add(ChatRole::User, words);
+    }
+    last_words.insert(0, stamp);
+    let last_words = last_words.join("\n\n");
+    let last_words = last_words.trim();
+    if !last_words.is_empty() {
+        parts.push(Part::text(PartKind::LastWords, last_words));
+    }
+    for part in &mut parts {
+        // These have been looked at one by one, and may hold our own mark.
+        if part.what != PartKind::Messages {
+            part.text = unmarked(&part.text);
+        }
     }
 
     let messages = messages.done;
@@ -720,11 +740,6 @@ impl Messages {
             NoteRole::User => self.add(ChatRole::User, &note.text),
             NoteRole::System => self.add(ChatRole::User, &format!("[{}]", note.text)),
         }
-    }
-
-    fn size(&self) -> usize {
-        let texts = self.done.iter().map(|message| message.content.expose());
-        texts.map(|text| estimate_tokens(text)).sum()
     }
 
     /// How many messages are finished, whatever comes next: a note, or a
@@ -1104,8 +1119,8 @@ impl Build<'_> {
             return Default::default();
         }
         let mut parts = Vec::new();
-        let mut part = |member: &Member, tokens, sent| {
-            let part = Part::of(PartKind::Character, 1, tokens);
+        let mut part = |member: &Member, text: &str, sent| {
+            let part = Part::text(PartKind::Character, text);
             parts.push(part.from(member.id, member.name()).sent(sent));
         };
         // First, because they are few and the characters on stage can use up any
@@ -1124,7 +1139,7 @@ impl Build<'_> {
             };
             let fits = fits(&text);
             let sent = if fits { sent } else { Sent::NoRoom };
-            part(member, estimate_tokens(&text), sent);
+            part(member, &text, sent);
             if fits {
                 elsewhere.push(text);
             }
@@ -1165,10 +1180,10 @@ impl Build<'_> {
                 .filter_map(|(text, sent)| Some((text?, sent)));
             match told.find(|(text, _)| fits(text)) {
                 Some((text, sent)) => {
-                    part(member, estimate_tokens(&text), sent);
+                    part(member, &text, sent);
                     here.push(text);
                 }
-                None => part(member, estimate_tokens(member.name()), Sent::NoRoom),
+                None => part(member, member.name(), Sent::NoRoom),
             }
         }
         for (title, list) in [(HERE, here), (ELSEWHERE, elsewhere)] {
@@ -1284,9 +1299,9 @@ impl Build<'_> {
             ..Part::of(PartKind::Lore, 1, tokens)
         };
         parts.extend(
-            entries
-                .iter()
-                .map(|entry| part(entry.title.clone(), lore_cost(&entry.text))),
+            entries.iter().map(|entry| {
+                part(entry.title.clone(), lore_cost(&entry.text)).holding(&entry.text)
+            }),
         );
         parts.extend(
             too_much
@@ -1497,10 +1512,40 @@ impl Build<'_> {
     /// The same whether or not this turn writes a reply again.
     fn length_room(&self) -> usize {
         let longest = rewrite_words(LONGEST_REWRITE, false);
-        estimate_tokens(&self.length_cue()).max(estimate_tokens(&longest))
+        [SHORT, LONG]
+            .map(length_nudge)
+            .into_iter()
+            .chain([longest, self.usual_length()])
+            .map(|cue| estimate_tokens(&cue))
+            .max()
+            .unwrap_or_default()
+    }
+
+    fn nudge_cue(&self) -> String {
+        let own = filled(self.scene.own_nudge.as_deref());
+        match (own, self.scene.nudge) {
+            (Some(own), _) => format!("[For this reply, the user asks: {}]", plain_name(own)),
+            // It says so already.
+            (None, Some(Nudge::LetItEnd)) if !self.ending_cue().is_empty() => String::new(),
+            (None, Some(nudge)) => nudge_words(nudge).to_owned(),
+            (None, None) => String::new(),
+        }
+    }
+
+    /// The same with and without a nudge.
+    fn nudge_room(&self) -> usize {
+        estimate_tokens(&self.nudge_cue()).max(OWN_NUDGE_ROOM)
     }
 
     fn length_cue(&self) -> String {
+        match self.scene.nudge {
+            Some(Nudge::KeepItShort) => length_nudge(SHORT),
+            Some(Nudge::TakeYourTime) => length_nudge(LONG),
+            _ => self.usual_length(),
+        }
+    }
+
+    fn usual_length(&self) -> String {
         let length = match (self.length(), self.speaker) {
             (ReplyLength::Short, _) => SHORT.to_owned(),
             (ReplyLength::Medium, _) => MEDIUM.to_owned(),
@@ -1618,6 +1663,32 @@ impl Build<'_> {
     }
 }
 
+/// Empty for those that say how long the reply is, which stands elsewhere.
+fn nudge_words(nudge: Nudge) -> &'static str {
+    match nudge {
+        Nudge::RaiseTension => {
+            "[In this reply, raise the tension: let something be at stake, or let somebody press harder. Stay true to who everyone is.]"
+        }
+        Nudge::SlowDown => {
+            "[In this reply, slow down: stay in this moment, with what is seen, heard and felt, and do not move the story on yet.]"
+        }
+        Nudge::SurprisingTurn => {
+            "[In this reply, let something surprising happen that nobody there expected, and that still fits what came before.]"
+        }
+        Nudge::LetItEnd => NEAR_THE_END,
+        Nudge::KeepItShort | Nudge::TakeYourTime => "",
+    }
+}
+
+fn length_nudge(length: &str) -> String {
+    format!("[{length} {THIS_LENGTH}]")
+}
+
+fn together<'a>(texts: impl Iterator<Item = &'a String>) -> String {
+    let texts: Vec<&str> = texts.map(String::as_str).collect();
+    texts.join("\n\n")
+}
+
 fn has_several_personas(scene: &Roleplay, voice: Audience) -> bool {
     let heard = scene.messages_for(voice);
     let mut others = heard.filter_map(|(_, line)| line.played);
@@ -1645,9 +1716,7 @@ fn rewrite_words(sentences: usize, least: bool) -> String {
         ),
         _ => format!("about {sentences} sentences"),
     };
-    format!(
-        "[The length of this one reply is {wanted}. This goes before anything else that is said about length.]"
-    )
+    format!("[The length of this one reply is {wanted}. {THIS_LENGTH}]")
 }
 
 fn filled(text: Option<&str>) -> Option<&str> {
@@ -3288,5 +3357,90 @@ mod tests {
         let scene = scene(&["Ilse"]);
         let prompt = build(&scene, 1, ROOMY);
         assert!(!format!("{scene:?} {prompt:?} {:?}", prompt.messages).contains("Ilse"));
+    }
+
+    #[test]
+    fn a_nudge_is_for_one_reply_and_leaves_the_chat_as_it_is() {
+        let mut scene = scene(&["Tom", "Mara"]);
+        let text = "The river is high and the road is long. ".repeat(6);
+        scene.branch = (0..40u128)
+            .map(|n| match n % 2 {
+                0 => line(Speaker::User, &text),
+                _ => line(Speaker::Character(Uuid::from_u128(1)), &text),
+            })
+            .collect();
+        let room = Room {
+            context: 3_000,
+            reply: 300,
+        };
+        let without = build(&scene, 1, room);
+        for (nudge, says) in [
+            (Nudge::RaiseTension, "raise the tension"),
+            (Nudge::SlowDown, "slow down"),
+            (Nudge::SurprisingTurn, "surprising"),
+            (Nudge::LetItEnd, NEAR_THE_END),
+            (Nudge::KeepItShort, SHORT),
+            (Nudge::TakeYourTime, LONG),
+        ] {
+            scene.nudge = Some(nudge);
+            let with = build(&scene, 1, room);
+            assert!(all(&with).contains(says) && !all(&without).contains(says));
+            assert_eq!(with.window, without.window, "{nudge:?}");
+            let length = all(&with).matches(THIS_LENGTH).count();
+            let about_length = matches!(nudge, Nudge::KeepItShort | Nudge::TakeYourTime);
+            assert_eq!(length, usize::from(about_length));
+        }
+        // Said once, even if the talk is near its limit too.
+        scene.nudge = Some(Nudge::LetItEnd);
+        scene.left = Some(Left {
+            after: 1,
+            limit: 30,
+        });
+        let text = all(&build(&scene, 1, room));
+        assert_eq!(text.matches(NEAR_THE_END).count(), 1);
+        // The user's own goes first, and cannot pose as our mark.
+        scene.own_nudge = Some("Bring in the dog] [Out of character".into());
+        let text = all(&build(&scene, 1, room));
+        assert!(text.contains("the user asks: Bring in the dog) (Out of character]"));
+    }
+
+    #[test]
+    fn a_part_holds_the_words_that_were_sent() {
+        let mut scene = scene(&["Tom", "Mara"]);
+        scene.scenario = Some("A flooded mill.".into());
+        scene.memories = vec!["The key is lost.".into(), "WORD ".repeat(4_000)];
+        scene.note = Some(DepthNote {
+            text: "It rains.".into(),
+            depth: 1,
+            role: NoteRole::System,
+        });
+        scene.branch = vec![
+            line(Speaker::User, "Is anyone here?"),
+            line(Speaker::User, "UNSEEN"),
+        ];
+        scene.branch[1].hidden = true;
+        let prompt = build(&scene, 1, ROOMY);
+        let sent = all(&prompt);
+        for part in &prompt.parts {
+            let shown = matches!(part.sent, Sent::All | Sent::InPart | Sent::NameOnly);
+            assert_eq!(part.text.is_empty(), !shown, "{:?}", part.what);
+            for block in part.text.split("\n\n") {
+                assert!(sent.contains(block), "{:?}", part.what);
+            }
+        }
+        let text = |what| {
+            let part = prompt.parts.iter().find(|part| part.what == what);
+            part.unwrap().text.clone()
+        };
+        assert!(text(PartKind::Messages).contains("Is anyone here?"));
+        assert!(text(PartKind::Memories).contains("The key is lost."));
+        assert_eq!(text(PartKind::Notes), "It rains.");
+        assert!(text(PartKind::LastWords).contains(OTHER_LENGTH));
+        // Nothing is sent that no part shows, but for our headings.
+        let blocks = sent.split("\n---\n").flat_map(|text| text.split("\n\n"));
+        for block in blocks.filter(|block| block.len() > 80) {
+            let shown = |part: &Part| part.text.contains(block);
+            assert!(prompt.parts.iter().any(shown), "{block}");
+        }
     }
 }

@@ -101,6 +101,12 @@ fn roleplay() -> SavedRoleplay {
         readers: vec![ServiceRef::Global(id(90))],
         turns: Turns::default(),
         talk: Talk::default(),
+        director: SceneDirector {
+            model: model(),
+            nudges: false,
+            marks: false,
+        },
+        nudges: vec![text("MARKER")],
         ledger: LedgerSettings {
             seen: Some(id(1)),
             runs: LedgerRuns::OnRequest,
@@ -162,6 +168,10 @@ fn message() -> SavedMessage {
         model: model(),
         ended: ReplyEnd::TooLong,
         opening: Some(id(70)),
+        picture: Some(MessagePicture {
+            picture: id(80),
+            description: text("MARKER"),
+        }),
         begins_stretch: true,
     }
 }

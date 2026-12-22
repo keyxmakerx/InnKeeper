@@ -188,7 +188,7 @@ fn shown(line: &Line) -> String {
     format!("{name}: {end}")
 }
 
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -216,6 +216,7 @@ mod tests {
             replies,
             talk: Some(30),
             waited: None,
+            nudged: None,
         }
     }
 
@@ -345,6 +346,7 @@ mod tests {
                     replies: 1,
                     talk: None,
                     waited: None,
+                    nudged: None,
                 },
             ),
             (
@@ -353,6 +355,7 @@ mod tests {
                     replies: 0,
                     talk: Some(1),
                     waited: None,
+                    nudged: None,
                 },
             ),
             // In the middle of a strict round.

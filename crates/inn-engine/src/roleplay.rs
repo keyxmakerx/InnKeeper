@@ -1,6 +1,6 @@
 //! Everything the engine needs to know about a roleplay to take a turn.
 
-use inn_protocol::{Importance, Narrator, NarratorStyle, NarratorTurn, Stamp, Wordiness};
+use inn_protocol::{Importance, Narrator, NarratorStyle, NarratorTurn, Nudge, Stamp, Wordiness};
 pub use inn_protocol::{MessageReader, OutOfCharacter, Presence, Present, ReplyLength, Stamps};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -119,6 +119,16 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub rewrite: Option<Rewrite>,
+    /// For this turn: a push that the user pressed or the scene director gave. The
+    /// user's goes first.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub nudge: Option<Nudge>,
+    /// For this turn: one of the user's own nudges, which they pressed. Never
+    /// anything that an AI wrote.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub own_nudge: Option<String>,
     /// For this turn: how close "Let them talk" is to its limit. Near the end,
     /// the model is asked to bring the scene to a close.
     #[serde(default)]

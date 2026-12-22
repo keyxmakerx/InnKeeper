@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
-use inn_protocol::{Importance, NarratorTurn, STORY_LIMITS, TurnOrder, Turns};
+use inn_protocol::{Importance, NarratorTurn, Nudge, STORY_LIMITS, TurnOrder, Turns};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -15,9 +15,13 @@ use crate::work::Work;
 use crate::{Member, Roleplay, Speaker};
 
 mod ask;
+mod direct;
 
 pub(crate) use ask::{MOST_QUIET, quiet_for_a_while};
 pub use ask::{NextQuestion, ask_who_is_next, read_who_is_next};
+pub use direct::{
+    Asked, AskedOption, Direction, DirectorQuestion, ask_the_director, read_the_director,
+};
 
 /// The limits that a user can set for "Let them talk".
 const SHORTEST_TALK: u32 = 5;
@@ -50,6 +54,11 @@ pub struct Stretch {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub waited: Option<Over>,
+    /// The nudge that the scene director gave the newest reply. It gives none twice
+    /// in a row, so that a scene does not only ever get tenser.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub nudged: Option<Nudge>,
 }
 
 /// That a reply is the last one, by the model's word.
@@ -931,6 +940,7 @@ mod tests {
                 replies: spoken.len() as u32,
                 talk,
                 waited: None,
+                nudged: None,
             };
             match next_turn(&scene, turns, stretch, None) {
                 NextTurn::Stop(reason) => return (spoken, reason),
@@ -953,6 +963,7 @@ mod tests {
             replies: 1,
             talk: None,
             waited: None,
+            nudged: None,
         };
         next_turn(&scene, turns(TurnOrder::Natural, 9), stretch, said)
     }
@@ -1080,6 +1091,7 @@ mod tests {
             replies: 3,
             talk: None,
             waited: None,
+            nudged: None,
         };
         let next = next_turn(&scene, natural(3), stretch, Some("Teodor"));
         assert_eq!(next, NextTurn::Stop(StopReason::Number));
@@ -1087,6 +1099,7 @@ mod tests {
             replies: 2,
             talk: None,
             waited: None,
+            nudged: None,
         };
         let next = next_turn(&scene, natural(3), last, Some("Teodor"));
         assert!(matches!(next, NextTurn::Speak { more: false, .. }));
@@ -1144,6 +1157,7 @@ mod tests {
                 replies: 1,
                 talk: None,
                 waited: None,
+                nudged: None,
             };
             let next = next_turn(&scene, list, stretch, Some(said));
             let teodor = NextTurn::Speak {
@@ -1169,6 +1183,7 @@ mod tests {
                 replies,
                 talk: Some(30),
                 waited: None,
+                nudged: None,
             };
             next_turn(&scene, turns(order, 3), stretch, said)
         };
@@ -1218,6 +1233,7 @@ mod tests {
             replies: 1,
             talk: Some(30),
             waited: None,
+            nudged: None,
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, Some("user"));
         assert_eq!(next, NextTurn::Stop(StopReason::User));
@@ -1232,6 +1248,7 @@ mod tests {
             replies: 3,
             talk: Some(30),
             waited: None,
+            nudged: None,
         };
         let natural = turns(TurnOrder::Natural, 3);
         let ask = |scene: &Roleplay, stretch, said| {
@@ -1286,6 +1303,7 @@ mod tests {
             replies: 1,
             talk: None,
             waited: None,
+            nudged: None,
         };
         assert_eq!(next_turn(&scene, natural, stretch, Some("user")), stop);
     }
@@ -1308,6 +1326,7 @@ mod tests {
                     replies: 0,
                     talk,
                     waited: None,
+                    nudged: None,
                 };
                 let said = Some("Ilse");
                 let after = |scene: &Roleplay, failed: &[Speaker]| {
@@ -1354,6 +1373,7 @@ mod tests {
             replies: 3,
             talk: Some(30),
             waited: None,
+            nudged: None,
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
         assert_eq!(next, NextTurn::Stop(StopReason::Repeats));
@@ -1375,6 +1395,7 @@ mod tests {
                 replies: scene.branch.len() as u32,
                 talk: Some(30),
                 waited: None,
+                nudged: None,
             };
             match next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, said) {
                 NextTurn::Speak { speaker, .. } => speaker,
@@ -1423,6 +1444,7 @@ mod tests {
                 replies: 0,
                 talk,
                 waited: None,
+                nudged: None,
             };
             let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
             assert!(matches!(next, NextTurn::Speak { left, .. } if left == expected));
@@ -1579,6 +1601,7 @@ mod tests {
             replies: 1,
             talk: None,
             waited: None,
+            nudged: None,
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), one, Some("narrator"));
         assert!(!narrator(next));
@@ -1608,6 +1631,7 @@ mod tests {
             replies,
             talk,
             waited: None,
+            nudged: None,
         };
         for order in [
             TurnOrder::Natural,
@@ -1694,6 +1718,7 @@ mod tests {
             replies: 3,
             talk: Some(30),
             waited: None,
+            nudged: None,
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
         assert!(matches!(next, NextTurn::Speak { .. }));
@@ -1770,6 +1795,7 @@ mod tests {
             replies: 4,
             talk: Some(30),
             waited: Some(Over::User),
+            nudged: None,
         };
         let after = |scene: &mut Roleplay, text: &str, stretch, said| {
             scene.branch = vec![line(Speaker::User, "Hello."), line(someone(1), text)];

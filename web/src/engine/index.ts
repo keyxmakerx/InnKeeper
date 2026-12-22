@@ -8,6 +8,8 @@ import type { Aim } from "./types/Aim";
 import type { Audience } from "../protocol/Audience";
 import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
+import type { Direction } from "./types/Direction";
+import type { DirectorQuestion } from "./types/DirectorQuestion";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { KeptBack } from "./types/KeptBack";
@@ -35,6 +37,7 @@ import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
 import type { Piece } from "../protocol/Piece";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
+import type { SceneDirector } from "../protocol/SceneDirector";
 
 export { EngineError, type EngineProblem } from "./call";
 
@@ -171,6 +174,31 @@ export const askWhoIsNext = (
 /** What `nextTurn` takes as `said`. Null if the answer makes no sense. */
 export const readWhoIsNext = (question: NextQuestion, reply: string): string | null =>
   run(() => core.readWhoIsNext(json(question), reply)) ?? null;
+
+/**
+ * What to ask the small AI that directs the scene, if the roleplay has one: a
+ * model that only chooses. Ask it after a reply that stands, during the pause, with
+ * the `next` that `readReply` found as `said`. After the user's own message it is only asked
+ * whether to remember that, and no reply waits for it. Null if there is nothing
+ * to ask.
+ *
+ * `state` and `questions` are sent as they are. If the answer comes in time,
+ * `nextTurn` takes its `said`, unless that is null, and `askWhoIsNext` is not needed.
+ */
+export const askTheDirector = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null,
+  director: SceneDirector,
+) =>
+  answer<DirectorQuestion | null>(() =>
+    core.askTheDirector(json(scene), json(turns), json(stretch), said, json(director)),
+  );
+
+/** `answers` holds one list for each question, as `decide` gives them. */
+export const readTheDirector = (question: DirectorQuestion, answers: (number[] | null)[]) =>
+  answer<Direction>(() => core.readTheDirector(json(question), json(answers)));
 
 /** Members off stage whom the last message calls for. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));

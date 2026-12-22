@@ -153,6 +153,8 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         more_to_come: false,
         again: false,
         rewrite: None,
+        nudge: None,
+        own_nudge: None,
         left: None,
     };
     let mut cast = std::mem::take(&mut scene.cast);

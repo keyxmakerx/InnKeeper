@@ -57,8 +57,9 @@ pub use story::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scen
 pub use text::estimate_tokens;
 pub use tuning::{SettingFrom, TurnSettings, settings_for};
 pub use turns::{
-    Arrival, ArrivalReason, Left, NextQuestion, NextTurn, Over, StopReason, Stretch, after_empty,
-    arrivals, ask_who_is_next, came_out, has_words, next_turn, read_who_is_next, says_it_again,
+    Arrival, ArrivalReason, Asked, AskedOption, Direction, DirectorQuestion, Left, NextQuestion,
+    NextTurn, Over, StopReason, Stretch, after_empty, arrivals, ask_the_director, ask_who_is_next,
+    came_out, has_words, next_turn, read_the_director, read_who_is_next, says_it_again,
 };
 
 /// Gives types that hold private text a `Debug` that shows only their name.
