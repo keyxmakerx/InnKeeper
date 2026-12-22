@@ -1,3 +1,4 @@
+import type { WallItem } from "../../../src/ui/library";
 import type { Accent } from "../../../src/ui/theme";
 import wrenFace from "../art/wren.webp";
 import ivoFace from "../art/ivo.webp";
@@ -23,23 +24,10 @@ import train from "./art/train.webp";
 
 /** Made-up things in a made-up library. */
 export type Face = { name: string; line?: string; src?: string; accent: Accent; age?: number };
-export type Level = "sfw" | "nsfw" | "edge";
-export const levelNames: Record<Level, string> = { sfw: "SFW", nsfw: "NSFW", edge: "Edge" };
-
-export type Item = {
-  id: string;
-  kind: "scene" | "person" | "lore";
-  title: string;
-  line: string;
-  by: string;
-  src?: string;
-  accent: Accent;
+export type Item = Omit<WallItem, "href"> & {
   tags: string[];
-  level: Level;
   themes?: string[];
   cast?: Face[];
-  /** The person has a copy. "old" when a newer revision is out. */
-  mine?: "copy" | "old";
   when: string;
 };
 

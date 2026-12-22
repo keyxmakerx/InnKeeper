@@ -17,6 +17,7 @@
   import Receive from "./Receive.svelte";
   import Remember from "./Remember.svelte";
   import Safety from "./Safety.svelte";
+  import Sent from "./Sent.svelte";
   import Share from "./Share.svelte";
 
   const nav: NavItem[] = [
@@ -39,8 +40,9 @@
     { id: "personas", title: "Playing several characters", about: "Tap your face in the message box to switch.", at: "stories", src: faces.maren.src, tall: true },
     { id: "security", title: "Security", about: "Everything that opens your stories, and where you are signed in.", at: "settings", src: things[12]!.src! },
     { id: "conflict", title: "Changed in two places", about: "When your phone and computer disagree.", at: "stories", src: faces.wren.src, tall: true },
+    { id: "sent", title: "What will be sent", about: "Everything an AI is told for one reply, and what stays out.", at: "stories", src: lantern.src },
   ];
-  const simple: Record<string, Component> = { library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash };
+  const simple: Record<string, Component> = { library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent };
 
   const read = () => decodeURIComponent(location.hash.slice(1)) || "list";
   let page = $state(read());

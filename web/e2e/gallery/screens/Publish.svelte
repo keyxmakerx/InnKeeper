@@ -1,23 +1,19 @@
 <script lang="ts">
+  import AgesField from "../../../src/ui/AgesField.svelte";
+  import { grown, type Level, levels } from "../../../src/ui/library";
+  import { faces, lantern } from "./data";
   import Button from "../../../src/ui/Button.svelte";
   import CharacterCard from "../../../src/ui/CharacterCard.svelte";
   import Icon from "../../../src/ui/Icon.svelte";
   import Notice from "../../../src/ui/Notice.svelte";
   import OptionCards from "../../../src/ui/OptionCards.svelte";
-  import Portrait from "../../../src/ui/Portrait.svelte";
   import Row from "../../../src/ui/Row.svelte";
   import SceneCard from "../../../src/ui/SceneCard.svelte";
   import Select from "../../../src/ui/Select.svelte";
   import Switch from "../../../src/ui/Switch.svelte";
   import TextField from "../../../src/ui/TextField.svelte";
   import WordsField from "../../../src/ui/WordsField.svelte";
-  import { faces, lantern, type Level } from "./data";
 
-  const levels = [
-    { value: "sfw", label: "SFW", about: "Nothing sexual. Everyone sees it." },
-    { value: "nsfw", label: "NSFW", about: "Sexual content between adults." },
-    { value: "edge", label: "Edge", about: "What most NSFW readers would not want to come across." },
-  ] as const;
   const cast = [faces.wren, faces.ivo, faces.ottoline, faces.tam];
 
   let pen = $state("Oddments");
@@ -25,7 +21,7 @@
   let tags = $state(["mystery", "cosy"]);
   let level = $state<Level>();
   let themes = $state<string[]>([]);
-  let ages = $state([41, 34, 52, undefined as number | undefined]);
+  let people = $state(cast.map((one, at) => ({ ...one, id: one.name, age: at === 3 ? undefined : one.age as number | undefined })));
   let papers = $state(false);
   let named = $state(true);
   let adults = $state(false);
@@ -33,7 +29,7 @@
   let done = $state(false);
 
   const mature = $derived(level === "nsfw" || level === "edge");
-  const young = $derived(mature && ages.some((age) => age === undefined || age < 18));
+  const young = $derived(mature && !people.every(({ age }) => grown(age)));
   /** What still stands in the way, in the order it is on the page. */
   const missing = $derived(
     [
@@ -75,15 +71,7 @@
       {#if mature}
         <div class="more">
           <WordsField label={level === "edge" ? "Themes, so people can steer clear" : "Themes, if it has any"} bind:words={themes} placeholder="In your own words" />
-          <fieldset>
-            <legend>How old is everyone?</legend>
-            {#each cast as one, index (one.name)}
-              <label class={{ low: ages[index] === undefined || ages[index]! < 18 }}>
-                <Portrait {...one} size="small" /><span>{one.name}</span>
-                <input class="control" type="number" inputmode="numeric" min="0" bind:value={ages[index]} aria-label="Age of {one.name}" />
-              </label>
-            {/each}
-          </fieldset>
+          <AgesField label="How old is everyone?" {people} onchange={(id, age) => { for (const one of people) if (one.id === id) one.age = age; }} />
           <Switch look="box" label="Everyone in it is an adult, also people who are only mentioned" bind:checked={adults} />
         </div>
       {/if}
@@ -173,25 +161,6 @@
   }
   .more {
     margin-top: 18px;
-  }
-  legend {
-    margin-bottom: 8px;
-    font-weight: 600;
-  }
-  label {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 6px 0;
-  }
-  label span {
-    flex: 1;
-  }
-  label input {
-    width: 90px;
-  }
-  .low input {
-    border-color: var(--bad);
   }
   .found {
     padding: 14px 16px;

@@ -8,7 +8,8 @@
   import OptionCards from "../../../src/ui/OptionCards.svelte";
   import { tintClass } from "../../../src/ui/theme";
   import { toast } from "../../../src/ui/toasts.svelte.ts";
-  import { type Item, levelNames } from "./data";
+  import { levelNames } from "../../../src/ui/library";
+  import type { Item } from "./data";
 
   type Props = { item: Item; gate?: boolean };
   let { item, gate = false }: Props = $props();

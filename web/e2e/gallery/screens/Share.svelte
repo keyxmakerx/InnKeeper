@@ -1,4 +1,7 @@
 <script lang="ts">
+  import AgesField from "../../../src/ui/AgesField.svelte";
+  import LinkTicket from "../../../src/ui/LinkTicket.svelte";
+  import { grown } from "../../../src/ui/library";
   import Button from "../../../src/ui/Button.svelte";
   import Icon from "../../../src/ui/Icon.svelte";
   import Notice from "../../../src/ui/Notice.svelte";
@@ -13,12 +16,12 @@
   let nameless = $state(true);
   let note = $state(false);
   let sexual = $state<"no" | "yes" | "">("");
-  let ages = $state([41, 34, 52, undefined as number | undefined]);
+  let people = $state(cast.map((one, at) => ({ ...one, id: one.name, age: at === 3 ? undefined : one.age as number | undefined })));
   let adults = $state(false);
   let link = $state(false);
   let stopped = $state(false);
   let copied = $state(false);
-  const young = $derived(sexual === "yes" && ages.some((age) => age === undefined || age < 18));
+  const young = $derived(sexual === "yes" && !people.every(({ age }) => grown(age)));
   const ready = $derived(sexual === "no" || (sexual === "yes" && !young && adults));
 </script>
 
@@ -26,23 +29,11 @@
   <a class="back" href="#list"><Icon name="back" size={18} />{lantern.title}</a>
   {#if link}
     <h1>Pass this on</h1>
-    <div class={["ticket", { stopped }]}>
-      <img src={lantern.src} alt="" />
-      <div>
-        <h2>{lantern.title}</h2>
-        {#if stopped}
-          <p>Stopped. The link leads nowhere now.</p>
-        {:else}
-          <code>inn.example/#share=q7Vt…9fKe</code>
-          <p class="once"><b>Opens once</b><span>Ends on 29 December</span></p>
-          <div class="row">
-            <Button look="main" icon="copy" onclick={() => { copied = true; toast("Link copied"); }}>{copied ? "Copied" : "Copy link"}</Button>
-            <Button onclick={() => (stopped = true)}>Stop it</Button>
-          </div>
-        {/if}
-      </div>
-    </div>
-    <p>Send it any way you like. Whoever opens it first gets the copy, and can pass it on. Nobody who runs this server can read it, unless the person who gets it reports it.</p>
+    <LinkTicket title={lantern.title} src={lantern.src} link="inn.example/#share=q7Vt…9fKe" ends="Ends on 29 December" {stopped}>
+      <Button look="main" icon="copy" onclick={() => { copied = true; toast("Link copied"); }}>{copied ? "Copied" : "Copy link"}</Button>
+      <Button onclick={() => (stopped = true)}>Stop it</Button>
+    </LinkTicket>
+    <p class="how">Send it any way you like. Whoever opens it first gets the copy, and can pass it on. Nobody who runs this server can read it, unless the person who gets it reports it.</p>
     <section>
       <h2>What you have shared</h2>
       <ul class="shares">
@@ -82,10 +73,7 @@
       <Segments label="Is anything in it sexual?" options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes" }]} bind:value={sexual} />
       {#if sexual === "yes"}
         <div class="ages">
-          <p><b>Then everyone has to be 18 or over.</b></p>
-          {#each cast as one, index (one.name)}
-            <label><Portrait {...one} size="small" /><span>{one.name}</span><input class="control" type="number" inputmode="numeric" min="0" aria-label="Age of {one.name}" bind:value={ages[index]} /></label>
-          {/each}
+          <AgesField label="Then everyone has to be 18 or over" {people} onchange={(id, age) => { for (const one of people) if (one.id === id) one.age = age; }} />
           <Switch look="box" label="So is everyone who appears only in the messages" bind:checked={adults} />
         </div>
       {/if}
@@ -114,25 +102,12 @@
   .inner button { min-height: 32px; color: var(--acc); font-weight: 600; text-decoration: underline; }
   .mut { color: var(--mut); font-size: 15px; }
   .ages { display: grid; gap: 8px; width: 100%; margin-top: 8px; }
-  label { display: flex; align-items: center; gap: 12px; }
-  label span { flex: 1; }
-  label input { width: 90px; }
-  .ticket { display: grid; grid-template-columns: 200px minmax(0, 1fr); margin: 6px 0 16px; overflow: hidden; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); }
-  .ticket img { width: 100%; height: 100%; }
-  .ticket > div { display: grid; align-content: center; justify-items: start; gap: 9px; padding: 18px 20px; border-left: 2px dashed var(--edge); }
-  .stopped img { filter: grayscale(1) brightness(0.6); }
-  code { max-width: 100%; padding: 8px 10px; border-radius: 4px; background: var(--soft); font-size: 15px; overflow-wrap: anywhere; }
-  .once { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 15px; }
-  .once span { color: var(--mut); }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .how { margin-top: 16px; }
   .shares { width: 100%; margin-bottom: 18px; }
   .shares li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; padding: 11px 0; border-bottom: 1px solid var(--line); }
   .shares span { display: flex; align-items: center; gap: 6px; color: var(--mut); font-size: 15px; }
   .shares .ok { color: var(--ok); }
   @media (max-width: 640px) {
-    .ticket { grid-template-columns: minmax(0, 1fr); }
-    .ticket img { height: 150px; }
-    .ticket > div { border-top: 2px dashed var(--edge); border-left: 0; }
     .always { align-items: flex-start; }
     .inner button { min-height: 44px; }
   }
