@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons";
+  import { unfold } from "./motion";
 
   type Props = {
     title: string;
@@ -31,12 +32,15 @@
     {#if end}<span class="end">{@render end()}</span>{/if}
     <span class="arrow"><Icon name="next" /></span>
   </button>
-  <div id="{id}-in" class="in">{#if open}{@render children()}{/if}</div>
+  <div id="{id}-in">
+    {#if open}<div class="in" transition:unfold>{@render children()}</div>{/if}
+  </div>
 </div>
 
 <style>
   .row {
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   button {
     display: flex;
@@ -88,12 +92,12 @@
     gap: 8px;
   }
   .arrow {
-    transition: rotate 0.15s;
+    transition: rotate 0.28s var(--ease);
   }
   .open .arrow {
     rotate: 90deg;
   }
-  .open > .in {
+  .in {
     padding: 2px 4px 20px;
   }
 </style>

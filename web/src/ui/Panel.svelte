@@ -18,7 +18,7 @@
 </script>
 
 <!-- Things that belong together, on a surface of their own. -->
-<section class="panel" aria-labelledby="{id}-title">
+<section class="panel comes" aria-labelledby="{id}-title">
   <header>
     {#if icon}<span class="icon"><Icon name={icon} size={20} /></span>{/if}
     <div class="words">
@@ -34,10 +34,11 @@
   .panel {
     width: 100%;
     min-width: 0;
-    padding: 20px 22px 22px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--panel);
+    padding: 22px 24px 24px;
+    border-radius: var(--r-big);
+    /* Thins out towards the bottom, so that it ends without a line. */
+    background: linear-gradient(var(--panel) 40%, color-mix(in srgb, var(--panel) 62%, var(--bg)));
+    box-shadow: var(--low);
   }
   header {
     display: flex;
@@ -52,7 +53,7 @@
     place-items: center;
     width: 38px;
     height: 38px;
-    border-radius: 8px;
+    border-radius: var(--r);
     background: var(--soft);
     color: var(--acc);
   }
@@ -76,7 +77,7 @@
   }
   @media (max-width: 640px) {
     .panel {
-      padding: 16px 16px 18px;
+      padding: 18px 18px 20px;
     }
     h2 {
       font-size: 21px;
