@@ -348,6 +348,9 @@ export class Data {
    * so name every picture of the whole chat and not only this message's. At most
    * 1000.
    *
+   * Do not call it while a message of that chat does not open, because nobody can
+   * say then which pictures it uses.
+   *
    * One that was uploaded since the record was last saved stays until the next
    * call. Throws `conflict` if the record waits for someone to pick or has just
    * changed elsewhere. Calling it again is always fine. Needs a connection.
