@@ -190,6 +190,12 @@ impl Share {
     pub fn check(&self) -> Result<ShareStatement, StoryProblem> {
         self.story.check(self.explicit, self.pictures.len())?;
         self.check_pictures()?;
+        // Maps go to one person with their story, and by themselves only into the
+        // library. No screen would show these before they are taken.
+        if matches!(self.story.body, PublicBody::Map(_)) {
+            let part = StoryPart::Map;
+            return Err(StoryProblem::Unused { part });
+        }
         if let Some(play) = &self.play {
             let PublicBody::Scene(scene) = &self.story.body else {
                 let part = StoryPart::Cast;

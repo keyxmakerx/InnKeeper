@@ -34,7 +34,7 @@
 
   const shows = (secret: boolean) => whole || spoilers || !secret;
   const texts = ({ lines }: Part) => lines.filter((line) => !line.setting && shows(line.secret));
-  const settings = ({ lines }: Part) => (whole ? lines.filter(({ setting }) => setting) : []);
+  const settings = ({ lines }: Part) => (whole ? lines.filter(({ setting, drawing }) => setting && !drawing) : []);
   const shown = $derived(parts.filter((part) => shows(part.secret)));
   const id = $props.id();
 </script>

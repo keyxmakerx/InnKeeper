@@ -14,13 +14,13 @@
   {#each items as item (item.id)}
     <li class={item.kind}>
       <div class="level"><LevelBadge level={item.level} /></div>
-      {#if item.kind === "scene"}
+      {#if item.kind === "scene" || (item.kind === "map" && item.src)}
         <SceneCard title={item.title} line="by {item.by}" src={item.src} cast={item.cast} href={item.href} />
       {:else if item.kind === "person"}
         <CharacterCard name={item.title} line={item.line} src={item.src} accent={item.accent} href={item.href} />
       {:else}
         <a href={item.href} class={voiceClass(item.accent)}>
-          <Icon name="book" size={26} />
+          <Icon name={item.kind === "map" ? "map" : "book"} size={26} />
           <b>{item.title}</b>
           <span>{item.line}</span>
         </a>
@@ -53,7 +53,8 @@
     top: 0;
     right: 0;
   }
-  .scene {
+  .scene,
+  .map {
     grid-column: span 2;
   }
   a {

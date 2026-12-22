@@ -10,6 +10,7 @@ export const kindNames: Record<LibraryKind, string> = {
   character: "Character",
   scene: "Scene",
   lorebook: "Lorebook",
+  map: "Map",
 };
 
 const order: readonly LibraryLevel[] = ["sfw", "nsfw", "edge"];

@@ -10,6 +10,9 @@ import type { Plan } from "../../protocol/Plan";
 import type { PromptPlace } from "../../protocol/PromptPlace";
 import type { PublicBook } from "../../protocol/PublicBook";
 import type { PublicKind } from "../../protocol/PublicKind";
+import type { PublicMap } from "../../protocol/PublicMap";
+import type { PublicMaps } from "../../protocol/PublicMaps";
+import type { PublicOwnThing } from "../../protocol/PublicOwnThing";
 import type { PublicPiece } from "../../protocol/PublicPiece";
 import type { PublicReader } from "../../protocol/PublicReader";
 import type { PublicScene } from "../../protocol/PublicScene";
@@ -20,6 +23,7 @@ import type { Shows } from "../../protocol/Shows";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Triggers } from "../../protocol/Triggers";
 import type { Usage } from "../../protocol/Usage";
+import { isAppLook } from "./looks";
 
 export interface Line {
   /** The same in the next revision, as far as one can tell. */
@@ -38,6 +42,8 @@ export interface Line {
   setting: boolean;
   /** Its number in the item. */
   picture?: number;
+  /** Numbers of a map, which nobody reads. The drawing beside it shows them. */
+  drawing?: true;
 }
 
 export interface Part {
@@ -47,8 +53,8 @@ export interface Part {
   what: string;
   /** All of it would spoil the story. */
   secret: boolean;
-  /** What the item is about, who is in it, a lorebook, its lore, or a kind. */
-  group: "front" | "cast" | "book" | "lore" | "kind";
+  /** What the item is about, who is in it, a further map, a lorebook, its lore, or a kind. */
+  group: "front" | "cast" | "map" | "book" | "lore" | "kind";
   /** For a lorebook and its lore: which one. */
   book?: number;
   lines: Line[];
@@ -114,6 +120,10 @@ class Lines {
     if (text !== null && text !== "") {
       this.add(label, { label, text: String(text), secret: false, setting: true });
     }
+  }
+  drawing(text: unknown) {
+    const line = { label: "The drawing", text: JSON.stringify(text), secret: false, setting: true };
+    this.add(line.label, { ...line, drawing: true });
   }
   picture(label: string, picture: number | null, text = "") {
     if (picture !== null) this.add(label, { label, text, secret: false, setting: false, picture });
@@ -319,12 +329,83 @@ function block(out: Lines, one: Block<number>) {
   out.setting(`${label}: colour`, accent && sentence(accent));
 }
 
+type Place = { name: string; secret: boolean };
+
+/** Words for how something looks. The app's own say nothing about whoever made the map. */
+function looks(out: Lines, words: readonly string[]) {
+  for (const word of new Set(words)) if (!isAppLook(word)) out.words("A word for how something looks", word);
+}
+
+/** What the drawing cannot say, and then all of its numbers in one line. */
+function mapLines(out: Lines, map: PublicMap, places: readonly Place[]) {
+  const { name, inside, distance, look, theme, floors, stairs, spots, within, ways, shapes, things, sown, ...rest } =
+    map;
+  nothingElse(rest);
+  const nameOf = (place: number) => places[place]?.name ?? `Number ${place}`;
+  out.words("Name of the map", name);
+  if (inside !== null) out.words("Lies in", nameOf(inside), undefined, places[inside]?.secret);
+  for (const { name, picture, ...rest } of floors) {
+    nothingElse(rest);
+    out.words("Floor", name);
+    out.picture("Picture under it", picture, name);
+  }
+  const { from, name: called, colours, forms, ...more } = theme;
+  nothingElse(more);
+  out.words("Its look is called", called);
+  looks(out, [from, ...[...colours, ...forms].flatMap(({ part, word }) => [part, word])]);
+  for (const { ground: _g, points: _p, mask: _m, line: _l, width: _w, height: _h, floor: _f, belongs: _b, ...words } of shapes) {
+    const { name, form, colour, theme, ...rest } = words;
+    nothingElse(rest);
+    out.words("Written on the ground", name);
+    looks(out, [form, colour, theme]);
+  }
+  for (const { thing: _t, at: _a, size: _s, tall: _h, turn: _u, floor: _f, belongs: _b, ...words } of things) {
+    const { form, colour, ...rest } = words;
+    nothingElse(rest);
+    looks(out, [form, colour]);
+  }
+  for (const { mix, laid: _l, floor: _f, belongs: _b, ...rest } of sown) {
+    nothingElse(rest);
+    looks(out, mix.flatMap(({ form, colour }) => [form, colour]));
+  }
+  out.setting("A step between two places", sentence(distance));
+  out.setting("Shown as", sentence(look));
+  if (ways.length) out.setting("Ways", ways.map(({ from, to }) => `${nameOf(from)} to ${nameOf(to)}`).join("; "));
+  if (within.length) {
+    out.setting("Inside others", within.map(({ place, inside }) => `${nameOf(place)} in ${nameOf(inside)}`).join("; "));
+  }
+  out.drawing([theme, stairs, spots, ways, shapes, things, sown]);
+}
+
+function ownThing(out: Lines, { name, made, ...rest }: PublicOwnThing) {
+  nothingElse(rest);
+  out.words("A kind of thing", name);
+  if ("picture" in made) return out.picture("What it looks like", made.picture, name);
+  const { drawn } = made;
+  if ("form" in drawn) looks(out, [drawn.form.form, ...drawn.form.colours.flatMap(({ part, word }) => [part, word])]);
+  else if ("solids" in drawn) looks(out, drawn.solids.map(({ colour }) => colour));
+  else if ("outline" in drawn) looks(out, [drawn.outline.colour]);
+  out.drawing(drawn);
+}
+
+function mapsLines(out: Lines, maps: PublicMaps, places: readonly Place[]) {
+  const { name, summary, picture, tags, places: _, maps: all, own, ...rest } = maps;
+  nothingElse(rest);
+  out.picture("Picture", picture, name);
+  out.prose("In one line", summary);
+  out.words("Tags", tags.join(", "));
+  for (const { name, secret } of places) out.words("Place", name, undefined, secret);
+  for (const one of own) ownThing(out, one);
+  if (all[0]) mapLines(out, all[0], places);
+}
+
 /** Every part of an item, that which it is about first. */
 export function partsOf(story: PublicStory): Part[] {
   const { body, kinds: own, books, ...rest } = story;
   nothingElse(rest);
   const scene = body !== "lorebook" && "scene" in body ? body.scene : undefined;
   const character = body !== "lorebook" && "character" in body ? body.character : undefined;
+  const maps = body !== "lorebook" && "map" in body ? body.map : undefined;
   const all = piecesOf(story);
   const names = new Map(all.map((piece) => [piece.number, piece.name || "Untitled"]));
   const nameOf: Names = (number) => names.get(number) ?? `Number ${number}`;
@@ -362,6 +443,20 @@ export function partsOf(story: PublicStory): Part[] {
   const parts: Part[] = [];
   if (scene) parts.push(part("front", "scene", scene.name || "Untitled", "Scene", false, (out) => sceneLines(out, scene, nameOf)));
   if (character) parts.push(piecePart("front", character));
+  if (maps) {
+    const places = maps.places.map((place): Place => {
+      if ("named" in place) return { name: place.named, secret: false };
+      const secret = all.some(({ number, spoiler }) => number === place.piece && spoiler);
+      return { name: nameOf(place.piece), secret };
+    });
+    parts.push(part("front", "map", maps.name || "Untitled", "Map", false, (out) => mapsLines(out, maps, places)));
+    maps.maps.slice(1).forEach((map, at) => {
+      const outer = map.inside === null ? undefined : places[map.inside];
+      const title = map.name || outer?.name || "Untitled";
+      const fill = (out: Lines) => mapLines(out, map, places);
+      parts.push(part("map", `map ${at + 1}`, title, "A map inside it", outer?.secret ?? false, fill));
+    });
+  }
   for (const { piece, importance, group, ...rest } of scene?.cast ?? []) {
     nothingElse(rest);
     parts.push(
@@ -412,6 +507,7 @@ export interface Difference {
   picture: boolean;
   secret: boolean;
   setting: boolean;
+  drawing?: true;
 }
 
 /** One revision: its parts, and the ids of its pictures by their numbers. */
@@ -422,26 +518,34 @@ export interface Revised {
 
 /** What an update adds, changes and takes away, in the order of the new one. */
 export function differences(before: Revised, now: Revised): Difference[] {
-  type Row = { part: string; label: string; text: string; id?: string | undefined; secret: boolean; setting: boolean };
+  type Row = { part: string; label: string; text: string; id?: string | undefined; secret: boolean; setting: boolean; drawing?: true };
   const table = ({ parts, pictures }: Revised) => {
     const rows = new Map<string, Row>();
     for (const { key, title, what, secret: all, lines } of parts) {
       const name = { part: title, label: "Name", text: `${title} (${what})` };
       rows.set(`${key}/`, { ...name, secret: all, setting: false });
-      for (const { key: line, label, text, picture, secret, setting } of lines) {
+      for (const { key: line, label, text, picture, secret, setting, drawing } of lines) {
         const id = picture === undefined ? undefined : (pictures[picture] ?? "");
-        rows.set(`${key}/${line}`, { part: title, label, text, id, secret: secret || all, setting });
+        rows.set(`${key}/${line}`, {
+          part: title,
+          label,
+          text,
+          id,
+          secret: secret || all,
+          setting,
+          ...(drawing && { drawing }),
+        });
       }
     }
     return rows;
   };
   const [old, fresh] = [table(before), table(now)];
   const found: Difference[] = [];
-  for (const [key, { part, label, text, id, secret, setting }] of fresh) {
+  for (const [key, { part, label, text, id, secret, setting, drawing }] of fresh) {
     const was = old.get(key);
     if (was?.text === text && was.id === id) continue;
     const picture = was !== undefined && was.id !== id;
-    found.push({ key, part, label, before: was?.text, now: text, picture, secret, setting });
+    found.push({ key, part, label, before: was?.text, now: text, picture, secret, setting, ...(drawing && { drawing }) });
   }
   for (const [key, { text, id: _, ...row }] of old) {
     if (!fresh.has(key)) found.push({ key, ...row, before: text, now: undefined, picture: false });
@@ -455,7 +559,9 @@ export const piecesOf = ({ body, books }: PublicStory): PublicPiece[] => [
     ? []
     : "character" in body
       ? [body.character]
-      : body.scene.cast.map(({ piece }) => piece)),
+      : "scene" in body
+        ? body.scene.cast.map(({ piece }) => piece)
+        : []),
   ...books.flatMap(({ pieces }) => pieces),
 ];
 

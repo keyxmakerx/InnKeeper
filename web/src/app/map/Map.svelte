@@ -46,8 +46,10 @@
     back?: string;
     /** Puts it in the message box of whoever plays along. */
     ongo?: ((place: string) => void) | undefined;
+    /** The one of its maps to begin with. */
+    map?: string | undefined;
   };
-  let { data, story: id, from, others, back = address.play(id), ongo }: Props = $props();
+  let { data, story: id, map, from, others, back = address.play(id), ongo }: Props = $props();
 
   // The shell makes a new screen for another story.
   // svelte-ignore state_referenced_locally
@@ -57,7 +59,7 @@
   // svelte-ignore state_referenced_locally
   let problem = $state.raw(data.problem);
   onMount(() => {
-    void page.open();
+    void page.open().then(() => map && page.visit(map));
     return data.subscribe(() => (problem = data.problem));
   });
   onDestroy(() => {
@@ -613,7 +615,7 @@
     {/if}
   </div>
 
-  <MapSettings {page} bind:open={settings} bind:view />
+  <MapSettings {data} {page} bind:open={settings} bind:view />
   <Things
     bind:open={choosing}
     {ground}

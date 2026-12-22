@@ -1,0 +1,173 @@
+import { type Browser, expect, type Page, type Request, test } from "@playwright/test";
+import { button, join, someone } from "./account/people";
+import { expectAccessible } from "./gallery/checks";
+
+// One library with the other tests, so every test uses names of its own.
+const base = "http://localhost:8094";
+const own = () => Math.random().toString(36).slice(2, 8).replace(/\d/g, "x");
+const mark = (page: Page, name: string) => page.locator("[data-mark]").filter({ hasText: name });
+const beside = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
+const dialog = (page: Page, name = "Into which story?") => page.getByRole("dialog", { name });
+const box = (page: Page, name: string | RegExp) => page.getByRole("checkbox", { name, exact: true });
+const pictures = process.env.PICTURES;
+const shot = async (page: Page, name: string) => {
+  if (!pictures) return;
+  const { width, height } = page.viewportSize()!;
+  const tall = await page.evaluate(() => document.querySelector("main")?.scrollHeight ?? 0);
+  await page.setViewportSize({ width, height: Math.min(Math.max(height, tall), 5000) });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${pictures}/${name}.png` });
+  await page.setViewportSize({ width, height });
+};
+
+async function person(browser: Browser) {
+  const context = await browser.newContext({ baseURL: base, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  const { email } = await join(page, someone(), "e2e-story-data");
+  return { page, email, problems };
+}
+
+const saved = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))))
+    .toBe(true);
+
+/** The first example as a story of their own, with one more place on its map. */
+async function storyWith(page: Page, place: string) {
+  await page.goto("/#/");
+  await button(page, "Write a story").click();
+  await expect(page.getByRole("textbox", { name: "Title" })).not.toHaveValue("");
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await button(page, "Change the map").click();
+  await button(page, "Add").click();
+  await button(page, "Place").click();
+  await beside(page, "New place").getByRole("button", { name: "Name" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(place);
+  await page.keyboard.press("Enter");
+  await beside(page, place).getByRole("button", { name: "Join" }).click();
+  await mark(page, "The Lantern Inn").click();
+  await button(page, "Done").click();
+  await saved(page);
+  return page.url();
+}
+
+const settings = (page: Page) => button(page, "Settings of the map").click();
+
+async function publish(page: Page, name: string) {
+  const sent: Request[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/library/publish")) sent.push(request);
+  });
+  await page.getByRole("textbox", { name: "Pen name" }).fill(`Ada ${own()}`);
+  await button(page, "Make this name").click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+  await page.getByRole("radio", { name: "SFW" }).first().check();
+  await page.waitForTimeout(700);
+  await expect(page.getByText("Looking for your private things in it…")).toHaveCount(0);
+  const all = page.getByRole("button", { name: /^Leave (it|all)/ });
+  while (await all.count()) await all.last().click();
+  await box(page, "I have looked through it").check();
+  expect(sent).toHaveLength(0);
+  await button(page, "Publish").click();
+  await expect(page.getByRole("heading", { level: 1, name: "It is on the shelf" })).toBeFocused();
+  expect(sent).toHaveLength(1);
+  return sent[0]!.postData()!;
+}
+
+test("a map is published, and put into a story and a new one", async ({ browser }) => {
+  test.slow();
+  const ada = await person(browser);
+  const sam = await person(browser);
+  const [name, mill] = [`Pass ${own()}`, `Mill ${own()}`];
+
+  const story = (await storyWith(ada.page, mill)).match(/story\/([^/]+)/)![1]!;
+  await settings(ada.page);
+  await ada.page.getByRole("link", { name: "Put it in the library" }).click();
+  await expect(ada.page.getByRole("heading", { name: "What goes along" })).toBeVisible();
+  await expect(box(ada.page, mill)).toBeChecked();
+  // What others get is drawn from nothing but the copy.
+  await expect(mark(ada.page, mill)).toBeVisible();
+  await expect(mark(ada.page, "The Lantern Inn")).toBeVisible();
+  await box(ada.page, "The Lantern Inn").uncheck();
+  await expect(mark(ada.page, "The Lantern Inn")).toHaveCount(0);
+  await box(ada.page, "The Lantern Inn").check();
+  await expect(mark(ada.page, "The Lantern Inn")).toBeVisible();
+  await box(ada.page, "With its text: The Lantern Inn").check();
+  await expect(ada.page.getByRole("img").first()).toBeVisible();
+  await shot(ada.page, "map-publish");
+  await expectAccessible(ada.page);
+  const body = await publish(ada.page, name);
+  expect(body).toContain(mill);
+  // Neither the story nor its first map, whose id gives the story away.
+  expect(body).not.toContain(story);
+  expect(body).not.toContain(ada.email);
+  expect(body).not.toMatch(/"(seed|markers|homes|thought_of|left_off)"/);
+
+  // Sam has a story with a mill of the same name.
+  await storyWith(sam.page, mill);
+  await sam.page.goto("/#/library/maps");
+  await sam.page.getByRole("searchbox").fill(name);
+  await shot(sam.page, "map-wall");
+  await sam.page.getByRole("link", { name }).click();
+  await expect(mark(sam.page, mill)).toBeVisible();
+  await mark(sam.page, mill).click();
+  await expect(sam.page.getByRole("heading", { name: mill })).toBeVisible();
+  await shot(sam.page, "map-item");
+  await expectAccessible(sam.page);
+
+  await button(sam.page, "Make it mine").click();
+  await dialog(sam.page).getByRole("listitem").getByRole("button").first().click();
+  await expect(box(sam.page, `${mill} is the same place`)).toBeVisible();
+  await shot(sam.page, "map-into");
+  await button(sam.page, "Put it there").click();
+  await expect(sam.page.getByText("It is in your story")).toBeVisible();
+  await sam.page.getByRole("link", { name: "Open your copy" }).click();
+  // Hers comes with a number, and his own stays where it was.
+  await expect(mark(sam.page, `${mill} (2)`)).toBeVisible();
+  await shot(sam.page, "map-taken");
+  await settings(sam.page);
+  await dialog(sam.page, "The map").getByRole("button", { name: /^Open: / }).first().click();
+  await expect(mark(sam.page, mill)).toBeVisible();
+  await expect(mark(sam.page, "(2)")).toHaveCount(0);
+
+  // Once more, and this time a new story begins with it.
+  await sam.page.goto("/#/library/maps");
+  await sam.page.getByRole("searchbox").fill(name);
+  await sam.page.getByRole("link", { name }).click();
+  await button(sam.page, "Use it in one more story").click();
+  await sam.page.getByText("A new one", { exact: true }).click();
+  await dialog(sam.page).getByRole("radio").last().check();
+  await button(sam.page, "Put it there").click();
+  await sam.page.getByRole("link", { name: "Open your copy" }).click();
+  await expect(mark(sam.page, mill)).toBeVisible();
+  await expect(mark(sam.page, "The Lantern Inn")).toBeVisible();
+  await button(sam.page, "Change the map").click();
+  await sam.page.reload();
+  await expect(mark(sam.page, mill)).toBeVisible();
+  expect([...ada.problems, ...sam.problems]).toEqual([]);
+});
+
+test("a map is used in another story without the library", async ({ browser }) => {
+  test.slow();
+  const { page, problems } = await person(browser);
+  const mill = `Mill ${own()}`;
+  await storyWith(page, mill);
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(request.url()));
+  await settings(page);
+  await button(page, "Use it in another story").click();
+  await expect(box(page, mill)).toBeChecked();
+  await shot(page, "map-elsewhere");
+  await button(page, "Pick the story").click();
+  await dialog(page).getByRole("radio").last().check();
+  await dialog(page).getByRole("textbox", { name: "What it is called" }).fill("The other side");
+  await button(page, "Put it there").click();
+  await expect(page.getByText("The map is in that story now.")).toBeVisible();
+  await expect(mark(page, mill)).toBeVisible();
+  await page.reload();
+  await expect(mark(page, mill)).toBeVisible();
+  expect(asked.filter((url) => url.includes("/api/library"))).toEqual([]);
+  expect(problems).toEqual([]);
+});

@@ -9,10 +9,12 @@
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import HowDrawn from "./HowDrawn.svelte";
+  import type { Data } from "../data";
+  import MapSharing from "./MapSharing.svelte";
   import type { MapPage } from "./page.svelte";
 
-  type Props = { page: MapPage; open: boolean; view: "map" | "list" };
-  let { page, open = $bindable(), view = $bindable() }: Props = $props();
+  type Props = { data: Data; page: MapPage; open: boolean; view: "map" | "list" };
+  let { data, page, open = $bindable(), view = $bindable() }: Props = $props();
 
   const { ground, maps } = $derived(page);
   let asking = $state(false);
@@ -148,6 +150,7 @@
       </form>
     {/if}
     {#if !page.others?.guest}
+      <MapSharing {data} story={page.story.id} map={ground.map} has={ground.spots.length > 0} onleave={() => (open = false)} />
       <Switch
         label="This story has a map"
         hint="Turned off, it is put away. Nothing on it is lost."

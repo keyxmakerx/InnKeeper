@@ -2,12 +2,16 @@
  * What the library needs to remember, in the user's encrypted records of the
  * kind `settings`. Nothing in here is ever part of a request.
  */
+import type { MapPick } from "../../engine/types/MapPick";
 import type { Numbers } from "../../engine/types/Numbers";
 import type { Data, Item } from "../data";
 import type { Seen } from "../../ui/library";
 import { START } from "./catalogue";
 
-export type Source = { kind: "character" | "lorebook" | "scene" | "story"; id: string };
+export type Source =
+  | { kind: "character" | "lorebook" | "scene" | "story"; id: string }
+  /** A map, with the story that it belongs to. */
+  | { kind: "map"; id: string; story: string };
 
 /** Which private record a published item was made from. */
 export interface Link {
@@ -28,6 +32,8 @@ export interface Link {
     /** Names that give way to whoever plays. */
     without?: string[];
   };
+  /** Of a map: what went along. Whatever is new on it stays until it is picked. */
+  pick?: MapPick;
 }
 
 /** A copy that the user took. */
@@ -36,8 +42,10 @@ export interface Taken {
   revision: number;
   /** The newest revision that the user has seen and does not want. */
   passed: number;
-  /** The character, lorebook or scene in the collection. */
+  /** The character, lorebook or scene in the collection, or the map in a story. */
   record: string;
+  /** The story that a map went to. */
+  story?: string;
   /** Matches the copy with the item. */
   numbers: Numbers;
 }

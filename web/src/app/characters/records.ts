@@ -26,7 +26,7 @@ export function recordsOf({ subject, books, kinds }: Copied): NewRecord[] {
       ...pieces.map(record("lore", book.id)),
     ]),
   ];
-  if (subject === "lorebook") return records;
+  if (subject === "lorebook" || subject === "map") return records;
   if ("character" in subject) return [...records, record("character")(subject.character)];
   const [scene, cast] = subject.scene;
   return [...records, ...cast.map(record("character")), record("scene")(scene)];

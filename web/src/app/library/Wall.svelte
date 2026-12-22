@@ -20,7 +20,7 @@
     for (const { picture } of some) library.want(picture);
   });
 
-  const kinds = { character: "person", scene: "scene", lorebook: "lore" } as const;
+  const kinds = { character: "person", scene: "scene", lorebook: "lore", map: "map" } as const;
   /** The catalogue names no colour, so each thing keeps one by its id. */
   const accentOf = (id: string) => accents[parseInt(id.slice(0, 4), 16) % accents.length] ?? "gray";
   const taken = $derived(new Map(library.notes.taken.map((one) => [one.item, one.revision])));

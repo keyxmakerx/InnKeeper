@@ -12,11 +12,14 @@
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
   import Back from "./Back.svelte";
-  import { type Copy, copyItem, NotCopied } from "./copy";
+  import { type Copy, copyItem, copyMap, NotCopied } from "./copy";
   import Differences from "./Differences.svelte";
   import { Own } from "./holdings.svelte";
+  import type { Into } from "./into";
+  import IntoStory from "./IntoStory.svelte";
   import type { Library } from "./library.svelte";
   import { type Difference, differences, type Part, partsOf, piecesOf } from "./lines";
+  import PublicMap from "./PublicMap.svelte";
   import { booksOf, draft, find } from "./publish";
   import ReportDialog from "./ReportDialog.svelte";
   import StoryView from "./StoryView.svelte";
@@ -63,10 +66,13 @@
   const parts = $derived(item && !gated ? partsOf(item.story) : []);
   /** What the top of the page already says. */
   const SAID = ["In one line", "Tags", "Portrait", "Picture"];
+  /** What the drawn map shows. */
+  const DRAWN = ["Place", "Name of the map", "Lies in", "Floor", "Written on the ground"];
+  const isMap = $derived(entry?.kind === "map");
   const front = $derived(
     parts
       .filter(({ group }) => group === "front")
-      .map((part) => ({ ...part, lines: part.lines.filter(({ key }) => !SAID.includes(key)) })),
+      .map((part) => ({ ...part, lines: part.lines.filter(({ key, label }) => !SAID.includes(key) && !(isMap && DRAWN.includes(label))) })),
   );
   const cast = $derived(parts.filter(({ group, secret }) => group === "cast" && (spoiled || !secret)));
   const books = $derived(parts.filter(({ group }) => group === "book"));
@@ -100,8 +106,25 @@
   let copied = $state.raw<Copy & { update: boolean }>();
   let done = $state<HTMLElement>();
 
+  /** A map goes into a story, which the reader picks. */
+  let placing = $state(false);
+  async function place(into: Into) {
+    if (!item) return;
+    const update = taken !== undefined;
+    copied = { ...(await copyMap(library.api, library.data, item, into)), update };
+    await tick();
+    done?.focus();
+  }
+  const mapOf = ({ story, record }: { story?: string; record: string }) =>
+    story ? address.map(story, record) : address.start;
+
   async function copy() {
     if (!item) return;
+    if (isMap) {
+      asking = false;
+      placing = true;
+      return;
+    }
     busy = true;
     failed = "";
     const update = taken !== undefined;
@@ -133,6 +156,8 @@
     hiddenToo = false;
     changes = undefined;
     if (!item || !taken) return;
+    // What became of a map in its story is no longer one thing to compare.
+    if (item.entry.kind === "map") return void (changes = null);
     const own = new Own(library.data);
     try {
       await own.open();
@@ -201,7 +226,14 @@
           <a href={address.libraryCreator(entry.creator.id)}><Shown text={entry.creator.name} /></a>
         </p>
         <div class="row">
-          {#if copied}
+          {#if isMap && (copied ?? taken)}
+            {const mine = $derived((copied ?? taken)!)}
+            {#if isOld && !copied}<Button look="main" onclick={whatIsNew}>See what is new</Button>{/if}
+            <Button look={isOld && !copied ? "plain" : "main"} icon="map" href={mapOf(mine)}>Open your copy</Button>
+            {#if !isOld || copied}
+              <Button icon="copy" disabled={!item} onclick={copy}>Use it in one more story</Button>
+            {/if}
+          {:else if copied}
             {#if entry.kind === "scene" && screens.begin}
               <Button look="main" icon="play" href={address.begin(copied.record)}>Begin a story</Button>
             {/if}
@@ -228,8 +260,10 @@
       <div class="main">
         {#if copied}
           <div bind:this={done} tabindex="-1" role="status">
-            <Notice title="It is in your collection">
-              {copied.update
+            <Notice title={isMap ? "It is in your story" : "It is in your collection"}>
+              {isMap
+                ? "The map is yours now, to play on and to change. You find it under “Other maps of this story” too."
+                : copied.update
                 ? "The new version stands beside your older copy. Your stories go on with the older one."
                 : "It is yours now, to play and to change."}
               {#if copied.missing}
@@ -244,6 +278,7 @@
         {#if failed}<Notice look="problem">{failed}</Notice>{/if}
 
         {#if item}
+          {#if isMap}<PublicMap story={item.story} spoilers={spoiled} {picture} {want} />{/if}
           <StoryView parts={front} plain level={2} spoilers={spoiled} {picture} {want} />
           {#if cast.length}
             <h2>Who you will meet</h2>
@@ -348,6 +383,18 @@
       <Button look="main" icon="copy" {busy} onclick={copy}>Take the new version</Button>
     {/snippet}
   </Dialog>
+  {#if placing && item}
+    <IntoStory
+      data={library.data}
+      story={item.story}
+      onput={place}
+      say={(error) =>
+        error instanceof NotCopied
+          ? "Something in it breaks the rules of this app, so nothing was copied."
+          : library.say(error)}
+      onclose={() => (placing = false)}
+    />
+  {/if}
   {#if reporting}<ReportDialog {library} {entry} onclose={() => (reporting = false)} />{/if}
 {/if}
 

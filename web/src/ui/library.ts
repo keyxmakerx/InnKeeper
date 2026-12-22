@@ -19,9 +19,9 @@ type Face = { name: string; src?: string; accent?: Accent };
 /** One published thing, as the wall shows it. */
 export type WallItem = {
   id: string;
-  kind: "scene" | "person" | "lore";
+  kind: "scene" | "person" | "lore" | "map";
   title: string;
-  /** In a few words. A scene shows who made it instead. */
+  /** In a few words. A scene or a map shows who made it instead. */
   line: string;
   by: string;
   href: string;

@@ -1,0 +1,206 @@
+<script lang="ts">
+  import type { MapOffer } from "../../engine/types/MapOffer";
+  import type { MapPick } from "../../engine/types/MapPick";
+  import type { OfferedPlace } from "../../engine/types/OfferedPlace";
+  import type { MapPlace } from "../../protocol/MapPlace";
+  import Button from "../../ui/Button.svelte";
+  import Notice from "../../ui/Notice.svelte";
+  import Row from "../../ui/Row.svelte";
+  import Switch from "../../ui/Switch.svelte";
+  import { wayKey } from "./own-map.svelte";
+
+  type Props = { offer: MapOffer; pick: MapPick };
+  let { offer, pick = $bindable() }: Props = $props();
+
+  const picked = $derived(new Set(pick.places));
+  const texts = $derived(new Set(pick.texts));
+  const ways = $derived(new Set(pick.ways.map(wayKey)));
+  const nameOf = $derived(new Map(offer.places.map(({ place, name }) => [place, name || "Untitled"])));
+  /** Those on the map itself, and on the smaller maps that go along. */
+  const shown = $derived(offer.places.filter(({ map }) => map === pick.map || pick.inner.includes(map)));
+  const groups = $derived(
+    (
+      [
+        ["own", "Places you wrote or drew", "place"],
+        ["story", "Places only the story named", "scroll"],
+        ["spoiler", "Places marked as spoilers", "eye"],
+      ] as const
+    )
+      .map(([source, title, icon]) => ({ source, title, icon, places: shown.filter((one) => one.source === source) }))
+      .filter(({ places }) => places.length),
+  );
+  const offeredWays = $derived(
+    offer.ways.filter(({ between: [from, to] }) => picked.has(from) && picked.has(to)),
+  );
+  const inner = $derived(offer.maps.filter(({ map, inside }) => map !== pick.map && inside && picked.has(inside)));
+  const pictures = $derived(
+    offer.maps
+      .filter(({ map }) => map === pick.map || pick.inner.includes(map))
+      .flatMap(({ name, pictures }) => pictures.map((floor) => ({ id: floor.id, name: floor.name || name || "The map" }))),
+  );
+
+  function put(places: readonly OfferedPlace[], on: boolean) {
+    const which = new Set(places.map(({ place }) => place));
+    const others = pick.places.filter((one) => !which.has(one));
+    const next = on ? [...others, ...which] : others;
+    const has = new Set(next);
+    // Ways that the user drew come back with their places.
+    const back = offer.ways.filter(
+      ({ drawn, between: [from, to] }) =>
+        on && drawn && has.has(from) && has.has(to) && (which.has(from) || which.has(to)),
+    );
+    const kept = pick.ways.filter(([from, to]) => has.has(from) && has.has(to));
+    const keys = new Set(kept.map(wayKey));
+    pick = {
+      ...pick,
+      places: next,
+      texts: pick.texts.filter((one) => has.has(one)),
+      ways: [...kept, ...back.map(({ between }) => between).filter((one) => !keys.has(wayKey(one)))],
+      inner: pick.inner.filter((one) => {
+        const inside = offer.maps.find(({ map }) => map === one)?.inside;
+        return inside && has.has(inside);
+      }),
+    };
+  }
+  const flip = <T,>(all: readonly T[], one: T, on: boolean) => [...all.filter((other) => other !== one), ...(on ? [one] : [])];
+  function flipWay(between: [MapPlace, MapPlace], on: boolean) {
+    const others = pick.ways.filter((one) => wayKey(one) !== wayKey(between));
+    pick = { ...pick, ways: on ? [...others, between] : others };
+  }
+</script>
+
+<div class="all">
+  {#each groups as { source, title, icon, places } (source)}
+    {const count = $derived(places.filter(({ place }) => picked.has(place)).length)}
+    <Row {title} {icon} line="{count} of {places.length} go along" open={source === "own"}>
+      {#if source === "story"}
+        <Notice look="warning">
+          These names come out of what was written while playing, also by others. Look at each one.
+        </Notice>
+      {:else if source === "spoiler"}
+        <p class="quiet">Whoever takes the map sees these only once they ask for the spoilers.</p>
+      {/if}
+      {#if places.length > 3}
+        <div class="row">
+          <Button small disabled={count === places.length} onclick={() => put(places, true)}>All of them</Button>
+          <Button small disabled={!count} onclick={() => put(places, false)}>None</Button>
+        </div>
+      {/if}
+      <ul>
+        {#each places as one (one.place)}
+          <li>
+            <Switch
+              look="box"
+              label={one.name || "Untitled"}
+              bind:checked={() => picked.has(one.place), (on) => put([one], on)}
+            />
+            {#if one.has_text && picked.has(one.place)}
+              <div class="text">
+                <Switch
+                  look="box"
+                  label="With its text"
+                  aria-label="With its text: {one.name}"
+                  bind:checked={
+                    () => texts.has(one.place),
+                    (on) => (pick = { ...pick, texts: flip(pick.texts, one.place, on) })
+                  }
+                />
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </Row>
+  {/each}
+  {#if offeredWays.length}
+    <Row
+      title="Ways between them"
+      icon="way"
+      line="{offeredWays.filter(({ between }) => ways.has(wayKey(between))).length} of {offeredWays.length} go along"
+    >
+      <ul>
+        {#each offeredWays as { between, drawn } (wayKey(between))}
+          <li>
+            <Switch
+              look="box"
+              label="{nameOf.get(between[0])} to {nameOf.get(between[1])}"
+              {...!drawn && { hint: "Only the story shows this one: somebody went there." }}
+              bind:checked={() => ways.has(wayKey(between)), (on) => flipWay(between, on)}
+            />
+          </li>
+        {/each}
+      </ul>
+    </Row>
+  {/if}
+  {#if inner.length}
+    <Row title="Maps inside its places" icon="map" line="{inner.filter(({ map }) => pick.inner.includes(map)).length} of {inner.length} go along">
+      <ul>
+        {#each inner as { map, name, inside } (map)}
+          <li>
+            <Switch
+              look="box"
+              label={name || nameOf.get(inside!) || "Untitled"}
+              hint="Its own places come into the lists above."
+              bind:checked={
+                () => pick.inner.includes(map),
+                (on) => {
+                  const there = new Set(offer.places.filter((one) => one.map === map).map(({ place }) => place));
+                  pick = {
+                    ...pick,
+                    inner: flip(pick.inner, map, on),
+                    places: pick.places.filter((one) => !there.has(one)),
+                  };
+                  put(offer.places.filter((one) => on && one.map === map && one.source === "own"), on);
+                }
+              }
+            />
+          </li>
+        {/each}
+      </ul>
+    </Row>
+  {/if}
+  {#if pictures.length}
+    <Row title="Pictures under the map" icon="picture" line="{pictures.filter(({ id }) => pick.pictures.includes(id)).length} of {pictures.length} go along">
+      <Notice look="warning">A picture can show what you hid on the map.</Notice>
+      <ul>
+        {#each pictures as { id, name } (id)}
+          <li>
+            <Switch
+              look="box"
+              label={name}
+              bind:checked={
+                () => pick.pictures.includes(id),
+                (on) => (pick = { ...pick, pictures: flip(pick.pictures, id, on) })
+              }
+            />
+          </li>
+        {/each}
+      </ul>
+    </Row>
+  {/if}
+</div>
+
+<style>
+  .all,
+  ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .text {
+    padding-left: 34px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .quiet {
+    margin: 0;
+    color: var(--mut);
+  }
+</style>

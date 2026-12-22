@@ -1,0 +1,161 @@
+import { copyStory } from "../../engine";
+import { takeMaps } from "../../engine/map";
+import { openMap, openRoleplay, saveMap, saveRoleplay } from "../../engine/saved";
+import type { Kind } from "../../protocol/Kind";
+import type { MapPlace } from "../../protocol/MapPlace";
+import type { MapOwnThing } from "../../protocol/MapOwnThing";
+import type { PublicStory } from "../../protocol/PublicStory";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { StoryMap } from "../../protocol/StoryMap";
+import { type NewRecord, recordsOf } from "../characters/records";
+import type { Data } from "../data";
+import { twoAtATime, withPictures } from "./copy";
+import type { Numbers } from "../../engine/types/Numbers";
+
+/** The story that a map goes to. */
+export type Into =
+  /** Not saved yet. It is saved together with the map. */
+  | { fresh: SavedRoleplay }
+  /** One that is there, as it is when the map is put in. */
+  | {
+      story: string;
+      stored: () => readonly StoryMap[];
+      places: () => readonly MapPlace[];
+      /** Places without a piece that are the same in both. */
+      same: readonly MapPlace[];
+    };
+
+export interface Placed {
+  story: string;
+  map: string;
+  numbers: Numbers;
+  /** Pictures that could not be brought along. */
+  missing: number;
+}
+
+/** Stands for a thing of somebody's own whose picture is not there. */
+const PLAIN: MapOwnThing["made"] = { form: { form: "", colours: [], size: 100, tall: 100 } };
+
+function mapWith(map: StoryMap, saved: ReadonlyMap<string, string | null>): StoryMap {
+  const now = (id: string) => (saved.has(id) ? saved.get(id)! : id);
+  return {
+    ...map,
+    floors: map.floors.map((floor) => ({ ...floor, picture: floor.picture && now(floor.picture) })),
+    own: map.own.map((one) => {
+      if (!("picture" in one.made)) return one;
+      const picture = now(one.made.picture);
+      return { ...one, made: picture ? { picture } : PLAIN };
+    }),
+  };
+}
+
+/**
+ * Puts maps into a story as the user's own: the maps, what is written about their
+ * places in a lorebook of their own, and the story, all of it or nothing. The item
+ * must have passed `checkStory`. Nothing that the story has already is moved.
+ */
+export async function placeMap(
+  data: Pick<Data, "list" | "get" | "saveAll" | "savePicture">,
+  item: PublicStory,
+  creator: string,
+  into: Into,
+  /** The bytes of a picture by its number. Undefined if it is gone. */
+  picture: (number: number) => Promise<Uint8Array | undefined>,
+): Promise<Placed> {
+  const { body } = item;
+  if (body === "lorebook" || !("map" in body)) throw new TypeError("no map");
+  const kinds = (await data.list<Kind>("kind")).flatMap((one) => (one.state === "open" ? [one.content] : []));
+  const copied = copyStory(item, creator, kinds);
+  const numbers = new Set(copied.pictures.map(({ number }) => number));
+  for (const { floors } of body.map.maps) for (const { picture } of floors) if (picture !== null) numbers.add(picture);
+  for (const { made } of body.map.own) if ("picture" in made) numbers.add(made.picture);
+  const blobs = new Map<number, Uint8Array>();
+  await twoAtATime([...numbers], async (number) => {
+    const bytes = await picture(number);
+    if (bytes) blobs.set(number, bytes);
+  });
+
+  // Everything from here on is read just before it is saved.
+  const id = "fresh" in into ? into.fresh.id : into.story;
+  const found = "fresh" in into ? undefined : await data.get<SavedRoleplay>(id);
+  if (!("fresh" in into) && found?.state !== "open") throw new Error("the story is gone");
+  const now = found?.state === "open" ? openRoleplay(JSON.stringify(found.content)) : (into as { fresh: SavedRoleplay }).fresh;
+  const stored = "fresh" in into ? [] : into.stored();
+  const places = "fresh" in into ? [] : into.places();
+  const taken = takeMaps(body.map, copied.numbers, {
+    story: id,
+    maps: stored,
+    begun: places.length > 0,
+    loose: places.filter((place) => place.startsWith("loose:")),
+    same: "fresh" in into ? [] : into.same,
+  });
+
+  const pictures = [...copied.pictures, ...taken.pictures];
+  const none = new Map(pictures.map(({ id }) => [id, null]));
+  const records = recordsOf(copied);
+  const story: SavedRoleplay = {
+    ...now,
+    books: [...now.books, ...copied.books.map(({ book }) => book.id)],
+    map: { ...now.map, on: true },
+  };
+  const mapRecord = (map: StoryMap): NewRecord => ({
+    id: map.id,
+    collection: "map",
+    parent: id,
+    content: JSON.parse(saveMap(map)) as unknown,
+  });
+  const chat: NewRecord = {
+    id,
+    collection: "chat",
+    parent: null,
+    content: JSON.parse(saveRoleplay(story)) as unknown,
+  };
+  const all = records.map((one) => ({ ...one, content: withPictures(one.content, none) }));
+  const maps = taken.maps.map((map) => mapRecord(mapWith(map, none)));
+  // What others stand on comes first, and records are sent in this order.
+  await data.saveAll("fresh" in into ? [...all, chat, ...maps] : [...all, ...maps, chat]);
+
+  // A picture belongs to a record that is there. Without one, the map is still whole.
+  const saved = new Map<string, string | null>(none);
+  let missing = 0;
+  await twoAtATime(pictures, async ({ number, id, record }) => {
+    const bytes = blobs.get(number);
+    try {
+      if (!bytes) throw new Error("gone");
+      saved.set(id, await data.savePicture(record, bytes));
+    } catch {
+      missing += 1;
+    }
+  });
+  const shown = new Set(pictures.filter(({ id }) => saved.get(id)).map(({ record }) => record));
+  if (shown.size) {
+    try {
+      const again: NewRecord[] = records
+        .filter(({ id }) => shown.has(id))
+        .map((one) => ({ ...one, content: withPictures(one.content, saved) }));
+      for (const map of taken.maps.filter(({ id }) => shown.has(id))) {
+        const kept = await data.get<StoryMap>(map.id);
+        // Only the pictures are new. Whatever else happened to it stays.
+        if (kept?.state === "open") again.push(mapRecord(withThese(openMap(JSON.stringify(kept.content)), mapWith(map, saved))));
+      }
+      await data.saveAll(again);
+    } catch {
+      missing = pictures.length;
+    }
+  }
+  return { story: id, map: taken.opens, numbers: copied.numbers, missing };
+}
+
+/** The map as it is now, with the pictures of the other one. */
+function withThese(now: StoryMap, other: StoryMap): StoryMap {
+  const floors = new Map(other.floors.map(({ id, picture }) => [id, picture]));
+  const own = new Map(other.own.map(({ id, made }) => [id, made]));
+  return {
+    ...now,
+    floors: now.floors.map((floor) => ({ ...floor, picture: floor.picture ?? floors.get(floor.id) ?? null })),
+    own: now.own.map((one) => {
+      const made = own.get(one.id);
+      return made && "picture" in made ? { ...one, made } : one;
+    }),
+  };
+}
