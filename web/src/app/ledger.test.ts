@@ -64,6 +64,10 @@ test("a round of the Ledger, from stored messages and back", () => {
   expect(written.map((note) => note.message)).toEqual([reply.id]);
   expect(again.tell({ character: sam }, [sam, ilse], people, 200)).toEqual(["Ilse. Clothing: apron."]);
   expect(() => again.write(ilse, "doing", "a".repeat(121), false)).toThrow("too_long");
+  again.write(ilse, { other: "Health" }, { now: 30, most: 50 }, true);
+  const lines = again.page(ilse, "narrator").lines;
+  expect(lines.find(({ number }) => number)).toMatchObject({ now: "30 of 50", number: { now: 30, most: 50 } });
+  expect(() => again.write(ilse, { other: "Health" }, { now: 51, most: 50 })).toThrow("out_of_range");
   expect(() => again.answer("{}")).toThrow("outdated");
   again.close();
 });

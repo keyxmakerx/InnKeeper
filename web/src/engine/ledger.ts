@@ -8,6 +8,7 @@
  */
 import type { LedgerLine } from "../protocol/LedgerLine";
 import type { LedgerSettings } from "../protocol/LedgerSettings";
+import type { LedgerValue } from "../protocol/LedgerValue";
 import type { SavedMessage } from "../protocol/SavedMessage";
 import { LedgerKeeper } from "../wasm/inn_wasm";
 import { answer, run } from "./call";
@@ -99,14 +100,15 @@ export class RoleplayLedger {
   }
 
   /**
-   * The user writes a line, or ends it with null. Store each of the notes in its
+   * The user writes a line, or ends it with null. A number, such as health, is
+   * `{ now, most }`: after that the AI only says how much more or less. Store each of the notes in its
    * message, in one batch. Empty if there is no message yet to hold them. Without `secret` the line stays as secret as it
    * is. False opens a secret one to those who are there, so pass it only when the
    * user says so. To remove or lock a line,
    * change the settings.
    */
-  write(whose: string, line: LedgerLine, now: string | null, secret?: boolean): Noted[] {
-    return answer(() => this.#core.write(json(whose), json(line), now, secret));
+  write(whose: string, line: LedgerLine, now: LedgerValue | null, secret?: boolean): Noted[] {
+    return answer(() => this.#core.write(json(whose), json(line), json(now), secret));
   }
 
   /**

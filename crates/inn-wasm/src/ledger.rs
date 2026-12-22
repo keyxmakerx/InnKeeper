@@ -61,16 +61,8 @@ impl LedgerKeeper {
         write(&self.0.answer(answer).map_err(failed)?)
     }
 
-    pub fn write(
-        &mut self,
-        whose: &str,
-        line: &str,
-        now: Option<String>,
-        secret: Option<bool>,
-    ) -> Answer {
-        let noted = self
-            .0
-            .write(read(whose)?, &read(line)?, now.as_deref(), secret);
+    pub fn write(&mut self, whose: &str, line: &str, now: &str, secret: Option<bool>) -> Answer {
+        let noted = self.0.write(read(whose)?, &read(line)?, read(now)?, secret);
         write(&noted.map_err(failed)?)
     }
 

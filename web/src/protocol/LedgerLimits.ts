@@ -17,6 +17,10 @@ pieces: number,
  */
 name: number, value: number, 
 /**
+ * The most that a number can be.
+ */
+number: number, 
+/**
  * Changes in one message.
  */
 changes: number, 

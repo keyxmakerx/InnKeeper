@@ -153,7 +153,7 @@ fn message() -> SavedMessage {
             changes: vec![LedgerChange {
                 whose: id(41),
                 line: LedgerLine::Doing,
-                now: Some(text("MARKER")),
+                now: Some("MARKER".into()),
                 secret: true,
                 by_hand: false,
             }],

@@ -9,6 +9,8 @@
 //! All of it is private and lives inside encrypted records: [`LedgerNotes`] in
 //! a message and [`LedgerSettings`] in a roleplay.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -28,6 +30,8 @@ pub struct LedgerLimits {
     /// The name of a line or of a piece of clothing.
     pub name: u32,
     pub value: u32,
+    /// The most that a number can be.
+    pub number: u32,
     /// Changes in one message.
     pub changes: u32,
     /// Locked and removed lines in one roleplay.
@@ -39,6 +43,7 @@ pub const LEDGER_LIMITS: LedgerLimits = LedgerLimits {
     pieces: 12,
     name: 30,
     value: 120,
+    number: 9_999,
     changes: 200,
     kept: 1_000,
 };
@@ -68,8 +73,7 @@ pub struct LedgerChange {
     pub line: LedgerLine,
     /// None if the line no longer holds. Never left out of the data.
     #[serde(deserialize_with = "Option::deserialize")]
-    #[ts(as = "Option<String>")]
-    pub now: Option<Private<String>>,
+    pub now: Option<LedgerValue>,
     /// Only they themselves and the narrator know it, whoever else was there.
     /// Never left out of the data, or everyone who was there would be told. Read
     /// it with [`is_secret`](Self::is_secret).
@@ -77,6 +81,34 @@ pub struct LedgerChange {
     /// The user wrote it. It stays when the text of the message is edited.
     #[serde(default)]
     pub by_hand: bool,
+}
+
+/// What a line says. Only a line of the kind [`LedgerLine::Other`] can be a number.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum LedgerValue {
+    Words(#[ts(as = "String")] Private<String>),
+    /// Such as health at 30 of 50.
+    Number(LedgerNumber),
+    /// So much more or less than before. The engine works out the sum by going
+    /// through the branch, and keeps it between 0 and the most.
+    Step(LedgerStep),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LedgerNumber {
+    pub now: u32,
+    pub most: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LedgerStep {
+    pub by: i32,
 }
 
 /// Names a line on a page. Upper and lower case do not matter in a name.
@@ -162,6 +194,44 @@ fn text(text: &Private<String>, most: u32) -> Checked {
     Ok(())
 }
 
+impl From<&str> for LedgerValue {
+    fn from(words: &str) -> Self {
+        Self::Words(words.to_owned().into())
+    }
+}
+
+/// How hurt somebody is, is private too.
+impl fmt::Debug for LedgerValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LedgerValue(…)")
+    }
+}
+
+impl LedgerValue {
+    fn check(&self, line: &LedgerLine) -> Checked {
+        let most = LEDGER_LIMITS.number;
+        let fits = match self {
+            Self::Words(words) => {
+                text(words, LEDGER_LIMITS.value)?;
+                *line != LedgerLine::Clothing
+            }
+            Self::Number(number) => {
+                (1..=most).contains(&number.most) && number.now <= number.most && is_other(line)
+            }
+            Self::Step(step) => (1..=most).contains(&step.by.unsigned_abs()) && is_other(line),
+        };
+        if fits {
+            Ok(())
+        } else {
+            Err(StoryProblem::OutOfRange { part: PART })
+        }
+    }
+}
+
+fn is_other(line: &LedgerLine) -> bool {
+    matches!(line, LedgerLine::Other(_))
+}
+
 impl LedgerChange {
     /// A feeling always is.
     pub fn is_secret(&self) -> bool {
@@ -187,13 +257,8 @@ impl LedgerNotes {
             if change.is_secret() != change.secret {
                 return Err(StoryProblem::OutOfRange { part: PART });
             }
-            match &change.now {
-                Some(_) if change.line == LedgerLine::Clothing => {
-                    Err(StoryProblem::OutOfRange { part: PART })
-                }
-                Some(now) => text(now, LEDGER_LIMITS.value),
-                None => Ok(()),
-            }
+            let mut now = change.now.iter();
+            now.try_for_each(|now| now.check(&change.line))
         })
     }
 }
@@ -209,6 +274,8 @@ impl LedgerSettings {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn other(name: &str) -> LedgerLine {
@@ -219,7 +286,7 @@ mod tests {
         LedgerChange {
             whose: Uuid::nil(),
             line,
-            now: now.map(|now| now.to_owned().into()),
+            now: now.map(LedgerValue::from),
             secret: false,
             by_hand: false,
         }
@@ -305,6 +372,42 @@ mod tests {
             ),
         ] {
             assert_eq!(check(line, now.as_deref()), Err(problem));
+        }
+        let number = |line: LedgerLine, now: serde_json::Value| {
+            let mut change = change(line, None);
+            change.now = Some(serde_json::from_value(now).unwrap());
+            let changes = vec![change];
+            LedgerNotes {
+                read: None,
+                changes,
+            }
+            .check()
+        };
+        let health = || other("Health");
+        for fits in [
+            json!({"now": 0, "most": 9_999}),
+            json!({"now": 50, "most": 50}),
+            json!({"by": -9_999}),
+        ] {
+            assert_eq!(number(health(), fits), Ok(()));
+        }
+        for (line, now) in [
+            (health(), json!({"now": 51, "most": 50})),
+            (health(), json!({"now": 0, "most": 0})),
+            (health(), json!({"now": 0, "most": 10_000})),
+            (health(), json!({"by": 0})),
+            (health(), json!({"by": i32::MIN})),
+            (LedgerLine::Doing, json!({"by": 1})),
+            (
+                LedgerLine::Piece("coat".to_owned().into()),
+                json!({"now": 1, "most": 2}),
+            ),
+        ] {
+            assert_eq!(number(line, now), Err(StoryProblem::OutOfRange { part }));
+        }
+        for unknown in [json!({"by": 1, "MARKER": 2}), json!({"now": 1}), json!(3)] {
+            let refused = serde_json::from_value::<LedgerValue>(unknown).unwrap_err();
+            assert!(!refused.to_string().contains("MARKER"));
         }
         let kept = |how| KeptLine {
             whose: Uuid::nil(),

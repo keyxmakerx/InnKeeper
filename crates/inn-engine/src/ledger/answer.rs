@@ -4,7 +4,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
-use inn_protocol::{LEDGER_LIMITS, LedgerChange, LedgerLine, LedgerNotes, Private, text::is_line};
+use inn_protocol::{
+    LEDGER_LIMITS, LedgerChange, LedgerLine, LedgerNotes, LedgerNumber, LedgerStep, LedgerValue,
+    Private, text::is_line,
+};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -154,8 +157,10 @@ impl Ledger {
             let mut readers = vec![LedgerReader::Narrator];
             readers.extend(there.iter().copied().map(LedgerReader::Character));
             let (mut views, mut secrets) = self.known(whose, &readers, first);
+            let changes = as_steps(changes, &views[0], &secrets);
             for (at, change) in &changes {
                 let message = &self.messages[*at];
+                let key = Key::from(&change.line);
                 if change.now.is_none() {
                     for line in self.ended(whose, &change.line, &views, &secrets) {
                         let mut change = LedgerChange {
@@ -177,7 +182,6 @@ impl Ledger {
                     }
                     continue;
                 }
-                let key = Key::from(&change.line);
                 if views[0].is_full_for(&key) {
                     continue;
                 }
@@ -187,9 +191,9 @@ impl Ledger {
                     if !learns(*reader, message, whose, is_secret) {
                         continue;
                     }
-                    let known = view.get(&key);
-                    is_news |= known.is_none_or(|known| known.now != change.now);
+                    let before = view.get(&key).map(|known| known.now);
                     view.apply(*at, change);
+                    is_news |= before != view.get(&key).map(|known| known.now);
                 }
                 if is_news {
                     useful.entry(*at).or_default().push(LedgerChange {
@@ -218,12 +222,69 @@ impl Ledger {
         }
         let known = views.iter().flat_map(Known::iter);
         let pieces: BTreeMap<&Key, &LedgerLine> = known
-            .filter(|(key, ..)| matches!(key, Key::Piece(_)))
-            .filter(|(key, ..)| !self.is_locked(whose, key) && !secrets.has(key))
-            .map(|(key, _, change)| (key, &change.line))
+            .filter(|(key, _)| matches!(key, Key::Piece(_)))
+            .filter(|(key, _)| !self.is_locked(whose, key) && !secrets.has(key))
+            .map(|(key, entry)| (key, &entry.change.line))
             .collect();
         pieces.into_values().cloned().collect()
     }
+}
+
+/// Turns what was said about numbers into steps, and leaves out what cannot be one.
+fn as_steps(
+    changes: Vec<(usize, LedgerChange)>,
+    truth: &Known,
+    secrets: &Secrets,
+) -> Vec<(usize, LedgerChange)> {
+    let numbers = truth.iter();
+    let mut numbers: BTreeMap<Key, LedgerNumber> = numbers
+        .filter_map(|(key, entry)| Some((key.clone(), entry.number()?)))
+        .collect();
+    let steps = changes.into_iter().filter_map(|(at, mut change)| {
+        let key = Key::from(&change.line);
+        let Some(number) = numbers.get_mut(&key) else {
+            // Only the user begins a number.
+            let is_step = matches!(change.now, Some(LedgerValue::Step(_)));
+            return (!is_step).then_some((at, change));
+        };
+        // Nor does an AI end one. What it was not shown, it cannot set.
+        let by = step_to(change.now.as_ref()?, *number, !secrets.has(&key))?;
+        number.now = number.now.saturating_add_signed(by).min(number.most);
+        change.now = Some(LedgerValue::Step(LedgerStep { by }));
+        Some((at, change))
+    });
+    steps.collect()
+}
+
+/// How much more or less a number becomes. An AI asked for a step can give the
+/// new number instead. None if it is neither, or stays the same.
+fn step_to(now: &LedgerValue, number: LedgerNumber, is_seen: bool) -> Option<i32> {
+    let by = match now {
+        LedgerValue::Step(step) => step.by,
+        LedgerValue::Words(words) if is_seen => {
+            let words = words.expose();
+            let signed = words.starts_with(['+', '-', '\u{2212}']);
+            // "20", "20/50" or "20 of 50".
+            let digits: String = words.chars().take_while(char::is_ascii_digit).collect();
+            let rest = words[digits.len()..].trim_start();
+            if signed {
+                signed_number(words)?
+            } else if rest.is_empty() || rest.starts_with('/') || rest.starts_with("of ") {
+                let now = digits.parse::<u32>().ok()?.min(number.most);
+                now as i32 - number.now as i32
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    let most = LEDGER_LIMITS.number as i32;
+    (by != 0).then_some(by.clamp(-most, most))
+}
+
+/// Such as "-10" or "+5", also with the sign that word processors write.
+fn signed_number(text: &str) -> Option<i32> {
+    text.trim().replace('\u{2212}', "-").parse().ok()
 }
 
 /// The items of the first list of changes. None if there is no such list.
@@ -265,6 +326,22 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
     let whose = who(&as_text(item.get("who")?)?, pending)?;
     let name = one_line(&as_text(item.get("line")?)?, usize::MAX);
     let piece = item.get("piece").and_then(as_text);
+    let by = item.get("by").and_then(as_text);
+    let by = by.and_then(|by| signed_number(&by));
+    if let Some(by) = by {
+        // Whether there is such a number is seen later.
+        let line = LedgerLine::Other(name_of(&name)?);
+        let most = LEDGER_LIMITS.number as i32;
+        let by = by.clamp(-most, most);
+        let change = LedgerChange {
+            whose,
+            line,
+            now: Some(LedgerValue::Step(LedgerStep { by })),
+            secret: item.get("secret").and_then(as_bool).unwrap_or(false),
+            by_hand: false,
+        };
+        return (by != 0).then(|| vec![change]);
+    }
     let now = match item.get("now")? {
         Value::Null => None,
         now => Some(one_line(&as_text(now)?, usize::MAX)),
@@ -273,11 +350,6 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
         let ends = ["", "none", "null", "ended", "nothing"];
         !ends.contains(&words(now).as_str())
     });
-    let named = |text: &str| {
-        let text = one_line(text, usize::MAX);
-        let most = LEDGER_LIMITS.name as usize;
-        is_line(&text, 1, most).then(|| Private::new(text))
-    };
     let most = LEDGER_LIMITS.value as usize;
     if now.as_ref().is_some_and(|now| !is_line(now, 1, most)) {
         return None;
@@ -287,7 +359,7 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
         whose,
         secret,
         line,
-        now: now.map(Private::new),
+        now: now.map(|now| LedgerValue::Words(now.into())),
         by_hand: false,
     };
     let line = match words(&name).as_str() {
@@ -296,20 +368,27 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
         // The page takes it from the messages.
         "place" | "location" | "where" => return None,
         "clothing" | "clothes" | "wearing" => match (piece, &now) {
-            (Some(piece), _) => LedgerLine::Piece(named(&piece)?),
+            (Some(piece), _) => LedgerLine::Piece(name_of(&piece)?),
             (None, None) => LedgerLine::Clothing,
             // "a red dress, boots" without saying which piece.
             (None, Some(all)) => {
                 let pieces = split_commas(all).into_iter();
-                let pieces = pieces.filter_map(|piece| named(&piece));
+                let pieces = pieces.filter_map(|piece| name_of(&piece));
                 let worn = || Some("worn".to_owned());
                 let pieces = pieces.map(|piece| change(LedgerLine::Piece(piece), worn()));
                 return Some(pieces.collect());
             }
         },
-        _ => LedgerLine::Other(named(&name)?),
+        _ => LedgerLine::Other(name_of(&name)?),
     };
     Some(vec![change(line, now)])
+}
+
+/// The name of a line or a piece, if it fits.
+fn name_of(text: &str) -> Option<Private<String>> {
+    let text = one_line(text, usize::MAX);
+    let most = LEDGER_LIMITS.name as usize;
+    is_line(&text, 1, most).then(|| Private::new(text))
 }
 
 /// The person behind a code or a name that only one of them has.

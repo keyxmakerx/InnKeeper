@@ -55,6 +55,17 @@ lines listed as not wanted.
 Write in the language of the messages, but keep the names Doing, Clothing and \
 Feeling.";
 
+/// Added when there is a number in the ledger.
+const NUMBERS: &str = "
+
+Some lines are numbers, such as \"Health: 30 of 50\". For these, give \"by\" \
+in place of \"now\": how much more or less it became, such as
+{\"message\": 3, \"who\": \"p1\", \"line\": \"Health\", \"by\": -10}
+- Judge how much by what happened: a scratch costs little, a deadly blow nearly \
+all. If the messages name the amount, use it.
+- Count each thing once, in the message where it happens.
+- Do not add numbers to the ledger yourself.";
+
 /// Messages to read in one request, by position in the branch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
@@ -170,8 +181,8 @@ impl Ledger {
             return None;
         }
         let count = limits.count;
-        let room = limits.tokens.saturating_sub(count(TASK));
-        let pages = self.pages(&people, &there, due.from, room / 3, count);
+        let room = limits.tokens.saturating_sub(count(TASK) + count(NUMBERS));
+        let (pages, has_numbers) = self.pages(&people, &there, due.from, room / 3, count);
 
         let mut left = room.saturating_sub(count(&pages) + 40);
         let mut story = String::new();
@@ -217,7 +228,7 @@ impl Ledger {
             people,
         });
         Some(LedgerRequest {
-            system: TASK.to_owned(),
+            system: format!("{TASK}{}", if has_numbers { NUMBERS } else { "" }),
             user: format!(
                 "# The ledger before the new messages\n{pages}\n# New messages\n{story}\n\
                  Now answer with the JSON object."
@@ -226,7 +237,8 @@ impl Ledger {
         })
     }
 
-    /// The pages, with only what everyone `there` knows to be so.
+    /// The pages, with only what everyone `there` knows to be so, and whether a
+    /// number is among it.
     fn pages(
         &self,
         people: &[LedgerPerson],
@@ -234,14 +246,15 @@ impl Ledger {
         end: usize,
         mut room: usize,
         count: &dyn Fn(&str) -> usize,
-    ) -> String {
+    ) -> (String, bool) {
         let mut pages = String::new();
+        let mut has_numbers = false;
         for (n, person) in people.iter().enumerate() {
             let whose = person.id;
             let _ = writeln!(pages, "p{} {}", n + 1, one_line(&person.name, LONGEST_NAME));
             let mut readers = vec![LedgerReader::Narrator];
             readers.extend(there.iter().copied().map(LedgerReader::Character));
-            let (views, _) = self.known_ever(whose, &readers, end);
+            let (views, secrets) = self.known_ever(whose, &readers, end);
             let mut lines: Vec<String> = Vec::new();
             let mut removed: Vec<&str> = Vec::new();
             for (key, name) in [
@@ -253,15 +266,18 @@ impl Ledger {
                     removed.push(name);
                 }
             }
-            for (key, _, change) in views[0].iter() {
+            for (key, entry) in views[0].iter() {
                 let all_know = views.iter().all(|view| {
                     let known = view.get(key);
-                    known.is_some_and(|known| known.now == change.now)
+                    known.is_some_and(|known| known.now == entry.now)
                 });
-                let Some(value) = change.now.as_ref().filter(|_| all_know) else {
+                // They see an open number in the new messages, because its owner is
+                // there.
+                let is_seen = entry.number().is_some() && !secrets.has(key);
+                if !all_know && !is_seen {
                     continue;
-                };
-                let name = line_name(&change.line);
+                }
+                let name = line_name(&entry.change.line);
                 // A name can be a secret, so a removed line that not everyone here
                 // knows is not named. If the AI adds it again, it is dropped.
                 if self.is_removed(whose, key) {
@@ -280,7 +296,8 @@ impl Ledger {
                 } else {
                     ""
                 };
-                lines.push(format!("- {kind}{name}: {}{lock}\n", value.expose()));
+                has_numbers |= entry.number().is_some() && lock.is_empty();
+                lines.push(format!("- {kind}{name}: {}{lock}\n", entry.now));
             }
             if !removed.is_empty() {
                 lines.insert(0, format!("- Not wanted: {}\n", removed.join(", ")));
@@ -293,6 +310,6 @@ impl Ledger {
                 }
             }
         }
-        pages
+        (pages, has_numbers)
     }
 }
