@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """compose.director.yaml must hold every line of compose.yaml, in the same order, so
 that people can put one in the place of the other. Docker must understand both, also
-with Maple's helper switched on.
+with Maple's helper switched on. Neither may tell that helper to trust somebody else, or
+hold a key.
 
 usage: check-compose.py [--with-maple FILE]   prints FILE with the helper on
 """
@@ -12,6 +13,7 @@ import sys
 from pathlib import Path
 
 root = Path(__file__).parent.parent
+FORBIDDEN = ["MAPLE_BACKEND_URL", "MAPLE_PCR0_ENVIRONMENT", "MAPLE_API_KEY"]
 
 
 def with_maple(name):
@@ -40,6 +42,11 @@ def check():
     for number, line in enumerate((root / "compose.yaml").read_text().splitlines(), 1):
         if line not in more:  # also moves on behind the line that was found
             sys.exit(f"compose.yaml:{number} is missing in compose.director.yaml: {line}")
+
+    for name in ["compose.yaml", "compose.director.yaml", "compose.build.yaml"]:
+        for setting in FORBIDDEN:
+            if setting in (root / name).read_text():
+                sys.exit(f"{name} must not set {setting}")
 
     director = {"scene-director", "scene-director-model"}
     for name, expected in [

@@ -1,41 +1,61 @@
 #!/usr/bin/env python3
 """Starts Maple's helper the way the compose file does once it is switched on, and
-checks its promises. Maple itself is never asked: a stand-in takes its place that
-cannot prove what it is, so no text may ever reach it.
+checks its promises. Maple itself is never asked: a stand-in takes its place, with a
+certificate that it made itself, so no text may ever reach it.
+
+This does not try how the helper checks Maple's own proof, which comes after the
+certificate. That was only read, in the source of maple-proxy 0.6.0 and maple-sdk
+5.1.0. Never give the stand-in a plain http address on the helper's own machine:
+there the program takes a made-up proof.
 """
 
 import json
 import os
+import socket
+import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SERVICE = "maple-proxy"
 PROJECT = "innkeeper-maple-smoke"
 MARK = "ZQX"  # in everything we send, and nowhere it may turn up
 
-arrived = []
 
+class StandIn:
+    """Counts who connects, and keeps what arrives once they trust it."""
 
-class StandIn(BaseHTTPRequestHandler):
-    def answer(self):
-        body = self.rfile.read(int(self.headers.get("content-length", 0)))
-        arrived.append(f"{self.command} {self.path} {self.headers} {body!r}")
-        said = b'{"message": "I am not Maple"}'
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-length", str(len(said)))
-        self.end_headers()
-        self.wfile.write(said)
+    def __init__(self):
+        self.connected = 0
+        self.arrived = b""
+        with tempfile.TemporaryDirectory() as folder:
+            key, certificate = f"{folder}/key", f"{folder}/certificate"
+            subprocess.run(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                 "-subj", "/CN=host.docker.internal", "-addext", "subjectAltName=DNS:host.docker.internal",
+                 "-keyout", key, "-out", certificate],
+                check=True, capture_output=True,
+            )
+            self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            self.tls.load_cert_chain(certificate, key)
+        self.socket = socket.create_server(("0.0.0.0", 0))
+        self.port = self.socket.getsockname()[1]
+        threading.Thread(target=self.listen, daemon=True).start()
 
-    do_GET = do_POST = answer
-
-    def log_message(self, *_):
-        pass
+    def listen(self):
+        while True:
+            visitor, _ = self.socket.accept()
+            self.connected += 1
+            visitor.settimeout(10)
+            try:
+                with self.tls.wrap_socket(visitor, server_side=True) as trusting:
+                    self.arrived += trusting.recv(65536)
+            except OSError:  # they did not trust it
+                visitor.close()
 
 
 def docker(*args, stdin=None, check=True):
@@ -83,9 +103,17 @@ def check(files):
     allowed = headers.get("access-control-allow-origin")
     expect("no website may read its answers", allowed is None, allowed)
     status, _, answer = ask(url, key=f"{MARK}-key")
-    expect("without Maple's proof it gives up", status == 502, f"{status} {answer}")
-    expect("it had asked for the proof", bool(arrived))
-    expect("nothing of the text or the key went out", MARK not in "".join(arrived), arrived)
+    expect("it gives up at a server with a made-up certificate", status == 502, f"{status} {answer}")
+    expect("it had tried that server", stand_in.connected > 0)
+    expect("and sent it no byte of a request", not stand_in.arrived, stand_in.arrived)
+    trusting = ssl.create_default_context()
+    trusting.check_hostname, trusting.verify_mode = False, ssl.CERT_NONE
+    with socket.create_connection(("127.0.0.1", stand_in.port)) as plain:
+        with trusting.wrap_socket(plain) as visitor:
+            visitor.sendall(MARK.encode())
+            visitor.settimeout(10)
+            visitor.recv(1)  # until the other side is done
+    expect("which would have been noticed", stand_in.arrived == MARK.encode(), stand_in.arrived)
 
     log = docker("logs", box)
     expect("its log holds nothing it read", MARK not in log.stdout + log.stderr, log.stdout)
@@ -99,13 +127,12 @@ switched_on = subprocess.run(
     ["scripts/check-compose.py", "--with-maple", "compose.yaml"],
     check=True, capture_output=True, text=True,
 ).stdout
-stand_in = ThreadingHTTPServer(("0.0.0.0", 0), StandIn)
-threading.Thread(target=stand_in.serve_forever, daemon=True).start()
+stand_in = StandIn()
 target = Path("target")
 target.mkdir(exist_ok=True)
 (target / "maple.yaml").write_text(switched_on)
 (target / "maple-test.yaml").write_text(json.dumps({"services": {SERVICE: {
-    "environment": {"MAPLE_BACKEND_URL": f"http://host.docker.internal:{stand_in.server_port}"},
+    "environment": {"MAPLE_BACKEND_URL": f"https://host.docker.internal:{stand_in.port}"},
     "extra_hosts": ["host.docker.internal:host-gateway"],
 }}}))
 FILES = ["--project-name", PROJECT, "-f", "target/maple.yaml", "-f", "target/maple-test.yaml"]
