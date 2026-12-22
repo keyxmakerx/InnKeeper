@@ -102,6 +102,7 @@ pub(crate) mod testing {
             reader,
             locked: false,
             place: None,
+            shows: None,
         }
     }
 }

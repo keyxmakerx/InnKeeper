@@ -256,6 +256,8 @@ fn open_sections(sections: &[Section]) -> Vec<TogetherSection> {
             reader,
             locked: _,
             place: _,
+            // No AI of theirs writes for anybody.
+            shows: _,
         } = section;
         let is_open = *reader == Reader::Everyone && !text.expose().trim().is_empty();
         is_open.then(|| TogetherSection {
@@ -627,6 +629,8 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
             reader,
             locked: _,
             place: _,
+            // No AI of theirs writes for anybody.
+            shows: _,
         } = section;
         Some(PlayerSection {
             title: seen(title),
@@ -676,6 +680,7 @@ fn section(piece: Uuid, at: usize, title: &Private<String>, text: &Private<Strin
         reader: Reader::Everyone,
         locked: false,
         place: None,
+        shows: None,
     }
 }
 

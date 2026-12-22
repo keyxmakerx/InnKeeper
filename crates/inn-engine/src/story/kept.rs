@@ -94,6 +94,7 @@ impl Kept {
             title: title.into(),
             text: text.into(),
             reader,
+            shows: None,
             locked: false,
             place,
         };

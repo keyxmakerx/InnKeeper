@@ -47,6 +47,7 @@ fn roleplay() -> SavedRoleplay {
             reader: Reader::Everyone,
             locked: false,
             place: None,
+            shows: None,
         }],
         openings: vec![SceneOpening {
             id: id(5),

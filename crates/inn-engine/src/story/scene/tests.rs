@@ -1,6 +1,6 @@
 use inn_protocol::{
     Again, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength, RoleplayGroup,
-    RoleplayMember, RoleplayPersona, ServiceRef, Voice, VoiceSettings, Wordiness,
+    RoleplayMember, RoleplayPersona, ServiceRef, Shows, Voice, VoiceSettings, Wordiness,
 };
 
 use super::super::testing::{id, piece, section};
@@ -1321,4 +1321,53 @@ fn an_event_is_told_where_it_began() {
     holds(&sent(&harbour, Audience::Narrator), &["Storm-Everyone"]);
     story.roleplay = super::super::join(&story.roleplay, None, Some(id(HARBOUR)));
     holds(&sent(&story, Audience::Narrator), &["Storm-Everyone"]);
+}
+
+#[test]
+fn how_strongly_a_trait_shows_is_told_to_whoever_writes_it() {
+    let mut story = story();
+    let as_written = [Audience::Narrator, wren()].map(|voice| sent(&story, voice));
+    let hint = "This is a tendency, not a mood. In most replies it does not show.";
+    for (at, shows) in [Shows::Hint, Shows::Noticeable, Shows::Strong]
+        .into_iter()
+        .enumerate()
+    {
+        story.characters[0].sections[1].shows = Some(shows);
+        for (voice, before) in [Audience::Narrator, wren()].into_iter().zip(&as_written) {
+            let text = sent(&story, voice);
+            assert_eq!(text.contains(hint), at == 0);
+            // The one new line stands right below the text.
+            let (above, below) = text.split_once("Wren-Character.\nThis ").unwrap();
+            let below = below.split_once('\n').unwrap().1;
+            assert_eq!(&format!("{above}Wren-Character.\n{below}"), before);
+        }
+    }
+    story.characters[0].sections[1].shows = Some(Shows::Hint);
+    let mut piece = story.characters[0].clone();
+    piece.voice.as_mut().unwrap().called = "Birdie".to_owned().into();
+    story.characters[0] = piece;
+    holds(
+        &sent(&story, Audience::Narrator),
+        &["Birdie is otherwise ordinary company"],
+    );
+
+    // Not for others, nor before there is a text, nor without a voice.
+    let teodor = Audience::Character(id(2));
+    story.characters[0].sections[0].shows = Some(Shows::Hint);
+    lacks(&sent(&story, teodor), &[hint]);
+    story.characters[0].sections[0].shows = None;
+    story.characters[0].sections[1].text = " ".to_owned().into();
+    lacks(&sent(&story, wren()), &[hint]);
+    story.characters[0].sections = sections("Wren");
+    story.characters[0].sections[1].shows = Some(Shows::Hint);
+    story.characters[0].voice = None;
+    lacks(&sent(&story, Audience::Narrator), &[hint]);
+
+    // Nobody writes for whom the user plays.
+    story.characters[3].voice = Some(Voice::default());
+    story.characters[3].sections = sections("Sam");
+    story.characters[3].sections[1].shows = Some(Shows::Strong);
+    let text = sent(&story, Audience::Narrator);
+    holds(&text, &["Sam-Character"]);
+    lacks(&text, &["This shows often"]);
 }

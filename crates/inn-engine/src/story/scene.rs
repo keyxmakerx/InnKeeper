@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use inn_protocol::{
     Book, BuiltInKind, EventState, EventStep, Importance, KindRef, LedgerRuns, NarratorStyle,
     PersonaKind, Piece, Private, PromptPlace, Reader, RoleplayMember, SavedMessage, SavedRoleplay,
-    Section, Triggers, Usage,
+    Section, Shows, Triggers, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -596,13 +596,33 @@ impl<'a> Telling<'a> {
                 let title = one_line(section.title.expose());
                 let title = if several { title } else { String::new() };
                 let text = section.text.expose().trim();
+                let text = match self.how_it_shows(piece, section) {
+                    Some(line) => format!("{text}\n{line}"),
+                    None => text.to_owned(),
+                };
                 match format!("{title}{secret}").trim() {
-                    "" => text.to_owned(),
+                    "" => text,
                     heading => format!("## {heading}\n{text}"),
                 }
             })
             .collect();
         (!parts.is_empty()).then(|| parts.join("\n"))
+    }
+
+    /// Only for an AI that writes for them, so for no persona. Always the same
+    /// below the same section: near the newest message, small models overdo it.
+    fn how_it_shows(&self, piece: &Piece, section: &Section) -> Option<String> {
+        let mut personas = self.story.roleplay.personas.iter();
+        let writes = self.is_own(piece) || self.voice == Audience::Narrator;
+        if piece.voice.is_none() || !writes || personas.any(|one| one.id == piece.id) {
+            return None;
+        }
+        let line = match section.shows? {
+            Shows::Hint => SHOWS_A_HINT,
+            Shows::Noticeable => SHOWS_NOTICEABLY,
+            Shows::Strong => SHOWS_STRONGLY,
+        };
+        Some(line.replace("{{char}}", called(piece)))
     }
 
     /// Only names, unless the voice may know more.
@@ -1027,6 +1047,15 @@ fn open_sections(piece: &Piece) -> Vec<Open> {
     }
     open
 }
+
+const SHOWS_A_HINT: &str = "This is a tendency, not a mood. In most replies it does \
+not show. When something in the scene brings it out, let it show in something small. \
+{{char}} is otherwise ordinary company, and treats each person by what is between them.";
+const SHOWS_NOTICEABLY: &str = "This is a tendency, not a mood. Let it colour how \
+{{char}} talks and acts now and then, more when something brings it out, and \
+differently with each person.";
+const SHOWS_STRONGLY: &str = "This shows often and clearly. Even so there are quiet \
+moments, and people with whom {{char}} is different.";
 
 /// The name that prompts use.
 fn called(piece: &Piece) -> &str {

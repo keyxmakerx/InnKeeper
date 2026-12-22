@@ -13,6 +13,8 @@ pub struct BuiltInStart {
     pub starts_with: KindStart,
 }
 
+const PERSONALITY: &str = "Personality";
+
 pub fn built_in_kind(kind: BuiltInKind) -> BuiltInStart {
     use Reader::{Character, Everyone, Narrator};
     let (accent, icon, sections): (_, _, &[(&str, Reader)]) = match kind {
@@ -22,7 +24,7 @@ pub fn built_in_kind(kind: BuiltInKind) -> BuiltInStart {
             &[
                 ("Profile", Everyone),
                 ("Appearance", Everyone),
-                ("Personality", Character),
+                (PERSONALITY, Character),
                 ("Secrets", Character),
             ],
         ),
@@ -60,6 +62,7 @@ pub fn built_in_kind(kind: BuiltInKind) -> BuiltInStart {
                 .map(|(title, reader)| SectionStart {
                     title: (*title).to_owned().into(),
                     reader: *reader,
+                    shows: (*title == PERSONALITY).then_some(Shows::Hint),
                 })
                 .collect(),
             usage: Usage {
@@ -108,13 +111,21 @@ pub fn new_piece(kind: KindRef, kinds: &[Kind], new_id: &mut dyn FnMut() -> Uuid
         age: None,
         sections: sections
             .into_iter()
-            .map(|SectionStart { title, reader }| Section {
-                id: new_id(),
-                title,
-                text: Private::default(),
-                reader,
-                locked: false,
-                place: None,
+            .map(|start| {
+                let SectionStart {
+                    title,
+                    reader,
+                    shows,
+                } = start;
+                Section {
+                    id: new_id(),
+                    title,
+                    text: Private::default(),
+                    reader,
+                    locked: false,
+                    place: None,
+                    shows,
+                }
             })
             .collect(),
         importance,
@@ -140,6 +151,8 @@ mod tests {
         let person = new(BuiltInKind::Person);
         assert!(person.voice.is_some() && person.plan.is_none());
         assert_eq!(person.sections.len(), 4);
+        let shows: Vec<_> = person.sections.iter().map(|one| one.shows).collect();
+        assert_eq!(shows, [None, None, Some(Shows::Hint), None]);
         let rule = new(BuiltInKind::Rule);
         assert!(rule.usage.always && rule.voice.is_none());
         assert!(new(BuiltInKind::Event).plan.is_some());
@@ -155,6 +168,7 @@ mod tests {
                 sections: vec![SectionStart {
                     title: "Cost".to_owned().into(),
                     reader: Reader::Narrator,
+                    shows: Some(Shows::Strong),
                 }],
                 ..KindStart::default()
             },
@@ -163,6 +177,7 @@ mod tests {
         let new = new_piece(kind, std::slice::from_ref(&spell), &mut counter());
         assert_eq!(new.importance, Importance::Minor);
         assert_eq!(new.sections[0].reader, Reader::Narrator);
+        assert_eq!(new.sections[0].shows, Some(Shows::Strong));
         assert_eq!(new.kind, kind);
         // The kind was deleted meanwhile.
         let gone = new_piece(kind, &[], &mut counter());
