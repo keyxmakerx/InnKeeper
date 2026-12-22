@@ -479,7 +479,7 @@ goes out of sight pauses too, and does not go on by itself when it is back.
 makes them speak next, once. It wins over the turn order, the `[Next: ...]` line
 and the small director AI described below, and over the ends 2 and 3. It does
 not cut off a reply, and does not go past the number. Tapping again takes it
-back. Tapping one's own portrait pauses after this reply. When nothing is
+back. A "My turn" button pauses after this reply. When nothing is
 running, a tap gives one reply and no more. Where the narrator voices everyone,
 the prompt says whom the reply is about.
 
@@ -707,8 +707,11 @@ background, or off. Shown is the default **[default]**.
 - It is AI text that comes back in every later prompt, so it is untrusted: one
   line of up to 60 characters each, no invisible characters, shown as plain
   text, and placed with the story, never with the instructions.
-- A model is given the stamp of the latest message it may read, so someone off
-  stage is not told where the others went. The instruction to the model says
+- Everyone on stage is given the story's latest stamp, also someone who has just
+  walked in, because they can see where they are. That includes a place the user
+  types, and the field says so. Someone off stage is given the stamp of the
+  latest message they may read, so they are not told where the others went, and a
+  stamp they write themselves is thrown away. The instruction to the model says
   that a stamp must not give away a secret.
 - It is inside the encrypted message, and so are the marks described next.
 
@@ -1016,7 +1019,8 @@ secret.
   use.
 - An unopened share ends after 7 days, or when the sender stops it. Whoever has
   the link first can open it. The screen says so, and that the receiver can pass
-  on what they got.
+  on what they got. It never says who a copy is from, because a link does not
+  prove it.
 
 **What goes along.**
 
