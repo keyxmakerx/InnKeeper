@@ -20,6 +20,7 @@
   import { toast } from "../../src/ui/toasts.svelte.ts";
   import TopFrame from "../../src/ui/TopFrame.svelte";
   import Everyone from "./Everyone.svelte";
+  import Personas from "./Personas.svelte";
   import Pieces from "./Pieces.svelte";
   import StoryShelf from "../../src/ui/StoryShelf.svelte";
   import inn from "./art/inn.webp";
@@ -101,6 +102,7 @@
     {:else if page === "stories"}<Whole />
     {:else if page === "library"}<Pieces />
     {:else if page === "browse"}<Everyone />
+    {:else if page === "personas"}<Personas />
     {:else}
     <div class={["page", tintClass(tint)]}>
       <header>
