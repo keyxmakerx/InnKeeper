@@ -24,6 +24,8 @@ use crate::private_debug;
 /// Far more than a sensible answer holds.
 const LONGEST_ANSWER: usize = 100_000;
 const MOST_ITEMS: usize = 60;
+/// In words. Longer ones that an AI gives are no names.
+const LONGEST_LINE_NAME: usize = 3;
 /// In one message. Leaves room for the changes that the user writes.
 const MOST_NOTED: usize = LEDGER_LIMITS.changes as usize / 2;
 
@@ -148,10 +150,24 @@ impl Ledger {
             let now = self.now(whose);
             let changes: Vec<_> = changes
                 .into_iter()
-                .filter(|(_, change)| {
+                .filter_map(|(at, mut change)| {
                     let key = Key::from(&change.line);
                     let is_held = self.is_locked(whose, &key) && now.has(&key);
-                    !is_held && !self.is_removed(whose, &key)
+                    if is_held || self.is_removed(whose, &key) {
+                        return None;
+                    }
+                    if let LedgerLine::Other(name) = &change.line
+                        && !self.is_users(whose, &key)
+                    {
+                        // A name that long is a piece of the message.
+                        if words(name.expose()).split(' ').count() > LONGEST_LINE_NAME {
+                            return None;
+                        }
+                        if is_over(change.now.as_ref()) {
+                            change.now = None;
+                        }
+                    }
+                    Some((at, change))
                 })
                 .collect();
             let mut readers = vec![LedgerReader::Narrator];
@@ -208,6 +224,15 @@ impl Ledger {
 }
 
 impl Ledger {
+    /// Whether the user ever wrote this line or keeps it in some way.
+    fn is_users(&self, whose: Uuid, key: &Key) -> bool {
+        let is_it = |change: &LedgerChange| {
+            change.by_hand && change.whose == whose && Key::from(&change.line) == *key
+        };
+        let mut notes = self.messages.iter().map(|message| &message.notes);
+        self.is_locked(whose, key) || notes.any(|notes| notes.changes.iter().any(is_it))
+    }
+
     /// The lines that an AI ends with this one. The end of all clothing is the end
     /// of each piece, except those that are locked or that it cannot know of.
     fn ended(
@@ -228,6 +253,18 @@ impl Ledger {
             .collect();
         pieces.into_values().cloned().collect()
     }
+}
+
+/// Whether it says that something such as a wound is no more.
+fn is_over(now: Option<&LedgerValue>) -> bool {
+    const OVER: [&str; 5] = [
+        "healed",
+        "fully healed",
+        "recovered",
+        "fully recovered",
+        "as good as new",
+    ];
+    matches!(now, Some(LedgerValue::Words(now)) if OVER.contains(&words(now.expose()).as_str()))
 }
 
 /// Turns what was said about numbers into steps, and leaves out what cannot be one.
@@ -325,7 +362,16 @@ fn items(answer: &str) -> Option<Vec<Map<String, Value>>> {
 fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange>> {
     let whose = who(&as_text(item.get("who")?)?, pending)?;
     let name = one_line(&as_text(item.get("line")?)?, usize::MAX);
-    let piece = item.get("piece").and_then(as_text);
+    // The request lists a piece as "Clothing, apron".
+    let after = |text: &str| Some(one_line(text.trim_start().strip_prefix(',')?, usize::MAX));
+    let listed = name.get(..8).filter(|start| words(start) == "clothing");
+    let listed = listed.and_then(|_| after(&name[8..]));
+    let name = if listed.is_some() {
+        "Clothing".to_owned()
+    } else {
+        name
+    };
+    let piece = item.get("piece").and_then(as_text).or(listed);
     let by = item.get("by").and_then(as_text);
     let by = by.and_then(|by| signed_number(&by));
     if let Some(by) = by {
@@ -350,6 +396,10 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
         let ends = ["", "none", "null", "ended", "nothing"];
         !ends.contains(&words(now).as_str())
     });
+    let is_copied = |text: &String| pending.copied.contains(&words(text).as_str());
+    if piece.iter().chain(&now).any(is_copied) {
+        return None;
+    }
     let most = LEDGER_LIMITS.value as usize;
     if now.as_ref().is_some_and(|now| !is_line(now, 1, most)) {
         return None;
@@ -391,18 +441,19 @@ fn name_of(text: &str) -> Option<Private<String>> {
     is_line(&text, 1, most).then(|| Private::new(text))
 }
 
-/// The person behind a code or a name that only one of them has.
+/// The person with this name in the request, or with a name that only one of them has.
 fn who(named: &str, pending: &Pending) -> Option<Uuid> {
     let named = words(named);
-    let number = named
-        .strip_prefix('p')
-        .and_then(|n| n.parse::<usize>().ok());
-    if let Some(number) = number {
-        return Some(pending.people.get(number.checked_sub(1)?)?.id);
+    if named.is_empty() {
+        return None;
+    }
+    let mut own = pending.people.iter().zip(&pending.names);
+    if let Some((person, _)) = own.find(|(_, name)| words(name) == named) {
+        return Some(person.id);
     }
     let mut people = pending.people.iter().filter(|person| {
-        let names = std::iter::once(&person.name).chain(&person.other_names);
-        !named.is_empty() && names.into_iter().any(|name| words(name) == named)
+        let mut names = std::iter::once(&person.name).chain(&person.other_names);
+        names.any(|name| words(name) == named)
     });
     let person = people.next()?;
     people.next().is_none().then_some(person.id)
