@@ -5,3 +5,7 @@ web/node_modules
 web/dist
 web/src/wasm
 .env
+backups
+*.secret
+*.db
+compose.override.yaml

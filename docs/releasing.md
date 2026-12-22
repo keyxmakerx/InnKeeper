@@ -1,0 +1,25 @@
+# Releasing
+
+**The first image needs the owner's yes.** From then on, a tag publishes one.
+
+1. In a pull request, set the new version in `Cargo.toml`, run
+   `cargo test -p innkeeper-server --test upgrade -- --ignored`, and commit the
+   file it writes to `server/tests/databases/`. From now on every change is
+   tested against a database of this version. Never change or delete that file,
+   or a migration it was made with.
+2. When it is merged and every check on main has passed, tag that commit:
+   `git tag v0.1.0 COMMIT && git push origin v0.1.0`
+3. `release.yml` checks the tag, builds and tries the image on both kinds of
+   processor, and publishes `ghcr.io/keyxmakerx/innkeeper` with a signature and
+   the list of what is inside.
+4. After the very first one, the owner makes the package public once: on GitHub
+   under Packages, innkeeper, Package settings, Change visibility.
+
+Anyone can check that an image was built here from this code:
+
+```
+gh attestation verify oci://ghcr.io/keyxmakerx/innkeeper:0.1.0 --repo keyxmakerx/InnKeeper
+```
+
+The licences of everything others made are in the image at
+`/usr/share/doc/innkeeper/licences.txt`. `scripts/licences.mjs` writes the list.

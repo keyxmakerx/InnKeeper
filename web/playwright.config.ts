@@ -79,5 +79,17 @@ export default defineConfig({
         INNKEEPER_WEB_DIR: "target/e2e-data-web",
       },
     },
+    {
+      // The same server, with the page of the chat tests.
+      ...server,
+      command: `npm --prefix web exec -- vite build --config web/e2e/chat/vite.config.ts && ${server.command}`,
+      url: "http://localhost:8095/api/health",
+      env: {
+        INNKEEPER_BIND: "127.0.0.1:8095",
+        INNKEEPER_ORIGIN: "http://localhost:8095",
+        INNKEEPER_DATA_DIR: "target/e2e-chat-data",
+        INNKEEPER_WEB_DIR: "target/e2e-chat-web",
+      },
+    },
   ],
 });

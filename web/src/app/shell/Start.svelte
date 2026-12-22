@@ -5,7 +5,9 @@
   import { type Inside, screens } from "./screens";
 
   let inside: Inside = $props();
-  const { stories: Stories, examples: Examples, services } = screens;
+  const { stories: Stories, services } = screens;
+  // An example leads to its beginning.
+  const Examples = screens.begin && screens.examples;
 </script>
 
 <div class="start">
