@@ -30,6 +30,8 @@ export default defineConfig({
   timeout: process.env.CI ? 90_000 : 30_000,
   use: {
     baseURL: "http://localhost:8080",
+    // Nothing waits for a movement to end. A test about movement asks for it.
+    contextOptions: { reducedMotion: "reduce" },
     // Set CHROMIUM_PATH to use a browser that is already installed.
     launchOptions: { executablePath: process.env.CHROMIUM_PATH },
   },

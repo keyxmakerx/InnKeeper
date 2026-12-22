@@ -15,6 +15,8 @@ for (const [path, heading] of [
 
     await page.goto(path);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    // The licence asks for it, also before anybody has signed in.
+    await expect(page.getByRole("link", { name: "Source code" })).toHaveAttribute("href", /^https:/);
     expect(problems).toEqual([]);
   });
 }

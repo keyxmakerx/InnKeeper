@@ -49,6 +49,9 @@ export const examples: Example[] = [
   },
 ];
 
+/** Whom the copies name as the one who made them. */
+export const MADE_BY = "InnKeeper";
+
 export async function readExample(example: Example): Promise<PublicStory> {
   const story = (await example.load()).default as PublicStory;
   checkStory(story, false, 0);
@@ -57,5 +60,5 @@ export async function readExample(example: Example): Promise<PublicStory> {
 
 /** Records for the caller to save. `kinds` are the user's own. */
 export async function copyExample(example: Example, kinds: Kind[]): Promise<Copied> {
-  return copyStory(await readExample(example), "InnKeeper", kinds);
+  return copyStory(await readExample(example), MADE_BY, kinds);
 }

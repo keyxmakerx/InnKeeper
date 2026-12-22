@@ -102,6 +102,9 @@ test("a new server leads to its setup, once", async ({ page }) => {
   await page.getByRole("button", { name: "Begin" }).click();
   await expect(heading(page, "Make your admin account")).toBeFocused();
   await looks("account");
+  await page.getByRole("button", { name: "Bring back a backup" }).click();
+  await expect(heading(page, "Bring back a backup")).toBeFocused();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   const email = "keeper@desk.example";
   const secret = await fillAccount(page, email);
   await expect(heading(page, "The inn is open")).toBeFocused();
@@ -585,8 +588,11 @@ test("an admin makes a backup, and a new server brings it back", async ({ page }
   }
 
   const days = page.getByLabel("Days to keep a copy");
+  // The switch may still say "Saved." for itself.
+  const kept = page.waitForResponse((one) => one.request().method() !== "GET" && one.ok());
   await days.fill("30");
   await days.press("Tab");
+  await kept;
   await expect(page.getByText("Saved.").first()).toBeVisible();
   await page.reload();
   await expect(days).toHaveValue("30");
@@ -800,7 +806,8 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
   await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Read it" }).click();
   await expect(heading(page, "A private share")).toBeFocused();
-  const lines = page.getByRole("list", { name: "Everything in it" });
+  const lines = page.getByRole("list", { name: "What it says" });
+  const all = page.getByRole("list", { name: "Everything in it" });
   await expect(lines.getByText("<img src=x onerror=alert(1)>", { exact: true })).toBeVisible();
   await expect(lines.getByText("back[U+202E]wards")).toBeVisible();
   await expect(lines.getByText("https://elsewhere.example/")).toBeVisible();
@@ -811,6 +818,10 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
   }
   await expect(lines.getByText("Line 449")).toBeVisible();
   await expect(lines.getByText("at the bottom")).toBeVisible();
+  await expect(all).toBeHidden();
+  await page.getByText("Every field, with the settings").click();
+  await expect(all.getByText("What was sent")).toBeVisible();
+  await expect(all.locator("a, img, button")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open picture 41" })).toHaveCount(0);
   await page.getByRole("button", { name: "More pictures" }).click();
   await expect(page.getByRole("button", { name: "Open picture 41" })).toBeVisible();
@@ -826,7 +837,7 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
   expect(elsewhere).toEqual([]);
 
   await page.getByRole("button", { name: "Stop them sharing" }).click();
-  await expect(page.getByText(`${wren.email} cannot send private links now.`)).toBeVisible();
+  await expect(page.getByText(`${wren.email} cannot share anything privately now.`)).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop them sharing" })).toHaveCount(0);
   await expect(as(wren.cookie, "shares", Buffer.alloc(8), { "x-find-hash": "" })).rejects.toThrow();
   await page.getByRole("button", { name: "Close the report" }).click();
@@ -836,8 +847,78 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
 
   await page.getByRole("link", { name: "People" }).click();
   await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
-  await page.getByRole("button", { name: "Allow private links" }).click();
-  await expect(page.getByText(`${wren.email} can send private links again.`)).toBeVisible();
+  await page.getByRole("button", { name: "Allow sharing" }).click();
+  await expect(page.getByText(`${wren.email} can share privately again.`)).toBeVisible();
+});
+
+/** Reported messages, as the server hands them out. Making real ones takes a
+    story with its keys, which `server/tests/together.rs` does. */
+async function pretendMessages(page: Page, account: string) {
+  const [report, first, second] = [randomUUID(), randomUUID(), randomUUID()];
+  const day = Math.floor(Date.now() / 86_400_000) * 86_400;
+  let open = true;
+  await page.route("**/admin/api/together", (route) =>
+    route.fulfill({
+      json: open
+        ? [
+            {
+              report,
+              day,
+              messages: [
+                { id: first, account, stopped: false, sent_day: day, picture: true, picture_left_out: false },
+                { id: second, account: null, stopped: false, sent_day: day, picture: false, picture_left_out: true },
+              ],
+            },
+          ]
+        : [],
+    }),
+  );
+  await page.route("**/admin/api/together/read", (route) =>
+    route.fulfill({
+      json: [
+        { id: first, name: "Wren", text: "<b>Mine.</b>\u202E", written_by: "person", names_another: false, unreadable: false },
+        { id: second, name: null, text: "Rain again.", written_by: "ai_changed", names_another: true, unreadable: true },
+      ],
+    }),
+  );
+  await page.route("**/admin/api/together/picture", (route) =>
+    route.fulfill({ body: Buffer.from(PICTURE, "base64") }),
+  );
+  await page.route("**/admin/api/together/close", (route) => {
+    open = false;
+    return route.fulfill({ status: 204 });
+  });
+}
+
+test("an admin reads reported messages of a shared story and closes them", async ({ page }) => {
+  await setUp(page);
+  const wren = await join(page);
+  const users = (await (await page.request.get("/admin/api/users")).json()) as {
+    id: string;
+    email: string;
+  }[];
+  await pretendMessages(page, users.find(({ email }) => email === wren.email)!.id);
+  await page.getByRole("link", { name: "Reports" }).click();
+  await expect(page.getByText("2 messages")).toBeVisible();
+  await page.getByRole("button", { name: /^Read what was reported/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Read it" }).click();
+  await expect(heading(page, "Messages from a shared story")).toBeFocused();
+  const lines = page.getByRole("list", { name: "Everything in it" });
+  await expect(lines.getByText("<b>Mine.</b>[U+202E]", { exact: true })).toBeVisible();
+  await expect(lines.getByText("Marked as written by the AI and changed by the host.")).toBeVisible();
+  await expect(lines.getByText("It claims to be from another player.")).toBeVisible();
+  await expect(lines.getByText("Someone who has left")).toBeVisible();
+  await expect(lines.getByText("It has none.")).toBeVisible();
+  await expect(lines.getByText("InnKeeper does not make or show such a message")).toBeVisible();
+  await expect(lines.getByText("there was no room to keep it")).toBeVisible();
+  await page.getByRole("button", { name: "Open picture 0" }).click();
+  await expect(page.getByRole("img", { name: "Number 0" })).toBeVisible();
+  await page.getByRole("button", { name: `Stop ${wren.email} sharing` }).click();
+  await expect(page.getByText(`${wren.email} cannot share anything privately now.`)).toBeVisible();
+  await page.getByRole("button", { name: "Close the report" }).click();
+  await page.getByRole("button", { name: "Close and delete" }).click();
+  await expect(heading(page, "Reports")).toBeVisible();
+  await expect(page.getByText("You can never see what people play together")).toBeVisible();
 });
 
 test("an admin raises a published item's level and takes it down", async ({ page, browser }) => {
@@ -851,7 +932,12 @@ test("an admin raises a published item's level and takes it down", async ({ page
   await page.getByRole("button", { name: `Look at ${name}` }).click();
   await expect(heading(page, name)).toBeVisible();
   await expect(page.getByText("Wrong level, or a missing theme (1)")).toBeVisible();
-  await expect(page.getByText("Flour on both sleeves.")).toBeVisible();
+  const texts = page.getByRole("list", { name: "What it says" });
+  await expect(texts.getByText("Flour on both sleeves.")).toBeVisible();
+  await expect(texts.getByText("Looks", { exact: true })).toBeVisible();
+  await expect(texts.getByText("Playable")).toHaveCount(0);
+  await page.getByText("Every field, with the settings").click();
+  await expect(page.getByRole("list", { name: "Everything in it" }).getByText("Playable")).toBeVisible();
   await page.getByRole("button", { name: "Open picture 0" }).click();
   await expect(page.getByRole("img", { name: "Number 0" })).toBeVisible();
 
@@ -938,12 +1024,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
       await reportShare(wren.cookie, (await join(page)).cookie, HOSTILE);
       await reportItem(wren.cookie, (await join(page)).cookie, "Mirelle");
+      await pretendMessages(page, randomUUID());
       await page.getByRole("link", { name: "Reports" }).click();
       await look("Reports", "reports");
       await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
       await look("Reports", "share-question");
       await page.getByRole("button", { name: "Read it" }).click();
       await look("A private share", "share");
+      await page.getByRole("button", { name: "All reports" }).click();
+      await page.getByRole("button", { name: /^Read what was reported/ }).click();
+      await page.getByRole("button", { name: "Read it" }).click();
+      await look("Messages from a shared story", "messages");
       await page.getByRole("button", { name: "All reports" }).click();
       await page.getByRole("button", { name: "Look at Mirelle" }).first().click();
       await look("Mirelle", "item");

@@ -5,7 +5,7 @@
 #[allow(dead_code)]
 mod common;
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 use axum::{Router, body::Body, response::Response};
 use common::{
@@ -18,7 +18,7 @@ use inn_protocol::{ModelPurpose, OfferedModel, ProviderKind, RelayErrorCode, Spe
 use innkeeper_server::relay::usage;
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, Connection, Executor, SqliteConnection, sqlite::SqliteConnectOptions};
-use tokio::sync::mpsc;
+use tokio::{sync::mpsc, time::timeout};
 use tower::ServiceExt;
 
 const OPENAI: ProviderKind = ProviderKind::OpenaiCompatible;
@@ -114,6 +114,25 @@ async fn whatever_is_no_sound_is_a_failure_with_only_a_code() {
 }
 
 #[tokio::test]
+async fn sound_that_nobody_fetches_makes_the_next_wait() {
+    let inn = inn(false).await;
+    let user = &user(&inn).await;
+    let fake = service::start(200, SOUND.into()).await;
+    let model = offer(&inn, &fake.address).await;
+    let ask = || send(&inn, user, speak_body(&model, "Good evening"));
+    let mut waiting = Vec::new();
+    for _ in 0..4 {
+        waiting.push(ask().await);
+    }
+    let fifth = timeout(Duration::from_millis(200), ask()).await;
+    assert!(fifth.is_err(), "all four places are held");
+    waiting.pop();
+    // The fifth hung up, which the server notices a moment later.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(say(&inn, user, &model).await.unwrap(), SOUND.as_bytes());
+}
+
+#[tokio::test]
 async fn one_part_at_a_time_and_hanging_up_makes_room() {
     let inn = inn(false).await;
     let user = &user(&inn).await;
@@ -136,7 +155,7 @@ async fn one_part_at_a_time_and_hanging_up_makes_room() {
         429
     );
     first.abort();
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
     let fake = service::start(200, SOUND.into()).await;
     let model = offer(&inn, &fake.address).await;
     assert!(say(&inn, user, &model).await.is_ok());

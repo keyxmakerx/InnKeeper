@@ -16,8 +16,10 @@
     first?: boolean;
     started: AdminSetupStart;
     make: (admin: FirstAdmin) => Promise<void>;
+    /** The other way to set up a new server. */
+    restore?: () => void;
   };
-  let { first = false, started, make }: Props = $props();
+  let { first = false, started, make, restore }: Props = $props();
   let email = $state("");
   let password = $state("");
   let totp = $state("");
@@ -67,7 +69,10 @@
         required
         bind:value={password}
       />
-      <div class="on"><Button look="main" type="submit">Next</Button></div>
+      <div class="on">
+        <Button look="main" type="submit">Next</Button>
+        {#if restore}<Button onclick={restore}>Bring back a backup</Button>{/if}
+      </div>
     </form>
 {/snippet}
 

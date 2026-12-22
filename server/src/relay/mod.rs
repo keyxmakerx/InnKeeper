@@ -38,7 +38,9 @@ use serde_json::value::RawValue;
 use tokio::{sync::mpsc, task::spawn_blocking};
 use uuid::Uuid;
 
-use crate::{AppState, auth::CurrentUser, error::ApiError, input::Input, uploads::Upload};
+use crate::{
+    AppState, answers::Answers, auth::CurrentUser, error::ApiError, input::Input, uploads::Upload,
+};
 pub use decide::time_director;
 use usage::{Limits, Turn};
 
@@ -167,13 +169,11 @@ async fn decide(
 async fn speak(
     user: CurrentUser,
     State(state): State<AppState>,
+    answers: Answers,
     request: Request,
 ) -> Result<Response, ApiError> {
     let (turn, upload) = receive(&state.relay.speech_limits, user.id, &state, request).await?;
-    let frame = speak::run(state, user.id, turn, upload).await?;
-    // Whatever a service sent, no browser may open it as a page of ours.
-    let kind = [(header::CONTENT_TYPE, "application/octet-stream")];
-    Ok((kind, frame).into_response())
+    speak::run(state, user.id, turn, upload, answers).await
 }
 
 async fn voices(

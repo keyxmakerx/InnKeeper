@@ -15,6 +15,10 @@ email_confirmed: boolean,
  */
 email_reset: boolean, 
 /**
+ * This server can send email. Without that no reset arrives.
+ */
+sends_email: boolean, 
+/**
  * The vault key that new records use.
  */
 vault: string, 

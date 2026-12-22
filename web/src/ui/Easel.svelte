@@ -51,6 +51,7 @@
     class={["canvas", "unlit", "darkroom", { over }]}
     role="group"
     aria-label="Picture"
+    aria-busy={busy}
     ondragover={(event) => {
       event.preventDefault();
       over = true;
@@ -109,11 +110,12 @@
     display: grid;
     overflow: hidden;
     aspect-ratio: 16 / 9.5;
-    border-radius: 6px;
+    border-radius: var(--r-big);
+    box-shadow: var(--low);
   }
   .arch .canvas {
     aspect-ratio: 1 / 1.1;
-    border-radius: 400px 400px 6px 6px;
+    border-radius: 50% 50% var(--r-big) var(--r-big) / 45% 45% var(--r-big) var(--r-big);
   }
   .over {
     outline: 3px dashed var(--acc);
@@ -130,8 +132,24 @@
     height: 100%;
     object-position: 50% 0;
   }
+  .canvas img {
+    animation: fade 0.9s ease-out;
+    transition: opacity 0.6s;
+  }
   .canvas .dim {
     opacity: 0.25;
+  }
+  /* The lamp breathes while a picture is being made. */
+  .canvas[aria-busy="true"] {
+    animation: breathe 1.7s ease-in-out infinite alternate;
+  }
+  @keyframes breathe {
+    from {
+      --lamp: 0.7;
+    }
+    to {
+      --lamp: 2;
+    }
   }
   .under,
   label {
@@ -140,13 +158,6 @@
     align-content: center;
     justify-items: center;
     gap: 12px;
-  }
-  .under :global(button) {
-    border-color: #ffffff90;
-    color: #fff;
-  }
-  .under :global(button:hover) {
-    background: #ffffff26;
   }
   progress {
     width: 60%;
@@ -177,13 +188,14 @@
     gap: 6px;
     min-height: 44px;
     padding: 0 16px;
-    border: 1.5px solid #ffffff90;
     border-radius: var(--r);
-    background: #1a0a10b0;
+    background: var(--knob);
+    box-shadow: var(--low);
     color: #fff;
+    transition: background-color var(--quick);
   }
   label:hover b {
-    background: #1a0a10e6;
+    background: var(--knob-over);
   }
   label span:last-child {
     max-width: 230px;
@@ -213,12 +225,12 @@
     width: 88px;
     height: 54px;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: var(--r-tag);
   }
   .arch li button {
     width: 54px;
     height: 62px;
-    border-radius: 40px 40px 3px 3px;
+    border-radius: 40px 40px 8px 8px;
   }
   li img {
     width: 100%;

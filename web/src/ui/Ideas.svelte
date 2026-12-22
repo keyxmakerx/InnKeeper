@@ -23,6 +23,7 @@
 <style>
   li {
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   button {
     display: flex;
@@ -31,6 +32,7 @@
     width: 100%;
     min-height: 46px;
     padding: 6px 4px;
+    border-radius: var(--r);
     color: var(--acc);
     font-weight: 600;
     line-height: 1.35;

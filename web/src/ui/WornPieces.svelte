@@ -90,6 +90,7 @@
     gap: 8px;
     padding: 8px 0 10px calc(var(--margin, 104px) + 13px);
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   @media (max-width: 640px) {
     .more {
