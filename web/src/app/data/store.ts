@@ -341,6 +341,25 @@ export class Data {
     await this.api.deletePicture(id);
   }
 
+  /**
+   * Deletes the pictures that a saved record no longer uses, also ones that were
+   * left behind when something failed. `used` names all that must stay. When a
+   * conflict is settled, the copy keeps using the pictures of the first record,
+   * so name every picture of the whole chat and not only this message's. At most
+   * 1000.
+   *
+   * One that was uploaded since the record was last saved stays until the next
+   * call. Throws `conflict` if the record waits for someone to pick or has just
+   * changed elsewhere. Calling it again is always fine. Needs a connection.
+   */
+  async keepPictures(record: string, used: string[]): Promise<void> {
+    await this.sync();
+    const { confirmed, pending } = await this.local.find(record);
+    if (!confirmed) throw new ApiError("not_found");
+    if (pending) throw new ApiError("conflict");
+    await this.api.keepPictures({ record, version: confirmed.version, keep: used });
+  }
+
   // Sync
 
   /**

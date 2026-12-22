@@ -5,7 +5,7 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use futures_util::{Stream, TryStreamExt};
-use inn_protocol::{Collection, ErrorCode, Record, RecordPage, RecordWrite};
+use inn_protocol::{Collection, ErrorCode, KeepPictures, Record, RecordPage, RecordWrite};
 use serde::{
     Deserialize,
     de::{IntoDeserializer, value::StrDeserializer},
@@ -280,7 +280,8 @@ impl Store {
         }
         let used = storage::used(&mut tx, self.user).await?;
         let done = sqlx::query(
-            "INSERT INTO blobs (user_id, id, record_id, data) VALUES (?1, ?2, ?3, ?4) \
+            "INSERT INTO blobs (user_id, id, record_id, data, record_version) \
+             SELECT user_id, ?2, id, ?4, version FROM records WHERE user_id = ?1 AND id = ?3 \
              ON CONFLICT DO NOTHING",
         )
         .bind(self.user)
@@ -305,6 +306,39 @@ impl Store {
             .fetch_optional(&self.db)
             .await?
             .ok_or(ApiError(ErrorCode::NotFound))
+    }
+
+    /// Deletes the other pictures of a record, except those that arrived since it
+    /// was last saved: another device may be about to save it with them.
+    pub async fn keep_blobs(&self, pictures: &KeepPictures) -> Result<(), ApiError> {
+        let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
+        let version: u32 =
+            sqlx::query_scalar("SELECT version FROM records WHERE user_id = ?1 AND id = ?2")
+                .bind(self.user)
+                .bind(pictures.record)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(ApiError(ErrorCode::NotFound))?;
+        if version != pictures.version {
+            return Err(ApiError(ErrorCode::Conflict));
+        }
+        let stored: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM blobs WHERE user_id = ?1 AND record_id = ?2 AND record_version < ?3",
+        )
+        .bind(self.user)
+        .bind(pictures.record)
+        .bind(version)
+        .fetch_all(&mut *tx)
+        .await?;
+        for id in stored.iter().filter(|id| !pictures.keep.contains(id)) {
+            sqlx::query("DELETE FROM blobs WHERE user_id = ?1 AND id = ?2")
+                .bind(self.user)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn delete_blob(&self, id: Uuid) -> Result<(), ApiError> {
