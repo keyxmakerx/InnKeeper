@@ -25,13 +25,13 @@
   ];
   const from = (words: string) => [{ message: "m", words }];
   let memories = $state<MemoryView[]>([
-    { id: "a", kind: "person", text: "Tam’s left hand is cut. He says it was the cellar window.", when: "Day 3", knows: ["wren", "ottoline", "tam"], claimed: ["ivo"], sources: from("“It’s nothing,” Tam says, and puts the hand behind his back.") },
-    { id: "b", kind: "person", text: "Wren cannot be lied to while she wears the charm.", when: "Day 1", knows: ["wren", "ivo"], pinned: true, locked: true, held: [{ id: "h", text: "Wren cannot be lied to while she wears the charm, or sleeps." }], sources: from("The charm at her throat glows, once, like a coal being breathed on.") },
-    { id: "c", kind: "person", text: "Mara left the coast because of a letter. She has not said what was in it.", when: "Day 2", knows: ["ivo"], mine: true, sources: from("“A letter,” you say. “It was enough.”") },
-    { id: "d", kind: "relationship", text: "Ivo promised Mara to say nothing about the open door.", when: "Day 2", knows: ["ivo"], pinned: true, sources: from("“You have my silence,” says Ivo. “It is the only thing I own.”") },
-    { id: "e", kind: "relationship", text: "Ottoline trusts Wren again, a little.", when: "Day 3", knows: ["wren", "ottoline"], versions: [{ id: "1", text: "Ottoline does not trust Wren." }, { id: "2", text: "Ottoline trusts Wren again, a little." }], sources: from("She counts the coins once instead of twice.") },
-    { id: "f", kind: "place", text: "The cellar window is broken from the inside.", when: "Day 3", knows: ["tam"], doubtful: true, sources: from("The glass lies out in the snow.") },
-    { id: "g", kind: "item", text: "The brass key opens the room that is not on the plan.", when: "Day 2", knows: ["ivo"], sources: from("The key turns before you have finished deciding.") },
+    { id: "a", kind: "person", title: "Tam’s hand", text: "Tam’s left hand is cut. He says it was the cellar window.", when: "Day 3", knows: ["wren", "ottoline", "tam"], claimed: ["ivo"], sources: from("“It’s nothing,” Tam says, and puts the hand behind his back.") },
+    { id: "b", kind: "person", title: "Wren’s charm", text: "Wren cannot be lied to while she wears the charm.", when: "Day 1", knows: ["wren", "ivo"], pinned: true, locked: true, held: [{ id: "h", text: "Wren cannot be lied to while she wears the charm, or sleeps." }], sources: from("The charm at her throat glows, once, like a coal being breathed on.") },
+    { id: "c", kind: "person", title: "Why Mara left", text: "Mara left the coast because of a letter. She has not said what was in it.", when: "Day 2", knows: ["ivo"], mine: true, sources: from("“A letter,” you say. “It was enough.”") },
+    { id: "d", kind: "relationship", title: "The open door", text: "Ivo promised Mara to say nothing about the open door.", when: "Day 2", knows: ["ivo"], pinned: true, sources: from("“You have my silence,” says Ivo. “It is the only thing I own.”") },
+    { id: "e", kind: "relationship", title: "Ottoline and Wren", text: "Ottoline trusts Wren again, a little.", when: "Day 3", knows: ["wren", "ottoline"], versions: [{ id: "1", text: "Ottoline does not trust Wren." }, { id: "2", text: "Ottoline trusts Wren again, a little." }], sources: from("She counts the coins once instead of twice.") },
+    { id: "f", kind: "place", title: "Cellar window", text: "The cellar window is broken from the inside.", when: "Day 3", knows: ["tam"], doubtful: true, sources: from("The glass lies out in the snow.") },
+    { id: "g", kind: "item", title: "Brass key", text: "The brass key opens the room that is not on the plan.", when: "Day 2", knows: ["ivo"], withheld: true, sources: from("The key turns before you have finished deciding.") },
   ]);
   let who = $state<string>();
   let words = $state("");
@@ -52,7 +52,7 @@
     if (what.type === "remove") {
       memories = memories.filter((one) => one.id !== memory.id);
       toast(what.hide ? "Memory deleted, message hidden" : "Memory deleted");
-    } else if (what.type === "edit") Object.assign(memory, { text: what.text, mine: true });
+    } else if (what.type === "edit") Object.assign(memory, { title: what.title, text: what.text, mine: true });
     else if (what.type === "pin") memory.pinned = what.pinned;
     else if (what.type === "lock") memory.locked = what.locked;
     else if (what.type === "tell") {
@@ -65,7 +65,7 @@
       memory.versions = memory.versions?.map((one) => (one.id === what.version ? { ...one, undone: what.undone } : one));
       memory.text = memory.versions?.findLast(({ undone }) => !undone)?.text ?? memory.text;
     } else if (what.type === "read-again") {
-      memory.doubtful = false;
+      memory.doubtful = memory.withheld = false;
       toast("Read again");
     } else toast("Goes to that message");
   }

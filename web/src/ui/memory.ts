@@ -24,6 +24,8 @@ export type MemoryVersion = {
 export type MemoryView = {
   id: string;
   kind: MemoryKindName;
+  /** A word or two, such as "Silver key". The AI is told it before the text. */
+  title: string;
   text: string;
   /** Story time, such as "Day 3". */
   when?: string;
@@ -37,6 +39,8 @@ export type MemoryView = {
   mine?: boolean;
   /** A message behind it was changed since. */
   doubtful?: boolean;
+  /** A message behind it is hidden or deleted now, so nobody is told it until it is read again. */
+  withheld?: boolean;
   /** Words from the messages it came from. */
   sources?: readonly { message: string; words: string }[];
   /** Oldest first, undone ones included. */
@@ -47,7 +51,7 @@ export type MemoryView = {
 
 /** What the person did to a memory. */
 export type MemoryChange =
-  | { type: "edit"; text: string }
+  | { type: "edit"; title: string; text: string }
   | { type: "pin"; pinned: boolean }
   | { type: "lock"; locked: boolean }
   | { type: "tell"; who: string; knows: boolean }
@@ -60,26 +64,27 @@ export type MemoryChange =
 
 /** What stands under a memory while it is closed. */
 export function memoryLine(memory: MemoryView): string {
-  return [
+  const state = [
     memory.when,
     memory.pinned && "always told",
     memory.mine && "in your words",
     memory.held?.length && "a change waits for you",
     memory.claimed?.length && "somebody may know it too",
-    memory.doubtful && "may be out of date",
+    memory.withheld ? "told to nobody for now" : memory.doubtful && "may be out of date",
   ]
     .filter(Boolean)
     .join(", ")
     .replace(/^./, (first) => first.toUpperCase());
+  return [memory.title, state].filter(Boolean).join(" · ");
 }
 
 export type MemoryFilter = { who?: string | undefined; words?: string };
 
 /** Those that one person knows and that have every word looked for. */
-export function memoriesFor<Memory extends { text: string; knows: readonly string[] }>(memories: readonly Memory[], { who, words = "" }: MemoryFilter): Memory[] {
+export function memoriesFor<Memory extends { title?: string; text: string; knows: readonly string[] }>(memories: readonly Memory[], { who, words = "" }: MemoryFilter): Memory[] {
   const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
-  return memories.filter(({ text, knows }) => {
-    const lower = text.toLowerCase();
+  return memories.filter(({ title = "", text, knows }) => {
+    const lower = `${title} ${text}`.toLowerCase();
     return (who === undefined || knows.includes(who)) && wanted.every((word) => lower.includes(word));
   });
 }

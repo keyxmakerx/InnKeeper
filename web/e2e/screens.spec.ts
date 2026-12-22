@@ -164,6 +164,9 @@ test("a memory is corrected, kept from change, told and undone", async ({ page }
   await words.pressSequentially(" Ever.");
   await expect(page.getByRole("button", { name: /or sleeps\. Ever\..*in your words/ })).toBeVisible();
 
+  await charm.getByRole("textbox", { name: "In a word or two" }).fill("The charm");
+  await expect(page.getByRole("button", { name: /Ever\..*The charm · Day 1/ })).toBeVisible();
+
   // Somebody who was not there is told only after a yes.
   await page.getByRole("button", { name: /^Tam’s left hand/ }).click();
   const hand = line(/^Tam’s left hand/);
@@ -179,6 +182,11 @@ test("a memory is corrected, kept from change, told and undone", async ({ page }
   await page.getByRole("button", { name: /^Bring back: / }).click();
   await expect(page.getByRole("button", { name: /^Ottoline trusts Wren again/ })).toBeVisible();
 
+  const key = line(/^The brass key opens/);
+  await key.getByRole("button", { name: /told to nobody for now/ }).click();
+  await key.getByRole("button", { name: "Read it again" }).click();
+  await expect(key.getByText("Nobody is told this for now")).toHaveCount(0);
+
   await page.getByRole("group", { name: "Who remembers" }).getByRole("button", { name: "Ivo" }).click();
   await expect(page.getByRole("button", { name: /^Ottoline trusts Wren/ })).toHaveCount(0);
 });
@@ -188,7 +196,7 @@ test("a person writes and deletes a memory", async ({ page }) => {
   await page.getByRole("button", { name: "Write one yourself" }).click();
   const sheet = page.getByRole("dialog", { name: "Write a memory" });
   await expect(sheet.getByRole("button", { name: "Remember it" })).toBeDisabled();
-  await sheet.getByRole("textbox").fill("The cat is called Admiral.");
+  await sheet.getByRole("textbox", { name: "What should be remembered" }).fill("The cat is called Admiral.");
   await sheet.getByRole("button", { name: "Tam", exact: true }).click();
   await expectAccessible(page);
   await sheet.getByRole("button", { name: "Remember it" }).click();

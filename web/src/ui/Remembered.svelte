@@ -8,6 +8,7 @@
   import Row from "./Row.svelte";
   import Switch from "./Switch.svelte";
   import TextArea from "./TextArea.svelte";
+  import TextField from "./TextField.svelte";
   import type { Accent } from "./theme";
 
   type Props = {
@@ -42,7 +43,7 @@
 </script>
 
 <!-- One memory: a line that unfolds into everything a person can do to it. -->
-<Row title={memory.text || "Nothing written yet"} line={memoryLine(memory)} icon={memory.pinned ? "pin" : memoryKinds[memory.kind].icon} bind:open>
+<Row title={memory.text || memory.title || "Nothing written yet"} line={memoryLine(memory)} icon={memory.pinned ? "pin" : memoryKinds[memory.kind].icon} bind:open>
   {#snippet end()}{#if !faceless}<KnownBy {people} knows={memory.knows} />{/if}{/snippet}
   <div class="inside" bind:this={inside}>
     {#each memory.held ?? [] as change (change.id)}
@@ -54,9 +55,9 @@
         </span>
       </Notice>
     {/each}
-    {#if memory.doubtful}
-      <Notice look="warning" title="This may be out of date">
-        A message it came from was changed since.
+    {#if memory.withheld || memory.doubtful}
+      <Notice look="warning" title={memory.withheld ? "Nobody is told this for now" : "This may be out of date"}>
+        A message it came from {memory.withheld ? "is hidden or deleted." : "was changed since."}
         <span class="do"><Button small icon="retry" onclick={() => settle({ type: "read-again" })}>Read it again</Button></span>
       </Notice>
     {/if}
@@ -70,7 +71,8 @@
       </Notice>
     {/each}
 
-    <TextArea label="What is remembered" rows={2} bind:value={() => memory.text, (text) => onchange({ type: "edit", text })} />
+    <TextArea label="What is remembered" rows={2} bind:value={() => memory.text, (text) => onchange({ type: "edit", title: memory.title, text })} />
+    <div class="title"><TextField label="In a word or two" hint="The AI reads this first." bind:value={() => memory.title, (title) => onchange({ type: "edit", title, text: memory.text })} /></div>
     {#each memory.sources ?? [] as { message, words } (message)}
       <blockquote>{words}<button type="button" onclick={() => onchange({ type: "open", message })}>Where it happened</button></blockquote>
     {/each}
@@ -126,6 +128,9 @@
   .inside {
     display: grid;
     gap: 16px;
+  }
+  .title {
+    max-width: 340px;
   }
   .do {
     display: flex;
