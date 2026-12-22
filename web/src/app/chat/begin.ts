@@ -53,6 +53,7 @@ export function beginFrom(
     narrator: scene.narrator,
     turns: scene.turns,
     seed: newSeed(),
+    map: { on: true, seed: newSeed(), everyone: false, homes: [] },
     drafted_from_private: scene.drafted_from_private,
   };
   const joining = members.flatMap((id) => cast.get(id) ?? []);

@@ -210,6 +210,42 @@ test("who is told a memory grows only when asked", () => {
   expect(asked(own("a"), own("b"), own("c"))).toEqual(["written"]);
 });
 
+test("what is on a map is told apart by what it is about", () => {
+  const home = (place: string) => ({ homes: [{ who: "mara", place }] });
+  const moved = compare(home("loose:inn"), home("loose:mill"), home("loose:inn"));
+  expect(moved).toMatchObject({ joined: home("loose:mill"), clashes: [] });
+  // Both moved the same person: asked, and never in the list twice.
+  const both = compare(home("loose:inn"), home("loose:mill"), home("loose:cave"));
+  expect(both.clashes).toHaveLength(1);
+  expect(settle(both, { [both.clashes[0]!.id]: "there" })).toEqual(home("loose:cave"));
+
+  const way = (from: string, to: string, gone: boolean) => ({ ways: [{ from, to, bends: [], gone }] });
+  const ways = compare(way("a", "b", false), way("a", "b", true), way("a", "b", false));
+  expect(ways.joined).toEqual(way("a", "b", true));
+  const spot = (place: string, x: number) => ({ place, at: [x, 1], floor: "0" });
+  const spots = compare(
+    { spots: [spot("a", 1), spot("b", 1)] },
+    { spots: [spot("a", 2), spot("b", 1)] },
+    { spots: [spot("a", 1), spot("b", 1), spot("c", 1)] },
+  );
+  expect(spots).toMatchObject({ joined: { spots: [spot("a", 2), spot("b", 1), spot("c", 1)] }, clashes: [] });
+  // Cells of the one side in the box of the other would be somebody else's lake.
+  const mask = (left: number, cells: string) => ({
+    shapes: [{ id: "1", mask: { grid: 128, left, top: 0, wide: 6, high: 1, cells } }],
+  });
+  const painted = compare(mask(0, "B"), mask(5, "B"), mask(0, "C"));
+  expect(painted.clashes).toHaveLength(1);
+  expect(painted.joined).toEqual(mask(5, "B"));
+  // The same for things that a brush laid, and the mix that they name by number.
+  const sown = (kinds: string[], laid: string) => ({
+    sown: [{ id: "1", mix: kinds.map((thing) => ({ thing })), laid }],
+  });
+  const fir = sown(["leafy_tree"], "A");
+  const sowed = compare(fir, sown(["rock", "leafy_tree"], "B"), sown(["leafy_tree"], "C"));
+  expect(sowed.clashes).toHaveLength(1);
+  expect(sowed.joined).toEqual(sown(["rock", "leafy_tree"], "B"));
+});
+
 test("somebody has decided about every field that could say who reads", () => {
   const folder = join(import.meta.dirname, "../../../protocol");
   const known = new Set([...Object.keys(GUARDS), ...WHOLE.flat(), ...HARMLESS]);
@@ -224,7 +260,7 @@ test("somebody has decided about every field that could say who reads", () => {
       if (!known.has(field!)) open.push(`${type}.${field}`);
     }
   };
-  ["Piece", "Book", "Kind", "Scene", "SavedRoleplay", "SavedMessage"].forEach(look);
+  ["Piece", "Book", "Kind", "Scene", "SavedRoleplay", "SavedMessage", "StoryMap"].forEach(look);
   // Failed? Put it into GUARDS if it decides who may read something, or below.
   expect(open).toEqual([]);
   expect(seen.size).toBeGreaterThan(50);
@@ -236,4 +272,6 @@ const HARMLESS = [
   "links", "locked", "marks", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat", "skips_imported",
   "stage", "standing", "stop", "tags", "voice", "watched", "when_it_fits", "when_linked",
   "whole_words",
+  // Of a map: how things look, and what the persona still has to know first.
+  "floors", "gone", "line", "main", "many", "upright",
 ];
