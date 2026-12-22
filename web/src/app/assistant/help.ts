@@ -16,7 +16,7 @@ export const TOPICS = {
   events:
     "An event starts by hand, after some messages, on trigger words, by chance or after another event. While it runs, the narrator is told its text. If there is no narrator, a section that only the narrator may read goes to nobody.",
   ledger:
-    "The Ledger is a page for each character with what is true right now: what they do, what they wear, how they feel. It fills in by itself. The person can correct, lock and remove lines.",
+    "The Ledger is a page for each character with what is true right now: what they do, what they wear, how they feel. It fills in by itself. The person can correct, lock and remove lines, and add their own, also one that counts a number such as health. “Outfits” keeps what somebody wears under a name, to put on again later.",
   memory:
     "While a story is played, an AI writes down by itself what matters later. “What is remembered” on the page where it is played shows that, and who knows it: a character is told only what happened while they were there. This is not a promise, and a small AI may miss that something is secret. The person can write, change, pin and delete memories, or switch it off.",
   collection:
@@ -32,7 +32,7 @@ export const TOPICS = {
   privacy:
     "What the person writes is locked in their browser. Whoever runs this InnKeeper cannot read it in the database. An AI service reads what it is sent, because it has to answer. A model that is offered by this InnKeeper gets its requests through the server, which passes them on and does not store them. Only the password, a passkey or the recovery code opens the stories. Whoever loses all of them cannot open them again, and nobody can help.",
   security:
-    "“Security” is a page of the settings. It has the password, passkeys, a new recovery code, codes from a phone, where the person is signed in, and “Delete my account”. A password can be reset by email only if that was switched on there before. It brings back the account, but the stories stay locked until the old password, a passkey or the recovery code opens them. “Save everything to a file” makes a locked copy of all that the person has, and brings one back.",
+    "“Security” is a page of the settings. It has the password, passkeys, a new recovery code, codes from a phone, where the person is signed in, and “Delete my account”. A password can be reset by email if the address was confirmed, unless the person switches that off there. That brings back the account, but the stories stay locked until the old password, a passkey or the recovery code opens them. “Save everything to a file” makes a locked copy of all that the person has, and brings one back. A copy opens with the password or recovery code of the day it was made, also after they were changed.",
   assistant: `${NAME} finds the person's things and what others published, explains the app and writes drafts of characters, scenes and lore, or of changes to them. The person keeps, changes or throws away each part, and nothing is saved before that. It cannot publish, delete, spend money, or change passwords, keys or AI services. The conversation is not saved: it is gone when the page closes or locks.`,
 } as const;
 
