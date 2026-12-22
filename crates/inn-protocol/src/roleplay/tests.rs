@@ -97,6 +97,7 @@ fn roleplay() -> SavedRoleplay {
         turns: Turns::default(),
         talk: Talk::default(),
         ledger: LedgerSettings {
+            seen: Some(id(1)),
             runs: LedgerRuns::OnRequest,
             kept: vec![KeptLine {
                 whose: id(10),

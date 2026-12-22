@@ -1,0 +1,160 @@
+//! The Ledger: what is true of each character right now, who knows it, and what
+//! of it belongs in the next prompt.
+//!
+//! This module writes the request to the AI and reads the answer. It never calls
+//! a model. The app keeps one [`Ledger`] for the open roleplay and tells it the
+//! messages of the branch on screen. After a round:
+//!
+//! 1. [`Ledger::due`] says which messages should be read, if any.
+//! 2. [`Ledger::ask`] writes the request. The app sends it.
+//! 3. [`Ledger::answer`] gives the changes to store in those messages, or changes
+//!    nothing and says why.
+//! 4. Back to 1, until nothing is due.
+//!
+//! [`Ledger::tell`] writes the lines for a prompt.
+//!
+//! A page is worked out from the messages each time, so going back or switching
+//! branch takes changes back.
+//!
+//! # Secrets
+//!
+//! A reader learns a change only from a message that they were there for, and
+//! nobody but the narrator learns one that is secret. A line that was secret once
+//! stays so until the user opens it, also when it ends, because its name can be
+//! the secret. Hidden and out of character messages count for nothing. A request holds only
+//! messages at which the same people were present, and of the pages only what
+//! all of them know, so the answer cannot pass on anything else.
+
+mod answer;
+mod page;
+mod request;
+mod tell;
+
+#[cfg(test)]
+mod tests;
+
+use inn_protocol::{Importance, LedgerNotes, LedgerSettings, Stamp};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+pub use answer::{LedgerError, Noted};
+pub use page::{LedgerFresh, LedgerPage, LedgerReader, PageLine};
+pub use request::{LedgerDue, LedgerRequest};
+
+use crate::memory::text::{one_line, without_asides};
+use crate::{Present, private_debug};
+use request::Pending;
+
+/// A character or the persona, as they may be named to an AI.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct LedgerPerson {
+    pub id: Uuid,
+    pub name: String,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub other_names: Vec<String>,
+    /// As set for this roleplay.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub importance: Importance,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct LedgerMessage {
+    pub id: Uuid,
+    pub revision: u32,
+    /// None for the narrator.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub speaker: Option<Uuid>,
+    pub text: String,
+    /// An AI wrote it. What stands in `((double brackets))` in a message of the
+    /// user's is out of character and left out. In a reply it is ordinary text.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub by_ai: bool,
+    /// Also for a deleted one, whose text is empty. It is never sent and changes nothing.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub hidden: bool,
+    /// The same goes for this one.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub out_of_character: bool,
+    pub present: Present,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub stamp: Option<Stamp>,
+    /// As stored in the message.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub notes: LedgerNotes,
+}
+
+private_debug!(LedgerPerson, LedgerMessage, Ledger);
+
+impl LedgerMessage {
+    fn is_story(&self) -> bool {
+        !self.hidden && !self.out_of_character && !self.text.trim().is_empty()
+    }
+
+    /// What an AI may read of it, on one line.
+    fn story(&self) -> Option<String> {
+        let mut text = one_line(&self.text, usize::MAX);
+        if !self.by_ai {
+            text = without_asides(&text);
+        }
+        (self.is_story() && !text.is_empty()).then_some(text)
+    }
+
+    fn was_there(&self, who: Uuid) -> bool {
+        self.speaker == Some(who)
+            || match &self.present {
+                Present::Known(ids) => ids.contains(&who),
+                Present::Unknown => true,
+            }
+    }
+
+    /// Everyone who was there, in a fixed order. None if that is not known.
+    fn witnesses(&self) -> Option<Vec<Uuid>> {
+        let Present::Known(ids) = &self.present else {
+            return None;
+        };
+        let mut ids: Vec<Uuid> = ids.iter().copied().chain(self.speaker).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        Some(ids)
+    }
+}
+
+/// The pages of one open roleplay.
+#[derive(Default)]
+pub struct Ledger {
+    settings: LedgerSettings,
+    messages: Vec<LedgerMessage>,
+    /// The request that is out. It never leaves here.
+    waiting: Option<Pending>,
+}
+
+impl Ledger {
+    pub fn new(settings: LedgerSettings) -> Self {
+        Self {
+            settings,
+            ..Self::default()
+        }
+    }
+
+    pub fn set_settings(&mut self, settings: LedgerSettings) {
+        self.settings = settings;
+    }
+
+    /// Replaces everything from position `from` in the branch on. Call it when a
+    /// message is added, edited, hidden or deleted, and when the branch changes.
+    pub fn set_chat(&mut self, from: usize, messages: Vec<LedgerMessage>) {
+        self.messages.truncate(from);
+        self.messages.extend(messages);
+    }
+}

@@ -15,8 +15,8 @@ whose: string, line: LedgerLine,
 now: string | null, 
 /**
  * Only they themselves and the narrator know it, whoever else was there.
- * Always so for a feeling. Never left out of the data, or everyone who was
- * there would be told.
+ * Never left out of the data, or everyone who was there would be told. Read
+ * it with [`is_secret`](Self::is_secret).
  */
 secret: boolean, 
 /**

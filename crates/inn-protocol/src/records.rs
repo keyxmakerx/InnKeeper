@@ -13,22 +13,31 @@ pub enum Collection {
     Message,
     Persona,
     Lorebook,
+    /// One piece of a lorebook, which is always its parent.
+    Lore,
     Preset,
     /// A user's own AI service, including its address and key.
     Provider,
     Settings,
     Memory,
+    Scene,
+    /// A kind of piece that the user made.
+    Kind,
 }
 
 impl Collection {
-    /// Whether a record of this kind may sit below one of the other kind.
-    pub fn fits_below(self, parent: Self) -> bool {
-        matches!((self, parent), (Self::Message | Self::Memory, Self::Chat))
+    /// Whether a record of this kind may sit below `parent`, or on its own.
+    pub fn fits_below(self, parent: Option<Self>) -> bool {
+        match self {
+            Self::Message | Self::Memory => matches!(parent, None | Some(Self::Chat)),
+            Self::Lore => parent == Some(Self::Lorebook),
+            _ => parent.is_none(),
+        }
     }
 
     /// Whether records of this kind may have a parent at all.
     pub fn can_have_parent(self) -> bool {
-        self.fits_below(Self::Chat)
+        matches!(self, Self::Message | Self::Memory | Self::Lore)
     }
 }
 

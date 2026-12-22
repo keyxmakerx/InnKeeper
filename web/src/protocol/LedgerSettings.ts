@@ -9,4 +9,9 @@ export type LedgerSettings = { runs: LedgerRuns,
 /**
  * Each line of a character once at the most.
  */
-kept: Array<KeptLine>, };
+kept: Array<KeptLine>, 
+/**
+ * How far the story was when the user last closed the Ledger: the id of a
+ * message. What changed after it is marked. None marks nothing.
+ */
+seen: string | null, };

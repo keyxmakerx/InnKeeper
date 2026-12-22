@@ -232,7 +232,7 @@ fn clean(stamp: &Stamp) -> Option<Stamp> {
 }
 
 /// "Day 3, evening, The bakery", or a beginning and an end.
-pub(super) fn when_and_where(stamps: &[Stamp]) -> String {
+pub(crate) fn when_and_where(stamps: &[Stamp]) -> String {
     let one = |stamp: &Stamp| {
         let parts = [stamp.time.expose().as_str(), stamp.place.expose().as_str()];
         let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
@@ -533,7 +533,7 @@ fn kind_name(kind: Kind) -> &'static str {
 }
 
 /// Cuts the middle out until the text fits.
-fn shorten(text: &str, room: usize, count: &dyn Fn(&str) -> usize) -> String {
+pub(crate) fn shorten(text: &str, room: usize, count: &dyn Fn(&str) -> usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut keep = chars.len();
     loop {
