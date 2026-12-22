@@ -9,6 +9,8 @@ export type Speaker = {
   accent?: Accent;
   src?: string;
   model?: string;
+  /** Another person who plays them, in a story of several people. They have no model. */
+  player?: string;
 };
 
 /** Answers what is said out of character. Nobody in the story, so it has no portrait and nobody's name. */

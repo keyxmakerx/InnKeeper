@@ -9,6 +9,9 @@ test("every address leads to its own screen", () => {
   expect(screenAt(address.begin(story))).toEqual({ name: "begin", scene: story });
   expect(screenAt(address.play(story))).toEqual({ name: "play", story });
   expect(screenAt(address.write(story))).toEqual({ name: "write", story });
+  expect(screenAt(address.write(story, story))).toEqual({ name: "write", story, piece: story });
+  expect(screenAt(`${address.write(story)}/Greywether`)).toEqual({ name: "missing" });
+  expect(screenAt(address.map(story))).toEqual({ name: "map", story });
   expect(screenAt(address.collection)).toEqual({ name: "collection" });
   expect(screenAt(address.change(story))).toEqual({ name: "change", thing: story });
   expect(screenAt(address.share("story", story))).toEqual({ name: "share", what: "story", id: story });

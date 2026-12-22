@@ -12,6 +12,7 @@
   import { onMount } from "svelte";
   import Brand from "../../ui/Brand.svelte";
   import SceneShow from "../../ui/SceneShow.svelte";
+  import SourceLink from "../../ui/SourceLink.svelte";
 
   let { title, children }: { title: string; children: Snippet } = $props();
   let heading: HTMLElement;
@@ -36,6 +37,7 @@
   <main>
     <h1 bind:this={heading} tabindex="-1">{title}</h1>
     {@render children()}
+    <SourceLink />
   </main>
 </div>
 

@@ -64,8 +64,9 @@
   }
   article {
     padding: 14px 16px;
-    border-radius: 8px;
+    border-radius: var(--r-big);
     background: var(--panel);
+    box-shadow: var(--low);
   }
   article + article {
     margin-top: 10px;

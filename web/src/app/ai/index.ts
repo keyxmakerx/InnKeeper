@@ -16,14 +16,26 @@ import { AiError } from "./problem";
 import type { OwnService } from "./service";
 import type { Chat, Readers, ReplyEvent } from "./stream";
 
-export { listGlobalModels } from "./global";
-export { keepsRecord, listOwnModels, type ModelInfo } from "./own";
+export { limitsUsed, listGlobalModels } from "./global";
+export { askUsage, keepsRecord, listOwnModels, type ModelInfo } from "./own";
 export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
-export { isLocal, type OwnService, PRESETS, type Preset } from "./service";
+export { isLocal, type OwnService, PRESETS, type Preset, staysHere } from "./service";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
 
 /** A service of the user's own, or a model the admin offers. */
 export type Target = { own: OwnService } | { global: OfferedModel };
+
+const listeners = new Set<(target: Target) => void>();
+
+/** Tells whenever a service has answered. Stop it with the function it gives. */
+export function onUse(listener: (target: Target) => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+function answered(target: Target): void {
+  for (const listener of listeners) listener(target);
+}
 
 /**
  * Asks for a reply. This, `decide` and `makePicture` are the only ways to send
@@ -31,15 +43,25 @@ export type Target = { own: OwnService } | { global: OfferedModel };
  * nothing and throws `not_agreed` unless `readers`, the list kept with the
  * roleplay, has the target's `readerOf`.
  */
-export function stream(
+export async function* stream(
   target: Target,
-  chat: Chat,
+  { isBackground, ...chat }: Chat,
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
-  return "own" in target
-    ? streamOwn(target.own, chat, readers, signal)
-    : streamGlobal(target.global, chat, readers, signal);
+  if (isBackground && (await accepts(target)).low_saves) {
+    chat.params = { ...chat.params, reasoning_effort: "low" };
+  }
+  let first = true;
+  const events =
+    "own" in target
+      ? streamOwn(target.own, chat, readers, signal)
+      : streamGlobal(target.global, chat, readers, signal);
+  for await (const event of events) {
+    if (first) answered(target);
+    first = false;
+    yield event;
+  }
 }
 
 /**
@@ -60,6 +82,7 @@ export async function decide(
     ? decideOwn(target.own, state, questions, readers, signal)
     : decideGlobal(target.global, state, questions, readers, signal));
   if (decided.type === "failed") throw new AiError(decided.code);
+  answered(target);
   return decided.answers;
 }
 
@@ -79,6 +102,7 @@ export async function makePicture(
   const file = await ("own" in target
     ? pictureOwn(target.own, picture, readers, anyway, signal)
     : pictureGlobal(target.global, picture, readers, signal));
+  answered(target);
   return new Blob([file as Uint8Array<ArrayBuffer>], { type: TYPES[file[0]!] ?? "" });
 }
 

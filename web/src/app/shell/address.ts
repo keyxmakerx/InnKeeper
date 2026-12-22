@@ -7,8 +7,12 @@
 export type Screen =
   | { name: "start" }
   | { name: "begin"; scene: string }
+  /** A chat from another program becomes a story. */
+  | { name: "bring" }
   | { name: "play"; story: string }
-  | { name: "write"; story: string }
+  /** With an id, that entry of the story is open. */
+  | { name: "write"; story: string; piece?: string }
+  | { name: "map"; story: string }
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
@@ -33,8 +37,10 @@ export type LibraryPage =
 export const address = {
   start: "#/",
   begin: (scene: string) => `#/begin/${scene}`,
+  bring: "#/bring",
   play: (story: string) => `#/story/${story}`,
-  write: (story: string) => `#/story/${story}/write`,
+  write: (story: string, piece?: string) => `#/story/${story}/write${piece ? `/${piece}` : ""}`,
+  map: (story: string) => `#/story/${story}/map`,
   changed: "#/changed",
   collection: "#/collection",
   change: (thing: string) => `#/collection/${thing}/change`,
@@ -57,6 +63,7 @@ const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export function screenAt(hash: string): Screen {
   if (hash === "" || hash === "#" || hash === address.start) return { name: "start" };
+  if (hash === address.bring) return { name: "bring" };
   if (hash === address.changed) return { name: "changed" };
   if (hash === address.collection) return { name: "collection" };
   if (hash === address.services) return { name: "services" };
@@ -69,11 +76,16 @@ export function screenAt(hash: string): Screen {
   if (start === "#" && kind === "share" && what && page && ID.test(page) && more.length === 0) {
     return { name: "share", what, id: page };
   }
+  const [piece] = more;
+  if (start === "#" && kind === "story" && page === "write" && id && ID.test(id)) {
+    if (piece && ID.test(piece) && more.length === 1) return { name: "write", story: id, piece };
+  }
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };
     if (kind === "story" && page === undefined) return { name: "play", story: id };
     if (kind === "collection" && page === "change") return { name: "change", thing: id };
     if (kind === "story" && page === "write") return { name: "write", story: id };
+    if (kind === "story" && page === "map") return { name: "map", story: id };
   }
   return { name: "missing" };
 }

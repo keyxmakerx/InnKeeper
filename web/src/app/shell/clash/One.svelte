@@ -21,7 +21,7 @@
   import type { Conflict, Data } from "../../data";
   import { type Clash, type Compared, type Picked, same, settle } from "./compare";
   import { together, type Whole } from "./conflicts.svelte";
-  import { canKeepBoth, nameOf, type Names, valueText } from "./words";
+  import { canKeepBoth, nameOf, nameOnMap, type Names, valueText } from "./words";
 
   type Props = {
     data: Data;
@@ -38,6 +38,16 @@
 
   const { mine, theirs, orphaned } = $derived(conflict);
   const compared = $derived(before?.compared ?? together(conflict));
+  const isMap = $derived((mine ?? theirs)?.collection === "map");
+  /** What is chosen together: on a map, everything of one kind. */
+  const groups = $derived.by(() => {
+    const all = new Map<string, Clash[]>();
+    for (const clash of compared?.clashes ?? []) {
+      const key = isMap ? nameOnMap(clash) : clash.id;
+      all.set(key, [...(all.get(key) ?? []), clash]);
+    }
+    return [...all.values()];
+  });
   // A change that arrives while someone chooses may ask about other words. What
   // was chosen counts only for the words it was chosen from.
   type Chosen = { pick: Picked; clash: Clash };
@@ -52,9 +62,9 @@
   });
   function pickedOf(next: Settled["picks"] = {}): Record<string, Chosen | undefined> {
     const all: Record<string, Chosen | undefined> = {};
-    for (const clash of compared?.clashes ?? []) {
-      const pick = next[clash.id];
-      if (pick) all[clash.id] = { pick, clash };
+    for (const group of groups) {
+      const pick = next[group[0]!.id];
+      if (pick) for (const clash of group) all[clash.id] = { pick, clash };
     }
     return all;
   }
@@ -63,15 +73,22 @@
   let book = $state("");
 
   const matters = $derived(
-    (compared?.clashes ?? []).map((clash) => ({
-      id: clash.id,
-      name: nameOf(clash, compared?.joined, names),
-      here: valueText(clash.here, names, clash.path.at(-1)),
-      there: valueText(clash.there, names, clash.path.at(-1)),
-      both: canKeepBoth(clash),
-    })),
+    groups.map((group) => {
+      const clash = group[0]!;
+      const { id, path } = clash;
+      if (isMap) {
+        return { id, name: nameOnMap(clash), here: "As it is here", there: "As it is there", both: false };
+      }
+      return {
+        id,
+        name: nameOf(clash, compared?.joined, names),
+        here: valueText(clash.here, names, path.at(-1)),
+        there: valueText(clash.there, names, path.at(-1)),
+        both: canKeepBoth(clash),
+      };
+    }),
   );
-  const left = $derived(matters.filter(({ id }) => !picks[id]).length);
+  const left = $derived(groups.filter((group) => group.some(({ id }) => !picks[id])).length);
   const newer = $derived(mine?.state === "newer" || theirs?.state === "newer");
   const sides = {
     here: { title: "On this device", when: "waiting to be sent" },

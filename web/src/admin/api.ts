@@ -28,12 +28,15 @@ import type { MailTest } from "../protocol/MailTest";
 import type { NewInvite } from "../protocol/NewInvite";
 import type { PasskeyAdded } from "../protocol/PasskeyAdded";
 import type { PasskeyStart } from "../protocol/PasskeyStart";
+import type { ReportedContent } from "../protocol/ReportedContent";
+import type { ReportedMessages } from "../protocol/ReportedMessages";
 import type { ReportedShare } from "../protocol/ReportedShare";
 import type { RestoreCode } from "../protocol/RestoreCode";
 import type { RestoreState } from "../protocol/RestoreState";
 import type { SaveMailSettings } from "../protocol/SaveMailSettings";
 import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
+import type { ServiceMeter } from "../protocol/ServiceMeter";
 import type { SetAllowance } from "../protocol/SetAllowance";
 import type { SetupBegun } from "../protocol/SetupBegun";
 import type { SetupState } from "../protocol/SetupState";
@@ -257,6 +260,12 @@ export const reportedShares = () => read<ReportedShare[]>("shares");
 export const readShare = (id: string) => fetchBytes("shares/read", { id });
 export const closeShare = (id: string) => tell("shares/close", { id });
 
+/** Messages from stories that several people play. */
+export const reportedMessages = () => read<ReportedMessages[]>("together");
+export const readMessages = (id: string) => send<ReportedContent[]>("together/read", { id });
+export const messagePicture = (id: string) => fetchBytes("together/picture", { id });
+export const closeMessages = (id: string) => tell("together/close", { id });
+
 export const mail = () => read<MailSetup>("mail/settings");
 export const saveMail = (settings: SaveMailSettings) => tell("mail/save", settings);
 export const removeMail = () => tell("mail/remove");
@@ -267,6 +276,8 @@ export const services = () => read<ServiceInfo[]>("services");
 export const addService = (service: AddService) => send<ServiceId>("services", service);
 export const changeService = (change: ChangeService) => tell("services/change", change);
 export const removeService = (id: string) => tell("services/remove", { id });
+/** What the service says about the account that pays for it. */
+export const serviceMeter = (id: string) => send<ServiceMeter>("services/usage", { id });
 /** Asks the service itself, so this can take up to 20 seconds. */
 export const availableModels = (id: string) => send<AvailableModels>("services/available", { id });
 /** Finds the places in a workflow for ComfyUI, or gives nothing if it is none. */

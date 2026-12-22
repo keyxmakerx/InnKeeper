@@ -125,7 +125,7 @@ export interface Written {
 }
 
 /** A name that every system takes. */
-const fileName = (name: string, end: string) =>
+export const fileName = (name: string, end: string) =>
   `${name.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 80) || "export"}.${end}`;
 
 /** The same without some sections, as a copy to write into a file. */

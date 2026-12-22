@@ -3,8 +3,8 @@
   display: block;
   width: 100%;
   min-height: 44px;
-  padding: 0 12px;
-  border: 1.5px solid var(--edge);
+  padding: 0 14px;
+  border: 1px solid var(--edge);
   border-radius: var(--r);
   background: var(--field);
   color: var(--ink);
@@ -14,8 +14,9 @@
 }
 .control:focus-visible {
   border-color: var(--acc);
-  outline: 1.5px solid var(--acc);
+  outline: 1px solid var(--acc);
   outline-offset: 0;
+  box-shadow: var(--ring);
 }
 .control[aria-invalid] {
   border-color: var(--bad);

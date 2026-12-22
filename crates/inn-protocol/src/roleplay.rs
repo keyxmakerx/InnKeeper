@@ -13,8 +13,9 @@ use uuid::Uuid;
 
 use crate::story::{Meter, count, turns, unique, within};
 use crate::{
-    EventChange, Importance, LedgerNotes, LedgerSettings, Narrator, Private, STORY_LIMITS,
-    SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Tuning, Turns, Usage,
+    EventChange, Importance, LedgerNotes, LedgerSettings, MapSettings, Narrator, Private,
+    STORY_LIMITS, SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Tuning, Turns,
+    Usage,
 };
 
 mod together;
@@ -146,6 +147,9 @@ pub struct SavedRoleplay {
     pub ledger: LedgerSettings,
     #[serde(default)]
     pub memory: MemoryUse,
+    /// The maps are in records of their own.
+    #[serde(default)]
+    pub map: MapSettings,
     #[serde(default)]
     pub stamps: Stamps,
     /// The user's own main instructions, in place of the app's. Empty means the
@@ -545,6 +549,9 @@ pub struct MemoryUse {
     /// How far memory had read when the user last looked at it: the id of a
     /// message. What came from later ones is marked. None marks nothing.
     pub seen: Option<Uuid>,
+    /// It begins after the messages of a chat that was brought in from a file.
+    /// Reading those too can take many requests, so the user decides it.
+    pub skips_imported: bool,
 }
 
 impl Default for MemoryUse {
@@ -553,6 +560,7 @@ impl Default for MemoryUse {
             on: true,
             every: 30,
             seen: None,
+            skips_imported: false,
         }
     }
 }
@@ -596,7 +604,7 @@ pub enum ReplyEnd {
 }
 
 /// A long list of ids and settings can fill a record without much text.
-fn fits(record: &impl Serialize) -> Result<(), StoryProblem> {
+pub(crate) fn fits(record: &impl Serialize) -> Result<(), StoryProblem> {
     let most = ROLEPLAY_LIMITS.record_bytes;
     let bytes = serde_json::to_vec(record).map_or(usize::MAX, |json| json.len());
     if bytes > most as usize {
@@ -665,6 +673,7 @@ impl SavedRoleplay {
         }
 
         self.ledger.check()?;
+        self.map.check()?;
         within(
             StoryPart::Memory,
             self.memory.every,

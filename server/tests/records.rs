@@ -678,6 +678,44 @@ async fn lore_belongs_to_a_lorebook_and_goes_with_it() {
     assert_eq!(left, (3, 0), "the chat, the scene and the kind stay");
 }
 
+#[tokio::test]
+async fn a_map_belongs_to_a_story_and_goes_with_it() {
+    let (inn, app, _) = two_users().await;
+    let record = |collection, id| RecordWrite {
+        collection,
+        ..write(id, 0, 1)
+    };
+    let [story, book, map] = [(); 3].map(|()| Uuid::new_v4());
+    let new = vec![
+        record(Collection::Chat, story),
+        record(Collection::Lorebook, book),
+        below(story, record(Collection::Map, map)),
+    ];
+    batch(&app, new).await.unwrap();
+    let another = || record(Collection::Map, Uuid::new_v4());
+    for misplaced in [another(), below(book, another()), below(map, another())] {
+        let refused = batch(&app, vec![misplaced]).await;
+        assert_eq!(refused, Err(ErrorCode::BadRequest));
+    }
+    let put = picture(&app, "PUT", Uuid::new_v4(), map, sealed(1)).await;
+    assert_eq!(put.status(), 204);
+
+    let gone = RecordWrite {
+        base_version: 1,
+        blob: None,
+        ..record(Collection::Chat, story)
+    };
+    batch(&app, vec![gone]).await.unwrap();
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM records WHERE blob IS NOT NULL), \
+         (SELECT count(*) FROM blobs)",
+    )
+    .fetch_one(&inn.db)
+    .await
+    .unwrap();
+    assert_eq!(left, (1, 0), "the lorebook stays");
+}
+
 /// One account whose stories are locked by an old vault: somebody with only the
 /// password started fresh.
 struct Locked {

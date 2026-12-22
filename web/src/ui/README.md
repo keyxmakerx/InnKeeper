@@ -14,6 +14,24 @@ part on one page at http://localhost:5176.
   `darkroom`, not only `color-scheme`.
 - Where a picture will be and there is none, the class `unlit` draws a dark room
   with one lamp lit. A flat block of wine reads as something that failed to load.
+- Edges are soft. Corners take `--r` (`--r-tag` for a word on a colour, `--r-big`
+  for a panel), a surface rests on `--low` or `--high` instead of in a frame, and
+  a dividing line fades at its ends: `border-image: var(--rule) 1`, or
+  `--rule-down` for an upright one. A button that is not the main one is filled
+  with `--knob`. Only what is typed or ticked in keeps an `--edge`.
+- A picture never ends in a cut: `melts` on the box around it fades its bottom
+  into the page, over `--melt`. Text stands on a solid colour or on the picture's
+  own shade, never on the part that fades.
+- A portrait wears `framed`: a thin, half see-through line in that character's
+  colour, all the way around. `--rim-of` and `--rim-wide` make it stronger, for
+  whoever speaks. No glow around it beyond the faint one behind the speaker.
+- What appears on a page wears `comes`, and a list of cards `comes-each`, so that
+  they settle one after another. `--quick` is for what is under a finger and
+  `--calm` for what comes and goes, both with `--ease`. What has to fade or fold
+  before it leaves uses `unfold` or `dissolve` from `motion.ts`.
+- Nothing lifts under the pointer, nothing moves for ever beside text that is
+  read, and nobody waits for a movement before they can type or tap. All of it
+  stands still for people whose device asks for less motion.
 - Below 640px wide is a phone.
 - Characters are shown in arches and scenes in rectangles. A character's model is
   always visible beside its name.
@@ -127,6 +145,7 @@ gallery, or `/?screens#memory` for one of them.
 | `Settle` | Two devices changed the same thing: choose for each part |
 | `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Compose` opens it |
 | `AsksYou` | A character spoke to another one of yours |
+| `SourceLink` | Where the source code is. The licence asks for it: on the pages before signing in, in Settings and in the admin pages |
 | `WillBeSent` | What the AI gets with the next reply, what was left out and why |
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests

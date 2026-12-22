@@ -40,6 +40,7 @@
     gap: 4px 12px;
     padding: 14px 0;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   li:last-child {
     border-bottom: 0;

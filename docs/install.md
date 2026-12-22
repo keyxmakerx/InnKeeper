@@ -206,7 +206,8 @@ the app. The difference is who calls it:
 
 | AI | Offered by you | Added by a user |
 |---|---|---|
-| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli AI, Infermatic, Lebrel | Works everywhere | Works everywhere, also on phones |
+| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Arli AI, Lebrel | Works everywhere | Works everywhere, also on phones |
+| Featherless, Infermatic | Their personal plans are for one person. With another plan, pick "Something else" and enter their address | Works everywhere, also on phones |
 | Hemmingway Unlocked | No, its plans are for one person | Works everywhere, also on phones |
 | A program on the server, such as Ollama | Works everywhere, also on phones | See the last row |
 | A program on the user's own computer | No | Works on that computer only, not on their phone |
@@ -289,6 +290,10 @@ to the server sees: who has an account, with the email address, when and how muc
 each person stores, and the keys of the AI services you offer. A new password does
 not protect older backups: they still open with the old one. A deleted chat stays
 in older backups until they are deleted too.
+
+How much one person used the AI is in no backup. Backups made by a version from
+before 23 December 2026 do have it, by day, so delete them when you no longer need
+them.
 
 If you lose the restore code, make a new one. It counts for the backups made from
 then on.
@@ -418,3 +423,25 @@ The container's log says what went wrong. It never holds anything people write.
 | "Bad gateway" from your proxy | The proxy cannot reach InnKeeper. In a container, it needs a [shared network](#a-proxy-in-a-container) |
 | Pictures or a backup cannot be uploaded | nginx needs `client_max_body_size 80m;` |
 | "The server secret and the database do not belong together" | The storage named `secret` or the one named `data` comes from another installation. Bring back a backup, or the secret that was saved with this database |
+
+## Licence
+
+InnKeeper is under the GNU Affero General Public License, version 3 only. The
+image has its text in `/usr/share/doc/innkeeper/LICENSE`, and beside it, in
+`licences.txt`, the licences of everything built into it.
+
+Running InnKeeper as it is asks nothing of you: the pages already link to its
+source code. If you change it and let others use it, the link must lead to the
+source of your version. Build your image with that address:
+
+```
+docker build --build-arg INNKEEPER_SOURCE=https://code.example/my-innkeeper .
+```
+
+Two optional parts are separate programs with licences of their own. Neither is in
+InnKeeper's image, and each is downloaded only if you switch it on:
+
+- The scene director runs llama.cpp (MIT) with the model d1-2B by Liquid AI. The
+  model's licence, the LFM Open License 1.0, is not open source. A company that
+  earns 10 million dollars or more a year may not use it commercially.
+- Maple's helper, Maple Proxy, is under the MIT licence.

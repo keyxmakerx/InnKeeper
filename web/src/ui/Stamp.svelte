@@ -10,9 +10,11 @@
     place: string;
     /** Lets people correct it. */
     onchange?: (stamp: { time: string; place: string }) => void;
+    /** Opens `Here`. The place then has a tap of its own, and `Here` is where it is corrected. */
+    onplace?: () => void;
   };
 
-  let { time, place, onchange }: Props = $props();
+  let { time, place, onchange, onplace }: Props = $props();
 
   let open = $state(false);
   let draft = $state({ time: "", place: "" });
@@ -39,10 +41,19 @@
   {#if !time && !place}Say when and where this is{/if}
 {/snippet}
 
-{#if onchange}
+{#if onplace && place}
+  <div class="two">
+    <button type="button" class="stamp" title="Change the time and place" disabled={!onchange} onclick={edit}><Icon name="hourglass" size={15} /><span><span class="unseen">Time: </span>{time || "When is this?"}</span></button>
+    <button type="button" class="stamp" aria-haspopup="dialog" title="Who is here, and where you can go" onclick={onplace}><Icon name="place" size={15} /><span><span class="unseen">Place: </span>{place}</span><Icon name="down" size={12} /></button>
+  </div>
+{:else if onchange}
   <button type="button" class="stamp" title="Change the time and place" onclick={edit}>
     {@render words()}
   </button>
+{:else if time || place}
+  <p class="stamp">{@render words()}</p>
+{/if}
+{#if onchange}
   <Dialog title="Time and place" bind:open>
     <form id="stamp" onsubmit={save}>
       <TextField label="Time" placeholder="Day 3, past midnight" bind:value={draft.time} />
@@ -54,11 +65,17 @@
       <Button look="main" type="submit" form="stamp">Change</Button>
     {/snippet}
   </Dialog>
-{:else if time || place}
-  <p class="stamp">{@render words()}</p>
 {/if}
 
 <style>
+  .two {
+    display: flex;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .two .stamp {
+    min-width: 0;
+  }
   .stamp {
     position: relative;
     display: flex;

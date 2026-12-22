@@ -90,6 +90,9 @@ pub struct Accepts {
     /// Why it may not, in words for the screen.
     #[ts(as = "Option<String>")]
     pub tools_note: Option<std::borrow::Cow<'static, str>>,
+    /// Asking for little thinking makes it think less than it would by itself.
+    /// False where we do not know that: some think even less when not asked.
+    pub low_saves: bool,
 }
 
 /// Whether one model uses one setting.
@@ -140,7 +143,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: SettingKey::ContextTokens,
         name: "How much of the chat to send",
-        explanation: "The most the model gets to read each turn, in tokens. Less is cheaper, but it forgets sooner.",
+        explanation: "The most the model gets to read each turn, in tokens. More lets it see more of the story word for word. Every reply then costs more.",
         values: count(1024, None),
     },
     Setting {
