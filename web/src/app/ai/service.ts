@@ -22,6 +22,8 @@ export interface OwnService {
    * default. It hides some models.
    */
   no_retention: boolean;
+  /** The program at `base_url` only hands the text on to this company. */
+  through?: "maple";
   /** How a program at home makes its pictures. */
   picture_setup?: PictureSetup;
 }
@@ -60,6 +62,12 @@ export const SAYS: Record<string, string> = {
     "does not say whether a refused message is kept. It runs on rented computers of companies " +
     "that it does not name. A personal plan is for one person.",
 };
+
+/** The same for Maple, which is reached only through its program on this computer. */
+export const MAPLE_SAYS =
+  "Maple's program on this computer sends what you write on to Maple. Maple says it runs its " +
+  "models in protected hardware, where nobody can read along, and that its program checks this. " +
+  "InnKeeper checks none of it. Maple keeps how much you use it and when.";
 
 /** Services that can be asked, with every message, to use nobody who keeps the text. */
 export const KEEPS_NOTHING: Record<string, string> = {
@@ -108,6 +116,12 @@ export function purposesAt(kind: ProviderKind, address: string): readonly ModelP
   return PURPOSES[kind].filter((purpose) => !none || purpose !== "pictures");
 }
 
+/** Whether the service says how much was used. `usage_call` in Rust knows how to ask. */
+export function saysUsage(kind: ProviderKind, address: string): boolean {
+  const known = ["redpill.ai", "nano-gpt.com", "openrouter.ai"];
+  return kind === "openai_compatible" && isAt(address, known);
+}
+
 /** Whether the service at this address decides itself how to make a picture. */
 export function decidesPictures(kind: ProviderKind, address: string): boolean {
   if (kind === "gemini") return true;
@@ -119,8 +133,10 @@ export interface Preset {
   name: string;
   kind: ProviderKind;
   base_url: string;
-  /** Runs on the user's own computer, and needs no key. */
+  /** At an address on the user's own computer. */
   local: boolean;
+  /** See `OwnService`. */
+  through?: "maple";
 }
 
 /** Services whose address nobody should have to look up. */
@@ -143,7 +159,8 @@ export const PRESETS: readonly Preset[] = [
   ["KoboldCpp", "openai_compatible", "http://localhost:5001/v1", true],
   ["AUTOMATIC1111", "automatic1111", "http://localhost:7860", true],
   ["ComfyUI", "comfyui", "http://localhost:8188", true],
-].map(([name, kind, base_url, local]) => ({ name, kind, base_url, local }) as Preset);
+  ["Maple", "openai_compatible", "http://127.0.0.1:8080/v1", true, "maple"],
+].map(([name, kind, base_url, local, through]) => ({ name, kind, base_url, local, through }) as Preset);
 
 /**
  * Scheme, host and port of an address, or `null` if this is not a web address.
@@ -171,6 +188,11 @@ export function isOurs(address: string): boolean {
 }
 
 const portOf = ({ port, protocol }: URL) => port || (protocol === "https:" ? "443" : "80");
+
+/** Whether what is sent to this service stays on the user's own computer. */
+export function staysHere({ base_url, through }: Pick<OwnService, "base_url" | "through">): boolean {
+  return isLocal(base_url) && !through;
+}
 
 /** Whether an address points at the user's own computer. */
 export function isLocal(address: string): boolean {

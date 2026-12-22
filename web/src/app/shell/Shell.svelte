@@ -6,6 +6,7 @@
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
   import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
+  import { keepCount } from "../ai/uses.svelte";
   import Keeper from "../assistant/Keeper.svelte";
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
@@ -27,6 +28,7 @@
 
   onMount(() => {
     let gone = false;
+    let stopCount = () => {};
     const wait = setTimeout(() => (slow = true), 4000);
     Data.open({ user: account.user, vault }).then(
       (opened) => {
@@ -47,6 +49,7 @@
         opened.start();
         data = opened;
         conflicts = new Conflicts(opened);
+        stopCount = keepCount(opened);
         // Only a name in a list, so a failure can wait for the next time.
         nameThisDevice(opened).catch(() => {});
       },
@@ -56,6 +59,7 @@
     return () => {
       gone = true;
       clearTimeout(wait);
+      stopCount();
       conflicts?.close();
       data?.close();
     };

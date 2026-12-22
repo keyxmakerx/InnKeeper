@@ -4,6 +4,7 @@ import { mount } from "svelte";
 import type { Item } from "../../src/app/data";
 import * as ai from "../../src/app/ai";
 import { Models, type Records } from "../../src/app/ai/mine.svelte";
+import { keepCount, Uses } from "../../src/app/ai/uses.svelte";
 import Page from "./Page.svelte";
 
 declare global {
@@ -45,5 +46,7 @@ function records(): Records {
 }
 
 if (location.hash === "#page") {
-  mount(Page, { target: document.body, props: { models: new Models(records()) } });
+  const all = records();
+  keepCount(all, 0);
+  mount(Page, { target: document.body, props: { models: new Models(all), uses: new Uses(all) } });
 }

@@ -104,7 +104,7 @@ pub(super) async fn run(
         };
         if charged {
             // A failure is logged where it happens. The picture still counts.
-            let _ = usage::record_picture(&state.db, user).await;
+            let _ = usage::record_picture(&state.db, user, chosen.service_id).await;
         }
         match made {
             None => {}

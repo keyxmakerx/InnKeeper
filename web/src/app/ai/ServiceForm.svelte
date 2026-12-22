@@ -7,8 +7,8 @@
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { type MyService, ownTarget } from "./mine.svelte";
-  import { listOwnModels, type ModelInfo } from "./own";
-  import { AiError, explain, LOCAL_HELP } from "./problem";
+  import { askUsage, listOwnModels, type ModelInfo } from "./own";
+  import { AiError, explain, LOCAL_HELP, MAPLE_HELP } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import {
     GOOGLE_READS,
@@ -16,6 +16,7 @@
     isOurs,
     KEEPS_NOTHING,
     listens,
+    MAPLE_SAYS,
     originOf,
     PRESETS,
     SAYS,
@@ -34,9 +35,13 @@
 
   const OTHER = "other";
   const presets = [
-    ...PRESETS.map(({ name, local }) => ({
+    ...PRESETS.map(({ name, local, through }) => ({
       value: name,
-      label: local ? `${name}, on this computer` : name,
+      label: through
+        ? `${name}, through its program on this computer`
+        : local
+          ? `${name}, on this computer`
+          : name,
     })),
     { value: OTHER, label: "Another address" },
   ];
@@ -70,6 +75,8 @@
   const url = $derived(tidyAddress(typed) ?? "");
   const origin = $derived(originOf(url));
   const local = $derived(isLocal(url));
+  /** Maple's program hands the text on, so what is true for others here is not for it. */
+  const through = $derived(before ? before.through : preset?.through);
   /** A key belongs to the address it was entered for. */
   const keeps = $derived(!!before?.key && originOf(before.base_url) === origin);
 
@@ -93,9 +100,10 @@
     if (!listens(speaks, url)) missing.address = explain("wrong_language");
     if (!key.trim() && before?.key && !keeps) {
       missing.key = "The address is a different one now, so enter its key again.";
-    } else if (!key.trim() && preset && !preset.local) {
+    } else if (!key.trim() && (through || (preset && !preset.local)) && !keeps) {
       missing.key = "Enter the key from your account there.";
     }
+    if (through && origin !== null && !local) missing.address = explain("helper_elsewhere");
     if (missing.address || missing.key) return;
     return {
       id: before && !moved ? before.id : crypto.randomUUID(),
@@ -106,6 +114,7 @@
       key: speaks === "comfyui" ? null : key.trim() || (keeps ? before!.key : null),
       no_retention: noRetention,
       models: before?.models ?? [],
+      ...(through ? { through } : {}),
     };
   }
 
@@ -117,12 +126,24 @@
     if (!wanted) return;
     busy = true;
     try {
-      onsave(wanted, await listOwnModels(ownTarget(wanted, ""), stop.signal));
+      const found = await listOwnModels(ownTarget(wanted, ""), stop.signal);
+      await checkKey(wanted);
+      onsave(wanted, found);
     } catch (thrown) {
       if (stop.signal.aborted) return;
       failure = thrown instanceof AiError ? thrown : new AiError("service_failed");
     } finally {
       busy = false;
+    }
+  }
+
+  /** Some lists of models are public. This question needs the key, where it exists. */
+  async function checkKey(wanted: MyService) {
+    try {
+      await askUsage(ownTarget(wanted, ""), stop.signal);
+    } catch (thrown) {
+      if (stop.signal.aborted) throw thrown;
+      if (thrown instanceof AiError && thrown.problem === "bad_credentials") throw thrown;
     }
   }
 
@@ -138,7 +159,7 @@
   {:else}
     <Select label="Service" options={presets} bind:value={from} onchange={pick} />
   {/if}
-  {#if !preset}
+  {#if !preset && !through}
     <Select label="Speaks the language of" options={kinds} bind:value={kind} />
   {/if}
   {#if !preset || preset.local}
@@ -161,14 +182,14 @@
       error={missing.key}
       hint={keeps
         ? "One is saved. Type another to replace it."
-        : local
+        : local && !through
           ? "Leave this empty unless you set one in the program."
           : "From your account there. Saved so only you can open it."}
       autocomplete="new-password"
       spellcheck={false}
     />
   {/if}
-  {#if local && URL.parse(url)?.port === "11434"}
+  {#if local && URL.parse(url)?.port === "11434" && !through}
     <Notice>
       On a Mac, Ollama can keep your chats on its disk for a day. To stop that, set
       OLLAMA_KV_CACHE_DISK_SIZE to 0 and restart Ollama.
@@ -182,6 +203,21 @@
     <Notice>
       {LOCAL_HELP.ComfyUI!(location.origin)} ComfyUI has no password, so let only this computer reach
       it.
+    </Notice>
+  {/if}
+  {#if through}
+    <Notice>
+      <p>{MAPLE_SAYS}</p>
+      <p class="next">
+        You need <a href="https://maple.ai/docs/proxy" target="_blank" rel="noreferrer">Maple's
+        program</a>
+        on this computer, so this does not work on a phone. {MAPLE_HELP} Enter your key here and leave
+        it out of the program.
+      </p>
+      <p class="next">
+        For adult stories, pick its DeepSeek and not its Inkling, whose maker forbids explicit
+        content.
+      </p>
     </Notice>
   {/if}
   {#if origin && SAYS[origin]}<Notice>{SAYS[origin]}</Notice>{/if}
@@ -199,7 +235,7 @@
       model again.
     </Notice>
   {/if}
-  {#if failure}<ProblemNote problem={failure} {local} />{/if}
+  {#if failure}<ProblemNote problem={failure} {local} {through} />{/if}
   <div class="actions">
     <Button look="main" type="submit" {busy}>{busy ? "Connecting…" : "Connect"}</Button>
     {#if failure}<Button onclick={saveAnyway}>Save anyway</Button>{/if}
@@ -212,6 +248,9 @@
     display: grid;
     gap: 18px;
     max-width: 480px;
+  }
+  .next {
+    margin-top: 10px;
   }
   .actions {
     display: flex;

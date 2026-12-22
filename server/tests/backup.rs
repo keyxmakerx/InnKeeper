@@ -18,6 +18,7 @@ use innkeeper_server::{
     backup::{FORGOTTEN, InUse},
     db,
 };
+use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
 /// Runs a command on `data`, with `input` as its usual input.
@@ -62,6 +63,16 @@ async fn used() -> Inn {
     .execute(&inn.db)
     .await
     .unwrap();
+    for query in [
+        "INSERT INTO token_usage VALUES (?, 20809, 7731773177317, 1)",
+        "INSERT INTO picture_usage VALUES (?, 20809, 7731773177317)",
+    ] {
+        sqlx::query(query)
+            .bind(person.id)
+            .execute(&inn.db)
+            .await
+            .unwrap();
+    }
     sqlx::query(
         "INSERT INTO email_links (token_hash, user_id, purpose, email, created_at, expires_at)
          VALUES (?, ?, 'reset', 'guest@inn.example', 0, 1)",
@@ -286,6 +297,35 @@ async fn nothing_left_behind_gets_into_the_next_copy() {
     assert_eq!(count(&newer, "records").await, 1);
 }
 
+/// Copies are kept for longer than the day that these rows are for.
+#[tokio::test]
+async fn a_copy_does_not_say_what_one_person_used() {
+    let inn = used().await;
+    let data = inn.dir.path().join("data");
+    let copy = works(run(&data, &["backup", "-"], b""));
+    let count = 7_731_773_177_317_i64.to_be_bytes();
+    // As SQLite writes a number of this size.
+    let trace = |file: &[u8]| file.windows(6).any(|part| part == &count[2..]);
+    assert!(!trace(&copy));
+    let file = inn.dir.path().join("copy.db");
+    fs::write(&file, &copy).unwrap();
+    let options = SqliteConnectOptions::new().filename(&file).read_only(true);
+    let db = SqlitePool::connect_with(options).await.unwrap();
+    for table in ["token_usage", "picture_usage"] {
+        let query = format!("SELECT count(*) FROM {table}");
+        let rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+    db.close().await;
+
+    // The test would notice it: the server's own file has it.
+    inn.db.close().await;
+    assert!(trace(&fs::read(db::file(&data)).unwrap()));
+}
+
 /// For a new table: does an old copy of it let someone in, or let something be
 /// used twice? Then it belongs in `FORGOTTEN` in `server/src/backup.rs`. If
 /// not, it belongs here.
@@ -319,11 +359,11 @@ async fn every_table_is_either_kept_or_forgotten() {
         "passkeys",
         "passwords",
         "picture_allowances",
-        "picture_usage",
         "records",
         "service_models",
         "services",
         "server_setup",
+        "service_totals",
         "share_receipts",
         "share_reports",
         "share_stopped",
@@ -337,7 +377,6 @@ async fn every_table_is_either_kept_or_forgotten() {
         "together_stories",
         "together_vaults",
         "token_allowances",
-        "token_usage",
         "users",
         "vaults",
         "wrapped_keys",
