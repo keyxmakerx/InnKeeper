@@ -15,8 +15,10 @@
     /** What the person is called, when `who` is left out. */
     name?: string;
     text: string;
-    /** Out of character. Says who reads it, such as "only Wren reads it". */
+    /** Out of character. Says who else reads it, such as "the narrator reads it too". `who` is then `outside`. */
     aside?: { readers: string; onshare?: () => void };
+    /** Marked as worth remembering, and why, such as "Worth remembering: a promise". */
+    mark?: string;
     /** What happened here, such as an event that started. */
     event?: string;
     /** Still arriving. */
@@ -40,6 +42,7 @@
     name = "You",
     text,
     aside,
+    mark,
     event,
     writing = false,
     active = false,
@@ -83,14 +86,15 @@
   aria-busy={writing}
   onclick={tapped}
 >
+  {#if mark}<p class="event"><Icon name="pin" size={15} />{mark}</p>{/if}
   {#if event}<p class="event"><Icon name="bell" size={15} />{event}</p>{/if}
   <div class={["top", { unseen: !who && !aside }]}>
     {#if who && !who.narrator && !aside}
       <Portrait name={called} src={who.src} accent={who.accent} size="tiny" />
     {/if}
     <h2 id="{id}-name">{called}</h2>
-    {#if aside}<span class="note">Out of character, {aside.readers}</span>
-    {:else if who?.model}<ModelTag model={who.model} who={called} onclick={onmodel} />{/if}
+    {#if aside}<span class="note">{who ? "" : "Out of character, "}{aside.readers}</span>{/if}
+    {#if who?.model}<ModelTag model={who.model} who={called} onclick={onmodel} />{/if}
   </div>
 
   {#if draft !== undefined}

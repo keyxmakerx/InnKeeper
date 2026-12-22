@@ -97,7 +97,7 @@
       </Helper>
     {/snippet}
 
-    {#if playing}<Play long={page === "play-long"} onhelper={() => (helping = true)} />
+    {#if playing}<Play long={page === "play-long"} cut={page === "play-cut"} fails={page === "play-fail"} size={Number(page.split("-")[1]) || 4} onhelper={() => (helping = true)} />
     {:else if page === "stories"}<Whole />
     {:else if page === "library"}<Pieces />
     {:else if page === "browse"}<Everyone />
