@@ -3,14 +3,15 @@
 use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{
-    Book, EventState, EventStep, Importance, LedgerRuns, NarratorStyle, Piece, Private,
-    PromptPlace, Reader, SavedMessage, SavedRoleplay, Section, Usage,
+    Book, EventState, EventStep, Importance, LedgerRuns, NarratorStyle, PersonaKind, Piece,
+    Private, PromptPlace, Reader, RoleplayMember, SavedMessage, SavedRoleplay, Section, Usage,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::about::{About, Open, about};
+use super::together::{met_in, open_messages};
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
@@ -67,13 +68,19 @@ private_debug!(Story, StoryBook, KeptBack);
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let saved = &story.roleplay;
     let find = |id: Uuid| story.characters.iter().find(|piece| piece.id == id);
-    let branch: Vec<Line> = story.branch.iter().map(line).collect();
-    let telling = Telling::new(story, voice, &branch);
+    let (telling, branch, asked_by) = Telling::begin(story, voice);
 
     let persona = telling.persona()?;
+    // Nobody else is mentioned to a player.
+    let met = asked_by.map(|_| met_in(saved, &story.branch));
+    let is_known = |member: &RoleplayMember| {
+        let known = met.as_ref().is_none_or(|met| met.contains(&member.piece));
+        known || is_player(saved, member.piece)
+    };
     let cast: Vec<Member> = saved
         .cast
         .iter()
+        .filter(|member| is_known(member))
         // Whom the user plays, no AI does.
         .filter(|member| member.piece != saved.playing)
         .filter_map(|member| {
@@ -91,7 +98,11 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
                 more,
                 place: member.place,
                 muted: member.muted,
-                persona: saved.personas.iter().any(|p| p.id == member.piece),
+                persona: saved
+                    .personas
+                    .iter()
+                    .any(|p| p.id == member.piece && p.kind != PersonaKind::Player),
+                player: is_player(saved, member.piece),
                 length: own.or(group.and_then(|group| group.voice.length)),
                 wordiness: piece
                     .voice
@@ -124,6 +135,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     };
     let mut scene = Roleplay {
         made_for: Some(voice),
+        asked_by,
         narrator,
         cast,
         persona,
@@ -205,8 +217,8 @@ pub enum WhyKept {
 /// in the prompt's `parts`. Only for the user, who may see all of it.
 pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
     let saved = &story.roleplay;
-    let branch: Vec<Line> = story.branch.iter().map(line).collect();
-    let telling = Telling::new(story, voice, &branch);
+    let (telling, ..) = Telling::begin(story, voice);
+    let voice = telling.voice;
     let mut kept = Vec::new();
     let mut keep = |piece, section, why| {
         kept.push(KeptBack {
@@ -343,7 +355,27 @@ fn event_waits(story: &Story, states: &HashMap<Uuid, EventState>) -> bool {
     false
 }
 
-fn line(message: &SavedMessage) -> Line {
+/// Whether another person plays them, or did.
+pub(crate) fn is_player(saved: &SavedRoleplay, id: Uuid) -> bool {
+    let mut personas = saved.personas.iter();
+    personas.any(|one| one.id == id && one.kind == PersonaKind::Player)
+}
+
+/// Who wrote the newest message, if it is a question of another person's for the
+/// AI beside the story.
+fn asking_player(story: &Story) -> Option<Uuid> {
+    let mut newest = story.branch.iter().rev();
+    let newest = newest.find(|one| !one.hidden && !one.text.expose().trim().is_empty())?;
+    match newest.from {
+        inn_protocol::Speaker::Persona(id) => {
+            let asks = newest.out_of_character.is_some() && is_player(&story.roleplay, id);
+            asks.then_some(id)
+        }
+        _ => None,
+    }
+}
+
+fn line(saved: &SavedRoleplay, message: &SavedMessage) -> Line {
     Line {
         id: message.id,
         from: match message.from {
@@ -355,6 +387,10 @@ fn line(message: &SavedMessage) -> Line {
         played: match message.from {
             inn_protocol::Speaker::Persona(id) => Some(id),
             _ => None,
+        },
+        by_player: match message.from {
+            inn_protocol::Speaker::Persona(id) => is_player(saved, id),
+            _ => false,
         },
         name: message.name.expose().clone(),
         text: message.text.expose().clone(),
@@ -378,14 +414,34 @@ struct Telling<'a> {
     newest: Vec<&'a str>,
 }
 
+/// Whoever has no secret of their own. No piece has this id.
+const ANYBODY: Audience = Audience::Character(Uuid::nil());
+
 impl<'a> Telling<'a> {
-    fn new(story: &'a Story, voice: Audience, branch: &'a [Line]) -> Self {
-        let read = branch.iter().rev().filter(|line| line.is_story_for(voice));
-        Self {
+    /// With the messages that may be sent to this voice at all, and who has asked
+    /// it, if that is another person.
+    ///
+    /// Everybody reads what the AI beside the story answers. So when a player asks,
+    /// it is told only what everyone may know.
+    fn begin(story: &'a Story, voice: Audience) -> (Self, Vec<Line>, Option<Uuid>) {
+        let saved = &story.roleplay;
+        let asked_by = asking_player(story).filter(|_| voice == Audience::Outside);
+        let branch: Vec<&'a SavedMessage> = match asked_by {
+            Some(_) => open_messages(saved, &story.branch),
+            None => story.branch.iter().collect(),
+        };
+        let lines: Vec<Line> = branch.iter().map(|message| line(saved, message)).collect();
+        let read = branch.iter().zip(&lines).rev();
+        let read = read.filter(|(_, line)| line.is_story_for(voice));
+        let telling = Self {
             story,
-            voice,
-            newest: read.take(NEWEST).map(|line| line.text.as_str()).collect(),
-        }
+            voice: if asked_by.is_some() { ANYBODY } else { voice },
+            newest: read
+                .take(NEWEST)
+                .map(|(message, _)| message.text.expose().as_str())
+                .collect(),
+        };
+        (telling, lines, asked_by)
     }
 
     fn adjusted(&self, piece: &Piece) -> Option<&inn_protocol::AdjustedPiece> {
