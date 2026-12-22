@@ -146,6 +146,11 @@ test("a model that only directs scenes is not offered for writing", async () => 
   expect(models.default?.model).toBe("small");
   const [tiny] = models.deciders;
   expect(tiny && models.find(tiny.ref)?.name).toBe("tiny");
+  // The model of all replies, until its purpose was changed.
+  models.setDefault(models.choices[0]!.ref);
+  models.put({ ...mine, models: mine.models.map((m) => ({ ...m, purpose: "decisions" })) });
+  flushSync();
+  expect(models.default).toBeNull();
   models.close();
 });
 

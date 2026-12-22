@@ -83,8 +83,10 @@ export class Models {
    * chosen and is gone is not replaced: that is for the user to do.
    */
   readonly default: ModelRef | null = $derived.by(() => {
-    if (!this.chosen) return this.choices[0]?.ref ?? null;
-    return this.find(this.chosen)?.ref ?? null;
+    const { chosen } = this;
+    if (!chosen) return this.choices[0]?.ref ?? null;
+    // Only one that writes, or every reply would fail.
+    return this.choices.find(({ ref }) => sameModel(ref, chosen))?.ref ?? null;
   });
 
   constructor(private readonly records: Records) {
@@ -108,24 +110,26 @@ export class Models {
   /** Models that can do this now. */
   private all(purpose: ModelPurpose): Choice[] {
     const fits = (model: { purpose?: ModelPurpose }) => (model.purpose ?? "chat") === purpose;
-    return [
-    ...this.services.flatMap((service) =>
-      service.models.filter(fits).filter(isReady(service)).map((model) => ({
-        ref: { service: { own: service.id }, model: model.id },
-        target: { own: ownTarget(service, model.id) },
-        context_tokens: model.context_tokens,
-        name: model.name,
-        service: service.name,
-      })),
-    ),
-    ...this.offered.filter(fits).map((model) => ({
+    const own = this.services.flatMap((service) =>
+      service.models
+        .filter(fits)
+        .filter(isReady(service))
+        .map((model) => ({
+          ref: { service: { own: service.id }, model: model.id },
+          target: { own: ownTarget(service, model.id) },
+          context_tokens: model.context_tokens,
+          name: model.name,
+          service: service.name,
+        })),
+    );
+    const offered = this.offered.filter(fits).map((model) => ({
       ref: { service: { global: model.reader }, model: model.id },
       target: { global: model },
       context_tokens: model.context_tokens,
       name: model.name,
       service: model.service_name,
-    })),
-  ];
+    }));
+    return [...own, ...offered];
   }
 
   close(): void {
