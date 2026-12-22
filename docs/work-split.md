@@ -79,7 +79,7 @@ calls.
 | O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
 | I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
 | S. Sharing: make, open, stop and report a share (architecture section 13) | Format: A. `server/src/shares`: C. Its type and `web/src/app/share`: P. Reports: B | The published types, H |
-| Q. Installing: backup command, guide, upgrade test, ready image, licences | `Dockerfile`, `compose.yaml`, `scripts/`, `.github/workflows/`, `docs/install.md`, `server/src/backup.rs` | |
+| Q. Installing: backup command, guide, upgrade test, ready image, licences | `Dockerfile`, `compose.yaml`, `scripts/`, `.github/workflows/`, `docs/install.md`, `server/src/{backup,copies,locked,restore}.rs` | |
 | R. The scene director's container and its download step | `compose.director.yaml` | D |
 | J. Account and the app's shell: navigation, settings and the start page, sign-up, unlock, recovery, security settings, encrypted backup. Remembers the current vault id and warns if a sign-in opens another (`vault-format.md`). "Start fresh" asks for a new password | `web/src/app/account`, `web/src/app/App.svelte` | A, B, F |
 

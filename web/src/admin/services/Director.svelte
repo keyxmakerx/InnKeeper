@@ -1,11 +1,11 @@
 <script lang="ts">
+  import file from "../../../../compose.director.yaml?raw";
   import type { DirectorTime } from "../../protocol/DirectorTime";
   import type { ServiceInfo } from "../../protocol/ServiceInfo";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import Select from "../../ui/Select.svelte";
   import * as api from "../api";
-  import Command from "../Command.svelte";
+  import CopyButton from "../CopyButton.svelte";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
   import Rows from "../Rows.svelte";
@@ -25,15 +25,6 @@
     services.find(({ settings }) => settings.base_url === CONTAINER)?.settings.name,
   );
   const added = $derived(containerName !== undefined);
-  let runs = $state("processor");
-  const lines = $derived(
-    [
-      "COMPOSE_FILE=compose.yaml:compose.director.yaml",
-      runs === "graphics"
-        ? "COMPOSE_PROFILES=scene-director-vulkan"
-        : "COMPOSE_PROFILES=scene-director",
-    ].join("\n"),
-  );
 
   /** What was timed last. Without a model, it was the container. */
   let timed = $state.raw<{ model?: string; name: string; time: DirectorTime }>();
@@ -85,34 +76,31 @@
     </p>
   {:else}
     <h3>Run one on this server</h3>
-    <Select
-      label="What should it run on?"
-      options={[
-        { value: "processor", label: "The processor" },
-        { value: "graphics", label: "The graphics chip, through Vulkan (Linux, usually faster)" },
-      ]}
-      bind:value={runs}
-    />
+    <p>
+      It needs Docker 28 or newer, 3 GB of free memory and 1 GB of disk. You switch it on where you
+      started InnKeeper, for example in Portainer or Dockge.
+    </p>
     <ol>
       <li>
-        <p>Put these lines into the file <code>.env</code> beside <code>compose.yaml</code>:</p>
-        <Command text={lines} what="Copy the lines" />
+        <p>
+          Copy this file. It is InnKeeper with the scene director beside it. To use a graphics chip,
+          follow the note about Vulkan in it.
+        </p>
+        <CopyButton text={file}>Copy the file</CopyButton>
+        <details>
+          <summary>Show the file</summary>
+          <pre>{file}</pre>
+        </details>
       </li>
-      {#if runs === "graphics"}
-        <li>
-          <p>
-            Run this on the server, and add a line <code>INNKEEPER_RENDER_GROUP=</code> with the number
-            it prints:
-          </p>
-          <Command text="stat -c %g /dev/dri/renderD128" />
-        </li>
-      {/if}
       <li>
         <p>
-          Start InnKeeper again. The first time, this downloads the model, about 1 GB. It needs Docker
-          28 or newer and up to 3 GB of memory.
+          Put it in the place of InnKeeper’s own compose file. Your data stays. If you changed
+          lines in the old file, change them here too, above all the address for /admin: without it,
+          these pages answer at the app’s own address again.
         </p>
-        <Command text="docker compose up -d" />
+      </li>
+      <li>
+        <p>Start it again. The first time, this downloads the model, about 1 GB.</p>
       </li>
       <li>
         <p>Then see whether it answers.</p>
@@ -135,7 +123,7 @@
       <Notice look="problem" title="No choice from {timed.name}">
         {timed.model || timed.time.code !== "unreachable"
           ? TROUBLE[timed.time.code]
-          : "Nothing answers yet. If you have just started it, the download may still be running. “docker compose ps” shows what it does."}
+          : "Nothing answers yet. If you have just started it, the download may still be running. The log of “scene-director-model” shows what it does."}
       </Notice>
     {/if}
   </div>
@@ -162,6 +150,15 @@
   }
   li > :global(* + *) {
     margin-top: 10px;
+  }
+  pre {
+    max-height: 320px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--r);
+    overflow: auto;
+    background: var(--soft);
+    font-size: 13px;
   }
   .result:empty {
     display: none;

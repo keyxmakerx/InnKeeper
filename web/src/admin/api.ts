@@ -9,12 +9,15 @@ import type { AdminSetupStart } from "../protocol/AdminSetupStart";
 import type { AdminSignIn } from "../protocol/AdminSignIn";
 import type { Allowances } from "../protocol/Allowances";
 import type { AvailableModels } from "../protocol/AvailableModels";
+import type { Backups } from "../protocol/Backups";
+import type { BackupSettings } from "../protocol/BackupSettings";
 import type { ChangeModel } from "../protocol/ChangeModel";
 import type { ChangeService } from "../protocol/ChangeService";
 import type { CorrectItem } from "../protocol/CorrectItem";
 import type { DirectorTime } from "../protocol/DirectorTime";
 import type { ErrorBody } from "../protocol/ErrorBody";
 import type { ErrorCode } from "../protocol/ErrorCode";
+import type { FirstAdmin } from "../protocol/FirstAdmin";
 import type { InviteInfo } from "../protocol/InviteInfo";
 import type { ItemRead } from "../protocol/ItemRead";
 import type { LibraryDesk } from "../protocol/LibraryDesk";
@@ -26,10 +29,14 @@ import type { NewInvite } from "../protocol/NewInvite";
 import type { PasskeyAdded } from "../protocol/PasskeyAdded";
 import type { PasskeyStart } from "../protocol/PasskeyStart";
 import type { ReportedShare } from "../protocol/ReportedShare";
+import type { RestoreCode } from "../protocol/RestoreCode";
+import type { RestoreState } from "../protocol/RestoreState";
 import type { SaveMailSettings } from "../protocol/SaveMailSettings";
 import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
 import type { SetAllowance } from "../protocol/SetAllowance";
+import type { SetupBegun } from "../protocol/SetupBegun";
+import type { SetupState } from "../protocol/SetupState";
 import type { StopUser } from "../protocol/StopUser";
 import type { TakeItemDown } from "../protocol/TakeItemDown";
 import type { UserInfo } from "../protocol/UserInfo";
@@ -53,15 +60,19 @@ export class ApiFailure extends Error {
 }
 
 /** Every call goes through here. Bodies only: an address may end up in a log. */
-async function call(method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+async function call(
+  method: "GET" | "POST" | "PUT",
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  const raw = body === undefined || body instanceof Blob;
   let response: Response;
   try {
     response = await fetch(`/admin/api/${path}`, {
       method,
-      ...(body !== undefined && {
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+      headers: { ...(!raw && { "content-type": "application/json" }), ...headers },
+      ...(body !== undefined && { body: raw ? body : JSON.stringify(body) }),
     });
   } catch {
     throw new ApiFailure("offline");
@@ -82,6 +93,108 @@ const tell = async (path: string, body: unknown = {}) => void (await call("POST"
 /** Authenticator apps show codes as "123 456". */
 const digits = (code: string) => code.replaceAll(/\s/g, "");
 
+/** Whether the server is set up, and if not, where that has to happen. */
+export const setup = () => read<SetupState>("setup");
+
+/** The first admin of a new server, whose person knew the setup code. The token
+    stays in the page's memory. */
+export interface FirstSteps {
+  token: string;
+  started: AdminSetupStart;
+}
+const step = async <Answer>(token: string, path: string, body: unknown) =>
+  (await (await call("POST", path, body, { "x-innkeeper-setup": token })).json()) as Answer;
+export async function beginSetup(code: string): Promise<FirstSteps> {
+  const { token } = await send<SetupBegun>("setup/begin", { code });
+  return { token, started: await step(token, "setup/account/start", {}) };
+}
+export async function makeFirstAdmin(token: string, admin: FirstAdmin): Promise<AdminAccount> {
+  const made = { ...admin, totp: digits(admin.totp) };
+  const account = await step<AdminAccount>(token, "setup/account/finish", made);
+  await hasRestarted();
+  return account;
+}
+
+/** Bytes in one piece of a backup: many proxies refuse more than a megabyte. */
+const PIECE = 900 * 1024;
+const TRIES = 5;
+
+/** Bringing back a backup in place of making a first admin. */
+export class Restoring {
+  readonly #token: string;
+
+  constructor(token: string) {
+    this.#token = token;
+  }
+
+  #ask(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<Response> {
+    return call(method, `setup/restore${path}`, body, { "x-innkeeper-setup": this.#token });
+  }
+
+  async state(): Promise<RestoreState> {
+    return (await (await this.#ask("GET", "")).json()) as RestoreState;
+  }
+
+  /** Sends the file in pieces, and goes on where the server got to when the
+      connection breaks. */
+  async send(file: File, sent: (bytes: number) => void): Promise<void> {
+    await this.#ask("POST", "/start", { bytes: file.size });
+    let at = 0;
+    let failures = 0;
+    while (at < file.size) {
+      const end = Math.min(at + PIECE, file.size);
+      try {
+        await this.#ask("PUT", `/piece/${at}`, file.slice(at, end));
+        at = end;
+        failures = 0;
+      } catch (error) {
+        if (!(error instanceof ApiFailure) || error.code !== "offline") throw error;
+        if (++failures === TRIES) throw error;
+        await pause(1000 * failures);
+        const state = await this.state().catch(() => undefined);
+        if (state?.state === "receiving") at = state.received;
+      }
+      sent(at);
+    }
+  }
+
+  /** Opens the file with its restore code and waits until all of it is checked. */
+  async open(code: string): Promise<RestoreState> {
+    try {
+      await this.#ask("POST", "/open", { code });
+    } catch (error) {
+      // The state says why the file cannot be opened.
+      if (!(error instanceof ApiFailure) || error.code !== "conflict") throw error;
+    }
+    for (;;) {
+      const state = await this.state();
+      if (state.state !== "checking") return state;
+      await pause(500);
+    }
+  }
+
+  async use(): Promise<void> {
+    await this.#ask("POST", "/use", {});
+    await hasRestarted();
+  }
+
+  cancel = async () => void (await this.#ask("POST", "/cancel", {}));
+}
+
+const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
+
+/** The server starts its service anew once it is set up, which takes a moment. */
+async function hasRestarted(): Promise<void> {
+  for (let tries = 0; tries < 40; tries++) {
+    const done = await setup().then(
+      (state) => state.done,
+      () => false,
+    );
+    if (done) return;
+    await pause(250);
+  }
+}
+
 export const startSetup = (code: string) => send<AdminSetupStart>("auth/setup/start", { code });
 export const finishSetup = (setup: AdminSetup) =>
   send<AdminAccount>("auth/setup/finish", { ...setup, totp: digits(setup.totp) });
@@ -101,6 +214,16 @@ export const removePasskey = (id: string) => tell("auth/passkeys/remove", { id }
 export const signOut = () => tell("auth/sign-out");
 export const account = () => read<AdminAccount>("auth/session");
 export const noticesRead = (upTo: number) => tell("auth/notices/read", { up_to: upTo });
+
+export const backups = () => read<Backups>("backups");
+export const newRestoreCode = async () => (await send<RestoreCode>("backups/code", {})).code;
+export const confirmRestoreCode = (code: string) => tell("backups/code/confirm", { code });
+export const setBackups = (settings: BackupSettings) => tell("backups/settings", settings);
+export const makeBackup = () => tell("backups/make");
+export const removeBackup = (name: string) => tell("backups/remove", { name });
+/** For a link: the browser saves it, so that a big file never fills the memory. */
+export const backupAddress = (name: string) =>
+  `/admin/api/backups/${encodeURIComponent(name)}`;
 
 export const admins = () => read<AdminInfo[]>("auth/admins");
 export const removeAdmin = (id: string) => tell("auth/admins/remove", { id });

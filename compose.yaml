@@ -1,39 +1,53 @@
-# Your settings go into a file named .env beside this one. docs/install.md says how.
+# InnKeeper. Paste this file into Portainer, Dockge or a similar program as it
+# is, or keep it in a folder and run "docker compose up -d" there.
+# https://github.com/keyxmakerx/InnKeeper/blob/main/docs/install.md
+#
+# After the start, open the address your reverse proxy has for port 8080. The
+# setup begins there. Every line below works as it stands. To change one, write
+# your value in place of ${...}, or give the name in the program's list of
+# "environment variables" (or in a file named .env beside this one).
+
 services:
   innkeeper:
-    # The ready image. If there is none, Docker builds it from this folder.
-    # To stay on one version, set INNKEEPER_VERSION, for example to 0.1.0.
+    # To stay on one version, write it in place of "latest", such as 0.1.0.
     image: ghcr.io/keyxmakerx/innkeeper:${INNKEEPER_VERSION:-latest}
-    build: .
     restart: unless-stopped
     environment:
-      # The address people type to reach the app. Must be https, except localhost.
-      INNKEEPER_ORIGIN: ${INNKEEPER_ORIGIN:-http://localhost:8080}
-      # Where you open /admin, if not at the same address as the app. A name of
-      # its own is safer: a flaw in the app then cannot reach your admin session.
-      INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-${INNKEEPER_ORIGIN:-http://localhost:8081}}
+      # The first page asks for a setup code. Write your own here, at least 12
+      # characters. If it is empty, InnKeeper makes one and shows it in its log.
+      INNKEEPER_SETUP_CODE: ${INNKEEPER_SETUP_CODE:-}
+      # Only allow /admin at this address, such as https://inn-admin.example. It
+      # is safer: a flaw in the app then cannot reach your admin session. Then
+      # /admin answers only at port 8081, so take the # away there too, and give
+      # the app's own address in INNKEEPER_ORIGIN. If you have only one address,
+      # let your proxy refuse everything under /admin that comes from outside.
+      INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-}
+      # The app's address, such as https://inn.example. If it is empty, it is the
+      # address where you do the setup.
+      INNKEEPER_ORIGIN: ${INNKEEPER_ORIGIN:-}
       # Your reverse proxy's address or range, so that password guessing is
       # limited per visitor. From the same machine that is Docker's own range.
       # The proxy must set X-Forwarded-For itself, to an address without a port.
       # Name only the proxy: whatever else can reach this port from these
       # addresses can make up a visitor's address.
       INNKEEPER_TRUSTED_PROXY: ${INNKEEPER_TRUSTED_PROXY:-}
-      # How much each user may store, in megabytes.
+      # How much each user may store, in megabytes. 2048 if it is empty.
       INNKEEPER_USER_STORAGE_MB: ${INNKEEPER_USER_STORAGE_MB:-}
       # Addresses, separated by spaces, that people may use as their own AI
       # service on top of the well-known ones.
       INNKEEPER_EXTRA_AI_ORIGINS: ${INNKEEPER_EXTRA_AI_ORIGINS:-}
     ports:
       # Reachable from this machine only. Point your reverse proxy here. If it
-      # runs on another machine, set INNKEEPER_LISTEN to this machine's address
-      # in your home network, and let your firewall admit only the proxy.
-      - "${INNKEEPER_LISTEN:-127.0.0.1}:8080:8080" # the app
-      - "${INNKEEPER_LISTEN:-127.0.0.1}:8081:8081" # /admin
+      # runs on another machine, write this machine's address in your home network
+      # in place of 127.0.0.1, and let your firewall admit only the proxy.
+      - "${INNKEEPER_LISTEN:-127.0.0.1}:8080:8080"
+      # - "${INNKEEPER_LISTEN:-127.0.0.1}:8081:8081" # only /admin
     volumes:
       - data:/data
-      # Back this up too, but keep it apart from the data. A thief needs both to
-      # read your global AI keys, and without it passwords stop working.
       - secret:/secret
+      # The nightly backups. For another disk, write a folder in place of the word
+      # before the colon. It must belong to the user with the number 65532.
+      - backups:/backups
     # Lets the server reach an AI service on this same machine.
     extra_hosts: ["host.docker.internal:host-gateway"]
     read_only: true
@@ -46,3 +60,4 @@ services:
 volumes:
   data:
   secret:
+  backups:
