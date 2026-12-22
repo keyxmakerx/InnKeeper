@@ -1,20 +1,39 @@
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use sqlx::{
-    Connection, SqliteConnection, SqlitePool,
+    ConnectOptions, Connection, SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
 const FILE: &str = "innkeeper.db";
 
+pub fn file(data_dir: &Path) -> PathBuf {
+    data_dir.join(FILE)
+}
+
 pub fn exists(data_dir: &Path) -> bool {
-    data_dir.join(FILE).exists()
+    file(data_dir).exists()
+}
+
+/// For a single connection to the database as it is, without upgrading it.
+pub fn existing(data_dir: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(file(data_dir))
+        .busy_timeout(Duration::from_secs(5))
+        .disable_statement_logging()
 }
 
 /// Opens the database in `data_dir`, creating and upgrading it as needed.
 pub async fn open(data_dir: &Path) -> Result<SqlitePool, sqlx::Error> {
+    open_file(&file(data_dir)).await
+}
+
+pub async fn open_file(file: &Path) -> Result<SqlitePool, sqlx::Error> {
     let options = SqliteConnectOptions::new()
-        .filename(data_dir.join(FILE))
+        .filename(file)
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Full)

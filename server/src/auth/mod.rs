@@ -118,7 +118,7 @@ impl Auth {
             limits: limits::Limits::default(),
             admin_limits: limits::Limits::default(),
             admin_code_limits: limits::CodeLimits::default(),
-            seal: Seal::new(secret, "innkeeper/v1/authenticator-secret"),
+            seal: admin::seal(secret),
             stretching: Arc::new(Semaphore::new(2)),
             stretch_queue: Semaphore::new(16),
         }))

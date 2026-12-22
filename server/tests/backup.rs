@@ -1,0 +1,227 @@
+//! Runs the real program: a copy of a used server, and the way back.
+
+#![allow(clippy::disallowed_methods)]
+
+#[allow(dead_code)]
+mod common;
+
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+use common::{Browser, Inn, inn, set_up_admin, user};
+use innkeeper_server::{
+    auth::{admin, invites},
+    backup::{FORGOTTEN, InUse},
+    db,
+};
+use uuid::Uuid;
+
+/// Runs a command on `data`, with `input` as its usual input.
+fn run(data: &Path, arguments: &[&str], input: &[u8]) -> Output {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_innkeeper"))
+        .args(arguments)
+        .env("INNKEEPER_DATA_DIR", data)
+        .env("INNKEEPER_SECRET_FILE", data.with_extension("secret"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // It may refuse before it has read everything.
+    let _ = program.stdin.take().unwrap().write_all(input);
+    program.wait_with_output().unwrap()
+}
+
+fn works(output: Output) -> Vec<u8> {
+    assert!(output.status.success(), "{output:?}");
+    output.stdout
+}
+
+fn refuses(output: Output, why: &str) {
+    let said = [output.stdout, output.stderr].concat();
+    let said = String::from_utf8_lossy(&said).into_owned();
+    assert!(!output.status.success() && said.contains(why), "{said}");
+}
+
+/// A server with one person, one record, one admin and an open setup code.
+async fn used() -> Inn {
+    let inn = inn(true).await;
+    let person = user(&inn).await;
+    sqlx::query(
+        "INSERT INTO records (user_id, id, collection, version, seq, position, blob, updated_at)
+         VALUES (?, ?, 'chats', 1, 1, 1, x'31', 0)",
+    )
+    .bind(person.id)
+    .bind(Uuid::new_v4())
+    .execute(&inn.db)
+    .await
+    .unwrap();
+    let mut desk = Browser::admin(&inn);
+    let (status, _) = set_up_admin(&inn, &mut desk, "desk@inn.example").await;
+    assert_eq!(status, 200);
+    admin::new_setup_code(&inn.state).await.unwrap();
+    invites::create(&inn.db, "").await.unwrap();
+    let data = inn.dir.path().join("data");
+    fs::copy(data.join("server.secret"), data.with_extension("secret")).unwrap();
+    inn
+}
+
+async fn count(data: &Path, table: &str) -> i64 {
+    let db = db::open(data).await.unwrap();
+    let sql = sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}"));
+    let found = sqlx::query_scalar(sql).fetch_one(&db).await.unwrap();
+    db.close().await;
+    found
+}
+
+#[tokio::test]
+async fn a_running_server_is_copied_and_brought_back_elsewhere() {
+    let inn = used().await;
+    let data = inn.dir.path().join("data");
+    let _running = InUse::mark(&data).unwrap();
+
+    let file = inn.dir.path().join("copy.db");
+    works(run(&data, &["backup", file.to_str().unwrap()], b""));
+    let piped = works(run(&data, &["backup", "-"], b""));
+    assert!(piped.starts_with(b"SQLite format 3\0"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    refuses(
+        run(&data, &["backup", file.to_str().unwrap()], b""),
+        "exists already",
+    );
+    let left = |dir: &Path| {
+        let names = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name());
+        names
+            .filter(|n| n.to_string_lossy().contains("unfinished"))
+            .count()
+    };
+    assert_eq!((left(&data), left(inn.dir.path())), (0, 0));
+
+    let secret = fs::read(data.with_extension("secret")).unwrap();
+    for (place, copy) in [("file", fs::read(&file).unwrap()), ("pipe", piped)] {
+        let new = inn.dir.path().join(place);
+        works(run(&new, &["restore-secret", "-"], &secret));
+        works(run(&new, &["restore", "-"], &copy));
+        assert_eq!(fs::read(new.with_extension("secret")).unwrap(), secret);
+        for table in ["users", "records", "admins", "passwords"] {
+            assert_eq!(count(&new, table).await, 1, "{table}");
+        }
+        for table in FORGOTTEN {
+            assert_ne!(count(&data, table).await, 0, "{table}");
+            assert_eq!(count(&new, table).await, 0, "{table}");
+        }
+        assert_eq!(left(&new), 0);
+    }
+}
+
+#[tokio::test]
+async fn what_is_there_is_not_replaced_by_mistake() {
+    let inn = used().await;
+    let data = inn.dir.path().join("data");
+    let copy = works(run(&data, &["backup", "-"], b""));
+
+    let running = InUse::mark(&data).unwrap();
+    refuses(
+        run(&data, &["restore", "-", "--replace"], &copy),
+        "stop the server first",
+    );
+    drop(running);
+    refuses(run(&data, &["restore", "-"], &copy), "add --replace");
+    for bad in [&copy[..copy.len() / 2], b"", b"not a database"] {
+        refuses(
+            run(&data, &["restore", "-", "--replace"], bad),
+            "the copy is damaged",
+        );
+    }
+    user(&inn).await;
+    assert_eq!(count(&data, "users").await, 2);
+    inn.db.close().await;
+    works(run(&data, &["restore", "-", "--replace"], &copy));
+    assert_eq!(count(&data, "users").await, 1);
+}
+
+#[tokio::test]
+async fn a_secret_of_another_server_is_noticed() {
+    let inn = used().await;
+    let data = inn.dir.path().join("data");
+    let copy = works(run(&data, &["backup", "-"], b""));
+    refuses(
+        run(&data, &["restore-secret", "-"], &[7; 32]),
+        "does not belong to the database",
+    );
+    for length in [31, 33] {
+        refuses(
+            run(&data, &["restore-secret", "-"], &vec![7; length]),
+            "32 bytes",
+        );
+    }
+
+    let new = inn.dir.path().join("new");
+    works(run(&new, &["restore-secret", "-"], &[7; 32]));
+    refuses(
+        run(&new, &["restore", "-"], &copy),
+        "do not belong together",
+    );
+    assert!(!db::exists(&new));
+
+    // The same at a start, if the files were put there by hand.
+    inn.db.close().await;
+    fs::write(data.with_extension("secret"), [7; 32]).unwrap();
+    refuses(run(&data, &[], b""), "do not belong together");
+}
+
+#[tokio::test]
+async fn a_copy_made_by_a_newer_version_is_refused() {
+    let inn = used().await;
+    let data = inn.dir.path().join("data");
+    sqlx::query("INSERT INTO _sqlx_migrations VALUES (99999999999999, 'later', 0, 1, x'00', 0)")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let copy = works(run(&data, &["backup", "-"], b""));
+    let new = inn.dir.path().join("new");
+    refuses(run(&new, &["restore", "-"], &copy), "newer InnKeeper");
+    assert!(!db::exists(&new));
+}
+
+/// For a new table: does an old copy of it let someone in, or let something be
+/// used twice? Then it belongs in `FORGOTTEN` in `server/src/backup.rs`. If
+/// not, it belongs here.
+#[tokio::test]
+async fn every_table_is_either_kept_or_forgotten() {
+    const KEPT: [&str; 13] = [
+        "_sqlx_migrations",
+        "admin_notices",
+        "admins",
+        "blobs",
+        "passwords",
+        "records",
+        "service_models",
+        "services",
+        "storage",
+        "token_allowances",
+        "token_usage",
+        "users",
+        "wrapped_keys",
+    ];
+    let inn = inn(true).await;
+    let found: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_schema
+         WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
+    .fetch_all(&inn.db)
+    .await
+    .unwrap();
+    let mut decided: Vec<&str> = KEPT.into_iter().chain(FORGOTTEN).collect();
+    decided.sort_unstable();
+    assert_eq!(found, decided);
+}
