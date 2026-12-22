@@ -8,14 +8,14 @@ use std::{fs, net::SocketAddr, path::Path};
 
 use uuid::Uuid;
 
-use super::routes::{arguments, sources};
+use super::routes::{Addresses, arguments, sources};
 
 /// Each `<name>` stands for a value that [`is_value`] checks.
 const SHAPES: [&str; 11] = [
-    "request method=<method> route=<route> status=<number> ms=<number> id=<id>",
-    "crashed file=<path> line=<number>",
+    "request method=<method> route=<route> status=<status> ms=<number> id=<id>",
+    "crashed file=<file> line=<number>",
     "database error kind=<kind>",
-    "the write-ahead file was not emptied kind=<kind>",
+    "the write-ahead file was not emptied kind=<rule>",
     "an AI service failed service=<id> code=<failure>",
     "the key of an AI service does not open: enter it again service=<id>",
     "other accounts on this machine can read this path=<path>",
@@ -42,82 +42,154 @@ const METHODS: [&str; 8] = [
     "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other",
 ];
 
-fn is_value(name: &str, value: &str) -> bool {
-    let only = |more: &str| {
-        let fine = |letter: char| letter.is_ascii_alphanumeric() || more.contains(letter);
-        !value.is_empty() && value.chars().all(fine)
-    };
-    match name {
-        "id" => value.len() == 36 && value.parse::<Uuid>().is_ok(),
-        "number" => !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()),
-        "method" => METHODS.contains(&value),
-        "failure" => FAILURES.contains(&value),
-        // As written in the code, where no address holds a digit.
-        "route" => {
-            value == "(page or unknown)"
-                || (only("/-{}*") && !value.contains(|letter: char| letter.is_ascii_digit()))
-        }
-        "kind" => only(" ()") && value.len() <= 30,
-        "path" => only("/._-"),
-        "link" => value.split_once("/admin#setup=").is_some_and(|(_, code)| {
-            code.len() == 43
-                && !code.contains(|c: char| !c.is_ascii_alphanumeric() && !"-_".contains(c))
-        }),
-        "address" => value.parse::<SocketAddr>().is_ok(),
-        "text" => true,
-        _ => panic!("say what <{name}> may be"),
-    }
+/// What sqlx calls the rule that a change to the database broke.
+const BROKEN_RULES: [&str; 7] = [
+    "None",
+    "Some(UniqueViolation)",
+    "Some(ForeignKeyViolation)",
+    "Some(NotNullViolation)",
+    "Some(CheckViolation)",
+    "Some(ExclusionViolation)",
+    "Some(Other)",
+];
+
+const LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
+
+/// What our entries may look like, from the code.
+struct Known {
+    sentences: Vec<String>,
+    addresses: Addresses,
 }
 
-fn fits(shape: &str, entry: &str) -> bool {
-    let Some((before, rest)) = shape.split_once('<') else {
-        return shape == entry;
-    };
-    let (name, after) = rest.split_once('>').unwrap();
-    let Some(entry) = entry.strip_prefix(before) else {
-        return false;
-    };
-    let end = match after.split('<').next().unwrap() {
-        "" => Some(entry.len()),
-        next => entry.find(next),
-    };
-    end.is_some_and(|end| {
-        is_value(name, entry[..end].trim_matches('"')) && fits(after, &entry[end..])
-    })
+impl Known {
+    fn in_code(code: &str) -> Self {
+        Self {
+            sentences: sentences(code),
+            addresses: Addresses::declared_in(code),
+        }
+    }
+
+    fn is_value(&self, name: &str, value: &str) -> bool {
+        let only = |text: &str, more: &str| {
+            let fine = |letter: char| letter.is_ascii_alphanumeric() || more.contains(letter);
+            !text.is_empty() && text.chars().all(fine)
+        };
+        let digits = |most: usize| value.len() <= most && value.parse::<u64>().is_ok();
+        match name {
+            "id" => value.len() == 36 && value.parse::<Uuid>().is_ok(),
+            "number" => digits(10),
+            "status" => digits(3),
+            "method" => METHODS.contains(&value),
+            "failure" => FAILURES.contains(&value),
+            "route" => self.addresses.hold(value),
+            // SQLite's codes are numbers.
+            "kind" => digits(5) || ["pool timed out", "io", "other"].contains(&value),
+            "rule" => BROKEN_RULES.contains(&value),
+            "file" => value.ends_with(".rs") && only(value, "/._-"),
+            "path" => only(value, "/._-"),
+            "address" => value.parse::<SocketAddr>().is_ok(),
+            "link" => value.split_once("/admin#setup=").is_some_and(|(at, code)| {
+                let host = at.strip_prefix("http").map(|at| at.trim_start_matches('s'));
+                let host = host.and_then(|at| at.strip_prefix("://"));
+                host.is_some_and(|host| only(host, ".-:[]")) && code.len() == 43 && only(code, "-_")
+            }),
+            "text" => true,
+            _ => panic!("say what <{name}> may be"),
+        }
+    }
+
+    fn fits(&self, shape: &str, entry: &str) -> bool {
+        let Some((before, rest)) = shape.split_once('<') else {
+            return shape == entry;
+        };
+        let (name, after) = rest.split_once('>').unwrap();
+        let Some(entry) = entry.strip_prefix(before) else {
+            return false;
+        };
+        let end = match after.split('<').next().unwrap() {
+            "" => Some(entry.len()),
+            next => entry.find(next),
+        };
+        end.is_some_and(|end| {
+            let (value, rest) = entry.split_at(end);
+            self.is_value(name, value.trim_matches('"')) && self.fits(after, rest)
+        })
+    }
+
+    fn check(&self, log: &str) {
+        for line in log.lines() {
+            // Whoever can start a line of their own can write a whole entry.
+            let begins = line.get(..11).is_some_and(|date| {
+                date.ends_with('T') && date.starts_with(|first: char| first.is_ascii_digit())
+            });
+            assert!(begins, "a log entry goes on in a second line");
+            let Some((before, ours)) = line.split_once(" innkeeper_server") else {
+                continue;
+            };
+            // The values of a span would stand here too.
+            let before: Vec<&str> = before.split_whitespace().skip(1).collect();
+            let level = |one: &str| LEVELS.contains(&one.to_lowercase().as_str());
+            assert!(
+                before.len() == 1 && level(before[0]),
+                "more than a time and a level stands before an entry"
+            );
+            let (_, entry) = ours.split_once(": ").unwrap();
+            let known = self.sentences.iter().any(|sentence| sentence == entry)
+                || SHAPES.iter().any(|shape| self.fits(shape, entry));
+            assert!(known, "not a known log entry: {entry}");
+        }
+    }
 }
 
 /// The fixed sentences that `code` logs. Panics at an entry that carries values
-/// in a shape that is not listed.
+/// in a shape that is not listed, and at anything else done with `tracing`: a
+/// span, for one, puts its values before every entry inside it.
 fn sentences(code: &str) -> Vec<String> {
+    let lines = code.lines();
+    let code: Vec<&str> = lines
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let code = code.join("\n");
     let mut found = Vec::new();
-    for level in ["error", "warn", "info", "debug", "trace", "event"] {
-        for (at, name) in code.match_indices(&format!("{level}!(")) {
-            assert!(
-                code[..at].ends_with("tracing::"),
-                "write tracing::{level}!, so that this test can find it"
-            );
-            let call = arguments(&code[at + name.len()..]).trim();
-            let (rest, _) = call.rsplit_once('"').expect("an entry needs a message");
-            let (fields, message) = rest.rsplit_once('"').unwrap();
-            // As the compiler joins a sentence that goes on in the next line.
-            let lines = message.split("\\\n").map(str::trim_start);
-            let message: String = lines.collect();
-            let mut names: Vec<&str> = fields.split(',').map(field).collect();
-            names.pop();
-            if names.is_empty() && !message.contains('{') {
-                found.push(message);
-                continue;
-            }
-            let known = SHAPES.iter().any(|shape| match message.strip_suffix("{}") {
-                Some(message) => names.is_empty() && shape.strip_prefix(message) == Some("<link>"),
-                None => shape
-                    .strip_prefix(message.as_str())
-                    .is_some_and(|rest| !message.contains('{') && names_in(rest) == names),
-            });
-            assert!(known, "{message:?} is logged with values: list its shape");
+    for (at, name) in code.match_indices("tracing") {
+        let rest = &code[at + name.len()..];
+        if ["_subscriber::fmt()", "::Level;"]
+            .iter()
+            .any(|fine| rest.starts_with(fine))
+        {
+            continue;
         }
+        let call = LEVELS.iter().find_map(|level| {
+            let call = rest.strip_prefix("::")?.strip_prefix(level)?;
+            call.strip_prefix("!(")
+        });
+        let call = call.expect("log with tracing::info!(..) or another level, and nothing else");
+        found.extend(sentence(arguments(call).trim()));
     }
     found
+}
+
+/// The message of a call, if it carries no values.
+fn sentence(call: &str) -> Option<String> {
+    let (rest, after) = call.rsplit_once('"').expect("an entry needs a message");
+    let (fields, message) = rest.rsplit_once('"').unwrap();
+    // As the compiler joins a sentence that goes on in the next line.
+    let lines = message.split("\\\n").map(str::trim_start);
+    let message: String = lines.collect();
+    let mut names: Vec<&str> = fields.split(',').map(field).collect();
+    let last = names.pop();
+    let alone = last == Some("") && after.trim_matches([',', ' ', '\n']).is_empty();
+    if alone && names.is_empty() && !message.contains('{') {
+        return Some(message);
+    }
+    let known = SHAPES.iter().any(|shape| match message.strip_suffix("{}") {
+        Some(message) => names.is_empty() && shape.strip_prefix(message) == Some("<link>"),
+        None => shape
+            .strip_prefix(message.as_str())
+            .is_some_and(|rest| alone && !message.contains('{') && names_in(rest) == names),
+    });
+    assert!(known, "{message:?} is logged with values: list its shape");
+    None
 }
 
 /// The name of a field in a call, such as `service = %id`, `?code` or `method`.
@@ -131,23 +203,6 @@ fn names_in(shape: &str) -> Vec<&str> {
     fields.map(|part| part.split('=').next().unwrap()).collect()
 }
 
-fn check(log: &str, sentences: &[String]) {
-    for line in log.lines() {
-        // Whoever can start a line of their own can write a whole entry.
-        let begins = line.get(..11).is_some_and(|date| {
-            date.ends_with('T') && date.starts_with(|first: char| first.is_ascii_digit())
-        });
-        assert!(begins, "a log entry goes on in a second line");
-        let Some((_, ours)) = line.split_once(" innkeeper_server") else {
-            continue;
-        };
-        let (_, entry) = ours.split_once(": ").unwrap();
-        let known = sentences.iter().any(|sentence| sentence == entry)
-            || SHAPES.iter().any(|shape| fits(shape, entry));
-        assert!(known, "not a known log entry: {entry}");
-    }
-}
-
 /// Fails if an entry of ours is neither a fixed sentence nor one of the shapes
 /// above, in the log or in the code.
 pub fn assert_all_known(log: &str) {
@@ -155,7 +210,7 @@ pub fn assert_all_known(log: &str) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     assert!(fs::exists(&folder).unwrap());
     sources(&folder, &mut code);
-    check(log, &sentences(&code));
+    Known::in_code(&code).check(log);
 }
 
 #[test]
@@ -165,9 +220,15 @@ fn entries_of_another_shape_are_noticed() {
     let id = Uuid::nil();
     let code = r#"tracing::warn!("a guest \
         came"); tracing::warn!(service = %self.id, ?code, "an AI service failed");"#;
-    let known = sentences(code);
-    assert_eq!(known, ["a guest came"]);
-    let passes = |log: String| std::panic::catch_unwind(|| check(&log, &known)).is_ok();
+    let known = Known {
+        sentences: sentences(code),
+        addresses: Addresses {
+            paths: vec!["/sign-in".into()],
+            nests: vec!["/api".into()],
+        },
+    };
+    assert_eq!(known.sentences, ["a guest came"]);
+    let passes = |log: String| std::panic::catch_unwind(|| known.check(&log)).is_ok();
 
     let request = "request method=\"GET\" route=\"/api/{*rest}\" status=404 ms=0";
     assert!(passes(
@@ -184,17 +245,45 @@ fn entries_of_another_shape_are_noticed() {
         format!("{request} text=\"ARBEZ\" id=\"{id}\""),
         format!("an AI service failed service={id} code=Refused"),
         format!("an AI service failed service={id} code=TimedOut [122, 101]"),
+        request.replace("{*rest}", "I-love-Wren") + &format!(" id=\"{id}\""),
+        request.replace("404", "4041") + &format!(" id=\"{id}\""),
+        "database error kind=\"I love Wren\"".into(),
+        "crashed file=\"I-love-Wren\" line=1".into(),
+        format!(
+            "works once, for a day: I love Wren/admin#setup={}",
+            "a".repeat(43)
+        ),
     ] {
         assert!(!passes(line(&entry)), "{entry}");
     }
     assert!(!passes(line("a guest came") + "zebra\n"));
+    let span = line("a guest came").replace("INFO ", "INFO chat{text=\"zebra\"}: ");
+    assert!(!passes(span));
+    for entry in [
+        format!("{request} id=\"{id}\"").replace("{*rest}", "sign-in"),
+        "database error kind=\"2067\"".into(),
+        "crashed file=\"server/src/db.rs\" line=12".into(),
+        format!(
+            "works once, for a day: https://inn.example/admin#setup={}",
+            "a".repeat(43)
+        ),
+    ] {
+        assert!(passes(line(&entry)), "{entry}");
+    }
 
     for code in [
         r#"tracing::info!("a guest came: {}", text);"#,
         r#"tracing::info!("a guest came: {text}");"#,
         r#"tracing::info!(text, "a guest came");"#,
         r#"tracing::warn!(service = %id, ?code, text, "an AI service failed");"#,
-        r#"warn!("a guest came");"#,
+        r#"tracing::info!(text = quote("a guest came"));"#,
+        r#"tracing::info!{text, "a guest came"}"#,
+        r#"tracing::info !(text, "a guest came");"#,
+        r#"tracing::info_span!("chat", text);"#,
+        r#"tracing::Span::current().record("text", text);"#,
+        "#[tracing::instrument] fn chat(text: &str) {}",
+        "use tracing::info as say;",
+        "use tracing::{info, warn};",
     ] {
         assert!(
             std::panic::catch_unwind(|| sentences(code)).is_err(),

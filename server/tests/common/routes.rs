@@ -88,6 +88,33 @@ fn is_nested(prefix: &str, nests: &[String]) -> bool {
         })
 }
 
+/// Every address the server can log.
+pub struct Addresses {
+    pub paths: Vec<String>,
+    /// Prefixes that `paths` may be nested below.
+    pub nests: Vec<String>,
+}
+
+impl Addresses {
+    pub fn declared_in(code: &str) -> Self {
+        let (routes, nests) = declared(code);
+        let paths = routes.into_iter().map(|(_, path)| path).collect();
+        Self { paths, nests }
+    }
+
+    pub fn hold(&self, address: &str) -> bool {
+        let pages = ["(page or unknown)", "/", "/{*path}"];
+        let admin = ["/admin", "/admin/", "/admin/{*path}"];
+        let paths = self.paths.iter().map(String::as_str);
+        pages.contains(&address)
+            || admin.contains(&address)
+            || paths.chain(["/{*rest}"]).any(|path| {
+                let prefix = address.strip_suffix(path);
+                prefix.is_some_and(|prefix| is_nested(prefix, &self.nests))
+            })
+    }
+}
+
 /// The methods and full addresses that answered with success, from the log.
 fn answered(log: &str) -> HashSet<(String, String)> {
     let field = |line: &str, name: &str| {
