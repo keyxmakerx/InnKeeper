@@ -112,6 +112,7 @@ async fn no_large_body_is_read_without_a_place() {
         "/api/relay/chat",
         "/api/relay/decide",
         "/api/relay/picture",
+        "/api/relay/speak",
         "/api/shares",
         "/api/shares/report",
         "/api/together/key",
