@@ -37,6 +37,11 @@ const SERVICE_KEY: &str = "sk-walrus-5520";
 
 const ADDRESS: &str = "203.0.113.77";
 
+/// In what someone publishes, which may be stored but not logged.
+const PUBLIC_MARK: &str = "badger-marker-2264";
+/// Three by two pixels.
+const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAE0lEQVR4nGM8EaDRwAAFTAxIAAAp7gHEg3AQWwAAAABJRU5ErkJggg==";
+
 /// Collects everything written to the log.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -150,6 +155,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     }
     refused_account_calls(&mut from_afar(Browser::new(&inn))).await;
     real_account_calls(&inn).await;
+    library_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
     real_admin_calls(&inn).await;
 
@@ -278,6 +284,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         PROOF_MARK,
         SERVICE_KEY,
         ADDRESS,
+        PUBLIC_MARK,
         &ids,
         &id.simple().to_string(),
     ] {
@@ -405,6 +412,83 @@ async fn real_account_calls(inn: &Inn) {
     let invite = invites::create(&inn.db, "").await.unwrap();
     let taken = sign_up_body(invite.expose(), &email);
     assert_eq!(browser.post("/api/auth/sign-up", taken).await.0, 409);
+}
+
+/// Every library route, first refused with the content mark and then for real
+/// with the mark for published text.
+async fn library_calls(inn: &Inn) {
+    let mut reader = Browser::new(inn);
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let body = sign_up_body(invite.expose(), "reader@inn.example");
+    assert_eq!(reader.post("/api/auth/sign-up", body).await.0, 200);
+
+    let marked = json!({ "id": MARK, "name": MARK, "reason": MARK, "update": MARK });
+    for path in [
+        "item",
+        "picture",
+        "report",
+        "creators/add",
+        "creators/rename",
+        "creators/delete",
+        "withdraw",
+        "pictures/discard",
+        "publish",
+    ] {
+        let path = format!("/api/library/{path}");
+        assert_eq!(reader.post(&path, marked.clone()).await.0, 400, "{path}");
+    }
+    let pictures = "/api/library/pictures";
+    let bytes = MARK.as_bytes().to_vec();
+    assert_eq!(reader.send_bytes(Method::PUT, pictures, bytes).await.0, 400);
+    let wrong = format!("/api/library/catalogue?since={MARK}");
+    assert_eq!(reader.get(&wrong).await.0, 400);
+
+    let mut uploaded = Vec::new();
+    for _ in 0..2 {
+        let bytes = BASE64_STANDARD.decode(PICTURE).unwrap();
+        let (status, answer) = reader.send_bytes(Method::PUT, pictures, bytes).await;
+        assert_eq!(status, 200);
+        let answer: Value = serde_json::from_slice(&answer).unwrap();
+        uploaded.push(json!({ "id": answer["id"] }));
+    }
+    let pen = json!({ "name": PUBLIC_MARK });
+    let (status, pen) = reader.post("/api/library/creators/add", pen).await;
+    assert_eq!(status, 200);
+    let mut item = json!({
+        "update": null, "creator": pen["id"], "level": "edge", "themes": [PUBLIC_MARK],
+        "pictures": [uploaded[0]["id"]], "note": PUBLIC_MARK,
+        "story": { "kinds": [], "body": "lorebook", "books": [{
+            "name": PUBLIC_MARK, "summary": PUBLIC_MARK, "picture": 0,
+            "tags": [PUBLIC_MARK], "look_back": null, "owner": null, "pieces": [],
+        }] },
+    });
+    let (status, published) = reader.post("/api/library/publish", item.clone()).await;
+    assert_eq!(status, 200);
+    item["private_note"] = MARK.into();
+    assert_eq!(reader.post("/api/library/publish", item).await.0, 400);
+
+    for path in ["catalogue?since=0", "mine"] {
+        assert_eq!(reader.get(&format!("/api/library/{path}")).await.0, 200);
+    }
+    let id = json!({ "id": published["id"] });
+    for (path, body) in [
+        ("item", id.clone()),
+        ("picture", uploaded[0].clone()),
+        ("pictures/discard", uploaded[1].clone()),
+        (
+            "report",
+            json!({ "id": published["id"], "reason": "other" }),
+        ),
+        (
+            "creators/rename",
+            json!({ "id": pen["id"], "name": "badger marker 2264" }),
+        ),
+        ("withdraw", id),
+        ("creators/delete", json!({ "id": pen["id"] })),
+    ] {
+        let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+    }
 }
 
 /// Every admin route that reads a body, with the mark in each field.

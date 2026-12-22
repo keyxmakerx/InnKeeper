@@ -14,10 +14,11 @@ use innkeeper_server::{
     config::Config,
     db,
     error::ApiError,
-    files, logging,
+    files, library, logging,
     relay::Relay,
     routers,
     secret::ServerSecret,
+    uploads::Uploads,
 };
 use tokio::net::TcpListener;
 use tracing::Level;
@@ -51,6 +52,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         .map_err(failed)?;
     let pool = state.db.clone();
     tokio::spawn(db::keep_clean(pool.clone()));
+    tokio::spawn(library::keep_clean(pool.clone()));
     let routers = routers(&config, state);
     let cleaned = pool.clone();
     tokio::spawn(async move {
@@ -95,6 +97,7 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
     Ok(AppState {
         db: db::open(&config.data_dir).await?,
         auth: Auth::new(config, &secret),
+        uploads: Uploads::default(),
         secret,
         relay: Relay::new()?,
         user_storage: config.user_storage,
