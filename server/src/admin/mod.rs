@@ -2,6 +2,8 @@
 //! `auth::admin::CurrentAdmin`, or `ConfirmedAdmin` for risky actions, and never
 //! a `CurrentUser`.
 
+mod people;
+
 use axum::{
     Router, middleware,
     routing::{any, get},
@@ -14,6 +16,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .nest("/auth", auth::admin::api())
+        .merge(people::api())
         .route("/{*rest}", any(api_not_found))
         .layer(middleware::from_fn_with_state(
             state.clone(),

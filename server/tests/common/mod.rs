@@ -51,7 +51,7 @@ impl Inn {
     /// Signs up someone new and returns the app as their browser reaches it, with
     /// their real session on every request.
     pub async fn signed_in(&self) -> Router {
-        let invite = invites::create(&self.db).await.unwrap().into_inner();
+        let invite = invites::create(&self.db, "").await.unwrap().into_inner();
         let email = format!("{}@inn.example", Uuid::new_v4().simple());
         let mut browser = Browser::new(self);
         let body = sign_up_body(&invite, &email);
