@@ -253,21 +253,22 @@ pub(crate) async fn remove_user(db: &mut SqliteConnection, user: Uuid) -> Result
 /// A person's own account, for good. Only a backup of the server from before
 /// still holds it, locked.
 ///
-/// Refused as a conflict for 30 days after an emailed reset, as long as the
-/// copies from before it are kept. Otherwise whoever controls the mailbox could
-/// destroy everything. An admin can still remove the account.
+/// Refused as a conflict for 30 days after an emailed reset or a fresh start, as
+/// long as the copies from before are kept. Otherwise whoever controls the mailbox
+/// could destroy everything. An admin can still remove the account.
 async fn delete_account(
     State(state): State<AppState>,
     session: ConfirmedSession,
 ) -> Result<Response, ApiError> {
     let mut db = session.write(&state.db).await?;
-    let reset_lately: bool =
-        sqlx::query_scalar("SELECT COALESCE(reset_at > ?, 0) FROM users WHERE id = ?")
-            .bind(now() - keys::KEPT_FOR)
-            .bind(session.user)
-            .fetch_one(&mut *db)
-            .await?;
-    if reset_lately {
+    let too_early: bool = sqlx::query_scalar(
+        "SELECT MAX(COALESCE(reset_at, 0), COALESCE(fresh_at, 0)) > ? FROM users WHERE id = ?",
+    )
+    .bind(now() - keys::KEPT_FOR)
+    .bind(session.user)
+    .fetch_one(&mut *db)
+    .await?;
+    if too_early {
         return Err(ApiError(ErrorCode::Conflict));
     }
     remove_user(&mut db, session.user).await?;

@@ -114,7 +114,7 @@ export class TestServer {
     loadVault();
     const { salt, kdf, signIn, unlocker } = password ?? (await quickPassword());
     const recovery = await newRecoveryCode();
-    const { vault, copies } = await createVault([unlocker, recovery.unlocker]);
+    const { vault, copies, proof } = await createVault([unlocker, recovery.unlocker]);
     const file = join(this.root, "invite");
     await cargo([...run, "--example", "invite", "--", this.dir, file]);
     const body: SignUp = {
@@ -124,6 +124,7 @@ export class TestServer {
       password: { kdf, salt, proof: signIn },
       passkey: null,
       keys: copies.map(({ method, ...copy }) => ({ id: method, ...copy })),
+      vault_proof: proof,
       trust_device: false,
     };
     const response = await this.fetchWith("")("/api/auth/sign-up", {
@@ -146,8 +147,11 @@ export class TestServer {
   async newLock(person: Person): Promise<NewLock> {
     const { salt, kdf, signIn, unlocker } = await quickPassword();
     const recovery = await newRecoveryCode();
-    const { vault, copies } = await createVault([unlocker, recovery.unlocker]);
+    const { vault, copies, proof } = await createVault([unlocker, recovery.unlocker]);
     const before = person.recovery;
+    const ready = JSON.stringify({ vault: vault.id, proof });
+    const answer = await person.fetch("/api/auth/vault/prepare", { method: "POST", body: ready });
+    if (!answer.ok) throw new Error(`Making the vault ready answered ${answer.status}`);
     return {
       next: {
         ...person,

@@ -753,6 +753,9 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
     assert_eq!(blobs(&answer).len(), 4);
     assert_eq!(device.post(delete, json!({})).await.0, 409);
     run("UPDATE users SET reset_at = reset_at - 2592000").await;
+    // Starting fresh late does not cut the owner's month short.
+    assert_eq!(device.post(delete, json!({})).await.0, 409);
+    run("UPDATE users SET fresh_at = fresh_at - 2592000").await;
     assert_eq!(device.post(delete, json!({})).await.0, 204);
 }
 

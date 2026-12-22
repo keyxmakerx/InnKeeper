@@ -41,7 +41,10 @@
   const passkey = $derived(keys.some(({ unlocks }) => unlocks));
   /** A passkey opens the new lock by itself only if there is no password. */
   const choose = $derived(!password && (account.password || !passkey));
-  const sending = new Sending(() => proofWords(who, account.authenticator));
+  const sending = new Sending(() => ({
+    ...proofWords(who, account.authenticator),
+    too_large: "This account was started fresh too often lately. Try again tomorrow.",
+  }));
 
   async function wayFrom(proof: Proof | undefined): Promise<FreshWay> {
     if (password) return { password };
