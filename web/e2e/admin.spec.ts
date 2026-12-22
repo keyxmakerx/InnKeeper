@@ -144,7 +144,10 @@ async function addService(page: Page, name: string, address: string, key: string
   const dialog = page.getByRole("dialog", { name: "Add an AI service" });
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Address").fill(address);
-  await dialog.getByLabel("Key", { exact: true }).fill(key);
+  const secret = dialog.getByLabel("Key", { exact: true });
+  // With anything else a browser may fill in the password of these pages.
+  await expect(secret).toHaveAttribute("autocomplete", "new-password");
+  await secret.fill(key);
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
 }
 
