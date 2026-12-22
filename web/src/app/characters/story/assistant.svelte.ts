@@ -9,6 +9,7 @@ import {
 } from "../../../engine";
 import type { PictureQuestion } from "../../../engine/types/PictureQuestion";
 import type { ModelRef } from "../../../protocol/ModelRef";
+import type { Piece } from "../../../protocol/Piece";
 import { type Adjust, NotAdjusted } from "../../../ui/readers";
 import { sessionEnded } from "../../account";
 import { AiError, type Chat, explain, stream } from "../../ai";
@@ -73,9 +74,14 @@ export class Assistant {
 
   /**
    * Has the AI that writes describe a piece, or the scene of the story, for a
-   * picture. Nothing of it goes to a picture service here.
+   * picture. Nothing of it goes to a picture service here. It gets no names of
+   * the `people`, or they could end up in the description.
    */
-  async describe(piece: string | undefined, signal: AbortSignal): Promise<string> {
+  async describe(
+    piece: string | undefined,
+    people: readonly Piece[],
+    signal: AbortSignal,
+  ): Promise<string> {
     await this.mayRead("picture", signal);
     const story = this.page.story;
     const about = piece === undefined ? undefined : this.page.piece(piece);
@@ -83,8 +89,15 @@ export class Assistant {
     let asked: PictureQuestion;
     try {
       asked = about
-        ? pictureOfAPiece(about, [], false)
-        : pictureOfThePlace({ roleplay: story!, branch: [], characters: [], books: [], fits: [], turn_seed: 0 });
+        ? pictureOfAPiece(about, [...people], false)
+        : pictureOfThePlace({
+            roleplay: story!,
+            branch: [],
+            characters: [...people],
+            books: [],
+            fits: [],
+            turn_seed: 0,
+          });
     } catch (error) {
       if (!(error instanceof EngineError)) throw error;
       throw new NotAdjusted("Nothing is written yet that everyone may read. Describe the picture yourself.");

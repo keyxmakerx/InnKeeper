@@ -207,20 +207,20 @@ export class Maps {
    * Takes these steps on a map. They show at once, are saved by themselves, and
    * one Undo takes them back together. While a finger paints, give all steps of
    * its `stroke` so far each time, with the same key: they take the place of the
-   * earlier ones. Gives back the steps that could not be done.
+   * earlier ones. `guess` is the theme that shows while none is chosen: a map that
+   * somebody changed keeps it, whatever the story brings. Gives back the steps that
+   * could not be done.
    */
-  change(map: string, steps: MapStep[], stroke?: string): [number, MapRefusal][] {
+  change(map: string, steps: MapStep[], stroke?: string, guess = ""): [number, MapRefusal][] {
     if (!this.canChange || !this.settings) return steps.map((_, index) => [index, "impossible"]);
     if (stroke !== undefined && this.stroke?.key === stroke && this.stroke.done) this.undo();
     const from = this.kept;
-    const { settings, maps, refused } = changeMaps(
-      this.story,
-      this.settings,
-      this.all,
-      this.knowing,
-      map,
-      steps,
-    );
+    const changed = changeMaps(this.story, this.settings, this.all, this.knowing, map, steps);
+    const { settings, refused } = changed;
+    const maps = changed.maps.map((one) => {
+      const { theme } = one;
+      return theme.from ? one : { ...one, theme: { ...theme, from: guess } };
+    });
     const moved = JSON.stringify(settings.homes) !== JSON.stringify(this.settings.homes);
     this.stroke = stroke === undefined ? undefined : { key: stroke, done: maps.length > 0 || moved };
     if (!maps.length && !moved) return refused;

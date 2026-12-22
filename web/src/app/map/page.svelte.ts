@@ -316,7 +316,7 @@ export class MapPage {
 
   /** Whether all of it was done. If not, `problem` says why. */
   take(steps: MapStep[], stroke?: string, map = this.ground.map): boolean {
-    const [refused] = this.maps.change(map, steps, stroke);
+    const [refused] = this.maps.change(map, steps, stroke, this.guess);
     this.problem = refused && REFUSED[refused[1]];
     return !refused;
   }
