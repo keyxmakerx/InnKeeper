@@ -72,7 +72,8 @@ each says about itself, and names who says it.
 - **RedPill** says that everything at its address runs in protected hardware and that
   its gateway stores no text ([privacy](https://redpill.ai/privacy)). It gives out signed
   proof, which we do not check, so no screen may call it proven. Hardware says nothing
-  about what is kept, so `aci_verified` and `zdr` go out together. Without a model that
+  about what is kept, so `aci_verified` and `zdr` go out together. Section 19 of its
+  [terms](https://redpill.ai/terms) lets it use content to improve its service. Without a model that
   fits, RedPill answers 404 or 503. Nothing asks again without them.
 - **NanoGPT** passes text on to other companies and calls `zdr` "best effort"
   ([privacy guide](https://nano-gpt.com/privacy-guide)). Any choice of company, such as
@@ -83,6 +84,8 @@ each says about itself, and names who says it.
   does not suggest them. Featherless has tens of thousands of models, and we ask only for
   what the key's plan can use, at most 1,000.
 - **Arli AI** and Infermatic have no switch in the request.
+- Featherless, Arli AI and RedPill do not say whether they train on text. Featherless's
+  page on privacy is from June 2024.
 
 ## A user's own services
 

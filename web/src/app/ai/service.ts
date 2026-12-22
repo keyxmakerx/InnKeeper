@@ -38,10 +38,12 @@ export const GOOGLE_READS =
 export const SAYS: Record<string, string> = {
   "https://api.redpill.ai":
     "RedPill says it stores no text and that its models run in protected hardware. InnKeeper " +
-    "asks for that hardware every time, but does not check RedPill's proof of it.",
+    "asks for that hardware every time, but does not check RedPill's proof of it. Its terms also " +
+    "let it use content to improve its service.",
   "https://api.nano-gpt.com":
-    "NanoGPT says it stores no text unless you turn that on there. It passes the text on to other " +
-    "companies. You will see the models its monthly plan covers.",
+    "NanoGPT says it stores no text unless you turn that on there, except that an error message " +
+    "may quote some of it for a short time. It passes the text on to other companies, and some of " +
+    "those keep it or train on it. You will see the models its monthly plan covers.",
   "https://api.featherless.ai":
     "Featherless says it does not collect or store what you write. Its Chat plan is for one person.",
   "https://api.arliai.com": "Arli AI says it does not log or store what you write.",

@@ -44,7 +44,7 @@ export const PRESETS = [
     kind: "openai_compatible",
     base_url: "https://api.redpill.ai/v1",
     about:
-      "RedPill says it stores no text and that its models run in protected hardware. InnKeeper asks for that, and for companies that keep nothing, with every message. It does not check RedPill's proof. The monthly plans are for personal accounts.",
+      "RedPill says it stores no text and that its models run in protected hardware. InnKeeper asks for that, and for companies that keep nothing, with every message. It does not check RedPill's proof. RedPill's terms also let it use content to improve its service. The monthly plans are for personal accounts.",
   },
   {
     value: "nanogpt",
@@ -53,7 +53,7 @@ export const PRESETS = [
     kind: "openai_compatible",
     base_url: "https://api.nano-gpt.com/api/v1",
     about:
-      "NanoGPT says it stores no text unless you turn that on there. It passes the text on to other companies. InnKeeper asks it to use only those that say they keep nothing, which NanoGPT cannot check. Its monthly plan is for personal use.",
+      "NanoGPT says it stores no text unless you turn that on there, except that an error message may quote some of it for a short time. It passes the text on to other companies. InnKeeper asks it to use only those that say they keep nothing, which NanoGPT cannot check. Its monthly plan is for personal use.",
   },
   {
     value: "arliai",
