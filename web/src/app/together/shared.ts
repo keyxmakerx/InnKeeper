@@ -7,6 +7,7 @@ import type { TogetherInfo } from "../../protocol/TogetherInfo";
 import type { TogetherNews } from "../../protocol/TogetherNews";
 import type { TogetherRecord } from "../../protocol/TogetherRecord";
 import type { TogetherWrite } from "../../protocol/TogetherWrite";
+import { readMessage } from "../../wasm/inn_wasm";
 import { isNoPicture, shownIn } from "./album";
 import type { Server, Shown } from "./parts";
 
@@ -50,6 +51,9 @@ export interface Entry {
     | "emptied"
     /** Altered, or written under a key that no longer counts. */
     | "unreadable";
+  /** Unreadable, but certainly by its author: not a message as this app writes it.
+   * What it says is never shown, and it can still be reported. */
+  readonly signed?: true;
   readonly content: unknown;
 }
 
@@ -96,6 +100,15 @@ const WAIT_MS = 1500;
 
 export const encode = (content: unknown): Bytes => new TextEncoder().encode(JSON.stringify(content));
 const decode = (bytes: Bytes): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+
+/** Undefined if the server could read it in another way, once it is reported. */
+function decodeMessage(bytes: Bytes): object | null | undefined {
+  const content = decode(bytes) as object | null;
+  // Its author keeps it from the others.
+  if (content === null) return null;
+  const said = readMessage(bytes);
+  return said === undefined ? undefined : { ...content, ...(JSON.parse(said) as object) };
+}
 
 /**
  * One shared story as this person can read it. Fetches, opens and checks what the
@@ -404,9 +417,9 @@ export class Shared {
         if (!isNewest && !(await chapter.closing!.holds(place, blob, read))) throw new VaultError("damaged");
       }
       const { author, removed, content } = read;
-      const entry = removed
-        ? entryOf(wire, "removed", { vault, author })
-        : entryOf(wire, "open", { vault, author, content: decode(content) });
+      if (removed) return { wire, entry: entryOf(wire, "removed", { vault, author }), read };
+      const said = kind === "message" ? decodeMessage(content) : decode(content);
+      const entry = said === undefined ? entryOf(wire, "unreadable", { vault, author, signed: true }) : entryOf(wire, "open", { vault, author, content: said });
       return { wire, entry, read };
     } catch (error) {
       if (error instanceof together.NewerList) return error;
@@ -671,7 +684,7 @@ export class Shared {
   async toReport(id: string): Promise<Omit<ReportMessage, "report">> {
     const kept = this.records.get(id);
     const vault = this.chapters.find(({ key }) => key.vault === kept?.entry.vault)?.vault;
-    if (!vault || kept?.entry.state !== "open" || !kept.wire.blob) throw new ApiError("not_found");
+    if (!vault || !kept?.wire.blob || (kept.entry.state !== "open" && !kept.entry.signed)) throw new ApiError("not_found");
     const { version, blob } = kept.wire;
     const key = await together.reportKey(vault, { id, version }, fromBase64(blob));
     const shown = shownIn(kept.entry.content);
@@ -704,7 +717,7 @@ export class Shared {
     return this.inTurn(async () => {
       const { vault, key } = this.chapters.at(-1)!;
       const records = [...this.records.values()].flatMap(({ wire: { id, version, blob }, entry }) =>
-        entry.vault === key.vault && entry.kind !== "closing" && (entry.state === "open" || entry.state === "removed") && blob
+        entry.vault === key.vault && entry.kind !== "closing" && (entry.state === "open" || entry.state === "removed" || entry.signed) && blob
           ? [{ id, version, blob: fromBase64(blob) }]
           : [],
       );

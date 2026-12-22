@@ -1,4 +1,4 @@
-import type { HostMessage, OthersMessage } from "./parts";
+import type { CastRecord, HostMessage, OthersMessage } from "./parts";
 import type { Shared } from "./shared";
 
 /** The server takes no more in one report. */
@@ -9,17 +9,29 @@ export interface Reportable {
   id: string;
   /** Whose words they are, as the story shows them. */
   name: string;
-  text: string;
+  /** Undefined if it could not be read, so that it is not shown anywhere. */
+  text: string | undefined;
   picture: boolean;
 }
 
 /** In the order of the story. One's own are left out: in a report they would stand as if
  * somebody had complained about them. */
 export function reportable(shared: Shared): Reportable[] {
-  return shared.messages().flatMap(({ id, state, author, content }) => {
-    if (state !== "open" || author === shared.player || content === null) return [];
+  // Not the name that a player's message says of itself.
+  const names = new Map(
+    shared.all("cast").flatMap(({ state, content }) => {
+      if (state !== "open") return [];
+      const { player, cast } = content as CastRecord;
+      return player === null || player === shared.host ? [] : [[player, cast.name] as const];
+    }),
+  );
+  return shared.messages().flatMap(({ id, state, signed, author, content }): Reportable[] => {
+    if (author === shared.player) return [];
+    const by = names.get(author);
+    if (signed) return [{ id, name: by ?? "The host", text: undefined, picture: false }];
+    if (state !== "open" || content === null) return [];
     const { name, text, picture } = content as NonNullable<HostMessage> | OthersMessage;
-    return [{ id, name: name || "The narrator", text, picture: !!picture }];
+    return [{ id, name: by ?? (name || "The narrator"), text, picture: !!picture }];
   });
 }
 

@@ -412,7 +412,7 @@ impl Visitor {
     ) -> Result<(), ApiError> {
         let asked = write.asked;
         let stored: Option<Stored> = sqlx::query_as(
-            "SELECT kind, author, only_for, version, vault, place, vault, removed \
+            "SELECT kind, author, only_for, version, vault, place, removed \
              FROM together_records WHERE story = ? AND id = ?",
         )
         .bind(me.story)
@@ -502,7 +502,7 @@ impl Visitor {
             return Ok(());
         }
         if asked.kind == TogetherKind::Message {
-            self.keep_receipt(db, me, hash).await?;
+            self.keep_receipt(db, me, asked, hash).await?;
         }
         Ok(())
     }
@@ -511,21 +511,28 @@ impl Visitor {
         &self,
         db: &mut SqliteConnection,
         me: &Member,
+        asked: &TogetherWrite,
         hash: Hash,
     ) -> Result<(), ApiError> {
-        // The same bytes a second time stay with whoever sent them first.
-        sqlx::query(
-            "INSERT INTO together_receipts (hash, user_id, story, player, day, last_day) \
-             VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        // Honest bytes never come twice. Otherwise somebody could send them first
+        // where nobody can open them, and take the blame for another.
+        let made = sqlx::query(
+            "INSERT INTO together_receipts (hash, user_id, story, player, record, version, day, last_day) \
+             VALUES (?, ?, ?, ?, ?, ? + 1, ?, ?) ON CONFLICT DO NOTHING",
         )
         .bind(&hash[..])
         .bind(self.session.user)
         .bind(me.story)
         .bind(me.id)
+        .bind(asked.id)
+        .bind(asked.base_version)
         .bind(today())
         .bind(today() + REPORTABLE_FOR)
         .execute(db)
         .await?;
+        if made.rows_affected() == 0 {
+            return Err(ApiError(ErrorCode::BadRequest));
+        }
         Ok(())
     }
 

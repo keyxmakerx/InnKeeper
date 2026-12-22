@@ -93,8 +93,9 @@ pub struct TogetherMessage {
     pub written_by: TogetherAuthor,
 }
 
-/// Who chose the words. A report says it too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Who chose the words of a host's message, as the host's browser says. A report
+/// says it too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum TogetherAuthor {

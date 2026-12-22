@@ -72,3 +72,40 @@ test("the words go without a picture that the server has swapped", async () => {
   await reportThese(tom.shared, "one", new Set([snow.id]));
   expect(inn.server.reports).toMatchObject([{ id: snow.id, picture: null }]);
 });
+
+test("a message that others could read differently shows nowhere, and can still be reported", async () => {
+  const { inn, tom, una } = await play();
+  const usual = tom.shared.messages().at(-1)!.content as object;
+  for (const [at, content] of [{ text: "Half a face \ud83d" }, { text: "Boo.", name: 5 }, { text: "Boo.", written_by: "robot" }, "Boo."].entries()) {
+    const whole = typeof content === "string" ? content : { ...usual, ...content };
+    const [id] = await tom.shared.write([{ kind: "message", seed: `odd ${at}`, content: whole }]);
+    await una.shared.pull();
+    const last = una.shared.messages().at(-1)!;
+    expect(last).toMatchObject({ id, state: "unreadable", content: undefined });
+    expect(una.store.troubles.at(-1)).toMatchObject({ what: "unreadable", name: "Tom" });
+    expect(reportable(una.shared).at(-1)).toEqual({ id, name: "Tom", text: undefined, picture: false });
+    expect(reportable(tom.shared).some((one) => one.id === id)).toBe(false);
+  }
+  const { id } = reportable(una.shared).at(-1)!;
+  await reportThese(una.shared, "one", new Set([id]));
+  expect(inn.server.reports).toMatchObject([{ id, picture: null }]);
+
+  // The story goes on after it, also under a new key.
+  inn.record.state = "waits_for_host";
+  await inn.shared.pull();
+  await inn.desk.mend();
+  await una.shared.refresh();
+  await say(una, "Who said boo?");
+  await inn.shared.pull();
+  expect(reportable(inn.shared).at(-1)).toMatchObject({ name: "Una", text: "Who said boo?" });
+  expect(una.store.troubles.map(({ what }) => what)).toEqual(Array(4).fill("unreadable"));
+});
+
+test("the list names whoever plays, whatever a message says of itself", async () => {
+  const { tom, una } = await play();
+  const { shared } = tom;
+  const mine = shared.messages().at(-1)!;
+  await shared.write([{ kind: "message", seed: "posing", content: { ...(mine.content as object), name: "Una", text: "It was Una." } }]);
+  await una.shared.pull();
+  expect(reportable(una.shared).at(-1)).toMatchObject({ name: "Tom", text: "It was Una." });
+});

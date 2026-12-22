@@ -8,4 +8,8 @@ account: string | null,
 /**
  * The admin has stopped this account from sharing.
  */
-stopped: boolean, sent_day: number, picture: boolean, };
+stopped: boolean, sent_day: number, picture: boolean, 
+/**
+ * A picture was reported with it, and could not be kept.
+ */
+picture_left_out: boolean, };

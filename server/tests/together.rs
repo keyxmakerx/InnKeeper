@@ -199,10 +199,14 @@ impl Table {
         json!({ "story": self.story, "vault": self.vault, "seen": self.last, "writes": writes.to_vec() })
     }
 
+    /// No two are locked alike, as in a browser.
     fn record(&self, kind: &str, fill: u8) -> Value {
+        let id = Uuid::new_v4();
+        let mut blob = sealed_in(self.vault, 256, fill);
+        blob[100..116].copy_from_slice(id.as_bytes());
         json!({
-            "id": Uuid::new_v4(), "kind": kind, "only": null, "base_version": 0,
-            "removes": false, "blob": sealed(self.vault, fill), "for_host": null,
+            "id": id, "kind": kind, "only": null, "base_version": 0,
+            "removes": false, "blob": base64(&blob), "for_host": null,
         })
     }
 
@@ -1037,7 +1041,8 @@ async fn whoever_leaves_can_delete_what_they_wrote() {
         (&found[2]["blob"], &found[2]["version"]),
         (&Value::Null, &json!(2))
     );
-    let hash = base64(&Sha256::digest(sealed_in(table.vault, 256, 1)));
+    let sent = BASE64_STANDARD.decode(hers["blob"].as_str().unwrap());
+    let hash = base64(&Sha256::digest(sent.unwrap()));
     assert_eq!(found[2]["hash"], hash);
     assert_eq!(host.changes(&table, true).await[0]["blob"], Value::Null);
     let get = json!({ "story": table.story, "id": picture });
@@ -1228,7 +1233,8 @@ async fn who_sent_a_message_is_known_for_90_days() {
     let yes = private("yes", wren.player);
     wren.ok("write", table.batch([&gone, &wish, &yes])).await;
     // Removing the message does not take the proof away, and nothing else has one.
-    let hash = Sha256::digest(sealed_in(table.vault, 256, 9)).to_vec();
+    let sent = BASE64_STANDARD.decode(message["blob"].as_str().unwrap());
+    let hash = Sha256::digest(sent.unwrap()).to_vec();
     let mine = (hash, Some(wren.account), wren.player);
     assert_eq!(receipts(&inn).await, [mine]);
     wait(&inn, 90).await;
@@ -1316,6 +1322,10 @@ async fn removals_and_closings_have_little_room() {
 impl Table {
     /// Sends a message that can be opened, and returns what a report of it says.
     async fn say_openly(&mut self, who: &mut Person, author: Uuid, content: &Value) -> Value {
+        self.say_exactly(who, author, &content.to_string()).await
+    }
+
+    async fn say_exactly(&mut self, who: &mut Person, author: Uuid, content: &str) -> Value {
         let mut message = self.record("message", 0);
         let id: Uuid = message["id"].as_str().unwrap().parse().unwrap();
         let key = *id.as_bytes().repeat(2).first_chunk::<32>().unwrap();
@@ -1326,7 +1336,7 @@ impl Table {
             parent: None,
             version: 1,
         };
-        let blob = lock(&key, &place, &signed(author, 1, &content.to_string()));
+        let blob = lock(&key, &place, &signed(author, 1, content));
         message["blob"] = base64(&blob).into();
         who.ok("write", self.batch([&message])).await;
         self.last += 1;
@@ -1385,6 +1395,9 @@ async fn a_reported_message_is_read_by_the_admin_until_it_is_closed() {
     let mut again = first.clone();
     again["report"] = json!(Uuid::new_v4());
     host.ok("report", again.clone()).await;
+    // One's own is not for reporting.
+    let own = wren.post("report", again.clone()).await;
+    assert_eq!(own, (403, code("forbidden")));
 
     let found = reports::reported(&inn.db).await.unwrap();
     assert_eq!(found.len(), 1);
@@ -1399,11 +1412,11 @@ async fn a_reported_message_is_read_by_the_admin_until_it_is_closed() {
         json!([
             {
                 "id": id, "text": "The kettle is mine.", "name": "Wren", "written_by": null,
-                "names_another": false,
+                "unreadable": false, "names_another": false,
             },
             {
                 "id": found[0].messages[1].id, "text": "Rain again.", "name": null,
-                "written_by": "ai_changed", "names_another": true,
+                "written_by": "ai_changed", "unreadable": false, "names_another": true,
             },
         ])
     );
@@ -1466,8 +1479,8 @@ async fn nobody_can_make_up_a_report() {
     let mut made_up = change("key", blob(4, 32).into());
     made_up["blob"] = own(1, r#"{ "text": "Something else." }"#).into();
     assert_eq!(host.post("report", made_up.clone()).await.0, 404);
-    // A removal, a version that was taken back, and nothing that can be read.
-    for (what, text) in [(2, ""), (1, "null"), (1, "Hello.")] {
+    // A removal, and a message that was taken back.
+    for (what, text) in [(2, ""), (1, "null")] {
         made_up["blob"] = own(what, text).into();
         assert_eq!(host.post("report", made_up.clone()).await.0, 400);
     }
@@ -1503,17 +1516,154 @@ async fn nobody_can_make_up_a_report() {
     assert_eq!(host.post("report", good).await, (404, code("not_found")));
 }
 
+/// Two people could otherwise put the blame on an account that does not matter.
+#[tokio::test]
+async fn nobody_takes_the_blame_for_the_bytes_of_another() {
+    let inn = inn(false).await;
+    let (table, mut host, mut wren, mut finch) = three(&inn).await;
+    let (id, key) = (Uuid::new_v4(), [4; 32]);
+    let place = Place {
+        vault: table.vault,
+        collection: MESSAGE_COLLECTION,
+        id,
+        parent: None,
+        version: 1,
+    };
+    let locked = lock(
+        &key,
+        &place,
+        &signed(wren.player, 1, r#"{"text":"Go away."}"#),
+    );
+    let mut early = table.record("message", 0);
+    early["blob"] = base64(&locked).into();
+    finch.ok("write", table.batch([&early])).await;
+    let mut real = early.clone();
+    real["id"] = json!(id);
+    let mut batch = table.batch([&real]);
+    batch["seen"] = 1.into();
+    let answer = wren.post("write", batch.clone()).await;
+    assert_eq!(answer, (400, code("bad_request")));
+    // Nor does the receipt count for another place than its own.
+    let report = json!({
+        "report": Uuid::new_v4(), "id": id, "version": 1, "key": base64(&key),
+        "blob": real["blob"], "picture": null,
+    });
+    assert_eq!(host.post("report", report).await, (404, code("not_found")));
+}
+
+/// Whatever somebody writes, it can be reported.
+#[tokio::test]
+async fn an_odd_message_can_be_reported_too() {
+    let inn = inn(false).await;
+    let (mut table, mut host, mut wren, _) = three(&inn).await;
+    let player = wren.player;
+    let odd = [
+        r#"{"text":"Hi","text":"Go away."}"#,
+        r#"{"text":"Go away.\ud83d"}"#,
+        r#"{"text":"Go away.","name":5}"#,
+        r#"{"text":"Go away.","written_by":"robot"}"#,
+        r#"{"text":"Go away.","picture":{}}"#,
+        "Go away.",
+    ];
+    let report = Uuid::new_v4();
+    for content in odd {
+        let mut message = table.say_exactly(&mut wren, player, content).await;
+        message["report"] = json!(report);
+        // A picture with it is no reason to refuse.
+        message["picture"] = json!({ "key": blob(4, 32), "blob": sealed(table.vault, 1) });
+        host.ok("report", message).await;
+    }
+    let read = reports::read(&inn.state, report).await.unwrap();
+    assert!(read.iter().all(|one| one.unreadable));
+    let texts: Vec<&str> = read.iter().map(|one| one.text.expose().as_str()).collect();
+    assert_eq!(texts, odd);
+}
+
+#[tokio::test]
+async fn a_picture_can_come_later_and_does_not_take_the_room_of_text() {
+    let inn = inn(false).await;
+    let (mut table, mut host, mut wren, mut finch) = three(&inn).await;
+    let player = wren.player;
+    let picture = Uuid::new_v4();
+    let place = Place {
+        vault: table.vault,
+        collection: "together/blob",
+        id: picture,
+        parent: None,
+        version: 1,
+    };
+    let locked = lock(&[8; 32], &place, b"a drawing");
+    let content = json!({
+        "text": "Look.", "picture": { "id": picture, "hash": base64(&Sha256::digest(&locked)) },
+    });
+    let without = table.say_openly(&mut wren, player, &content).await;
+    let mut with = without.clone();
+    with["picture"] = json!({ "key": base64(&[8; 32]), "blob": base64(&locked) });
+    with["report"] = json!(Uuid::new_v4());
+    let only = async || {
+        let found = reports::reported(&inn.db).await.unwrap();
+        assert_eq!(found.len(), 1);
+        (found[0].report, found[0].messages[0].clone())
+    };
+
+    // Added to the report that is there, and also after that was closed.
+    finch.ok("report", without.clone()).await;
+    assert!(!only().await.1.picture);
+    host.ok("report", with.clone()).await;
+    let (report, message) = only().await;
+    assert_eq!(json!(report), without["report"]);
+    let kept = reports::picture(&inn.state, message.id).await.unwrap();
+    assert_eq!(kept.expose(), b"a drawing");
+    assert!(close_report(&inn, report).await);
+    host.ok("report", with.clone()).await;
+    assert!(reports::reported(&inn.db).await.unwrap().is_empty());
+
+    let second = json!({ "text": "Look again.", "picture": content["picture"] });
+    let without = table.say_openly(&mut wren, player, &second).await;
+    finch.ok("report", without.clone()).await;
+    assert!(close_report(&inn, id_of(&without["report"])).await);
+    let mut with = without.clone();
+    with["picture"] = json!({ "key": base64(&[8; 32]), "blob": base64(&locked) });
+    host.ok("report", without).await;
+    assert!(reports::reported(&inn.db).await.unwrap().is_empty());
+    host.ok("report", with.clone()).await;
+    let (report, message) = only().await;
+    assert!(message.picture && !message.picture_left_out);
+    assert!(close_report(&inn, report).await);
+
+    // With no room for pictures the text still gets through.
+    sqlx::query(
+        "INSERT INTO together_reports (id, report, hash, sent_day, day, content, picture) \
+         VALUES (?, ?, zeroblob(32), 0, 0, zeroblob(1), zeroblob(?))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(Uuid::new_v4())
+    .bind(USER_STORAGE as i64)
+    .execute(&inn.db)
+    .await
+    .unwrap();
+    let third = json!({ "text": "And again.", "picture": content["picture"] });
+    let mut with = table.say_openly(&mut wren, player, &third).await;
+    with["picture"] = json!({ "key": base64(&[8; 32]), "blob": base64(&locked) });
+    host.ok("report", with).await;
+    let found = reports::reported(&inn.db).await.unwrap();
+    let last = &found[1].messages[0];
+    assert!(last.picture_left_out && !last.picture);
+    let read = reports::read(&inn.state, found[1].report).await.unwrap();
+    assert_eq!(read[0].text.expose(), "And again.");
+}
+
 #[tokio::test]
 async fn a_report_holds_so_many_messages_and_no_more() {
     let inn = inn(false).await;
-    let (mut table, mut host, ..) = three(&inn).await;
+    let (mut table, mut host, mut wren, _) = three(&inn).await;
     let report = json!(Uuid::new_v4());
     let author = host.player;
     for number in 0..21 {
         let content = json!({ "text": format!("Line {number}.") });
         let mut message = table.say_openly(&mut host, author, &content).await;
         message["report"] = report.clone();
-        let status = host.post("report", message).await.0;
+        let status = wren.post("report", message).await.0;
         assert_eq!(status, if number < 20 { 204 } else { 413 });
     }
 }

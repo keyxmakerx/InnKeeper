@@ -20,6 +20,7 @@
 
   const STEP = 20;
   const LONGEST = 220;
+  const UNCLEAR = "This message could not be read. The admin sees everything that was sent in it.";
 
   let all = $state.raw<Reportable[]>([]);
   let hidden = $state(0);
@@ -76,7 +77,7 @@
 
 <Dialog title="Report messages" bind:open>
   {#if all.length}
-    <p>Tick the messages that whoever runs this server should look at. They can read those, with their pictures, and nothing else of the story.</p>
+    <p>Tick the messages that whoever runs this server should look at. They can read those, with their pictures, and nothing else of the story. The place and the lines of the Ledger do not go along.</p>
     {#if all.length > lines.length}
       <div class="more"><Button small onclick={() => (shown += STEP)}>Show earlier ones</Button></div>
     {/if}
@@ -86,7 +87,7 @@
           <Switch
             look="box"
             label={name}
-            hint={excerpt(text) || (picture ? "A picture" : "")}
+            hint={text === undefined ? UNCLEAR : excerpt(text) || (picture ? "A picture" : "")}
             disabled={!picked.has(id) && picked.size >= MOST_REPORTED}
             bind:checked={() => picked.has(id), (on) => pick(id, on)}
           />
