@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
 import type { Collection } from "../../protocol/Collection";
 import type { Piece } from "../../protocol/Piece";
@@ -64,11 +65,17 @@ export const person = (name: string, part: Partial<Piece> = {}): Piece => ({
   ...part,
 });
 
-export const modelsOf = (choices: Choice[]): Models =>
-  ({
+export const modelsOf = (choices: Choice[]): Models => {
+  const picked = new SvelteMap<"keeper", ModelRef | null>();
+  return {
     choices,
     services: [],
     offered: [],
+    get keeper() {
+      return picked.get("keeper") ?? null;
+    },
+    setKeeper: (ref: ModelRef | null) => void picked.set("keeper", ref),
     default: choices[0]?.ref ?? null,
     find: (ref: ModelRef) => choices.find((one) => JSON.stringify(one.ref) === JSON.stringify(ref)),
-  }) as unknown as Models;
+  } as unknown as Models;
+};

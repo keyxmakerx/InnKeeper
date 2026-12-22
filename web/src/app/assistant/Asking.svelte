@@ -57,6 +57,20 @@
       </Button>
     </div>
   </div></Notice></div>
+{:else if talk.taken !== null}
+  <div data-asking role="group" aria-labelledby="{id}-on"><Notice look="warning"><div class="asking">
+    <p id="{id}-on" role="alert">
+      This answer has taken about {talk.taken.toLocaleString("en", { maximumSignificantDigits: 2 })}
+      tokens so far, and {NAME} is not done. Go on?
+    </p>
+    <p class="why">
+      Many AI services charge by the token. If you stop, what is on the screen stays.
+    </p>
+    <div class="buttons">
+      <Button small onclick={() => talk.reply(false)}>Stop here</Button>
+      <Button small onclick={() => talk.reply(true)}>Go on</Button>
+    </div>
+  </div></Notice></div>
 {/if}
 
 <style>
