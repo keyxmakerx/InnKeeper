@@ -680,11 +680,11 @@ export class Desk {
 const textIn = (value: unknown): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
 
-/** Takes what has the right shape, and leaves out the rest. */
 /** Small models name a scene only in the title of its first section. */
 const ownTitle = ({ sections: [first] }: Wanted): string | undefined =>
   first && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
 
+/** Takes what has the right shape, and leaves out the rest. */
 function wantedIn(wanted: Record<string, unknown>): Wanted {
   const titled = (value: unknown) => {
     const { title, text, reader } = (value ?? {}) as Record<string, unknown>;

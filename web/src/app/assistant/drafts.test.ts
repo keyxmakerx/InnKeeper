@@ -8,7 +8,7 @@ import { loadVault } from "../data/testing";
 import type { Draft } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
-import { givenAway, losesMost, tellSecrets } from "./tidy";
+import { givenAway, losesMost, tellSecrets, tidy } from "./tidy";
 import { Talk } from "./talk.svelte";
 import { modelsOf, person, section, Store } from "./testing";
 
@@ -547,6 +547,66 @@ test("labels inside a text go, and what they name goes where it belongs", async 
   ai.moves = [baker({}), baker({ line: "Bakes." }), "Here."];
   await talk.send("And a baker");
   expect(talk.drafts.all.map(({ title }) => title)).toEqual(["Ferryman", "Baker"]);
+});
+
+const tidied = (more: Partial<Parameters<typeof tidy>[0]>) => tidy({ sections: [], ...more });
+
+test("sections of one title are joined for the narrower reader", () => {
+  const readers = (one?: string, two?: string) => {
+    const notes = [one, two].map((reader, at) => ({ title: at ? "Note" : "Notes", text: `Text ${at}.`, ...(reader ? { reader } : {}) }));
+    const { sections } = tidied({ sections: notes });
+    expect(sections).toMatchObject([{ title: "Notes", text: "Text 0.\n\nText 1." }]);
+    return sections[0]!.reader;
+  };
+  for (const [one, two, both] of [
+    ["everyone", "everyone", "everyone"],
+    ["everyone", "narrator", "narrator"],
+    ["character", "everyone", "character"],
+    ["character", "narrator", "narrator"],
+    [undefined, "narrator", "narrator"],
+    // None is the narrowest that fits the kind, which is never everyone.
+    ["everyone", undefined, undefined],
+    ["everyone", "somebody", undefined],
+  ]) {
+    expect(readers(one, two)).toBe(both);
+    expect(readers(two, one)).toBe(both);
+  }
+});
+
+test("text for some in a section that everyone reads is said to the AI", async () => {
+  const looks = { title: "Appearance", text: "A hidden mark.", reader: "narrator" };
+  ai.moves = [{ draft: { kind: "character", name: "Odile", sections: [looks] } }, "Here."];
+  await talk.send("Make Odile");
+  expect(said(0)).toContain("“Appearance” is for every AI in the story");
+  expect(part(drafted(), "Appearance").reader).toBe("everyone");
+});
+
+test("an age is taken only where nothing else is said", async () => {
+  for (const age of ["52", "52 years old", "52 years of age", "52 Jahre alt", "Age: 52", "**52**"]) {
+    expect(tidied({ age }).age).toBe("52");
+  }
+  for (const age of ["under 18", "almost 18", "looks 25", "born in 1990", "18+", "<18", "~18", "18 or 19", "18 months", "-18"]) {
+    expect(tidied({ age }).age).toBe(age);
+  }
+  ai.moves = [{ draft: { kind: "character", name: "Odile", age: "looks much older than 25" } }, "Here."];
+  await talk.send("Make Odile");
+  const draft = drafted();
+  expect(part(draft, "age").text).toBe("looks much older than 25");
+  await keep(draft, "name");
+  await keep(draft, "age");
+  expect(draft.problem).toBe("The age has to be a number.");
+});
+
+test("a text that only sounds like a placeholder stays", () => {
+  const texts = [
+    "Awaiting trial for theft.",
+    "Awaiting news.",
+    "Details of the murder are known to him alone.",
+    "What the river keeps.",
+    "The text of the old law.",
+  ];
+  const sections = texts.map((text, at) => ({ title: `Part ${at}`, text }));
+  expect(tidied({ sections }).sections).toEqual(sections);
 });
 
 test("words that are only for the app do not show beside a draft", async () => {

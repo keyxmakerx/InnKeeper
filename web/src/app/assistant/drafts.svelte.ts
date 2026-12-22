@@ -208,7 +208,7 @@ export class Drafts {
     // A story's own line is only for its page, and no AI is told of it.
     if (draft.collection === "chat" && wanted.line) problems.push("A story has no line to change.");
     else line("line", wanted.line, LONGEST_LINE);
-    line("age", wanted.age, 9);
+    line("age", wanted.age, 60);
     add({ what: "words", title: "", text: wordsIn((wanted.words ?? []).join(",")).join(", ") });
     for (const { title: long, text, reader } of wanted.sections) {
       const title = long.trim().replace(/\s+/g, " ");
@@ -224,6 +224,9 @@ export class Drafts {
       if (known.length > 1) problems.push(`More than one section is called “${title}”.`);
       else if (there?.locked) problems.push(`“${title}” is locked, so it stays as it is.`);
       else {
+        if (there?.reader === "everyone" && reader !== undefined && reader !== "everyone") {
+          problems.push(`“${title}” is for every AI in the story. What only some may know belongs in another section.`);
+        }
         add({
           what: "section",
           title: there?.title ?? title,

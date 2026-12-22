@@ -45,14 +45,17 @@ export function titleIn(written: string): { title: string; reader?: string } {
   return { title: isUsual || !more ? name : `${name} (${more})`.trim() };
 }
 
-/** “[Describe his looks here.]” and “Awaiting details.” are no text. */
-const isPlaceholder = (text: string) =>
-  /^\[[^\]]*\]\.?$/.test(text) ||
-  /^\W*(awaiting|details (about|of|on))\b[^.,;:]*\W*$/i.test(text) ||
-  /^\W*the text of (this|the) \w+\W*$/i.test(text) ||
-  // “What Jonna hides from others.”, but not “What she hides is a letter.”
-  /^\W*what (?!.*\b(is|are|was|were)\b)\S+( \S+)? (hides|keeps|looks like)\b[^.,;:]*\W*$/i.test(text) ||
-  /^\W*(to be (filled|added|decided|determined|written)[^.]*|tbd|tba|n\/a|not (yet )?known( yet)?)\W*$/i.test(text);
+/** Nothing but words that stand for a text. In doubt it is a text: “Awaiting
+ * trial.” and “What she hides is a letter.” would vanish without a word. */
+const PLACEHOLDERS = [
+  /^\[[^\]]*\]\.?$/,
+  /^\W*(to be (filled|added|decided|determined|written)[^.]*|tbd|tba|n\/a|not (yet )?known( yet)?)\W*$/i,
+  /^\W*awaiting (\S+ ){0,3}(details|information|info|input)\W*$/i,
+  /^\W*details (about|of|on) (\S+ ){0,3}(appearance|looks|personality|profile|background|voice|speech|secrets?)\W*$/i,
+  /^\W*the text of (this|the) (section|rule|part|entry|description)\W*$/i,
+  /^\W*what \S+( \S+)? (hides|keeps (hidden|secret)|looks like)( from (others|everyone))?\W*$/i,
+];
+const isPlaceholder = (text: string) => PLACEHOLDERS.some((one) => one.test(text));
 
 /** A name for now, as in “New Character”. */
 const isStandIn = (name: string) => /^\W*(new|unnamed) (character|persona|person|place|scene)\W*$/i.test(name);
@@ -62,6 +65,16 @@ const withoutLabel = (label: string, text: string) => {
   return more.length && isSameTitle(first.replace(/[*_#]/g, ""), label) ? more.join(":").replace(/^[*_]+/, "").trim() : text;
 };
 const NAMED = /^\W*name\W*:[\s*_]*(.+?)[*_]*\s*(?:\n|$)/i;
+
+/** From the widest to the narrowest. Without one it is for the narrator, or in
+ * a character for the character too. */
+const WIDTHS = ["everyone", "character", undefined, "narrator"];
+const widthOf = (reader: string | undefined) => WIDTHS.indexOf(WIDTHS.includes(reader) ? reader : undefined);
+const narrower = (one: string | undefined, two: string | undefined) =>
+  WIDTHS[Math.max(widthOf(one), widthOf(two))];
+
+/** An age and nothing else. “Under 18” is no age. */
+const AGE = /^[\s*_"]*(\d{1,6})(\s*|-)(years?([\s-]old| of age)?|y\/?o|jahre?( alt)?|años|ans|anni|anos)?[\s*_".]*$/i;
 
 /**
  * The same draft in better order: one section for each title, no placeholders,
@@ -88,17 +101,23 @@ export function tidy(wanted: Wanted): Wanted {
     }
     const at = kept.findIndex((other) => isSameTitle(other.title, title));
     const before = kept[at];
-    if (before) kept[at] = { ...before, text: `${before.text.trim()}\n\n${words.trim()}` };
-    else {
-      // Without a reader it gets the narrowest that fits.
-      const isOpen = reader === undefined || (reader === "everyone" && isSecret(title));
-      kept.push({ title, text: words, ...(isOpen ? {} : { reader }) });
-    }
+    // Without a reader it gets the narrowest that fits.
+    const own = reader === "everyone" && isSecret(title) ? undefined : reader;
+    const joined = before ? narrower(before.reader, own) : own;
+    const now = {
+      title: before?.title ?? title,
+      text: before ? `${before.text.trim()}\n\n${words.trim()}` : words,
+      ...(joined === undefined ? {} : { reader: joined }),
+    };
+    if (before) kept[at] = now;
+    else kept.push(now);
   }
   if (fields.line) fields.line = withoutLabel("line", fields.line);
-  // Only a number can be kept: “Age: 52” or “52 years old”.
-  const numbers = fields.age?.match(/\d+/g);
-  if (numbers?.length === 1) fields.age = numbers[0];
+  // Only a number can be kept. Anything else stays for the person to see.
+  if (fields.age) {
+    const age = withoutLabel("age", fields.age);
+    fields.age = AGE.exec(age)?.[1] ?? age;
+  }
   return { ...rest, ...fields, sections: kept };
 }
 
