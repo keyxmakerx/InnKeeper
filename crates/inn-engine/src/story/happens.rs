@@ -130,7 +130,8 @@ pub fn watch_for(story: &Story, most: usize) -> Option<Watched> {
             watched.means.push(reached);
         }
     };
-    for piece in &events {
+    // One that is switched off while it runs is not asked about either.
+    for piece in events.iter().filter(|piece| piece.usage.enabled) {
         let Some(plan) = &piece.plan else {
             continue;
         };
@@ -147,7 +148,7 @@ pub fn watch_for(story: &Story, most: usize) -> Option<Watched> {
                     },
                 );
             }
-        } else if piece.usage.enabled && may_start(plan, state) {
+        } else if may_start(plan, state) {
             for start in &plan.starts {
                 if let Start::Reached {
                     point,

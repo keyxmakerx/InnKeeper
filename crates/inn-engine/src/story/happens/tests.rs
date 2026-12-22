@@ -188,6 +188,9 @@ fn a_point_is_watched_for_only_if_the_user_wants_it() {
             outcome: id(WON)
         }]
     );
+    now.books[0].pieces[1].usage.enabled = false;
+    assert_eq!(watch_for(&now, 9), None);
+    now.books[0].pieces[1].usage.enabled = true;
     let found = read_the_watched(&watched, &[Some(vec![1.0])]);
     let ended = EventStep::Ended {
         outcome: Some(id(WON)),
