@@ -29,6 +29,9 @@ use crate::{AppState, auth::CurrentUser, error::ApiError};
 
 const FOR_ONE_USER: usize = 2;
 const FOR_EVERYONE: usize = 16;
+/// JSON has places of its own, and fewer, because it takes many times its size
+/// while it is read. Pictures do not wait behind it.
+const JSON_FOR_EVERYONE: usize = 6;
 const WAIT: Duration = Duration::from_secs(60);
 /// A connection that sends little must not keep its place for long.
 const READ: Duration = Duration::from_secs(60);
@@ -37,6 +40,7 @@ const READ: Duration = Duration::from_secs(60);
 #[derive(Clone)]
 pub struct Uploads {
     everyone: Arc<Semaphore>,
+    json: Arc<Semaphore>,
     users: Arc<Mutex<HashMap<Uuid, Arc<Semaphore>>>>,
 }
 
@@ -44,6 +48,7 @@ impl Default for Uploads {
     fn default() -> Self {
         Self {
             everyone: Arc::new(Semaphore::new(FOR_EVERYONE)),
+            json: Arc::new(Semaphore::new(JSON_FOR_EVERYONE)),
             users: Arc::default(),
         }
     }
@@ -64,12 +69,12 @@ struct Place {
 impl Uploads {
     /// Waits for a place of the user first, so that nobody takes a place of
     /// everyone's while waiting for their own.
-    async fn place(&self, user: Uuid) -> Result<Place, ApiError> {
+    async fn place(&self, user: Uuid, everyone: &Arc<Semaphore>) -> Result<Place, ApiError> {
         let own = self.of_user(user);
         let both = async {
             Ok::<_, tokio::sync::AcquireError>(Place {
                 _user: own.acquire_owned().await?,
-                _everyone: self.everyone.clone().acquire_owned().await?,
+                _everyone: everyone.clone().acquire_owned().await?,
             })
         };
         match timeout(WAIT, both).await {
@@ -100,9 +105,19 @@ pub struct Upload {
 impl FromRequest<AppState> for Upload {
     type Rejection = ApiError;
 
-    async fn from_request(mut request: Request, state: &AppState) -> Result<Self, ApiError> {
+    async fn from_request(request: Request, state: &AppState) -> Result<Self, ApiError> {
+        Self::read(request, state, &state.uploads.everyone).await
+    }
+}
+
+impl Upload {
+    async fn read(
+        mut request: Request,
+        state: &AppState,
+        everyone: &Arc<Semaphore>,
+    ) -> Result<Self, ApiError> {
         let user: CurrentUser = request.extract_parts().await?;
-        let place = state.uploads.place(user.id).await?;
+        let place = state.uploads.place(user.id, everyone).await?;
         let body = timeout(READ, Bytes::from_request(request, state))
             .await
             .map_err(|_| ApiError(ErrorCode::BadRequest))?
@@ -127,7 +142,7 @@ impl<T: DeserializeOwned> FromRequest<AppState> for JsonUpload<T> {
     type Rejection = ApiError;
 
     async fn from_request(request: Request, state: &AppState) -> Result<Self, ApiError> {
-        let upload = Upload::from_request(request, state).await?;
+        let upload = Upload::read(request, state, &state.uploads.json).await?;
         // The errors of the parser quote the input, so they end here.
         let value =
             serde_json::from_slice(&upload.body).map_err(|_| ApiError(ErrorCode::BadRequest))?;
@@ -145,25 +160,37 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn places_are_limited_for_one_user_and_for_everyone() {
         let uploads = Uploads::default();
-        let busy = Uuid::new_v4();
-        let mut held = Vec::new();
-        for _ in 0..FOR_ONE_USER {
-            held.push(uploads.place(busy).await.unwrap());
-        }
         let refused = Some(ApiError(ErrorCode::RateLimited));
-        assert_eq!(uploads.place(busy).await.err(), refused);
+        for (everyone, most) in [
+            (&uploads.everyone, FOR_EVERYONE),
+            (&uploads.json, JSON_FOR_EVERYONE),
+        ] {
+            let busy = Uuid::new_v4();
+            let mut held = Vec::new();
+            for _ in 0..FOR_ONE_USER {
+                held.push(uploads.place(busy, everyone).await.unwrap());
+            }
+            for kind in [&uploads.everyone, &uploads.json] {
+                let more = uploads.place(busy, kind).await.err();
+                assert_eq!(more, refused, "both kinds count together");
+            }
 
-        // The refused one left no place of everyone's taken.
-        while held.len() < FOR_EVERYONE {
-            held.push(uploads.place(Uuid::new_v4()).await.unwrap());
+            // The refused ones left no place of everyone's taken.
+            while held.len() < most {
+                held.push(uploads.place(Uuid::new_v4(), everyone).await.unwrap());
+            }
+            let late = Uuid::new_v4();
+            assert_eq!(uploads.place(late, everyone).await.err(), refused);
+            for kind in [&uploads.everyone, &uploads.json] {
+                let other = uploads.place(late, kind).await;
+                assert_eq!(other.is_ok(), !Arc::ptr_eq(kind, everyone));
+            }
+            held.pop();
+            held.push(uploads.place(late, everyone).await.unwrap());
+
+            held.clear();
+            drop(uploads.place(late, everyone).await.unwrap());
+            assert_eq!(uploads.users.lock().unwrap().len(), 1, "others are gone");
         }
-        let late = Uuid::new_v4();
-        assert_eq!(uploads.place(late).await.err(), refused);
-        held.pop();
-        held.push(uploads.place(late).await.unwrap());
-
-        held.clear();
-        drop(uploads.place(late).await.unwrap());
-        assert_eq!(uploads.users.lock().unwrap().len(), 1, "others are gone");
     }
 }

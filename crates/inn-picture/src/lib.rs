@@ -259,7 +259,8 @@ fn jpeg(data: &[u8]) -> Option<(u32, u32)> {
             }
             0xc4 => {
                 code_tables += count_tables(body, |table| {
-                    Some(17 + table.get(1..17)?.iter().map(|&n| n as usize).sum::<usize>())
+                    let codes = table.get(1..17)?.iter().map(|&n| n as usize).sum::<usize>();
+                    (codes <= 256).then_some(17 + codes)
                 })?;
                 if code_tables > MAX_CODE_TABLES {
                     return None;
@@ -529,6 +530,15 @@ mod tests {
                 let many = insert(&jpeg, end, &table.repeat(24));
                 assert_eq!(check(&many), None, "{kind:x}");
                 assert_eq!(clean(&many), None, "{kind:x}");
+            }
+            // One table with one code for each byte is the most there can be.
+            for (extra, accepted) in [(1, true), (2, false)] {
+                let mut table = vec![0xff, 0xc4, 0, 0, 0];
+                table.extend([255, extra].into_iter().chain([0; 14]));
+                table.extend(vec![b'a'; 255 + extra as usize]);
+                let length = (table.len() as u16 - 2).to_be_bytes();
+                table[2..4].copy_from_slice(&length);
+                assert_eq!(check(&insert(&jpeg, end, &table)).is_some(), accepted);
             }
             let restart = [0xff, 0xdd, 0, 4, 0, 0];
             assert!(check(&insert(&jpeg, end, &restart)).is_some());
