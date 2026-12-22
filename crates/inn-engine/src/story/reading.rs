@@ -1,24 +1,16 @@
 //! Who may read what. Every prompt, whatever it is for, takes the sections it
 //! sends from here.
 
+pub use inn_protocol::Audience;
 use inn_protocol::{Piece, Reader, Section};
 use uuid::Uuid;
-
-/// Whom a model writes as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Audience {
-    /// One character, by the id of their piece.
-    Character(Uuid),
-    /// The narrator, or one model that voices everyone.
-    Narrator,
-}
 
 /// `owner` is the character a section belongs to, from [`owner_of`]. Without
 /// one, only the narrator reads what is meant for "this character".
 pub fn may_read(reader: Reader, owner: Option<Uuid>, audience: Audience) -> bool {
     match (reader, audience) {
         (Reader::Nobody, _) => false,
-        (Reader::Everyone, _) | (_, Audience::Narrator) => true,
+        (Reader::Everyone, _) | (_, Audience::Narrator | Audience::Outside) => true,
         (Reader::Character, Audience::Character(who)) => owner == Some(who),
         (Reader::Narrator, Audience::Character(_)) => false,
     }
@@ -28,7 +20,7 @@ pub fn may_read(reader: Reader, owner: Option<Uuid>, audience: Audience) -> bool
 /// The "when it fits" request is the one other place that sends it.
 pub fn readable_summary(piece: &Piece, audience: Audience) -> Option<&str> {
     let summary = piece.summary.expose().trim();
-    let hidden = piece.spoiler && audience != Audience::Narrator;
+    let hidden = piece.spoiler && matches!(audience, Audience::Character(_));
     (!hidden && !summary.is_empty()).then_some(summary)
 }
 
@@ -97,6 +89,10 @@ mod tests {
         assert_eq!(
             read(&wren, None, Audience::Narrator),
             ["Looks", "Fear", "Fate"]
+        );
+        assert_eq!(
+            read(&wren, None, Audience::Outside),
+            read(&wren, None, Audience::Narrator)
         );
         // A character in somebody's lorebook still keeps their own secrets.
         assert_eq!(read(&wren, Some(id(2)), other), ["Looks"]);

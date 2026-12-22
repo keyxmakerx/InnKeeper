@@ -5,25 +5,31 @@
 import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { Aim } from "./types/Aim";
-import type { Audience } from "./types/Audience";
+import type { Audience } from "../protocol/Audience";
 import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { Lorebook } from "./types/Lorebook";
+import type { MessageReader } from "../protocol/MessageReader";
 import type { ModelChoice } from "./types/ModelChoice";
-import type { ModelRef } from "./types/ModelRef";
+import type { ModelRef } from "../protocol/ModelRef";
 import type { ModelSettings } from "./types/ModelSettings";
 import type { Prompt } from "./types/Prompt";
 import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
 import type { Roleplay } from "./types/Roleplay";
 import type { Speaker } from "./types/Speaker";
+import type { NextQuestion } from "./types/NextQuestion";
 import type { NextTurn } from "./types/NextTurn";
 import type { ReplyEnd } from "./types/ReplyEnd";
+import type { Over } from "./types/Over";
 import type { Stretch } from "./types/Stretch";
 import type { Window } from "./types/Window";
+import type { Story } from "./types/Story";
 import type { Turns } from "../protocol/Turns";
+import type { ServiceRef } from "../protocol/ServiceRef";
+import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 
 export { EngineError, type EngineProblem } from "./call";
 
@@ -49,6 +55,24 @@ export const importChat = (file: Uint8Array) =>
   answer<ImportedChat>(() => core.importChat(file));
 
 /**
+ * What one voice may be told of a stored roleplay. Every prompt for a story made
+ * of pieces starts here: never turn a piece into a card for the model, because a
+ * card does not know who may read a section. Null if whom the user plays is not
+ * in `story`. The messages in it are not sorted out yet: any request other than
+ * `buildPrompt` chooses them with `messagesFor`.
+ *
+ * Make the narrator's for `nextTurn`, and then one for the voice that speaks.
+ * A prompt for another voice is refused with "made_for_another". Set `chosen`,
+ * `more_to_come`, `left`, `memories`, `ledger` and `passages` on the result.
+ */
+export const sceneFor = (story: Story, voice: Audience) =>
+  answer<Roleplay | null>(() => core.sceneFor(json(story), json(voice)));
+
+/** The models set for a voice, for `chooseModel`. `user` is the user's default. */
+export const modelsFor = (roleplay: SavedRoleplay, voice: Audience, user: ModelRef | null) =>
+  answer<ModelSettings>(() => core.modelsFor(json(roleplay), json(voice), json(user)));
+
+/**
  * Who speaks now, or why nobody does. Call it again after every reply, with the
  * `next` that `readReply` found.
  */
@@ -59,6 +83,66 @@ export const nextTurn = (
   said: string | null = null,
 ) => answer<NextTurn>(() => core.nextTurn(json(scene), json(turns), json(stretch), said));
 
+/**
+ * Whether the last reply was over, by what `nextTurn` got as `said`: the user is
+ * next, or nobody. Keep it, and give it as `waited` in the stretch once one more
+ * reply has come. Null if it goes on.
+ */
+export const cameOut = (scene: Roleplay, said: string | null) =>
+  said === null ? null : answer<Over | null>(() => core.cameOut(json(scene), said));
+
+/**
+ * Whether a new reply, after `tidyReply`, repeats one just before it. `scene` is
+ * the one it was written for. In "Let them talk", set `again` in the scene and ask
+ * the same speaker once more. What comes then takes its place, unless it has no
+ * words. Do this once: a second repeat stands, and `nextTurn` stops.
+ */
+export const saysItAgain = (scene: Roleplay, reply: string) =>
+  run(() => core.saysItAgain(json(scene), reply));
+
+/**
+ * Whether a reply has anything to show, once our own lines are out. One without
+ * words is never stored, shown or counted: go on with `afterEmpty`.
+ */
+export const hasWords = (reply: string) => core.hasWords(reply);
+
+/**
+ * Who tries now, after replies without words. `failed` holds who wrote them since
+ * the last reply that had some, the oldest first. The rest is as it was for
+ * `nextTurn`. Stops with "no_words" after three at most. Not for a refusal, which
+ * is never tried again.
+ */
+export const afterEmpty = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null,
+  failed: Speaker[],
+) =>
+  answer<NextTurn>(() =>
+    core.afterEmpty(json(scene), json(turns), json(stretch), said, json(failed)),
+  );
+
+/**
+ * A small question for the AI service that wrote the last reply, for "Let them
+ * talk". Call it after every reply that stands, with the `next` that `readReply` found as
+ * `said`. Null if there is nothing to ask, and then `nextTurn` takes `said` as it
+ * is. Otherwise it takes what `readWhoIsNext` found, also when that is null.
+ */
+export const askWhoIsNext = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null,
+) =>
+  answer<NextQuestion | null>(() =>
+    core.askWhoIsNext(json(scene), json(turns), json(stretch), said),
+  );
+
+/** What `nextTurn` takes as `said`. Null if the answer makes no sense. */
+export const readWhoIsNext = (question: NextQuestion, reply: string): string | null =>
+  run(() => core.readWhoIsNext(json(question), reply)) ?? null;
+
 /** Members off stage whom the last message calls for. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
 
@@ -66,8 +150,8 @@ export const chooseModel = (settings: ModelSettings, available: ModelRef[]) =>
   answer<ModelChoice | null>(() => core.chooseModel(json(settings), json(available)));
 
 /** Who would read the text if these models were used. Check before sending. */
-export const readers = (models: ModelRef[], allowed: string[]) =>
-  answer<Readers>(() => core.readers(json(models), allowed));
+export const readers = (models: ModelRef[], allowed: ServiceRef[]) =>
+  answer<Readers>(() => core.readers(json(models), json(allowed)));
 
 export interface Turn {
   speaker: Speaker;
@@ -75,9 +159,13 @@ export interface Turn {
   room: Room;
 }
 
+/** The room to use with a model until the user sets something else. */
+export const roomForModel = (context: number) =>
+  answer<Room>(() => core.roomForModel(context));
+
 /**
- * How much of the chat fits, and how much room is left for memories and
- * passages. Call it first, choose those, and then build the prompt.
+ * How much of the chat fits, and how much room is left for memories, the
+ * Ledger and passages. Call it first, choose those, and then build the prompt.
  */
 export const promptWindow = (scene: Roleplay, turn: Turn) =>
   answer<Window>(() => core.window(json(scene), json(turn)));
@@ -86,15 +174,27 @@ export const buildPrompt = (scene: Roleplay, turn: Turn) =>
   answer<Prompt>(() => core.buildPrompt(json(scene), json(turn)));
 
 /**
- * Positions in the branch of the messages that may be sent to `audience`. Every
- * request that carries messages must choose them with this.
+ * Positions in the branch of the messages that may be sent to the model that
+ * writes as `audience`. Every request that carries messages must choose them
+ * with this or with `storyMessages`.
  */
 export const messagesFor = (scene: Roleplay, audience: Audience) =>
   answer<number[]>(() => core.messagesFor(json(scene), json(audience)));
 
-/** Whose model answers a message outside the story, unless the user picks. */
-export const answersOutOfCharacter = (scene: Roleplay) =>
-  answer<Speaker | null>(() => core.answersOutOfCharacter(json(scene)));
+/**
+ * The same for a request that is nobody's voice, such as memory or the
+ * assistant: all of the story, and nothing said out of character.
+ */
+export const storyMessages = (scene: Roleplay) =>
+  answer<number[]>(() => core.messagesFor(json(scene)));
+
+/**
+ * Who reads what the user says out of character, unless they choose. The voice
+ * "outside" reads it in any case, and answers. How to store that answer is in
+ * the prompt's `out_of_character`.
+ */
+export const messageReader = (scene: Roleplay) =>
+  answer<MessageReader>(() => core.messageReader(json(scene)));
 
 /**
  * The words, if the user typed `OOC:` or `((...))`. Only for the message box, at
@@ -104,11 +204,12 @@ export const typedOutOfCharacter = (text: string) => core.typedOutOfCharacter(te
 
 /**
  * Takes our own lines out of a story reply: the time and place, and who speaks
- * next. `push` returns the text to
- * show so far, and `finish` must be called when the reply ends or is stopped.
+ * next. Takes the scene and speaker that the prompt was built from. `push`
+ * returns the text to show so far, and `finish` must be called when the reply
+ * ends or is stopped.
  */
-export function readReply(speaker: string) {
-  const reader = new core.ReplyReader(speaker);
+export function readReply(scene: Roleplay, speaker: Speaker) {
+  const reader = run(() => new core.ReplyReader(json(scene), json(speaker)));
   return {
     push: (piece: string) => reader.push(piece),
     finish: () => answer<ReplyEnd>(() => reader.finish()),

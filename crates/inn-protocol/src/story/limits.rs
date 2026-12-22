@@ -232,6 +232,17 @@ impl Meter {
         Ok(())
     }
 
+    pub fn scene_openings(&mut self, openings: &[SceneOpening]) -> Checked {
+        count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
+        unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;
+        for opening in openings {
+            self.titled(StoryPart::Openings, &opening.title, &opening.text)?;
+            self.stamp(opening.stamp.as_ref())?;
+            count(StoryPart::Cast, opening.stage.len(), STORY_LIMITS.cast)?;
+        }
+        Ok(())
+    }
+
     pub fn triggers(&mut self, triggers: &Triggers) -> Checked {
         look_back(triggers.look_back)?;
         for words in [&triggers.any, &triggers.also] {
@@ -447,14 +458,7 @@ impl Scene {
         turns(self.turns)?;
         let instructions = &self.narrator.instructions;
         meter.text(StoryPart::Narrator, instructions, STORY_LIMITS.text)?;
-        let openings = &self.openings;
-        count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
-        unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;
-        for opening in openings {
-            meter.titled(StoryPart::Openings, &opening.title, &opening.text)?;
-            meter.stamp(opening.stamp.as_ref())?;
-            count(StoryPart::Cast, opening.stage.len(), STORY_LIMITS.cast)?;
-        }
+        meter.scene_openings(&self.openings)?;
         meter.page(&self.page)
     }
 }
