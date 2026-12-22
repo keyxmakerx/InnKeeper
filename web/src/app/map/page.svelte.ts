@@ -334,7 +334,7 @@ export class MapPage {
         ? { ground: null, form: "", colour: wipe ? "" : colour, wipe }
         : { ground, form: "", colour: "", wipe };
     const id = crypto.randomUUID();
-    this.take([{ paint: { id, paint, points, width, floor: this.floor, belongs: null } }]);
+    this.take([{ paint: { id, paint, area: { stroke: { points, width } }, floor: this.floor, belongs: null } }]);
   }
 
   move(item: MapItem, to: MapPoint): void {
