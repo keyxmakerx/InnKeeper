@@ -5,6 +5,7 @@ import { type AddressInfo, createServer as listen } from "node:net";
 import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { WORKFLOW } from "../src/app/ai/comfy.fake";
+import { sealShare, shareFinder } from "../src/app/vault/share";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // The real server, set up the way an owner does it.
@@ -345,7 +346,7 @@ async function join(page: Page) {
   const bytes = (fill: number, length: number) => Buffer.alloc(length, fill).toString("base64");
   const vault = randomUUID();
   const key = (kind: string) => ({ id: randomUUID(), vault, kind, blob: bytes(2, 95) });
-  const email = `wren-${Date.now()}@inn.example`;
+  const email = `wren-${randomUUID().slice(0, 8)}@inn.example`;
   const proof = bytes(1, 32);
   const data = {
     invite: link.split("#")[1],
@@ -355,13 +356,22 @@ async function join(page: Page) {
     keys: [key("password"), key("recovery")],
     trust_device: false,
   };
-  const joined = await page.request.post("/api/auth/sign-up", { headers, data });
-  expect(joined.status()).toBe(200);
-  const signIn = async () => {
-    const data = { email, proof, trust_device: false };
-    return (await page.request.post("/api/auth/password/sign-in", { headers, data })).status();
-  };
-  return { email, signIn };
+  // Not through the page, which has cookies of its own.
+  const send = (path: string, body: unknown) =>
+    fetch(`http://localhost:8080/api/auth/${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  const joined = await send("sign-up", data);
+  expect(joined.status).toBe(200);
+  const cookie = joined.headers
+    .getSetCookie()
+    .map((one) => one.split(";")[0])
+    .join("; ");
+  const signIn = async () =>
+    (await send("password/sign-in", { email, proof, trust_device: false })).status;
+  return { email, signIn, cookie };
 }
 
 test("an admin switches someone off and on, and removes them", async ({ page }) => {
@@ -443,6 +453,157 @@ test("an admin offers ComfyUI with a pasted workflow", async ({ page }) => {
   await removeService(page, name);
 });
 
+/** Two pixels high. */
+const PICTURE =
+  "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAE0lEQVR4nGM8EaDRwAAFTAxIAAAp7gHEg3AQWwAAAABJRU5ErkJggg==";
+
+/** Calls the app as someone who joined, without its pages. */
+async function as(cookie: string, path: string, body: unknown, more: Record<string, string> = {}) {
+  const raw = body instanceof Uint8Array;
+  const answer = await fetch(`http://localhost:8080/api/${path}`, {
+    method: path === "library/pictures" ? "PUT" : "POST",
+    headers: { origin: "http://localhost:8080", cookie, ...more },
+    body: raw ? new Uint8Array(body) : JSON.stringify(body),
+  });
+  if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
+  return answer;
+}
+
+/** Sends a private copy, which its receiver opens and reports. */
+async function reportShare(from: string, to: string, content: string) {
+  const { secret, findHash, blob } = await sealShare(new TextEncoder().encode(content));
+  await as(from, "shares", blob, { "x-find-hash": findHash });
+  const finder = { find: await shareFinder(secret), token: Buffer.alloc(32, 9).toString("base64") };
+  await as(to, "shares/open", finder);
+  await as(to, "shares/done", finder);
+  await as(to, "shares/report", Buffer.concat([Buffer.from(secret, "base64url"), blob]));
+}
+
+/** Publishes a character, which somebody else reports. */
+async function reportItem(from: string, to: string, name: string) {
+  const id = async (answer: Promise<Response>) => ((await (await answer).json()) as { id: string }).id;
+  const pen = `Quiet Ink ${Date.now()}`;
+  const creator = await id(as(from, "library/creators/add", { name: pen }));
+  const picture = await id(as(from, "library/pictures", Buffer.from(PICTURE, "base64")));
+  const character = {
+    number: 0, kind: { built_in: "person" }, name, summary: "Knows everyone in town.",
+    picture: 0, accent: null, tags: ["cosy"], age: 31, importance: "standard", usage: {},
+    sections: [{ title: "Looks", text: "Flour on both sleeves.", reader: "everyone", place: null }],
+    place: "auto", links: [], spoiler: false, plan: null,
+    voice: { called: "", openings: [], examples: "", talkativeness: 50, wordiness: "usual", playable: true },
+  };
+  const item = await id(
+    as(from, "library/publish", {
+      update: null, creator, level: "sfw", themes: [], pictures: [picture], note: "",
+      story: { kinds: [], books: [], body: { character } },
+    }),
+  );
+  await as(to, "library/report", { id: item, reason: "wrong_level" });
+}
+
+/** What someone could put into a share to harm the admin who reads it. */
+const HOSTILE = JSON.stringify({
+  explicit: false,
+  story: {
+    body: { character: { name: "<img src=x onerror=alert(1)>", summary: "back\u202Ewards" } },
+    a_field_nobody_knows: { deeper: ["https://elsewhere.example/", "{{user}}"] },
+  },
+  play: { messages: Array.from({ length: 450 }, (_, at) => ({ text: `Line ${at}` })) },
+  pictures: [PICTURE, Buffer.from("<svg onload='alert(1)'/>").toString("base64")],
+});
+
+test("an admin reads a reported share as plain text and closes it", async ({ page }) => {
+  await setUp(page);
+  const [wren, ilse] = [await join(page), await join(page)];
+  await reportShare(wren.cookie, ilse.cookie, HOSTILE);
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(request.url()));
+  page.on("dialog", () => {
+    throw new Error("something in the share ran");
+  });
+
+  await page.getByRole("link", { name: "Reports" }).click();
+  await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Read it" }).click();
+  await expect(heading(page, "A private share")).toBeFocused();
+  const lines = page.getByRole("list", { name: "Everything in it" });
+  await expect(lines.getByText("<img src=x onerror=alert(1)>", { exact: true })).toBeVisible();
+  await expect(lines.getByText("back[U+202E]wards")).toBeVisible();
+  await expect(lines.getByText("https://elsewhere.example/")).toBeVisible();
+  await expect(lines.locator("a, img, button")).toHaveCount(0);
+  await expect(lines.getByText("Line 449")).toHaveCount(0);
+  while (await page.getByRole("button", { name: "Show more" }).count()) {
+    await page.getByRole("button", { name: "Show more" }).click();
+  }
+  await expect(lines.getByText("Line 449")).toBeVisible();
+
+  await expect(page.getByRole("img", { name: "Number 0" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open picture 0" }).click();
+  const picture = page.getByRole("img", { name: "Number 0" });
+  await expect(picture).toBeVisible();
+  expect(await picture.evaluate((it: HTMLImageElement) => it.naturalWidth)).toBe(3);
+  await page.getByRole("button", { name: "Open picture 1" }).click();
+  await expect(page.getByText("Picture 1 is not one that can be shown safely.")).toBeVisible();
+  const elsewhere = asked.filter((url) => !/^(http:\/\/localhost:8080\/|data:)/.test(url));
+  expect(elsewhere).toEqual([]);
+
+  await page.getByRole("button", { name: "Stop them sharing" }).click();
+  await expect(page.getByText(`${wren.email} cannot send private links now.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop them sharing" })).toHaveCount(0);
+  await expect(as(wren.cookie, "shares", Buffer.alloc(8), { "x-find-hash": "" })).rejects.toThrow();
+  await page.getByRole("button", { name: "Close the report" }).click();
+  await page.getByRole("button", { name: "Close and delete" }).click();
+  await expect(heading(page, "Reports")).toBeVisible();
+  await expect(page.getByText(`From ${wren.email}`)).toHaveCount(0);
+
+  await page.getByRole("link", { name: "People" }).click();
+  await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
+  await page.getByRole("button", { name: "Allow private links" }).click();
+  await expect(page.getByText(`${wren.email} can send private links again.`)).toBeVisible();
+});
+
+test("an admin raises a published item's level and takes it down", async ({ page, browser }) => {
+  const other = await (await browser.newContext()).newPage();
+  await setUp(other);
+  await setUp(page);
+  const [wren, ilse] = [await join(page), await join(page)];
+  const name = `Mirelle ${Date.now()}`;
+  await reportItem(wren.cookie, ilse.cookie, name);
+  await page.getByRole("link", { name: "Reports" }).click();
+  await page.getByRole("button", { name: `Look at ${name}` }).click();
+  await expect(page.getByText("Wrong level, or a missing theme (1)")).toBeVisible();
+  await expect(page.getByText("Flour on both sleeves.")).toBeVisible();
+  await page.getByRole("button", { name: "Open picture 0" }).click();
+  await expect(page.getByRole("img", { name: "Number 0" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Change its level" }).click();
+  const form = page.getByRole("dialog", { name: "Change its level" });
+  await form.getByLabel("Level").selectOption("edge");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Edge needs at least one")).toBeVisible();
+  await form.getByLabel("Themes to add").fill("duel,");
+  await form.getByLabel("Themes to add").press("Enter");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Marked Edge.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Take it down" }).click();
+  const question = page.getByRole("dialog", { name: "Take it down?" });
+  await expect(question.getByLabel("Reason")).toHaveValue("wrong_level");
+  await question.getByRole("button", { name: "Take it down" }).click();
+  await expect(heading(page, "Reports")).toBeVisible();
+  await expect(page.getByRole("button", { name: `Look at ${name}` })).toHaveCount(0);
+
+  await page.getByText("SFW", { exact: true }).click();
+  await expect(page.getByText("The library now accepts up to SFW.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "SFW", exact: true })).toBeChecked();
+  await page.getByText("Edge", { exact: true }).click();
+  await expect(page.getByText("The library now accepts up to Edge.")).toBeVisible();
+
+  await other.reload();
+  await expect(other.getByText("Another admin took something out of the library.")).toBeVisible();
+});
+
 test("a used or shortened setup link is explained", async ({ page }) => {
   await page.goto(`/admin#setup=${"A".repeat(43)}`);
   await expect(heading(page, "This link does not work")).toBeVisible();
@@ -496,6 +657,20 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByLabel("How much?").selectOption("some");
       await look("People", "limit");
       await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
+      await reportShare(wren.cookie, (await join(page)).cookie, HOSTILE);
+      await reportItem(wren.cookie, (await join(page)).cookie, "Mirelle");
+      await page.getByRole("link", { name: "Reports" }).click();
+      await look("Reports", "reports");
+      await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
+      await look("Reports", "share-question");
+      await page.getByRole("button", { name: "Read it" }).click();
+      await look("A private share", "share");
+      await page.getByRole("button", { name: "All reports" }).click();
+      await page.getByRole("button", { name: "Look at Mirelle" }).first().click();
+      await look("Mirelle", "item");
+      await page.getByRole("button", { name: "Change its level" }).click();
+      await look("Mirelle", "correct");
+      await page.getByRole("button", { name: "Cancel" }).click();
       await page.getByRole("link", { name: "Email" }).click();
       await page.getByLabel("User name").fill("wren");
       await look("Email", "email");

@@ -577,7 +577,7 @@ async fn library_calls(inn: &Inn) {
     assert_eq!(reader.get(&wrong).await.0, 400);
 
     let mut uploaded = Vec::new();
-    for _ in 0..2 {
+    for _ in 0..3 {
         let bytes = BASE64_STANDARD.decode(PICTURE).unwrap();
         let (status, answer) = reader.send_bytes(Method::PUT, pictures, bytes).await;
         assert_eq!(status, 200);
@@ -597,6 +597,17 @@ async fn library_calls(inn: &Inn) {
     });
     let (status, published) = reader.post("/api/library/publish", item.clone()).await;
     assert_eq!(status, 200);
+    // One more, which waits for the admin with an open report.
+    let other = json!({ "name": "badger marker 5512" });
+    let (status, other) = reader.post("/api/library/creators/add", other).await;
+    assert_eq!(status, 200);
+    item["creator"] = other["id"].clone();
+    item["pictures"] = json!([uploaded[2]["id"]]);
+    let (status, waiting) = reader.post("/api/library/publish", item.clone()).await;
+    assert_eq!(status, 200);
+    let report = json!({ "id": waiting["id"], "reason": "other" });
+    let status = reader.post("/api/library/report", report).await.0;
+    assert_eq!(status, 204);
     item["private_note"] = MARK.into();
     assert_eq!(reader.post("/api/library/publish", item).await.0, 400);
 
@@ -772,8 +783,75 @@ async fn real_admin_calls(inn: &Inn) {
     post(&mut desk, "password/change", change).await;
     post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
+    decide_reports(&mut desk).await;
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
+}
+
+/// What people reported in `library_calls` and `share_calls`.
+async fn decide_reports(desk: &mut Browser) {
+    let marked = json!({
+        "id": MARK, "level": MARK, "themes": MARK, "reason": MARK, "from": MARK, "stopped": MARK,
+    });
+    for path in [
+        "library/item",
+        "library/picture",
+        "library/dismiss",
+        "library/correct",
+        "library/take-down",
+        "library/highest-level",
+        "shares/read",
+        "shares/close",
+        "users/stop",
+    ] {
+        let path = format!("/admin/api/{path}");
+        assert_eq!(desk.post(&path, marked.clone()).await.0, 400, "{path}");
+    }
+    let (status, library) = desk.get("/admin/api/library").await;
+    assert_eq!(status, 200);
+    let entry = &library["reported"][0]["entry"];
+    let (status, shares) = desk.get("/admin/api/shares").await;
+    assert_eq!(status, 200);
+    let read = json!({ "id": shares[0]["id"], "note": MARK });
+    let read = read.to_string().into_bytes();
+    let (status, copy) = desk
+        .send_bytes(Method::POST, "/admin/api/shares/read", read)
+        .await;
+    assert_eq!(status, 200);
+    assert!(copy.starts_with(MARK.as_bytes()), "the secret comes first");
+    for (path, body) in [
+        ("library/item", json!({ "id": entry["id"] })),
+        ("library/picture", json!({ "id": entry["picture"] })),
+        (
+            "library/correct",
+            json!({ "id": entry["id"], "level": "edge", "themes": ["badger marker 9917"] }),
+        ),
+        (
+            "library/highest-level",
+            json!({ "level": "nsfw", "note": MARK }),
+        ),
+        ("library/dismiss", json!({ "id": entry["id"] })),
+        (
+            "library/take-down",
+            json!({ "id": entry["id"], "reason": "other" }),
+        ),
+        (
+            "shares/close",
+            json!({ "id": shares[0]["id"], "note": MARK }),
+        ),
+        (
+            "users/stop",
+            json!({
+                "id": library["reported"][0]["account"], "from": "sharing", "stopped": true,
+                "note": MARK,
+            }),
+        ),
+    ] {
+        let body = body.to_string().into_bytes();
+        let path = format!("/admin/api/{path}");
+        let status = desk.send_bytes(Method::POST, &path, body).await.0;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+    }
 }
 
 /// AI services. An admin chose the names and the address, so they may be in the

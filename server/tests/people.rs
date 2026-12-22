@@ -54,7 +54,15 @@ async fn an_admin_invites_someone_who_then_joins() {
     fields.sort();
     assert_eq!(
         fields,
-        ["authenticator", "created_at", "email", "id", "off"],
+        [
+            "authenticator",
+            "created_at",
+            "email",
+            "id",
+            "off",
+            "stopped_publishing",
+            "stopped_sharing"
+        ],
         "nothing more is told"
     );
 }

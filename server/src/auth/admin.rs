@@ -232,6 +232,21 @@ pub(super) async fn notify(
     Ok(())
 }
 
+/// Like [`notify`], for what may happen often: a new notice takes the place of
+/// an unread one of the same kind.
+pub(crate) async fn tell_others(
+    db: &mut SqliteConnection,
+    kind: AdminNoticeKind,
+    except: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM admin_notices WHERE kind = ? AND admin_id <> ?")
+        .bind(name(kind))
+        .bind(except)
+        .execute(&mut *db)
+        .await?;
+    notify(db, kind, except).await
+}
+
 const fn name(kind: AdminNoticeKind) -> &'static str {
     match kind {
         AdminNoticeKind::SetupLinkMade => "setup_link_made",
@@ -239,6 +254,11 @@ const fn name(kind: AdminNoticeKind) -> &'static str {
         AdminNoticeKind::WrongCodes => "wrong_codes",
         AdminNoticeKind::AdminRemoved => "admin_removed",
         AdminNoticeKind::PasskeyAdded => "passkey_added",
+        AdminNoticeKind::ReportedShareOpened => "reported_share_opened",
+        AdminNoticeKind::ReportClosed => "report_closed",
+        AdminNoticeKind::ItemTakenDown => "item_taken_down",
+        AdminNoticeKind::UserStopped => "user_stopped",
+        AdminNoticeKind::UserAllowedAgain => "user_allowed_again",
     }
 }
 
@@ -295,18 +315,13 @@ async fn account(db: &SqlitePool, admin: Uuid) -> Result<AdminAccount, ApiError>
     .await?;
     let notices = rows
         .into_iter()
-        .map(|(id, kind, at)| AdminNotice {
-            id,
-            kind: match kind.as_str() {
-                "admin_added" => AdminNoticeKind::AdminAdded,
-                "wrong_codes" => AdminNoticeKind::WrongCodes,
-                "passkey_added" => AdminNoticeKind::PasskeyAdded,
-                "admin_removed" => AdminNoticeKind::AdminRemoved,
-                _ => AdminNoticeKind::SetupLinkMade,
-            },
-            at,
+        .map(|(id, kind, at)| {
+            // Spelled the same as in `name`.
+            let kind =
+                serde_json::from_value(kind.into()).map_err(|_| ApiError(ErrorCode::Internal))?;
+            Ok(AdminNotice { id, kind, at })
         })
-        .collect();
+        .collect::<Result<_, ApiError>>()?;
     Ok(AdminAccount { email, notices })
 }
 

@@ -55,6 +55,10 @@ pub struct UserInfo {
     pub off: bool,
     /// Signing in with the password also takes a code.
     pub authenticator: bool,
+    /// An admin keeps them from sending private links.
+    pub stopped_sharing: bool,
+    /// An admin keeps them from publishing in the library.
+    pub stopped_publishing: bool,
 }
 
 /// Switching an account off ends its sessions and keeps all it holds.

@@ -1,14 +1,18 @@
 //! What an admin can do about published items.
 //!
-//! These have no routes yet. The admin part adds them under `/admin/api`, behind
-//! an admin session. They must never be reachable with a user session, because
-//! they show which account owns a pen name.
+//! Only `server/src/admin/reports.rs` calls these, behind an admin session. They
+//! must never be reachable with a user session, because they show which account
+//! owns a pen name.
+//!
+//! What changes something runs in the caller's transaction, which looks at the
+//! admin's session again.
 
+use inn_picture::Format;
 use inn_protocol::{
     Correction, ErrorCode, LibraryItem, LibraryLevel, PublicStory, ReportReason, ReportedItem,
     WithdrawnItem,
 };
-use sqlx::{Row, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use super::{
@@ -77,8 +81,25 @@ pub async fn read(db: &SqlitePool, item: Uuid) -> Result<LibraryItem, ApiError> 
     store::item(db, item).await
 }
 
+/// A picture of a published item.
+pub async fn picture(db: &SqlitePool, id: Uuid) -> Result<(Format, Vec<u8>), ApiError> {
+    let (format, data): (String, Vec<u8>) = sqlx::query_as(
+        "SELECT format, data FROM library_pictures WHERE id = ? AND item_id IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or(ApiError(ErrorCode::NotFound))?;
+    let format = Format::from_mime(&format).ok_or(ApiError(ErrorCode::Internal))?;
+    Ok((format, data))
+}
+
+pub async fn highest_level(db: &SqlitePool) -> Result<LibraryLevel, ApiError> {
+    store::highest_level(&mut *db.acquire().await?).await
+}
+
 /// Closes the reports of an item that may stay. People can report it again.
-pub async fn dismiss(db: &SqlitePool, item: Uuid) -> Result<(), ApiError> {
+pub async fn dismiss(db: &mut SqliteConnection, item: Uuid) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM library_reports WHERE item_id = ?")
         .bind(item)
         .execute(db)
@@ -92,15 +113,14 @@ pub async fn dismiss(db: &SqlitePool, item: Uuid) -> Result<(), ApiError> {
 ///
 /// A conflict means that the item cannot have that level, because an age in it is
 /// empty or under 18. It can only be taken down then.
-pub async fn correct(db: &SqlitePool, new: &Correction) -> Result<(), ApiError> {
+pub async fn correct(db: &mut SqliteConnection, new: &Correction) -> Result<(), ApiError> {
     if !new.check() {
         return Err(ApiError(ErrorCode::BadRequest));
     }
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let (level, themes, pictures, story): (String, String, String, String) =
         sqlx::query_as("SELECT level, themes, pictures, story FROM library_items WHERE id = ?")
             .bind(new.id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *db)
             .await?
             .ok_or(ApiError(ErrorCode::NotFound))?;
     let own: Vec<String> = from_json(&themes)?;
@@ -108,7 +128,7 @@ pub async fn correct(db: &SqlitePool, new: &Correction) -> Result<(), ApiError> 
     if !level.accepts(&themes) {
         return Err(ApiError(ErrorCode::BadRequest));
     }
-    let highest = store::highest_level(&mut tx).await?;
+    let highest = store::highest_level(db).await?;
     if new.level.is_some_and(|least| least > highest) {
         return Err(ApiError(ErrorCode::Forbidden));
     }
@@ -119,29 +139,31 @@ pub async fn correct(db: &SqlitePool, new: &Correction) -> Result<(), ApiError> 
     }
     sqlx::query("DELETE FROM library_corrections WHERE item_id = ?")
         .bind(new.id)
-        .execute(&mut *tx)
+        .execute(&mut *db)
         .await?;
     if new.level.is_some() || !new.themes.is_empty() {
         sqlx::query("INSERT INTO library_corrections (item_id, level, themes) VALUES (?, ?, ?)")
             .bind(new.id)
             .bind(new.level.map(to_name).transpose()?)
             .bind(to_json(&new.themes)?)
-            .execute(&mut *tx)
+            .execute(&mut *db)
             .await?;
     }
-    let seq = next_seq(&mut tx).await?;
+    let seq = next_seq(db).await?;
     sqlx::query("UPDATE library_items SET seq = ? WHERE id = ?")
         .bind(seq)
         .bind(new.id)
-        .execute(&mut *tx)
+        .execute(&mut *db)
         .await?;
-    tx.commit().await?;
     Ok(())
 }
 
 /// The highest level that new and updated items may have. Items that are already
 /// above it stay until they are taken down.
-pub async fn set_highest_level(db: &SqlitePool, level: LibraryLevel) -> Result<(), ApiError> {
+pub async fn set_highest_level(
+    db: &mut SqliteConnection,
+    level: LibraryLevel,
+) -> Result<(), ApiError> {
     sqlx::query("UPDATE library_settings SET highest_level = ?")
         .bind(to_name(level)?)
         .execute(db)
@@ -150,8 +172,11 @@ pub async fn set_highest_level(db: &SqlitePool, level: LibraryLevel) -> Result<(
 }
 
 /// Deletes an item with its text and pictures, and tells its creator why.
-pub async fn take_down(db: &SqlitePool, item: Uuid, reason: ReportReason) -> Result<(), ApiError> {
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+pub async fn take_down(
+    db: &mut SqliteConnection,
+    item: Uuid,
+    reason: ReportReason,
+) -> Result<(), ApiError> {
     let done = sqlx::query(
         "INSERT INTO library_taken_down (item_id, user_id, reason, day) \
          SELECT i.id, c.user_id, ?, ? FROM library_items i \
@@ -160,22 +185,25 @@ pub async fn take_down(db: &SqlitePool, item: Uuid, reason: ReportReason) -> Res
     .bind(to_name(reason)?)
     .bind(today())
     .bind(item)
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?;
     if done.rows_affected() == 0 {
         return Err(ApiError(ErrorCode::NotFound));
     }
     sqlx::query("DELETE FROM library_items WHERE id = ?")
         .bind(item)
-        .execute(&mut *tx)
+        .execute(&mut *db)
         .await?;
-    tx.commit().await?;
     Ok(())
 }
 
 /// Keeps an account from publishing under any pen name, or allows it again.
 /// What it has already published stays until it is taken down.
-pub async fn set_stopped(db: &SqlitePool, account: Uuid, stopped: bool) -> Result<(), ApiError> {
+pub async fn set_stopped(
+    db: &mut SqliteConnection,
+    account: Uuid,
+    stopped: bool,
+) -> Result<(), ApiError> {
     let query = if stopped {
         sqlx::query(
             "INSERT INTO library_stopped (user_id) SELECT id FROM users WHERE id = ? \

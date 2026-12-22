@@ -11,18 +11,25 @@ import type { Allowances } from "../protocol/Allowances";
 import type { AvailableModels } from "../protocol/AvailableModels";
 import type { ChangeModel } from "../protocol/ChangeModel";
 import type { ChangeService } from "../protocol/ChangeService";
+import type { Correction } from "../protocol/Correction";
 import type { ErrorBody } from "../protocol/ErrorBody";
 import type { ErrorCode } from "../protocol/ErrorCode";
 import type { InviteInfo } from "../protocol/InviteInfo";
+import type { LibraryDesk } from "../protocol/LibraryDesk";
+import type { LibraryItem } from "../protocol/LibraryItem";
+import type { LibraryLevel } from "../protocol/LibraryLevel";
 import type { MailSetup } from "../protocol/MailSetup";
 import type { MailTest } from "../protocol/MailTest";
 import type { NewInvite } from "../protocol/NewInvite";
 import type { PasskeyAdded } from "../protocol/PasskeyAdded";
 import type { PasskeyStart } from "../protocol/PasskeyStart";
+import type { Report } from "../protocol/Report";
+import type { ReportedShare } from "../protocol/ReportedShare";
 import type { SaveMailSettings } from "../protocol/SaveMailSettings";
 import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
 import type { SetAllowance } from "../protocol/SetAllowance";
+import type { StopUser } from "../protocol/StopUser";
 import type { UserInfo } from "../protocol/UserInfo";
 import type { WorkflowParts } from "../protocol/WorkflowParts";
 import { makePasskey, usePasskey } from "./passkey";
@@ -66,6 +73,8 @@ async function call(method: "GET" | "POST", path: string, body?: unknown): Promi
 const read = async <Answer>(path: string) => (await (await call("GET", path)).json()) as Answer;
 const send = async <Answer>(path: string, body: unknown) =>
   (await (await call("POST", path, body)).json()) as Answer;
+const fetchBytes = async (path: string, body: unknown) =>
+  new Uint8Array(await (await call("POST", path, body)).arrayBuffer());
 const tell = async (path: string, body: unknown = {}) => void (await call("POST", path, body));
 
 /** Authenticator apps show codes as "123 456". */
@@ -106,6 +115,19 @@ export const removeUser = (id: string) => tell("users/remove", { id });
 export const allowances = () => read<Allowances>("allowances");
 export const setAllowance = (set: SetAllowance) => tell("allowances/tokens", set);
 export const clearAllowance = (id: string) => tell("allowances/tokens/clear", { id });
+export const stopUser = (stop: StopUser) => tell("users/stop", stop);
+
+export const library = () => read<LibraryDesk>("library");
+export const libraryItem = (id: string) => send<LibraryItem>("library/item", { id });
+export const libraryPicture = (id: string) => fetchBytes("library/picture", { id });
+export const dismissReports = (id: string) => tell("library/dismiss", { id });
+export const correctItem = (correction: Correction) => tell("library/correct", correction);
+export const takeDown = (report: Report) => tell("library/take-down", report);
+export const setHighestLevel = (level: LibraryLevel) => tell("library/highest-level", { level });
+export const reportedShares = () => read<ReportedShare[]>("shares");
+/** The secret, which has 32 bytes, and then the locked copy. */
+export const readShare = (id: string) => fetchBytes("shares/read", { id });
+export const closeShare = (id: string) => tell("shares/close", { id });
 
 export const mail = () => read<MailSetup>("mail/settings");
 export const saveMail = (settings: SaveMailSettings) => tell("mail/save", settings);

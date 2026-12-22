@@ -1,4 +1,6 @@
 import type { AdminNoticeKind } from "../protocol/AdminNoticeKind";
+import type { LibraryLevel } from "../protocol/LibraryLevel";
+import type { ReportReason } from "../protocol/ReportReason";
 import { ApiFailure, type FailureCode } from "./api";
 import { NoPasskey } from "./passkey";
 
@@ -41,10 +43,26 @@ export const NOTICES: Record<AdminNoticeKind, string> = {
   setup_link_made: "Someone with access to the machine made a link for adding an admin.",
   admin_added: "Another admin account was made.",
   admin_removed: "An admin account was removed.",
+  reported_share_opened: "Another admin opened a private share that someone reported.",
+  report_closed: "Another admin closed a report.",
+  item_taken_down: "Another admin took something out of the library.",
+  user_stopped: "Another admin stopped someone from sharing or publishing.",
+  user_allowed_again: "Another admin allowed someone to share or publish again.",
   passkey_added:
     "A passkey was added to your account. If that was not you, remove it under Admins and change your password now.",
   wrong_codes:
     "Someone has your password and gave wrong codes at least five times. If that was not you, change your password now.",
+};
+
+export const LEVELS: Record<LibraryLevel, string> = { sfw: "SFW", nsfw: "NSFW", edge: "Edge" };
+
+export const REASONS: Record<ReportReason, string> = {
+  minors: "Sexual content with someone under 18",
+  wrong_level: "Wrong level, or a missing theme",
+  private_person: "Shows a real person",
+  copied: "Somebody else's work",
+  illegal: "Against the law",
+  other: "Something else",
 };
 
 /** What an allowance says. None is no limit. */
