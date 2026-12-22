@@ -183,6 +183,10 @@
       },
     };
     const copy: Action = { icon: "copy", label: "One more", onpick: () => page.copy(item) };
+    if (page.joining) {
+      if (!("place" in item) || item.place === page.joining) return [];
+      return [{ icon: "way", label: "To here", onpick: () => pick(item) }];
+    }
     if ("stairs" in item) return [off];
     if (!("place" in item)) return "marker" in item ? [look, off] : [look, copy, off];
     const { place } = item;
@@ -196,11 +200,10 @@
     };
     const join: Action = {
       icon: "way",
-      label: page.joining === place ? "Tap a place" : "Join",
-      on: page.joining === place,
+      label: "Join",
       onpick: () => {
         page.picked = item;
-        page.joining = page.joining === place ? undefined : place;
+        page.joining = place;
       },
     };
     return [call, look, join, off];
@@ -352,7 +355,10 @@
             onkeep={maps.canChange ? makePiece : undefined}
             onwrite={(place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
           >
-            {#snippet beside(id)}<MapActions name={nameOf(id)} actions={actions(id)} />{/snippet}
+            {#snippet beside(id)}
+              {const offered = $derived(actions(id))}
+              {#if offered.length}<MapActions name={nameOf(id)} actions={offered} />{/if}
+            {/snippet}
           </GroundMap>
         {/key}
       </div>
@@ -367,6 +373,11 @@
             onundo={maps.canUndo ? () => page.undo() : undefined}
             ondone={() => (painting = moving = false)}
           />
+        </div>
+      {:else if maps.changing && page.joining}
+        <div class="guess" role="group" aria-label="A new way">
+          <span role="status">Where does the way from {page.nameOf(page.joining)} lead?</span>
+          <Button small onclick={() => (page.joining = undefined)}>Cancel</Button>
         </div>
       {:else if maps.changing}
         <div class="tools">
