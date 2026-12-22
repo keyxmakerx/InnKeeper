@@ -32,29 +32,56 @@ const keyOf = (target: Target) =>
 export const ownKey = (id: string) => `own ${id}`;
 export const offeredKey = (id: string) => `offered ${id}`;
 
+/** Answers that are not in a record yet, and those on their way into one. */
+let fresh = $state.raw<Counted["days"]>({});
+let saving = $state.raw<Counted["days"]>({});
+/** Puts them into the record, while something counts. */
+let saveNow: (() => void) | undefined;
+
+const EVERY = 15 * 60_000;
+
 /**
  * Counts every answer of an AI service in the person's own records, until the
- * function it gives is called. Our server sees only that a record changed.
+ * function it gives is called. Our server stores how often a record was saved, so
+ * saving after each answer would tell it how many there were. It happens at most
+ * every quarter of an hour, when the tab is hidden and when a page shows the counts.
  */
-export function keepCount(records: Records, wait = 2000): () => void {
+export function keepCount(records: Records, every = EVERY): () => void {
   const browser = thisBrowser();
-  let fresh: Counted["days"] = {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let queue: Promise<void> = Promise.resolve();
+  let stopped = false;
+
+  const save = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    queue = queue.then(write).catch(() => {});
+  };
   const stop = onUse((target) => {
-    const day = (fresh[dateOf(0)] ??= {});
-    const key = keyOf(target);
-    day[key] = (day[key] ?? 0) + 1;
-    // One record for several answers that come together.
-    timer ??= setTimeout(() => {
-      timer = undefined;
-      queue = queue.then(write).catch(() => {});
-    }, wait);
+    const day = { [dateOf(0)]: { [keyOf(target)]: 1 } };
+    fresh = add([fresh, day]);
+    timer ??= setTimeout(save, every);
   });
+  const hidden = () => {
+    if (document.visibilityState === "hidden") save();
+  };
+  globalThis.document?.addEventListener("visibilitychange", hidden);
+  saveNow = save;
 
   async function write(): Promise<void> {
-    const counted = fresh;
-    fresh = {};
+    if (stopped || Object.keys(fresh).length === 0) return;
+    [saving, fresh] = [fresh, {}];
+    try {
+      await put(saving);
+    } catch {
+      // They go with the next ones.
+      if (!stopped) fresh = add([saving, fresh]);
+    } finally {
+      if (!stopped) saving = {};
+    }
+  }
+
+  async function put(counted: Counted["days"]): Promise<void> {
     const all = await read(records);
     const mine = all.find(({ content }) => content.browser === browser);
     const days = add([mine?.content.days ?? {}, counted]);
@@ -65,27 +92,32 @@ export function keepCount(records: Records, wait = 2000): () => void {
     const silent = dateOf(FORGOTTEN);
     for (const { id, content } of all) {
       if (id !== mine?.id && Object.keys(content.days).every((date) => date < silent)) {
-        await records.remove(id);
+        // Another try comes with the next save.
+        await records.remove(id).catch(() => {});
       }
     }
   }
 
   return () => {
+    stopped = true;
     stop();
     clearTimeout(timer);
+    globalThis.document?.removeEventListener("visibilitychange", hidden);
+    // A person who signs in after this one may be somebody else.
+    if (saveNow === save) [saveNow, fresh, saving] = [undefined, {}, {}];
   };
 }
 
 /** What was counted on all devices, for the screen. Stays in step until `close`. */
 export class Uses {
   private days: Counted["days"] = $state.raw({});
+  private closed = $state(false);
   readonly close: () => void;
 
   constructor(records: Records) {
-    let closed = false;
     const look = async () => {
       const all = await read(records);
-      if (!closed) this.days = add(all.map(({ content }) => content.days));
+      if (!this.closed) this.days = add(all.map(({ content }) => content.days));
     };
     const stop = records.subscribe((changes) => {
       if (records.problem === "closed") return this.close();
@@ -93,18 +125,20 @@ export class Uses {
       if (changes.some(({ collection }) => collection === "settings")) look().catch(() => {});
     });
     this.close = () => {
-      closed = true;
+      this.closed = true;
       this.days = {};
       stop();
     };
     look().catch(() => {});
+    saveNow?.();
   }
 
   /** The last seven days, the oldest first. */
   of(key: string): UsageCount[] {
+    const known = this.closed ? [] : [this.days, saving, fresh];
     return Array.from({ length: SHOWN }, (_, at) => {
       const ago = SHOWN - 1 - at;
-      return { name: nameOf(ago), count: this.days[dateOf(ago)]?.[key] ?? 0 };
+      return { name: nameOf(ago), count: sum(known, dateOf(ago), key) };
     });
   }
 }
@@ -117,6 +151,9 @@ async function read(records: Records): Promise<{ id: string; content: Counted }[
       : [],
   );
 }
+
+const sum = (several: readonly Counted["days"][], date: string, key: string) =>
+  several.reduce((total, days) => total + (days[date]?.[key] ?? 0), 0);
 
 function add(several: readonly Counted["days"][]): Counted["days"] {
   const sum: Counted["days"] = {};

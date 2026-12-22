@@ -151,15 +151,20 @@
     {:else}
       <p class="quiet">
         These work on all your devices. What you send passes through this server on the way and is
-        not kept here. Whoever runs this server can see how much is used in all, never who used
-        it. With only a few people here, they may guess.
+        not kept here. InnKeeper shows whoever runs this server how much is used in all, never who
+        used it. With only a few people here, they may guess.
       </p>
+      {#if shares.length > 0 || silent}
+        <p class="quiet">
+          While a daily limit is on, the server keeps today’s count. Whoever runs it could look that
+          up. It is deleted the next day.
+        </p>
+      {/if}
       {#if shares.length > 0}
         <div class="list">
           <Usage
             name="Your daily limit"
             {shares}
-            note="While a daily limit is on, the server keeps today’s count. Whoever runs it could look that up. It is deleted the next day."
             asked={limits?.at}
             onask={askLimits}
             {asking}

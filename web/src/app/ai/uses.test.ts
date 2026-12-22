@@ -70,7 +70,10 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", async () => new Response(REPLY));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 test("answers are counted by service and day, and nothing else is written down", async () => {
   const { records, all } = memory(["other", { about: "ai", default_model: null }]);
@@ -98,6 +101,59 @@ test("answers are counted by service and day, and nothing else is written down",
   await settled();
   expect(uses.of(ownKey("s1")).at(-1)!.count).toBe(3);
   uses.close();
+});
+
+test("the server cannot tell from the number of saves how many answers there were", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { records } = memory();
+  const save = vi.spyOn(records, "save");
+  const tab = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  vi.stubGlobal("document", tab);
+  const look = async (visibilityState: string) => {
+    tab.visibilityState = visibilityState;
+    tab.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  const today = (uses: Uses) => uses.of(ownKey("s1")).at(-1)!.count;
+  const stop = keepCount(records);
+  const uses = new Uses(records);
+  for (let count = 0; count < 20; count += 1) await say();
+  await vi.advanceTimersByTimeAsync(14 * 60_000);
+  expect(save).toHaveBeenCalledTimes(0);
+  expect(today(uses)).toBe(20);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(today(uses)).toBe(20);
+
+  await say();
+  await look("visible");
+  expect(save).toHaveBeenCalledTimes(1);
+  await look("hidden");
+  await look("hidden");
+  expect(save).toHaveBeenCalledTimes(2);
+
+  await say();
+  const page = new Uses(records);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(today(page)).toBe(22);
+
+  // What could not be saved is not lost.
+  save.mockRejectedValueOnce(new Error());
+  await say();
+  await look("hidden");
+  expect(today(page)).toBe(23);
+  await look("hidden");
+  expect(save).toHaveBeenCalledTimes(5);
+  const later = new Uses(records);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(today(later)).toBe(23);
+  await say();
+  stop();
+  // Nothing of it reaches whoever signs in next.
+  expect(today(new Uses(memory().records))).toBe(0);
+  await vi.advanceTimersByTimeAsync(20 * 60_000);
+  expect(save).toHaveBeenCalledTimes(5);
 });
 
 test("another device keeps its own record, and an old one goes", async () => {

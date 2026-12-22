@@ -145,7 +145,10 @@ InnKeeper counted. `meter.ts` puts it into words for both the app and `/admin`.
   real answer. All others say nothing, and the line says so.
 - **A person's own replies** are counted by their browser for each service of their own,
   each model the admin offers, and each day (`uses.svelte.ts`). Each browser keeps one
-  encrypted `settings` record, `about: "ai_use"`, for seven days. It names no story.
+  encrypted `settings` record, `about: "ai_use"`, for seven days. It names no story. The
+  server stores how often a record was saved, so the counts wait in memory for up to 15
+  minutes, or until the tab is hidden or this page opens. A browser that is not used again
+  keeps its last days for longer.
 - **The server** counts requests to each global service by week, for everyone together. It
   shows the admin only finished weeks, rounded up to tens, and only those that began after
   three of the people who are here now had joined. It asks a service about its own meter

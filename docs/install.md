@@ -275,8 +275,9 @@ each person stores, and the keys of the AI services you offer. A new password do
 not protect older backups: they still open with the old one. A deleted chat stays
 in older backups until they are deleted too.
 
-How much one person used the AI is in no backup. Those made before 23 December 2026
-do have it, by day, so delete them when you no longer need them.
+How much one person used the AI is in no backup. Backups made by a version from
+before 23 December 2026 do have it, by day, so delete them when you no longer need
+them.
 
 If you lose the restore code, make a new one. It counts for the backups made from
 then on.
