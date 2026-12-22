@@ -34,7 +34,6 @@ import type { Speaker } from "../../protocol/Speaker";
 import type { Stamp } from "../../protocol/Stamp";
 import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
-import { mayRead } from "./models";
 import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
@@ -387,7 +386,9 @@ export class Story {
     }
   }
 
-  /** Saves an outfit with somebody. It is theirs in every story. */
+  /** Saves an outfit with somebody. It is theirs in every story. Outfits never leave
+   * with a character, so a story drafted from a private one does not mark them. If
+   * they ever do, `drafted_from_private` has to come along. */
   async saveOutfit(whose: string, outfit: Outfit): Promise<boolean> {
     const who = this.same.find(({ piece }) => piece === whose)?.is ?? whose;
     try {
@@ -751,9 +752,11 @@ export class Story {
   }
 
   /** Lets an AI service read this story from now on. */
-  allow(model: ModelRef): Promise<boolean> {
+  allow({ service }: Pick<ModelRef, "service">): Promise<boolean> {
     return this.trySave([], (now) =>
-      mayRead(now, model) ? now : { ...now, readers: [...now.readers, model.service] },
+      now.readers.some((one) => sameService(one, service))
+        ? now
+        : { ...now, readers: [...now.readers, service] },
     );
   }
 
