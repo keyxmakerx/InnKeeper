@@ -10,6 +10,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Inn, ORIGIN, USER_STORAGE, User, inn, user};
+use hkdf::Hkdf;
 use http_body_util::BodyExt;
 use inn_protocol::{ErrorCode, MAX_SHARE, SHARE_FORMAT, SHARE_OVERHEAD};
 use innkeeper_server::{
@@ -140,6 +141,21 @@ async fn wait(inn: &Inn, days: i64) {
             .await
             .unwrap();
     }
+}
+
+async fn close(inn: &Inn, report: Uuid) -> Result<(), ApiError> {
+    let mut tx = inn.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    moderation::close(&mut tx, report).await?;
+    tx.commit().await.unwrap();
+    Ok(())
+}
+
+async fn set_stopped(inn: &Inn, account: Uuid, stopped: bool) {
+    let mut tx = inn.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    moderation::set_stopped(&mut tx, account, stopped)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 }
 
 async fn count(inn: &Inn, query: &'static str) -> i64 {
@@ -376,10 +392,16 @@ async fn a_report_is_believed_only_for_a_copy_that_was_handed_out() {
         .unwrap();
     assert!(!kept.windows(secret.len()).any(|part| part == secret));
 
-    moderation::close(&inn.db, report.id).await.unwrap();
+    close(&inn, report.id).await.unwrap();
     assert_eq!(count(&inn, "SELECT count(*) FROM share_reports").await, 0);
     let gone = Err(ApiError(ErrorCode::NotFound));
-    assert_eq!(moderation::close(&inn.db, report.id).await, gone);
+    assert_eq!(close(&inn, report.id).await, gone);
+    assert_eq!(
+        receiver.report(&secret, &sent).await,
+        204,
+        "closed for good"
+    );
+    assert_eq!(count(&inn, "SELECT count(*) FROM share_reports").await, 0);
     assert!(moderation::read(&inn.state, report.id).await.is_err());
 }
 
@@ -421,9 +443,7 @@ async fn deleting_the_account_does_not_destroy_the_evidence() {
     assert_eq!(receiver.report(&example.secret, &example.copy).await, 204);
     // With and without someone in the list of stopped accounts.
     for stopped in [false, true] {
-        moderation::set_stopped(&inn.db, receiver.user.id, stopped)
-            .await
-            .unwrap();
+        set_stopped(&inn, receiver.user.id, stopped).await;
         let reports = moderation::reported(&inn.db).await.unwrap();
         assert_eq!(reports[0].account, None);
         assert!(!reports[0].stopped);
@@ -440,9 +460,9 @@ async fn an_admin_can_stop_someone_from_sharing() {
     receiver.open(&example.find, 1).await;
     receiver.report(&example.secret, &example.copy).await;
 
-    let stop = |stopped| moderation::set_stopped(&inn.db, sender.user.id, stopped);
-    stop(true).await.unwrap();
-    stop(true).await.unwrap();
+    let stop = |stopped| set_stopped(&inn, sender.user.id, stopped);
+    stop(true).await;
+    stop(true).await;
     assert!(moderation::reported(&inn.db).await.unwrap()[0].stopped);
     assert_eq!(receiver.open(&[1; 32], 1).await.0, 404, "deleted");
     let opened = receiver.open(&example.find, 1).await;
@@ -453,9 +473,86 @@ async fn an_admin_can_stop_someone_from_sharing() {
     assert_eq!(receiver.make(&[3; 32], &copy(3, 256)).await.0, 200);
     assert_eq!(sender.open(&[3; 32], 1).await.0, 200);
 
-    stop(false).await.unwrap();
+    stop(false).await;
     assert_eq!(sender.make(&[2; 32], &copy(2, 256)).await.0, 200);
-    let nobody = moderation::set_stopped(&inn.db, Uuid::new_v4(), true).await;
-    assert_eq!(nobody, Ok(()));
+    set_stopped(&inn, Uuid::new_v4(), true).await;
     assert_eq!(count(&inn, "SELECT count(*) FROM share_stopped").await, 0);
+}
+
+/// A secret and a copy that belongs to it.
+fn reportable(number: u8) -> (Vec<u8>, Vec<u8>) {
+    let secret = vec![number; 32];
+    let mut copy = copy(number, 256);
+    Hkdf::<Sha256>::new(None, &secret)
+        .expand(b"innkeeper/v1/share-check", &mut copy[1..33])
+        .unwrap();
+    (secret, copy)
+}
+
+/// Makes a share, opens it and returns the secret and copy for a report. Its
+/// link asks for the copy with the secret itself.
+async fn opened(sender: &Person, receiver: &Person, number: u8) -> (Vec<u8>, Vec<u8>) {
+    let (secret, copy) = reportable(number);
+    assert_eq!(sender.make(&secret, &copy).await.0, 200);
+    assert_eq!(receiver.open(&secret, 1).await.0, 200);
+    (secret, copy)
+}
+
+#[tokio::test]
+async fn reports_cannot_fill_the_disk() {
+    let inn = inn(false).await;
+    let receiver = Person::new(&inn).await;
+    let (sender, other) = (Person::new(&inn).await, Person::new(&inn).await);
+    let before = stored(&inn, sender.user.id).await;
+    for number in 1..=20 {
+        let (secret, copy) = opened(&sender, &receiver, number).await;
+        assert_eq!(receiver.report(&secret, &copy).await, 204);
+        receiver.done(&secret, 1).await;
+    }
+    let held = stored(&inn, sender.user.id).await - before;
+    assert_eq!(held, 20 * 200, "the sender cannot tell from their storage");
+
+    let (secret, copy) = opened(&sender, &receiver, 21).await;
+    assert_eq!(receiver.report(&secret, &copy).await, 429);
+    let again = reportable(20);
+    assert_eq!(receiver.report(&again.0, &again.1).await, 204, "known");
+    // Others can still be reported, and a closed report makes room.
+    let theirs = opened(&other, &receiver, 22).await;
+    assert_eq!(receiver.report(&theirs.0, &theirs.1).await, 204);
+    let oldest = moderation::reported(&inn.db).await.unwrap()[0].id;
+    close(&inn, oldest).await.unwrap();
+    assert_eq!(receiver.report(&secret, &copy).await, 204);
+
+    // Two gigabytes for everyone together.
+    sqlx::query("UPDATE share_reports SET size = 0")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE share_reports SET size = ? WHERE user_id = ?")
+        .bind((2_i64 << 30) - 400)
+        .bind(other.user.id)
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let last = opened(&other, &receiver, 23).await;
+    assert_eq!(receiver.report(&last.0, &last.1).await, 204, "just fits");
+    let last = opened(&other, &receiver, 24).await;
+    assert_eq!(receiver.report(&last.0, &last.1).await, 429);
+}
+
+#[tokio::test]
+async fn links_of_someone_switched_off_do_not_open() {
+    let inn = inn(false).await;
+    let (sender, receiver) = (Person::new(&inn).await, Person::new(&inn).await);
+    let (secret, copy) = opened(&sender, &receiver, 1).await;
+    sender.make(&[2; 32], &self::copy(2, 256)).await;
+    sqlx::query("UPDATE users SET disabled = 1 WHERE id = ?")
+        .bind(sender.user.id)
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(receiver.open(&[2; 32], 1).await.0, 404);
+    assert_eq!(receiver.open(&secret, 1).await.0, 200, "already theirs");
+    assert_eq!(receiver.done(&secret, 1).await.0, 200);
+    assert_eq!(receiver.report(&secret, &copy).await, 204);
 }

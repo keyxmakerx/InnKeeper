@@ -26,7 +26,9 @@ CREATE TABLE share_receipts (
     -- The sender. NULL if they have deleted their account.
     user_id   BLOB    REFERENCES users (id) ON DELETE SET NULL,
     size      INTEGER NOT NULL,
-    last_day  INTEGER NOT NULL
+    last_day  INTEGER NOT NULL,
+    -- The admin has dealt with a report, so another one changes nothing.
+    closed    INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1))
 ) STRICT;
 CREATE INDEX share_receipts_user ON share_receipts (user_id);
 
@@ -38,6 +40,7 @@ CREATE TABLE share_reports (
     -- The sender. NULL if they have deleted their account.
     user_id   BLOB    REFERENCES users (id) ON DELETE SET NULL,
     day       INTEGER NOT NULL,
+    size      INTEGER NOT NULL,
     -- The secret from the link, encrypted with the server secret.
     secret    BLOB    NOT NULL,
     data      BLOB    NOT NULL

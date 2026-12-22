@@ -3,9 +3,12 @@
 //! These have no routes yet. The admin part adds them under `/admin/api`, behind
 //! an admin session. They must never be reachable with a user session, because
 //! they open reported copies and say who made them.
+//!
+//! What changes something runs in the caller's transaction, so that the caller can
+//! check the admin's session in it. Begin it with `BEGIN IMMEDIATE`.
 
 use inn_protocol::{ErrorCode, Private, ReportedShare};
-use sqlx::{Row, SqliteConnection, SqlitePool};
+use sqlx::{Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use crate::{AppState, error::ApiError, seal::Seal};
@@ -18,7 +21,7 @@ pub(super) fn seal(state: &AppState) -> Seal {
 /// All open reports, oldest first.
 pub async fn reported(db: &SqlitePool) -> Result<Vec<ReportedShare>, ApiError> {
     let rows = sqlx::query(
-        "SELECT id, user_id, day, length(data) AS size, \
+        "SELECT id, user_id, day, size, \
          user_id IN (SELECT user_id FROM share_stopped) AS stopped \
          FROM share_reports ORDER BY day, rowid",
     )
@@ -51,41 +54,41 @@ pub async fn read(state: &AppState, report: Uuid) -> Result<Private<Vec<u8>>, Ap
     Ok(Private::new(both))
 }
 
-/// Closes a report and deletes the copy and its secret.
-pub async fn close(db: &SqlitePool, report: Uuid) -> Result<(), ApiError> {
-    let done = sqlx::query("DELETE FROM share_reports WHERE id = ?")
-        .bind(report)
-        .execute(db)
+/// Closes a report and deletes the copy and its secret. The same copy cannot be
+/// reported again.
+pub async fn close(tx: &mut Transaction<'_, Sqlite>, report: Uuid) -> Result<(), ApiError> {
+    let copy_hash: Vec<u8> =
+        sqlx::query_scalar("DELETE FROM share_reports WHERE id = ? RETURNING copy_hash")
+            .bind(report)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or(ApiError(ErrorCode::NotFound))?;
+    sqlx::query("UPDATE share_receipts SET closed = 1 WHERE copy_hash = ?")
+        .bind(copy_hash)
+        .execute(&mut **tx)
         .await?;
-    if done.rows_affected() == 0 {
-        return Err(ApiError(ErrorCode::NotFound));
-    }
     Ok(())
 }
 
 /// Keeps an account from sharing, or allows it again. Stopping also deletes its
 /// shares that nobody has opened yet.
-pub async fn set_stopped(db: &SqlitePool, account: Uuid, stopped: bool) -> Result<(), ApiError> {
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    if stopped {
-        sqlx::query(
+pub async fn set_stopped(
+    tx: &mut Transaction<'_, Sqlite>,
+    account: Uuid,
+    stopped: bool,
+) -> Result<(), ApiError> {
+    let queries: &[&'static str] = if stopped {
+        &[
             "INSERT INTO share_stopped (user_id) SELECT id FROM users WHERE id = ? \
              ON CONFLICT DO NOTHING",
-        )
-        .bind(account)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("DELETE FROM shares WHERE user_id = ? AND token_hash IS NULL")
-            .bind(account)
-            .execute(&mut *tx)
-            .await?;
+            "DELETE FROM shares WHERE user_id = ? AND token_hash IS NULL",
+        ]
     } else {
-        sqlx::query("DELETE FROM share_stopped WHERE user_id = ?")
-            .bind(account)
-            .execute(&mut *tx)
-            .await?;
+        &["DELETE FROM share_stopped WHERE user_id = ?"]
+    };
+    for query in queries {
+        sqlx::query(*query).bind(account).execute(&mut **tx).await?;
     }
-    tx.commit().await?;
     Ok(())
 }
 

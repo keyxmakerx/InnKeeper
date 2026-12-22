@@ -9,6 +9,10 @@ const OPENS_FOR: i64 = 7 * DAY;
 const REPORTABLE_FOR: i64 = 90 * DAY;
 /// How many shares one user may make in that week, opened or not.
 const MOST: i64 = 50;
+/// Reported copies wait for the admin and count towards nobody's storage, so
+/// without a limit they could fill the disk while the admin is away.
+const MOST_REPORTS_ABOUT_ONE: i64 = 20;
+const MOST_REPORTED: i64 = 2 << 30;
 
 /// One user's own shares.
 pub struct Sender {
@@ -142,12 +146,14 @@ impl Sender {
 }
 
 /// Gives out a copy to the first token that asks for it, and to that one again.
-/// From then on a report about it is believed.
+/// From then on a report about it is believed. A link of a user the admin has
+/// switched off no longer opens, but a copy that was already opened still does.
 pub async fn open(db: &SqlitePool, find: Hash, token: Hash) -> Result<Vec<u8>, ApiError> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let copy: Vec<u8> = sqlx::query_scalar(
         "UPDATE shares SET token_hash = ?1 WHERE find_hash = ?2 AND last_day >= ?3 \
-         AND data IS NOT NULL AND (token_hash IS NULL OR token_hash = ?1) RETURNING data",
+         AND data IS NOT NULL AND (token_hash = ?1 OR (token_hash IS NULL \
+         AND user_id IN (SELECT id FROM users WHERE disabled = 0))) RETURNING data",
     )
     .bind(&token[..])
     .bind(&find[..])
@@ -190,6 +196,7 @@ pub async fn done(db: &SqlitePool, find: Hash, token: Hash) -> Result<i64, ApiEr
 }
 
 /// Keeps a reported copy for the admin, if this server really handed it out.
+/// Reporting it again changes nothing, also after the admin has closed it.
 pub async fn report(
     state: &AppState,
     secret: &Private<[u8; SECRET]>,
@@ -199,26 +206,39 @@ pub async fn report(
     let id = Uuid::new_v4();
     let secret = moderation::seal(state).lock(id.as_bytes(), secret.expose())?;
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let known: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM share_receipts WHERE copy_hash = ? AND last_day >= ?)",
+    let (sender, size, closed): (Option<Uuid>, i64, bool) = sqlx::query_as(
+        "SELECT user_id, size, closed FROM share_receipts WHERE copy_hash = ? AND last_day >= ?",
     )
     .bind(&copy_hash[..])
     .bind(today())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError(ErrorCode::NotFound))?;
+    let (known, about_sender, stored): (bool, i64, i64) = sqlx::query_as(
+        "SELECT coalesce(max(copy_hash = ?), 0), count(*) FILTER (WHERE user_id = ?), \
+         coalesce(sum(size), 0) FROM share_reports",
+    )
+    .bind(&copy_hash[..])
+    .bind(sender)
     .fetch_one(&mut *tx)
     .await?;
-    if !known {
-        return Err(ApiError(ErrorCode::NotFound));
+    if closed || known {
+        return Ok(());
+    }
+    if about_sender >= MOST_REPORTS_ABOUT_ONE || stored + size > MOST_REPORTED {
+        return Err(ApiError(ErrorCode::RateLimited));
     }
     sqlx::query(
-        "INSERT INTO share_reports (id, copy_hash, user_id, day, secret, data) \
-         SELECT ?, copy_hash, user_id, ?, ?, ? FROM share_receipts WHERE copy_hash = ? \
-         ON CONFLICT DO NOTHING",
+        "INSERT INTO share_reports (id, copy_hash, user_id, day, size, secret, data) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
+    .bind(&copy_hash[..])
+    .bind(sender)
     .bind(today())
+    .bind(size)
     .bind(secret)
     .bind(copy)
-    .bind(&copy_hash[..])
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
