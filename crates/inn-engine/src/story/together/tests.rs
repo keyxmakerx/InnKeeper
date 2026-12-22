@@ -407,3 +407,54 @@ fn a_player_plays_from_what_they_got() {
     .unwrap();
     assert!(with_notes(&covered, &notes, &[]).is_err());
 }
+
+#[test]
+fn only_open_ledger_lines_leave_and_ones_own_secrets() {
+    let story = story();
+    let mut messages = messages();
+    let line = |whose: u128, name: &str, now: &str, secret: bool| serde_json::json!({ "whose": id(whose), "line": { "other": name }, "now": now, "secret": secret });
+    messages[0].ledger = serde_json::from_value(serde_json::json!({ "read": 7, "changes": [
+        { "whose": id(WREN), "line": "heading", "now": "the pier", "secret": false },
+        line(WREN, "SECRET", "SECRET", true),
+        line(GUEST, "Cloak", "SECRET", false),
+        line(TOM, "Ring", "hidden", true),
+    ]}))
+    .unwrap();
+    // The AI forgets that these are secret.
+    messages[1].ledger = serde_json::from_value(serde_json::json!({ "read": 7, "changes": [
+        line(WREN, "secret", "SECRET", false),
+        line(TOM, "ring", "worn", false),
+    ]}))
+    .unwrap();
+    let shared = shared_messages(&story, &messages, &[], &known()).unwrap();
+    let open: Vec<_> = shared.iter().map(|one| &one.notes).collect();
+    let text = leaves(&open);
+    assert!(text.contains("the pier"));
+    assert!(!text.to_lowercase().contains("ring\"") && !text.contains("hidden"));
+    assert_eq!(shared[0].notes.ledger.len(), 1);
+    assert_eq!(shared[1].notes.ledger.len(), 0);
+    for (at, now) in [(0, "hidden"), (1, "worn")] {
+        let [secret] = shared[at].secrets.as_slice() else {
+            panic!("one player has a secret");
+        };
+        assert_eq!(secret.persona, id(TOM));
+        assert_eq!(
+            secret.ledger,
+            [LedgerChange {
+                whose: id(TOM + NEW),
+                line: secret.ledger[0].line.clone(),
+                now: Some(now.into()),
+                secret: true,
+                by_hand: false,
+            }]
+        );
+    }
+    // Opened in the middle, everybody sees what is open then.
+    let opened = Opened {
+        after: Some(id(61)),
+        ..opened()
+    };
+    let shared = shared_story(&story, &messages, &opened, &known()).unwrap();
+    let text = leaves(&shared);
+    assert!(text.contains("the pier") && !text.to_lowercase().contains("ring\""));
+}

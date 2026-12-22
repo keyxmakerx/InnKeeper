@@ -404,7 +404,7 @@ impl<'a> Atlas<'a> {
 
     /// Where on this map a place of the whole truth is. None if it is a spoiler
     /// that this reader has not heard of. A loose one is added.
-    fn from_truth(&mut self, truth: &Found<'a>) -> Option<usize> {
+    fn true_place(&mut self, truth: &Found<'a>) -> Option<usize> {
         let same = self.position(&truth.id);
         if same.is_some() || truth.piece.is_some() {
             return same;
@@ -921,7 +921,7 @@ impl MapQuestion {
                                 let stamp = there.stamp_here();
                                 let same = stamp.and_then(|stamp| chart.atlas.look(stamp));
                                 let place =
-                                    same.or_else(|| chart.atlas.from_truth(&truth.atlas.found[at]));
+                                    same.or_else(|| chart.atlas.true_place(&truth.atlas.found[at]));
                                 (place, None)
                             }
                             Stand::Way {
@@ -932,7 +932,7 @@ impl MapQuestion {
                                 ..
                             } => {
                                 let mut place =
-                                    |at: usize| chart.atlas.from_truth(&truth.atlas.found[at]);
+                                    |at: usize| chart.atlas.true_place(&truth.atlas.found[at]);
                                 (from.and_then(&mut place), Some((place(to), begun, takes)))
                             }
                         };
