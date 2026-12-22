@@ -1374,11 +1374,13 @@ async fn a_reported_message_is_read_by_the_admin_until_it_is_closed() {
     let locked = lock(&[8; 32], &place, b"a drawing of a lighthouse");
     let content = json!({
         "text": "The kettle is mine.", "name": "Wren", "out_of_character": null,
+        "going": { "to": { "named": "The lighthouse" }, "with": [] },
         "picture": { "id": picture, "hash": base64(&Sha256::digest(&locked)) },
     });
     let mut first = table.say_openly(&mut wren, player, &content).await;
     first["picture"] = json!({ "key": base64(&[8; 32]), "blob": base64(&locked) });
-    let content = json!({ "text": "Rain again.", "written_by": "ai_changed", "picture": null });
+    let content = json!({ "text": "Rain again.", "written_by": "ai_changed", "picture": null,
+        "going": { "to": { "place": Uuid::new_v4() }, "with": [] } });
     // The host's page says it was Wren.
     let mut second = table.say_openly(&mut host, player, &content).await;
     second["report"] = first["report"].clone();
@@ -1412,11 +1414,13 @@ async fn a_reported_message_is_read_by_the_admin_until_it_is_closed() {
         json!([
             {
                 "id": id, "text": "The kettle is mine.", "name": "Wren", "written_by": null,
+                "going_to": "The lighthouse",
                 "unreadable": false, "names_another": false,
             },
             {
                 "id": found[0].messages[1].id, "text": "Rain again.", "name": null,
-                "written_by": "ai_changed", "unreadable": false, "names_another": true,
+                "written_by": "ai_changed", "going_to": null, "unreadable": false,
+                "names_another": true,
             },
         ])
     );
@@ -1563,6 +1567,7 @@ async fn an_odd_message_can_be_reported_too() {
         r#"{"text":"Go away.","name":5}"#,
         r#"{"text":"Go away.","written_by":"robot"}"#,
         r#"{"text":"Go away.","picture":{}}"#,
+        r#"{"text":"","going":{"to":{"named":"Go away.","place":5},"with":[]}}"#,
         "Go away.",
     ];
     let report = Uuid::new_v4();

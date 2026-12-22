@@ -89,6 +89,7 @@ const FIELDS: Record<string, string> = {
   now: "What it is now",
   told: "Told all the same",
   forgotten: "Never told",
+  "playing+elsewhere": "Who you play now, and who is somewhere else",
   "now+secret": "What it is now, and whether it is a secret",
   "service+model": "AI model",
   "text+known_by": "What it says, and who knows it",

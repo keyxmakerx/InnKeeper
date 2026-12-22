@@ -12,6 +12,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::about::{About, Open, about};
+use super::apart::as_seen;
 use super::together::open_messages;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
@@ -48,6 +49,11 @@ pub struct Story {
     #[serde(default)]
     #[ts(as = "Option<Vec<Uuid>>", optional)]
     pub met: Vec<Uuid>,
+    /// From [`crate::story::as_group`]: whose name `{{user}}` stands for in the texts of
+    /// the story while only other people play in this group.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub user: Option<Uuid>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
@@ -74,6 +80,7 @@ private_debug!(Story, StoryBook, KeptBack);
 /// of them.
 /// None if whom the user plays is missing.
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
+    let story = &*as_seen(story, voice);
     let plain;
     let story = match story
         .roleplay
@@ -155,6 +162,9 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let mut scene = Roleplay {
         made_for: Some(voice),
         asked_by,
+        user: story
+            .user
+            .and_then(|id| Some(find(id)?.name.expose().clone())),
         narrator,
         cast,
         persona,
@@ -235,6 +245,7 @@ pub enum WhyKept {
 /// What [`scene_for`] leaves out for this voice. The rest of what is left out is
 /// in the prompt's `parts`. Only for the user, who may see all of it.
 pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
+    let story = &*as_seen(story, voice);
     let saved = &story.roleplay;
     let (telling, ..) = Telling::begin(story, voice);
     let voice = telling.voice;

@@ -304,7 +304,7 @@ pub fn build_prompt(
             return Err(PromptError::MadeForAnother);
         }
         // Whoever has left is not answered any more.
-        let is_here = |id| scene.players().any(|member| member.id == id);
+        let is_here = |id| scene.named_players().any(|(player, _)| player == id);
         if scene.asked_by.is_some_and(|id| !is_here(id)) {
             return Err(PromptError::NothingToAnswer);
         }
@@ -820,12 +820,11 @@ impl Build<'_> {
     /// Fills in a text that has another wording if several wait for the user.
     fn for_the_user(&self, one: &str, several: &str, and: &str) -> String {
         if self.scene.standing_by().next().is_none() {
-            return self.shared(one);
+            return self.ours(one);
         }
         // Not through macros, or a name could hold one.
         let names = self.scene.names_of_people(and);
-        self.shared(several)
-            .replace("{{users}}", &plain_name(&names))
+        self.ours(several).replace("{{users}}", &plain_name(&names))
     }
 
     fn on_stage(&self) -> impl Iterator<Item = &Member> {
@@ -853,6 +852,19 @@ impl Build<'_> {
         self.scene.macros(self.shared_name()).expand(text)
     }
 
+    /// Our own words about who is here.
+    fn ours(&self, text: &str) -> String {
+        self.scene.our_macros(self.shared_name()).expand(text)
+    }
+
+    fn ours_opening(&self, text: &str) -> String {
+        let macros = crate::Macros {
+            turn_seed: self.scene.chat_seed,
+            ..self.scene.our_macros(self.shared_name())
+        };
+        macros.expand(text)
+    }
+
     /// For text that opens every request of the roleplay.
     fn shared_opening(&self, text: &str) -> String {
         self.scene.opening_macros(self.shared_name()).expand(text)
@@ -864,9 +876,9 @@ impl Build<'_> {
         if self.voice == Audience::Outside {
             let beside = match self.scene.asked_by {
                 Some(id) => {
-                    let mut players = self.scene.players();
-                    let asker = players.find(|member| member.id == id);
-                    let asker = asker.map_or("Somebody", Member::name);
+                    let mut players = self.scene.named_players();
+                    let asker = players.find(|(player, _)| *player == id);
+                    let asker = asker.map_or("Somebody", |(_, name)| name);
                     BESIDE_PLAYERS.replace("{{asker}}", &plain_name(asker))
                 }
                 None => self.shared_opening(BESIDE),
@@ -880,9 +892,9 @@ impl Build<'_> {
         };
         let mut ours = if self.is_beside() {
             // The user's own were written for the characters.
-            self.shared_opening(BESIDE_CAST)
+            self.ours_opening(BESIDE_CAST)
         } else {
-            self.shared_opening(filled(self.scene.instructions.as_deref()).unwrap_or(built_in))
+            self.ours_opening(filled(self.scene.instructions.as_deref()).unwrap_or(built_in))
         };
         let more = filled(Some(self.scene.narrator.instructions.expose()));
         if let Some(more) = more.filter(|_| self.voice == Audience::Narrator) {
@@ -915,8 +927,9 @@ impl Build<'_> {
             OUTSIDE_SEVERAL.replace("{{users}}", &names)
         };
         let mut players = String::new();
-        if self.scene.players().next().is_some() {
-            let names = listed(self.scene.players().map(Member::name), "and");
+        let names: Vec<&str> = self.scene.named_players().map(|(_, name)| name).collect();
+        if !names.is_empty() {
+            let names = listed(names.into_iter(), "and");
             players = self.shared_opening(PLAYERS);
             players = players.replace("{{players}}", &plain_name(&names));
         }
@@ -1066,13 +1079,21 @@ impl Build<'_> {
         text
     }
 
+    /// What stands behind the name of the persona on the page about them.
+    fn who_plays(&self) -> &'static str {
+        match self.scene.user {
+            Some(_) => PLAYED_BY_ANOTHER,
+            None => " (the user)",
+        }
+    }
+
     fn persona(&self) -> String {
         let persona = &self.scene.persona;
-        let about = self.shared_opening(&persona.description);
+        let about = self.ours_opening(&persona.description);
         if about.trim().is_empty() {
             return String::new();
         }
-        format!("# {} (the user)\n{}", persona.name, about.trim())
+        format!("# {}{}\n{}", persona.name, self.who_plays(), about.trim())
     }
 
     /// What fits the moment of a persona with a long page.
@@ -1082,8 +1103,13 @@ impl Build<'_> {
         if more.trim().is_empty() {
             return String::new();
         }
-        let more = self.shared(more);
-        format!("# More about {} (the user)\n{}", persona.name, more.trim())
+        let more = self.ours(more);
+        format!(
+            "# More about {}{}\n{}",
+            persona.name,
+            self.who_plays(),
+            more.trim()
+        )
     }
 
     /// The same whatever fits.

@@ -63,6 +63,10 @@ import type { ServiceRef } from "../protocol/ServiceRef";
 import type { Piece } from "../protocol/Piece";
 import type { SceneDirector } from "../protocol/SceneDirector";
 import type { LedgerChange } from "../protocol/LedgerChange";
+import type { Going } from "../protocol/Going";
+import type { GroupView } from "./types/GroupView";
+import type { Went } from "./types/Went";
+import type { Stamp } from "../protocol/Stamp";
 import type { PlayerMessage } from "../protocol/PlayerMessage";
 import type { PlayerPersona } from "../protocol/PlayerPersona";
 import type { Present } from "../protocol/Present";
@@ -622,6 +626,24 @@ export const takeMessage = (
     core.takeMessage(json(given), json(persona), name, json(arrived), json(present)),
   );
 
+/**
+ * What the "Go there" of a player's message does, from one's own records. `known` are
+ * the places that this persona may know, names by the ids on the player's map.
+ *
+ * Null if it does not fit. Then the message stays where the group was, and nothing
+ * says why. Never look whether a typed name is that of a hidden place.
+ */
+export const takeGoing = (
+  going: Going,
+  persona: string,
+  roleplay: SavedRoleplay,
+  known: Readonly<Record<string, string>>,
+  ids: Ids,
+) =>
+  answer<Went | null>(() =>
+    core.takeGoing(json(going), json(persona), json(roleplay), json(known), json(ids)),
+  );
+
 /** What a player's screen plays from, and what they keep a copy of. */
 export const viewStory = (views: Views) => answer<ViewedStory>(() => core.viewStory(json(views)));
 
@@ -660,3 +682,37 @@ export const askForWording = (about: AboutSection, section: string, wish: string
 
 /** The new text in what an AI answered, or undefined if there is none. */
 export const readWording = (reply: string, title: string) => core.readWording(reply, title);
+
+// The group splits up. A group is the id of one in `elsewhere`, or null for the one on
+// stage. The new ids are for the caller to make.
+
+/**
+ * The story as one group sees it, for every request to an AI and never to be saved.
+ * What was made only from messages that it leaves out, such as memories and lines of the
+ * Ledger, has to stay out as well. Null if there is no such group.
+ */
+export const asGroup = (
+  roleplay: SavedRoleplay,
+  branch: readonly SavedMessage[],
+  group: string | null,
+) => answer<GroupView | null>(() => core.asGroup(json(roleplay), json(branch), json(group)));
+
+/** These people leave their group for another place. */
+export const splitGroup = (roleplay: SavedRoleplay, going: readonly string[], id: string) =>
+  answer<SavedRoleplay>(() => core.splitGroup(json(roleplay), json(going), json(id)));
+
+/** Two groups meet. `one` stays, unless the other is null, the one on stage. */
+export const joinGroups = (roleplay: SavedRoleplay, one: string | null, other: string | null) =>
+  answer<SavedRoleplay>(() => core.joinGroups(json(roleplay), json(one), json(other)));
+
+/** The user plays a persona of theirs who is in another group. The one left gets `id`. */
+export const playElsewhere = (roleplay: SavedRoleplay, persona: string, id: string) =>
+  answer<SavedRoleplay>(() => core.playElsewhere(json(roleplay), json(persona), json(id)));
+
+/** For going back: who was where after the last message of this branch. */
+export const groupsAt = (roleplay: SavedRoleplay, branch: readonly SavedMessage[]) =>
+  answer<SavedRoleplay>(() => core.groupsAt(json(roleplay), json(branch)));
+
+/** The time and place that hold for a group, from the branch that `asGroup` gives. */
+export const stampOf = (branch: readonly SavedMessage[]) =>
+  answer<Stamp | null>(() => core.stampOf(json(branch)));
