@@ -1,0 +1,186 @@
+import { openBook, openKind, openPiece, makeShare, checkShare, type ToShare } from "../../engine";
+import type { ImportedBook } from "../../engine/types/ImportedBook";
+import type { ShareChoice } from "../../engine/types/ShareChoice";
+import type { Shared } from "../../engine/types/Shared";
+import { openMessage, openRoleplay } from "../../engine/saved";
+import type { Book } from "../../protocol/Book";
+import type { Collection } from "../../protocol/Collection";
+import type { Kind } from "../../protocol/Kind";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Share } from "../../protocol/Share";
+import type { Data } from "../data";
+import { ApiError } from "../data";
+import { redraw } from "../characters/pictures.svelte";
+import { isPerson } from "../characters/story/values";
+import { sealShare, type SealedShare, toBase64 } from "../vault";
+
+export type Subject = { character: string } | { lorebook: string } | { story: string };
+
+/** A piece with the record it is saved in. */
+export interface Kept {
+  piece: Piece;
+  collection: Collection;
+  parent: string | null;
+}
+
+/** All that may go along with one thing of the user's. */
+export interface Gathered {
+  name: string;
+  what: { character: Piece } | "lorebook" | { story: SavedRoleplay };
+  cast: Kept[];
+  personas: Kept[];
+  /** With the character or the lorebook itself, if that is what is shared. */
+  pieces: Kept[];
+  books: ImportedBook[];
+  kinds: Kind[];
+  /** All of the user's, to tell whom a lorebook belongs to. */
+  characters: Piece[];
+  /** The branch on screen, oldest first. */
+  messages: SavedMessage[];
+}
+
+/** Something that it needs does not open, or is not on this device. */
+export class Incomplete extends Error {}
+
+export async function gather(data: Data, subject: Subject): Promise<Gathered> {
+  const read = async <T>(id: string, open: (saved: unknown) => T): Promise<T | undefined> => {
+    const item = await data.get(id);
+    if (item && item.state !== "open") throw new Incomplete();
+    return item && open(item.content);
+  };
+  const all = async <T>(collection: Collection, open: (saved: unknown) => T, parent?: string) =>
+    (await data.list(collection, parent ?? null)).flatMap((item) =>
+      item.state === "open" ? [open(item.content)] : [],
+    );
+  const book = async (id: string): Promise<ImportedBook[]> => {
+    const book = await read<Book>(id, openBook);
+    if (!book) return [];
+    const items = await data.list("lore", id);
+    // Half a lorebook must not pass for the whole.
+    if (items.some(({ state }) => state !== "open")) throw new Incomplete();
+    return [{ book, pieces: items.flatMap((one) => (one.state === "open" ? [openPiece(one.content)] : [])) }];
+  };
+  const books = async (ids: Iterable<string>) =>
+    (await Promise.all([...new Set(ids)].map(book))).flat();
+  const kept = async (ids: readonly string[], collection: Collection): Promise<Kept[]> => {
+    const pieces = await Promise.all(ids.map((id) => read<Piece>(id, openPiece)));
+    return pieces.flatMap((piece) => (piece ? [{ piece, collection, parent: null }] : []));
+  };
+
+  const [kinds, characters] = await Promise.all([all("kind", openKind), all("character", openPiece)]);
+  const nothing = { cast: [], personas: [], pieces: [], books: [], messages: [], kinds, characters };
+  if ("character" in subject) {
+    const [own] = await kept([subject.character], "character");
+    if (!own) throw new Incomplete();
+    const its = await books(own.piece.voice?.books ?? []);
+    return { ...nothing, name: own.piece.name, what: { character: own.piece }, pieces: [own], books: its };
+  }
+  if ("lorebook" in subject) {
+    const [own] = await book(subject.lorebook);
+    if (!own) throw new Incomplete();
+    return { ...nothing, name: own.book.name, what: "lorebook", books: [own] };
+  }
+  const story = await read(subject.story, (saved) => openRoleplay(JSON.stringify(saved)));
+  if (!story) throw new Incomplete();
+  const cast = await kept(story.cast.map(({ piece }) => piece), "character");
+  const own = story.personas.flatMap(({ id, kind }) => (kind === "persona" ? [id] : []));
+  return {
+    ...nothing,
+    name: story.name,
+    what: { story },
+    cast,
+    personas: await kept(own, "persona"),
+    books: await books([...story.books, ...cast.flatMap(({ piece }) => piece.voice?.books ?? [])]),
+    messages: branch(
+      (await data.list("message", story.id)).flatMap((one) =>
+        one.state === "open" ? [openMessage(JSON.stringify(one.content))] : [],
+      ),
+      story.newest,
+    ),
+  };
+}
+
+/** From the newest message back to the first, oldest first. Throws if one between is missing. */
+export function branch(messages: readonly SavedMessage[], newest: string | null): SavedMessage[] {
+  const byId = new Map(messages.map((one) => [one.id, one]));
+  const found: SavedMessage[] = [];
+  for (let id = newest; id !== null; ) {
+    const one = byId.get(id);
+    if (!one) throw new Incomplete();
+    byId.delete(id);
+    found.push(one);
+    id = one.after;
+  }
+  return found.reverse();
+}
+
+export interface Chosen extends ShareChoice {
+  messages: boolean;
+  /** Ids of the lorebooks that go along. */
+  books: readonly string[];
+}
+
+/** Everyone in it who is a person and has no stated age. */
+export function withoutAge(all: Gathered, chosen: Chosen): Kept[] {
+  const speaks = new Set(
+    (chosen.messages ? all.messages : []).flatMap(({ from }) =>
+      typeof from === "object" && "persona" in from ? [from.persona] : [],
+    ),
+  );
+  const lore = all.books
+    .filter(({ book }) => chosen.books.includes(book.id))
+    .flatMap(({ book, pieces }) =>
+      pieces.map((piece): Kept => ({ piece, collection: "lore", parent: book.id })),
+    );
+  const people = [...all.pieces, ...all.cast, ...lore].filter(
+    ({ piece }) => piece.voice !== null || isPerson(piece, all.kinds),
+  );
+  const played = all.personas.filter(({ piece }) => speaks.has(piece.id));
+  return [...people, ...played].filter(({ piece }) => piece.age === null);
+}
+
+/** The copy without its pictures, and what the screen has to say about it. */
+export function put(all: Gathered, chosen: Chosen): Shared {
+  const { messages, books, ...choice } = chosen;
+  const { what } = all;
+  const pieces = (kept: readonly Kept[]) => kept.map(({ piece }) => piece);
+  const story: ToShare =
+    typeof what === "object" && "story" in what
+      ? {
+          story: {
+            story: what.story,
+            cast: pieces(all.cast),
+            personas: pieces(all.personas),
+            messages: messages ? all.messages : [],
+          },
+        }
+      : what;
+  const ticked = all.books.filter(({ book }) => what === "lorebook" || books.includes(book.id));
+  return makeShare(story, ticked, all.kinds, all.characters, choice);
+}
+
+/** What the server takes, before the lock adds its bytes. */
+const MOST = 15 << 20;
+/** The longest side of a picture. A smaller one is tried when all is too big. */
+const SIDES = [1200, 800, 512, 320];
+
+/** Adds the pictures, checks all of it and locks it. Needs a connection. */
+export async function pack(
+  data: Data,
+  { share, pictures }: Shared,
+): Promise<{ share: Share; sealed: SealedShare }> {
+  const files = await Promise.all(pictures.map(async (id) => new Blob([await data.loadPicture(id)])));
+  for (const side of files.length ? SIDES : [0]) {
+    const drawn: string[] = [];
+    // One by one, because each takes memory while it is drawn.
+    for (const file of files) drawn.push(toBase64(await redraw(file, side)));
+    const whole: Share = { ...share, pictures: drawn };
+    const content = new TextEncoder().encode(JSON.stringify(whole));
+    if (content.length > MOST - 4) continue;
+    checkShare(whole);
+    return { share: whole, sealed: await sealShare(content) };
+  }
+  throw new ApiError("too_large");
+}

@@ -45,6 +45,7 @@
   });
   const inside = $derived(data && { account, vault, data });
   const { begin: Begin, play: Play, write: Write, collection: Collection, services: Services } = screens;
+  const { followed: Followed } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
   // page. The first call is for one that came after the vault had locked.
@@ -136,6 +137,7 @@
     </div>
   {/if}
 </Frame>
+{#if inside && Followed}<Followed {...inside} />{/if}
 <Toasts />
 
 <style>

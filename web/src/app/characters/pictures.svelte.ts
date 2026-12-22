@@ -10,11 +10,11 @@ export class NotAPicture extends Error {}
  * Draws a picture anew, no larger than needed. That leaves out everything a
  * photo carries besides, such as where it was taken.
  */
-export async function redraw(file: Blob): Promise<Uint8Array> {
+export async function redraw(file: Blob, longest = LONGEST_SIDE): Promise<Uint8Array> {
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new NotAPicture();
   });
-  const scale = Math.min(1, LONGEST_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
   const canvas = new OffscreenCanvas(
     Math.max(1, Math.round(bitmap.width * scale)),
     Math.max(1, Math.round(bitmap.height * scale)),

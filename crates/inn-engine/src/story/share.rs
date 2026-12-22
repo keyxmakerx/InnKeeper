@@ -423,6 +423,11 @@ impl Sharer<'_> {
     }
 }
 
+/// Stands as the creator on all that came with a share: shown after "Made by".
+/// It says no name, because a link does not prove one. The assistant tells by a
+/// creator what somebody else wrote, so it stays when the user edits the text.
+pub const SHARED_CREATOR: &str = "someone who shared it with you";
+
 /// Who takes the copy, and when.
 #[derive(Clone, Copy)]
 pub struct Receiver<'a> {
@@ -465,7 +470,7 @@ pub fn copy_share(
     receiver: Receiver,
     new_id: &mut dyn FnMut() -> Uuid,
 ) -> CopiedShare {
-    let item = copy_story(&share.story, "", receiver.kinds, new_id);
+    let item = copy_story(&share.story, SHARED_CREATOR, receiver.kinds, new_id);
     let play = share.play.as_ref().and_then(|play| {
         let CopiedSubject::Scene(scene, cast) = &item.subject else {
             return None;
@@ -522,6 +527,7 @@ fn copy_play(
             let mut piece = super::new_piece(kind, &[], new_id);
             piece.name = name.clone();
             piece.age = *age;
+            piece.creator = SHARED_CREATOR.to_owned().into();
             // A persona is a person whom no AI speaks for.
             piece.voice = None;
             piece.sections.clear();
@@ -1168,6 +1174,17 @@ mod tests {
         assert_eq!(play.messages[3].present, Present::Unknown);
         assert_eq!(play.story.cast[0].place, Presence::Stage);
         assert_eq!(play.story.cast[1].place, Presence::Away);
+        // Everything says that somebody else made it.
+        let CopiedSubject::Scene(scene, cast) = &copied.item.subject else {
+            panic!("a scene");
+        };
+        let books = &copied.item.books;
+        let lore = books.iter().flat_map(|one| &one.pieces);
+        let creators = cast.iter().chain(lore).map(|piece| &piece.creator);
+        let creators = creators.chain(books.iter().map(|one| &one.book.creator));
+        for creator in creators.chain([&scene.creator]) {
+            assert_eq!(creator.expose(), SHARED_CREATOR);
+        }
         // Nothing asks an AI by itself.
         assert!(!copied.item.books[0].pieces[0].usage.when_it_fits);
     }

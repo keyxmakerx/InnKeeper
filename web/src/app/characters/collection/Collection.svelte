@@ -11,6 +11,10 @@
   import SearchField from "../../../ui/SearchField.svelte";
   import Segments from "../../../ui/Segments.svelte";
   import Select from "../../../ui/Select.svelte";
+  import type { Subject } from "../../share/gather";
+  import Links from "../../share/Links.svelte";
+  import Receive from "../../share/Receive.svelte";
+  import Send from "../../share/Send.svelte";
   import { address } from "../../shell/address";
   import { type Inside, screens } from "../../shell/screens";
   import KindForm from "../kinds/KindForm.svelte";
@@ -109,6 +113,12 @@
     return { piece, book: books[0], moreBooks: books.length > 1 };
   });
 
+  // Private links
+
+  let sharing = $state.raw<Subject>();
+  let links = $state(false);
+  let receiving = $state.raw<{ secret: string } | { kept: string }>();
+
   // Files
 
   let chooser: HTMLInputElement;
@@ -137,6 +147,8 @@
 <div class="page" bind:clientWidth={width}>
   <div class="top">
     <h1>Your collection</h1>
+    <span class="room"></span>
+    <Button icon="share" onclick={() => (links = true)}>Private links</Button>
     <Button look="main" icon="add" busy={waiting > 0} onclick={() => chooser.click()}>Bring in files</Button>
     <input
       bind:this={chooser}
@@ -289,8 +301,16 @@
       src={pictures.get(looked.piece?.picture ?? null)}
       uses={() => shelf.uses(id)}
       onclose={() => (opened = undefined)}
+      onshare={(subject) => (sharing = subject)}
     />
   {/key}
+{/if}
+{#if sharing}<Send {data} subject={sharing} onclose={() => (sharing = undefined)} />{/if}
+{#if links}
+  <Links {data} onclose={() => (links = false)} onopen={(what) => (receiving = what)} />
+{/if}
+{#if receiving}
+  <Receive {data} {...receiving} onclose={() => (receiving = undefined)} />
 {/if}
 {#if shaping}
   {const before = $derived(shaping === "new" ? undefined : shaping)}
@@ -318,8 +338,8 @@
     align-items: center;
     gap: 12px;
   }
-  .top {
-    justify-content: space-between;
+  .room {
+    flex: 1;
   }
   .filter {
     align-items: end;

@@ -19,6 +19,7 @@
   import TextField from "../../../ui/TextField.svelte";
   import { accentNames, accents, voiceClass } from "../../../ui/theme";
   import { whyNot } from "../story/words";
+  import YesNo from "../YesNo.svelte";
   import type { Kinds } from "./kinds.svelte";
   import { blankKind, type Sort, sortOf, withSort } from "./values";
 
@@ -40,7 +41,7 @@
   let kind = $state.raw<Kind>(before ?? blankKind());
   // svelte-ignore state_referenced_locally
   /** There is no safe guess, so a new kind has to say it. */
-  let people = $state<"yes" | "no" | "">(before ? (before.people ? "yes" : "no") : "");
+  let people = $state(before?.people);
   let open = $state(true);
   let busy = $state(false);
   let deleting = $state(false);
@@ -88,8 +89,8 @@
 
   async function save() {
     problem = "";
-    const now = { ...kind, name: kind.name.trim(), people: people === "yes" };
-    missing = !now.name ? "name" : people ? undefined : "people";
+    const now = { ...kind, name: kind.name.trim(), people: people ?? true };
+    missing = !now.name ? "name" : people === undefined ? "people" : undefined;
     if (missing) {
       await tick();
       form?.querySelector<HTMLElement>(missing === "name" ? "input" : "[data-people] input")?.focus();
@@ -217,23 +218,14 @@
         />
       </div>
 
-      <fieldset data-people aria-describedby="{id}-people {id}-unanswered">
-        <legend>Are they people?</legend>
-        <p class="mut" id="{id}-people">
-          Anyone with a mind of their own counts, elves and robots too. If you publish them in
-          something NSFW or Edge, InnKeeper asks for their age.
-        </p>
-        <div class="row">
-          {#each [["yes", "Yes"], ["no", "No"]] as const as [value, label] (value)}
-            <label class="answer">
-              <input type="radio" name="{id}-people" {value} bind:group={people} />{label}
-            </label>
-          {/each}
-        </div>
-        <p class="error" id="{id}-unanswered" role="status">
-          {missing === "people" && !people ? "Please answer this one." : ""}
-        </p>
-      </fieldset>
+      <div data-people>
+        <YesNo
+          question="Are they people?"
+          hint="Anyone with a mind of their own counts, elves and robots too. If you publish them in something NSFW or Edge, InnKeeper asks for their age."
+          missing={missing === "people"}
+          bind:value={people}
+        />
+      </div>
 
       <div>
         <h3>Sections a new one starts with</h3>
@@ -321,7 +313,6 @@
     font: 600 15px/1.4 var(--ui);
   }
   .grid,
-  .row,
   .sample {
     display: flex;
     flex-wrap: wrap;
@@ -378,35 +369,6 @@
     outline: 2px solid var(--acc);
     outline-offset: 2px;
   }
-  .row {
-    gap: 18px;
-  }
-  .answer {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    min-height: 44px;
-    cursor: pointer;
-  }
-  .answer input {
-    appearance: none;
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    border: 1.5px solid var(--edge);
-    border-radius: 50%;
-    background: var(--field);
-    cursor: pointer;
-  }
-  .answer input:checked {
-    border: 5.5px solid var(--acc);
-    background: var(--onacc);
-  }
-  .error {
-    color: var(--bad);
-    font-size: 14px;
-    font-weight: 600;
-  }
   ul {
     display: grid;
     gap: 8px;
@@ -438,9 +400,6 @@
     }
   }
   @media (forced-colors: active) {
-    .answer input {
-      appearance: auto;
-    }
     .icon:has(:checked),
     .colour:has(:checked) {
       outline: 3px solid Highlight;

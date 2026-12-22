@@ -7,6 +7,7 @@ import Stories from "../chat/Stories.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Collection from "../characters/collection/Collection.svelte";
+import Followed from "../share/Followed.svelte";
 import Write from "../characters/story/Write.svelte";
 import Examples from "./Examples.svelte";
 
@@ -35,6 +36,8 @@ interface Screens {
   write?: Component<Inside & { story: string }>;
   /** Every character, lorebook and scene of the person's own. */
   collection?: Component<Inside>;
+  /** Not a screen: asks about a private link that was followed, on any of them. */
+  followed?: Component<Inside>;
   /** The person's own AI services. */
   services?: Component<Inside>;
 }
@@ -46,5 +49,6 @@ export const screens: Screens = {
   play: Play,
   write: Write,
   collection: Collection,
+  followed: Followed,
   services: Services,
 };

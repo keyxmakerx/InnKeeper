@@ -26,6 +26,7 @@
   import WaysIn from "../../../ui/WaysIn.svelte";
   import { Models } from "../../ai/mine.svelte";
   import type { Conflict } from "../../data";
+  import Send from "../../share/Send.svelte";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import SyncNotice from "../../shell/SyncNotice.svelte";
@@ -175,6 +176,13 @@
 
   function add(part: "world" | "events" | "rules", kind: KindRef, name: string) {
     open = page.addLore(part, kind, name);
+  }
+
+  let sharing = $state(false);
+  /** What was just typed goes along too. */
+  async function share() {
+    await page.flush();
+    sharing = true;
   }
 
   let choosing = $state(false);
@@ -373,6 +381,7 @@
       <Button look="main" href={address.play(id)}>
         {story.newest ? "Continue the story" : "Start the story"}
       </Button>
+      <Button icon="share" onclick={share}>Share privately</Button>
     </StoryFront>
     <WaysIn {ways} bind:open={way} onadd={addWay}>
       {#snippet opened(line)}
@@ -553,6 +562,7 @@
     </PagePart>
   </OnePage>
   <AskAi {assistant} {page} />
+  {#if sharing}<Send {data} subject={{ story: id }} onclose={() => (sharing = false)} />{/if}
   {#if choosing}
     <KindChooser
       kinds={page.kinds}

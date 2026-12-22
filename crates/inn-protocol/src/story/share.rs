@@ -130,6 +130,45 @@ pub enum SharedSpeaker {
     Narrator,
 }
 
+/// What a user keeps about a private share, in a record of the kind `share`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export)]
+pub enum KeptShare {
+    Sent {
+        /// The server's id for it, to stop it.
+        id: Uuid,
+        /// What was shared, as it was called then.
+        #[ts(as = "String")]
+        name: Private<String>,
+        /// Seconds since 1970, as the server counts days. The link works on
+        /// that day too.
+        #[ts(type = "number")]
+        last_day: u64,
+    },
+    /// Kept with the exact bytes that came, because a report needs them.
+    Received {
+        /// From the link.
+        #[ts(as = "String")]
+        secret: Private<String>,
+        /// Lets this browser fetch the copy again until it is done. In base64.
+        #[ts(as = "String")]
+        token: Private<String>,
+        /// The locked copy, saved as a picture of this record. None until it
+        /// has arrived.
+        copy: Option<Uuid>,
+        /// The last day for a report. None until the server has said it.
+        #[ts(type = "number | null")]
+        last_day: Option<u64>,
+        /// When it was opened, in milliseconds since 1970.
+        #[ts(type = "number")]
+        opened: u64,
+        /// The user has taken a copy of what is in it.
+        taken: bool,
+        reported: bool,
+    },
+}
+
 /// What the receiver sees before anything else of a share.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
