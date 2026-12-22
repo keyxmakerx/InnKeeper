@@ -23,7 +23,7 @@ import type { Story } from "./story.svelte";
 /** The most of a model's context that one request about the Ledger fills. */
 const MOST_ASKED = 6_000;
 /** Enough for the forms of a dozen people. */
-export const MOST_ANSWERED = 1_200;
+export const MOST_ANSWERED = 1_250;
 /** So many messages are read at once. Until then they stand in the prompt themselves. */
 const TOGETHER = 4;
 /** From here on the next reply waits for them. The engine reads the newest 20, so what
