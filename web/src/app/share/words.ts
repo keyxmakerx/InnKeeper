@@ -35,5 +35,6 @@ const calls: Partial<Record<ApiError["code"], string>> = {
   storage_full: "Your space on this server is full.",
   rate_limited: "You have made many links in a short time. Try again later.",
   forbidden: "Whoever runs this server has stopped you from sharing.",
+  conflict: "This copy was shared before. Try again to make a new link.",
   not_found: "This link does not work. It was opened before, it ran out, or it was stopped.",
 };

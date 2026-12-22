@@ -7,6 +7,7 @@
   import { toasts } from "../../ui/toasts.svelte.ts";
   import { AccountNews, nameThisDevice, Security, sessionEnded, signOut } from "../account";
   import { Data, type Problem } from "../data";
+  import { isFollowed, putAside } from "../share/link.svelte";
   import { address, screenAt } from "./address";
   import { type Inside, screens } from "./screens";
   import Settings from "./Settings.svelte";
@@ -45,7 +46,7 @@
   });
   const inside = $derived(data && { account, vault, data });
   const { begin: Begin, play: Play, write: Write, collection: Collection, services: Services } = screens;
-  const { followed: Followed } = screens;
+  const { followed: Followed, share: Share } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
   // page. The first call is for one that came after the vault had locked.
@@ -70,21 +71,27 @@
     play: "Story",
     write: "Story",
     collection: "Your collection",
+    share: "Share with one person",
     services: "AI services",
     settings: "Settings",
     security: "Security",
     missing: "Not found",
   } satisfies Record<typeof screen.name, string>;
 
-  const playing = $derived(Play !== undefined && screen.name === "play");
-  const writing = $derived(Write !== undefined && screen.name === "write");
+  const arrived = $derived(Followed !== undefined && isFollowed());
+  const playing = $derived(Play !== undefined && screen.name === "play" && !arrived);
+  const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
   const current = $derived.by(() => {
+    if (arrived) return "";
+    if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     if (playing || writing || screen.name === "begin") return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
   async function moved() {
     screen = screenAt(location.hash);
+    // A link that was just followed has left the address empty.
+    if (location.hash) putAside();
     await tick();
     // As after loading a page: from the top, and read from there.
     const main = document.querySelector("main");
@@ -93,7 +100,7 @@
   }
 </script>
 
-<svelte:head><title>{titles[screen.name]} · InnKeeper</title></svelte:head>
+<svelte:head><title>{arrived ? "Shared with you" : titles[screen.name]} · InnKeeper</title></svelte:head>
 <svelte:window onhashchange={moved} />
 
 <Frame {items} {current} slim={playing || writing} bare={playing || writing} alone={playing}>
@@ -118,11 +125,14 @@
       <p class={{ unseen: !slow }} role="status">Opening your stories…</p>
       {#if slow}<div><Button icon="leave" onclick={signOut}>Sign out</Button></div>{/if}
     </div>
+  {:else if arrived && Followed}<Followed {...inside} />
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
   {:else if screen.name === "collection" && Collection}<Collection {...inside} />
   {:else if screen.name === "security"}<Security {account} data={inside.data} back={address.settings} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
+  {:else if screen.name === "share" && Share}
+    {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}
     {#key screen.scene}<Begin {...inside} scene={screen.scene} />{/key}
   {:else if screen.name === "play" && Play}
@@ -137,7 +147,6 @@
     </div>
   {/if}
 </Frame>
-{#if inside && Followed}<Followed {...inside} />{/if}
 <Toasts />
 
 <style>

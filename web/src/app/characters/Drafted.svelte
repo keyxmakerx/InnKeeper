@@ -5,6 +5,7 @@
   import type { Data } from "../data";
   import { type Marked, takeMarkOff } from "./drafted";
   import PieceText from "./PieceText.svelte";
+  import StoryText from "./StoryText.svelte";
   import Shown from "./Shown.svelte";
 
   type Props = {
@@ -56,8 +57,9 @@
         <article>
           <h3><Shown text={one.content.name || "No name"} /></h3>
           {#if one.content.summary}<p><Shown text={one.content.summary} /></p>{/if}
-          {#if one.content.tags.length}<p class="note"><Shown text={one.content.tags.join(", ")} /></p>{/if}
-          {#if "sections" in one.content}<PieceText piece={one.content} />{/if}
+          {#if "tags" in one.content && one.content.tags.length}<p class="note"><Shown text={one.content.tags.join(", ")} /></p>{/if}
+          {#if "openings" in one.content}<StoryText story={one.content} />
+          {:else if "sections" in one.content}<PieceText piece={one.content} />{/if}
           <Button small {busy} onclick={() => read(one)}>I have read it, nothing private is in it</Button>
         </article>
       {/each}

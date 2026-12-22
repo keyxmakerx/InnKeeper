@@ -7,7 +7,7 @@ import type { Data } from "../data";
 import { Device, loadVault, TestServer } from "../data/testing";
 import { newPersona } from "../characters/personas";
 import { storyRecords } from "../characters/story/testing";
-import { branch, type Chosen, gather, Incomplete, pack, put, withoutAge } from "./gather";
+import { branch, type Chosen, gather, Incomplete, pack, peopleIn, put } from "./gather";
 import { arrive, keep, look, received, report, take } from "./received";
 import { PretendShares } from "./testing";
 
@@ -78,7 +78,7 @@ async function begun() {
 
 test("a story goes from one person to another, and the link works once", async () => {
   const [{ data, story }, there, api] = [await begun(), await device(), new PretendShares()];
-  const all = await gather(data, { story: story.id });
+  const all = await gather(data, "story", story.id);
   expect(all.messages.map(({ text }) => text)).toEqual(["You look cold, Robin.", "Frozen."]);
   const books = all.books.map(({ book }) => book.id);
   const { share, sealed } = await pack(data, put(all, { ...chosen, books }));
@@ -102,7 +102,7 @@ test("a story goes from one person to another, and the link works once", async (
   await there.save({ id: quinn.id, collection: "persona", content: quinn });
   const { story: copy, lost } = await keep(there, id, came, quinn, []);
   expect(lost).toBe(0);
-  const theirs = await gather(there, { story: copy! });
+  const theirs = await gather(there, "story", copy!);
   expect(theirs.messages.map(({ text }) => text)).toEqual(["You look cold, Quinn.", "Frozen."]);
   expect(theirs.cast).toHaveLength(all.cast.length);
   const portrait = theirs.cast[0]!.piece.picture!;
@@ -118,7 +118,7 @@ test("a story goes from one person to another, and the link works once", async (
 
 test("when the server does not hear that all arrived, it is told later", async () => {
   const [{ data, marta }, there, api] = [await begun(), await device(), new PretendShares()];
-  const all = await gather(data, { character: marta.id });
+  const all = await gather(data, "character", marta.id);
   const { sealed } = await pack(data, put(all, { ...chosen, messages: false }));
   await api.make(sealed.findHash, sealed.blob);
   const done = vi.spyOn(api, "done").mockRejectedValueOnce(new Error("lost"));
@@ -142,10 +142,10 @@ test("a link that leads nowhere leaves nothing behind", async () => {
 
 test("ages are asked of the people who go along, and only of them", async () => {
   const { data, story } = await begun();
-  const all = await gather(data, { story: story.id });
+  const all = await gather(data, "story", story.id);
   const names = (part: Partial<Chosen>) =>
-    withoutAge(all, { ...chosen, ...part }).map(({ piece }) => piece.name);
-  const cast = all.cast.filter(({ piece }) => piece.age === null).map(({ piece }) => piece.name);
+    peopleIn(all, { ...chosen, ...part }).map(({ piece }) => piece.name);
+  const cast = all.cast.map(({ piece }) => piece.name);
   expect(names({ messages: false })).toEqual(cast);
   expect(names({})).toEqual([...cast, "Robin"]);
 });

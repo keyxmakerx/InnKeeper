@@ -1,43 +1,39 @@
 import type { ErrorBody } from "../../protocol/ErrorBody";
+import type { OpenShare } from "../../protocol/OpenShare";
+import type { ShareDone } from "../../protocol/ShareDone";
+import type { ShareInfo } from "../../protocol/ShareInfo";
+import type { StopShare } from "../../protocol/StopShare";
 import { ApiError } from "../data";
-
-/** Days are seconds since 1970, and a share still works on its last day. */
-export interface MadeShare {
-  id: string;
-  last_day: number;
-}
-export interface ListedShare extends MadeShare {
-  opened: boolean;
-}
 
 /** The calls about private shares. The server never gets a link's secret, except in a report. */
 export class ShareApi {
   constructor(private readonly fetch: typeof globalThis.fetch = (...all) => globalThis.fetch(...all)) {}
 
-  async make(findHash: string, blob: Uint8Array<ArrayBuffer>): Promise<MadeShare> {
+  /** `conflict` if this very copy was shared before. Seal it again. */
+  async make(findHash: string, blob: Uint8Array<ArrayBuffer>): Promise<ShareInfo> {
     const headers = { "content-type": "application/octet-stream", "x-find-hash": findHash };
     return (await this.call("", { method: "POST", headers, body: blob })).json();
   }
 
-  async list(): Promise<ListedShare[]> {
+  async list(): Promise<ShareInfo[]> {
     return (await this.call("")).json();
   }
 
   /** `conflict` if it was opened in the meantime. */
   async stop(id: string): Promise<void> {
-    await this.call("/stop", post({ id }));
+    await this.call("/stop", post({ id } satisfies StopShare));
   }
 
   /** Uses up the link. The same token gets the same copy again until `done`. */
   async open(find: string, token: string): Promise<Uint8Array<ArrayBuffer>> {
-    const response = await this.call("/open", post({ find, token }));
+    const response = await this.call("/open", post({ find, token } satisfies OpenShare));
     return new Uint8Array(await response.arrayBuffer());
   }
 
   /** The server deletes its copy. Answers the last day for a report. */
   async done(find: string, token: string): Promise<number> {
-    const { last_day } = await (await this.call("/done", post({ find, token }))).json();
-    return last_day as number;
+    const response = await this.call("/done", post({ find, token } satisfies OpenShare));
+    return ((await response.json()) as ShareDone).last_day;
   }
 
   /** From then on, whoever runs the server can read this copy. */

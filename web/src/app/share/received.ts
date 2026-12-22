@@ -1,4 +1,4 @@
-import { checkShare, copyShare, openKeptShare } from "../../engine";
+import { checkShare, copyShare, EngineError, openKeptShare } from "../../engine";
 import { saveMessage, saveRoleplay } from "../../engine/saved";
 import type { CopiedPicture } from "../../engine/types/CopiedPicture";
 import type { KeptShare } from "../../protocol/KeptShare";
@@ -14,6 +14,16 @@ import type { ShareApi } from "./api";
 
 export type Received = Extract<KeptShare, { received: unknown }>["received"];
 export type Sent = Extract<KeptShare, { sent: unknown }>["sent"];
+
+/** Undefined if a newer version of the app wrote it. */
+export function opened(content: unknown): KeptShare | undefined {
+  try {
+    return openKeptShare(content);
+  } catch (error) {
+    if (error instanceof EngineError) return undefined;
+    throw error;
+  }
+}
 
 export const received = (content: unknown): Received | undefined => {
   const kept = openKeptShare(content);

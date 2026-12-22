@@ -23,7 +23,7 @@ export class PretendShares extends ShareApi {
   override async make(findHash: string, blob: Uint8Array<ArrayBuffer>) {
     const id = crypto.randomUUID();
     this.kept.set(findHash, { id, blob, hash: hash(blob) });
-    return this.answer({ id, last_day: LAST_DAY });
+    return this.answer({ id, last_day: LAST_DAY, opened: false });
   }
 
   private at(find: string, token: string): Kept {

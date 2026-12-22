@@ -11,10 +11,7 @@
   import SearchField from "../../../ui/SearchField.svelte";
   import Segments from "../../../ui/Segments.svelte";
   import Select from "../../../ui/Select.svelte";
-  import type { Subject } from "../../share/gather";
   import Links from "../../share/Links.svelte";
-  import Receive from "../../share/Receive.svelte";
-  import Send from "../../share/Send.svelte";
   import { address } from "../../shell/address";
   import { type Inside, screens } from "../../shell/screens";
   import KindForm from "../kinds/KindForm.svelte";
@@ -115,9 +112,7 @@
 
   // Private links
 
-  let sharing = $state.raw<Subject>();
   let links = $state(false);
-  let receiving = $state.raw<{ secret: string } | { kept: string }>();
 
   // Files
 
@@ -301,16 +296,11 @@
       src={pictures.get(looked.piece?.picture ?? null)}
       uses={() => shelf.uses(id)}
       onclose={() => (opened = undefined)}
-      onshare={(subject) => (sharing = subject)}
     />
   {/key}
 {/if}
-{#if sharing}<Send {data} subject={sharing} onclose={() => (sharing = undefined)} />{/if}
 {#if links}
-  <Links {data} onclose={() => (links = false)} onopen={(what) => (receiving = what)} />
-{/if}
-{#if receiving}
-  <Receive {data} {...receiving} onclose={() => (receiving = undefined)} />
+  <Links {data} onclose={() => (links = false)} />
 {/if}
 {#if shaping}
   {const before = $derived(shaping === "new" ? undefined : shaping)}

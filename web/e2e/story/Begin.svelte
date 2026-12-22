@@ -13,10 +13,10 @@
     location.hash = address.write(records.at(-1)!.id);
   }
 
-  /** As if the assistant had written Marta and the lorebook after reading other things. */
+  /** As if the assistant had written in Marta, the story and the lorebook after reading other things. */
   async function draft() {
     const records = await storyRecords();
-    for (const wanted of ["character", "lorebook"]) {
+    for (const wanted of ["character", "lorebook", "chat"]) {
       const one = records.find(({ collection }) => collection === wanted)!;
       one.content = { ...(one.content as object), drafted_from_private: true };
     }

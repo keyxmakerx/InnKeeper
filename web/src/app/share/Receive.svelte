@@ -1,18 +1,22 @@
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import type { Piece } from "../../protocol/Piece";
   import type { Share } from "../../protocol/Share";
   import type { ShareStatement } from "../../protocol/ShareStatement";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import Icon from "../../ui/Icon.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import Switch from "../../ui/Switch.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
   import { openKind, openPiece } from "../../engine";
-  import type { Data } from "../data";
+  import { ApiError, type Data } from "../data";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import { newPersona } from "../characters/personas";
+  import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import { ShareApi } from "./api";
+  import { contentsOf, nameOf } from "./contents";
   import Contents from "./Contents.svelte";
   import { dayText, isOver } from "./days";
   import { SharePictures } from "./pictures.svelte";
@@ -30,9 +34,7 @@
   let { data, secret, kept, onclose }: Props = $props();
 
   const api = new ShareApi();
-  let open = $state(true);
-  // svelte-ignore state_referenced_locally
-  let step = $state<"ask" | "says" | "all" | "report" | "away">("ask");
+  let step = $state<"ask" | "says" | "all">("ask");
   let busy = $state(false);
   let problem = $state("");
   // svelte-ignore state_referenced_locally
@@ -63,8 +65,10 @@
     step = to;
     problem = "";
     await tick();
-    top?.focus();
+    top?.closest("main")?.scrollTo(0, 0);
+    top?.focus({ preventScroll: true });
   }
+  onMount(() => top?.focus({ preventScroll: true }));
 
   const refresh = async () => {
     const item = await data.get(id!);
@@ -109,155 +113,271 @@
       const { story, lost } = await keep(data, id!, share!, me, kinds);
       const saved = story ? "The story is yours now." : "It is in your collection now.";
       toast(lost ? `${saved} ${lost === 1 ? "A picture" : `${lost} pictures`} could not be saved.` : saved);
-      close();
+      onclose();
       location.hash = story ? address.write(story) : address.collection;
     });
 
-  const send = () =>
-    run(async () => {
+  // Reporting it, or throwing it away
+
+  let reporting = $state(false);
+  let leaving = $state(false);
+  let agreed = $state(false);
+  /** Shown in the dialog that is open. */
+  let refused = $state("");
+
+  async function send() {
+    busy = true;
+    refused = "";
+    try {
       await report(data, api, id!);
       await refresh();
-      await go("all");
-    });
+      reporting = false;
+      toast("Reported");
+    } catch (error) {
+      const full = error instanceof ApiError && error.code === "rate_limited";
+      // Nothing about who else reported something.
+      refused = full
+        ? "Whoever runs this server has many reports waiting. Try again in a few days."
+        : why(error);
+    } finally {
+      busy = false;
+    }
+  }
 
-  const throwAway = () =>
-    run(async () => {
+  async function throwAway() {
+    busy = true;
+    refused = "";
+    try {
       await data.remove(id!);
-      close();
-    });
+      leaving = false;
+      toast("Thrown away");
+      onclose();
+    } catch (error) {
+      refused = why(error);
+    } finally {
+      busy = false;
+    }
+  }
 
   const canReport = $derived(!!one && !one.reported && (one.last_day === null || !isOver(one.last_day)));
-  const close = () => (open = false);
-  const titles = {
-    ask: "Someone shared something with you",
-    says: "Before you see it",
-    all: "What was shared with you",
-    report: "Report this copy",
-    away: "Throw it away?",
-  };
+  const what = $derived(share && contentsOf(share).groups[0]);
+  const cover = $derived(what?.pictures[0]);
+  const inside = $derived.by(() => {
+    if (!share || !says) return "";
+    const { body, books } = share.story;
+    const entries = books.reduce((sum, { pieces }) => sum + pieces.length, 0);
+    const count = (many: number, one: string) => `${many.toLocaleString()} ${many === 1 ? one : `${one}s`}`;
+    if (body === "lorebook") return `A lorebook with ${entries === 1 ? "1 entry" : `${entries} entries`}`;
+    if ("character" in body) return "A character";
+    const messages = says.messages ? ` and ${count(says.messages, "message")}` : "";
+    return `A story with ${count(body.scene.cast.length, "character")}${messages}`;
+  });
+  const youngest = $derived(says?.ages.length ? Math.min(...says.ages) : undefined);
 </script>
 
-<Dialog bind:open wide={step === "all"} title={titles[step]} {onclose}>
-  <div class="form">
-    {#if step === "ask"}
-      {#if kept}
-        {#if !problem}<p role="status">Opening your copy…</p>{/if}
-      {:else}
-        <p>
-          The link works once. If you open it, you get a copy of your own, and the link is used up.
-        </p>
-        <p>
-          InnKeeper cannot tell who it is from. Open it only if you know who sent you the link.
-        </p>
-      {/if}
-    {:else if step === "says" && says}
-      <p tabindex="-1" bind:this={top}>Whoever shared it says:</p>
-      <ul>
-        <li>
-          {#if says.explicit}<strong>It holds sexual content.</strong>
-          {:else}It holds no sexual content.{/if}
-        </li>
-        {#if says.ages.length}
-          <li>{says.ages.length === 1 ? "One person in it has a stated age" : "Stated ages"}: {says.ages.join(", ")}</li>
-        {/if}
-        {#if says.without_age}
-          <li>{says.without_age === 1 ? "One person has" : `${says.without_age} people have`} no stated age</li>
-        {/if}
-        {#if says.messages}
-          <li>
-            {says.messages.toLocaleString()} {says.messages === 1 ? "message" : "messages"} of a story
-            come with it. People who appear only in those are not counted here.
-          </li>
-        {/if}
-      </ul>
-      <p class="note">Nobody has checked this. If it is not true, you can report it.</p>
-    {:else if step === "all" && share}
-      <p tabindex="-1" bind:this={top}>
-        Nothing in it is in your collection until you keep it. No AI has read it.
-      </p>
-      {#if one?.reported}
-        <Notice>You reported this copy. Whoever runs this server can read it now.</Notice>
-      {/if}
-      {#if one?.taken}<Notice>You have kept it before. Keeping it again makes another copy.</Notice>{/if}
-      <Contents {share} src={(number) => pictures?.get(number)} />
-      {#if share.play}
-        <div class="who">
-          <h3>Who are you in this story?</h3>
-          <PersonaPicker {personas} bind:value={persona} onadd={addPersona} />
-        </div>
-      {/if}
-    {:else if step === "report"}
-      <p tabindex="-1" bind:this={top}>
-        This sends the whole copy to whoever runs this server, and they can read all of it from then
-        on. Nothing else of yours goes along.
-      </p>
-      <ul>
-        <li>Whoever shared it can probably guess that it was you.</li>
-        <li>A backup of the server may keep the copy longer than the report.</li>
-        {#if one?.last_day}<li>You can report it until {dayText(one.last_day)}.</li>{/if}
-      </ul>
-    {:else if step === "away"}
-      <p tabindex="-1" bind:this={top}>
-        The copy is deleted, and then you can neither open nor report it any more.
-        {#if one?.taken}What you kept of it stays in your collection.{/if}
-      </p>
+<div class="page">
+  {#if step === "all" && share}
+    <h1 tabindex="-1" bind:this={top}><Shown text={nameOf(share) || "No name"} /></h1>
+    {#if cover !== undefined && pictures?.get(cover)}
+      <img class="cover" src={pictures.get(cover)} alt="" />
+    {/if}
+    <p>Read it over. Nothing in it is among your things until you keep it, and no AI has read it.</p>
+    {#if one?.reported}
+      <Notice>You reported this copy. Whoever runs this server can read it now.</Notice>
+    {/if}
+    {#if one?.taken}<Notice>You have kept it before. Keeping it again makes another copy.</Notice>{/if}
+    {#if share.play}
+      <section>
+        <h2>Who are you in this story?</h2>
+        <PersonaPicker {personas} bind:value={persona} onadd={addPersona} />
+      </section>
     {/if}
     {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-  </div>
-
-  {#snippet actions()}
-    {#if step === "ask"}
-      <Button onclick={close}>{kept ? "Close" : "Not now"}</Button>
-      {#if !kept || problem}
-        <Button look="main" {busy} onclick={start}>{problem ? "Try again" : "Open it"}</Button>
-      {/if}
-    {:else if step === "says"}
-      <Button onclick={() => go("away")}>Throw it away</Button>
-      <Button look="main" {busy} onclick={show}>Show it</Button>
-    {:else if step === "all"}
-      <Button onclick={() => go("away")}>Throw it away</Button>
-      {#if canReport}<Button onclick={() => go("report")}>Report</Button>{/if}
+    <div class="row">
       <Button look="main" {busy} onclick={keepIt}>Keep it</Button>
-    {:else if step === "report"}
-      <Button onclick={() => go("all")}>Back</Button>
-      <Button look="danger" {busy} onclick={send}>Send the report</Button>
-    {:else}
-      <Button onclick={() => go(pictures ? "all" : "says")}>Back</Button>
-      <Button look="danger" {busy} onclick={throwAway}>Throw it away</Button>
-    {/if}
+      {#if canReport}
+        <Button icon="banner" onclick={() => ((agreed = false), (refused = ""), (reporting = true))}>Report</Button>
+      {/if}
+      <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
+      {#if kept}<Button onclick={onclose}>Close</Button>{/if}
+    </div>
+    <section>
+      <h2>Everything in it</h2>
+      <Contents {share} src={(number) => pictures?.get(number)} />
+    </section>
+  {:else}
+    <div class="parcel">
+      <div class="arch" aria-hidden="true"><Icon name={step === "ask" ? "lock" : "unlock"} size={44} /></div>
+      {#if step === "says" && says}
+        <h1 tabindex="-1" bind:this={top}>Before you look</h1>
+        <ul class="told">
+          <li><Icon name="stories" /><span>{inside}</span></li>
+          <li>
+            <Icon name={says.explicit ? "warning" : "done"} />
+            <span>{says.explicit ? "Some of it is sexual" : "Nothing in it is sexual"}</span>
+          </li>
+          {#if youngest !== undefined}
+            <li>
+              <Icon name="people" />
+              <span>
+                {says.ages.length === 1
+                  ? `One person in it is said to be ${youngest}`
+                  : `${says.ages.length} people in it are said to be ${youngest} or older`}
+              </span>
+            </li>
+          {/if}
+          {#if says.without_age}
+            <li>
+              <Icon name="people" />
+              <span>{says.without_age === 1 ? "One person has" : `${says.without_age} people have`} no stated age</span>
+            </li>
+          {/if}
+        </ul>
+        <p class="mut">
+          This is what the sender says about it. Nobody has checked it. If it is not true, you can
+          report it.
+          {#if says.messages}People who appear only in the messages are not counted.{/if}
+        </p>
+      {:else if kept}
+        <h1 tabindex="-1" bind:this={top}>What you opened before</h1>
+        {#if !problem}<p role="status">Opening your copy…</p>{/if}
+      {:else}
+        <h1 tabindex="-1" bind:this={top}>Someone shared something with you</h1>
+        <p>
+          Opening it uses up the link. What is inside becomes yours, and is saved so that only you
+          can open it.
+        </p>
+        <p class="mut">A link cannot prove who made it. Ask the person who sent it to you.</p>
+      {/if}
+      {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+      <div class="row">
+        {#if step === "says"}
+          <Button look="main" {busy} onclick={show}>Show it</Button>
+          <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
+        {:else}
+          {#if !kept || problem}
+            <Button look="main" {busy} onclick={start}>{problem ? "Try again" : "Open it"}</Button>
+          {/if}
+          <Button onclick={onclose}>{kept ? "Close" : "Not now"}</Button>
+        {/if}
+      </div>
+    </div>
+  {/if}
+</div>
+
+<Dialog bind:open={reporting} title="Report this copy">
+  <div class="form">
+    <p>
+      Whoever runs this server will be able to read this one copy, all of it. Nothing else of yours
+      goes along. They keep it until they have decided, and backups may hold it a little longer.
+    </p>
+    <p>Your name is not shown to them. The sender can probably guess who it was.</p>
+    <Switch look="box" label="Send them the copy" bind:checked={agreed} />
+    {#if one?.last_day}<Notice>You can report it until {dayText(one.last_day)}.</Notice>{/if}
+    {#if refused}<Notice look="problem">{refused}</Notice>{/if}
+  </div>
+  {#snippet actions()}
+    <Button onclick={() => (reporting = false)}>Cancel</Button>
+    <Button look="main" {busy} disabled={!agreed} onclick={send}>Send the report</Button>
+  {/snippet}
+</Dialog>
+
+<Dialog bind:open={leaving} title="Throw it away?">
+  <div class="form">
+    <p>
+      The copy is deleted, and then you can neither open nor report it any more.
+      {#if one?.taken}What you kept of it stays with your things.{/if}
+    </p>
+    {#if refused}<Notice look="problem">{refused}</Notice>{/if}
+  </div>
+  {#snippet actions()}
+    <Button onclick={() => (leaving = false)}>Cancel</Button>
+    <Button look="danger" {busy} onclick={throwAway}>Delete it</Button>
   {/snippet}
 </Dialog>
 
 <style>
-  .form {
+  .page {
     display: grid;
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    max-width: 720px;
   }
-  .form > * {
-    min-width: 0;
+  .parcel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 14px;
+    max-width: 480px;
+    margin: 5vh auto 0;
+    text-align: center;
   }
-  p {
-    margin: 0;
+  .arch {
+    display: grid;
+    place-items: center;
+    width: 150px;
+    height: 180px;
+    border: 4px solid var(--brass);
+    border-radius: 100px 100px 5px 5px;
+    background: var(--wine);
+    color: var(--lamplight);
   }
-  p:focus-visible {
+  h1 {
+    overflow-wrap: anywhere;
+  }
+  h1:focus-visible {
     outline: 0;
   }
-  .note {
+  .mut {
     color: var(--mut);
-    font-size: 14px;
+    font-size: 15px;
   }
-  ul {
-    display: grid;
-    gap: 6px;
-    margin: 0;
-    padding-left: 20px;
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 6px;
   }
-  .who {
+  .parcel .row {
+    justify-content: center;
+  }
+  .told {
     display: grid;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+  }
+  .told li {
+    display: flex;
+    align-items: center;
     gap: 12px;
-    padding-top: 10px;
+    padding: 12px 14px;
+    border-radius: var(--r);
+    background: var(--panel);
+    font-weight: 600;
   }
-  h3 {
-    margin: 0;
+  .told :global(svg) {
+    flex: none;
+    color: var(--mut);
+  }
+  .cover {
+    width: 100%;
+    height: 260px;
+    border-radius: 6px;
+    object-fit: cover;
+  }
+  section,
+  .form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  section {
+    padding-top: 12px;
+  }
+  @media (max-width: 640px) {
+    .cover {
+      height: 190px;
+    }
   }
 </style>

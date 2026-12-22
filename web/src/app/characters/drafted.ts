@@ -1,15 +1,22 @@
 import { openBook, openPiece } from "../../engine";
+import { openRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Data } from "../data";
 import { same } from "./story/merge";
 
-/** A character, lorebook or piece of lore with the record it is saved in. */
+/** A character, lorebook, piece of lore or story with the record it is saved in. */
 export interface Marked {
   collection: Collection;
   parent: string | null;
-  content: Piece | Book;
+  content: Piece | Book | SavedRoleplay;
+}
+
+function open(collection: Collection, saved: unknown): Marked["content"] {
+  if (collection === "chat") return openRoleplay(JSON.stringify(saved));
+  return collection === "lorebook" ? openBook(saved) : openPiece(saved);
 }
 
 /** Those that the assistant drafted after reading private things. */
@@ -24,9 +31,8 @@ export async function takeMarkOff(data: Data, shown: Marked): Promise<boolean> {
   const { collection, parent, content } = shown;
   const item = await data.get(content.id);
   if (item?.state !== "open") return false;
-  const open = (saved: unknown) => (collection === "lorebook" ? openBook(saved) : openPiece(saved));
-  const now = open(item.content);
-  if (!same(now, open(content))) return false;
+  const now = open(collection, item.content);
+  if (!same(now, open(collection, content))) return false;
   await data.save({
     id: content.id,
     collection,

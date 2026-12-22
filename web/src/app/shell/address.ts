@@ -10,6 +10,7 @@ export type Screen =
   | { name: "play"; story: string }
   | { name: "write"; story: string }
   | { name: "collection" }
+  | { name: "share"; what: Shareable; id: string }
   | { name: "services" }
   | { name: "settings" }
   | { name: "security" }
@@ -21,10 +22,15 @@ export const address = {
   play: (story: string) => `#/story/${story}`,
   write: (story: string) => `#/story/${story}/write`,
   collection: "#/collection",
+  share: (what: Shareable, id: string) => `#/share/${what}/${id}`,
   services: "#/services",
   settings: "#/settings",
   security: "#/settings/security",
 } as const;
+
+/** What can be shared with one person. */
+const shareable = ["character", "lorebook", "story"] as const;
+export type Shareable = (typeof shareable)[number];
 
 const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
@@ -35,6 +41,10 @@ export function screenAt(hash: string): Screen {
   if (hash === address.settings) return { name: "settings" };
   if (hash === address.security) return { name: "security" };
   const [start, kind, id, page, ...more] = hash.split("/");
+  const what = shareable.find((one) => one === id);
+  if (start === "#" && kind === "share" && what && page && ID.test(page) && more.length === 0) {
+    return { name: "share", what, id: page };
+  }
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };
     if (kind === "story" && page === undefined) return { name: "play", story: id };

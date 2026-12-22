@@ -10,7 +10,7 @@
   import Segments from "../../../ui/Segments.svelte";
   import Switch from "../../../ui/Switch.svelte";
   import type { Data } from "../../data";
-  import type { Subject } from "../../share/gather";
+  import { address } from "../../shell/address";
   import { asPng } from "../pictures.svelte";
   import Drafted from "../Drafted.svelte";
   import { type Marked, marked } from "../drafted";
@@ -30,26 +30,12 @@
     src?: string;
     uses: () => Promise<number>;
     onclose: () => void;
-    /** Shares it with one person. */
-    onshare: (subject: Subject) => void;
   };
-  let { data, piece, book, moreBooks, lore, src, uses, onclose, onshare }: Props = $props();
+  let { data, piece, book, moreBooks, lore, src, uses, onclose }: Props = $props();
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
   const close = () => (open = false);
-  /** Only after the dialog has closed, because that moves the focus. */
-  let sharing = false;
-  function share() {
-    sharing = true;
-    close();
-  }
-  function closed() {
-    // Nothing of it is left to read once it has closed.
-    const subject: Subject = piece ? { character: id } : { lorebook: id };
-    onclose();
-    if (sharing) onshare(subject);
-  }
   let doing = $state<"look" | "export" | "delete">("look");
   /** Sections for no AI that go into the file, and others that stay out. */
   let include = $state<string[]>([]);
@@ -144,7 +130,7 @@
   }
 </script>
 
-<Dialog bind:open wide {title} onclose={closed}>
+<Dialog bind:open wide {title} {onclose}>
   {#if doing === "look" && piece}
     <div class="top">
       {#if piece.voice}<Portrait name={piece.name} {src} accent={piece.accent ?? "gray"} size="large" />{/if}
@@ -236,7 +222,7 @@
       {#if !lore}
         <Button icon="remove" onclick={askToDelete}>Delete</Button>
         <Button onclick={() => (doing = "export")}>Save as a file</Button>
-        <Button onclick={share}>Share privately</Button>
+        <Button href={address.share(piece ? "character" : "lorebook", id)}>Share privately</Button>
       {/if}
       <Button look="main" onclick={close}>Done</Button>
     {:else}
