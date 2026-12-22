@@ -1,19 +1,20 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
-  import IconButton from "./IconButton.svelte";
-  import { left, paceOf, type UsageCount, type UsageShare } from "./usage";
+  import { isLow, left, paceOf, tightest, type UsageCount, type UsageShare } from "./usage";
 
   type Props = {
-    /** What the service itself says about its limits, the narrowest one first. */
+    /** The service, or a model that somebody offers. */
+    name: string;
+    /** What the service itself says about its limits. */
     shares?: readonly UsageShare[];
     /** Money that is left there, as people write it, such as "$7.42". */
     balance?: { left: string; line?: string; low?: boolean };
     /** What InnKeeper counted itself, the oldest first. Every service has this, also one that says nothing. */
     counts?: readonly UsageCount[];
-    /** What was counted, such as "replies". */
+    /** What was counted, and over how long. */
     unit?: string;
-    /** Said where the service itself says nothing. */
-    silent?: string;
+    span?: string;
     /** Whose use it is and who sees it, in one line. */
     note?: string;
     /** When the service was last asked, such as "2 minutes ago". */
@@ -22,212 +23,239 @@
     asking?: boolean;
     /** The service was asked and gave no answer. */
     failed?: boolean;
+    open?: boolean;
+    /** Below the details, such as a button to change the service. */
+    children?: Snippet;
   };
 
-  let { shares = [], balance, counts = [], unit = "replies", silent = "This service doesn’t say how much is left, so InnKeeper counts for you.", note, asked, onask, asking = false, failed = false }: Props = $props();
+  let { name, shares = [], balance, counts = [], unit = "replies", span = "7 days", note, asked, onask, asking = false, failed = false, open = $bindable(false), children }: Props = $props();
+  const id = $props.id();
 
-  const says = $derived(shares.length > 0 || !!balance);
+  const number = new Intl.NumberFormat("en");
+  const first = $derived(tightest(shares));
+  const low = $derived(first ? isLow(first) : !!balance?.low);
   const most = $derived(Math.max(1, ...counts.map((one) => one.count)));
   const total = $derived(counts.reduce((sum, one) => sum + one.count, 0));
+  const percent = (share: UsageShare) => (share.used === undefined ? "Not known" : `${left(share.used)}% left`);
   let looked = $state<number>();
-  const number = new Intl.NumberFormat("en");
 </script>
 
-<!-- How much of an AI service was used. It looks whole whether the service says something or not. -->
-<div class="usage">
-  {#if balance}
-    <div class="money">
-      <span class="coin" aria-hidden="true"><Icon name="coin" size={20} /></span>
-      <p><b>{balance.left}</b> left{#if balance.line}<small>{balance.line}</small>{/if}</p>
-      {#if balance.low}<span class="warn"><Icon name="warning" size={16} />Running low</span>{/if}
-    </div>
-  {/if}
-  {#each shares as share (share.label)}
-    {const rest = $derived(left(share.used))}
-    {const pace = $derived(paceOf(share))}
-    <div class="share">
-      <p class="head"><b>{rest}%</b> left {share.label}</p>
-      <div class={["bar", { low: pace.low }]} role="meter" aria-label="Used {share.label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow={100 - rest} aria-valuetext="{100 - rest}% used">
-        <span class="fill" style:width="{100 - rest}%"></span>
-        {#if share.passed !== undefined}<span class="today" style:left="{Math.min(1, Math.max(0, share.passed)) * 100}%"><small>now</small></span>{/if}
-      </div>
-      <p class="under"><span>{#if pace.low}<Icon name="warning" size={16} />{/if}{pace.words}</span>{#if share.resets}<span>Full again {share.resets}</span>{/if}</p>
-    </div>
-  {/each}
-  {#if counts.length}
-    <div class="counted">
-      <p class="head">{#if looked === undefined}<b>{number.format(total)}</b> {unit} in {counts.length} {counts[0]!.span ?? "days"}{:else}<b>{number.format(counts[looked]!.count)}</b> {unit}, {counts[looked]!.name}{/if}</p>
-      <div class="days" role="group" aria-label="{unit} by {counts[0]!.span ?? 'days'}">
-        {#each counts as one, index (index)}
-          <button type="button" aria-label="{one.name}: {number.format(one.count)} {unit}" aria-pressed={looked === index} onclick={() => (looked = looked === index ? undefined : index)} onpointerenter={(event) => event.pointerType === "mouse" && (looked = index)} onpointerleave={(event) => event.pointerType === "mouse" && (looked = undefined)}>
-            <span class="well"><span class={{ none: !one.count }} style:height="{(one.count / most) * 100}%"></span></span>
-            <small>{one.short}</small>
-          </button>
+{#snippet bar(share: UsageShare)}
+  <span class={["bar", { low: isLow(share), unknown: share.used === undefined }]}><span style:width="{share.used === undefined ? 0 : 100 - left(share.used)}%"></span></span>
+{/snippet}
+
+<!-- How much of an AI service is used, in one line. The rest unfolds. It looks whole whether the service says something or not. -->
+<div class={["usage", { open }]}>
+  <button class="line" type="button" aria-expanded={open} aria-controls="{id}-in" onclick={() => (open = !open)}>
+    <b class="name">{name}</b>
+    {#if first}
+      {@render bar(first)}
+      <span class={["value", { low }]}>{#if low || failed}<Icon name="warning" size={14} />{/if}{percent(first)}</span>
+    {:else if balance}
+      <span class={["value", { low }]}>{#if low || failed}<Icon name="warning" size={14} />{/if}{balance.left} left</span>
+    {:else}
+      <span class="spark" aria-hidden="true">{#each counts as one, index (index)}<span class={{ none: !one.count }} style:height="{(one.count / most) * 100}%"></span>{/each}</span>
+      <span class="value">{number.format(total)} {unit}</span>
+    {/if}
+    <span class="arrow"><Icon name="next" size={16} /></span>
+  </button>
+  <div class="in" id="{id}-in">
+    {#if open}
+      <div class="details">
+        {#each shares as share (share.label)}
+          <div class="share">
+            {#if shares.length > 1}<p>{percent(share)} {share.label}</p>{@render bar(share)}{/if}
+            <p class={["mut", { low: isLow(share) }]}>{[paceOf(share), share.resets && `Starts again ${share.resets}`].filter(Boolean).join(". ")}</p>
+          </div>
         {/each}
+        {#if balance?.line}<p>{balance.line}</p>{/if}
+        {#if counts.length}
+          <div class="counted">
+            <p aria-live="polite">{looked === undefined ? `${number.format(total)} ${unit} in ${span}` : `${counts[looked]!.name}: ${number.format(counts[looked]!.count)}`}</p>
+            <div class="days" role="group" aria-label="One by one">
+              {#each counts as one, index (index)}
+                <button type="button" aria-label="{one.name}: {number.format(one.count)}" aria-pressed={looked === index} onclick={() => (looked = looked === index ? undefined : index)}>
+                  <span class="well"><span class={{ none: !one.count }} style:height="{(one.count / most) * 100}%"></span></span>
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+        <div class="foot">
+          <p class="mut">
+            {#if failed}<span class="low">It gave no answer just now, so this may be old.</span>{:else if !first && !balance}The service doesn’t say how much is left.{/if}
+            {note}
+            {#if onask && (first || balance)}<button class="ask" type="button" disabled={asking} onclick={onask}>{asking ? "Checking…" : `Checked ${asked ?? "earlier"}`}<span class="unseen">. Check again</span><Icon name="retry" size={13} /></button>{/if}
+          </p>
+          {@render children?.()}
+        </div>
       </div>
-    </div>
-  {/if}
-  <div class="foot">
-    <p>
-      {#if failed}<b class="warn"><Icon name="warning" size={16} />It gave no answer just now.</b> What it said before may be old.
-      {:else if !says}{silent}{/if}
-      {note}
-      {#if asked && says}Asked {asked}.{/if}
-    </p>
-    {#if onask && says}<IconButton icon="retry" label={asking ? "Asking the service" : "Ask the service again"} disabled={asking} onclick={onask} />{/if}
+    {/if}
   </div>
 </div>
 
 <style>
   .usage {
-    display: grid;
-    gap: 18px;
-    padding: 16px;
-    background: linear-gradient(color-mix(in srgb, var(--brass) 13%, var(--drawer)), var(--drawer) 65%);
-    border-radius: 14px;
+    --fill: light-dark(#a8741c, var(--brass));
+    border-radius: 12px;
+    transition: background 0.25s;
+  }
+  .usage + :global(.usage) {
+    box-shadow: 0 -1px color-mix(in srgb, var(--line) 60%, #0000);
+  }
+  .open {
+    background: color-mix(in srgb, var(--brass) 10%, #0000);
   }
   p {
     margin: 0;
   }
-  .head b,
-  .money b {
-    font: 700 30px/1 var(--head);
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 10px 0 12px;
+    text-align: left;
+    border-radius: 12px;
+  }
+  .line:hover {
+    background: color-mix(in srgb, var(--brass) 10%, #0000);
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .value {
+    display: inline-flex;
+    align-items: center;
+    justify-content: end;
+    gap: 4px;
+    min-width: 72px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .low {
+    color: var(--bad);
+  }
+  .bar {
+    flex: none;
+    width: 72px;
+    height: 6px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--fill) 24%, #0000);
+    border-radius: 3px;
+  }
+  .bar > span {
+    display: block;
+    height: 100%;
+    background: var(--fill);
+    border-radius: 3px;
+    transition: width 0.5s ease-out;
+  }
+  .bar.low > span {
+    background: var(--bad);
+  }
+  .bar.unknown {
+    background: repeating-linear-gradient(90deg, var(--edge) 0 4px, #0000 4px 8px);
+    opacity: 0.6;
+  }
+  .spark {
+    display: flex;
+    flex: none;
+    align-items: end;
+    gap: 2px;
+    width: 72px;
+    height: 18px;
+  }
+  .spark > span,
+  .well > span {
+    flex: 1;
+    min-height: 2px;
+    background: var(--fill);
+    border-radius: 2px 2px 0 0;
+    transition: height 0.5s ease-out;
+  }
+  .none.none {
+    background: color-mix(in srgb, var(--fill) 34%, #0000);
+  }
+  .arrow {
+    display: grid;
+    color: var(--mut);
+    transition: rotate 0.2s;
+  }
+  .open .arrow {
+    rotate: 90deg;
+  }
+  .details {
+    display: grid;
+    gap: 4px;
+    padding: 0 12px 10px;
+    font-size: 14px;
+    animation: comes 0.25s ease-out;
+  }
+  @keyframes comes {
+    from {
+      opacity: 0;
+      translate: 0 -6px;
+    }
   }
   .share {
     display: grid;
-    gap: 8px;
-  }
-  .bar {
-    position: relative;
-    height: 14px;
-    margin-top: 12px;
-    background: color-mix(in srgb, var(--brass) 26%, var(--drawer));
-    border-radius: 7px;
-  }
-  .fill {
-    position: absolute;
-    inset: 0 auto 0 0;
-    min-width: 14px;
-    background: light-dark(#b07a1e, var(--brass));
-    border-radius: 7px 4px 4px 7px;
-    transition: width 0.6s ease-out;
-  }
-  .low .fill {
-    background: var(--bad);
-  }
-  /* How far the week has gone: ahead of it or behind it shows at a glance. */
-  .today {
-    position: absolute;
-    top: -5px;
-    bottom: -5px;
-    width: 3px;
-    background: var(--ink);
-    border-radius: 2px;
-    outline: 2px solid var(--drawer);
-    translate: -50%;
-  }
-  .today small {
-    position: absolute;
-    bottom: 100%;
-    left: 50%;
-    color: var(--mut);
-    font-size: 13px;
-    line-height: 1.3;
-    translate: -50%;
-  }
-  .under {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 2px 16px;
-    color: var(--mut);
-    font-size: 14px;
-  }
-  .under span,
-  .warn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .low + .under span:first-child,
-  .warn {
-    color: var(--bad);
-    font-weight: 600;
-  }
-  .money {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-  }
-  .money p {
-    flex: 1;
-  }
-  .money small {
-    display: block;
-    color: var(--mut);
-    font-size: 14px;
-  }
-  .coin {
-    display: grid;
-    place-items: center;
-    width: 42px;
-    height: 42px;
-    color: var(--onbrass);
-    background: var(--brass);
-    border-radius: 50%;
-  }
-  .counted {
-    display: grid;
-    gap: 6px;
-  }
-  .days {
-    display: flex;
-    gap: 2px;
-  }
-  .days button {
-    display: grid;
-    flex: 1;
     gap: 4px;
-    justify-items: center;
-    min-width: 0;
-    min-height: 44px;
-    padding: 0;
-    color: var(--mut);
-  }
-  .well {
-    display: flex;
-    align-items: end;
-    width: min(100%, 24px);
-    height: 54px;
-  }
-  .well > span {
-    width: 100%;
-    min-height: 3px;
-    background: light-dark(#b07a1e, var(--brass));
-    border-radius: 4px 4px 0 0;
-    transition: height 0.6s ease-out;
-  }
-  .well > .none {
-    background: var(--edge);
-    opacity: 0.5;
-  }
-  .days button[aria-pressed="true"] {
-    color: var(--ink);
-    font-weight: 700;
-  }
-  .days button[aria-pressed="true"] .well > span {
-    background: var(--ink);
-  }
-  .days small {
-    font-size: 13px;
   }
   .foot {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .share .bar {
+    width: 100%;
+  }
+  .mut {
+    color: var(--mut);
+  }
+  .mut.low {
+    color: var(--bad);
+  }
+  .counted {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    color: var(--mut);
-    font-size: 14px;
+  }
+  .days {
+    display: flex;
+    flex: none;
+  }
+  .days button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .well {
+    display: flex;
+    align-items: end;
+    width: 14px;
+    height: 26px;
+  }
+  .days button[aria-pressed="true"] .well > span {
+    background: var(--ink);
+  }
+  .ask {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+    padding: 0;
+    color: var(--acc);
   }
 </style>
