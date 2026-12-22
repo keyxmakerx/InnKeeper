@@ -54,8 +54,15 @@ export class Agreements {
     return book ? readers.filter((one) => missingFor(book, one, this.describe).length === 0) : readers;
   }
 
-  /** Instead of allowing it. Only for a story that is shared. */
+  /** Whether the others were asked already, and somebody has not said yes. */
+  isAsked(story: string, service: ServiceRef): boolean {
+    const book = this.books.get(story)?.now;
+    return book !== undefined && book.wanted.some((one) => sameService(one, service)) && missingFor(book, service, this.describe).length > 0;
+  }
+
+  /** Instead of allowing it. Does nothing if the story is not shared any more. */
   async ask(story: string, service: ServiceRef): Promise<void> {
-    await ask(this.books.get(story)!, [service]);
+    const book = this.books.get(story);
+    if (book) await ask(book, [service]);
   }
 }

@@ -227,6 +227,11 @@ export class Things {
     return this.agreements.ask(id, service);
   }
 
+  /** Whether the others were asked already, and somebody has not said yes. */
+  isAsked({ id }: Pick<Thing, "id">, service: ServiceRef): boolean {
+    return this.agreements.isAsked(id, service);
+  }
+
   /** Lets a service read one story from now on, as the question in the chat does.
    * Only for a story that is not shared. */
   async allow(story: string, service: ServiceRef): Promise<void> {

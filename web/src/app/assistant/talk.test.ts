@@ -12,6 +12,7 @@ import { TOOLS } from "./desk";
 import { TOPICS } from "./help";
 import { NAME } from "./name";
 import { PretendAi } from "./pretendAi";
+import { Things } from "./things";
 import { Talk } from "./talk.svelte";
 import { modelsOf, person, section, Store } from "./testing";
 
@@ -231,6 +232,14 @@ test("a shared story goes only to a service that everybody in it has agreed to",
   expect(ai.sent).not.toMatch(/Lantern|stew/);
   expect(await wanted()).toEqual([{ own: HOME }]);
   expect(await readersOf(one.saved.id)).toEqual([{ own: HOME }]);
+  expect(talk.problem).toContain("has to agree first");
+
+  // They have been asked, so nothing asks again before they have answered.
+  ai.moves = [{ read: { ref: "story-1" } }, "I still may not."];
+  await talk.send("And now?");
+  expect(talk.question).toBeNull();
+  expect(talk.problem).toContain("has to agree first");
+  expect(ai.sent).not.toMatch(/Lantern|stew/);
 
   share(one, true, true);
   ai.moves = [{ read: { ref: "story-1" } }, "The stew is hot."];
@@ -245,6 +254,19 @@ test("a shared story goes only to a service that everybody in it has agreed to",
   await more;
   expect(ai.asked).toHaveLength(before);
   expect(talk.problem).toContain("may not read");
+});
+
+test("asking the others of a story that is not shared any more does nothing", async () => {
+  const one = story("The Lantern", [{ own: HOME }]);
+  share(one, false);
+  const things = new Things(store.data, () => undefined);
+  await things.ready();
+  expect(things.isShared(one.saved)).toBe(true);
+  const over: object = { role: "player" };
+  store.put("together", { id: "shared", ...over });
+  await things.ready();
+  await things.askOthers(one.saved, { own: HOME });
+  expect(things.isAsked(one.saved, { own: HOME })).toBe(false);
 });
 
 test("nobody can hand over a shared story for the others", async () => {

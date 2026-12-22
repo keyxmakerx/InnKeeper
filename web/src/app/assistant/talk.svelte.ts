@@ -55,6 +55,7 @@ const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer th
 const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
 const ON_SCREEN = "It is on the screen.";
 /** What a model leaves unanswered must still be answered. */
+const WAITS = `Everybody in this story has to agree first. ${ASKED}`;
 const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
 
 export interface TalkOptions {
@@ -230,7 +231,7 @@ export class Talk {
     const ref = await desk.handOver(thing.id, readerOf(choice.target)).finally(() => (this.busy = false));
     if (desk !== this.desk || this.closed) return;
     if (!ref) return void (this.problem = "It is not there any more.");
-    if (ref === "waits") return void (this.problem = `Everybody in this story has to agree first. ${ASKED}`);
+    if (ref === "waits") return void (this.problem = WAITS);
     this.said = this.said.map((one) => ({
       ...one,
       found: one.found.map((it) => (it.thing.id === thing.id ? { ...it, keptBack: false } : it)),
@@ -263,6 +264,7 @@ export class Talk {
       const messages = await this.answerTo([...this.messages, asked], choice, desk, stopper.signal);
       stopper.signal.throwIfAborted();
       this.messages = messages;
+      if (desk.waits) this.problem ||= WAITS;
     } catch (error) {
       if (this.stopper !== stopper) return;
       // The next request must not begin with half an exchange.
@@ -309,7 +311,7 @@ export class Talk {
       signal.throwIfAborted();
       if (!may) {
         throw new NotAnswered(
-          `${choice.service} may not read what this conversation is about. Pick the AI you used before, or start over.`,
+          desk.waits ? WAITS : `${choice.service} may not read what this conversation is about. Pick the AI you used before, or start over.`,
         );
       }
       const chat = this.request(now, choice);

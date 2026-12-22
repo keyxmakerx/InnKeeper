@@ -216,6 +216,8 @@ export class Desk {
   private readonly wrote: { thing: string; service: ServiceRef }[] = [];
   /** What the person said no to since they last wrote. */
   private readonly refused = new Set<string>();
+  /** Something waits for the others in a shared story, since the person last wrote. */
+  waits = false;
   /** What the AI has read a page of. */
   private readonly seen = new Set<string>();
   /** It holds text that somebody else may have written. Never false again. */
@@ -228,6 +230,7 @@ export class Desk {
   /** The person wrote something of their own. A no from before no longer counts. */
   begin(): void {
     this.refused.clear();
+    this.waits = false;
     this.options.published.expire();
   }
 
@@ -667,9 +670,10 @@ export class Desk {
     if (things.some(({ id }) => this.refused.has(id))) return false;
     const shared = things.filter((one) => this.options.things.isShared(one) && !this.mayGoTo(one, service));
     if (shared.length) {
-      const question = { things: shared, onlyNames, newReader: true, fromOutside: this.outside, asksOthers: true };
-      const isYes = await this.options.ask(question);
-      if (isYes) for (const one of shared) await this.options.things.askOthers(one, service);
+      const fresh = shared.filter((one) => !this.options.things.isAsked(one, service));
+      const question = { things: fresh, onlyNames, newReader: true, fromOutside: this.outside, asksOthers: true };
+      this.waits = !fresh.length || (await this.options.ask(question));
+      if (this.waits) for (const one of fresh) await this.options.things.askOthers(one, service);
       // Asked once. The answers of the others come much later.
       for (const { id } of shared) this.refused.add(id);
       return false;
