@@ -99,7 +99,7 @@ pub struct TogetherMessage {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum TogetherAuthor {
-    /// The host.
+    /// The host, or it is an opening or from an old chat.
     Person,
     Ai,
     /// An AI, and then the host changed it by hand.

@@ -17,6 +17,7 @@ use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
 use crate::memory::recall::NEWEST;
+use crate::players::{plain_name, plain_piece};
 use crate::text::{estimate_tokens, find_word};
 use crate::tuning::voices;
 use crate::{
@@ -73,6 +74,19 @@ private_debug!(Story, StoryBook, KeptBack);
 /// of them.
 /// None if whom the user plays is missing.
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
+    let plain;
+    let story = match story
+        .roleplay
+        .personas
+        .iter()
+        .any(|one| one.kind == PersonaKind::Player)
+    {
+        true => {
+            plain = with_plain_players(story);
+            &plain
+        }
+        false => story,
+    };
     let saved = &story.roleplay;
     let find = |id: Uuid| story.characters.iter().find(|piece| piece.id == id);
     let (telling, branch, asked_by) = Telling::begin(story, voice);
@@ -359,6 +373,28 @@ fn event_waits(story: &Story, states: &HashMap<Uuid, EventState>) -> bool {
         }
     }
     false
+}
+
+/// What other people wrote about their personas could pose as a part of ours.
+fn with_plain_players(story: &Story) -> Story {
+    let mut plain = story.clone();
+    let names = story
+        .characters
+        .iter()
+        .map(|piece| piece.name.expose().as_str());
+    let names: Vec<&str> = names.collect();
+    for piece in &mut plain.characters {
+        if is_player(&story.roleplay, piece.id) {
+            *piece = plain_piece(piece, &names);
+        }
+    }
+    for message in &mut plain.branch {
+        if matches!(message.from, inn_protocol::Speaker::Persona(id) if is_player(&story.roleplay, id))
+        {
+            message.name = plain_name(message.name.expose()).into();
+        }
+    }
+    plain
 }
 
 /// Whether another person plays them, or did.

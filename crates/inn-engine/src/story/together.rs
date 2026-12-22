@@ -525,10 +525,10 @@ pub fn shared_messages(
             }),
             // Its description may tell what the text does not.
             picture: picture.as_ref().and_then(|one| ids.of(one.picture)),
-            written_by: match (from, model, revision) {
-                (Speaker::Persona(_), None, _) => TogetherAuthor::Person,
-                (_, _, 0) => TogetherAuthor::Ai,
-                _ => TogetherAuthor::AiChanged,
+            written_by: match (model, revision) {
+                (None, _) => TogetherAuthor::Person,
+                (Some(_), 0) => TogetherAuthor::Ai,
+                (Some(_), _) => TogetherAuthor::AiChanged,
             },
         };
         shared.push(SharedMessage {

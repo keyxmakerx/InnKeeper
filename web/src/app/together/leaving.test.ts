@@ -253,7 +253,7 @@ test("the same if another window of the host's plays", async () => {
   expect(opened(guest)).not.toContain("For Tom alone.");
 });
 
-test("what waited while nobody was left stays with the host", async () => {
+test("also once nobody else is left", async () => {
   const table = await sit();
   const { host, tom, store, settle, opened, inn } = table;
   const { comeIn } = await una(table);
@@ -262,8 +262,9 @@ test("what waited while nobody was left stays with the host", async () => {
   await host.save([message], (now) => ({ ...now, newest: message.id }));
   await inn.desk.takeOut(tom.player);
   await inn.book.change((now) => ({ ...now, people: now.people.map((one) => ({ ...one, gone: true })) }));
-  const guest = await comeIn();
+  await expect(comeIn()).rejects.toThrow(StillWaits);
   Object.assign(store, { plays: () => true });
+  const guest = await comeIn();
   await store.meet();
   await settle(guest);
   expect(opened(guest)).not.toContain("Alone at last.");

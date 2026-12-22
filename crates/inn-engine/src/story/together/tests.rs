@@ -253,10 +253,17 @@ fn messages_leave_by_a_list() {
     let mut raw = messages();
     raw[6].model = None;
     raw[10].revision = 0;
+    raw.push(SavedMessage {
+        model: None,
+        ..message(71, Speaker::Character(id(WREN)), "An opening.")
+    });
     let shared = shared_messages(&story, &raw, &nothing_behind(), &[], &known()).unwrap();
     let by = |at: usize| shared[at].message.as_ref().unwrap().written_by;
     // An AI can have written for the host's persona too.
-    assert_eq!([by(0), by(2), by(5)], [AiChanged, Person, Ai]);
+    assert_eq!(
+        [by(0), by(2), by(5), by(6)],
+        [AiChanged, Person, Ai, Person]
+    );
 
     // The host may share an answer.
     let messages = messages();
