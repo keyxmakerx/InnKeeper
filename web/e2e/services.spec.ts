@@ -1,0 +1,64 @@
+import { expect, type Page, test } from "@playwright/test";
+import { button, heading, join, leave, password, PASSWORD } from "./account/people";
+
+// The page for own AI services in the real app. What the page itself does is in
+// ai.spec.ts.
+const open = (page: Page) =>
+  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AI services" }).click();
+
+async function add(page: Page, key: string) {
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
+  await page.getByLabel("Address").fill("http://127.0.0.1:9/v1");
+  await page.getByRole("textbox", { name: "Key" }).fill(key);
+}
+
+test("an own service is kept, and our server never gets its key or address", async ({ page }) => {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    const body = request.postDataBuffer()?.toString("latin1") ?? "";
+    sent.push(request.url() + JSON.stringify(request.headers()) + body);
+  });
+  await join(page);
+  await open(page);
+  await expect(heading(page, "AI services")).toBeVisible();
+  await add(page, "sk-walrus");
+  // Anything else lets a browser put the password for InnKeeper here.
+  await expect(page.getByRole("textbox", { name: "Key" })).toHaveAttribute(
+    "autocomplete",
+    "new-password",
+  );
+  // The usual address of llama.cpp is ours too in this test.
+  await page.getByLabel("Address").fill("http://127.0.0.1:8080/v1");
+  await button(page, "Connect").click();
+  await expect(page.getByText("This is the address of InnKeeper itself.")).toBeVisible();
+  await page.getByLabel("Address").fill("http://127.0.0.1:9/v1");
+  await button(page, "Connect").click();
+  await button(page, "Save anyway").click();
+  const service = page.getByRole("article", { name: "Ollama" });
+  await expect(service).toBeVisible();
+
+  await leave(page, "Lock");
+  await password(page).fill(PASSWORD);
+  await button(page, "Unlock").click();
+  await open(page);
+  await expect(service).toContainText("127.0.0.1:9");
+  const ours = sent.filter((request) => !request.startsWith("http://127.0.0.1:9/"));
+  expect(ours.some((request) => request.includes("/api/records"))).toBe(true);
+  expect(ours.join()).not.toMatch(/walrus|127\.0\.0\.1:9/);
+});
+
+test("locking in another tab takes services and a half-typed key away", async ({ page, context }) => {
+  await join(page);
+  await open(page);
+  await add(page, "sk-first");
+  await button(page, "Connect").click();
+  await button(page, "Save anyway").click();
+  await add(page, "sk-walrus");
+  const other = await context.newPage();
+  await other.goto("/");
+  await leave(other, "Lock");
+  await expect(heading(page, "AI services")).toHaveCount(0);
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Key" })).toHaveCount(0);
+});
