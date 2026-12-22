@@ -2,7 +2,7 @@ import { toBase64 } from "../../app/vault/bytes";
 import { openShare } from "../../app/vault/share";
 import type { LibraryItem } from "../../protocol/LibraryItem";
 import type { ReportedMessages } from "../../protocol/ReportedMessages";
-import type { WrittenBy } from "../../protocol/WrittenBy";
+import type { TogetherAuthor } from "../../protocol/TogetherAuthor";
 import * as api from "../api";
 import { day } from "../words";
 import { readingOf } from "./copy";
@@ -29,7 +29,7 @@ export async function itemReading(id: string): Promise<Reading> {
   };
 }
 
-const WRITTEN: Record<WrittenBy, string> = {
+const WRITTEN: Record<TogetherAuthor, string> = {
   person: "Marked as written by a person",
   ai: "Marked as written by the AI",
   ai_changed: "Marked as written by the AI and changed by the host",
@@ -43,14 +43,18 @@ export async function messagesReading(
 ): Promise<Reading> {
   const contents = new Map((await api.readMessages(report)).map((one) => [one.id, one]));
   const pictures: Reading["pictures"] = [];
-  const lines = messages.flatMap(({ id, account, sent_day, picture }) => {
+  const lines = messages.flatMap(({ id, account, sent_day, picture, picture_left_out }) => {
     const content = contents.get(id);
     if (!content) return [];
-    const { name, text, written_by, names_another } = content;
+    const { name, text, written_by, names_another, unreadable } = content;
     const said: Record<string, string> = {
-      Name: name ?? "",
+      ...(unreadable && {
+        Warning:
+          "This is not a message as InnKeeper makes them, so nobody saw it in the story like this. Here is everything that was sent.",
+      }),
+      Name: name ?? "It has none.",
       Message: text,
-      "Who wrote it": written_by ? `${WRITTEN[written_by]}.` : "",
+      "Who wrote it": written_by ? `${WRITTEN[written_by]}.` : "It does not say.",
     };
     if (names_another) {
       said["Does not fit"] = "It claims to be from another player. The account above is the right one.";
@@ -58,6 +62,9 @@ export async function messagesReading(
     if (picture) {
       said.Picture = `Number ${pictures.length}`;
       pictures.push(async () => drawable(readPicture(await api.messagePicture(id))));
+    }
+    if (picture_left_out) {
+      said.Picture = "One was reported too, but there was no room to keep it.";
     }
     return linesOf(said, `${who(account)}, ${day(sent_day)}`);
   });

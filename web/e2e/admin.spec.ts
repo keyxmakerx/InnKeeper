@@ -799,8 +799,8 @@ async function pretendMessages(page: Page, account: string) {
               report,
               day,
               messages: [
-                { id: first, account, stopped: false, sent_day: day, picture: true },
-                { id: second, account: null, stopped: false, sent_day: day, picture: false },
+                { id: first, account, stopped: false, sent_day: day, picture: true, picture_left_out: false },
+                { id: second, account: null, stopped: false, sent_day: day, picture: false, picture_left_out: true },
               ],
             },
           ]
@@ -810,8 +810,8 @@ async function pretendMessages(page: Page, account: string) {
   await page.route("**/admin/api/together/read", (route) =>
     route.fulfill({
       json: [
-        { id: first, name: "Wren", text: "<b>Mine.</b>\u202E", written_by: "person", names_another: false },
-        { id: second, name: null, text: "Rain again.", written_by: "ai_changed", names_another: true },
+        { id: first, name: "Wren", text: "<b>Mine.</b>\u202E", written_by: "person", names_another: false, unreadable: false },
+        { id: second, name: null, text: "Rain again.", written_by: "ai_changed", names_another: true, unreadable: true },
       ],
     }),
   );
@@ -842,6 +842,9 @@ test("an admin reads reported messages of a shared story and closes them", async
   await expect(lines.getByText("Marked as written by the AI and changed by the host.")).toBeVisible();
   await expect(lines.getByText("It claims to be from another player.")).toBeVisible();
   await expect(lines.getByText("Someone who has left")).toBeVisible();
+  await expect(lines.getByText("It has none.")).toBeVisible();
+  await expect(lines.getByText("nobody saw it in the story like this")).toBeVisible();
+  await expect(lines.getByText("there was no room to keep it")).toBeVisible();
   await page.getByRole("button", { name: "Open picture 0" }).click();
   await expect(page.getByRole("img", { name: "Number 0" })).toBeVisible();
   await page.getByRole("button", { name: `Stop ${wren.email} sharing` }).click();
