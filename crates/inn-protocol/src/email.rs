@@ -111,6 +111,9 @@ pub struct Notice {
     /// old stories without their key.
     #[ts(type = "number | null")]
     pub safe_until: Option<i64>,
+    /// From which kind of browser, roughly, such as "Firefox on Windows". In words
+    /// of the server, by what the browser said of itself.
+    pub browser: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -129,6 +132,18 @@ pub enum NoticeKind {
     WrongCodes,
     /// An admin had switched the account off for a while.
     SwitchedOffByAdmin,
+    PasskeyAdded,
+    PasskeyRemoved,
+    /// A new password was set by somebody who was signed in.
+    PasswordChanged,
+    /// Only passkeys sign in now.
+    PasswordRemoved,
+    /// Signing in with the password no longer takes a code.
+    CodesOff,
+    /// The codes come from another app now.
+    CodesMoved,
+    /// The password can be reset with a link sent by email.
+    ResetsAllowed,
 }
 
 /// The user has read their notices up to and including this one.

@@ -443,7 +443,8 @@ and users can connect their own, which the browser calls directly.
   account, by browser and by address. An account is never locked, but an address
   that has used up its share is refused for up to ten minutes. A browser that
   has signed in before has its own count, so a stranger cannot keep the owner
-  out of it. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
+  out of it, and some places for the slow check of an admin's password are kept
+  for browsers that an admin has used. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
   names the proxy that reports them, and they stay in memory.
 - Global API keys are encrypted at rest with the server secret, and are never
   shown again after saving. The secret is a file on its own volume, and leaves
@@ -462,7 +463,12 @@ and users can connect their own, which the browser calls directly.
   within the same program (`restart.rs`).
 - `innkeeper admin-code`, run on the machine itself, makes a link for an admin
   who is locked out. It works only on a server that is set up.
-- Users see a notice for each admin action on their account.
+- Users see a notice for each admin action on their account. They also see one,
+  and get an email if their address is confirmed, when a passkey is added or
+  removed, the password changes or goes, codes are switched off or moved to
+  another app, emailed resets are allowed, or the lock changes. It says what,
+  when and from roughly which kind of browser ("Firefox on Windows"), in fixed
+  words of the server. Nobody can clear the list, which goes back 90 days.
 - A person can delete their own account, with everything stored and published
   under it. It asks who they are first. It is refused for 30 days after an
   emailed reset or a fresh start, or whoever controls the mailbox could destroy
@@ -1379,6 +1385,9 @@ their account since, the report says so.
   longer.
 - The admin's page treats it as hostile: text only, and pictures after a press,
   only PNG, JPEG or WebP within set dimensions. It shows every field.
+- What one account may report in a day is limited, together with its reports from
+  shared stories. This is counted in memory only. How often somebody is reported
+  has no limit, or they could use it up themselves.
 - The admin can stop a user from sharing.
 
 **Format.** The link holds one random 32-byte secret for this share only, never

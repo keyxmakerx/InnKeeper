@@ -294,6 +294,38 @@ async fn a_flood_of_sign_ins_is_turned_away_instead_of_queued() {
     assert!(answers.iter().all(|status| [401, 429].contains(status)));
 }
 
+#[tokio::test]
+async fn a_flood_leaves_places_for_a_browser_that_an_admin_has_used() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, KEEPER).await;
+    let flood = (0..40).map(|n| {
+        let mut stranger = Browser::admin(&inn);
+        tokio::spawn(async move {
+            let mut answers = Vec::new();
+            for round in 0..5 {
+                let email = format!("a{n}.{round}@desk.example");
+                let body = credentials(&email, "wrong", "000000".into());
+                answers.push(stranger.post(SIGN_IN, body).await.0);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            answers
+        })
+    });
+    let flood: Vec<_> = flood.collect();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    // Wrong on purpose, because a right code works only once.
+    for _ in 0..3 {
+        let body = credentials(KEEPER, "wrong", "000000".into());
+        assert_eq!(desk.post(SIGN_IN, body).await.0, 401, "looked at");
+    }
+    let mut answers = Vec::new();
+    for stranger in flood {
+        answers.extend(stranger.await.unwrap());
+    }
+    assert!(answers.contains(&429));
+}
+
 /// The setup link is in the log. Whoever opened it first must not be left with
 /// a secret that keeps working.
 #[tokio::test]
