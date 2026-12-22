@@ -6,20 +6,22 @@ import type { LedgerLine } from "../../protocol/LedgerLine";
 import type { LedgerValue } from "../../protocol/LedgerValue";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Worn } from "../../protocol/Worn";
 import type { Data } from "../data";
 import { same } from "./story/merge";
 
-/** A character, lorebook, piece of lore or story with the record it is saved in. */
+/** A character, lorebook, piece of lore, scene or story with the record it is saved in. */
 export interface Marked {
   collection: Collection;
   parent: string | null;
-  content: Piece | Book | SavedRoleplay;
+  content: Piece | Book | Scene | SavedRoleplay;
 }
 
 function open(collection: Collection, saved: unknown): Marked["content"] {
   if (collection === "chat") return openRoleplay(JSON.stringify(saved));
+  if (collection === "scene") return saved as Scene;
   return collection === "lorebook" ? openBook(saved) : openPiece(saved);
 }
 

@@ -93,6 +93,8 @@ test("hidden themes and levels change what the library shows", async ({ page }) 
   await page.getByRole("switch", { name: "Edge" }).check();
   await page.getByRole("button", { name: "Show 16 things" }).click();
   await expect(page.getByRole("link", { name: /Kaelen Voss/ })).toBeVisible();
+  const card = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: /Kaelen Voss/ }) });
+  await expect(card.getByText(/^(NSFW|Edge)$/)).toBeVisible();
   // Its theme "captivity" is still on the list of hidden ones.
   await expect(page.getByRole("link", { name: /Hollis Manor/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "You see SFW, NSFW, Edge. 1 hidden" })).toBeFocused();

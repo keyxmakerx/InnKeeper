@@ -1,0 +1,314 @@
+import { checkPublish, prepareItem, tidyLabel, type ToPublish } from "../../engine";
+import { openRoleplay } from "../../engine/saved";
+import type { ImportedBook } from "../../engine/types/ImportedBook";
+import type { Numbers } from "../../engine/types/Numbers";
+import type { Kind } from "../../protocol/Kind";
+import type { LibraryItem } from "../../protocol/LibraryItem";
+import type { LibraryLevel } from "../../protocol/LibraryLevel";
+import type { Piece } from "../../protocol/Piece";
+import type { Publish } from "../../protocol/Publish";
+import type { Published } from "../../protocol/Published";
+import type { PublicStory } from "../../protocol/PublicStory";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
+import { cleanPicture } from "../../wasm/inn_wasm";
+import { redraw } from "../characters/pictures.svelte";
+import type { Data } from "../data";
+import { type LibraryApi, LibraryError } from "./api";
+import { twoAtATime } from "./copy";
+import { type Marked, marked } from "../characters/drafted";
+import { piecesOf } from "./lines";
+import type { Link, Source } from "./notes";
+import { withPlayer } from "./private";
+
+/** Something of the user's own that could be published. */
+export type Own =
+  | { kind: "character"; content: Piece }
+  | { kind: "lorebook"; content: ImportedBook }
+  | { kind: "scene"; content: Scene }
+  | { kind: "story"; content: SavedRoleplay };
+
+/** All that an item can be made from. */
+export interface Holdings {
+  characters: readonly Piece[];
+  scenes: readonly Scene[];
+  stories: readonly SavedRoleplay[];
+  kinds: readonly Kind[];
+  books: readonly ImportedBook[];
+}
+
+export const sourceOf = ({ kind, content }: Own): Source => ({
+  kind,
+  id: kind === "lorebook" ? content.book.id : content.id,
+});
+
+/** Undefined if it was deleted. */
+export function find({ kind, id }: Source, all: Holdings): Own | undefined {
+  const is = (one: { id: string }) => one.id === id;
+  if (kind === "lorebook") {
+    const content = all.books.find(({ book }) => is(book));
+    return content && { kind, content };
+  }
+  if (kind === "character") {
+    const content = all.characters.find(is);
+    return content && { kind, content };
+  }
+  if (kind === "scene") {
+    const content = all.scenes.find(is);
+    return content && { kind, content };
+  }
+  const content = all.stories.find(is);
+  return content && { kind, content };
+}
+
+const castOf = (own: Own, { characters }: Holdings): Piece[] =>
+  own.kind === "scene" || own.kind === "story"
+    ? own.content.cast.flatMap(({ piece }) => characters.find(({ id }) => id === piece) ?? [])
+    : [];
+
+/** The lorebooks that belong to it, for the user to tick. */
+export function booksOf(own: Own, all: Holdings): ImportedBook[] {
+  if (own.kind === "lorebook") return [];
+  const people = own.kind === "character" ? [own.content] : castOf(own, all);
+  const direct = own.kind === "character" ? [] : own.content.books;
+  const ids = new Set([...direct, ...people.flatMap(({ voice }) => voice?.books ?? [])]);
+  return all.books.filter(({ book }) => ids.has(book.id));
+}
+
+/** What the assistant wrote after it had read private things, and nobody has read over yet. */
+export function unreadIn(own: Own, all: Holdings, books: readonly string[]): Marked[] {
+  const book = ({ book, pieces }: ImportedBook): Marked[] => [
+    { collection: "lorebook", parent: null, content: book },
+    ...pieces.map((content): Marked => ({ collection: "lore", parent: book.id, content })),
+  ];
+  const itself: Marked[] =
+    own.kind === "lorebook"
+      ? book(own.content)
+      : [{ collection: own.kind === "story" ? "chat" : own.kind, parent: null, content: own.content }];
+  return marked([
+    ...itself,
+    ...castOf(own, all).map((content): Marked => ({ collection: "character", parent: null, content })),
+    ...booksOf(own, all)
+      .filter(({ book }) => books.includes(book.id))
+      .flatMap(book),
+  ]);
+}
+
+/** Someone in it begins a story with something in the Ledger, which no copy takes along. */
+export const beginsWith = (own: Own, all: Holdings): boolean =>
+  [...(own.kind === "character" ? [own.content] : []), ...castOf(own, all)].some(
+    ({ voice }) => voice !== null && voice.ledger.lines.length + voice.ledger.outfits.length > 0,
+  );
+
+/** Who made it, as far as it says so. Empty if the user did. */
+export function makersOf(own: Own, all: Holdings, books: readonly string[]): string[] {
+  const chosen = all.books.filter(({ book }) => books.includes(book.id));
+  const direct =
+    own.kind === "lorebook"
+      ? [own.content.book.creator, ...own.content.pieces.map(({ creator }) => creator)]
+      : own.kind === "story"
+        ? []
+        : [own.content.creator];
+  const names = [
+    ...direct,
+    ...castOf(own, all).map(({ creator }) => creator),
+    ...chosen.flatMap(({ book, pieces }) => [book.creator, ...pieces.map(({ creator }) => creator)]),
+  ];
+  return [...new Set(names.filter(Boolean))];
+}
+
+export interface Draft {
+  story: PublicStory;
+  /** The private pictures, by their numbers in the story. */
+  pictures: string[];
+  numbers: Numbers;
+  /** Titles of sections that stay behind, because no AI may read them. */
+  leftOut: string[];
+  tagsLeftOut: string[];
+}
+
+/** The front of an item, in words that may differ from the private ones. */
+export const frontOf = ({ body, books }: PublicStory) =>
+  body === "lorebook" ? books[0]! : "character" in body ? body.character : body.scene;
+
+/** The texts that an AI or a reader gets as prose. Titles and trigger words stay. */
+const PROSE = new Set(["summary", "text", "examples", "instructions", "description", "point", "fact"]);
+
+export function replaceNames(at: object, names: readonly string[]): void {
+  for (const [key, value] of Object.entries(at)) {
+    if (typeof value === "string" && PROSE.has(key)) {
+      (at as Record<string, unknown>)[key] = names.reduce(withPlayer, value);
+    } else if (typeof value === "object" && value) replaceNames(value, names);
+  }
+}
+
+/** The readable copy, before anything is sent. Throws an `EngineError`. */
+export function draft(
+  own: Own,
+  all: Holdings,
+  ticked: readonly string[],
+  words: Link["words"],
+  numbers?: Numbers,
+): Draft {
+  const books =
+    own.kind === "lorebook" ? [own.content] : booksOf(own, all).filter(({ book }) => ticked.includes(book.id));
+  const cast = castOf(own, all);
+  const what: ToPublish =
+    own.kind === "character"
+      ? { character: own.content }
+      : own.kind === "lorebook"
+        ? "lorebook"
+        : own.kind === "scene"
+          ? { scene: [own.content, cast] }
+          : { story: [own.content, cast] };
+  const made = prepareItem(what, books, all.kinds, all.characters, numbers);
+  const { story } = made;
+  const { ages = {}, without = [], ...front } = words;
+  Object.assign(frontOf(story), front);
+  for (const piece of piecesOf(story)) piece.age = ages[piece.number] ?? piece.age;
+  if (without.length) replaceNames(story, without);
+  const sections = [
+    ...(own.kind === "scene" || own.kind === "story" ? own.content.sections : []),
+    ...(own.kind === "character" ? own.content.sections : []),
+    ...cast.flatMap(({ sections }) => sections),
+    ...books.flatMap(({ pieces }) => pieces.flatMap(({ sections }) => sections)),
+  ];
+  const left = new Set(made.left_out);
+  return {
+    story,
+    pictures: made.pictures,
+    numbers: made.numbers,
+    leftOut: sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])),
+    tagsLeftOut: words.tags ? [] : made.tags_left_out,
+  };
+}
+
+/** Spelled as the library does, each once. */
+export const tidy = (words: readonly string[]): string[] => [
+  ...new Set(words.flatMap((word) => tidyLabel(word) ?? [])),
+];
+
+/** The server takes this much for one picture. */
+const MAX_BYTES = 4 << 20;
+
+export class PictureProblem extends Error {
+  constructor(readonly code: "offline" | "unreadable" | "too_large") {
+    super(code);
+  }
+}
+
+/** Only the pixels of the private pictures, exactly as they will be sent. */
+export async function redrawAll(
+  data: Pick<Data, "loadPicture">,
+  ids: readonly string[],
+): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
+  const drawn = new Map<string, Uint8Array<ArrayBuffer>>();
+  await twoAtATime(ids, async (id) => {
+    const bytes = await data.loadPicture(id).catch(() => {
+      throw new PictureProblem("offline");
+    });
+    const fresh = await redraw(new Blob([bytes])).catch(() => {
+      throw new PictureProblem("unreadable");
+    });
+    const clean = cleanPicture(fresh);
+    if (!clean) throw new PictureProblem("unreadable");
+    if (clean.length > MAX_BYTES) throw new PictureProblem("too_large");
+    drawn.set(id, new Uint8Array(clean));
+  });
+  return drawn;
+}
+
+/** What the user sees on the last screen, and nothing else is sent. */
+export interface Ready {
+  creator: string;
+  level: LibraryLevel;
+  themes: string[];
+  note: string;
+  draft: Draft;
+  drawn: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+  /** The item as it is in the library, for an update. */
+  before?: LibraryItem;
+  /** The published picture for a private one, from the last time. */
+  known: Record<string, string>;
+}
+
+/**
+ * What goes to the server. A picture that is not uploaded yet gets a stand-in, and
+ * never its private id, so that no mistake could send one.
+ */
+export function asPublish(ready: Ready, uploaded: ReadonlyMap<string, string> = new Map()): Publish {
+  const { creator, level, themes, note, draft, before } = ready;
+  return {
+    update: before ? { id: before.entry.id, base_revision: before.entry.revision } : null,
+    creator,
+    level,
+    themes,
+    pictures: draft.pictures.map((id) => published(ready, id) ?? uploaded.get(id) ?? crypto.randomUUID()),
+    note: before ? note : "",
+    story: draft.story,
+  };
+}
+
+/** The id of a picture that the item already shows. */
+export const published = ({ known, before }: Ready, id: string): string | undefined =>
+  known[id] !== undefined && before?.pictures.includes(known[id]) ? known[id] : undefined;
+
+/** Uploads what is new and publishes it. Only after the user confirmed. */
+export class Sender {
+  /** Kept for another try. */
+  private readonly uploaded = new Map<string, string>();
+
+  constructor(private readonly api: LibraryApi) {}
+
+  async send(ready: Ready): Promise<Published & { pictures: Record<string, string> }> {
+    // Refused here first, so that no picture goes up for nothing.
+    checkPublish(asPublish(ready));
+    const fresh = ready.draft.pictures.filter((id) => !published(ready, id) && !this.uploaded.has(id));
+    await twoAtATime(fresh, async (id) => {
+      this.uploaded.set(id, (await this.api.addPicture(ready.drawn.get(id)!)).id);
+    });
+    const item = asPublish(ready, this.uploaded);
+    const pictures = Object.fromEntries(ready.draft.pictures.map((id, at) => [id, item.pictures[at]!]));
+    const old = ready.before ? undefined : new Set((await this.api.mine()).items.map(({ id }) => id));
+    try {
+      const done = await this.api.publish(item);
+      this.uploaded.clear();
+      return { ...done, pictures };
+    } catch (error) {
+      if (!(error instanceof LibraryError) || error.code !== "offline") throw error;
+      // The answer got lost, and the item may be there. Sending it again would
+      // publish it twice.
+      const { items } = await this.api.mine().catch(() => {
+        throw error;
+      });
+      const done = items.find(({ id, revision, name }) =>
+        ready.before
+          ? id === ready.before.entry.id && revision === ready.before.entry.revision + 1
+          : !old!.has(id) && name === frontOf(item.story).name,
+      );
+      if (!done) throw error;
+      this.uploaded.clear();
+      return { id: done.id, revision: done.revision, pictures };
+    }
+  }
+
+  /** Takes back what was uploaded and not used. The server would do it after a day. */
+  async discard(): Promise<void> {
+    const ids = [...this.uploaded.values()];
+    this.uploaded.clear();
+    await Promise.allSettled(ids.map((id) => this.api.discardPicture(id)));
+  }
+}
+
+/** Every story of the user's own. Undefined entries are from a newer version. */
+export async function storiesIn(data: Pick<Data, "list">): Promise<SavedRoleplay[]> {
+  const items = await data.list("chat");
+  return items.flatMap((item) => {
+    if (item.state !== "open") return [];
+    try {
+      return [openRoleplay(JSON.stringify(item.content))];
+    } catch {
+      return [];
+    }
+  });
+}

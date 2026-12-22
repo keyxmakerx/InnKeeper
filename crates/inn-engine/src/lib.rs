@@ -11,6 +11,7 @@ mod decorators;
 mod error;
 pub mod ledger;
 mod lenient;
+pub mod library;
 mod lore;
 mod lorebook;
 mod macros;

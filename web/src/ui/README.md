@@ -105,6 +105,7 @@ gallery, or `/?screens#memory` for one of them.
 |---|---|
 | `Row` | One line that unfolds where it stands: a passkey, a memory, part of a prompt |
 | `LibraryWall` | What others published. `library.ts` has the levels, `isSeen` and `grown`, the ages an adult item needs |
+| `LevelBadge` | SFW, NSFW or Edge. `LibraryWall` puts it on every card, `large` stands above the title of an item |
 | `SeenPicker` | Which levels a person comes across, and the themes they never want to see |
 | `AgesField` | How old everyone is, before something sexual is shared |
 | `LinkTicket` | A link that works once: copy it, stop it, when it ends |

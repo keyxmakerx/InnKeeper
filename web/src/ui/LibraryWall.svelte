@@ -1,7 +1,8 @@
 <script lang="ts">
   import CharacterCard from "./CharacterCard.svelte";
   import Icon from "./Icon.svelte";
-  import { levelNames, type WallItem } from "./library";
+  import LevelBadge from "./LevelBadge.svelte";
+  import type { WallItem } from "./library";
   import SceneCard from "./SceneCard.svelte";
   import { voiceClass } from "./theme";
 
@@ -12,6 +13,7 @@
 <ul>
   {#each items as item (item.id)}
     <li class={item.kind}>
+      <div class="level"><LevelBadge level={item.level} /></div>
       {#if item.kind === "scene"}
         <SceneCard title={item.title} line="by {item.by}" src={item.src} cast={item.cast} href={item.href} />
       {:else if item.kind === "person"}
@@ -23,13 +25,7 @@
           <span>{item.line}</span>
         </a>
       {/if}
-      {#if item.mine || item.level !== "sfw"}
-        <p>
-          {#if item.mine === "old"}<b class="new">Newer version</b>
-          {:else if item.mine}<b>You have this</b>{/if}
-          {#if item.level !== "sfw"}<b>{levelNames[item.level]}</b>{/if}
-        </p>
-      {/if}
+      {#if item.mine}<p>{#if item.mine === "old"}<b class="new">Newer version</b>{:else}<b>You have this</b>{/if}</p>{/if}
     </li>
   {/each}
 </ul>
@@ -42,7 +38,20 @@
     gap: 28px 20px;
   }
   li {
+    position: relative;
     min-width: 0;
+  }
+  /* On the corner of a picture. In an arch the corner is free. */
+  .level {
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    right: 8px;
+    pointer-events: none; /* the card under it is pressed */
+  }
+  .person .level {
+    top: 0;
+    right: 0;
   }
   .scene {
     grid-column: span 2;

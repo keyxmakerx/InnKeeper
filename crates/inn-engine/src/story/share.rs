@@ -94,12 +94,14 @@ pub fn share_item(selection: Selection, explicit: bool) -> Result<Shared, Publis
     })
 }
 
-fn hidden(sections: &[Section]) -> impl Iterator<Item = Uuid> {
+pub(crate) fn hidden(sections: &[Section]) -> impl Iterator<Item = Uuid> {
     let nobodys = sections.iter().filter(|one| one.reader == Reader::Nobody);
     nobodys.map(|section| section.id)
 }
 
-fn for_no_ai<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> impl Iterator<Item = Uuid> {
+pub(crate) fn for_no_ai<'a>(
+    pieces: impl IntoIterator<Item = &'a Piece>,
+) -> impl Iterator<Item = Uuid> {
     pieces.into_iter().flat_map(|piece| hidden(&piece.sections))
 }
 
@@ -115,15 +117,7 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
         characters,
         messages,
     } = whole;
-    let adjust = |piece: &Piece| {
-        let mut piece = piece.clone();
-        let mut adjusted = story.adjusted.iter();
-        if let Some(own) = adjusted.find(|own| own.piece == piece.id) {
-            piece.importance = own.importance.unwrap_or(piece.importance);
-            piece.usage = own.usage.clone().unwrap_or(piece.usage);
-        }
-        piece
-    };
+    let adjust = |piece: &Piece| adjusted(piece, story);
     let cast: Vec<Piece> = cast.iter().map(adjust).collect();
     let lore: Vec<(&Book, Vec<Piece>)> = books
         .iter()
@@ -221,9 +215,20 @@ pub fn share_story(whole: WholeStory, choice: ShareChoice) -> Result<Shared, Pub
     })
 }
 
+/// The piece with what the story sets for it as its own.
+pub(crate) fn adjusted(piece: &Piece, story: &SavedRoleplay) -> Piece {
+    let mut piece = piece.clone();
+    let mut adjusted = story.adjusted.iter();
+    if let Some(own) = adjusted.find(|own| own.piece == piece.id) {
+        piece.importance = own.importance.unwrap_or(piece.importance);
+        piece.usage = own.usage.clone().unwrap_or(piece.usage);
+    }
+    piece
+}
+
 /// What a story would be as a scene. Taken apart without `..`, so that a new
 /// field does not compile until somebody decides whether it is shared.
-fn scene_of(story: &SavedRoleplay) -> Scene {
+pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
     let SavedRoleplay {
         id,
         name,

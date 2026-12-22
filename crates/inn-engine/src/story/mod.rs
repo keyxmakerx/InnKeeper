@@ -19,7 +19,7 @@ mod names;
 mod publish;
 mod reading;
 mod scene;
-mod share;
+pub(crate) mod share;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
