@@ -243,6 +243,10 @@ where your home network normally has no way in.
 runs on the machine, it must let Docker in:
 `sudo ufw allow from 172.16.0.0/12 to any port 11434`.
 
+**Without a graphics card**, choose a small model. Some models think before they
+answer, which can then take minutes. Switch the thinking off in the program that
+runs the model, if it has a setting for it.
+
 **An AI program in a container** joins a network with InnKeeper, the same way as
 a [proxy in a container](#a-proxy-in-a-container).
 
