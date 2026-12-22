@@ -348,6 +348,47 @@ fn reader(secret: &ServerSecret, id: Uuid, kind: ProviderKind, url: &Url) -> Uui
     uuid::Builder::from_random_bytes(*bytes).into_uuid()
 }
 
+/// Where the scene director's container answers. See `compose.director.yaml`.
+pub const DIRECTOR_ADDRESS: &str = "http://scene-director:8080/v1";
+/// The container has this one model and looks at no name.
+pub const DIRECTOR_MODEL: &str = "d1-2B";
+
+/// Whether a service has this address, written the way [`add`] stores it.
+pub async fn is_offered(db: &mut SqliteConnection, address: &str) -> Result<bool, ApiError> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM services WHERE base_url = ?)")
+            .bind(address)
+            .fetch_one(db)
+            .await?,
+    )
+}
+
+/// What an admin times: a model that directs scenes, switched on or not, or the
+/// container.
+pub(super) async fn director(
+    db: &SqlitePool,
+    secret: &ServerSecret,
+    model: Option<Uuid>,
+) -> Result<Service, ApiError> {
+    let Some(id) = model else {
+        return Ok(Service {
+            kind: ProviderKind::OpenaiCompatible,
+            base_url: DIRECTOR_ADDRESS.to_owned().into(),
+            key: None,
+            model: DIRECTOR_MODEL.to_owned().into(),
+            no_retention: true,
+        });
+    };
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT service_id, model FROM service_models WHERE id = ? AND purpose = 'decisions'",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    let (service, model) = found.ok_or(ApiError(ErrorCode::NotFound))?;
+    load(db, secret, service, model).await
+}
+
 pub(super) struct Chosen {
     pub service_id: Uuid,
     pub service: Service,

@@ -130,3 +130,21 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
 };
 
 export type Found = Extract<AvailableModels, { type: "found" }>["models"][number];
+
+/** Where the container of `compose.director.yaml` answers. */
+export const CONTAINER = "http://scene-director:8080/v1";
+/** How long characters who talk among themselves wait, unless someone changes it. */
+const PAUSE = 3;
+
+/** What a measured time means for the chat. */
+export function onTime(milliseconds: number): { said: string; slow: boolean } {
+  const seconds = Math.max(0.1, Math.round(milliseconds / 100) / 10);
+  const took = `One choice took ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+  const slow = milliseconds > PAUSE * 1000;
+  return {
+    slow,
+    said: slow
+      ? `${took} The usual pause between two messages is ${PAUSE} seconds, so it often comes too late. The chat does not wait for it: the model that writes the story then decides who is next. On this server, the graphics chip or more processor cores (INNKEEPER_DIRECTOR_CPUS in .env) make it faster.`
+      : `${took} The usual pause between two messages is ${PAUSE} seconds, so it is ready in time.`,
+  };
+}

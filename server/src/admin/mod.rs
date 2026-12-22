@@ -3,7 +3,9 @@
 //! a `CurrentUser`.
 
 mod allowances;
+mod director;
 mod people;
+mod reports;
 mod services;
 
 use axum::{
@@ -19,7 +21,9 @@ pub fn api(state: &AppState) -> Router<AppState> {
         .route("/health", get(health))
         .nest("/auth", auth::admin::api())
         .merge(allowances::api())
+        .merge(director::api())
         .merge(people::api())
+        .merge(reports::api())
         .merge(services::api())
         .nest("/mail", mail::api())
         .route("/{*rest}", any(api_not_found))

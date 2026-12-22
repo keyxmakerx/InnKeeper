@@ -287,10 +287,10 @@ async fn an_allowance_counts_pictures_and_other_requests_are_refused() {
     let (ada, ben) = (&user(&inn).await, &user(&inn).await);
     let fake = service::start(200, answer(PNG)).await;
     let model = offer_pictures(&inn, OPENAI, &fake.address).await;
-    usage::set_picture_allowance(db, None, Some(1))
+    usage::set_picture_allowance(&mut db.acquire().await.unwrap(), None, Some(1))
         .await
         .unwrap();
-    usage::set_picture_allowance(db, Some(ben.id), Some(2))
+    usage::set_picture_allowance(&mut db.acquire().await.unwrap(), Some(ben.id), Some(2))
         .await
         .unwrap();
     for (user, expected) in [(ada, 200), (ada, 429), (ben, 200), (ben, 200), (ben, 429)] {
@@ -300,7 +300,9 @@ async fn an_allowance_counts_pictures_and_other_requests_are_refused() {
         // Its place is free a moment after the last byte.
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    usage::clear_picture_allowance(db, ben.id).await.unwrap();
+    usage::clear_picture_allowance(&mut db.acquire().await.unwrap(), ben.id)
+        .await
+        .unwrap();
     assert_eq!(send(&inn, ben, &model).await.status(), 429);
 
     let user = &user(&inn).await;
@@ -391,16 +393,25 @@ async fn a_job_that_stops_late_is_deleted_later() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     drop(response);
-    // Only we move the clock: it stands still while a thread is busy.
+    let real = |time| tokio::time::sleep(Duration::from_millis(time));
+    // The clock runs as usual while anything is sent, and only jumps in between.
+    // First the server has to hear that the job had begun.
+    real(1000).await;
+    jump(65).await;
+    real(300).await;
+    assert!(!comfy.is_clean(), "it still runs there");
+    jump(6).await;
+    real(300).await;
+    assert!(!comfy.is_clean(), "it ended by itself, and nobody saw it");
+    // The attempt after this one is far away.
+    jump(10).await;
+    cleaned(&comfy).await;
+}
+
+async fn jump(seconds: u64) {
     tokio::time::pause();
-    let mut clean = Vec::new();
-    for _ in 0..90 {
-        tokio::time::advance(Duration::from_secs(1)).await;
-        let real = || std::thread::sleep(Duration::from_millis(10));
-        tokio::task::spawn_blocking(real).await.unwrap();
-        clean.push(comfy.is_clean());
-    }
-    assert!(!clean[65] && clean[85], "{clean:?}");
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
 }
 
 #[tokio::test]

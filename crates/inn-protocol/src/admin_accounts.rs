@@ -92,6 +92,19 @@ pub enum AdminNoticeKind {
     AdminRemoved,
     /// This admin's account has a new passkey.
     PasskeyAdded,
+    /// Another admin opened a private share that somebody reported.
+    ReportedShareOpened,
+    /// Another admin closed a report, of a share or of an item in the library.
+    ReportClosed,
+    /// Another admin changed the level or themes of an item in the library.
+    ItemCorrected,
+    /// Another admin changed what the library accepts.
+    HighestLevelChanged,
+    /// Another admin took something out of the library.
+    ItemTakenDown,
+    /// Another admin keeps someone from sharing or publishing.
+    UserStopped,
+    UserAllowedAgain,
 }
 
 /// An admin, as other admins see them.

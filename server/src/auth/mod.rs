@@ -37,11 +37,12 @@ use std::{
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, FromRequestParts, State},
-    http::request::Parts,
+    http::{StatusCode, header, request::Parts},
+    response::{AppendHeaders, IntoResponse, Response},
     routing::{get, post, put},
 };
 use inn_protocol::{Account, ErrorCode, SessionKey};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 use webauthn_rs::prelude::Webauthn;
@@ -54,7 +55,7 @@ use crate::{
     seal::Seal,
     secret::ServerSecret,
 };
-use sessions::CurrentSession;
+use sessions::{ConfirmedSession, CurrentSession};
 
 /// The signed-in user. Never an admin: admin sessions are a separate type and
 /// have no access to anything that takes a `CurrentUser`.
@@ -218,6 +219,7 @@ pub fn api() -> Router<AppState> {
         .route("/sessions/end", post(sessions::end_one))
         .route("/sessions/end-others", post(sessions::end_others))
         .route("/sign-out", post(sessions::sign_out))
+        .route("/account/delete", post(delete_account))
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
@@ -226,6 +228,52 @@ async fn session(
     session: CurrentSession,
 ) -> Result<Json<Account>, ApiError> {
     account(&state.db, session.user, session.id).await.map(Json)
+}
+
+/// Takes everything the user has stored and published with it. Reports about them
+/// stay without a name, and copies that others made stay with those people.
+pub(crate) async fn remove_user(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
+    let removed = sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(user)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if removed == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::NotFound))
+    }
+}
+
+/// A person's own account, for good. Only a backup of the server from before
+/// still holds it, locked.
+///
+/// Refused as a conflict for 30 days after an emailed reset, as long as the
+/// copies from before it are kept. Otherwise whoever controls the mailbox could
+/// destroy everything. An admin can still remove the account.
+async fn delete_account(
+    State(state): State<AppState>,
+    session: ConfirmedSession,
+) -> Result<Response, ApiError> {
+    let mut db = session.write(&state.db).await?;
+    let reset_lately: bool =
+        sqlx::query_scalar("SELECT COALESCE(reset_at > ?, 0) FROM users WHERE id = ?")
+            .bind(now() - keys::KEPT_FOR)
+            .bind(session.user)
+            .fetch_one(&mut *db)
+            .await?;
+    if reset_lately {
+        return Err(ApiError(ErrorCode::Conflict));
+    }
+    remove_user(&mut db, session.user).await?;
+    db.commit().await?;
+    tracing::info!("a user deleted their account");
+    let clear = state.auth.set_session_cookie("", Some(0));
+    Ok((
+        StatusCode::NO_CONTENT,
+        AppendHeaders([(header::SET_COOKIE, clear)]),
+    )
+        .into_response())
 }
 
 /// Deletes everything that has run out. Runs on a timer.

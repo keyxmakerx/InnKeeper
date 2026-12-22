@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Allowance } from "../../protocol/Allowance";
+  import type { Allowances } from "../../protocol/Allowances";
+  import type { StopFrom } from "../../protocol/StopFrom";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
@@ -7,22 +8,34 @@
   import { toast } from "../../ui/toasts.svelte";
   import * as api from "../api";
   import { desk } from "../desk.svelte";
-  import { day, inADay, words } from "../words";
+  import { day, inADay, type Shared, words } from "../words";
+
+  const STOPPED: Record<StopFrom, { yes: string; no: string }> = {
+    sharing: { yes: "cannot send private links now.", no: "can send private links again." },
+    publishing: { yes: "cannot publish now.", no: "can publish again." },
+  };
 
   type Props = {
     /** Whose account is open. */
     user?: UserInfo;
-    tokens: Allowance;
+    limits: Allowances;
     /** Opens the form for this user's limit. */
-    limit: () => void;
+    limit: (of: Shared) => void;
     changed: () => void;
   };
 
-  let { user = $bindable(), tokens, limit, changed }: Props = $props();
+  let { user = $bindable(), limits, limit, changed }: Props = $props();
   const id = $props.id();
   let removing = $state.raw<UserInfo>();
   let typed = $state("");
-  const own = $derived(tokens.own.find((one) => one.user === user?.id));
+
+  function theirs(of: Shared) {
+    const { own, everyone } = limits[of];
+    const set = own.find((one) => one.user === user?.id);
+    return set
+      ? `${inADay(set.daily, of)}, set for them alone`
+      : `${inADay(everyone, of)}, like everyone`;
+  }
 
   /** Closed first, because the question for proof is a dialog too. */
   async function run(work: (id: string) => Promise<void>, said: string) {
@@ -37,6 +50,9 @@
     changed();
   }
 
+  const stop = (from: StopFrom, stopped: boolean) =>
+    run((id) => api.stopUser({ id, from, stopped }), STOPPED[from][stopped ? "yes" : "no"]);
+
   function removeThem(event: Event) {
     event.preventDefault();
     void run(api.removeUser, "is removed.");
@@ -49,10 +65,28 @@
       <p class="quiet">Joined {day(user.created_at)}.</p>
       <section>
         <h3>Shared AI</h3>
+        <p>Text: {theirs("tokens")}.<br />Pictures: {theirs("pictures")}.</p>
+        <div class="both">
+          <Button onclick={() => limit("tokens")}>Change the text limit</Button>
+          <Button onclick={() => limit("pictures")}>Change the picture limit</Button>
+        </div>
+      </section>
+      <section>
+        <h3>Sharing and publishing</h3>
         <p>
-          {own ? "A limit of their own" : "Like everyone"}: {inADay(own ? own.daily : tokens.everyone)}.
+          {user.stopped_sharing ? "They cannot send private links." : "They can send private links."}
+          {user.stopped_publishing
+            ? "They cannot publish in the library."
+            : "They can publish in the library."}
         </p>
-        <div><Button onclick={limit}>Change the limit</Button></div>
+        <div class="both">
+          <Button onclick={() => stop("sharing", !user?.stopped_sharing)}
+            >{user.stopped_sharing ? "Allow private links" : "Stop private links"}</Button
+          >
+          <Button onclick={() => stop("publishing", !user?.stopped_publishing)}
+            >{user.stopped_publishing ? "Allow publishing" : "Stop publishing"}</Button
+          >
+        </div>
       </section>
       <section>
         <h3>{user.off ? "This account is switched off" : "Switch the account off"}</h3>
@@ -87,7 +121,10 @@
       {/if}
       <section>
         <h3>Remove the account</h3>
-        <p>This deletes it with every story in it. Nobody can bring that back.</p>
+        <p>
+          This deletes it with every story in it. Only a backup of the server from before still holds
+          them, locked as they were.
+        </p>
         <div>
           <Button
             look="danger"
@@ -113,8 +150,9 @@
 >
   <form {id} class="inside" onsubmit={removeThem}>
     <p>
-      {removing?.email} loses every character, story and message for good. If you only want them to stay
-      out, switch the account off instead.
+      {removing?.email} loses every character, story and message, and what they published
+      leaves the library. Reports about what they sent stay until you close them, and copies that others
+      made stay with those people. A backup from before still holds the account, locked. If you only want them to stay out, switch the account off instead.
     </p>
     <TextField label="Type their email address to go on" autocomplete="off" bind:value={typed} />
   </form>
@@ -138,6 +176,11 @@
   section {
     display: grid;
     gap: 8px;
+  }
+  .both {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
   }
   .quiet {
     color: var(--mut);

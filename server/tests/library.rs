@@ -15,11 +15,12 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, Inn, ORIGIN, inn, sign_up_body};
+use common::{Browser, Inn, ORIGIN, inn, set_up_admin, sign_up_body};
 use http_body::Frame;
 use inn_protocol::{Correction, ErrorCode, LibraryLevel, ReportReason};
 use innkeeper_server::{auth::invites, error::ApiError, library, library::moderation};
 use serde_json::{Value, json};
+use sqlx::{Sqlite, pool::PoolConnection};
 use tokio::{sync::mpsc, task::JoinHandle, time};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -104,6 +105,10 @@ fn piece(draft: &mut Value) -> &mut Value {
 fn update(mut draft: Value, id: &Value, base: u32) -> Value {
     draft["update"] = json!({ "id": id, "base_revision": base });
     draft
+}
+
+async fn db(inn: &Inn) -> PoolConnection<Sqlite> {
+    inn.db.acquire().await.unwrap()
 }
 
 async fn count(inn: &Inn, sql: &'static str) -> i64 {
@@ -593,13 +598,14 @@ async fn reports_lead_to_a_take_down_that_the_creator_learns_about() {
     assert_eq!((found[0].account, found[0].stopped), (wren_id, false));
     assert_eq!(found[0].reasons.len(), 1, "one report for each person");
     assert_eq!(found[0].reasons[0].count, 2);
-    moderation::dismiss(&inn.db, uuid(&quiet["id"]))
+    moderation::dismiss(&mut *db(&inn).await, uuid(&quiet["id"]))
         .await
         .unwrap();
 
     let id = uuid(&loud["id"]);
     assert!(moderation::read(&inn.db, id).await.is_ok());
-    let take_down = || moderation::take_down(&inn.db, id, ReportReason::Copied);
+    let take_down =
+        async || moderation::take_down(&mut *db(&inn).await, id, ReportReason::Copied).await;
     take_down().await.unwrap();
     assert_eq!(take_down().await, Err(ApiError(ErrorCode::NotFound)));
     assert!(moderation::reported(&inn.db).await.unwrap().is_empty());
@@ -624,7 +630,7 @@ async fn a_wrong_level_is_corrected_and_stays_corrected() {
 
     let correct = async |id: Uuid, level: Option<LibraryLevel>, themes: &[&str]| {
         let themes = themes.iter().map(|&theme| theme.to_owned()).collect();
-        moderation::correct(&inn.db, &Correction { id, level, themes }).await
+        moderation::correct(&mut *db(&inn).await, &Correction { id, level, themes }).await
     };
     let refused = |code| Err(ApiError(code));
     use LibraryLevel::{Edge, Nsfw};
@@ -674,7 +680,7 @@ async fn the_library_accepts_nothing_above_its_highest_level() {
     nsfw["level"] = "nsfw".into();
     let (_, old) = call(&mut wren, "publish", nsfw.clone()).await;
     let (_, tame) = call(&mut wren, "publish", draft(&pen, "Soren")).await;
-    moderation::set_highest_level(&inn.db, LibraryLevel::Sfw)
+    moderation::set_highest_level(&mut *db(&inn).await, LibraryLevel::Sfw)
         .await
         .unwrap();
     assert_eq!(
@@ -693,17 +699,19 @@ async fn the_library_accepts_nothing_above_its_highest_level() {
         level: Some(LibraryLevel::Nsfw),
         themes: Vec::new(),
     };
-    let answer = moderation::correct(&inn.db, &raise).await;
+    let answer = moderation::correct(&mut *db(&inn).await, &raise).await;
     assert_eq!(answer, Err(ApiError(ErrorCode::Forbidden)));
 
     // What counts is the level that readers see, not the one the creator chose.
-    moderation::set_highest_level(&inn.db, LibraryLevel::Nsfw)
+    moderation::set_highest_level(&mut *db(&inn).await, LibraryLevel::Nsfw)
         .await
         .unwrap();
-    moderation::correct(&inn.db, &raise).await.unwrap();
+    moderation::correct(&mut *db(&inn).await, &raise)
+        .await
+        .unwrap();
     let changed = update(draft(&pen, "Soren"), &tame["id"], 1);
     assert_eq!(call(&mut wren, "publish", changed.clone()).await.0, 200);
-    moderation::set_highest_level(&inn.db, LibraryLevel::Sfw)
+    moderation::set_highest_level(&mut *db(&inn).await, LibraryLevel::Sfw)
         .await
         .unwrap();
     let again = update(changed, &tame["id"], 2);
@@ -803,13 +811,17 @@ async fn withdrawing_does_not_hide_reports_and_corrections_from_the_admin() {
         let report = json!({ "id": id, "reason": "copied" });
         assert_eq!(call(&mut osric, "report", report).await.0, 204);
     }
-    moderation::dismiss(&inn.db, uuid(dismissed)).await.unwrap();
+    moderation::dismiss(&mut *db(&inn).await, uuid(dismissed))
+        .await
+        .unwrap();
     let correction = Correction {
         id: uuid(corrected),
         level: Some(LibraryLevel::Nsfw),
         themes: vec!["captivity".into()],
     };
-    moderation::correct(&inn.db, &correction).await.unwrap();
+    moderation::correct(&mut *db(&inn).await, &correction)
+        .await
+        .unwrap();
 
     // Not even someone else's attempt leaves a trace.
     let theirs = json!({ "id": reported });
@@ -847,7 +859,7 @@ async fn a_stopped_account_can_only_withdraw() {
     let inn = inn(false).await;
     let (mut wren, wren_id, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
     let (_, item) = call(&mut wren, "publish", draft(&pen, "Mirelle")).await;
-    moderation::set_stopped(&inn.db, wren_id, true)
+    moderation::set_stopped(&mut *db(&inn).await, wren_id, true)
         .await
         .unwrap();
     for (path, body) in [
@@ -866,7 +878,7 @@ async fn a_stopped_account_can_only_withdraw() {
     assert_eq!(wren.get("/api/library/mine").await.1["stopped"], true);
     let withdrawn = call(&mut wren, "withdraw", json!({ "id": item["id"] })).await;
     assert_eq!(withdrawn.0, 204);
-    moderation::set_stopped(&inn.db, wren_id, false)
+    moderation::set_stopped(&mut *db(&inn).await, wren_id, false)
         .await
         .unwrap();
     assert_eq!(
@@ -904,4 +916,95 @@ async fn deleting_an_account_removes_its_items_from_every_catalogue() {
                 + (SELECT count(*) FROM library_withdrawn) \
                 + (SELECT count(*) FROM library_pictures)";
     assert_eq!(count(&inn, left).await, 0);
+}
+
+#[tokio::test]
+async fn an_admin_decides_about_reported_items() {
+    let inn = inn(true).await;
+    let (mut wren, wren_id, pen) = creator(&inn, "wren@inn.example", "Quiet Ink").await;
+    let mut item = draft(&pen, "Mirelle");
+    let used = upload(&mut wren).await;
+    let unused = upload(&mut wren).await;
+    item["pictures"] = json!([used]);
+    piece(&mut item)["picture"] = json!(0);
+    let (_, kept) = call(&mut wren, "publish", item).await;
+    let (_, gone) = call(&mut wren, "publish", draft(&pen, "Soren")).await;
+    for item in [&kept, &gone] {
+        let report = json!({ "id": item["id"], "reason": "wrong_level" });
+        assert_eq!(call(&mut wren, "report", report).await.0, 204);
+    }
+
+    let mut desk = Browser::admin(&inn);
+    let mut other = Browser::admin(&inn);
+    assert_eq!(desk.get("/admin/api/library").await.0, 401);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    set_up_admin(&inn, &mut other, "second@desk.example").await;
+    let library = desk.get("/admin/api/library").await.1;
+    assert_eq!(library["reported"].as_array().unwrap().len(), 2);
+    assert_eq!(library["highest_level"], "edge");
+    let mut decide = async |path: &str, body: Value| -> (u16, Value) {
+        desk.post(&format!("/admin/api/{path}"), body).await
+    };
+    let id = |item: &Value| json!({ "id": item["id"] });
+    let read = decide("library/item", id(&kept)).await;
+    assert_eq!(read.1["story"]["body"]["character"]["name"], "Mirelle");
+    assert_eq!(read.1["pictures"], json!([used]));
+
+    let raise = |level: &str| {
+        let correction = json!({ "id": kept["id"], "level": level, "themes": ["duel"] });
+        json!({ "revision": 1, "correction": correction })
+    };
+    // Its creator may have changed it since the admin read it.
+    let mut newer = raise("nsfw");
+    newer["revision"] = 2.into();
+    assert_eq!(decide("library/correct", newer).await.0, 409);
+    let as_read = |revision: u32| json!({ "id": kept["id"], "revision": revision });
+    assert_eq!(decide("library/dismiss", as_read(2)).await.0, 409);
+    assert_eq!(decide("library/correct", raise("nsfw")).await.0, 204);
+    assert_eq!(decide("library/dismiss", as_read(1)).await.0, 204);
+    let highest = json!({ "level": "nsfw" });
+    assert_eq!(decide("library/highest-level", highest).await.0, 204);
+    assert_eq!(decide("library/correct", raise("edge")).await.0, 403);
+    let copied = json!({ "id": gone["id"], "reason": "copied" });
+    let mut copied = json!({ "revision": 2, "report": copied });
+    assert_eq!(decide("library/take-down", copied.clone()).await.0, 409);
+    copied["revision"] = 1.into();
+    assert_eq!(decide("library/take-down", copied.clone()).await.0, 204);
+    assert_eq!(decide("library/take-down", copied).await.0, 404);
+    let stop = json!({ "id": wren_id, "from": "publishing", "stopped": true });
+    assert_eq!(decide("users/stop", stop).await.0, 204);
+
+    let library = desk.get("/admin/api/library").await.1;
+    assert_eq!(library["reported"], json!([]));
+    assert_eq!(library["highest_level"], "nsfw");
+    assert_eq!(
+        desk.get("/admin/api/users").await.1[0]["stopped_publishing"],
+        true
+    );
+    let mine = wren.get("/api/library/mine").await.1;
+    assert_eq!(
+        (&mine["stopped"], &mine["highest_level"]),
+        (&json!(true), &json!("nsfw"))
+    );
+    assert_eq!(mine["items"][0]["level"], "nsfw");
+    assert_eq!(mine["taken_down"][0]["reason"], "copied");
+
+    // A picture that nobody has published is its owner's alone.
+    for (picture, status) in [(&used, 200), (&unused, 404)] {
+        let body = json!({ "id": picture }).to_string().into_bytes();
+        let path = "/admin/api/library/picture";
+        assert_eq!(desk.send_bytes(Method::POST, path, body).await.0, status);
+    }
+    let account = other.get("/admin/api/auth/session").await.1;
+    let notices = account["notices"].as_array().unwrap().iter();
+    let told = notices.map(|n| n["kind"].as_str().unwrap());
+    let told: Vec<_> = told.filter(|kind| *kind != "setup_link_made").collect();
+    let expected = [
+        "item_corrected",
+        "report_closed",
+        "highest_level_changed",
+        "item_taken_down",
+        "user_stopped",
+    ];
+    assert_eq!(told, expected);
 }
