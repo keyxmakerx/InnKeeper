@@ -144,6 +144,45 @@ test("a story is shared, opened by one person, kept and reported", async ({ brow
   expect(server.reports).toEqual([link.split("=")[1]]);
 });
 
+test("what the assistant wrote after reading private things is read over first", async ({ browser }) => {
+  const page = await person(browser, pretend());
+  await button(page, "Write a story with the assistant").click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Snowed In at the Lantern");
+  await button(page, "Share privately").click();
+  await answer(page, "No").check();
+  await button(page, "See what they get").click();
+  const make = button(page, "Make the link");
+  const read = () => button(page, "I have read it, nothing private is in it");
+  await expect(read()).toHaveCount(2);
+  await expect(make).toBeDisabled();
+  await expectAccessible(page);
+  await picture(page, "share-drafted");
+  await read().first().click();
+  await expect(read()).toHaveCount(1);
+  // Not the lorebook: it need not be read if it stays behind.
+  await button(page, "Back").click();
+  await tick(page, /^The lorebook/).uncheck();
+  await button(page, "See what they get").click();
+  await expect(read()).toHaveCount(0);
+  await expect(make).toBeEnabled();
+  await button(page, "Back").click();
+  await button(page, "Cancel").click();
+
+  await page.goto("/#/collection");
+  await page.getByRole("radio", { name: "Lore" }).check();
+  await page.getByRole("combobox", { name: "Lorebook" }).selectOption({ index: 1 });
+  await button(page, "Open the lorebook").click();
+  await button(page, "Save as a file").click();
+  const save = button(page, "Save the file");
+  await expect(save).toBeDisabled();
+  await expectAccessible(page);
+  await read().click();
+  await expect(dialog(page)).toContainText("You have read all of it.");
+  const download = page.waitForEvent("download");
+  await save.click();
+  expect((await download).suggestedFilename()).toMatch(/\.json$/);
+});
+
 test("sexual content needs an age, which is then kept with the character", async ({ browser }) => {
   const server = pretend();
   const page = await person(browser, server);

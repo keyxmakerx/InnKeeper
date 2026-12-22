@@ -9,6 +9,10 @@ export type Book = { id: string, name: string, summary: string, picture: string 
  */
 look_back: number | null, 
 /**
+ * See [`Piece::drafted_from_private`].
+ */
+drafted_from_private: boolean, 
+/**
  * See [`Piece::kept`].
  */
 kept: Record<string, unknown>, };

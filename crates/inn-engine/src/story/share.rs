@@ -291,6 +291,7 @@ fn scene_of(story: &SavedRoleplay) -> Scene {
             accent: Accent::default(),
             blocks: Vec::new(),
         },
+        drafted_from_private: false,
     }
 }
 
@@ -1230,6 +1231,39 @@ mod tests {
         let kinds: Vec<_> = play.story.personas.iter().map(|one| one.kind).collect();
         assert_eq!(kinds, [PersonaKind::Persona, PersonaKind::Character]);
         play.story.check().unwrap();
+    }
+
+    #[test]
+    fn that_the_assistant_read_something_private_stays_behind() {
+        let all = ShareChoice {
+            note: true,
+            instructions: true,
+            ..ShareChoice::default()
+        };
+        let item = |example: &Example| {
+            let selection = Selection {
+                subject: Subject::Character(&example.cast[0]),
+                books: &[(&example.book, &example.lore)],
+                kinds: &[],
+                characters: &[],
+            };
+            share_item(selection, false).unwrap().share
+        };
+        let plain = example();
+        let mut marked = example();
+        marked.book.drafted_from_private = true;
+        let pieces = marked.cast.iter_mut().chain(&mut marked.personas);
+        for piece in pieces.chain(&mut marked.lore) {
+            piece.drafted_from_private = true;
+        }
+        for (plain, marked) in [
+            (make(&plain, all), make(&marked, all)),
+            (item(&plain), item(&marked)),
+        ] {
+            let marked = serde_json::to_string(&marked).unwrap();
+            assert_eq!(serde_json::to_string(&plain).unwrap(), marked);
+            assert!(!marked.contains("drafted_from_private"));
+        }
     }
 
     #[test]

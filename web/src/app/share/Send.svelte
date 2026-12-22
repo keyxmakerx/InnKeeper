@@ -11,6 +11,8 @@
   import type { Data } from "../data";
   import { type SealedShare, shareLink } from "../vault";
   import YesNo from "../characters/YesNo.svelte";
+  import Drafted from "../characters/Drafted.svelte";
+  import { type Marked, marked } from "../characters/drafted";
   import Shown from "../characters/Shown.svelte";
   import { type MadeShare, ShareApi } from "./api";
   import { around, placeAt } from "./contents";
@@ -145,6 +147,21 @@
         })
       : [],
   );
+
+  /** Written by the assistant after it read private things, and not read over yet. */
+  const unread = $derived.by(() => {
+    if (!all) return [];
+    const { what } = all;
+    const its = [...all.pieces, ...all.cast].map(
+      ({ piece, ...place }): Marked => ({ ...place, content: piece }),
+    );
+    for (const { book, pieces } of all.books) {
+      if (what !== "lorebook" && !books.includes(book.id)) continue;
+      its.push({ collection: "lorebook", parent: null, content: book });
+      for (const content of pieces) its.push({ collection: "lore", parent: book.id, content });
+    }
+    return marked(its);
+  });
 
   // The link
 
@@ -307,6 +324,7 @@
           <ul>{#each leftOut as one}<li><Shown text={one} /></li>{/each}</ul>
         </Notice>
       {/if}
+      <Drafted {data} {unread} onread={read} />
       <Contents share={packed.share} src={(number) => pictures?.get(number)} />
       <Notice title="Before you make the link">
         <ul>
@@ -345,7 +363,7 @@
       <Button look="main" {busy} disabled={!all} onclick={lookOver}>See what they get</Button>
     {:else if step === "look"}
       <Button disabled={busy} onclick={() => ((step = "choose"), (problem = ""))}>Back</Button>
-      <Button look="main" {busy} onclick={send}>Make the link</Button>
+      <Button look="main" {busy} disabled={unread.length > 0} onclick={send}>Make the link</Button>
     {:else}
       <Button icon={copied ? "done" : "copy"} onclick={copy}>{copied ? "Copied" : "Copy the link"}</Button>
       <Button look="main" onclick={close}>Done</Button>

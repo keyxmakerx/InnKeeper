@@ -462,6 +462,7 @@ export class StoryPage {
         creator: "",
         look_back: null,
         kept: {},
+        drafted_from_private: false,
       };
       entries.push(
         [book, { collection: "lorebook", parent: null, content }],

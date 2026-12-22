@@ -82,6 +82,7 @@ pub(crate) mod testing {
             voice: None,
             plan: None,
             kept: Private::default(),
+            drafted_from_private: false,
         }
     }
 

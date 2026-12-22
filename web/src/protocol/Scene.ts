@@ -20,4 +20,8 @@ sections: Array<Section>, cast: Array<CastMember>,
 /**
  * Lets cast members share settings, such as a model.
  */
-groups: Array<CastGroup>, books: Array<string>, narrator: Narrator, turns: Turns, openings: Array<SceneOpening>, page: Page<string>, };
+groups: Array<CastGroup>, books: Array<string>, narrator: Narrator, turns: Turns, openings: Array<SceneOpening>, page: Page<string>, 
+/**
+ * See [`Piece::drafted_from_private`].
+ */
+drafted_from_private: boolean, };

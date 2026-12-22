@@ -216,6 +216,7 @@ fn bare(piece: &Piece) -> Piece {
     let mut piece = piece.clone();
     piece.kept = Default::default();
     piece.picture = None;
+    piece.drafted_from_private = false;
     if let KindRef::Own(_) = piece.kind {
         piece.kind = KindRef::BuiltIn(BuiltInKind::Other);
     }

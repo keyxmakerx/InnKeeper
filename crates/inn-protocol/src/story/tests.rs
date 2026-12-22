@@ -84,6 +84,7 @@ fn piece() -> Piece {
             ..Plan::default()
         }),
         kept: Map::from_iter([("note".to_string(), json!("MARKER"))]).into(),
+        drafted_from_private: false,
     }
 }
 
@@ -135,6 +136,7 @@ fn scene() -> Scene {
                 },
             ],
         },
+        drafted_from_private: false,
     }
 }
 
@@ -324,6 +326,7 @@ fn debug_output_holds_nothing_private() {
         creator: text("MARKER"),
         look_back: None,
         kept: Map::from_iter([("note".to_string(), json!("MARKER"))]).into(),
+        drafted_from_private: false,
     };
     let printed = format!("{:?} {:?} {kind:?} {book:?}", piece(), scene());
     assert!(!printed.contains("MARKER"));
@@ -956,4 +959,16 @@ fn a_share_leaves_room_for_the_longest_name() {
         play.messages = vec![message; count];
     });
     assert!(matches!(many.check(), Err(StoryProblem::TooBig { .. })));
+}
+
+#[test]
+fn a_record_from_before_a_field_was_added_still_opens() {
+    let mut saved = json!(piece());
+    saved
+        .as_object_mut()
+        .unwrap()
+        .remove("drafted_from_private")
+        .unwrap();
+    let opened: Piece = serde_json::from_value(saved).unwrap();
+    assert!(!opened.drafted_from_private);
 }
