@@ -126,6 +126,7 @@
     <p role="status">Opening…</p>
   {:then}
     {#if !book}
+      <h1>A story with others</h1>
       {#if problem}<Notice look="problem">{problem}</Notice>
       {:else}<Notice title="This is not here">You are not in this story, or it was taken off your stories.</Notice>{/if}
       <div class="row"><Button look="main" href={address.start}>Your stories</Button></div>

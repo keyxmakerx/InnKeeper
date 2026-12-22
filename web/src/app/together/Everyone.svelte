@@ -35,7 +35,7 @@
 <Players label="Who plays" players={company.players}>
   {#snippet action(one)}
     {#if room.role === "host" && !one.self}
-      <Button small aria-label="Take {one.name} out" onclick={() => ((problem = ""), (taking = one))}>Take out</Button>
+      <Button small aria-label="Take out: {one.name}" onclick={() => ((problem = ""), (taking = one))}>Take out</Button>
     {/if}
   {/snippet}
 </Players>

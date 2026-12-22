@@ -20,20 +20,24 @@
   let knocks = $state.raw<Knock[]>([]);
   /** The player who has told the host the same code. */
   let same = $state<string>();
-  let since = $state<Since>("from here on");
+  /** The host has picked "Everything" when they opened it. */
+  const isAll = untrack(() => room.book.now.from === null);
   let soFar = $state(untrack(() => room.book.now.so_far));
   let busy = $state(false);
   let problem = $state("");
 
-  /** Nobody else is in it yet, so all of it is still with the host. */
-  const isFirst = $derived.by(() => {
-    void room.table.people;
-    return room.shared.messages().length === 0;
-  });
+  /** Nobody else has been in it yet, so nobody has read any of it. */
+  let isFirst = $state(untrack(() => room.book.now.people.length === 0));
+  let since = $state<Since>(untrack(() => (isFirst && isAll ? "from the beginning" : "from here on")));
 
   async function look() {
     try {
-      knocks = await room.desk.knocks();
+      const now = await room.desk.knocks();
+      // It stands at the top of the page, which may be out of sight.
+      for (const { name, member } of now) {
+        if (!knocks.some((one) => one.member.player === member.player)) toast(`${name} asks to join`);
+      }
+      knocks = now;
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
     }
@@ -72,6 +76,8 @@
   }
   async function done() {
     same = undefined;
+    isFirst = room.book.now.people.length === 0;
+    since = "from here on";
     await look();
     busy = false;
     onchange();
@@ -98,12 +104,12 @@
         label="What do they see of the past?"
         options={[
           { value: "from here on", label: "From here on" },
-          { value: "from the beginning", label: isFirst ? "Since you opened it" : "Since the beginning" },
+          { value: "from the beginning", label: isAll ? "Everything" : "Since you opened it" },
         ]}
         bind:value={since}
       />
       {#if since === "from the beginning"}
-        <p class="mut">They can read all that the others can read, from the start of what you share.</p>
+        <p class="mut">They can read all that you share of this story, from its start.</p>
       {:else if isFirst}
         <TextArea
           label="What happened so far"

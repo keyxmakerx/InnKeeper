@@ -8,7 +8,7 @@
   import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
-  import { isInvited, putInviteAside } from "../together/link.svelte";
+  import { invited, isInvited, putInviteAside } from "../together/link.svelte";
   import { address, screenAt } from "./address";
   import Changed from "./clash/Changed.svelte";
   import { Conflicts } from "./clash/conflicts.svelte";
@@ -175,7 +175,7 @@
       <p class={{ unseen: !slow }} role="status">Opening your stories…</p>
       {#if slow}<div><Button icon="leave" onclick={signOut}>Sign out</Button></div>{/if}
     </div>
-  {:else if asked && Invited}<Invited {...inside} />
+  {:else if asked && Invited}{#key invited.link}<Invited {...inside} />{/key}
   {:else if arrived && Followed}<Followed {...inside} />
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />

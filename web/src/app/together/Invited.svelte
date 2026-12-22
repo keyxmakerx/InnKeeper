@@ -99,7 +99,8 @@
 </script>
 
 {#snippet broken(text: string)}
-  <Notice look="warning" title="This invite does not open">{text}</Notice>
+  <h1>This invite does not open</h1>
+  <Notice look="warning">{text}</Notice>
   <div class="row"><Button look="main" onclick={putInviteAside}>Close</Button></div>
 {/snippet}
 
@@ -108,6 +109,7 @@
     {@render broken("A part of the link is missing. Copy the whole link and open it again.")}
   {:else}
     {#await open()}
+      <h1>Invited to play</h1>
       <p role="status">Opening the invite…</p>
     {:then}
       {#if invite}
