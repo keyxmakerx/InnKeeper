@@ -140,6 +140,8 @@ function passes(place: Spot, a: Spot, b: Spot): number {
  * `moved` holds those that the person put somewhere themselves.
  */
 export function layOut(ids: readonly string[], ways: readonly Way[], moved: Readonly<Record<string, Spot>> = {}): Map<string, Spot> {
+  // A stored map says where everything stands, and there is nothing to work out.
+  if (ids.every((id) => Object.hasOwn(moved, id))) return new Map(ids.map((id) => [id, moved[id]!]));
   const spots = new Map<string, Spot>();
   // Laid out as if nothing had been moved, so that moving one never shifts another.
   const lines: [Spot, Spot][] = [];

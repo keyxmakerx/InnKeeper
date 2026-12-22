@@ -109,15 +109,31 @@
   /** A mark under the finger, before it is let go. */
   let held = $state.raw<{ id: string; spot: Spot; corner?: boolean }>();
   let seenOnce = false;
+  /** Whether the page has been shown once. Many things come only after that, or a slow phone shows nothing for a second. */
+  let settled = $state(false);
+  onMount(() => {
+    let after: ReturnType<typeof setTimeout>;
+    const frame = requestAnimationFrame(() => (after = setTimeout(() => (settled = true))));
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(after);
+    };
+  });
 
   const solid = $derived(look === "solid" && !flatOnly);
   const picture = $derived(look === "picture" ? src : undefined);
   const camera = $derived<Camera>({ middle, scale, turn, width, height });
+  // The drawing under the marks is made for a point close to the middle, and slides from there. Making it again for every
+  // small movement of a finger is too much for an older phone.
+  const slide = 150;
+  const fromX = $derived((Math.round((middle.x * scale) / slide) * slide) / scale);
+  const fromY = $derived((Math.round((middle.y * scale) / slide) * slide) / scale);
+  const drawn = (spot: Spot): Spot => ({ x: (spot.x - fromX) * scale + width / 2, y: (spot.y - fromY) * scale + height / 2 });
   /** Those in sight, the nearest last. Far out, only some of what brushes laid. */
   const visible = $derived.by(() => {
-    if (solid) return [];
-    const beyond = 60;
-    const seen = things.filter((one) => { const { x, y } = px(one); return x > -beyond && x < width + beyond && y > -beyond && y < height + beyond; });
+    if (solid || (!settled && things.length > 200)) return [];
+    const beyond = 60 + slide / 2;
+    const seen = things.filter((one) => { const { x, y } = drawn(one); return x > -beyond && x < width + beyond && y > -beyond && y < height + beyond; });
     const laid = seen.filter((one) => one.sown).length;
     const every = Math.ceil(laid / 260);
     return seen.filter((one, index) => !one.sown || index % every === 0).sort((a, b) => a.y - b.y);
@@ -126,6 +142,15 @@
   const grounded = $derived.by(() => {
     const every = Math.ceil(visible.filter((one) => one.sown).length / 40);
     return visible.filter((one, index) => one.kind !== "exit" && (!one.sown || index % every === 0));
+  });
+  /** Of a large map only the places in sight and close to it, or an older phone could not move it. The list has them all. */
+  const marks = $derived.by(() => {
+    if (around.length <= 60) return around;
+    const beyond = 160;
+    return around.filter((one) => {
+      const { x, y } = px(spots.get(one.id)!);
+      return one.id === open || one.id === picked || one.id === held?.id || (x > -beyond && x < width + beyond && y > -beyond && y < height + beyond);
+    });
   });
   const self = $derived(people.find((one) => one.self));
   const known = $derived(rooms.map((one): Room => {
@@ -192,11 +217,11 @@
   }));
   const roads = $derived(legs.map(({ from, to, bend, line }) => {
     if (line) return lineOf(line);
-    const [p, q] = [px(from), px(to)];
+    const [p, q] = [drawn(from), drawn(to)];
     return `M${p.x} ${p.y}Q${(p.x + q.x) / 2 + (q.y - p.y) * bend} ${(p.y + q.y) / 2 - (q.x - p.x) * bend} ${q.x} ${q.y}`;
   }));
-  const lineOf = (line: readonly Spot[]) => line.map((spot, index) => { const { x, y } = px(spot); return `${index ? "L" : "M"}${x} ${y}`; }).join("") + (line.length === 1 ? "h.1" : "");
-  const land = $derived([...spots.values()].map((spot) => px(spot)));
+  const lineOf = (line: readonly Spot[]) => line.map((spot, index) => { const { x, y } = drawn(spot); return `${index ? "L" : "M"}${x} ${y}`; }).join("") + (line.length === 1 ? "h.1" : "");
+  const land = $derived([...spots.values()].map((spot) => drawn(spot)));
 
   // Walking. The engine says how far somebody is, and here they glide on to it.
   type Gait = { from: string; to: string; done: number; path?: readonly Step[] };
@@ -309,7 +334,9 @@
         rich,
         theme: paint,
         proposed,
-        ...(indoors ? { rooms: here.filter((one) => !one.ground), stairs: steps.map((one) => ({ ...one, up: leads(one).up })), below: neighbour(-1) } : {}),
+        rooms: here,
+        stairs: steps.map((one) => ({ ...one, up: leads(one).up })),
+        below: neighbour(-1),
       },
       dark,
     );
@@ -588,7 +615,7 @@
 {/snippet}
 
 {#snippet own(place: MapPlace)}
-  {#if place.map}<span class="own"><Icon name="map" size={14} />{place.map.inside || ""}</span>{/if}
+  {#if place.map}<span class="own" aria-hidden="true"><Icon name="map" size={14} />{place.map.inside || ""}</span>{/if}
 {/snippet}
 
 {#if list}
@@ -645,7 +672,7 @@
         {/if}
         {#if look === "solid" && !flatOnly}<canvas bind:this={canvas} aria-hidden="true"></canvas>
         {:else}
-          <svg aria-hidden="true">
+          <svg aria-hidden="true" style:transform="translate({(fromX - middle.x) * scale}px, {(fromY - middle.y) * scale}px)">
             {#if !picture}{#if !indoors}
               <!-- What the persona knows is one piece of land. It grows with the story. -->
               {#each ["mist", "shore", "land"] as layer (layer)}
@@ -654,14 +681,14 @@
                   {#each here.filter((one) => one.ground && one.ground !== "colour") as one (one.id)}<path class={{ whole: one.line === undefined }} d={outlines(one).map((edge) => lineOf(edge) + (one.line === undefined ? "z" : "")).join("")} style:stroke-width="{(one.line ?? 0.1) * scale + (layer === 'land' ? 0 : 26)}px" />{/each}
                   {#each roads as road, index (index)}<path d={road} />{/each}
                   {#each land as { x, y }, index (index)}<ellipse cx={x} cy={y + 6} rx={Math.max(scale * 0.62, 66)} ry={Math.max(scale * 0.5, 56)} />{/each}
-                  {#each grounded as one (one.id)}<circle cx={px(one).x} cy={px(one).y} r={scale * 0.42} />{/each}
+                  {#each grounded as one (one.id)}<circle cx={drawn(one).x} cy={drawn(one).y} r={scale * 0.42} />{/each}
                 </g>
               {/each}
               {/if}
-              {#if here.length || indoors}<Rooms rooms={here} below={neighbour(-1)} {px} {scale} {proposed} picked={chosen?.room?.id} />{/if}
+              {#if here.length || indoors}<Rooms rooms={here} below={neighbour(-1)} px={drawn} {scale} {proposed} picked={chosen?.room?.id} />{/if}
               <g class="painted">{#each painted as one (one.id)}<path d={lineOf(one.line)} style:stroke={paintOf(one)} stroke-width={one.wide * scale} />{/each}</g>
               {#each visible as one (one.id)}
-                <g class={["thing", proposed[one.id]]} transform="translate({px(one).x} {px(one).y}) scale({Math.max(0.6, scale / 118) * (one.size ?? 1)})"><MapThing {...one} tree={paint.tree} house={paint.house} /></g>
+                <g class={["thing", proposed[one.id]]} transform="translate({drawn(one).x} {drawn(one).y}) scale({Math.max(0.6, scale / 118) * (one.size ?? 1)})"><MapThing {...one} tree={paint.tree} house={paint.house} /></g>
               {/each}
             {/if}
             <g class="ways">{#each roads as road, index (index)}<path d={road} />{/each}</g>
@@ -706,7 +733,7 @@
           <button type="button" class={["pin", { picked: picked === one.id }, proposed[one.id]]} data-mark={one.id} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="Your mark{one.note ? `: ${one.note}` : ''}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)}><Icon name={one.icon} size={16} /></button>
         {:else}<span class="pin" role="img" aria-label="Your mark{one.note ? `: ${one.note}` : ''}" title={one.note} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px"><Icon name={one.icon} size={16} /></span>{/if}
       {/each}
-      {#each around as place (place.id)}
+      {#each marks as place (place.id)}
         {const spot = $derived(spots.get(place.id)!)}
         {const room = $derived(here.find((one) => one.place === place.id))}
         {const low = $derived(px(room ? labelAt(room) : spot, high(spot)))}
@@ -723,21 +750,20 @@
           style:--rise="{solid ? low.y - px(spot, indoors ? high(spot) + 0.3 : place.loose || !place.building || place.building === "open" ? 0.2 : place.building === "tower" ? 0.86 : 0.5).y : 0}px"
           aria-expanded={editing ? undefined : place.id === open}
           aria-pressed={editing ? picked === place.id : undefined}
-          aria-label="{place.name}{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ''}"
           onclick={() => pick(place.id)}
           onkeydown={(event) => nudge(event, place.id, spot)}
           onfocus={(event) => reached(event, spot)}
         >
           {#if solid}
-            <span class="name">{place.name}{@render own(place)}</span>
+            <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
             <span class="room"></span>
           {:else}
             {#if !indoors}<span class="sign">
               {#if place.src}<img src={place.src} alt="" draggable="false" />{:else}<Icon name={place.icon ?? "place"} size={22} />{/if}
             </span>{/if}
-            <span class="name">{place.name}{@render own(place)}</span>
+            <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
           {/if}
-          {#if crowd.length}<span class="crowd">{@render faces(crowd)}</span>{/if}
+          {#if crowd.length}<span class="crowd" aria-hidden="true">{@render faces(crowd)}</span>{/if}
         </button>
       {/each}
       <!-- The places say in words who is on the way. -->
@@ -843,6 +869,10 @@
     height: auto;
     mask-image: linear-gradient(#0000, #000 12%, #000 88%, #0000), linear-gradient(90deg, #0000, #000 9%, #000 91%, #0000);
     mask-composite: intersect;
+  }
+  .earth > svg {
+    overflow: visible;
+    will-change: transform;
   }
   .earth > svg path {
     stroke-linecap: round;

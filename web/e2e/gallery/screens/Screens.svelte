@@ -31,6 +31,7 @@
   import painted from "./art/map.webp";
   import Share from "./Share.svelte";
   import Together from "./Together.svelte";
+  import Uses from "./Uses.svelte";
 
   /** Only the newest ones. */
   let { fresh = false }: { fresh?: boolean } = $props();
@@ -59,6 +60,7 @@
     { id: "join", title: "Being invited", about: "What you agree to, whom you bring, and the code you compare.", at: "stories", src: things[14]!.src! },
     { id: "together", title: "Playing together", about: "Who is here, who is writing. Tap the people at the top.", at: "stories", src: faces.tam.src, tall: true, full: true },
     { id: "together-covered", title: "A scene you weren’t in", about: "Covered for the suspense. A tap opens it.", at: "stories", src: faces.ivo.src, tall: true, full: true },
+    { id: "together-apart", title: "When the group splits up", about: "Juno took everybody along. Tap “Stay here” and see what happens.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-away", title: "When the host is away", about: "You can go on writing. The characters wait.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-left", title: "After somebody has left", about: "Writing opens again once the host is back.", at: "stories", src: faces.tamsin.src, tall: true, full: true },
     { id: "together-asks", title: "When the host picks another AI", about: "It reads nothing of the story until everybody said yes.", at: "stories", src: faces.maren.src, tall: true, full: true },
@@ -66,6 +68,7 @@
     { id: "ended", title: "The end of a shared story", about: "Everyone can keep a copy of what they could read.", at: "stories", src: things[3]!.src! },
   ];
   const older: Screen[] = [
+    { id: "uses", title: "How much of an AI service is used", about: "One line for each. A tap shows the rest.", at: "settings", src: things[12]!.src! },
     { id: "library", title: "The library", about: "Browse and search what others published, and choose what you want to see.", at: "library", src: things[5]!.src! },
     { id: "item-circus", title: "One thing in it", about: "What it is, who is in it, making it yours, updates and reports.", at: "library", src: things[0]!.src! },
     { id: "gate-manor", title: "Something you chose not to see", about: "What a link to it shows first.", at: "library", src: things[9]!.src! },
@@ -83,7 +86,7 @@
     { id: "clothes", title: "Clothes on a character’s page", about: "Outfits by name, and how someone begins a new story.", at: "people", src: faces.wren.src, tall: true },
   ];
   const all = $derived(fresh ? newest : [...newest, ...older]);
-  const simple: Record<string, Component> = { "map-shapes": Shapes, invite: Invite, join: Join, ended: Ended, moving: Moving, library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes };
+  const simple: Record<string, Component> = { "map-shapes": Shapes, invite: Invite, join: Join, ended: Ended, moving: Moving, library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes, uses: Uses };
 
   const read = () => decodeURIComponent(location.hash.slice(1)) || "list";
   let page = $state(read());
@@ -91,13 +94,13 @@
   let helping = $state(false);
   const item = $derived(things.find((one) => page === `item-${one.id}` || page === `gate-${one.id}`));
   const at = $derived(all.findIndex((one) => one.id === page || (one.id.startsWith("item") && item)));
-  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page === "map-shapes" || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
+  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page.startsWith("map-usual") || page === "map-shapes" || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
   const Shown = $derived(simple[page]);
   const full = $derived(page === "personas" || !!now?.full);
   const map = $derived(({
     "map-picture": { look: "picture" }, "map-drawn": { look: "drawn" }, "map-solid": { look: "solid" }, "map-everyone": { look: "drawn", everyone: true },
     "map-change": { look: "drawn", editing: true }, "map-paint": { look: "drawn", editing: true, painting: true }, "map-floors": { look: "drawn", on: "school" }, "map-floors-solid": { look: "solid", on: "school" }, "map-floors-change": { look: "drawn", on: "school", editing: true },
-    "map-world": { look: "drawn", on: "world" }, "map-desert": { look: "drawn", theme: "desert" }, "map-city": { look: "solid", theme: "city" }, "map-big": { look: "solid", large: "big" }, "map-laid": { look: "solid", large: "laid" }, "map-laid-flat": { look: "drawn", large: "laid" },
+    "map-world": { look: "drawn", on: "world" }, "map-desert": { look: "drawn", theme: "desert" }, "map-city": { look: "solid", theme: "city" }, "map-usual": { look: "solid", large: "usual" }, "map-usual-flat": { look: "drawn", large: "usual" }, "map-big": { look: "solid", large: "big" }, "map-laid": { look: "solid", large: "laid" }, "map-laid-flat": { look: "drawn", large: "laid" },
   } as const)[page]);
   const together = $derived(page.startsWith("together") ? ((page.slice(9) || "here") as "here") : undefined);
 </script>

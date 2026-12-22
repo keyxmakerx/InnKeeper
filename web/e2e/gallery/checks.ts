@@ -16,8 +16,8 @@ export async function open(page: Page, path = "/"): Promise<string[]> {
 }
 
 export async function expectAccessible(page: Page) {
-  // Colours are only measured once nothing is fading in.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  // Colours are only measured once nothing is fading in. What moves for ever, like "is writing", is not waited for.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`)).toEqual([]);
 }

@@ -126,6 +126,19 @@ gallery, or `/?screens#memory` for one of them.
 | `AsksYou` | A character spoke to another one of yours |
 | `WillBeSent` | What the AI gets with the next reply, what was left out and why |
 
+**The map, and playing together**
+
+| Part | For |
+|---|---|
+| `GroundMap` | A stored map, given as the engine keeps it. `ground.ts` turns it into what `StoryMap` wants |
+| `StoryMap` | The map itself: drawn, in 3D, over a picture, or as a list. Everything on it is a button, and the arrow keys move what is picked. Only the places in sight are in the page once there are more than 60 |
+| `solid.ts` | The three dimensions, without a library: equal things in one draw call, nothing drawn while nothing moves, and it comes back when the device took the drawing away |
+| `map-things.ts`, `map-themes.ts`, `MapThing` | What things are made of, for the drawn map and for 3D alike, and the colours of each theme |
+| `GoingTo`, `Here`, `Lift` | Going somewhere with the next message and who comes along, what is near, and the floors of a building |
+| `Covered` | What one's persona did not see. `count` for several messages in a row, which then say neither where nor who |
+| `Players`, `PlayedBy`, `HereNow` | Who plays whom in a shared story, and who is here or writing |
+| `Usage` | How much of an AI service is used, on one line that unfolds. What a service does not say is never shown as unused |
+
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests
 check for contrast, labels and keyboard use in light and dark, on a computer and
 a phone.

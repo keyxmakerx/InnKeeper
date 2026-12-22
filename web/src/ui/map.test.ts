@@ -42,3 +42,8 @@ test("what is only said is never told as seen", () => {
   expect(whereabouts({ ...ivo, seen: "Day 2, dusk" })).toBe("last seen here, Day 2, dusk");
   expect(whereabouts({ ...ivo, seen: "Day 2, dusk", said: true })).toBe("said to be here");
 });
+
+test("a map that says where everything stands is taken as it is", () => {
+  const moved = Object.fromEntries(ids.map((id, index) => [id, { x: index, y: -index }]));
+  expect([...layOut(ids, ways, moved)]).toEqual(Object.entries(moved));
+});
