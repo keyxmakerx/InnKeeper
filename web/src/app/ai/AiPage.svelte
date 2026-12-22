@@ -2,6 +2,7 @@
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Select from "../../ui/Select.svelte";
+  import HowItWrites from "./HowItWrites.svelte";
   import type { Models, MyService } from "./mine.svelte";
   import type { ModelInfo } from "./own";
   import { explain } from "./problem";
@@ -13,6 +14,8 @@
   const DOES = { chat: "", decisions: ", only directs scenes", pictures: ", makes pictures" };
 
   let adding = $state(false);
+  /** The offered model whose settings are open. */
+  let setting = $state<string>();
   let added = $state.raw<{ id: string; seen: ModelInfo[] }>();
 
   // A model's name can hold anything, so its place in the list is the value.
@@ -78,6 +81,8 @@
           added = undefined;
         }}
         onremove={() => models.remove(service.id)}
+        tuning={(model) => models.tuningOf({ service: { own: service.id }, model })}
+        ontune={(model, tuning) => models.tune({ service: { own: service.id }, model }, tuning)}
       />
     {/each}
     {#if adding}
@@ -116,11 +121,32 @@
       </p>
       <ul>
         {#each models.offered as model (model.id)}
+          {const ref = $derived({ service: { global: model.reader }, model: model.id })}
           <li>
             <strong>{model.name}</strong>
             <span class="quiet">
               {model.service_name}{DOES[model.purpose]}{model.local ? ", run by whoever runs this server" : ""}
             </span>
+            {#if model.purpose === "chat"}
+              <Button
+                small
+                aria-label="How it writes: {model.name}"
+                aria-expanded={setting === model.id}
+                onclick={() => (setting = setting === model.id ? undefined : model.id)}
+              >
+                How it writes
+              </Button>
+              {#if setting === model.id}
+                <div class="setup">
+                  <HowItWrites
+                    target={{ global: model }}
+                    context={model.context_tokens}
+                    tuning={models.tuningOf(ref)}
+                    onchange={(tuning) => models.tune(ref, tuning)}
+                  />
+                </div>
+              {/if}
+            {/if}
           </li>
         {/each}
       </ul>
@@ -157,6 +183,10 @@
   }
   .quiet {
     color: var(--mut);
+  }
+  .setup {
+    flex-basis: 100%;
+    padding: 8px 0 12px;
   }
   li {
     display: flex;
