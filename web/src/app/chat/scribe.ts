@@ -1,7 +1,8 @@
-import { askAboutLore, loreSince } from "../../engine/own";
+import { askAboutLore, askForShort, loreSince, readShort } from "../../engine/own";
 import type { LorePair } from "../../engine/types/LorePair";
 import type { NewFact } from "../../engine/types/NewFact";
 import type { PairAnswer } from "../../engine/types/PairAnswer";
+import type { ShortQuestion } from "../../engine/types/ShortQuestion";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import { storyOf } from "./scene";
 import type { Story } from "./story.svelte";
@@ -55,4 +56,29 @@ export async function bringLoreUpToDate(
   });
   // Each is a change of its own. One that does not fit stops no other.
   for (const version of versions) await story.writeOwn([version]).catch(() => {});
+}
+
+/** What a model could not shorten while the story is open, so that it is not paid twice. */
+export type NotShorter = Set<string>;
+
+/**
+ * Has one long text of this story shortened, so that every reply after it is sent less.
+ * `write` asks the model that also writes memories, and answers null if there is none or
+ * it did not answer. Call it when nothing else waits: at most one request.
+ */
+export async function shortenOne(
+  story: Story,
+  failed: NotShorter,
+  write: (asked: ShortQuestion) => Promise<string | null>,
+): Promise<void> {
+  const moment = story.moment(story.saved?.newest ?? null);
+  const asked = moment && askForShort(storyOf(moment, 0), [...story.own]);
+  if (!asked || failed.has(asked.text)) return;
+  const written = await write(asked);
+  const now = story.moment(story.saved?.newest ?? null);
+  if (written === null || !now) return;
+  const [id, change] = [crypto.randomUUID(), crypto.randomUUID()];
+  const short = readShort(storyOf(now, 0), asked, written, id, change, Date.now());
+  if (short) await story.writeOwn([short]).catch(() => failed.add(asked.text));
+  else failed.add(asked.text);
 }

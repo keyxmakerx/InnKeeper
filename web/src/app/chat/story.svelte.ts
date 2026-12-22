@@ -802,8 +802,8 @@ export class Story {
     const { saved } = this;
     if (!saved) return undefined;
     const { messages } = this.tree.branch(newest);
-    const { roleplay, pieces, books, same } = storyHere(onStage(saved, present), messages, this.sources);
-    return { roleplay, branch: this.asHere(messages, same), pieces, books, same };
+    const { roleplay, pieces, books, same, short } = storyHere(onStage(saved, present), messages, this.sources);
+    return { roleplay, branch: this.asHere(messages, same), pieces, books, same, short };
   }
 
   /** Makes `newest` the last message on screen. What came after it is kept as

@@ -72,7 +72,8 @@ pub struct PiecesHere {
 }
 
 /// What an AI can be sent in place of a section when room is tight.
-#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct ShortHere {
     pub piece: Uuid,

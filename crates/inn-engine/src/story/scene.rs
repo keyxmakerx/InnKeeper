@@ -15,6 +15,8 @@ use uuid::Uuid;
 use super::about::{About, Open, about};
 use super::apart::as_seen;
 use super::near::{Now, OLDER, that_fit};
+use super::own::ShortHere;
+use super::shorter::in_short;
 use super::together::open_messages;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
@@ -60,6 +62,11 @@ pub struct Story {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub chosen: Option<ChosenLore>,
+    /// Shorter texts for some sections, from [`super::pieces_here`]. An AI is sent them
+    /// in place of the long ones.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<ShortHere>>", optional)]
+    pub short: Vec<ShortHere>,
     /// Only with other people in the story: whom they have met, without those who
     /// are not shown yet. When one of them asks the AI beside the story something,
     /// it is told of nobody else.
@@ -98,6 +105,7 @@ private_debug!(Story, StoryBook, KeptBack);
 /// None if whom the user plays is missing.
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let story = &*as_seen(story, voice);
+    let story = &*in_short(story, voice);
     let story = &*with_plain_players(story);
     let saved = &story.roleplay;
     let find = |id: Uuid| story.characters.iter().find(|piece| piece.id == id);
@@ -1268,7 +1276,7 @@ const SHOWS_NOTICEABLY: &str = "This is one side of {{char}} among others. It co
 const SHOWS_STRONGLY: &str = "This is the first thing anybody notices about {{char}}. Show it clearly in nearly every reply, in what {{char}} says and does. With people {{char}} loves the softer side comes first, and only the edge of this is left.";
 
 /// The name that prompts use.
-fn called(piece: &Piece) -> &str {
+pub(super) fn called(piece: &Piece) -> &str {
     let called = piece.voice.as_ref().map(|voice| voice.called.expose());
     called
         .filter(|called| !called.trim().is_empty())

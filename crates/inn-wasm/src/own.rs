@@ -2,8 +2,8 @@
 //! and `web/src/engine/own.ts` gives them types.
 
 use inn_engine::story::{
-    add_own, ask_about_lore, edit_own, keep_originals, lore_since, messages_here, pieces_here,
-    print_of, print_of_text, settle_change, short_form,
+    add_own, ask_about_lore, ask_for_short, edit_own, keep_originals, lore_since, messages_here,
+    pieces_here, print_of, print_of_text, read_short, settle_change, short_form,
 };
 use inn_protocol::{OwnPiece, SavedMessage};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -91,5 +91,31 @@ pub fn since(story: &str, own: &str, asked: &str, answers: &str, writing: &str) 
         &asked,
         &answers,
         &read(writing)?,
+    ))
+}
+
+#[wasm_bindgen(js_name = askForShort)]
+pub fn for_short(story: &str, own: &str) -> Answer {
+    write(&ask_for_short(&read(story)?, &read::<Vec<_>>(own)?))
+}
+
+/// `now` is the time in milliseconds.
+#[wasm_bindgen(js_name = readShort)]
+pub fn take_short(
+    story: &str,
+    asked: &str,
+    answer: &str,
+    id: &str,
+    change: &str,
+    now: f64,
+) -> Answer {
+    let (story, asked) = (read(story)?, read(asked)?);
+    write(&read_short(
+        &story,
+        &asked,
+        answer,
+        read(id)?,
+        read(change)?,
+        now as u64,
     ))
 }

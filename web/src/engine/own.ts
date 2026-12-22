@@ -22,6 +22,7 @@ import type { OwnWrites } from "./types/OwnWrites";
 import type { PairAnswer } from "./types/PairAnswer";
 import type { PiecesHere } from "./types/PiecesHere";
 import type { Same } from "./types/Same";
+import type { ShortQuestion } from "./types/ShortQuestion";
 import type { Story } from "./types/Story";
 import type { TreeStep } from "./types/TreeStep";
 import type { WithOwn } from "./types/WithOwn";
@@ -112,3 +113,25 @@ export const loreSince = (
   answer(() =>
     core.loreSince(json(story), json(own), json(asked), json(answers), json(writing)),
   );
+
+/**
+ * The longest text in use that has no short form yet, to be asked of a model that writes.
+ * Null if there is none, or if the story has tidying switched off.
+ */
+export const askForShort = (story: Story, own: OwnPiece[]): ShortQuestion | null =>
+  answer(() => core.askForShort(json(story), json(own)));
+
+/**
+ * The short form to write, for `addOwn`. Null if the answer lost something or is no
+ * shorter: then do not ask for the same text again while the story is open. `id` and
+ * `change` are new ones, and `now` is in milliseconds.
+ */
+export const readShort = (
+  story: Story,
+  asked: ShortQuestion,
+  written: string,
+  id: string,
+  change: string,
+  now: number,
+): OwnPiece | null =>
+  answer(() => core.readShort(json(story), json(asked), written, json(id), json(change), now));

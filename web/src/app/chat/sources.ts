@@ -2,6 +2,7 @@ import { openOwn, piecesHere, stepOf } from "../../engine/own";
 import { openMessage } from "../../engine/saved";
 import type { Holding } from "../../engine/types/Holding";
 import type { Same } from "../../engine/types/Same";
+import type { ShortHere } from "../../engine/types/ShortHere";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Book } from "../../protocol/Book";
 import type { OwnPiece } from "../../protocol/OwnPiece";
@@ -49,6 +50,8 @@ export interface Here {
   books: readonly StoryBook[];
   same: readonly Same[];
   holding: readonly Holding[];
+  /** What an AI is sent in place of a long text. */
+  short: readonly ShortHere[];
 }
 
 /**
@@ -69,6 +72,7 @@ export function storyHere(
       pieces: new Map(characters.flatMap((one) => (people.has(one.id) ? [[one.id, one]] : []))),
       books: books.filter(({ book }) => shelf.has(book.id)),
       same: [],
+      short: [],
       holding: [],
     };
   }
@@ -79,8 +83,8 @@ export function storyHere(
     const other = pieces.get(is);
     if (other) pieces.set(piece, other);
   }
-  const { roleplay, same, holding } = here;
-  return { roleplay, pieces, books: here.books, same, holding };
+  const { roleplay, same, short, holding } = here;
+  return { roleplay, pieces, books: here.books, same, short, holding };
 }
 
 /** Loads them from the store. */

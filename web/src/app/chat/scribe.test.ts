@@ -4,7 +4,8 @@ import { beforeAll, expect, test } from "vitest";
 import type { LorePair } from "../../engine/types/LorePair";
 import type { ShownMemory } from "../../engine/types/ShownMemory";
 import { initSync } from "../../wasm/inn_wasm";
-import { bringLoreUpToDate, type Compared } from "./scribe";
+import { sceneOf } from "./scene";
+import { bringLoreUpToDate, type Compared, shortenOne } from "./scribe";
 import type { Story } from "./story.svelte";
 import { playInn } from "./testing";
 
@@ -61,4 +62,34 @@ test("a model that was not measured only suggests, and a no changes nothing", as
   expect(now()).toBe(was);
   await story.acceptOwn(story.own[0]!.change);
   expect(now()).toContain("Since then: ");
+});
+
+test("a long text is shortened once, and only the others are sent the short one", async () => {
+  const { story, who } = await playInn();
+  const long = `${"She walks along the river and looks at the water. ".repeat(60)}In 1743 she was a judge.`;
+  await story.changeHere(who.Marta.character, (now) => ({
+    ...now,
+    sections: [{ ...now.sections[0]!, title: "About", text: long, reader: "everyone", locked: false }],
+  }));
+  const failed = new Set<string>();
+  let asked = 0;
+  const write = (answer: string) => () => Promise.resolve(((asked += 1), answer));
+  await shortenOne(story, failed, write("She walks."));
+  await shortenOne(story, failed, write("She walks."));
+  expect([asked, failed.size]).toEqual([1, 1]);
+
+  failed.clear();
+  const short = `${"Walks by the river. ".repeat(30)}Was a judge in 1743.`;
+  await shortenOne(story, failed, write(short));
+  await shortenOne(story, failed, write(short));
+  expect(asked).toBe(2);
+  expect(story.pieces.get(who.Marta.character)!.sections[0]!.text).toBe(long);
+  const moment = story.moment(story.saved!.newest)!;
+  const told = (voice: (typeof who)["Marta"]) => JSON.stringify(sceneOf(moment, voice, 1));
+  expect(told(who.Pim)).toContain("Was a judge in 1743.");
+  expect(told(who.Pim)).not.toContain("looks at the water");
+  expect(told(who.Marta)).toContain("looks at the water");
+  await story.undoOwn(story.own.find(({ now }) => "short" in now)!.change);
+  await shortenOne(story, failed, write(short));
+  expect(asked).toBe(2);
 });

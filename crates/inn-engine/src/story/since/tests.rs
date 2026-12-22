@@ -226,7 +226,7 @@ fn it_waits_for_a_yes_unless_all_is_sure() {
     // While one waits, nothing else is suggested for the same piece.
     let waits = written(&asks, fallen(), &writing());
     let other = fact("The gorge at Hask has a new bridge of iron.", &[103]);
-    assert!(ask_about_lore(&asks, &waits, &[other.clone()]).is_empty());
+    assert!(ask_about_lore(&asks, &waits, std::slice::from_ref(&other)).is_empty());
     assert!(!ask_about_lore(&asks, &[], &[other]).is_empty());
 }
 
