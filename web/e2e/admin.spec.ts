@@ -530,8 +530,11 @@ test("an admin makes a backup, and a new server brings it back", async ({ page }
   }
 
   const days = page.getByLabel("Days to keep a copy");
+  // The switch may still say "Saved." for itself.
+  const kept = page.waitForResponse((one) => one.request().method() !== "GET" && one.ok());
   await days.fill("30");
   await days.press("Tab");
+  await kept;
   await expect(page.getByText("Saved.").first()).toBeVisible();
   await page.reload();
   await expect(days).toHaveValue("30");
