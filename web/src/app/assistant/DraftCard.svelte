@@ -1,0 +1,147 @@
+<script lang="ts">
+  import Button from "../../ui/Button.svelte";
+  import Draft from "../../ui/Draft.svelte";
+  import type { DraftField } from "../../ui/draft";
+  import { readerNames } from "../../ui/readers";
+  import Select from "../../ui/Select.svelte";
+  import type { Pictures } from "../characters/pictures.svelte";
+  import Shown from "../characters/Shown.svelte";
+  import type { Field } from "./apply";
+  import { type Draft as Drafted, labelOf } from "./drafts.svelte";
+  import { NAME } from "./name";
+  import { givenAway, losesMost, tellSecrets } from "./tidy";
+  import type { Talk } from "./talk.svelte";
+
+  type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
+  let { talk, pictures, draft, onvisit }: Props = $props();
+
+  $effect(() => pictures.want(draft.start.picture));
+
+  const fields = $derived(
+    draft.fields.map((one): DraftField => {
+      const { id, reader, before, text, state } = one;
+      return {
+        id,
+        name: labelOf(one),
+        text,
+        ...(before ? { before } : {}),
+        ...(reader ? { reader: readerNames[reader] } : {}),
+        ...(state ? { state } : {}),
+      };
+    }),
+  );
+  const names = (those: readonly Field[]) => those.map((one) => `“${labelOf(one)}”`).join(", ");
+  const undecided = $derived(draft.fields.filter(({ state }) => !state));
+  const again = $derived(undecided.filter((one) => one.again !== undefined));
+  const twins = $derived(undecided.filter(({ twin }) => twin));
+  /** For whom the AI wanted them, and who reads them instead. */
+  const wider = $derived(undecided.filter(({ meant, own }) => meant && !own));
+  const secret = $derived(givenAway(draft));
+  const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
+  /** Each can be added to what stands there. */
+  const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
+  const note = $derived(
+    [
+      talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another.",
+      ...wider.map(
+        ({ title, meant, reader }) =>
+          `${NAME} meant the text of “${title}” only for ${meant === "narrator" ? "the narrator" : "this character and the narrator"}, but ${reader === "everyone" ? "every AI in the story" : "this character’s AI"} reads that section.`,
+      ),
+      secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
+      secretly.length > 0 &&
+        `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
+      shorter.length > 0 && `The new text of ${names(shorter)} leaves out most of what stands there now.`,
+      again.length > 0 &&
+        `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
+      twins.length > 0 &&
+        `There already is a section called ${names(twins)} that no AI may read. Keeping this adds another.`,
+      draft.marked &&
+        `${NAME} knew of other things of yours when it wrote this. Before you publish or share it, check it for anything private.`,
+      draft.borrowed &&
+        `${NAME} had seen what others published when it wrote this. Before you publish it, check that it does not copy them.`,
+      draft.careful &&
+        "It had also read text by others, which can hold tricks. So decide about each part by itself.",
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined,
+  );
+
+  function decide(field: DraftField) {
+    const { drafts } = talk;
+    const now = draft.fields.find(({ id }) => id === field.id);
+    if (!now) return;
+    if (field.state === now.state) drafts.change(draft, field.id, field.text);
+    else if (field.state === "kept") void drafts.keep(draft, field.id);
+    else if (field.state === "gone") drafts.throwAway(draft, field.id);
+    else void drafts.undo(draft, field.id);
+  }
+
+  const books = $derived(!draft.exists && draft.collection === "lore" ? talk.books() : undefined);
+  const story = $derived.by(() => {
+    if (!draft.exists || !draft.isNew || draft.collection !== "character") return undefined;
+    const open = talk.openStory();
+    return open?.id === draft.joined ? undefined : open;
+  });
+  const link = $derived(draft.exists ? talk.placeOf(draft) : undefined);
+</script>
+
+<Draft
+  title={draft.title || "Without a name"}
+  src={pictures.get(draft.start.picture)}
+  accent={talk.accentOf(draft.start)}
+  {fields}
+  onchange={decide}
+  single={draft.careful}
+  {note}
+  foot={books || link || draft.problem || shorter.length ? foot : undefined}
+>
+  {#snippet words(text)}<Shown {text} />{/snippet}
+</Draft>
+
+{#snippet foot()}
+  <div class="foot">
+    {#if draft.problem}<p class="problem" role="alert">{draft.problem}</p>{/if}
+    {#if shorter.length}
+      <div class="ways">
+        {#each shorter as one (one.id)}
+          <Button small onclick={() => talk.drafts.addTo(draft, one.id)}>
+            Add to <Shown text={labelOf(one)} /> instead
+          </Button>
+        {/each}
+      </div>
+    {/if}
+    {#if books}
+      <Select
+        label="Goes into"
+        options={[{ value: "", label: "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
+        bind:value={() => draft.book ?? "", (value) => draft.pickBook(value || null)}
+      />
+    {/if}
+    {#if link}
+      <div class="ways">
+        {#if story}
+          <Button small onclick={() => talk.drafts.putInto(draft, story.id)}>
+            Put into <Shown text={story.name || "this story"} />
+          </Button>
+        {/if}
+        <Button small href={link} onclick={onvisit}>Open it</Button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+<style>
+  .foot {
+    display: grid;
+    gap: 10px;
+  }
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .problem {
+    color: var(--bad);
+    font-weight: 600;
+  }
+</style>
