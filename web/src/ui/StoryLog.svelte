@@ -6,6 +6,8 @@
     /** Oldest first. For another story or branch, wrap this in a `{#key}`. */
     items: readonly Item[];
     key: (item: Item) => string;
+    /** Goes there, once for each object it is given. */
+    at?: { key: string };
     row: Snippet<[Item, number]>;
     /** Above the oldest, such as what is kept as memory. */
     top?: Snippet;
@@ -13,7 +15,7 @@
     end?: Snippet;
   };
 
-  let { items, key, row, top, end }: Props = $props();
+  let { items, key, at, row, top, end }: Props = $props();
 
   // Only this many are on the page, however long the story is.
   const STEP = 30;
@@ -44,6 +46,25 @@
       else if (to === before && to - from < MOST) to = now;
     });
   });
+
+  $effect(() => {
+    const wanted = at;
+    if (wanted) untrack(() => void goTo(wanted.key));
+  });
+
+  async function goTo(wanted: string) {
+    const index = items.findIndex((item) => key(item) === wanted);
+    if (index < 0) return;
+    pinned = false;
+    moving = true;
+    from = Math.max(0, index - STEP);
+    to = Math.min(items.length, index + STEP);
+    await tick();
+    const found = inside.querySelectorAll<HTMLElement>(":scope > li")[index - from];
+    // Below the way back, which floats over the upper edge.
+    if (found) box.scrollTop += found.getBoundingClientRect().top - box.getBoundingClientRect().top - 70;
+    moving = false;
+  }
 
   function newest() {
     pinned = true;

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import SearchStories from "../search/SearchStories.svelte";
   import { address } from "./address";
   import { type Inside, screens } from "./screens";
 
@@ -45,7 +46,7 @@
     </Notice>
   {/if}
 
-  {#if Stories}<Stories {...inside} />{/if}
+  {#if Stories}<SearchStories data={inside.data}><Stories {...inside} /></SearchStories>{/if}
 
   {#if Examples}
     <section aria-labelledby="examples">
