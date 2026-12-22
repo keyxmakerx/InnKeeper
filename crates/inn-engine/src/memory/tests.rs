@@ -453,6 +453,30 @@ fn reads_when_a_round_is_full_or_messages_drop_out_of_the_prompt() {
 }
 
 #[test]
+fn what_came_from_a_file_is_read_only_once_the_user_says_so() {
+    let mut book = Book::default();
+    let chat = talk("a", 60);
+    let from = |book: &Book, begin: usize, long: usize, left_out: usize| {
+        let settings = Settings {
+            every: 10,
+            begin,
+            ..Settings::default()
+        };
+        let refs = refs(&chat[..long]);
+        let branch = Branch::new(&refs);
+        let view = book.view(&branch);
+        view.due(&settings, left_out, |at| chat[at].cue())
+    };
+    assert_eq!(from(&book, 30, 30, 25), None);
+    assert_eq!(from(&book, 30, 43, 30), None);
+    assert_eq!(from(&book, 30, 44, 30), Some(30..40));
+    read(&mut book, "r1", &chat[..40], 30, &answer(vec![]));
+    assert_eq!(from(&book, 30, 60, 0), Some(40..50));
+    // Now the old part too, from its beginning.
+    assert_eq!(from(&book, 0, 60, 0), Some(0..10));
+}
+
+#[test]
 fn an_edited_or_deleted_message_is_read_again_but_the_users_work_stays() {
     let mut book = Book::default();
     let chat = talk("a", 20);

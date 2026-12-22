@@ -4,7 +4,11 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import { AiError } from "./problem";
 
 /** What to say, without who says it. */
-export type Chat = Omit<ChatRequest, "model" | "reader">;
+export type Chat = Omit<ChatRequest, "model" | "reader"> & {
+  /** Work in the background, such as reading for the Ledger. The model is asked to
+   * think little, where that costs less than leaving it alone. */
+  isBackground?: boolean;
+};
 
 /**
  * The services that may read a roleplay, each as `readerOf` gives it. The user
