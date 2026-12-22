@@ -10,6 +10,7 @@ import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
 import type { Direction } from "./types/Direction";
 import type { DirectorQuestion } from "./types/DirectorQuestion";
+import type { BuiltInStart } from "./types/BuiltInStart";
 import type { Copied } from "./types/Copied";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
@@ -34,7 +35,10 @@ import type { TurnSettings } from "./types/TurnSettings";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
 import type { Tuning } from "../protocol/Tuning";
+import type { Book } from "../protocol/Book";
+import type { BuiltInKind } from "../protocol/BuiltInKind";
 import type { Kind } from "../protocol/Kind";
+import type { KindRef } from "../protocol/KindRef";
 import type { PublicStory } from "../protocol/PublicStory";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
@@ -317,6 +321,21 @@ export const fillPlaceholders = (text: string, char: string, user: string, chatS
   core.fillPlaceholders(text, char, user, chatSeed);
 
 export const estimateTokens = (text: string) => core.estimateTokens(text);
+
+/** Fills in what an older record leaves out. Throws `bad_input` for a newer one. */
+export const openPiece = (saved: unknown) => answer<Piece>(() => core.openPiece(json(saved)));
+export const openBook = (saved: unknown) => answer<Book>(() => core.openBook(json(saved)));
+export const openKind = (saved: unknown) => answer<Kind>(() => core.openKind(json(saved)));
+
+/** How a built-in kind looks and what a new piece of it starts with. */
+export const builtInKind = (kind: BuiltInKind) =>
+  answer<BuiltInStart>(() => core.builtInKind(json(kind)));
+
+/** A new piece without a name. `kinds` are the user's own. */
+export const newPiece = (kind: KindRef, kinds: readonly Kind[]) =>
+  answer<Piece>(() => core.newPiece(json(kind), json(kinds), () => crypto.randomUUID()));
+
+export const checkBook = (book: Book) => run(() => core.checkBook(json(book)));
 
 /** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
 export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));

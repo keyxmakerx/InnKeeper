@@ -3,6 +3,7 @@ import type { Account } from "../account";
 import Services from "../ai/Services.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
+import Write from "../characters/story/Write.svelte";
 
 /** What every screen gets. It is on the page only while the vault is open. */
 export interface Inside {
@@ -31,4 +32,4 @@ interface Screens {
   services?: Component<Inside>;
 }
 
-export const screens: Screens = { services: Services };
+export const screens: Screens = { services: Services, write: Write };

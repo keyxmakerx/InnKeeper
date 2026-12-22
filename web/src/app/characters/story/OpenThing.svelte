@@ -1,0 +1,243 @@
+<script lang="ts">
+  import type { Piece } from "../../../protocol/Piece";
+  import type { RoleplayMember } from "../../../protocol/RoleplayMember";
+  import Button from "../../../ui/Button.svelte";
+  import ImportancePicker from "../../../ui/ImportancePicker.svelte";
+  import LinkPicker, { type Linkable } from "../../../ui/LinkPicker.svelte";
+  import Notice from "../../../ui/Notice.svelte";
+  import OpenPiece from "../../../ui/OpenPiece.svelte";
+  import type { PieceLine } from "../../../ui/PieceList.svelte";
+  import PlanEditor from "../../../ui/PlanEditor.svelte";
+  import SectionEditor from "../../../ui/SectionEditor.svelte";
+  import Segments from "../../../ui/Segments.svelte";
+  import Slider from "../../../ui/Slider.svelte";
+  import SideBlock from "../../../ui/SideBlock.svelte";
+  import TextArea from "../../../ui/TextArea.svelte";
+  import TextField from "../../../ui/TextField.svelte";
+  import UndoButton from "../../../ui/UndoButton.svelte";
+  import UsageField from "../../../ui/UsageField.svelte";
+  import type { StoryPage } from "./page.svelte";
+  import {
+    adjust,
+    importanceIn,
+    partOf,
+    planValue,
+    putInGroup,
+    toPlan,
+    toSections,
+    toUsage,
+    usageIn,
+    usageValue,
+  } from "./values";
+  import { whyNot } from "./words";
+
+  type Props = {
+    page: StoryPage;
+    piece: Piece;
+    line: PieceLine;
+    /** Only for the cast. */
+    member?: RoleplayMember;
+    /** The user plays them, so the story decides nothing about them. */
+    persona?: boolean;
+    linkable: readonly Linkable[];
+    onpicture: (id: string) => void;
+    onvisit: (id: string) => void;
+    onopen: (id: string | undefined) => void;
+  };
+
+  let { page, piece, line, member, persona, linkable, onpicture, onvisit, onopen }: Props = $props();
+
+  const id = $derived(piece.id);
+  const story = $derived(page.story!);
+  const stories = $derived(page.storiesWith(id));
+  const own = $derived(member !== undefined && story.newest === null);
+  const plan = $derived(piece.plan && planValue(piece.plan));
+  const events = $derived(
+    page.lore.filter((one) => one.id !== id && partOf(one) === "events"),
+  );
+  const refused = $derived(page.refused.get(id));
+  const group = $derived(story.groups.find((one) => one.id === member?.group)?.name ?? "");
+
+  const edit = (where: string, part: Partial<Piece>, typing = false) =>
+    page.editPiece(id, `${id}/${where}`, part, typing);
+
+  function setMember(where: string, part: Partial<RoleplayMember>) {
+    const cast = story.cast.map((one) => (one.piece === id ? { ...one, ...part } : one));
+    page.edit(`${id}/${where}`, { cast });
+    // It may stand in another list now, which has to be unfolded.
+    onopen(id);
+  }
+</script>
+
+{#snippet back(at: string, what: string)}
+  <UndoButton at={`${id}/${at}`} last={page.changedAt} {what} onclick={() => page.undo()} />
+{/snippet}
+
+<OpenPiece
+  item={{ ...line, line: piece.summary }}
+  waiting={page.waiting(id)}
+  {stories}
+  onown={own ? () => onopen(page.ownCopy(id)) : undefined}
+  onname={(name) => edit("name", { name }, true)}
+  online={(summary) => edit("name", { summary }, true)}
+  ondone={() => onopen(undefined)}
+>
+  {#snippet undo()}{@render back("name", piece.name)}{@render back("own", "the separate copy")}{/snippet}
+  {#if refused}
+    <div class="gap"><Notice look="warning" title="Not saved">{whyNot(refused)}</Notice></div>
+  {/if}
+  {#if !own && stories > 1}
+    <div class="gap">
+      <Notice>Used in {stories} stories. Changes to the text, words and links show in all of them.</Notice>
+    </div>
+  {/if}
+  {#if plan && piece.plan}
+    {const before = $derived(piece.plan)}
+    <div class="gap">
+      <PlanEditor
+        value={plan}
+        {events}
+        onchange={(value, at, typing) => edit(at, { plan: toPlan(value, before) }, typing)}
+      >
+        {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
+      </PlanEditor>
+    </div>
+  {/if}
+  <SectionEditor
+    sections={piece.sections}
+    readers={member || persona ? undefined : ["everyone", "narrator", "nobody"]}
+    start={member || persona ? "character" : "everyone"}
+    onchange={(sections, at, typing) =>
+      edit(at, { sections: toSections(sections, piece.sections) }, typing)}
+  >
+    {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
+  </SectionEditor>
+  {#if member && piece.voice}
+    {const voice = $derived(piece.voice)}
+    <div class="lines">
+      <TextArea
+        label="Lines that show how they talk"
+        hint="Read by this character's AI, and by the narrator."
+        bind:value={
+          () => voice.examples, (examples) => edit("examples", { voice: { ...voice, examples } }, true)
+        }
+      />
+      {@render back("examples", "the lines")}
+    </div>
+  {/if}
+
+  {#snippet side()}
+    <SideBlock title="Picture">
+      {#snippet undo()}{@render back("picture", "the picture")}{/snippet}
+      <Button small icon="edit" onclick={() => onpicture(id)}>Choose a picture</Button>
+    </SideBlock>
+    {#if member}
+      <SideBlock title="Where they are">
+        {#snippet undo()}{@render back("place", "where they are")}{/snippet}
+        <Segments
+          label="Where they are"
+          options={[
+            { value: "stage", label: "In the scene" },
+            { value: "nearby", label: "Nearby" },
+            { value: "away", label: "Away" },
+          ]}
+          bind:value={() => member.place, (place) => setMember("place", { place })}
+        />
+      </SideBlock>
+      <SideBlock title="Group">
+        {#snippet undo()}{@render back("group", "the group")}{/snippet}
+        <TextField
+          label="Name of their group"
+          hint="Whoever is not in the scene is folded away under it."
+          autocomplete="off"
+          maxlength={200}
+          value={group}
+          onchange={(event: Event & { currentTarget: HTMLInputElement }) => {
+            page.edit(`${id}/group`, putInGroup(story, id, event.currentTarget.value));
+            onopen(id);
+          }}
+        />
+      </SideBlock>
+    {/if}
+    {#if member && piece.voice}
+      {const voice = $derived(piece.voice)}
+      <SideBlock title="How much they say">
+        {#snippet undo()}{@render back("voice", "how much they say")}{/snippet}
+        <Segments
+          label="How much they say"
+          options={[
+            { value: "few_words", label: "Few words" },
+            { value: "usual", label: "Usual" },
+            { value: "talkative", label: "A lot" },
+          ]}
+          bind:value={
+            () => voice.wordiness, (wordiness) => edit("voice", { voice: { ...voice, wordiness } })
+          }
+        />
+        <div class="slider">
+        <Slider
+          label="Speaks up unasked"
+          min={0}
+          max={100}
+          step={5}
+          format={(value) => `${value}%`}
+          bind:value={
+            () => voice.talkativeness,
+            (talkativeness) => edit("voice", { voice: { ...voice, talkativeness } }, true)
+          }
+        /></div>
+      </SideBlock>
+    {/if}
+    {#if !persona}
+      <SideBlock title="How important">
+        {#snippet undo()}{@render back("importance", "how important it is")}{/snippet}
+        <ImportancePicker
+          unseen
+          bind:value={
+            () => importanceIn(story, piece),
+            (importance) => page.edit(`${id}/importance`, adjust(story, id, { importance }))
+          }
+        />
+      </SideBlock>
+    {/if}
+    {#if !persona && !member && !plan}
+      <SideBlock title="Comes in">
+        {#snippet undo()}{@render back("usage", "when it comes in")}{/snippet}
+        <UsageField
+          value={usageValue(usageIn(story, piece))}
+          onchange={(value) => {
+            const usage = toUsage(value, usageIn(story, piece));
+            // The words are the piece's own, wherever it is used.
+            const words = { ...piece.usage.words, any: value.words };
+            const story_ = adjust(story, id, { usage });
+            page.editPiece(id, `${id}/usage`, { usage: { ...piece.usage, words } }, false, story_);
+          }}
+        />
+      </SideBlock>
+    {/if}
+    {#if !persona}
+      <SideBlock title="Goes with">
+        {#snippet undo()}{@render back("links", "what it goes with")}{/snippet}
+        <LinkPicker
+          label="Goes with"
+          unseen
+          options={linkable.filter((one) => one.id !== id)}
+          onopen={onvisit}
+          bind:chosen={() => piece.links, (links) => edit("links", { links })}
+        />
+      </SideBlock>
+    {/if}
+  {/snippet}
+</OpenPiece>
+
+<style>
+  .gap {
+    margin-bottom: 22px;
+  }
+  .lines {
+    margin-top: 22px;
+  }
+  .slider {
+    margin-top: 14px;
+  }
+</style>

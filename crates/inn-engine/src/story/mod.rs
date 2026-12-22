@@ -30,7 +30,7 @@ pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
 pub use events::{EventTurn, advance_events, event_states, remembered};
 pub use fits::{FitChoice, FitRequest, ask_what_fits, read_what_fits};
 pub use ids::renew_ids;
-pub use kinds::{BuiltInStart, built_in_kind};
+pub use kinds::{BuiltInStart, built_in_kind, new_piece};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
 pub use scene::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};

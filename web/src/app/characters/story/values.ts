@@ -1,0 +1,227 @@
+/** Between the stored types and the plain values that the shared parts take. */
+import { builtInKind } from "../../../engine";
+import type { Accent } from "../../../protocol/Accent";
+import type { BuiltInKind } from "../../../protocol/BuiltInKind";
+import type { Icon } from "../../../protocol/Icon";
+import type { Importance } from "../../../protocol/Importance";
+import type { Kind } from "../../../protocol/Kind";
+import type { Outcome } from "../../../protocol/Outcome";
+import type { Piece } from "../../../protocol/Piece";
+import type { Plan } from "../../../protocol/Plan";
+import type { RoleplayMember } from "../../../protocol/RoleplayMember";
+import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
+import type { Section } from "../../../protocol/Section";
+import type { Start } from "../../../protocol/Start";
+import type { Triggers } from "../../../protocol/Triggers";
+import type { Usage } from "../../../protocol/Usage";
+import type { PlanValue, StartValue } from "../../../ui/plan";
+import type { SectionValue } from "../../../ui/readers";
+import type { UsageValue } from "../../../ui/UsageField.svelte";
+
+// Kinds
+
+const kindNames: Record<BuiltInKind, string> = {
+  person: "Person",
+  place: "Place",
+  faction: "Group",
+  thing: "Thing",
+  event: "Event",
+  rule: "Rule",
+  plot: "Plot",
+  other: "Other",
+};
+
+type Look = { label: string; icon: Icon; accent: Accent };
+
+const looks = new Map<BuiltInKind, Look>();
+function builtInLook(kind: BuiltInKind): Look {
+  let look = looks.get(kind);
+  if (!look) {
+    const { accent, icon } = builtInKind(kind);
+    look = { label: kindNames[kind], icon, accent };
+    looks.set(kind, look);
+  }
+  return look;
+}
+
+/** How a piece's kind looks. One that is gone shows as "Other". */
+export function lookOf({ kind }: Piece, kinds: readonly Kind[]): Look {
+  if ("built_in" in kind) return builtInLook(kind.built_in);
+  const own = kinds.find(({ id }) => id === kind.own);
+  return own ? { label: own.name, icon: own.icon, accent: own.accent } : builtInLook("other");
+}
+
+export const isPerson = ({ kind }: Piece, kinds: readonly Kind[]) =>
+  "built_in" in kind
+    ? kind.built_in === "person"
+    : (kinds.find(({ id }) => id === kind.own)?.people ?? false);
+
+/** The part of the page where a piece of lore stands. */
+export function partOf(piece: Piece): "world" | "events" | "rules" {
+  if (piece.plan) return "events";
+  if (!("built_in" in piece.kind)) return "world";
+  const kind = piece.kind.built_in;
+  return kind === "event" ? "events" : kind === "rule" ? "rules" : "world";
+}
+
+// Sections
+
+/** What the part does not know about stays as it was. */
+export const toSections = (values: readonly SectionValue[], before: readonly Section[]): Section[] =>
+  values.map(({ id, title, text, reader, locked }) => ({
+    id,
+    title,
+    text,
+    reader,
+    locked,
+    place: before.find((section) => section.id === id)?.place ?? null,
+  }));
+
+// When it is used. The story can differ from the piece.
+
+const adjustedIn = (roleplay: SavedRoleplay, piece: string) =>
+  roleplay.adjusted.find((one) => one.piece === piece);
+
+export const usageIn = (roleplay: SavedRoleplay, piece: Piece): Usage =>
+  adjustedIn(roleplay, piece.id)?.usage ?? piece.usage;
+
+export const importanceIn = (roleplay: SavedRoleplay, piece: Piece): Importance =>
+  adjustedIn(roleplay, piece.id)?.importance ?? piece.importance;
+
+/** What the story holds about a piece once these differ, or no longer do. */
+export function adjust(
+  roleplay: SavedRoleplay,
+  piece: string,
+  part: { importance?: Importance; usage?: Usage },
+): Pick<SavedRoleplay, "adjusted"> {
+  const before = adjustedIn(roleplay, piece);
+  const after = { piece, importance: null, usage: null, ...before, ...part };
+  return {
+    adjusted: before
+      ? roleplay.adjusted.map((one) => (one === before ? after : one))
+      : [...roleplay.adjusted, after],
+  };
+}
+
+export const usageValue = ({ always, when_it_fits, when_linked, words }: Usage): UsageValue => ({
+  always,
+  fits: when_it_fits,
+  linked: when_linked,
+  words: words.any,
+});
+
+/** `words` belong to the piece, and the rest to the story. */
+export const toUsage = (value: UsageValue, before: Usage): Usage => ({
+  ...before,
+  always: value.always,
+  when_it_fits: value.fits,
+  when_linked: value.linked,
+  words: { ...before.words, any: value.words },
+});
+
+// Events
+
+const noTriggers: Triggers = {
+  any: [],
+  also: [],
+  also_rule: "any",
+  exact_case: false,
+  whole_words: true,
+  patterns: false,
+  look_back: null,
+};
+
+/** The stored form of what is on screen, with the fields that it does not show. */
+const stored = new WeakMap<StartValue, Start<string>>();
+
+function startValue(start: Start<string>): StartValue {
+  const value = ((): StartValue => {
+    if ("after_messages" in start) {
+      return { type: "messages", messages: start.after_messages.messages };
+    }
+    if ("words" in start) return { type: "words", words: start.words.any };
+    if ("chance" in start) return { type: "chance", percent: start.chance.percent };
+    if ("after_event" in start) return { type: "event", event: start.after_event.event };
+    return { type: "reached", ...start.reached };
+  })();
+  stored.set(value, start);
+  return value;
+}
+
+function toStart(value: StartValue, before: Start<string> | undefined): Start<string> {
+  const unchanged = stored.get(value);
+  if (unchanged) return unchanged;
+  switch (value.type) {
+    case "messages":
+      return { after_messages: { messages: value.messages } };
+    case "chance":
+      return { chance: { percent: value.percent } };
+    case "reached":
+      return { reached: { point: value.point, watched: value.watched } };
+    case "words": {
+      const words = before && "words" in before ? before.words : noTriggers;
+      return { words: { ...words, any: value.words } };
+    }
+    case "event":
+      // Another event has other ways to end.
+      return { after_event: { event: value.event, outcome: null } };
+  }
+}
+
+export function planValue({ starts, lasts, outcomes, again }: Plan<string>): PlanValue {
+  return {
+    starts: starts.map(startValue),
+    lasts: lasts ?? undefined,
+    outcomes: outcomes.map((outcome) => ({ ...outcome })),
+    again: again === "never" ? undefined : again.after_pause.messages,
+  };
+}
+
+export function toPlan(value: PlanValue, before: Plan<string>): Plan<string> {
+  // Only a change to one of them leaves each at its place.
+  const kept = value.starts.length === before.starts.length ? before.starts : [];
+  return {
+    starts: value.starts.map((start, at) => toStart(start, kept[at])),
+    lasts: value.lasts ?? null,
+    outcomes: value.outcomes.map(
+      ({ id, point, watched, fact, unnoticed }): Outcome<string> => ({
+        id,
+        point,
+        watched,
+        fact,
+        unnoticed,
+      }),
+    ),
+    again: value.again === undefined ? "never" : { after_pause: { messages: value.again } },
+  };
+}
+
+// People
+
+/** Folded away under their group, or else under where they are. */
+export function placeOf(member: RoleplayMember, roleplay: SavedRoleplay): string | undefined {
+  if (member.place === "stage") return undefined;
+  const group = roleplay.groups.find(({ id }) => id === member.group);
+  return group?.name || (member.place === "nearby" ? "Nearby" : "Elsewhere");
+}
+
+/** Puts a member in the group with this name, made if there is none, and drops
+    groups that nobody is in. */
+export function putInGroup(
+  roleplay: SavedRoleplay,
+  piece: string,
+  name: string,
+): Pick<SavedRoleplay, "cast" | "groups"> {
+  const wanted = name.trim();
+  let groups = roleplay.groups;
+  let group = wanted ? groups.find((one) => one.name === wanted) : undefined;
+  if (wanted && !group) {
+    group = { id: crypto.randomUUID(), name: wanted, voice: { model: null, length: null } };
+    groups = [...groups, group];
+  }
+  const cast = roleplay.cast.map((member) =>
+    member.piece === piece ? { ...member, group: group?.id ?? null } : member,
+  );
+  const used = new Set(cast.map((member) => member.group));
+  return { cast, groups: groups.filter(({ id }) => used.has(id)) };
+}
