@@ -71,7 +71,7 @@ impl Visitor {
             0
         };
         let mut news = TogetherNews {
-            latest: me.latest as u64,
+            latest: me.latest() as u64,
             private: me.latest_private() as u64,
             state: me.state(),
             players: me.list_number as u64,

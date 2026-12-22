@@ -18,11 +18,14 @@ only: string | null,
  */
 version: number, 
 /**
- * The `seq` it was created with, which is the order of messages.
+ * For a message: the first of its vault has 1, the next one 2, and so on. It
+ * never changes. 0 for everything else.
  */
 place: number, 
 /**
  * Rises with every change. Records for one player have a count of their own.
+ * Somebody who came in later has lower numbers, so that they do not see how
+ * much there was before.
  */
 seq: number, 
 /**

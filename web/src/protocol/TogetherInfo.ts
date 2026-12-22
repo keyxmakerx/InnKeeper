@@ -20,8 +20,8 @@ vault: string, players: PlayerList,
  */
 still_in: Array<string>, 
 /**
- * All that was handed to this player, oldest first. They get no record that was
- * locked with another key.
+ * Every key that was handed to this player. They get no record that was locked
+ * with another one.
  */
 handed: Array<HandedKey>, 
 /**

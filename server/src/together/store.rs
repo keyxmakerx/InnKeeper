@@ -15,11 +15,11 @@ use serde::{
 use sqlx::{Row, Sqlite, SqliteConnection, Transaction, sqlite::SqliteRow};
 use uuid::Uuid;
 
-use super::{DAY, Hash, Visitor, boxed, check_vault, number, sealed_for, sha256, today};
+use super::{DAY, Hash, Visitor, boxed, check_vault, decode, number, sealed_for, sha256, today};
 use crate::{
     auth::vaults,
     error::ApiError,
-    records::{MAX_PICTURE, MAX_RECORD},
+    records::{MAX_PICTURE, MAX_RECORD, check_sealed},
     storage,
 };
 
@@ -35,6 +35,7 @@ pub(super) struct Member {
     pub id: Uuid,
     pub own_vault: Uuid,
     own_private: i64,
+    begins: i64,
     own_bytes: i64,
     pub story: Uuid,
     /// The host's account.
@@ -45,9 +46,9 @@ pub(super) struct Member {
     pub last_day: Option<i64>,
     pub list_number: i64,
     pub list: Vec<u8>,
-    pub latest: i64,
+    latest: i64,
     all_private: i64,
-    pub last_message: i64,
+    pub messages: i64,
     bytes: i64,
 }
 
@@ -64,6 +65,11 @@ impl Member {
         } else {
             TogetherState::Open
         }
+    }
+
+    /// The highest number of what everybody gets, as this player counts.
+    pub fn latest(&self) -> i64 {
+        self.latest - self.begins
     }
 
     /// The highest number among the records for one player that they get.
@@ -100,12 +106,12 @@ pub(super) async fn member(
     user: Uuid,
 ) -> Result<Member, ApiError> {
     sqlx::query_as(
-        "SELECT p.id, p.own_vault, p.latest_private AS own_private, p.bytes AS own_bytes, \
+        "SELECT p.id, p.own_vault, p.latest_private AS own_private, p.begins, p.bytes AS own_bytes, \
          s.id AS story, s.user_id AS user, s.host, s.vault, \
          (s.waiting OR EXISTS (SELECT 1 FROM users WHERE id = s.user_id AND disabled = 1)) \
              AS waiting, \
          s.last_day, s.list_number, s.list, s.latest, s.latest_private AS all_private, \
-         s.last_message, s.bytes \
+         s.messages, s.bytes \
          FROM together_players AS p JOIN together_stories AS s ON s.id = p.story \
          WHERE p.story = ?1 AND p.user_id = ?2 AND p.left_day IS NULL \
          AND (s.last_day IS NULL OR s.last_day >= ?3)",
@@ -128,6 +134,12 @@ struct Write<'a> {
 impl<'a> Write<'a> {
     fn new(asked: &'a TogetherWrite, vault: Uuid) -> Result<Self, ApiError> {
         let (blob, for_host) = match (asked.only, &asked.for_host) {
+            // For which vault shows once the record is found.
+            (None, None) if asked.removes => {
+                let blob = decode(&asked.blob)?;
+                check_sealed(&blob, MAX_RECORD)?;
+                (blob, None)
+            }
             (None, None) => (sealed_for(vault, &asked.blob, MAX_RECORD)?, None),
             (Some(_), Some(for_host)) => (
                 boxed(BOX_RECORD, &asked.blob, MAX_RECORD)?,
@@ -152,14 +164,15 @@ impl<'a> Write<'a> {
 
     /// Whether this player may write such a record at all.
     fn allowed(&self, me: &Member) -> bool {
-        use TogetherKind::{Cast, Closing, Ledger, Message, Persona, Story, Wish, Yes};
+        use TogetherKind::{Cast, Closing, Ledger, Message, Notes, Persona, Story, Wish, Yes};
         let only = self.asked.only;
         match self.asked.kind {
             // Closings come with a new key and in no other way.
             Closing => false,
             Message => only.is_none(),
             Story => me.is_host() && only.is_none(),
-            Cast | Ledger => me.is_host() && only != Some(me.host),
+            Cast => me.is_host() && only.is_none(),
+            Ledger | Notes => me.is_host() && only != Some(me.host),
             Wish => !me.is_host() && only.is_none(),
             Persona | Yes => !me.is_host() && only == Some(me.id),
         }
@@ -226,14 +239,13 @@ impl Visitor {
             (false, false) => {
                 "SELECT id, kind, author, only_for, version, place, seq, removed, hash, blob \
                  FROM together_records AS r WHERE story = ?1 AND only_for IS NULL AND seq > ?3 \
-                 AND EXISTS (SELECT 1 FROM together_opens AS o \
+                 AND EXISTS (SELECT 1 FROM together_keys AS o \
                              WHERE o.story = ?1 AND o.player = ?2 AND o.vault = r.vault) \
                  ORDER BY seq LIMIT ?4"
             }
-            // Their `place` is worth nothing to anybody, so it is the same number.
             (true, true) => {
-                "SELECT id, kind, author, only_for, version, host_seq AS place, \
-                 host_seq AS seq, removed, host_hash AS hash, host_blob AS blob \
+                "SELECT id, kind, author, only_for, version, place, host_seq AS seq, \
+                 removed, host_hash AS hash, host_blob AS blob \
                  FROM together_records WHERE story = ?1 AND only_for IS NOT NULL \
                  AND host_seq > ?3 ORDER BY host_seq LIMIT ?4"
             }
@@ -243,15 +255,15 @@ impl Visitor {
                  ORDER BY seq LIMIT ?4"
             }
         };
-        let latest = if query.private {
-            me.latest_private()
+        let (latest, begins) = if query.private {
+            (me.latest_private(), 0)
         } else {
-            me.latest
+            (me.latest(), me.begins)
         };
         let mut rows = sqlx::query(sql)
             .bind(me.story)
             .bind(me.id)
-            .bind(since)
+            .bind(since.saturating_add(begins))
             // One more than fits shows whether there is a next page.
             .bind(PAGE as i64 + 1)
             .fetch(&mut *db);
@@ -266,7 +278,7 @@ impl Visitor {
                 page.next = page.records.last().map(|last| last.seq);
                 break;
             }
-            let record = record(&row)?;
+            let record = record(&row, begins)?;
             bytes += record.blob.as_ref().map_or(0, String::len);
             page.records.push(record);
         }
@@ -286,8 +298,13 @@ impl Visitor {
             return Err(ApiError(ErrorCode::BadRequest));
         }
         let (mut db, me) = self.enter(batch.story).await?;
-        me.require_open()?;
-        if batch.vault != me.vault {
+        let only_removes = writes.iter().all(|write| write.asked.removes);
+        let taken = if only_removes {
+            me.state() != TogetherState::Ended
+        } else {
+            me.state() == TogetherState::Open && batch.vault == me.vault
+        };
+        if !taken {
             return Err(ApiError(ErrorCode::StoryClosed));
         }
         if !writes
@@ -299,8 +316,8 @@ impl Visitor {
         let messages = writes.iter().filter(|w| w.is_new_message()).count();
         if messages > 0 {
             self.rooms.check_turn(me.story, me.id)?;
-            if seen != me.last_message {
-                if seen < me.last_message {
+            if seen != me.messages {
+                if seen < me.messages {
                     self.rooms.came_too_late(me.story, me.id);
                 }
                 return Err(ApiError(ErrorCode::Conflict));
@@ -311,9 +328,9 @@ impl Visitor {
             self.rooms.count(me.story, me.id, messages, others)?;
         }
         for write in &writes {
-            self.put(&mut db, &me, write, batch.vault).await?;
+            self.put(&mut db, &me, write).await?;
         }
-        if !writes.iter().all(|write| write.asked.removes) {
+        if !only_removes {
             self.check_room(&mut db, &me).await?;
         }
         db.commit().await?;
@@ -339,7 +356,7 @@ impl Visitor {
                 return Err(ApiError(ErrorCode::BadRequest));
             }
             let write = Write::new(write, me.vault)?;
-            self.put(db, me, &write, me.vault).await?;
+            self.put(db, me, &write).await?;
         }
         Ok(())
     }
@@ -350,7 +367,6 @@ impl Visitor {
         db: &mut SqliteConnection,
         me: &Member,
         write: &Write<'_>,
-        vault: Uuid,
     ) -> Result<(), ApiError> {
         let asked = write.asked;
         let stored: Option<Stored> = sqlx::query_as(
@@ -375,10 +391,13 @@ impl Visitor {
             if stored.kind != name(asked.kind) || stored.only_for != asked.only {
                 return Err(ApiError(ErrorCode::BadRequest));
             }
-            // The closing of a vault says what its messages were.
-            let closed = stored.vault.is_some_and(|old| old != vault);
-            if closed && asked.kind == TogetherKind::Message && !asked.removes {
-                return Err(ApiError(ErrorCode::Forbidden));
+            if let Some(vault) = stored.vault {
+                // A closed vault takes removals and nothing else.
+                if vault != me.vault && !asked.removes {
+                    return Err(ApiError(ErrorCode::Forbidden));
+                }
+                // Whoever never got the old key must not learn of it by this.
+                check_vault(vault, &write.blob, MAX_RECORD)?;
             }
         } else if asked.base_version != 0 {
             return Err(ApiError(ErrorCode::Conflict));
@@ -391,7 +410,19 @@ impl Visitor {
             return Err(ApiError(ErrorCode::NotFound));
         }
         let (seq, host_seq) = next_numbers(db, me.story, asked.only).await?;
-        let place = stored.as_ref().map_or(seq, |stored| stored.place);
+        let place: i64 = match &stored {
+            Some(stored) => stored.place,
+            None if asked.kind == TogetherKind::Message => {
+                sqlx::query_scalar(
+                    "UPDATE together_stories SET messages = messages + 1 WHERE id = ? \
+                     RETURNING messages",
+                )
+                .bind(me.story)
+                .fetch_one(&mut *db)
+                .await?
+            }
+            None => 0,
+        };
         let hash = sha256(&write.blob);
         let host_hash = write.for_host.as_deref().map(sha256);
         sqlx::query(
@@ -399,7 +430,7 @@ impl Visitor {
                  seq, host_seq, vault, removed, hash, blob, host_hash, host_blob) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6 + 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
              ON CONFLICT (story, id) DO UPDATE SET version = excluded.version, \
-                 seq = excluded.seq, host_seq = excluded.host_seq, vault = excluded.vault, \
+                 seq = excluded.seq, host_seq = excluded.host_seq, \
                  removed = excluded.removed, hash = excluded.hash, blob = excluded.blob, \
                  host_hash = excluded.host_hash, host_blob = excluded.host_blob",
         )
@@ -412,7 +443,7 @@ impl Visitor {
         .bind(place)
         .bind(seq)
         .bind(host_seq)
-        .bind(asked.only.is_none().then_some(vault))
+        .bind(asked.only.is_none().then_some(me.vault))
         .bind(asked.removes)
         .bind(&hash[..])
         .bind(&write.blob)
@@ -427,13 +458,6 @@ impl Visitor {
                 .execute(&mut *db)
                 .await?;
             return Ok(());
-        }
-        if write.is_new_message() {
-            sqlx::query("UPDATE together_stories SET last_message = ? WHERE id = ?")
-                .bind(place)
-                .bind(me.story)
-                .execute(&mut *db)
-                .await?;
         }
         for hash in [Some(hash), host_hash].into_iter().flatten() {
             self.keep_receipt(db, asked.kind, hash).await?;
@@ -514,7 +538,7 @@ impl Visitor {
             None => return Err(ApiError(ErrorCode::NotFound)),
             // A picture for one player has a key of its own, which stands in the
             // record. So the vault it names is not the story's.
-            Some((_, Some(_), _)) => crate::records::check_sealed(data, MAX_PICTURE)?,
+            Some((_, Some(_), _)) => check_sealed(data, MAX_PICTURE)?,
             Some((_, None, _)) => {
                 if data.get(1..17) != Some(&me.vault.as_bytes()[..]) {
                     return Err(ApiError(ErrorCode::StoryClosed));
@@ -563,7 +587,7 @@ impl Visitor {
             "SELECT data FROM together_pictures AS p \
              JOIN together_records AS r ON r.story = p.story AND r.id = p.record \
              WHERE p.story = ?1 AND p.id = ?2 AND (?4 OR r.only_for = ?3 \
-                 OR (r.only_for IS NULL AND EXISTS (SELECT 1 FROM together_opens AS o \
+                 OR (r.only_for IS NULL AND EXISTS (SELECT 1 FROM together_keys AS o \
                      WHERE o.story = ?1 AND o.player = ?3 AND o.vault = r.vault)))",
         )
         .bind(me.story)
@@ -645,7 +669,7 @@ pub(super) async fn next_numbers(
     Ok((own, Some(all)))
 }
 
-fn record(row: &SqliteRow) -> Result<TogetherRecord, sqlx::Error> {
+fn record(row: &SqliteRow, begins: i64) -> Result<TogetherRecord, sqlx::Error> {
     let kind: StrDeserializer<serde::de::value::Error> =
         row.try_get::<&str, _>("kind")?.into_deserializer();
     Ok(TogetherRecord {
@@ -655,7 +679,7 @@ fn record(row: &SqliteRow) -> Result<TogetherRecord, sqlx::Error> {
         only: row.try_get("only_for")?,
         version: row.try_get("version")?,
         place: row.try_get::<i64, _>("place")? as u64,
-        seq: row.try_get::<i64, _>("seq")? as u64,
+        seq: (row.try_get::<i64, _>("seq")? - begins) as u64,
         removed: row.try_get("removed")?,
         hash: BASE64_STANDARD.encode(row.try_get::<&[u8], _>("hash")?),
         blob: row
@@ -674,6 +698,7 @@ const fn name(kind: TogetherKind) -> &'static str {
         TogetherKind::Story => "story",
         TogetherKind::Cast => "cast",
         TogetherKind::Ledger => "ledger",
+        TogetherKind::Notes => "notes",
         TogetherKind::Closing => "closing",
     }
 }

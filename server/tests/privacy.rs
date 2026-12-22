@@ -816,7 +816,7 @@ async fn together_calls(inn: &Inn) {
     post(&mut host, "links/stop", stop).await;
     let find = BASE64_STANDARD.encode(&secret);
     post(&mut guest, "links/open", json!({ "find": find })).await;
-    let ask = json!({ "find": find, "player": you, "blob": boxed(1) });
+    let ask = json!({ "find": find, "player": you, "blob": boxed(6) });
     post(&mut guest, "ask", ask.clone()).await;
     post(&mut host, "asks", one.clone()).await;
     let player = json!({ "story": story, "player": you });
@@ -826,7 +826,7 @@ async fn together_calls(inn: &Inn) {
     post(&mut guest, "ask", ask).await;
     let let_in = json!({
         "story": story, "player": you, "replaces": 1, "players": list(2, vault),
-        "handed": [{ "player": you, "vault": vault, "blob": boxed(2) }],
+        "handed": [{ "player": you, "vault": vault, "blob": boxed(7) }],
     });
     post(&mut host, "let-in", let_in).await;
     for browser in [&mut host, &mut guest] {
