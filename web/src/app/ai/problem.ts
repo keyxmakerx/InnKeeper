@@ -32,6 +32,8 @@ export type Problem =
   | "keeps_text"
   /** The same, whatever its model. Its address works only in the OpenAI format. */
   | "wrong_language"
+  /** Maple's program is not on the user's own computer. Nothing was sent. */
+  | "helper_elsewhere"
   /** The address is not one. */
   | "bad_address";
 
@@ -86,11 +88,17 @@ const WORDS: Record<Problem, string> = {
     "This service may keep or pass on what this model is sent, so InnKeeper sent nothing. Pick another model.",
   wrong_language:
     "InnKeeper uses this service only in the language of OpenAI. Pick that one.",
+  helper_elsewhere:
+    "Maple's program has to run on this computer. Whoever runs it elsewhere could read along. The address starts with http://127.0.0.1: or http://localhost:.",
   bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
 };
 
 /** Plain words for the screen. */
 export const explain = (problem: Problem): string => WORDS[problem];
+
+/** The same for Maple's program. */
+export const MAPLE_HELP =
+  "In Maple Research, turn on “Local Proxy”, and “Enable CORS for browser clients” under its advanced settings. Maple Work refuses web pages. With Maple's Docker image nothing has to be changed.";
 
 /**
  * What to change so that a program on this computer accepts requests from

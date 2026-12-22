@@ -294,9 +294,10 @@ const isReady = (service: MyService) => (model: ModelInfo) =>
 
 /** One model of a service, as `stream` and the rest take it. */
 export function ownTarget(service: MyService, model: string): OwnService {
-  const { id, kind, base_url, key, no_retention } = service;
+  const { id, kind, base_url, key, no_retention, through } = service;
   const setup = service.models.find(({ id }) => id === model)?.picture_setup;
-  const target = { id, kind, base_url, key, no_retention, model };
+  const target: OwnService = { id, kind, base_url, key, no_retention, model };
+  if (through) target.through = through;
   return setup ? { ...target, picture_setup: setup } : target;
 }
 

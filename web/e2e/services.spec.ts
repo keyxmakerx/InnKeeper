@@ -123,6 +123,47 @@ test("Lebrel shows the models it runs itself, and others only when asked", async
   await expect(page.getByRole("checkbox", { name: "other/tale" })).toHaveCount(0);
 });
 
+test("Maple goes only through a program on this computer, and is named as the reader", async ({
+  page,
+}) => {
+  const keys = new Set<string | undefined>();
+  await page.route("http://127.0.0.1:9/**", async (route) => {
+    keys.add(route.request().headers()["authorization"]);
+    await route.fulfill({
+      json: { data: [{ id: "tale" }] },
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
+  await join(page);
+  await open(page);
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Maple");
+  await expect(page.getByText("sends what you write on to Maple")).toBeVisible();
+  await expect(page.getByText("does not work on a phone")).toBeVisible();
+  const address = page.getByLabel("Address");
+  await expect(address).toHaveValue("http://127.0.0.1:8080/v1");
+  await address.fill("http://192.168.1.5:8080/v1");
+  await button(page, "Connect").click();
+  await expect(page.getByText("Enter the key from your account there.")).toBeVisible();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByText("has to run on this computer")).toBeVisible();
+  await expect(button(page, "Save anyway")).toHaveCount(0);
+  await address.fill("http://127.0.0.1:9/v1");
+  await button(page, "Connect").click();
+  await page.getByRole("checkbox", { name: "tale" }).check();
+  const maple = page.getByRole("article", { name: "Maple" });
+  await expect(maple).toContainText("sends what you write on to Maple");
+  expect(keys).toEqual(new Set(["Bearer sk-walrus"]));
+  // Later changes keep to the same rule.
+  await button(page, "Done").click();
+  await maple.getByRole("button", { name: "Change" }).click();
+  await address.fill("http://192.168.1.5:8080/v1");
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByText("has to run on this computer")).toBeVisible();
+});
+
 test("locking in another tab takes services and a half-typed key away", async ({ page, context }) => {
   await join(page);
   await open(page);

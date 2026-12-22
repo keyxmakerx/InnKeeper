@@ -8,7 +8,7 @@ import type { ProviderKind } from "../../protocol/ProviderKind";
 import { initSync } from "../../wasm/inn_wasm";
 import { FakeComfy, WORKFLOW } from "./comfy.fake";
 import { readWorkflow } from "./own";
-import { isOurs, KEEPS_NOTHING, listens, originOf, PRESETS, purposesAt, SAYS } from "./service";
+import { isOurs, KEEPS_NOTHING, listens, originOf, PRESETS, purposesAt, SAYS, staysHere } from "./service";
 import {
   AiError,
   accepts,
@@ -605,6 +605,22 @@ test("the page may contact every service it suggests", () => {
   for (const origin of Object.keys({ ...SAYS, ...KEEPS_NOTHING })) {
     expect(suggested).toContain(origin);
   }
+});
+
+test("Maple is reached only through a program on this computer, and counts as elsewhere", async () => {
+  const policy = readFileSync("../server/src/security.rs", "utf8").split("#[cfg(test)]")[0]!;
+  expect(policy).not.toMatch(/maple/i);
+  const sent = vi.fn();
+  vi.stubGlobal("fetch", sent);
+  const maple = (address: string) => ({ ...own(address), through: "maple" as const });
+  for (const address of ["http://maple-proxy:8080/v1", "https://192.168.1.5/v1"]) {
+    const target = { own: maple(address) };
+    expect(await problem(listOwnModels(target.own))).toEqual(["helper_elsewhere", null]);
+    expect(await problem(collect(ask(target)))).toEqual(["helper_elsewhere", null]);
+  }
+  expect(sent).not.toHaveBeenCalled();
+  expect(staysHere(maple("http://127.0.0.1:8080/v1"))).toBe(false);
+  expect(staysHere(own("http://127.0.0.1:8080/v1"))).toBe(true);
 });
 
 test("InnKeeper's own address is not an AI service", async () => {

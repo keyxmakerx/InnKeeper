@@ -19,7 +19,7 @@
   import { AiError, explain } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import ServiceForm from "./ServiceForm.svelte";
-  import { decidesPictures, GOOGLE_READS, isLocal, purposesAt, saysUsage } from "./service";
+  import { decidesPictures, GOOGLE_READS, MAPLE_SAYS, purposesAt, saysUsage, staysHere } from "./service";
 
   type Props = {
     service: MyService;
@@ -48,7 +48,7 @@
   /** The model being tested, and what to say about it once it is done. */
   let test = $state.raw<{ model: string; outcome?: string }>();
 
-  const local = $derived(isLocal(service.base_url));
+  const local = $derived(staysHere(service));
   const stop = new AbortController();
   onDestroy(() => stop.abort());
 
@@ -204,6 +204,7 @@
     <ServiceForm {service} onsave={changed} oncancel={() => (changing = false)} />
   {:else}
     {#if service.kind === "gemini"}<p class="quiet">{GOOGLE_READS}</p>{/if}
+    {#if service.through}<p class="quiet">{MAPLE_SAYS}</p>{/if}
     {#if service.models.length > 0}
       <ul aria-label="Models you use">
         {#each service.models as model (model.id)}
@@ -291,7 +292,7 @@
         <p class="quiet">Asking it something short…</p>
       {/if}
     </div>
-    {#if failure}<ProblemNote problem={failure} {local} />{/if}
+    {#if failure}<ProblemNote problem={failure} {local} through={service.through} />{/if}
     {#if found}
       {#if local && uses.includes("chat")}
         <p class="quiet">

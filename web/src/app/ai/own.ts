@@ -11,7 +11,7 @@ import { comfyPicture } from "./comfy";
 import { core } from "./core";
 import { call, limitTime, readable, readAll, send } from "./direct";
 import { AiError } from "./problem";
-import { type OwnService, tidyAddress } from "./service";
+import { isLocal, type OwnService, tidyAddress } from "./service";
 import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
 
 export interface ModelInfo {
@@ -219,5 +219,7 @@ export async function ownAccepts(service: OwnService): Promise<Accepts> {
 function toJson(service: OwnService): string {
   const base_url = tidyAddress(service.base_url);
   if (base_url === null) throw new AiError("bad_address");
+  // Whoever runs such a program can read along, so it has to be the user.
+  if (service.through && !isLocal(base_url)) throw new AiError("helper_elsewhere");
   return JSON.stringify({ ...service, base_url });
 }

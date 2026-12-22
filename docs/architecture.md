@@ -285,6 +285,8 @@ regenerating, swiping between replies, editing and branching share one model.
 | Global, offered by the admin (external or on their network) | Browser, server, service | Server memory while it runs, and the service |
 | The user's own external service **[default]** | Browser, service | The service |
 | On the user's own computer | Browser, `localhost` | Nobody else |
+| Maple, with the admin's key | Browser, server, its helper beside the server, Maple | Server and helper while they run, and Maple as far as its protected hardware does not keep it out |
+| Maple, with the user's own key | Browser, its program on the user's own computer, Maple | The same, without our server |
 
 **Global services.** `POST /api/relay/chat` takes a normalized request naming a
 model and streams normalized events: `delta`, `reasoning`, `usage`, `done`,

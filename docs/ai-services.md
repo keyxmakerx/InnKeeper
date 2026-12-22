@@ -20,6 +20,7 @@ documentation and are not recordings.
 | Infermatic | [Overview](https://ui.infermatic.ai/docs) |
 | Hemmingway Unlocked | [Guide](https://hemmingway.io/blog/hemmingway-unlocked-api/), [privacy](https://hemmingway.io/privacy/), [terms](https://hemmingway.io/terms/#additional-rules-for-hemmingway-unlocked) |
 | Lebrel | [Docs](https://lebrel.ai/docs), [privacy](https://lebrel.ai/privacy), [terms](https://lebrel.ai/terms) |
+| Maple | [Its program](https://maple.ai/docs/proxy), [settings](https://maple.ai/docs/proxy/configuration), [privacy](https://maple.ai/privacy), [terms](https://maple.ai/terms) |
 
 ## Choices that are easy to undo by accident
 
@@ -111,6 +112,29 @@ each says about itself, and names who says it.
   the OpenAI format and no pictures, so `Service::takes` refuses the rest.
 - Featherless, Arli AI and RedPill do not say whether they train on text. Featherless's
   page on privacy is from June 2024.
+
+## Maple
+
+Maple works only through its own program, which locks the text for Maple's protected
+computers and says that it checks their proof. Inside the program the text is readable, so
+what counts is who runs it. Nobody had a key: everything was tested with a stand-in.
+
+- **For everybody**, the program runs beside the server as `maple-proxy` (`compose.yaml`).
+  Only this name may be asked without https and still not count as "run by whoever runs
+  this server" (`stays_nearby`), because Maple reads the text. At another address in the
+  home network nobody can tell, so the form in `/admin` says to leave the address alone.
+- **With a key of one's own**, it runs on the person's own computer. The service carries
+  `through: "maple"`, and InnKeeper refuses every address but this computer's, in the form
+  and again before each request. So no such key reaches the program beside the server,
+  whose owner could read along, and the content policy needs no new address. `staysHere` says
+  whether text stays on the computer. Use it, not `isLocal`, for anything people read.
+- **The key goes into InnKeeper, never into the program.** With web pages let in, the
+  program takes a key only from each request. It has no setting for which pages. "Maple
+  Research" and the Docker image let web pages in, "Maple Work" does not.
+- **Name no setting for Maple's address** in the app or the guide. With plain http to the
+  same computer, the program stops checking Maple's proof.
+- For adult stories take its DeepSeek and not its Inkling, whose maker
+  [forbids explicit content](https://thinkingmachines.ai/model-acceptable-use-policy/).
 
 ## A user's own services
 

@@ -274,6 +274,24 @@ async function removeService(page: Page, name: string) {
   await expect(page.getByRole("region", { name })).toHaveCount(0);
 }
 
+test("Maple says when its helper is off, and is not called this server's own", async ({ page }) => {
+  await setUp(page);
+  await page.getByRole("link", { name: "AI services" }).click();
+  await page.getByRole("button", { name: "Add a service" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add an AI service" });
+  await dialog.getByRole("combobox").selectOption("maple");
+  await expect(dialog.getByLabel("Address")).toHaveValue("http://maple-proxy:8080/v1");
+  await expect(dialog.getByRole("link", { name: "How to switch it on" })).toHaveAttribute(
+    "href",
+    /docs\/install\.md#maple$/,
+  );
+  await dialog.getByLabel("Key", { exact: true }).fill("sk-otter-1");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("Maple's helper is not switched on.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await removeService(page, "Maple");
+});
+
 test("an admin adds an AI service, corrects its key and offers a model", async ({ page }) => {
   const { secret } = await setUp(page);
   const service = await pretendService();
