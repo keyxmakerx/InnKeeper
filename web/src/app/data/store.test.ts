@@ -83,6 +83,27 @@ test("changes made offline are kept across a reload and sent later", async () =>
   expect(content(await laptop.data.get(id))).toBe("final");
 });
 
+test("a server with no place free loses nothing, and a picture waits its turn", async () => {
+  const busy = () => Promise.resolve(Response.json({ code: "rate_limited" }, { status: 429 }));
+  const id = await phone.data.save({ collection: "persona", content: "draft" });
+  phone.network = (send, init) => (init?.method === "POST" ? busy() : send());
+  await expect(phone.data.sync()).rejects.toMatchObject({ code: "rate_limited" });
+  await phone.data.save({ id, collection: "persona", content: "final" });
+  expect(await phone.data.unsent()).toBe(1);
+
+  phone.network = (send) => send();
+  await bothSync();
+  expect(await phone.data.conflicts()).toEqual([]);
+  expect(content(await laptop.data.get(id))).toBe("final");
+
+  const picture = await phone.data.savePicture(id, new Uint8Array([1, 2, 3]));
+  let asked = 0;
+  phone.network = (send) => (++asked < 3 ? busy() : send());
+  expect(await phone.data.loadPicture(picture)).toEqual(new Uint8Array([1, 2, 3]));
+  phone.network = busy;
+  await expect(phone.data.loadPicture(picture)).rejects.toMatchObject({ code: "rate_limited" });
+});
+
 test("a lost answer is not mistaken for another device's change", async () => {
   const id = await phone.data.save({ collection: "chat", content: "one" });
   phone.network = async (send, init) => {

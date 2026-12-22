@@ -31,13 +31,16 @@ export type Target = { own: OwnService } | { global: OfferedModel };
  * nothing and throws `not_agreed` unless `readers`, the list kept with the
  * roleplay, has the target's `readerOf`.
  */
-export function stream(
+export async function* stream(
   target: Target,
-  chat: Chat,
+  { isBackground, ...chat }: Chat,
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
-  return "own" in target
+  if (isBackground && (await accepts(target)).low_saves) {
+    chat.params = { ...chat.params, reasoning_effort: "low" };
+  }
+  yield* "own" in target
     ? streamOwn(target.own, chat, readers, signal)
     : streamGlobal(target.global, chat, readers, signal);
 }

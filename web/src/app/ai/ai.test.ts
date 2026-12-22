@@ -85,7 +85,7 @@ const offered: OfferedModel = {
   purpose: "chat",
   context_tokens: null,
   explicit_allowed: true,
-  accepts: { settings: [], tools: true, tools_note: null },
+  accepts: { settings: [], tools: true, tools_note: null, low_saves: false },
 };
 
 /** A reply from a service the user agreed to. */
@@ -681,6 +681,33 @@ test("says which settings a model takes", async () => {
   expect(used).toEqual(["max_tokens", "context_tokens", "reasoning_effort", "stop"]);
   expect(tools).toBe(true);
   expect(await accepts({ global: offered })).toBe(offered.accepts);
+});
+
+test("work in the background asks for little thinking, but only where that saves", async () => {
+  const sent: Record<string, unknown>[] = [];
+  const address = await serve(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    sent.push(JSON.parse(body) as Record<string, unknown>);
+    response.end();
+  });
+  const claude = { ...own(address, "anthropic"), model: "claude-sonnet-5-6" };
+  for (const service of [claude, own(address)]) {
+    const target = { own: service };
+    for (const isBackground of [true, false]) {
+      const asked = stream(target, { ...chat, isBackground }, [readerOf(target)]);
+      await collect(asked).catch(() => {});
+    }
+  }
+  expect(sent.map(({ output_config }) => output_config)).toEqual([
+    { effort: "low" },
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(JSON.stringify(sent)).not.toMatch(/reasoning_effort|isBackground/);
+  // What was given is not changed.
+  expect(chat.params).toEqual({ max_tokens: 300 });
 });
 
 test("streams from a model the admin offers", async () => {
