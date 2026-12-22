@@ -476,12 +476,66 @@ async fn real_admin_calls(inn: &Inn) {
     let other = admins.find(|a| a["you"] == false).unwrap();
     post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
     use_people(&mut desk).await;
+    use_services(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
     post(&mut desk, "password/change", change).await;
     post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
+}
+
+/// AI services. An admin chose the names and the address, so they may be in the
+/// database, but like emails they stay out of the log. A key may be in neither.
+async fn use_services(desk: &mut Browser) {
+    let list = json!({ "data": [{ "id": EMAIL_MARK }], "note": MARK });
+    let fake = service::start(200, list.to_string()).await;
+    let settings = json!({
+        "name": EMAIL_MARK, "kind": "openai_compatible",
+        "base_url": format!("{}/{EMAIL_MARK}", fake.address),
+    });
+    let model = json!({
+        "model": EMAIL_MARK, "name": EMAIL_MARK, "context_tokens": null,
+        "explicit_allowed": true, "tools": true, "enabled": true,
+    });
+    let mut bad = settings.clone();
+    bad["base_url"] = format!("ftp://{MARK}").into();
+    for (path, body) in [
+        ("services", json!({ "settings": bad, "key": SERVICE_KEY })),
+        (
+            "services",
+            json!({ "settings": settings, "key": format!("{SERVICE_KEY} {MARK}") }),
+        ),
+        ("services/change", json!({ "id": MARK })),
+        ("models", json!({ "service": MARK })),
+    ] {
+        let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
+        assert_eq!(status, 400, "{path}");
+    }
+
+    let mut post = async |path: &str, mut body: Value| {
+        body["note"] = MARK.into();
+        let (status, answer) = desk.post(&format!("/admin/api/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+        answer
+    };
+    let id = post(
+        "services",
+        json!({ "settings": settings, "key": SERVICE_KEY }),
+    )
+    .await["id"]
+        .take();
+    let key = json!({ "type": "set", "key": SERVICE_KEY });
+    let change = json!({ "id": id, "settings": settings, "key": key });
+    post("services/change", change).await;
+    let found = post("services/available", json!({ "id": id })).await;
+    assert_eq!(found["models"][0]["model"], EMAIL_MARK);
+    let added = post("models", json!({ "service": id, "settings": model })).await;
+    let change = json!({ "id": added["id"], "settings": model });
+    post("models/change", change).await;
+    post("models/remove", json!({ "id": added["id"] })).await;
+    post("services/remove", json!({ "id": id })).await;
+    assert_eq!(desk.get("/admin/api/services").await.0, 200);
 }
 
 /// Invites and users, with marks in the note and in the user's email. The

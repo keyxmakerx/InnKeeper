@@ -1,13 +1,20 @@
+import type { AddModel } from "../protocol/AddModel";
+import type { AddService } from "../protocol/AddService";
 import type { AdminAccount } from "../protocol/AdminAccount";
 import type { AdminConfirm } from "../protocol/AdminConfirm";
 import type { AdminInfo } from "../protocol/AdminInfo";
 import type { AdminSetup } from "../protocol/AdminSetup";
 import type { AdminSetupStart } from "../protocol/AdminSetupStart";
 import type { AdminSignIn } from "../protocol/AdminSignIn";
+import type { AvailableModels } from "../protocol/AvailableModels";
+import type { ChangeModel } from "../protocol/ChangeModel";
+import type { ChangeService } from "../protocol/ChangeService";
 import type { ErrorBody } from "../protocol/ErrorBody";
 import type { ErrorCode } from "../protocol/ErrorCode";
 import type { InviteInfo } from "../protocol/InviteInfo";
 import type { NewInvite } from "../protocol/NewInvite";
+import type { ServiceId } from "../protocol/ServiceId";
+import type { ServiceInfo } from "../protocol/ServiceInfo";
 import type { UserInfo } from "../protocol/UserInfo";
 
 /** `offline` means that no answer came. */
@@ -74,3 +81,13 @@ export const invites = () => read<InviteInfo[]>("invites");
 export const makeInvite = (note: string) => send<NewInvite>("invites", { note });
 export const cancelInvite = (id: string) => tell("invites/cancel", { id });
 export const users = () => read<UserInfo[]>("users");
+
+export const services = () => read<ServiceInfo[]>("services");
+export const addService = (service: AddService) => send<ServiceId>("services", service);
+export const changeService = (change: ChangeService) => tell("services/change", change);
+export const removeService = (id: string) => tell("services/remove", { id });
+/** Asks the service itself, so this can take up to 20 seconds. */
+export const availableModels = (id: string) => send<AvailableModels>("services/available", { id });
+export const addModel = (model: AddModel) => send<ServiceId>("models", model);
+export const changeModel = (change: ChangeModel) => tell("models/change", change);
+export const removeModel = (id: string) => tell("models/remove", { id });

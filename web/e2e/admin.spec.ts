@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { expectAccessible, sizes } from "./gallery/checks";
@@ -123,6 +125,99 @@ test("a risky change asks for proof once the last one is old", async ({ page }) 
   await expect(page.getByText("You are now signed in only here.")).toBeVisible();
 });
 
+/** A program on this computer that lists two models and wants a key. */
+async function pretendService() {
+  const server = createServer((request, response) => {
+    const known = request.headers.authorization === "Bearer sk-otter-1";
+    const models = [{ id: "small-one" }, { id: "large-one", context_length: 32768 }];
+    response.writeHead(known ? 200 : 401, { "content-type": "application/json" });
+    response.end(JSON.stringify(known ? { data: models } : { error: { message: "unknown key" } }));
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  const { port } = server.address() as AddressInfo;
+  return { address: `http://127.0.0.1:${port}/v1`, stop: () => server.close() };
+}
+
+async function addService(page: Page, name: string, address: string, key: string) {
+  await page.getByRole("link", { name: "AI services" }).click();
+  await page.getByRole("button", { name: "Add a service" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add an AI service" });
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByLabel("Address").fill(address);
+  const secret = dialog.getByLabel("Key", { exact: true });
+  // With anything else a browser may fill in the password of these pages.
+  await expect(secret).toHaveAttribute("autocomplete", "new-password");
+  await secret.fill(key);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+}
+
+async function removeService(page: Page, name: string) {
+  await page.getByRole("button", { name: `Remove ${name}`, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("region", { name })).toHaveCount(0);
+}
+
+test("an admin adds an AI service, corrects its key and offers a model", async ({ page }) => {
+  const { secret } = await setUp(page);
+  const service = await pretendService();
+  const name = `Attic ${Date.now()}`;
+  await addService(page, name, service.address, "sk-wrong");
+  let models = page.getByRole("dialog", { name: `Models on ${name}` });
+  await expect(models.getByText("It did not accept the key.")).toBeVisible();
+  await models.getByRole("button", { name: "Cancel" }).click();
+
+  // The proof is asked for on top of the form, which keeps what was typed.
+  let asked = false;
+  await page.route("**/admin/api/services/change", (route) => {
+    if (asked) return route.continue();
+    asked = true;
+    return route.fulfill({ status: 403, json: { code: "confirm_needed" } });
+  });
+  const change = page.getByRole("dialog", { name: "Change this service" });
+  await page.getByRole("button", { name: `Change ${name}`, exact: true }).click();
+  await change.getByLabel("Key", { exact: true }).fill("sk-otter-1");
+  await change.getByRole("button", { name: "Save" }).click();
+  const proof = page.getByRole("dialog", { name: "Is it you?" });
+  await proof.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await proof.getByLabel("Code", { exact: true }).fill(totp(secret, 1));
+  await proof.getByRole("button", { name: "Continue" }).click();
+  await expect(change).toBeHidden();
+
+  // A new address without the key again is refused, so the key goes nowhere new.
+  await page.getByRole("button", { name: `Change ${name}`, exact: true }).click();
+  await change.getByLabel("Address").fill("https://elsewhere.example/v1");
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change.getByText("the key must be entered again")).toBeVisible();
+  await change.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: `Add a model from ${name}` }).click();
+  models = page.getByRole("dialog", { name: `Models on ${name}` });
+  await models.getByLabel("Search models").fill("LARGE");
+  await expect(models.getByRole("listitem")).toHaveCount(1);
+  await models.getByRole("button", { name: "Choose large-one" }).click();
+  const offer = page.getByRole("dialog", { name: "Offer this model" });
+  await expect(offer.getByLabel("How much it can read at once")).toHaveValue("32768");
+  await offer.getByLabel("Name people see").fill("Storyteller");
+  await offer.getByRole("button", { name: "Offer it" }).click();
+  const list = page.getByRole("list", { name: `Models on ${name}` });
+  await expect(list.getByText("Storyteller")).toBeVisible();
+  await expect(list.getByText("In use")).toBeVisible();
+
+  const question = page.getByRole("dialog", { name: "Remove Storyteller?" });
+  await list.getByRole("button", { name: "Remove Storyteller" }).click();
+  await question.getByRole("button", { name: "Switch it off" }).click();
+  await expect(list.getByText("Switched off")).toBeVisible();
+  await list.getByRole("button", { name: "Change Storyteller" }).click();
+  await page.getByLabel("People can use it now").check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(list.getByText("In use")).toBeVisible();
+  await list.getByRole("button", { name: "Remove Storyteller" }).click();
+  await question.getByRole("button", { name: "Remove" }).click();
+  await expect(list).toHaveCount(0);
+  await removeService(page, name);
+  service.stop();
+});
+
 test("a used or shortened setup link is explained", async ({ page }) => {
   await page.goto(`/admin#setup=${"A".repeat(43)}`);
   await expect(heading(page, "This link does not work")).toBeVisible();
@@ -154,6 +249,20 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByRole("dialog", { name: "Send this link" })).toBeVisible();
       await look("People", "invite");
       await page.getByRole("button", { name: "Done" }).click();
+      const service = await pretendService();
+      await addService(page, "Attic computer", service.address, "sk-otter-1");
+      await expect(page.getByRole("button", { name: "Choose small-one" })).toBeVisible();
+      await look("AI services", "models");
+      await page.getByRole("button", { name: "Choose small-one" }).click();
+      await look("AI services", "model");
+      await page.getByRole("button", { name: "Offer it" }).click();
+      await expect(page.getByText("In use")).toBeVisible();
+      await look("AI services", "services");
+      await page.getByRole("button", { name: "Change Attic computer" }).click();
+      await look("AI services", "service");
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await removeService(page, "Attic computer");
+      service.stop();
       await page.getByRole("link", { name: "Admins" }).click();
       await look("Admins", "admins");
       await page.getByRole("button", { name: "Sign out" }).click();
