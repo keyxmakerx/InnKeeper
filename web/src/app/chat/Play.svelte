@@ -42,6 +42,7 @@
   import PictureOfMessage from "./PictureOfMessage.svelte";
   import Personas from "./Personas.svelte";
   import { Pictures } from "./pictures.svelte";
+  import WaysToBegin from "./WaysToBegin.svelte";
   import { Playing } from "./playing.svelte";
   import { isDeleted, isPerson, speakerId } from "./story.svelte";
   import Nudges from "./Nudges.svelte";
@@ -592,8 +593,11 @@
           tools={again}
         />
       {:else}
-        <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
-        {@render after()}
+        <div class="unsaid darkroom">
+          {#if saved.newest === null}<WaysToBegin {story} />{/if}
+          <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
+          {@render after()}
+        </div>
       {/if}
     </Stage>
   {:else if story.state !== "closed"}
@@ -753,6 +757,13 @@
 </Dialog>
 
 <style>
+  .unsaid {
+    color: var(--ink);
+    width: 100%;
+    max-width: 820px;
+    margin-inline: auto;
+    padding-inline: 16px;
+  }
   .look {
     margin-top: 18px;
   }

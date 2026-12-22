@@ -1,6 +1,8 @@
 import { fillPlaceholders, tidyReply } from "../../engine";
 import { openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
+import type { Opening } from "../../protocol/Opening";
 import type { Piece } from "../../protocol/Piece";
+import type { Present } from "../../protocol/Present";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
@@ -11,6 +13,8 @@ import { withStarts } from "./starts";
 
 /** How many are on stage when nothing says who. */
 const USUAL_STAGE = 4;
+/** `STORY_LIMITS.openings` in inn-protocol. */
+const MOST_OPENINGS = 200;
 
 const nobodySet = () => ({ model: null, length: null, settings: {} });
 
@@ -58,12 +62,24 @@ export function beginFrom(
   const roleplay = withStarts(openRoleplay(JSON.stringify(settled)), [persona, ...joining]);
   if (!opening?.text.trim()) return { roleplay, first: undefined };
 
+  const present = { known: [persona.id, ...stage] };
+  const first = openingMessage(roleplay, opening, persona, joining, present);
+  return { roleplay: { ...roleplay, newest: first.id }, first };
+}
+
+/** The first message of a roleplay, as one of its openings has it. */
+export function openingMessage(
+  { seed }: SavedRoleplay,
+  opening: SceneOpening,
+  persona: Piece,
+  cast: readonly Piece[],
+  present: Present,
+): SavedMessage {
   // Whoever has left the cast says nothing, and the narrator does instead.
-  const saidBy = members.find((id) => id === opening.speaker);
-  const speaker = saidBy === undefined ? undefined : cast.get(saidBy);
+  const speaker = cast.find(({ id }) => id === opening.speaker);
   const name = speaker ? speaker.voice?.called || speaker.name : "";
-  const others = [...cast.values()].filter(({ id }) => id !== speaker?.id).map((one) => one.name);
-  const filled = fillPlaceholders(opening.text, name, persona.name, roleplay.seed);
+  const others = cast.filter((one) => one !== speaker).map((one) => one.name);
+  const filled = fillPlaceholders(opening.text, name, persona.name, seed);
   const said: Partial<SavedMessage> = {
     id: crypto.randomUUID(),
     after: null,
@@ -72,13 +88,49 @@ export function beginFrom(
     name,
     text: speaker ? tidyReply(filled, name, [persona.name, ...others]) : filled,
     hidden: false,
-    present: { known: [persona.id, ...stage] },
+    present,
     stamp: opening.stamp && { stamp: opening.stamp, by_hand: false },
     out_of_character: null,
     opening: opening.id,
   };
-  const first = openMessage(JSON.stringify(said));
-  return { roleplay: { ...roleplay, newest: first.id }, first };
+  return openMessage(JSON.stringify(said));
+}
+
+/**
+ * A new roleplay that comes from no scene, with these characters on stage. Their
+ * own greetings become the ways to begin it.
+ */
+export function beginOwn(name: string, persona: Piece, cast: readonly Piece[]): SavedRoleplay {
+  // Some greetings are written for several at once.
+  const fits = ({ text, group }: Opening) => text.trim() !== "" && (!group || cast.length > 1);
+  const openings = cast.flatMap(({ id, voice }) =>
+    (voice?.openings ?? []).filter(fits).map(({ title, text, stamp }) => ({
+      id: crypto.randomUUID(),
+      title,
+      text,
+      speaker: id,
+      stage: cast.map((one) => one.id),
+      stamp,
+    })),
+  );
+  const own: Partial<SavedRoleplay> = {
+    id: crypto.randomUUID(),
+    name: name.trim(),
+    openings: openings.slice(0, MOST_OPENINGS),
+    cast: cast.map(({ id }) => ({
+      piece: id,
+      place: "stage",
+      muted: false,
+      group: null,
+      voice: nobodySet(),
+    })),
+    personas: [{ id: persona.id, kind: "persona" }],
+    playing: persona.id,
+    narrator: { style: { beside_cast: { speaks: "when_needed" } }, instructions: "" },
+    seed: newSeed(),
+    drafted_from_private: cast.some((one) => one.drafted_from_private),
+  };
+  return withStarts(openRoleplay(JSON.stringify(own)), [persona, ...cast]);
 }
 
 /** What to save, in one go. */

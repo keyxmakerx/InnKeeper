@@ -2,12 +2,14 @@
   import { onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import NewStory from "../chat/NewStory.svelte";
   import { address } from "./address";
   import { type Inside, screens } from "./screens";
 
   let inside: Inside = $props();
   /** After a fresh start, until it is opened again. */
   let locked = $state(false);
+  let writing = $state(false);
   onMount(() => {
     let last = 0;
     const look = () => {
@@ -47,6 +49,12 @@
 
   {#if Stories}<Stories {...inside} />{/if}
 
+  {#if screens.write}
+    <div>
+      <Button icon="edit" onclick={() => (writing = true)}>Write a story of your own</Button>
+    </div>
+  {/if}
+
   {#if Examples}
     <section aria-labelledby="examples">
       <h2 id="examples">Stories to try</h2>
@@ -70,6 +78,7 @@
     <p>There is nothing to play yet. Stories arrive with the next update.</p>
   {/if}
 </div>
+{#if writing}<NewStory data={inside.data} onclose={() => (writing = false)} />{/if}
 
 <style>
   .start {
