@@ -5,6 +5,7 @@
   import { here, lookAgain, start } from "./account.svelte";
   import ChangedVault from "./ChangedVault.svelte";
   import Doorstep, { hasEntered } from "./Doorstep.svelte";
+  import { forgetInvite, takeInvite } from "./invite";
   import SignIn from "./SignIn.svelte";
   import SignUp from "./SignUp.svelte";
   import Unlock from "./Unlock.svelte";
@@ -13,12 +14,13 @@
   /** The app. It is there only while the vault is open. */
   let { children }: { children: Snippet } = $props();
 
-  // An invite is /join#… because browsers never send that part to a server.
-  let invite = $state(readInvite());
+  let invite = $state(takeInvite());
   const place = $derived(here.place);
 
-  function readInvite() {
-    return location.pathname === "/join" ? location.hash.slice(1) : undefined;
+  function leaveInvite() {
+    forgetInvite();
+    invite = undefined;
+    history.replaceState(null, "", "/");
   }
 
   $effect(() => {
@@ -28,9 +30,7 @@
   // The invite is used up, or belongs to someone who already has an account. The
   // app reads the address when it appears, so this has to come first.
   $effect.pre(() => {
-    if (place.at !== "open" || invite === undefined) return;
-    invite = undefined;
-    history.replaceState(null, "", "/");
+    if (place.at === "open" && invite !== undefined) leaveInvite();
   });
 
   const active = () => void noteActivity().catch(() => {});
@@ -41,7 +41,7 @@
   void start();
 </script>
 
-<svelte:window onpointerdown={active} onkeydown={active} onhashchange={() => (invite = readInvite())} />
+<svelte:window onpointerdown={active} onkeydown={active} onhashchange={() => (invite = takeInvite())} />
 <svelte:document onvisibilitychange={seen} />
 
 {#if place.at === "open"}
@@ -56,11 +56,11 @@
 {:else if place.at === "locked"}
   <Unlock account={place.account} signOutFailed={place.signOutFailed} />
 {:else if place.at === "recovery"}
-  <UseCode />
+  <UseCode signOutFailed={place.signOutFailed} />
 {:else if place.at === "changed"}
-  <ChangedVault />
+  <ChangedVault signOutFailed={place.signOutFailed} />
 {:else if invite !== undefined}
-  {#key invite}<SignUp {invite} />{/key}
+  {#key invite}<SignUp {invite} onsignin={leaveInvite} />{/key}
 {:else}
   <SignIn />
 {/if}

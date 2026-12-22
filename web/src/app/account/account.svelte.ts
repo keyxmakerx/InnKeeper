@@ -3,6 +3,7 @@ import {
   dropUnlocker,
   enterPassword,
   keepOnDevice,
+  lockCount,
   lockVault,
   newPassword,
   newRecoveryCode,
@@ -21,6 +22,9 @@ import * as api from "./api";
 import { type Account, ApiFailure } from "./api";
 import { knownVault, rememberVault } from "./known";
 
+/** They asked to sign out, but the server did not answer. */
+type StillHere = { signOutFailed?: boolean };
+
 /** Where someone stands between the front door and their own rooms. */
 export type Place =
   | { at: "starting" }
@@ -28,11 +32,11 @@ export type Place =
   | { at: "failed" }
   | { at: "out" }
   /** Signed in, but the vault is closed. */
-  | { at: "locked"; account: Account; signOutFailed?: boolean }
+  | ({ at: "locked"; account: Account } & StillHere)
   /** The password is right but no copy of the vault opens with it. */
-  | { at: "recovery"; account: Account; copies: WrappedCopy[] }
+  | ({ at: "recovery"; account: Account; copies: WrappedCopy[] } & StillHere)
   /** The server names another vault than the one this browser knew. */
-  | { at: "changed"; account: Account }
+  | ({ at: "changed"; account: Account } & StillHere)
   | { at: "open"; account: Account; vault: OpenVault };
 
 let place = $state.raw<Place>({ at: "starting" });
@@ -124,8 +128,9 @@ export function join(
 ): Promise<void> {
   return alone(async () => {
     const { copies } = await createVault([password.unlocker, recovery]);
+    await lockOthers();
     const { account } = await api.signUp({ invite, email, password, copies, trusted });
-    await enter(account, copies, password.unlocker, trusted);
+    place = await enter(account, copies, password.unlocker, trusted);
     dropUnlocker(recovery);
   });
 }
@@ -133,9 +138,27 @@ export function join(
 export function signIn(email: string, password: string, trusted: boolean): Promise<void> {
   return alone(async () => {
     const keys = await enterPassword(password, await api.passwordHint(email));
+    await lockOthers();
     const { account, copies } = await api.signIn(email, keys, trusted);
-    await enter(account, copies, keys.unlocker, trusted);
+    place = await enter(account, copies, keys.unlocker, trusted);
   });
+}
+
+/**
+ * All tabs share one session, and signing in replaces it. A tab with somebody
+ * else's stories would stay open and send its requests as the new person.
+ */
+const lockOthers = lock;
+
+/**
+ * Returns a check to call after waiting. It throws `locked` if the vault was
+ * locked or the person signed out since, because then it must not open.
+ */
+function unlessLocked(): () => void {
+  const before = lockCount();
+  return () => {
+    if (lockCount() !== before) throw new VaultError("locked");
+  };
 }
 
 /** Like `alone`, for someone whose session may have ended by now. */
@@ -155,12 +178,16 @@ const isSignedOut = (error: unknown) =>
 
 export function unlock(account: Account, password: string): Promise<void> {
   return whileSignedIn(async () => {
+    const check = unlessLocked();
     const keys = await enterPassword(password, await api.passwordHint(account.email));
     const [copies, trusted] = await Promise.all([
       api.confirmPassword(keys),
       api.sessionTrusted(),
     ]);
-    await enter(account, copies, keys.unlocker, trusted);
+    check();
+    const next = await enter(account, copies, keys.unlocker, trusted);
+    check();
+    place = next;
   });
 }
 
@@ -168,8 +195,12 @@ export function unlockWithCode(code: string): Promise<void> {
   return whileSignedIn(async () => {
     if (place.at !== "recovery") return;
     const { account, copies } = place;
+    const check = unlessLocked();
     const unlocker = await recoveryUnlocker(code);
-    const vault = await open(account, copies, unlocker, await api.sessionTrusted());
+    const trusted = await api.sessionTrusted();
+    check();
+    const vault = await open(account, copies, unlocker, trusted);
+    check();
     if (!vault) throw new VaultError("wrong_unlock");
     place = inside(account, vault);
   });
@@ -181,14 +212,13 @@ async function enter(
   copies: WrappedCopy[],
   unlocker: Unlocker,
   trusted: boolean,
-): Promise<void> {
+): Promise<Place> {
   if (changed(account)) {
     dropUnlocker(unlocker);
-    place = { at: "changed", account };
-    return;
+    return { at: "changed", account };
   }
   const vault = await open(account, copies, unlocker, trusted);
-  place = vault ? inside(account, vault) : { at: "recovery", account, copies };
+  return vault ? inside(account, vault) : { at: "recovery", account, copies };
 }
 
 /** Undefined if none of the copies opens with this. */
@@ -246,7 +276,9 @@ export function signOut(): Promise<void> {
     } catch (error) {
       if (!isSignedOut(error)) {
         await lock();
-        if (place.at === "locked") place = { ...place, signOutFailed: true };
+        if (place.at === "locked" || place.at === "recovery" || place.at === "changed") {
+          place = { ...place, signOutFailed: true };
+        }
         return;
       }
     }

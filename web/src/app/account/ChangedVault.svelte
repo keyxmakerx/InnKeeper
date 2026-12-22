@@ -3,9 +3,13 @@
   import Notice from "../../ui/Notice.svelte";
   import { acceptVault, signOut } from "./account.svelte";
   import Doorstep from "./Doorstep.svelte";
+  import SignOutFailed from "./SignOutFailed.svelte";
+
+  let { signOutFailed = false }: { signOutFailed?: boolean } = $props();
 </script>
 
 <Doorstep title="Your account has changed">
+  {#if signOutFailed}<SignOutFailed />{/if}
   <Notice look="warning">
     The lock on your stories is not the one this device knows. That is normal only if you chose
     to start fresh on another device.

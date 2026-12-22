@@ -6,6 +6,7 @@
   import type { Account } from "./api";
   import Doorstep from "./Doorstep.svelte";
   import { Sending } from "./form.svelte";
+  import SignOutFailed from "./SignOutFailed.svelte";
   import { FORGOT } from "./words";
 
   type Props = { account: Account; signOutFailed?: boolean };
@@ -18,10 +19,7 @@
 <Doorstep title="Welcome back">
   <p>Your stories are locked. Your password opens them again.</p>
   {#if signOutFailed}
-    <Notice look="warning" title="You are still signed in">
-      The server did not answer, so signing out did not work. Your stories are locked on this
-      device. Try again in a moment.
-    </Notice>
+    <SignOutFailed />
   {/if}
   <form onsubmit={(event) => sending.run(event, () => unlock(account, password))}>
     {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}

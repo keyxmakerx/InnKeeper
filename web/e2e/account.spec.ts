@@ -134,6 +134,105 @@ test("locking and signing out reach the other tabs", async ({ context }) => {
   await expect(heading(there, "Sign in")).toBeVisible();
 });
 
+test("when somebody else signs in, the other tabs close", async ({ context }) => {
+  const here = await context.newPage();
+  const { email } = await join(here);
+  await leave(here, "Sign out");
+  await expect(heading(here, "Sign in")).toBeVisible();
+  const there = await context.newPage();
+  await join(there);
+  // This tab still shows the page for signing in.
+  await here.bringToFront();
+  await here.getByLabel("Email").fill(email);
+  await password(here).fill(PASSWORD);
+  await button(here, "Sign in").click();
+  await inside(here);
+  await expect(heading(there, "Welcome back")).toBeVisible();
+  await expect(there.getByRole("navigation", { name: "Main" })).toBeHidden();
+});
+
+test("when somebody else joins, the other tabs close", async ({ context }) => {
+  const here = await context.newPage();
+  await here.goto(invite());
+  await fillDetails(here, someone());
+  const there = await context.newPage();
+  await join(there);
+  await here.bringToFront();
+  await finish(here);
+  await inside(here);
+  await expect(heading(there, "Welcome back")).toBeVisible();
+});
+
+/** Holds back the answers to these requests until the returned function is called. */
+async function holdBack(context: BrowserContext, addresses: RegExp) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let answered = 0;
+  await context.route(addresses, async (route) => {
+    const response = await route.fetch();
+    answered += 1;
+    await released;
+    await route.fulfill({ response });
+  });
+  return { release, answered: () => answered };
+}
+
+for (const how of ["password", "recovery code"] as const) {
+  test(`signing out while the ${how} is being checked keeps the vault closed`, async ({
+    context,
+    page,
+  }) => {
+    const { email, code } = await join(page);
+    if (how === "password") {
+      await leave(page, "Lock");
+      await password(page).fill(PASSWORD);
+    } else {
+      await leave(page, "Sign out");
+      await expect(heading(page, "Sign in")).toBeVisible();
+      await answerWith(context, (body) => ({
+        ...body,
+        keys: body.keys.filter(({ kind }) => kind !== "password"),
+      }));
+      await signIn(page, email);
+      await page.getByLabel("Recovery code").fill(code);
+    }
+    const held = await holdBack(context, /\/api\/auth\/(confirm\/password|sessions)$/);
+    await button(page, "Unlock").click();
+    await expect.poll(held.answered).toBe(how === "password" ? 2 : 1);
+    await button(page, "Sign out").click();
+    await expect(heading(page, "Sign in")).toBeVisible();
+
+    // Not even for a moment, so the page itself keeps watch.
+    await page.evaluate(() => {
+      const watch = { left: false };
+      Object.assign(window, { watch });
+      new MutationObserver(() => {
+        if (document.querySelector("h1")?.textContent !== "Sign in") watch.left = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const answers = page.waitForResponse(/\/api\/auth\/sessions$/);
+    held.release();
+    await answers;
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => Reflect.get(window, "watch"))).toEqual({ left: false });
+  });
+}
+
+test("locking works when the browser has no room left", async ({ page }) => {
+  await join(page);
+  await page.reload();
+  await inside(page);
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+  });
+  await leave(page, "Lock");
+  await expect(heading(page, "Welcome back")).toBeVisible();
+  await page.reload();
+  await expect(heading(page, "Welcome back")).toBeVisible();
+});
+
 test("the recovery code opens the vault when the password's copy does not", async ({
   context,
   page,
@@ -175,12 +274,72 @@ test("another vault than before is not opened without asking", async ({ context,
   await expect(heading(page, "Welcome back")).toBeVisible();
 });
 
-test("signing out without a connection locks and says so", async ({ context, page }) => {
-  await join(page);
-  await context.route("**/api/auth/sign-out", (route) => route.abort());
+test("signing out without a connection locks and says so on every page", async ({
+  context,
+  page,
+}) => {
+  const { email } = await join(page);
+  const stillIn = page.getByText("You are still signed in");
+  const signOut = /\/api\/auth\/sign-out$/;
+  await context.route(signOut, (route) => route.abort());
   await leave(page, "Sign out");
   await expect(heading(page, "Welcome back")).toBeVisible();
-  await expect(page.getByText("You are still signed in")).toBeVisible();
+  await expect(stillIn).toBeVisible();
+  await context.unroute(signOut);
+  await button(page, "Sign out").click();
+  await expect(heading(page, "Sign in")).toBeVisible();
+
+  await answerWith(context, (body) => ({ ...body, keys: [] }));
+  await signIn(page, email);
+  await expect(heading(page, "Use your recovery code")).toBeVisible();
+  await context.route(signOut, (route) => route.abort());
+  await button(page, "Sign out").click();
+  await expect(stillIn).toBeVisible();
+
+  await answerWith(context, ({ account, keys }) => ({
+    account: { ...account, vault: "cccccccc-0000-4000-8000-000000000003" },
+    keys,
+  }));
+  await page.reload();
+  await expect(heading(page, "Your account has changed")).toBeVisible();
+  await button(page, "Sign out").click();
+  await expect(stillIn).toBeVisible();
+});
+
+test("an invite leaves the address at once, and survives a reload", async ({ page }) => {
+  const link = invite();
+  const token = link.split("#")[1]!;
+  const remembered = () => page.evaluate(() => JSON.stringify({ ...sessionStorage }));
+  await page.goto(link);
+  await expect(heading(page, "Make your account")).toBeVisible();
+  expect(page.url()).not.toContain(token);
+  await fillDetails(page, someone());
+  await expect(page.getByText("This is a new code")).toBeHidden();
+  const code = await shownCode(page);
+  expect(await remembered()).not.toContain(code.slice(0, 9));
+
+  await page.reload();
+  await fillDetails(page, someone());
+  expect(await shownCode(page)).not.toBe(code);
+  await expect(page.getByText("This is a new code")).toBeVisible();
+  await finish(page);
+  await inside(page);
+  expect(await remembered()).toBe("{}");
+});
+
+test("someone with an invite can sign in instead", async ({ page }) => {
+  await page.goto(invite());
+  await button(page, "I already have an account").click();
+  await expect(heading(page, "Sign in")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  await page.reload();
+  await expect(heading(page, "Sign in")).toBeVisible();
+
+  await page.goto("/join#made-up");
+  await expect(heading(page, "This invite no longer works")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  await button(page, "Sign in").click();
+  await expect(heading(page, "Sign in")).toBeVisible();
 });
 
 for (const [size, viewport] of Object.entries(sizes)) {

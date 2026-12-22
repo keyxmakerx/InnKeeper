@@ -5,6 +5,9 @@
   import { signOut, unlockWithCode } from "./account.svelte";
   import Doorstep from "./Doorstep.svelte";
   import { Sending } from "./form.svelte";
+  import SignOutFailed from "./SignOutFailed.svelte";
+
+  let { signOutFailed = false }: { signOutFailed?: boolean } = $props();
 
   let code = $state("");
   const sending = new Sending();
@@ -15,6 +18,7 @@
     Your password signs you in, but it does not open your stories. The recovery code you saved
     when you joined does.
   </p>
+  {#if signOutFailed}<SignOutFailed />{/if}
   <form onsubmit={(event) => sending.run(event, () => unlockWithCode(code))}>
     {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
     <TextField

@@ -118,6 +118,10 @@ export async function lockVault(): Promise<void> {
       };
       return locks;
     });
+  } catch {
+    // The count takes space, and there may be none left. Without it, nothing was
+    // cleared either. Clearing alone needs no space.
+    await run("readwrite", (store) => store.clear());
   } finally {
     lockAllTabs();
   }

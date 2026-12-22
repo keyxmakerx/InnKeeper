@@ -7,12 +7,14 @@
 
   type Props = {
     code: string;
+    /** Another code was shown before the page reloaded. */
+    again: boolean;
     sending: Sending;
     onback: () => void;
     onsaved: (event: Event) => void;
   };
 
-  let { code, sending, onback, onsaved }: Props = $props();
+  let { code, again, sending, onback, onsaved }: Props = $props();
   let saved = $state(false);
   let copied = $state<"yes" | "no">();
 
@@ -40,6 +42,11 @@
     If you lose your password, only this code opens your stories. Nobody can look it up for
     you, not even whoever runs this server.
   </p>
+  {#if again}
+    <Notice look="warning" title="This is a new code">
+      The page was reloaded. A code you saved before that does not work, so replace it.
+    </Notice>
+  {/if}
   <ol aria-label="Recovery code">
     {#each code.split("-") as part, place (place)}<li>{part}</li>{/each}
   </ol>
