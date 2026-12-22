@@ -13,18 +13,21 @@ use std::{
 };
 
 use inn_protocol::{ErrorCode, Private, RestoreState, RestoreTrouble};
-use sqlx::{ConnectOptions, Connection};
+use sqlx::{ConnectOptions, Connection, SqlitePool};
 use tokio::{
     runtime::Handle,
     task::{JoinHandle, spawn_blocking},
 };
 
 use crate::{
+    auth::setup,
     backup::{self, Damaged, Failure, Newer, Unfinished},
     config::Config,
+    db,
     error::ApiError,
     files,
     locked::{self, Refused},
+    restart::Restart,
     secret::ServerSecret,
 };
 
@@ -199,22 +202,62 @@ impl Restore {
         }))
     }
 
-    /// Puts the checked backup where the next start finds it.
-    pub fn accept(&self) -> Result<(), ApiError> {
-        let mut step = self.step();
-        let Step::Ready(checked) = &*step else {
-            return Err(CONFLICT);
-        };
+    /// Ends the setup, puts the checked backup where the next start finds it, and
+    /// asks for that start. `origin` is the server's address from now on. Goes on
+    /// if nobody waits for it, because half of it would be of no use.
+    pub fn accept(
+        &self,
+        db: &SqlitePool,
+        origin: String,
+        restart: &Restart,
+    ) -> JoinHandle<Result<(), ApiError>> {
+        let (this, db, restart) = (self.clone(), db.clone(), restart.clone());
+        let server = Handle::current();
+        spawn_blocking(move || {
+            let checked = {
+                let mut step = this.step();
+                match std::mem::replace(&mut *step, Step::Checking) {
+                    Step::Ready(checked) => checked,
+                    other => {
+                        *step = other;
+                        return Err(CONFLICT);
+                    }
+                }
+            };
+            let put = server.block_on(this.put(&checked, &db, &origin));
+            // Before the state is seen, so that the files are gone if it failed.
+            drop(checked);
+            *this.step() = match &put {
+                Ok(()) => Step::Nothing,
+                Err(error) => Step::Failed(trouble(error)),
+            };
+            put.map_err(|_| INTERNAL)?;
+            tracing::info!("a backup takes the database's place at the next start");
+            restart.ask();
+            Ok(())
+        })
+    }
+
+    async fn put(&self, checked: &Checked, db: &SqlitePool, origin: &str) -> Result<(), Failure> {
+        let gone = |_| Failure::from("the setup is over");
+        // From here on nobody can make an account in the database that goes.
+        let mut old = db.begin_with("BEGIN IMMEDIATE").await?;
+        setup::end(&mut old, origin).await.map_err(gone)?;
+
+        let new = db::open_file(&checked.database.0).await?;
+        let mut moved = new.acquire().await?;
+        setup::moved_to(&mut moved, origin).await.map_err(gone)?;
+        drop(moved);
+        new.close().await;
+        File::open(&checked.database.0)?.sync_all()?;
+
         // The database last: only with it does the next start use the secret.
         let ready = self.0.data_dir.join(READY);
-        let put = || {
-            files::replace_private(&new_secret(&self.0.secret_file), &checked.secret)?;
-            fs::rename(&checked.database.0, &ready)?;
-            files::sync_folder_of(&ready)
-        };
-        put().map_err(|_| INTERNAL)?;
-        *step = Step::Nothing;
-        tracing::info!("a backup takes the database's place at the next start");
+        files::replace_private(&new_secret(&self.0.secret_file), &checked.secret)?;
+        fs::rename(&checked.database.0, &ready)?;
+        files::sync_folder_of(&ready)?;
+        // The backup is brought in even if this fails: there are no accounts here.
+        old.commit().await?;
         Ok(())
     }
 

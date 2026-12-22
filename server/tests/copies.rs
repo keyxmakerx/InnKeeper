@@ -9,13 +9,17 @@ mod common;
 use std::{fs, path::Path, time::Duration};
 
 use axum::http::{Method, header};
-use common::{ADMIN_PASSWORD, Browser, Inn, inn, inn_in, set_up_admin, totp, user};
+use common::{
+    ADMIN_PASSWORD, Browser, Inn, ORIGIN, SETUP_CODE, inn, inn_in, new_inn, set_up_admin,
+    set_up_server, totp, user,
+};
 use inn_protocol::{ErrorCode, RestoreState, RestoreTrouble};
-use innkeeper_server::{backup, db, error::ApiError, locked, restore::bring_in};
+use innkeeper_server::{auth::setup, backup, db, error::ApiError, locked, restore::bring_in};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
 const BACKUPS: &str = "/admin/api/backups";
+const RESTORE: &str = "/admin/api/setup/restore";
 
 async fn new_code(desk: &mut Browser) -> String {
     let (status, made) = desk.post(&format!("{BACKUPS}/code"), json!({})).await;
@@ -59,6 +63,12 @@ fn hand_over(inn: &Inn, file: &[u8]) {
     for (number, piece) in file.chunks(100_000).enumerate() {
         restore.piece(number as u64 * 100_000, piece).unwrap();
     }
+}
+
+async fn accept(inn: &Inn) -> Result<(), ApiError> {
+    let Inn { state, db, .. } = inn;
+    let accepted = state.restore.accept(db, ORIGIN.into(), &state.restart);
+    accepted.await.unwrap()
 }
 
 async fn refused(inn: &Inn, file: &[u8], code: &str) -> RestoreTrouble {
@@ -125,40 +135,85 @@ async fn a_backup_moves_everything_to_a_new_server() {
         assert_eq!(desk.get(&format!("{BACKUPS}/{bad}")).await.0, 404, "{bad}");
     }
 
-    let new = inn(true).await;
-    let restore = &new.state.restore;
-    assert_eq!(restore.state(), RestoreState::Nothing);
-    hand_over(&new, &file);
-    // A piece whose answer was lost, one that is too early, and one too many.
-    restore.piece(0, &file[..100_000]).unwrap();
-    restore.start(file.len() as u64).unwrap();
-    assert_eq!(restore.piece(5, b"x"), Err(ApiError(ErrorCode::Conflict)));
-    assert_eq!(
-        restore.open(&code).err(),
-        Some(ApiError(ErrorCode::Conflict))
-    );
-    let long = vec![0; file.len() + 1];
-    assert_eq!(restore.piece(0, &long), Err(ApiError(ErrorCode::TooLarge)));
-    hand_over(&new, &file);
-    assert_eq!(
-        restore.open(&other).err(),
-        Some(ApiError(ErrorCode::BadRequest))
-    );
-    restore.open(&code).unwrap().await.unwrap();
-    let RestoreState::Ready {
-        admins,
-        people,
-        passkey_only,
-        made_at,
-    } = restore.state()
-    else {
-        panic!("{:?}", restore.state());
+    // The old server was at another address.
+    sqlx::query("UPDATE server_setup SET origin = 'https://old.example'")
+        .execute(&old.db)
+        .await
+        .unwrap();
+    let copies = made(&mut desk).await;
+    let path = format!("{BACKUPS}/{}", copies[0]["name"].as_str().unwrap());
+    let (_, file) = desk.send_bytes(Method::GET, &path, vec![]).await;
+
+    let new = new_inn(false, |_| {}).await;
+    let mut page = Browser::new(&new);
+    let begun = page.post("/admin/api/setup/begin", json!({ "code": SETUP_CODE }));
+    let token = begun.await.1["token"].as_str().unwrap().to_owned();
+    // Nothing without the token.
+    assert_eq!(page.get(RESTORE).await.0, 404);
+    let start = json!({ "bytes": file.len() });
+    for step in ["start", "open", "use", "cancel"] {
+        let body = json!({ "bytes": 1, "code": code });
+        assert_eq!(page.post(&format!("{RESTORE}/{step}"), body).await.0, 404);
+    }
+    let piece = async |page: &mut Browser, offset: &str, piece: &[u8]| {
+        let path = format!("{RESTORE}/piece/{offset}");
+        let sent = page.send_bytes(Method::PUT, &path, piece.to_vec()).await;
+        sent.0
     };
-    assert_eq!((people, passkey_only), (1, 0));
-    assert_eq!(copies[0]["made_at"], made_at);
-    assert_eq!(admins[0].expose(), "keeper@desk.example");
-    restore.accept().unwrap();
-    assert_eq!(restore.state(), RestoreState::Nothing);
+    assert_eq!(piece(&mut page, "0", b"x").await, 404);
+
+    page.setup = Some(token);
+    assert_eq!(
+        page.get(RESTORE).await,
+        (200, json!({ "state": "nothing" }))
+    );
+    let post = async |page: &mut Browser, step: &str, body: Value| {
+        page.post(&format!("{RESTORE}/{step}"), body).await.0
+    };
+    assert_eq!(post(&mut page, "use", json!({})).await, 409);
+    assert_eq!(piece(&mut page, "0", b"x").await, 409);
+    assert_eq!(post(&mut page, "start", start.clone()).await, 204);
+    // Too early, too much, no number, one too big for a request, and one whose
+    // answer was lost.
+    assert_eq!(piece(&mut page, "5", b"x").await, 409);
+    let end = file.len().to_string();
+    assert_eq!(piece(&mut page, &end, b"x").await, 413);
+    assert_eq!(piece(&mut page, "first", b"x").await, 400);
+    assert_eq!(piece(&mut page, "0", &vec![0; (1 << 20) + 1]).await, 413);
+    assert_eq!(piece(&mut page, "0", &file[..100_000]).await, 204);
+    assert_eq!(piece(&mut page, "0", &file[..100_000]).await, 204);
+    let receiving = json!({ "state": "receiving", "received": 100_000, "bytes": file.len() });
+    assert_eq!(page.get(RESTORE).await.1, receiving);
+    let right = json!({ "code": code });
+    assert_eq!(post(&mut page, "open", right.clone()).await, 409, "half");
+    // Again from the beginning.
+    assert_eq!(post(&mut page, "cancel", json!({})).await, 204);
+    assert_eq!(post(&mut page, "start", start).await, 204);
+    for (number, part) in file.chunks(900_000).enumerate() {
+        let offset = (number * 900_000).to_string();
+        assert_eq!(piece(&mut page, &offset, part).await, 204);
+    }
+    let wrong = json!({ "code": other });
+    assert_eq!(post(&mut page, "open", wrong).await, 400);
+    assert_eq!(post(&mut page, "open", right).await, 202);
+    let ready = loop {
+        let now = page.get(RESTORE).await.1;
+        if now["state"] != "checking" {
+            break now;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let expected = json!({
+        "state": "ready", "made_at": copies[0]["made_at"], "admins": ["keeper@desk.example"],
+        "people": 1, "passkey_only": 0,
+    });
+    assert_eq!(ready, expected);
+    assert_eq!(post(&mut page, "use", json!({})).await, 204);
+    new.state.restart.asked().await;
+    // That was the end of the setup, before the restart too.
+    assert_eq!(page.get(RESTORE).await.0, 404);
+    let late = page.post("/admin/api/setup/account/start", json!({})).await;
+    assert_eq!(late.0, 404);
 
     let new = started_again(new).await;
     let mut desk = Browser::admin(&new);
@@ -167,6 +222,8 @@ async fn a_backup_moves_everything_to_a_new_server() {
     });
     let signed_in = desk.post("/admin/api/auth/sign-in", sign_in).await;
     assert_eq!(signed_in.0, 200, "the secret came along");
+    let origin = setup::origin(&new.db).await.unwrap();
+    assert_eq!(origin.as_deref(), Some(ORIGIN), "not the one in the backup");
     assert_eq!(desk.get(BACKUPS).await.1["has_code"], true);
     let left: Vec<_> = fs::read_dir(new.dir.path().join("data")).unwrap().collect();
     assert!(left.iter().flatten().all(|file| {
@@ -199,10 +256,28 @@ async fn a_backup_never_replaces_accounts() {
     let folder = old.dir.path().join("backups");
     let file = fs::read(folder.join(copies[0]["name"].as_str().unwrap())).unwrap();
 
-    let new = inn(true).await;
+    // A server that is set up already takes none.
+    let done = new_inn(false, |_| {}).await;
+    let mut page = Browser::new(&done);
+    let status = set_up_server(&mut page, SETUP_CODE, "own@desk.example")
+        .await
+        .0;
+    assert_eq!(status, 200);
+    assert_eq!(page.get(RESTORE).await.0, 404);
+    hand_over(&done, &file);
+    done.state.restore.open(&code).unwrap().await.unwrap();
+    assert!(accept(&done).await.is_err());
+    let data = done.dir.path().join("data");
+    assert!(!data.join("restored.db").exists() && !data.join("server.secret.restored").exists());
+
+    // Not even if an account came in after the backup was accepted.
+    let new = new_inn(false, |_| {}).await;
     hand_over(&new, &file);
     new.state.restore.open(&code).unwrap().await.unwrap();
-    new.state.restore.accept().unwrap();
+    accept(&new).await.unwrap();
+    let Inn { dir, db, .. } = new;
+    db.close().await;
+    let new = inn_in(dir, true).await;
     let own = user(&new).await;
     let secret = fs::read(new.dir.path().join("data/server.secret")).unwrap();
     let new = started_again(new).await;
@@ -285,10 +360,7 @@ async fn a_file_that_is_not_exactly_ours_is_refused() {
     assert_eq!(refused(&new, &half, &code).await, damaged);
     let cut = &whole[..whole.len() - 1000];
     assert_eq!(refused(&new, cut, &code).await, damaged);
-    assert_eq!(
-        new.state.restore.accept(),
-        Err(ApiError(ErrorCode::Conflict))
-    );
+    assert_eq!(accept(&new).await, Err(ApiError(ErrorCode::Conflict)));
 
     // What was refused leaves nothing behind.
     new.state.restore.cancel().unwrap();

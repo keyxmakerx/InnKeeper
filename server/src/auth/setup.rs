@@ -6,6 +6,8 @@
 //! as a cookie, so no other website can use it. Code and token are kept in
 //! memory only.
 
+mod restore;
+
 use std::{
     fmt,
     sync::{Arc, Mutex, PoisonError},
@@ -276,7 +278,8 @@ pub fn routers(setup: Setup) -> Routers {
         .route("/setup/account/finish", post(account_finish))
         .route("/{*rest}", any(api_not_found))
         // Only for the routes above.
-        .layer(DefaultBodyLimit::max(16 * 1024));
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .merge(restore::routes());
     let admin = Router::new()
         .nest("/admin/api", api)
         .merge(pages(&config.web_dir.join("admin"), "/admin"));

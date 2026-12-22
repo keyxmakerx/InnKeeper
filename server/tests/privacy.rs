@@ -254,7 +254,8 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     library_calls(&inn).await;
     share_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
-    let code = real_admin_calls(&inn).await;
+    let (code, backup) = real_admin_calls(&inn).await;
+    let moved = move_to_a_new_server(&code, &backup).await;
     let mut tokens = use_email(&inn).await;
     tokens.push(code);
     let (new, secrets) = set_up_new_servers().await;
@@ -440,7 +441,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     assert_eq!(logged.matches(code).count(), 1);
 
     let data = |inn: &Inn| fs::read_dir(inn.dir.path().join("data")).unwrap();
-    for entry in data(&inn).chain(data(&new)) {
+    for entry in data(&inn).chain(data(&new)).chain(data(&moved)) {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap();
         // An email may be stored. What someone writes may not, and neither may
@@ -472,11 +473,65 @@ async fn set_up_new_servers() -> (Inn, Vec<String>) {
         let body = json!({ "email": MARK, "password": MARK, "totp": MARK });
         assert_eq!(page.post(&path, body).await.0, 404);
     }
+    bring_back(&mut page, &code).await;
     let email = format!("{EMAIL_MARK}@desk.example");
     let (status, _) = set_up_server(&mut page, &code, &email).await;
     assert_eq!(status, 200);
     new_inn(false, |config| config.setup_code = None).await;
     (new, vec![code, page.setup.unwrap()])
+}
+
+/// Hands over something that is not a backup, with a code that is none.
+async fn bring_back(page: &mut Browser, code: &str) {
+    let begun = page.post("/admin/api/setup/begin", json!({ "code": code }));
+    page.setup = Some(begun.await.1["token"].as_str().unwrap().into());
+    let restore = "/admin/api/setup/restore";
+    let start = json!({ "bytes": MARK.len() });
+    let step = |name: &str| format!("{restore}/{name}");
+    assert_eq!(page.post(&step("start"), start).await.0, 204);
+    for (offset, expected) in [(MARK, 400), ("0", 204)] {
+        let piece = step(&format!("piece/{offset}"));
+        let sent = page.send_bytes(Method::PUT, &piece, MARK.into()).await;
+        assert_eq!(sent.0, expected);
+    }
+    let open = page.post(&step("open"), json!({ "code": MARK })).await;
+    assert!(open.0 >= 400, "{open:?}");
+    assert_eq!(page.get(restore).await.0, 200);
+    assert_eq!(page.post(&step("use"), json!({})).await.0, 409);
+    assert_eq!(page.post(&step("cancel"), json!({})).await.0, 204);
+}
+
+/// Brings back a backup that holds everything the calls before it left.
+async fn move_to_a_new_server(restore_code: &str, file: &[u8]) -> Inn {
+    let new = new_inn(false, |_| {}).await;
+    let mut page = from_afar(Browser::new(&new));
+    let begun = page.post(
+        "/admin/api/setup/begin",
+        json!({ "code": common::SETUP_CODE }),
+    );
+    page.setup = Some(begun.await.1["token"].as_str().unwrap().into());
+    let restore = "/admin/api/setup/restore";
+    let step = |name: &str| format!("{restore}/{name}");
+    let start = json!({ "bytes": file.len(), "note": MARK });
+    assert_eq!(page.post(&step("start"), start).await.0, 204);
+    for (number, part) in file.chunks(1 << 20).enumerate() {
+        let piece = step(&format!("piece/{}", number << 20));
+        let sent = page.send_bytes(Method::PUT, &piece, part.to_vec()).await;
+        assert_eq!(sent.0, 204);
+    }
+    let right = json!({ "code": restore_code, "note": MARK });
+    assert_eq!(page.post(&step("open"), right).await.0, 202);
+    loop {
+        let now = page.get(restore).await.1;
+        if now["state"] != "checking" {
+            assert_eq!(now["state"], "ready", "{now}");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let used = page.post(&step("use"), json!({ "note": MARK })).await;
+    assert_eq!(used.0, 204);
+    new
 }
 
 /// A browser whose address the proxy reports, so that the server knows it.
@@ -789,7 +844,7 @@ async fn refused_admin_calls(desk: &mut Browser) {
 /// Every admin route used for real. The server does see an admin's password,
 /// so that is marked too. Answers with a restore code, which must not be found
 /// anywhere later.
-async fn real_admin_calls(inn: &Inn) -> String {
+async fn real_admin_calls(inn: &Inn) -> (String, Vec<u8>) {
     let email = format!("{EMAIL_MARK}@desk.example");
     let password = format!("{PROOF_MARK} in the window");
     let post = async |desk: &mut Browser, path: &str, mut body: Value| {
@@ -849,14 +904,14 @@ async fn real_admin_calls(inn: &Inn) -> String {
     decide_reports(&mut desk).await;
     use_people(inn, &mut desk).await;
     use_services(&mut desk).await;
-    let code = use_backups(&mut desk).await;
+    let backup = use_backups(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
     post(&mut desk, "password/change", change).await;
     post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
-    code
+    backup
 }
 
 /// What people reported in `library_calls` and `share_calls`.
@@ -1057,7 +1112,7 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
 }
 
 /// The restore code must stay out of the log and the database like a password.
-async fn use_backups(desk: &mut Browser) -> String {
+async fn use_backups(desk: &mut Browser) -> (String, Vec<u8>) {
     let post = async |desk: &mut Browser, path: &str, body: Value| {
         let (status, answer) = desk.post(&format!("/admin/api/backups{path}"), body).await;
         (status, answer)
@@ -1094,7 +1149,7 @@ async fn use_backups(desk: &mut Browser) -> String {
         (200, copy["bytes"].as_u64().unwrap())
     );
     assert_eq!(post(desk, "/remove", copy).await.0, 204);
-    code
+    (code, file)
 }
 
 /// Joining with only a passkey.
