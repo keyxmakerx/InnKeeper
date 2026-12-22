@@ -83,6 +83,12 @@ const FIELDS: Record<string, string> = {
   kept: "Lines that stay as they are",
   out_of_character: "Outside of the story",
   no_retention: "Only companies that do not keep the text",
+  unnoticed: "Nobody notices",
+  secret: "Secret",
+  now: "What it is now",
+  told: "Told all the same",
+  forgotten: "Never told",
+  "now+secret": "What it is now, and whether it is a secret",
   "service+model": "AI model",
   "text+known_by": "What it says, and who knows it",
   "base_url+key+kind+id": "Address and key",
@@ -162,6 +168,9 @@ export function valueText(value: unknown, names: Names, step?: Step): string {
     return field && CHOICES.has(field) ? human(value) : value;
   }
   if (Array.isArray(value)) {
+    if (field === "told") {
+      return value.map((one) => valueText(isFields(one) ? one.who : one, names)).join(", ");
+    }
     const each = value.map((entry) => valueText(entry, names, field)).filter(Boolean);
     return each.join(value.some(isFields) ? "\n" : ", ");
   }
@@ -171,7 +180,11 @@ export function valueText(value: unknown, names: Names, step?: Step): string {
   return entries
     .map(([name, one]) => {
       // Nobody has to see a key to know which one it is.
-      if (name === "key") return one ? `Key: ends in ${String(one).slice(-4)}` : "No key";
+      if (name === "key") {
+        const key = one ? String(one) : "";
+        // The end of a short one would be most of it.
+        return key.length >= 12 ? `Key: ends in ${key.slice(-4)}` : key ? "A key" : "No key";
+      }
       const said = valueText(one, names, name);
       if (!said) return "";
       if (entries.length === 1) return said;

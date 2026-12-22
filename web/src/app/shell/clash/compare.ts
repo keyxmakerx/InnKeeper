@@ -35,13 +35,31 @@ const READERS: readonly unknown[] = ["everyone", "character", "narrator", "nobod
  * because one side may have written a secret that the other did not know of when
  * it opened the reader.
  */
-const GUARDS: Record<string, (now: unknown, before: unknown) => boolean> = {
-  reader: (now, before) => READERS.indexOf(now) > READERS.indexOf(before),
+export const GUARDS: Record<string, (now: unknown, before: unknown) => boolean> = {
+  reader: (now, before) =>
+    READERS.includes(before) && READERS.indexOf(now) > READERS.indexOf(before),
   hidden: (now) => now === true,
   no_retention: (now) => now === true,
+  // The line under the name is for the narrator alone.
+  spoiler: (now) => now === true,
+  // Nobody but the narrator remembers how the event ended.
+  unnoticed: (now) => now === true,
+  // Off is never sent at all.
+  enabled: (now) => now === false,
+  secret: (now) => now === true,
+  // Of a memory: who is never told it, and who was told it all the same.
+  forgotten: (now, before) => within(before, now),
+  told: (now, before) => within(now, before),
   present: () => false,
   out_of_character: () => false,
 };
+
+/** Whether every entry of the one list is in the other. A missing list is empty. */
+function within(few: unknown, all: unknown): boolean {
+  const [one, two] = [few ?? [], all ?? []];
+  if (!Array.isArray(one) || !Array.isArray(two)) return false;
+  return one.every((entry) => two.some((other) => same(entry, other)));
+}
 
 /** Nobody sees them, so nobody is asked. What is here stays. */
 const UNSEEN = new Set(["seed", "seen", "written"]);
@@ -51,11 +69,13 @@ const UNSEEN = new Set(["seed", "seen", "written"]);
  * address of one AI service and the key of another, the key would go to the
  * wrong one.
  */
-const WHOLE: readonly (readonly string[])[] = [
+export const WHOLE: readonly (readonly string[])[] = [
   ["service", "model"],
   ["base_url", "key", "kind", "id"],
   // A memory, and who knows it.
   ["text", "known_by"],
+  // A line of the Ledger, and whether it is a secret.
+  ["now", "secret"],
 ];
 
 /** What was made from a message's text, and says nothing beside another text. */
@@ -101,7 +121,9 @@ function both(
       return same(here, was) ? there : here;
     }
   }
-  if (typeof last === "string" && UNSEEN.has(last)) return here;
+  // A memory that the user wrote is called the same as the time of a text.
+  const small = typeof here !== "object" && typeof there !== "object";
+  if (small && typeof last === "string" && UNSEEN.has(last)) return here;
   // What an import left over. Nobody sees it, and nothing of it gets lost.
   if (last === "kept" && isFields(here) && isFields(there)) return { ...there, ...here };
   // Together they could let a service read again that one side took off.
@@ -158,21 +180,22 @@ function fields(
   for (const name of names) {
     if (group?.includes(name)) continue;
     const [mine, theirs] = [here[name], there[name]];
-    if (was && was[name] === undefined && (mine === undefined || theirs === undefined)) {
+    const narrows = GUARDS[name];
+    const isNew = was && was[name] === undefined && (mine === undefined || theirs === undefined);
+    if (isNew && !narrows) {
       // Only one side has it, and it is new there.
       found.fitted += 1;
       joined[name] = mine === undefined ? theirs : mine;
       continue;
     }
-    const narrows = GUARDS[name];
     if (narrows && !same(mine, theirs)) {
       const [now, before] = same(mine, was?.[name]) ? [theirs, mine] : [mine, theirs];
       if (was && same(before, was[name]) && narrows(now, before)) {
         found.fitted += 1;
-        joined[name] = now;
+        if (now !== undefined) joined[name] = now;
       } else {
         const at = [...path, name];
-        joined[name] = mine;
+        if (mine !== undefined) joined[name] = mine;
         found.clashes.push({ id: JSON.stringify(at), path: at, here: mine, there: theirs });
       }
       continue;

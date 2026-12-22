@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
-import { compare, settle } from "./compare";
+import { compare, GUARDS, settle, WHOLE } from "./compare";
 
 const section = (id: string, text: string, reader = "everyone") => ({ id, title: id, text, reader });
 const wren = {
@@ -167,3 +169,71 @@ test("the mark for a draft from private things wins", () => {
 test("a new field that is null stays", () => {
   expect(compare({ a: 1 }, { a: 1, b: null }, { a: 2 }).joined).toEqual({ a: 2, b: null });
 });
+
+/** What is asked, whichever side is which. */
+function asked(was: unknown, one: unknown, two: unknown): unknown[] {
+  const [a, b] = [compare(was, one, two), compare(was, two, one)].map(({ clashes }) =>
+    clashes.map(({ path }) => path.at(-1)),
+  );
+  expect(a).toEqual(b);
+  return a!;
+}
+
+test("nothing opens up beside a text that the other side wrote", () => {
+  const heir = { id: "p", name: "Heir", summary: "A guest", spoiler: true };
+  expect(asked(heir, { ...heir, spoiler: false }, { ...heir, summary: "The heir" })).toEqual(["spoiler"]);
+  const open = { ...heir, spoiler: false };
+  expect(asked(open, heir, { ...open, summary: "The heir" })).toEqual([]);
+
+  const line = { whose: "w", line: { other: "Pocket" }, now: "a knife", secret: true, by_hand: true };
+  const ledger = (part: object) => ({ changes: [{ ...line, ...part }] });
+  expect(asked(ledger({}), ledger({ secret: false }), ledger({ now: "a letter" }))).toEqual(["now+secret"]);
+
+  const end = { id: "e", point: "He leaves", fact: "He left", unnoticed: true };
+  expect(asked(end, { ...end, unnoticed: false }, { ...end, fact: "He stole it" })).toEqual(["unnoticed"]);
+  const usage = { enabled: false, order: 1 };
+  expect(asked(usage, { ...usage, enabled: true }, { ...usage, order: 2 })).toEqual(["enabled"]);
+});
+
+test("who is told a memory grows only when asked", () => {
+  const note = { memory: "m", pinned: false, edits: [], forgotten: ["a", "b"], told: [{ run: "1", who: "c" }] };
+  const words = { ...note, edits: [{ run: "1", text: "The heir hid it" }] };
+  expect(asked(note, { ...note, forgotten: ["a"] }, words)).toEqual(["forgotten"]);
+  expect(asked(note, { ...note, told: [...note.told, { run: "2", who: "d" }] }, words)).toEqual(["told"]);
+  expect(asked(note, { ...note, forgotten: ["a", "b", "c"], told: [] }, words)).toEqual([]);
+  // Also where the list was not there before.
+  const { told: _, forgotten: __, ...older } = note;
+  expect(asked(older, { ...older, told: note.told }, { ...older, pinned: true })).toEqual(["told"]);
+  expect(asked(older, { ...older, forgotten: ["a"] }, { ...older, pinned: true })).toEqual([]);
+  // A memory that both wrote is not one of those times that nobody sees.
+  const own = (text: string) => ({ ...note, written: ["fact", { title: "", text, known_by: "all" }] });
+  expect(asked(own("a"), own("b"), own("c"))).toEqual(["written"]);
+});
+
+test("somebody has decided about every field that could say who reads", () => {
+  const folder = join(import.meta.dirname, "../../../protocol");
+  const known = new Set([...Object.keys(GUARDS), ...WHOLE.flat(), ...HARMLESS]);
+  const seen = new Set<string>();
+  const open: string[] = [];
+  const look = (type: string) => {
+    if (seen.has(type)) return;
+    seen.add(type);
+    const text = readFileSync(join(folder, `${type}.ts`), "utf8").replaceAll(/\/\*[^]*?\*\//g, "");
+    for (const [, other] of text.matchAll(/from "\.\/(\w+)"/g)) look(other!);
+    for (const [, field] of text.matchAll(/"?(\w+)"?\??: (?:boolean|Array<string>)/g)) {
+      if (!known.has(field!)) open.push(`${type}.${field}`);
+    }
+  };
+  ["Piece", "Book", "Kind", "Scene", "SavedRoleplay", "SavedMessage"].forEach(look);
+  // Failed? Put it into GUARDS if it decides who may read something, or below.
+  expect(open).toEqual([]);
+  expect(seen.size).toBeGreaterThan(50);
+});
+
+/** Switches and lists that let nobody read more. */
+const HARMLESS = [
+  "also", "always", "any", "begins_stretch", "books", "by_hand", "exact_case", "group", "known",
+  "links", "locked", "marks", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
+  "stage", "standing", "stop", "tags", "voice", "watched", "when_it_fits", "when_linked",
+  "whole_words",
+];
