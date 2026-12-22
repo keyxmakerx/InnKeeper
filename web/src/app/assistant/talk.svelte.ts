@@ -1,10 +1,13 @@
 import type { Accent } from "../../protocol/Accent";
+import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { FinishReason } from "../../protocol/FinishReason";
 import type { ToolCall } from "../../protocol/ToolCall";
 import { accepts, AiError, type Chat, explain, readerOf, stream } from "../ai";
 import { type Choice, type ModelRef, type Models, sameModel } from "../ai/mine.svelte";
 import type { Data } from "../data";
+import { type LibraryApi, LibraryError } from "../library/api";
+import { explain as explainLibrary } from "../library/words";
 import type { Screen } from "../shell/address";
 import { Desk, type Found, type Link, type Question, TOOLS } from "./desk";
 import { type Draft, Drafts } from "./drafts.svelte";
@@ -13,6 +16,7 @@ import { instructions } from "./instructions";
 import { placeOf } from "./links";
 import { NAME } from "./name";
 import { readDrafts } from "./plain";
+import { Published } from "./published";
 import { find } from "./search";
 import { type Thing, Things } from "./things";
 
@@ -22,6 +26,8 @@ export interface Said {
   from: "person" | "assistant";
   text: string;
   found: readonly Found[];
+  /** From the library. */
+  published: readonly CatalogueEntry[];
   links: readonly Link[];
   /** Each draft stands where it was last written. */
   drafts: readonly Draft[];
@@ -50,6 +56,7 @@ export interface TalkOptions {
   screen: () => Screen;
   /** The session with our server ended. */
   onsignedout: () => void;
+  library?: Pick<LibraryApi, "catalogue">;
 }
 
 /**
@@ -70,6 +77,7 @@ export class Talk {
 
   private messages: readonly ChatMessage[] = [];
   private readonly things: Things;
+  private readonly published: Published;
   readonly drafts: Drafts;
   private desk: Desk;
   private stopper: AbortController | undefined;
@@ -109,6 +117,7 @@ export class Talk {
   constructor(private readonly options: TalkOptions) {
     const { data } = options;
     this.things = new Things(data);
+    this.published = new Published(data, options.library);
     this.drafts = new Drafts(data);
     this.desk = this.newDesk();
     this.unsubscribe = data.subscribe(() => {
@@ -122,11 +131,16 @@ export class Talk {
     const desk: Desk = new Desk({
       things: this.things,
       drafts: this.drafts,
+      published: this.published,
       has: this.options.has,
       ask: async (question) => isNow() && this.askPerson(question),
       showFound: (found) =>
         isNow() && this.update((one) => ({
           found: [...one.found, ...found.filter(({ thing }) => !one.found.some((it) => it.thing.id === thing.id))],
+        })),
+      showPublished: (found) =>
+        isNow() && this.update(({ published }) => ({
+          published: [...published, ...found.filter(({ id }) => !published.some((it) => it.id === id))],
         })),
       showLink: (link) =>
         isNow() && this.update((one) => ({
@@ -150,6 +164,7 @@ export class Talk {
     this.unsubscribe();
     this.startOver();
     this.things.close();
+    this.published.close();
   }
 
   /** Forgets the conversation, and with it what was read and allowed for it. */
@@ -224,14 +239,18 @@ export class Talk {
       else if (error instanceof AiError) {
         this.problem = explain(error.problem);
         if (error.problem === "signed_out") this.options.onsignedout();
+      } else if (error instanceof LibraryError) {
+        // It is thrown this far only if the session ended.
+        this.problem = explainLibrary(error);
+        this.options.onsignedout();
       } else throw error;
     } finally {
       if (this.stopper === stopper) {
         this.stopper = undefined;
         this.busy = false;
         this.said = this.said.filter(
-          ({ text, found, links, drafts, from }) =>
-            from === "person" || text || found.length || links.length || drafts.length,
+          ({ text, found, published, links, drafts, from }) =>
+            from === "person" || [text, found, published, links, drafts].some(({ length }) => length > 0),
         );
       }
     }
@@ -342,7 +361,7 @@ export class Talk {
   }
 
   private add(from: Said["from"], text: string): void {
-    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], links: [], drafts: [], answers: [] }];
+    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], published: [], links: [], drafts: [], answers: [] }];
   }
 
   /** Changes the answer that is being written. */

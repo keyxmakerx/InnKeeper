@@ -221,3 +221,50 @@ for (const [name, size] of Object.entries(sizes)) {
     });
   }
 }
+
+test("it finds what others published, and our server learns nothing of the search", async ({ page }) => {
+  const id = "7c1f0a52-3b7e-4f0d-9a34-2f6f7f1f0c11";
+  const wren = {
+    id,
+    kind: "scene",
+    name: "The Lamp House",
+    summary: "A keeper, a storm, and a lamp that will not light.",
+    tags: ["sea"],
+    level: "sfw",
+    themes: [],
+    creator: { id: "0a6e1c39-52d4-4c43-8a5e-6f0b7c2d9e44", name: "Ada Fen" },
+    revision: 1,
+    picture: "5d2b9b1e-7a43-4be5-8f7c-1f0e3d6a7b22",
+  };
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/")) asked.push(request.url() + (request.postData() ?? ""));
+  });
+  await page.route("**/api/library/catalogue*", (route) =>
+    route.fulfill({ json: { entries: [wren], gone: [], latest: 1, next: null } }),
+  );
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  asked.length = 0;
+  ai.moves = [
+    { library: { words: "lighthouse storm" } },
+    { open: { page: "item", ref: "item-1" } },
+    "One fits: a scene by the sea.",
+  ];
+  await ask(page, "Is there something with a lighthouse in the library?");
+  const found = panel(page).getByRole("list", { name: "From the library" });
+  await expect(found.getByRole("link")).toContainText(/The Lamp House\s*Scene, by Ada Fen\.\s*A keeper/);
+  await expect(panel(page)).toContainText("One fits");
+  expect(asked.filter((one) => one.includes("/library/"))).toEqual([
+    "http://localhost:8094/api/library/catalogue?since=0",
+  ]);
+  expect(asked.join()).not.toMatch(/lighthouse|storm/);
+  for (const [name, size] of Object.entries(sizes)) {
+    await page.setViewportSize(size);
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/library-${name}-light.png` });
+  }
+  await panel(page).getByRole("link", { name: "Look at The Lamp House" }).click();
+  await expect(page).toHaveURL(new RegExp(`#/library/item/${id}$`));
+  await expect(page.getByRole("heading", { name: "The Lamp House", level: 1 })).toBeAttached();
+});

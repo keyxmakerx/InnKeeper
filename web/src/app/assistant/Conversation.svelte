@@ -12,6 +12,7 @@
   import { ideasFor } from "./links";
   import { NAME } from "./name";
   import { opener } from "./opener.svelte";
+  import PublishedList from "./PublishedList.svelte";
   import type { Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; screen: Screen };
@@ -61,12 +62,13 @@
   {#each talk.said as one (one.id)}
     {#if one.from === "person"}
       <p class="mine"><span class="unseen">You: </span>{one.text}</p>
-    {:else if one.text || one.found.length || one.links.length || one.drafts.length}
+    {:else if one.text || one.found.length || one.published.length || one.links.length || one.drafts.length}
       <div class="answer">
         {#if one.text}<p><span class="unseen">{NAME}: </span><Shown text={one.text} /></p>{/if}
         {#if one.found.length}
           <FoundList {talk} {pictures} found={one.found} onvisit={visited} />
         {/if}
+        {#if one.published.length}<PublishedList published={one.published} onvisit={visited} />{/if}
         {#each one.drafts as draft (draft.ref)}
           <DraftCard {talk} {pictures} {draft} onvisit={visited} />
         {/each}

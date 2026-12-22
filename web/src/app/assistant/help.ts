@@ -19,11 +19,13 @@ export const TOPICS = {
     "The Ledger is a page for each character with what is true right now: what they do, what they wear, how they feel. It fills in by itself. The person can correct, lock and remove lines.",
   collection:
     "The collection holds every character, lorebook and scene of the person. Character cards (PNG or JSON) and lorebooks from other programs are brought in and saved as files there.",
+  library:
+    "The library holds characters, lorebooks and scenes that people on this server published for each other. “Make it mine” puts a copy into the person's collection. Everyone starts with SFW, and turns on NSFW and Edge or hides single themes in the library itself. What is hidden there is not found here either. To publish something of their own, the person presses “Publish something” in the library, picks a pen name and sees everything that will be readable first. Other people see the pen name, and whoever runs the server can see the account behind it. Published things can be read by the server, unlike private ones, and copies that were taken stay after it is withdrawn.",
   ai_services:
     "AI services are set up on the page “AI services”: an online service with a key, or a program on the person's own computer such as Ollama. Whoever runs this InnKeeper may offer models too. The default model is chosen there. A story asks once before a new service may read it.",
   privacy:
     "What the person writes is locked in their browser. Whoever runs this InnKeeper cannot read it in the database. An AI service reads what it is sent, because it has to answer. A model that is offered by this InnKeeper gets its requests through the server, which passes them on and does not store them. Without the password and the recovery code nobody can open the stories again.",
-  assistant: `${NAME} finds the person's things, explains the app and writes drafts of characters, scenes and lore, or of changes to them. The person keeps, changes or throws away each part, and nothing is saved before that. It cannot publish, delete, spend money, or change passwords, keys or AI services. The conversation is not saved: it is gone when the page closes or locks.`,
+  assistant: `${NAME} finds the person's things and what others published, explains the app and writes drafts of characters, scenes and lore, or of changes to them. The person keeps, changes or throws away each part, and nothing is saved before that. It cannot publish, delete, spend money, or change passwords, keys or AI services. The conversation is not saved: it is gone when the page closes or locks.`,
 } as const;
 
 export type Topic = keyof typeof TOPICS;

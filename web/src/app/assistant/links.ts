@@ -39,6 +39,13 @@ export function ideasFor({ name }: Screen): readonly Idea[] {
         { icon: "search", text: "Show me all my characters" },
         { icon: "info", text: "How do I bring in a card?" },
       ];
+    case "library":
+      return [
+        { icon: "search", text: "Show me what is new here" },
+        { icon: "copy", text: "How do I play something from here?" },
+        { icon: "show", text: "Who sees my name if I publish?" },
+        make,
+      ];
     case "services":
       return [
         { icon: "computer", text: "How do I use an AI on my own computer?" },

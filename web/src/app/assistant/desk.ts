@@ -1,10 +1,13 @@
+import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
 import type { ToolDefinition } from "../../protocol/ToolDefinition";
 import { sameService } from "../ai";
+import { LibraryError } from "../library/api";
 import { address, type Screen } from "../shell/address";
 import { type Draft, type Drafts, isNewKind, NEW_KINDS, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
+import type { Published } from "./published";
 import { find } from "./search";
 import {
   kindForAi,
@@ -41,11 +44,13 @@ export interface Link {
 export interface DeskOptions {
   things: Things;
   drafts: Drafts;
+  published: Published;
   /** The screens this app has. */
   has: (screen: Screen["name"]) => boolean;
   /** Asks the person. Only their own press may answer yes. */
   ask: (question: Question) => Promise<boolean>;
   showFound: (found: readonly Found[]) => unknown;
+  showPublished: (found: readonly CatalogueEntry[]) => unknown;
   showLink: (link: Link) => unknown;
   showDraft: (draft: Draft) => unknown;
   showAnswers: (answers: readonly string[]) => unknown;
@@ -71,6 +76,8 @@ const KINDS: Record<string, readonly ThingKind[]> = {
   scene: ["scene"],
   story: ["chat"],
 };
+
+const LIBRARY_KINDS = ["character", "lorebook", "scene"] as const;
 
 const TEXT = { type: "string" };
 const titled = (more: Record<string, object> = {}) => ({
@@ -104,20 +111,29 @@ export const TOOLS: readonly ToolDefinition[] = [
     ["words"],
   ),
   tool(
+    "library",
+    "Looks through what people on this server have published for each other. Returns a name, a line, tags and a ref for each, and the person sees the list. You cannot read what is inside: the person can open it.",
+    {
+      words: { type: "string", description: "Words to look for. Empty lists the newest." },
+      kind: { type: "string", enum: ["any", ...LIBRARY_KINDS] },
+    },
+    ["words"],
+  ),
+  tool(
     "read",
-    "Reads one thing by its ref. Long ones come in pages. Page 1 of a story has its newest messages, and later pages have older ones.",
+    "Reads one of the person's own things by its ref. Long ones come in pages. Page 1 of a story has its newest messages, and later pages have older ones.",
     { ref: { type: "string" }, page: { type: "integer" } },
     ["ref"],
   ),
   tool(
     "open",
-    "Puts a button on the person's screen that opens a page of the app, or a story or scene by its ref.",
+    "Puts a button on the person's screen that opens a page of the app, or a story, scene or published item by its ref.",
     {
       page: {
         type: "string",
-        enum: ["start", "collection", "services", "settings", "play", "write", "begin"],
+        enum: ["start", "collection", "services", "settings", "library", "item", "play", "write", "begin"],
         description:
-          "start: all stories. services: AI services. play and write need the ref of a story, begin that of a scene.",
+          "start: all stories. services: AI services. play and write need the ref of a story, begin that of a scene, item that of something in the library.",
       },
       ref: { type: "string" },
     },
@@ -181,6 +197,8 @@ const problem = (text: string) => ({ problem: text });
 export class Desk {
   /** The AI knows things only by these, and only those it was told of. */
   private readonly refs = new Map<string, string>();
+  /** What it was told of in the library. */
+  private readonly items = new Map<string, CatalogueEntry>();
   /** What the conversation holds something of, as it was then. */
   private readonly sources = new Map<string, Thing>();
   /** What the person let it read in full. */
@@ -199,6 +217,7 @@ export class Desk {
   /** The person wrote something. A no from before no longer counts. */
   begin(): void {
     this.refused.clear();
+    this.options.published.expire();
   }
 
   /** What to tell the AI of the open page and of its drafts. No names. */
@@ -258,6 +277,8 @@ export class Desk {
     switch (name) {
       case "search":
         return this.search(wanted, service);
+      case "library":
+        return this.library(wanted);
       case "read":
         return this.read(wanted, service);
       case "open":
@@ -300,8 +321,49 @@ export class Desk {
     };
   }
 
+  /** Everybody on this server can see these, so nobody is asked. Which of them
+   * the person made or copied is private, and is not told. */
+  private async library(wanted: Record<string, unknown>): Promise<object> {
+    const { published, has, showPublished } = this.options;
+    if (!has("library")) return problem("This app does not have a library yet.");
+    const words = typeof wanted.words === "string" ? wanted.words.slice(0, 200) : "";
+    const kind = LIBRARY_KINDS.find((one) => one === wanted.kind) ?? "any";
+    let all: CatalogueEntry[];
+    try {
+      all = await published.find(words, kind);
+    } catch (error) {
+      if (!(error instanceof LibraryError) || error.code === "unauthorized") throw error;
+      return problem("The library cannot be reached right now.");
+    }
+    const told = all.slice(0, MOST_FOUND);
+    showPublished(told);
+    if (!told.length) return NOTHING;
+    this.outside = true;
+    return {
+      found: told.map((entry) => ({
+        ref: this.itemRefOf(entry),
+        kind: entry.kind,
+        name: entry.name,
+        ...(entry.summary ? { line: entry.summary } : {}),
+        ...(entry.tags.length ? { tags: entry.tags } : {}),
+        by: entry.creator.name,
+      })),
+      ...(all.length > told.length ? { more: all.length - told.length } : {}),
+    };
+  }
+
+  private itemRefOf(entry: CatalogueEntry): string {
+    for (const [ref, { id }] of this.items) if (id === entry.id) return ref;
+    const ref = `item-${this.items.size + 1}`;
+    this.items.set(ref, entry);
+    return ref;
+  }
+
   private async read(wanted: Record<string, unknown>, service: ServiceRef): Promise<object> {
     const { things } = this.options;
+    if (this.items.has(String(wanted.ref))) {
+      return problem("Only the person can look into it. Show them where it is with the open tool.");
+    }
     const draft = this.options.drafts.byRef(String(wanted.ref));
     if (draft && !draft.exists) return problem("The person has not kept any of it yet.");
     const id = draft?.id ?? (typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined);
@@ -333,7 +395,8 @@ export class Desk {
     const { things, has, showLink } = this.options;
     const id = typeof wanted.ref === "string" ? this.refs.get(wanted.ref) : undefined;
     const thing = id ? things.get(id) : undefined;
-    const link = linkTo(wanted.page, thing);
+    const item = this.items.get(String(wanted.ref));
+    const link = linkTo(wanted.page, thing, item);
     if (!link) return problem("There is no such page, or it needs another ref.");
     if (!has(link.screen)) return problem("This app does not have that page yet.");
     showLink({ label: link.label, href: link.href });
@@ -572,6 +635,7 @@ function argumentsOf(text: string): Record<string, unknown> | undefined {
 function linkTo(
   page: unknown,
   thing: Thing | undefined,
+  item: CatalogueEntry | undefined,
 ): (Link & { screen: Screen["name"] }) | undefined {
   switch (page) {
     case "start":
@@ -582,6 +646,11 @@ function linkTo(
       return { screen: page, label: "AI services", href: address.services };
     case "settings":
       return { screen: page, label: "Settings", href: address.settings };
+    case "library":
+      return { screen: page, label: "The library", href: address.library };
+    case "item":
+      if (!item) return undefined;
+      return { screen: "library", label: `Look at ${item.name}`, href: address.libraryItem(item.id) };
     case "play":
     case "write": {
       if (thing?.collection !== "chat") return undefined;
