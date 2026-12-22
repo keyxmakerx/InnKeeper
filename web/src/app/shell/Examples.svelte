@@ -6,11 +6,17 @@
   import { copyExample, type Example, examples } from "../characters/examples";
   import { recordsOf } from "../characters/records";
   import { address } from "./address";
+  import bookshop from "./pictures/marrow-street.webp";
+  import station from "./pictures/station-nine.webp";
   import type { Inside } from "./screens";
 
   let { data }: Inside = $props();
 
-  const pictures: Record<string, string> = { "lantern-inn": inn };
+  const pictures: Record<string, string> = {
+    "lantern-inn": inn,
+    "station-nine": station,
+    "marrow-street": bookshop,
+  };
   let opening = $state<string>();
   let failed = $state(false);
 

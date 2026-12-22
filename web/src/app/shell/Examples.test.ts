@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
+import { examples } from "../characters/examples";
 import type { NewRecord } from "../characters/records";
 import { screenAt } from "./address";
 import Examples from "./Examples.svelte";
@@ -51,4 +52,10 @@ test("an example that cannot be saved says so and stays", async () => {
     expect(document.body.textContent).toContain("This story could not be opened"),
   );
   expect(location.hash).toBe("");
+});
+
+test("every example has a picture", () => {
+  show(async () => []);
+  expect(document.querySelectorAll("li")).toHaveLength(examples.length);
+  expect(document.querySelectorAll("li img")).toHaveLength(examples.length);
 });
