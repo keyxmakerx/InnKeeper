@@ -357,10 +357,30 @@ export class MapPage {
     this.picked = undefined;
   }
 
+  /** To what a brush there belongs. Around a hidden place it would show where that is. */
+  secretOf(area: MapArea): MapPlace | undefined {
+    if (this.belongs || typeof area === "string") return this.belongs;
+    const placeOf = (item: MapItem) => {
+      if ("place" in item) return item.place;
+      return "shape" in item ? this.ground.shapes.find(({ id }) => id === item.shape)?.belongs : undefined;
+    };
+    const places =
+      "around" in area
+        ? [placeOf(area.around)]
+        : "in" in area
+          ? [placeOf(area.in)]
+          : "between" in area
+            ? area.between.map(placeOf)
+            : "along" in area
+              ? area.along
+              : [];
+    return places.find((place) => place && !this.isKnown(place)) ?? undefined;
+  }
+
   /** The step that a brush makes there. */
   private brushed(id: string, area: MapArea, brush: Brush): MapStep {
     const { hold, mix, apart, alike, ground, colour, wipe } = brush;
-    const [floor, belongs] = [this.floor, this.belongs ?? null];
+    const [floor, belongs] = [this.floor, this.secretOf(area) ?? null];
     if (hold === "things") {
       if (wipe) return { clear: { area, floor } };
       return { scatter: { id, mix: this.sowing.stored(mix), area, apart, alike, floor, belongs } };

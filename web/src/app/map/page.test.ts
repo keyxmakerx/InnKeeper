@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, test } from "vitest";
 import { newPiece } from "../../engine";
+import type { MapArea } from "../../engine/types/MapArea";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
@@ -167,6 +168,42 @@ test("a stroke lays things while it goes on, and one Undo takes all of them away
   expect(all.slice(0, first.length)).toEqual(first);
   page.maps.undo();
   expect(trees(page)).toEqual([]);
+});
+
+test("what is laid around a hidden place is as hidden", async () => {
+  const { page, placeOf } = await open();
+  const drawn = () => page.ground.sown.flatMap(({ laid }) => laid);
+  page.showHidden = true;
+  page.begin();
+  page.beginPainting();
+  const [mine, inn] = [placeOf("Silver Mine")!, placeOf("The Lantern Inn")!];
+  for (const area of [
+    { around: { place: mine } },
+    { in: { place: mine } },
+    { between: [{ place: inn }, { place: mine }] },
+  ] satisfies MapArea[]) {
+    expect(page.paintThere(area, wood(page))).toBe(true);
+    expect(drawn().length).toBeGreaterThan(0);
+    page.showHidden = false;
+    expect(drawn()).toEqual([]);
+    page.showHidden = true;
+    page.maps.undo();
+  }
+  page.join(inn, mine);
+  expect(page.paintThere({ along: [inn, mine] }, wood(page))).toBe(true);
+  // Ground that belongs to it gives it away as well.
+  const lake = { ...wood(page), hold: "ground", ground: "water" } as const;
+  page.paintThere({ around: { place: mine } }, lake);
+  const shape = page.ground.shapes.at(-1)!;
+  expect(shape.belongs).toBe(mine);
+  page.paintThere({ around: { shape: shape.id } }, wood(page));
+  page.showHidden = false;
+  expect(drawn()).toEqual([]);
+  expect(page.ground.shapes).toEqual([]);
+
+  // Around a place that is known it belongs to nobody.
+  page.paintThere({ around: { place: inn } }, wood(page));
+  expect(page.ground.sown.map(({ belongs }) => belongs ?? null)).toEqual([null]);
 });
 
 test("a stroke that a second finger ends leaves nothing, also nothing to undo", async () => {

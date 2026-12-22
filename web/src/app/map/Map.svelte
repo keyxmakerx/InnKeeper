@@ -384,8 +384,10 @@
               {brush}
               nameOf={(place) => page.nameOf(place)}
               onpaint={(area) => {
+                const secret = brush.wipe ? undefined : page.secretOf(area);
                 const isDone = page.paintThere(area, brush);
-                if (!page.problem) toast(isDone ? "It is done." : "Nothing changed there.");
+                const done = secret ? `It belongs to ${page.nameOf(secret)}, and is as hidden.` : "It is done.";
+                if (!page.problem) toast(isDone ? done : "Nothing changed there.");
               }}
             />
           {/if}
