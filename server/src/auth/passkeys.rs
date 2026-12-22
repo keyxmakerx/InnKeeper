@@ -2,6 +2,7 @@
 //! finger, face or PIN with it. What the passkey unlocks stays in the browser.
 
 use axum::{Json, extract::State, http::StatusCode, response::Response};
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use inn_protocol::{
     AddPasskey, ConfirmPasskey, ErrorCode, JoinWithPasskey, PasskeyAdded, PasskeyInfo,
     PasskeySignIn, PasskeyStart, Private, RemovePasskey, SetPasskeyKey, UnlockKeys, UnlockKind,
@@ -28,7 +29,7 @@ use super::{
 };
 use crate::{AppState, error::ApiError, input::Input};
 
-const MAX_PASSKEYS: i64 = 20;
+pub(super) const MAX_PASSKEYS: i64 = 20;
 
 #[derive(Serialize, Deserialize)]
 struct NewPasskey {
@@ -283,6 +284,42 @@ async fn key_of(
         .fetch_optional(db)
         .await?
         .ok_or(ApiError(ErrorCode::NotFound))
+}
+
+/// The user's passkey that browsers know by this id.
+pub(super) async fn with_credential(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    credential: &Private<String>,
+) -> Result<Uuid, ApiError> {
+    let id = BASE64_URL_SAFE_NO_PAD
+        .decode(credential.expose())
+        .map_err(|_| ApiError(ErrorCode::BadRequest))?;
+    sqlx::query_scalar("SELECT id FROM passkeys WHERE user_id = ? AND credential_id = ?")
+        .bind(user)
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(ApiError(ErrorCode::NotFound))
+}
+
+/// Removes every passkey but these.
+pub(super) async fn remove_others(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    keep: &[Uuid],
+) -> Result<(), ApiError> {
+    let all: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM passkeys WHERE user_id = ?")
+        .bind(user)
+        .fetch_all(&mut *db)
+        .await?;
+    for id in all.iter().filter(|id| !keep.contains(id)) {
+        sqlx::query("DELETE FROM passkeys WHERE id = ?")
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(())
 }
 
 pub(super) async fn list(

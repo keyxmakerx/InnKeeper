@@ -9,7 +9,7 @@
   import { Sending } from "../form.svelte";
   import { ADMIN_CODE, words } from "../words";
   import Doorway from "./Doorway.svelte";
-  import QrCode from "./QrCode.svelte";
+  import QrCode from "../../ui/QrCode.svelte";
 
   let { code, done }: { code: string; done: (account: AdminAccount) => void } = $props();
   let email = $state("");

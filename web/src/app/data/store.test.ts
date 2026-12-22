@@ -245,7 +245,7 @@ test("records that do not open are shown as locked or damaged, not as errors", a
     const response = await send();
     const page = await response.json();
     const [a, b] = page.records;
-    [a.blob, b.blob] = [b.blob, a.blob];
+    if (a && b) [a.blob, b.blob] = [b.blob, a.blob];
     return Response.json(page);
   };
   await laptop.data.sync();
@@ -588,6 +588,7 @@ test("a connection that returns while a try is failing is used at once", async (
 });
 
 test("waiting offline does not pile up copies of a change", async () => {
+  await phone.data.sync();
   const id = await phone.data.save({ collection: "chat", content: "x" });
   phone.network = (send, init) => (init?.method === "POST" ? offline() : send());
   for (let n = 0; n < 5; n++) await expect(phone.data.sync()).rejects.toThrow();

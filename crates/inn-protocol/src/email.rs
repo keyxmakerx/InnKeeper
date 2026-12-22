@@ -112,6 +112,8 @@ pub enum NoticeKind {
     PasswordReset,
     EmailChanged,
     StartedFresh,
+    /// The vault key was changed.
+    LockChanged,
     /// An admin turned off sign-in codes for this account.
     AuthenticatorRemovedByAdmin,
     /// Someone had the password or a reset link, and gave wrong codes at least
