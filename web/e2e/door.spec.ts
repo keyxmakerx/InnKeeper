@@ -46,8 +46,13 @@ test("the scenes move, stand still when paused, and one can be picked", async ({
   expect(await moves(page)).toBe(false);
 });
 
-test("the scenes take turns", async ({ page }) => {
+test("the scenes take turns, also where drawing is slow", async ({ page }) => {
   test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.addInitScript(() => {
+    window.requestAnimationFrame = (draw) => window.setTimeout(() => draw(performance.now()), 800);
+    window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+  });
   await open(page, "/#door");
   await expect(door(page, "The inn in the snow")).toHaveAttribute("aria-pressed", "true");
   await expect(door(page, "By the fire")).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
