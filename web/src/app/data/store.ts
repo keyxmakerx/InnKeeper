@@ -943,7 +943,8 @@ export class Data {
     return { ...found, known, lists };
   }
 
-  /** Deletes what `prepare` wrote. The next start does it if this fails. */
+  /** Deletes what `prepare` wrote. The next start does it if this fails. Throws
+   * `conflict` if the vault did change after all. */
   async unprepare(): Promise<void> {
     this.leftover = (await this.local.meta("prepared")) ?? undefined;
     await this.sync();
@@ -993,12 +994,15 @@ export class Data {
   private async writeFor(next: OpenVault, contents: (OldKey | OldRecords)[]): Promise<number> {
     const since = (await this.local.meta("cursor")) ?? 0;
     const ids: string[] = contents.map(() => crypto.randomUUID());
-    await this.local.edit({ prepared: { vault: next.id, ids } });
-    await this.writeAll(next, ids, contents);
+    const fence = crypto.randomUUID();
+    await this.local.edit({ prepared: { vault: next.id, ids, fence } });
+    // An empty list, which the new vault deletes like any other that is done.
+    const empty: OldRecords = { about: "old key records", vault: this.vault.id, records: [] };
+    await this.writeAll(next, [...ids, fence], [...contents, empty]);
     let last = since;
     for await (const { records } of this.pages(this.api, since, true)) {
       last = records.at(-1)?.seq ?? last;
-      const others = records.some((record) => !ids.includes(record.id));
+      const others = records.some(({ id }) => id !== fence && !ids.includes(id));
       await this.receive(records, last);
       // What another device just wrote is on no list.
       if (others) throw new NotReady("busy");
@@ -1019,10 +1023,36 @@ export class Data {
     }
   }
 
+  /**
+   * The request that changes the vault can arrive after the page has given up on
+   * it. What tells how to read the old records must not be gone then. The server
+   * refuses a change if anything was written since, so after this deletion it has
+   * either come or never will. False if the server does not let us delete it.
+   */
+  private async stopLateChange(fence: string): Promise<boolean> {
+    const gone = { id: fence, collection: "settings" as const, parent: null, base_version: 1, blob: null };
+    try {
+      await this.api.write([gone]);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "vault_unproven") return false;
+      // An earlier try has deleted it, or stopped before it was there.
+      if (error.code !== "conflict") throw error;
+    }
+    if ((await this.api.vaultInUse()) !== this.vault.id) throw new ApiError("conflict");
+    return true;
+  }
+
   /** After a change of the vault key that did not happen. */
   private async tidy(): Promise<void> {
     if (!this.leftover) return;
-    const { vault, ids } = this.leftover;
+    const { vault, ids, fence } = this.leftover;
+    if (fence && vault !== this.vault.id && !(await this.stopLateChange(fence))) {
+      // Only a session that has shown the key of that vault may delete these, or
+      // any after 30 days. They do no harm until then.
+      this.leftover = undefined;
+      return;
+    }
     await this.locally(async () => {
       const found = vault === this.vault.id ? [] : (await this.local.findAll(ids)).values();
       let order = (await this.local.meta("order")) ?? 0;

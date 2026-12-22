@@ -493,6 +493,12 @@ async function stayOpen(copy: WrappedCopy, unlocker: Unlocker, trusted: boolean)
   }
 }
 
+/** Another vault counts by now. This page finds that out, unless it is the one
+ * that is changing it. */
+export async function vaultMoved(): Promise<void> {
+  if (!busy) await lock();
+}
+
 /** Closes the vault in every tab. The person stays signed in. */
 export async function lock(): Promise<void> {
   // Without storage, nothing was kept there. The tabs lock all the same.
@@ -639,26 +645,28 @@ export async function newLock(
   const all = [...main, ...passkeys.map(({ unlocker }) => unlocker)];
   const first = password?.unlocker ?? passkeys[0]?.unlocker;
   if (!first) throw new Error("Nothing here can unlock");
-  /** The one of the last try. */
-  let made: Awaited<ReturnType<typeof createVault>> | undefined;
+  type Made = Awaited<ReturnType<typeof createVault>>;
+  /** One for each try, because an earlier one can still turn out to count. */
+  const tried: Made[] = [];
   const drop = () => all.forEach(dropUnlocker);
   let begun = false;
   let unsure = false;
 
-  /** Whether the new lock counts. Throws `UnsureLock` if the server does not say. */
-  async function counts(): Promise<boolean> {
+  /** The new lock, if one of them counts. Throws `UnsureLock` if the server does not say. */
+  async function inUse(): Promise<Made | undefined> {
     const now = await api.currentAccount().catch(() => {
       throw new UnsureLock();
     });
     // Signed out, which happens to every other session at a change.
     if (!now) throw new ApiFailure("unauthorized");
-    return now.vault === made?.vault.id;
+    return tried.find(({ vault }) => vault.id === now.vault);
   }
 
   /** Something may be written elsewhere in between, so it takes more than one try.
    * The server takes each new vault once, so every try makes its own. */
-  async function change(tries = 3): Promise<void> {
-    made = await createVault(all);
+  async function change(tries = 3): Promise<Made> {
+    const made = await createVault(all);
+    tried.push(made);
     const { vault, copies, proof } = made;
     const moved = passkeys.map(({ credential }, n) => ({ credential, copy: copies[main.length + n]! }));
     try {
@@ -670,13 +678,22 @@ export async function newLock(
       }
       unsure = true;
       await api.changeVault(account.vault, seq, copies.slice(0, main.length), moved, password);
+      return made;
     } catch (error) {
-      if (unsure && (await counts())) return;
+      let changed = unsure && (await inUse());
+      if (changed) return changed;
+      // Once this is done, a request that is still on its way comes too late.
+      const undone = await data.unprepare().then(
+        () => true,
+        () => false,
+      );
+      changed = unsure && (await inUse());
+      if (changed) return changed;
+      if (unsure && !undone) throw new UnsureLock();
       unsure = false;
-      await data.unprepare().catch(() => {});
       const again = error instanceof NotReady ? error.reason === "busy" : isConflict(error);
       if (!again || tries === 1) throw error;
-      await change(tries - 1);
+      return change(tries - 1);
     }
   }
 
@@ -686,9 +703,7 @@ export async function newLock(
       // In case that failed when it was unlocked.
       if (place.at === "open") await api.showKeys([place.vault]);
       // The answer to an earlier try may have been lost.
-      if (!(unsure && (await counts()))) await change();
-      if (!made) return;
-      const { vault, copies } = made;
+      const { vault, copies } = (unsure && (await inUse())) || (await change());
       await rememberVault(account, vault.id);
       // Locking takes the page away that would drop what opens the new vault.
       begun = true;

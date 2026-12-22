@@ -41,6 +41,8 @@ export interface Pending {
 export interface Prepared {
   vault: string;
   ids: string[];
+  /** One more, which says nothing. Deleting it first stops a change that is late. */
+  fence?: string;
 }
 
 interface Meta {

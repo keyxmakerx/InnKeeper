@@ -265,7 +265,7 @@ test("a change that did not happen leaves nothing behind", async () => {
   // As if the page had closed. The next one tidies up.
   const home = await Device.open(person, phone.storage);
   const { data } = home;
-  expect(await data.list("settings")).toHaveLength(2);
+  expect(await data.list("settings")).toHaveLength(3);
   await data.sync();
   expect(await data.list("settings")).toEqual([]);
   expect(content(await data.get(chat))).toBe("The ferry");
@@ -276,6 +276,40 @@ test("a change that did not happen leaves nothing behind", async () => {
   expect(await lock.change(again)).toBe(409);
   data.close();
   laptop.data.close();
+}, 60_000);
+
+test("a change that arrives late keeps what opens the old records", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "The ferry" });
+  await phone.data.sync();
+  const lock = await server.newLock(person);
+  const seq = await prepare(phone, lock);
+  // The page gives up on it, and only then it arrives.
+  expect(await lock.change(seq)).toBe(204);
+  await expect(phone.data.unprepare()).rejects.toMatchObject({ code: "conflict" });
+  phone.data.close();
+  const home = await Device.open(lock.next, phone.storage);
+  await home.data.sync();
+  expect(content(await home.data.get(chat))).toBe("The ferry");
+  await moved(home, lock.next);
+  await expect
+    .poll(async () => (await home.data.sync(), home.data.list("settings")), { timeout: 20_000 })
+    .toHaveLength(1);
+  home.data.close();
+}, 60_000);
+
+test("a change comes too late once the records for it are being deleted", async () => {
+  await phone.data.save({ collection: "chat", content: "The ferry" });
+  const lock = await server.newLock(person);
+  const seq = await prepare(phone, lock);
+  let answer: number | undefined;
+  phone.network = async (send, init) => {
+    const response = await send();
+    if (String(init?.body).includes('"blob":null')) answer ??= await lock.change(seq);
+    return response;
+  };
+  await phone.data.unprepare();
+  expect(answer).toBe(409);
+  expect(await phone.data.list("settings")).toEqual([]);
 }, 60_000);
 
 test("a backup from the middle of it can be restored", async () => {

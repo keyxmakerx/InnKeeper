@@ -5,7 +5,7 @@
   import type { NavItem } from "../../ui/nav";
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
-  import { AccountNews, nameThisDevice, Security, sessionEnded, signOut } from "../account";
+  import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
   import { Data, type Problem } from "../data";
   import { address, screenAt } from "./address";
   import Changed from "./clash/Changed.svelte";
@@ -31,6 +31,7 @@
         opened.subscribe(() => {
           problem = opened.problem;
           if (problem === "unauthorized") void sessionEnded();
+          if (problem === "conflict") void vaultMoved();
         });
         opened.start();
         data = opened;

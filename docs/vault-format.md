@@ -137,7 +137,10 @@ what may still be read. They are sealed with the **new** key, before the change:
    passkey that was not used. It is refused if anything was written after the `seq`
    that `prepare` returned. If it fails,
    `Data.unprepare` deletes the records again. If the page closed in between, the
-   next one does, unless the account did move.
+   next one does, unless the account did move. The request may still be on its way
+   then, so an empty list goes first: after that the server refuses the change. Then
+   the browser asks which vault counts, and only then deletes what opens the old
+   records.
 4. All tabs lock, other sessions end, and the new vault opens.
 5. In the background each listed record gets a new seal, 200 at a time, on
    whichever device is open. When all are done, the lists are deleted. Right before,

@@ -1,3 +1,4 @@
+import type { Account } from "../../protocol/Account";
 import type { Collection } from "../../protocol/Collection";
 import type { ErrorBody } from "../../protocol/ErrorBody";
 import type { ErrorCode } from "../../protocol/ErrorCode";
@@ -13,7 +14,8 @@ import type { RecordWrite } from "../../protocol/RecordWrite";
 /**
  * `restored` means the server went back to an older backup: see `Data.resend`.
  * `closed` means the vault locked, or another tab signed out: take the content
- * off the screen. Every later call fails with it.
+ * off the screen. Every later call fails with it. `conflict` means that the
+ * account uses another vault by now, so nothing more may be written with this one.
  */
 export type Problem = ErrorCode | "offline" | "restored" | "closed";
 
@@ -66,6 +68,11 @@ export class RecordApi {
 
   async keepPictures(pictures: KeepPictures): Promise<void> {
     await this.call("/api/blobs/keep", post(pictures));
+  }
+
+  /** The vault that the account uses now. */
+  async vaultInUse(): Promise<string> {
+    return ((await (await this.call("/api/auth/session")).json()) as Account).vault;
   }
 
   private async call(path: string, init: RequestInit = {}): Promise<Response> {
