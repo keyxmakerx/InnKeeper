@@ -4,7 +4,7 @@
 
 use inn_protocol::{ErrorCode, OfferedModel, Private, ProviderKind};
 use inn_providers::Service;
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{FromRow, SqliteConnection, SqlitePool};
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -90,7 +90,7 @@ pub async fn list(db: &SqlitePool) -> Result<Vec<ServiceInfo>, ApiError> {
 }
 
 pub async fn add(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     secret: &ServerSecret,
     settings: ServiceSettings,
     key: Option<Private<String>>,
@@ -114,7 +114,7 @@ pub async fn add(
 }
 
 pub async fn update(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     secret: &ServerSecret,
     id: Uuid,
     settings: ServiceSettings,
@@ -139,7 +139,7 @@ pub async fn update(
             .bind(kind)
             .bind(base_url)
             .bind(id)
-            .execute(db)
+            .execute(&mut *db)
             .await?;
             if changed.rows_affected() == 1 {
                 return Ok(());
@@ -170,7 +170,7 @@ pub async fn update(
 }
 
 /// Its models go with it.
-pub async fn remove(db: &SqlitePool, id: Uuid) -> Result<(), ApiError> {
+pub async fn remove(db: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError> {
     let changed = sqlx::query("DELETE FROM services WHERE id = ?")
         .bind(id)
         .execute(db)
@@ -189,7 +189,7 @@ pub async fn list_models(db: &SqlitePool) -> Result<Vec<ModelRow>, ApiError> {
 
 /// Answers `Conflict` if the service already has this model.
 pub async fn add_model(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     service_id: Uuid,
     model: ModelSettings,
 ) -> Result<Uuid, ApiError> {
@@ -213,7 +213,11 @@ pub async fn add_model(
     Ok(id)
 }
 
-pub async fn update_model(db: &SqlitePool, id: Uuid, model: ModelSettings) -> Result<(), ApiError> {
+pub async fn update_model(
+    db: &mut SqliteConnection,
+    id: Uuid,
+    model: ModelSettings,
+) -> Result<(), ApiError> {
     let changed = sqlx::query(
         "UPDATE service_models SET model = ?, name = ?, context_tokens = ?, \
          explicit_allowed = ?, tools = ?, enabled = ? WHERE id = ?",
@@ -231,7 +235,7 @@ pub async fn update_model(db: &SqlitePool, id: Uuid, model: ModelSettings) -> Re
     found(changed.rows_affected())
 }
 
-pub async fn remove_model(db: &SqlitePool, id: Uuid) -> Result<(), ApiError> {
+pub async fn remove_model(db: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError> {
     let changed = sqlx::query("DELETE FROM service_models WHERE id = ?")
         .bind(id)
         .execute(db)
@@ -468,7 +472,9 @@ mod tests {
                 kind: ProviderKind::OpenaiCompatible,
                 base_url: base_url.into(),
             };
-            let id = add(&db, &secret, settings, None).await.unwrap();
+            let id = add(&mut db.acquire().await.unwrap(), &secret, settings, None)
+                .await
+                .unwrap();
             let service = load(&db, &secret, id, "small".into()).await.unwrap();
             let messages = [ChatMessage::new(ChatRole::User, "Any rooms?")];
             let chat = Chat {

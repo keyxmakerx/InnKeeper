@@ -1,0 +1,65 @@
+import type { Piece } from "../../protocol/Piece";
+
+/** Whom the user plays: a person like any other, in a record of the kind `persona`. */
+export function newPersona(name: string, about: string): Piece {
+  const text = about.trim();
+  return {
+    id: crypto.randomUUID(),
+    kind: { built_in: "person" },
+    name: name.trim(),
+    summary: "",
+    picture: null,
+    accent: null,
+    tags: [],
+    creator: "",
+    age: null,
+    // Everyone in the story can see who stands in front of them.
+    sections: text
+      ? [
+          {
+            id: crypto.randomUUID(),
+            title: "About",
+            text,
+            reader: "everyone",
+            locked: false,
+            place: null,
+          },
+        ]
+      : [],
+    importance: "standard",
+    usage: {
+      enabled: true,
+      always: false,
+      words: {
+        any: [],
+        also: [],
+        also_rule: "any",
+        exact_case: false,
+        whole_words: true,
+        patterns: false,
+        look_back: null,
+      },
+      when_it_fits: false,
+      when_linked: false,
+      chance: 100,
+      order: 100,
+    },
+    place: "auto",
+    links: [],
+    spoiler: false,
+    voice: null,
+    plan: null,
+    kept: {},
+  };
+}
+
+const LONGEST = 140;
+
+/** One line about a persona, for a list. */
+export function personaLine(persona: Piece): string {
+  const about = persona.summary || persona.sections.find((s) => s.text.trim())?.text || "";
+  const line = about.trim().replace(/\s+/g, " ");
+  if (!line) return "No description";
+  const letters = [...line];
+  return letters.length > LONGEST ? `${letters.slice(0, LONGEST).join("").trimEnd()}…` : line;
+}

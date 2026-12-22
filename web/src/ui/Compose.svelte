@@ -2,6 +2,8 @@
   import { MediaQuery } from "svelte/reactivity";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
+  import Portrait from "./Portrait.svelte";
+  import type { Accent } from "./theme";
 
   type Props = {
     text: string;
@@ -36,6 +38,8 @@
     narrator?: { name: string; next: boolean; onclick: () => void };
     /** Who speaks after whom, such as "Order: Natural", and where to change it. */
     turns?: { label: string; onclick: () => void };
+    /** Who the person is playing, once they have several to choose from. */
+    playing?: { name: string; src?: string; accent?: Accent; onclick: () => void };
   };
 
   let {
@@ -55,6 +59,7 @@
     mine,
     narrator,
     turns,
+    playing,
   }: Props = $props();
 
   // With a keyboard on screen, Enter is for a new line.
@@ -143,12 +148,17 @@
     {#if onhelper}
       <span class="lamp"><IconButton icon="lamp" label="Ask {helper}" onclick={onhelper} /></span>
     {/if}
+    {#if playing && !aside}
+      <button type="button" class="playing" aria-label="You play {playing.name}. Change" title="You play {playing.name}" onclick={playing.onclick}>
+        <Portrait name={playing.name} src={playing.src} accent={playing.accent} size="tiny" /><Icon name="up" size={12} />
+      </button>
+    {/if}
     <textarea
       bind:this={box}
       bind:value={text}
       rows="1"
       aria-label={aside ? "Your message, out of character" : "Your message"}
-      placeholder={aside ? "Say it as yourself" : "What do you do?"}
+      placeholder={aside ? "Say it as yourself" : playing ? `What does ${playing.name} do?` : "What do you do?"}
       onkeydown={(event) => {
         if (event.key !== "Enter" || event.shiftKey || event.isComposing || !typing.current) return;
         event.preventDefault();
@@ -254,6 +264,18 @@
     width: 44px;
     height: 44px;
     color: var(--gold);
+  }
+  .playing {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    height: 44px;
+    padding: 0 5px 0 3px;
+    border-radius: 5px;
+  }
+  .playing:hover {
+    background: var(--soft);
   }
   textarea {
     field-sizing: content;

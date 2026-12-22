@@ -103,6 +103,7 @@ export class TestServer {
       adult: true,
       password: { kdf, salt, proof: signIn },
       keys: copies.map(({ method, ...copy }) => ({ id: method, ...copy })),
+      passkey: null,
       trust_device: false,
     };
     const response = await this.fetchWith("")("/api/auth/sign-up", {

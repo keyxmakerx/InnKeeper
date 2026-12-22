@@ -19,6 +19,8 @@ fn a_first_start_that_cannot_keep_its_secret_can_be_tried_again() {
         .unwrap();
 
     assert!(!result.status.success());
+    let log = String::from_utf8(result.stdout).unwrap();
+    assert!(log.contains("stopped error="), "{log}");
     // Otherwise the next start would ask for a secret that never existed.
     assert!(!innkeeper_server::db::exists(&data));
 }
