@@ -4,6 +4,7 @@ import {
   openBook,
   openKind,
   openPiece,
+  openScene,
   sceneFor,
   storyMessages,
 } from "../../engine";
@@ -143,9 +144,9 @@ export class Things {
     return this.kinds.find(({ id }) => id === own)?.name || kindForAi(thing);
   }
 
-  accentOf(thing: Thing): Accent | undefined {
-    if (!("kind" in thing.content)) return undefined;
-    const { kind, accent } = thing.content;
+  accentOf(content: Thing["content"]): Accent | undefined {
+    if (!("kind" in content)) return undefined;
+    const { kind, accent } = content;
     return accent ?? ("built_in" in kind ? builtInKind(kind.built_in).accent : undefined);
   }
 
@@ -166,7 +167,8 @@ export class Things {
    * Whether somebody else may have written some of it. A copied item names its
    * creator, and an imported one keeps what the file held. A story always
    * counts once it is read, because an AI wrote its replies. Its name alone
-   * counts if it may be from a scene by somebody else.
+   * counts if it may be from a scene by somebody else. So does a draft from a
+   * conversation that held other things, which may have been somebody else's.
    */
   isFromOutside(thing: Thing, onlyName = false): boolean {
     if (thing.collection === "chat") {
@@ -176,8 +178,8 @@ export class Things {
       const from = this.all.get(scene);
       return !from || this.isFromOutside(from);
     }
-    const marked = ({ creator, kept }: { creator: string; kept?: object }) =>
-      creator !== "" || Object.keys(kept ?? {}).length > 0;
+    const marked = (one: { creator: string; kept?: object; drafted_from_private: boolean }) =>
+      one.creator !== "" || Object.keys(one.kept ?? {}).length > 0 || one.drafted_from_private;
     if (marked(thing.content)) return true;
     const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
     return book?.collection === "lorebook" && marked(book.content);
@@ -290,7 +292,8 @@ function thingOf(item: Item): Thing {
     return { id, name: book.name, collection, content: book };
   }
   if (collection === "scene") {
-    return { id, name: (content as Scene).name, collection, content: content as Scene };
+    const scene = openScene(content);
+    return { id, name: scene.name, collection, content: scene };
   }
   const piece = openPiece(content);
   if (collection === "lore") return { id, name: piece.name, collection, content: piece, book: parent! };

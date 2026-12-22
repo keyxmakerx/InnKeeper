@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from "../../ui/Button.svelte";
+  import Notice from "../../ui/Notice.svelte";
   import Shown from "../characters/Shown.svelte";
   import { NAME } from "./name";
   import type { Talk } from "./talk.svelte";
@@ -16,7 +17,7 @@
 </script>
 
 {#if question}
-  <div class="asking" data-asking role="group" aria-labelledby="{id}-ask">
+  <div data-asking role="group" aria-labelledby="{id}-ask"><Notice look="warning"><div class="asking">
     <p id="{id}-ask" role="alert">
       {#if question.onlyNames}
         {NAME} wants to tell {service} the names and lines of these:
@@ -45,22 +46,17 @@
     </p>
     <div class="buttons">
       <Button small onclick={() => talk.reply(false)}>Not now</Button>
-      <Button small look="main" onclick={() => talk.reply(true)}>
+      <Button small onclick={() => talk.reply(true)}>
         {question.onlyNames ? "Tell it" : "Let it read"}
       </Button>
     </div>
-  </div>
+  </div></Notice></div>
 {/if}
 
 <style>
   .asking {
     display: grid;
     gap: 10px;
-    padding: 14px;
-    border: 1.5px solid var(--edge);
-    border-left: 4px solid var(--brass);
-    border-radius: var(--r);
-    background: var(--panel);
   }
   ul {
     display: grid;
@@ -71,7 +67,6 @@
     overflow-wrap: anywhere;
   }
   .why {
-    color: var(--mut);
     font-size: 14px;
   }
   .buttons {

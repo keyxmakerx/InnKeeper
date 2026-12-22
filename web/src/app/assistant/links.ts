@@ -1,4 +1,5 @@
 import { address, type Screen } from "../shell/address";
+import type { IconName } from "../../ui/icons";
 import type { Thing } from "./things";
 
 /** Where the person can see a thing that was found. */
@@ -10,19 +11,47 @@ export function placeOf(thing: Thing, has: (screen: Screen["name"]) => boolean):
   return address.thing(thing.id);
 }
 
+/** Something to ask, with a sign beside it. */
+export interface Idea {
+  icon: IconName;
+  text: string;
+}
+
 /** Things to ask, by the page that is open. */
-export function ideasFor({ name }: Screen): readonly string[] {
+export function ideasFor({ name }: Screen): readonly Idea[] {
+  const make: Idea = { icon: "person", text: "Make a character with me" };
   switch (name) {
     case "play":
     case "write":
-      return ["What happened so far?", "What is missing in this story?", "Who could cause trouble here?"];
+      return [
+        { icon: "book", text: "What happened so far?" },
+        make,
+        { icon: "idea", text: "What is missing in this story?" },
+        { icon: "flame", text: "Who could cause trouble here?" },
+      ];
     case "collection":
-      return ["Show me all my characters", "Who would make good rivals?", "How do I bring in a card?"];
+      return [
+        make,
+        { icon: "place", text: "Make a place with me" },
+        { icon: "search", text: "Show me all my characters" },
+        { icon: "info", text: "How do I bring in a card?" },
+      ];
     case "services":
-      return ["How do I use an AI on my own computer?", "Who can read what I write?"];
+      return [
+        { icon: "computer", text: "How do I use an AI on my own computer?" },
+        { icon: "show", text: "Who can read what I write?" },
+      ];
     case "settings":
-      return ["Who can read what I write?", "What happens if I forget my password?"];
+      return [
+        { icon: "show", text: "Who can read what I write?" },
+        { icon: "key", text: "What happens if I forget my password?" },
+      ];
     default:
-      return ["Show me all my stories", "How do I begin?", "What can you do?"];
+      return [
+        make,
+        { icon: "quill", text: "Make a scene with me" },
+        { icon: "search", text: "Show me all my stories" },
+        { icon: "info", text: "How do I begin?" },
+      ];
   }
 }

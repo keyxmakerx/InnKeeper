@@ -7,10 +7,13 @@ import { type Choice, type ModelRef, type Models, sameModel } from "../ai/mine.s
 import type { Data } from "../data";
 import type { Screen } from "../shell/address";
 import { Desk, type Found, type Link, type Question, TOOLS } from "./desk";
+import { type Draft, Drafts } from "./drafts.svelte";
 import { shorten, sizeOf, spoken } from "./history";
 import { instructions } from "./instructions";
 import { placeOf } from "./links";
 import { NAME } from "./name";
+import { readDrafts } from "./plain";
+import { find } from "./search";
 import { type Thing, Things } from "./things";
 
 /** One bubble on the screen. */
@@ -20,6 +23,8 @@ export interface Said {
   text: string;
   found: readonly Found[];
   links: readonly Link[];
+  /** Each draft stands where it was last written. */
+  drafts: readonly Draft[];
 }
 
 /** Requests for one thing the person wrote. */
@@ -63,6 +68,7 @@ export class Talk {
 
   private messages: readonly ChatMessage[] = [];
   private readonly things: Things;
+  readonly drafts: Drafts;
   private desk: Desk;
   private stopper: AbortController | undefined;
   private answer: ((yes: boolean) => void) | undefined;
@@ -89,11 +95,18 @@ export class Talk {
   // For the screen, which shows more than the AI is told.
   placeOf = (thing: Thing): string => placeOf(thing, this.options.has);
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
-  accentOf = (thing: Thing): Accent | undefined => this.things.accentOf(thing);
+  accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
+  /** The person's lorebooks, by name. */
+  books = (): Thing[] => find(this.things.of("lorebook"), () => "", "");
+  linkTo = (id: string): string | undefined => {
+    const thing = this.things.get(id);
+    return thing && placeOf(thing, this.options.has);
+  };
 
   constructor(private readonly options: TalkOptions) {
     const { data } = options;
     this.things = new Things(data);
+    this.drafts = new Drafts(data);
     this.desk = this.newDesk();
     this.unsubscribe = data.subscribe(() => {
       if (data.problem === "closed") this.close();
@@ -105,6 +118,7 @@ export class Talk {
     const isNow = () => desk === this.desk;
     const desk: Desk = new Desk({
       things: this.things,
+      drafts: this.drafts,
       has: this.options.has,
       ask: async (question) => isNow() && this.askPerson(question),
       showFound: (found) =>
@@ -115,6 +129,12 @@ export class Talk {
         isNow() && this.update((one) => ({
           links: [...one.links.filter(({ href }) => href !== link.href), link],
         })),
+      showDraft: (draft) => {
+        if (!isNow()) return;
+        const without = ({ drafts }: Said) => drafts.filter((one) => one !== draft);
+        this.said = this.said.map((one) => ({ ...one, drafts: without(one) }));
+        this.update((one) => ({ drafts: [...one.drafts, draft] }));
+      },
     });
     return desk;
   }
@@ -136,6 +156,7 @@ export class Talk {
     this.said = [];
     this.messages = [];
     this.problem = "";
+    this.drafts.clear();
     this.desk = this.newDesk();
   }
 
@@ -205,7 +226,8 @@ export class Talk {
         this.stopper = undefined;
         this.busy = false;
         this.said = this.said.filter(
-          ({ text, found, links, from }) => from === "person" || text || found.length || links.length,
+          ({ text, found, links, drafts, from }) =>
+            from === "person" || text || found.length || links.length || drafts.length,
         );
       }
     }
@@ -246,6 +268,8 @@ export class Talk {
       spent += sizeOf([{ role: "assistant", content: text, tool_calls: calls }]);
       if (!calls.length) {
         if (!text.trim()) throw new NotAnswered("No words came back. Try again, or pick another AI.");
+        if (this.plain) await this.takeDrafts(text, desk);
+        signal.throwIfAborted();
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
       }
@@ -257,6 +281,17 @@ export class Talk {
         now.push({ role: "tool", content, tool_call_id: call.id });
       }
     }
+  }
+
+  /** The parts of a draft go into it, and what was said stays. */
+  private async takeDrafts(text: string, desk: Desk): Promise<void> {
+    const { said, drafts } = readDrafts(text);
+    let all = drafts.length > 0;
+    for (const { kind, wanted } of drafts.slice(0, MOST_CALLS)) {
+      all = (await desk.draftInWords(kind, wanted)) && all;
+    }
+    // One that could not be read stays on the screen as it was written.
+    if (all && desk === this.desk) this.update(() => ({ text: said }));
   }
 
   private request(messages: readonly ChatMessage[], { context_tokens }: Choice): Chat {
@@ -303,7 +338,7 @@ export class Talk {
   }
 
   private add(from: Said["from"], text: string): void {
-    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], links: [] }];
+    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], links: [], drafts: [] }];
   }
 
   /** Changes the answer that is being written. */

@@ -500,7 +500,7 @@ test("stopping, starting over and locking leave nothing behind", async () => {
 });
 
 test("no tool can publish, delete, spend or change security, and the texts hold no secrets", async () => {
-  expect(TOOLS.map(({ name }) => name)).toEqual(["search", "read", "open", "explain"]);
+  expect(TOOLS.map(({ name }) => name)).toEqual(["search", "read", "open", "explain", "draft"]);
   const wide = JSON.stringify(TOOLS);
   expect(wide).not.toMatch(/https?:/);
   const talk = begin();

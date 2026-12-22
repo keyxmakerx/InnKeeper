@@ -2,6 +2,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import Button from "../../ui/Button.svelte";
   import IconButton from "../../ui/IconButton.svelte";
+  import ModelTag from "../../ui/ModelTag.svelte";
   import Select from "../../ui/Select.svelte";
   import type { Models } from "../ai/mine.svelte";
   import { NAME } from "./name";
@@ -33,30 +34,12 @@
     send();
   }}
 >
-  {#if talk.choice}
-    {#if choosing}
-      <Select
-        label="Which AI answers here"
-        options={models.choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` }))}
-        bind:value={() => keyOf(talk.choice!), pick}
-      />
-    {/if}
-    <div class="goes">
-      <span>
-        Goes to {talk.choice.name} at {talk.choice.service}.
-        {#if talk.plain}This AI can only talk, and cannot look things up.{/if}
-      </span>
-      {#if models.choices.length > 1 && !choosing}
-        <button type="button" class="word" disabled={talk.busy} onclick={() => (choosing = true)}>Use another</button>
-      {/if}
-    </div>
-  {/if}
   <div class="box">
     <textarea
       bind:value={text}
       rows="1"
       aria-label="Ask {NAME}"
-      placeholder="Find or ask something"
+      placeholder="Ask, or say what to write"
       disabled={!talk.choice}
       onkeydown={(event) => {
         if (event.key !== "Enter" || event.shiftKey || event.isComposing || !typing.current) return;
@@ -70,6 +53,31 @@
       <Button type="submit" look="main" small aria-disabled={!text.trim()}>Ask</Button>
     {/if}
   </div>
+  {#if talk.choice}
+    <div class="goes">
+      <!-- Which AI gets what is written here. -->
+      <span>Goes to</span>
+      {#if models.choices.length > 1 && !talk.busy}
+        <ModelTag model={talk.choice.name} who={NAME} onclick={() => (choosing = !choosing)} />
+      {:else}
+        <ModelTag model={talk.choice.name} who={NAME} />
+      {/if}
+      <span>at {talk.choice.service}</span>
+      {#if talk.said.length && !talk.busy}
+        <button type="button" class="word" onclick={() => talk.startOver()}>Start over</button>
+      {/if}
+      {#if talk.plain}
+        <span>This AI can only talk and write drafts. It cannot look things up.</span>
+      {/if}
+    </div>
+    {#if choosing && !talk.busy}
+      <Select
+        label="Which AI answers here"
+        options={models.choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` }))}
+        bind:value={() => keyOf(talk.choice!), pick}
+      />
+    {/if}
+  {/if}
 </form>
 
 <style>
@@ -80,16 +88,15 @@
   .goes {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 12px;
+    align-items: center;
+    gap: 2px 8px;
     color: var(--mut);
     font-size: 14px;
     overflow-wrap: anywhere;
   }
   .word {
-    min-height: 28px;
-    color: var(--acc);
-    font-weight: 600;
+    min-height: 30px;
+    margin-left: auto;
     text-decoration: underline;
     text-underline-offset: 3px;
   }

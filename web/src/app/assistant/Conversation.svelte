@@ -1,11 +1,13 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Button from "../../ui/Button.svelte";
+  import Icon from "../../ui/Icon.svelte";
   import type { Pictures } from "../characters/pictures.svelte";
   import Shown from "../characters/Shown.svelte";
   import type { Screen } from "../shell/address";
   import { address } from "../shell/address";
   import Asking from "./Asking.svelte";
+  import DraftCard from "./DraftCard.svelte";
   import FoundList from "./FoundList.svelte";
   import { ideasFor } from "./links";
   import { NAME } from "./name";
@@ -36,17 +38,17 @@
 <div class="talk" bind:this={page}>
   {#if !talk.said.length}
     <p>
-      I find your characters, lore and stories, and explain the app. I change nothing by myself, and
-      this conversation is not saved.
+      I can find things, explain how something works, and write drafts with you. Nothing changes until
+      you keep it, and this conversation is not saved.
     </p>
     {#if talk.choice}
       <p>
         {talk.choice.service} gets what you write here. It may also read your characters and lore,
         except those from a story that it may not read.
       </p>
-      <div class="ideas">
-        {#each ideasFor(screen) as idea (idea)}
-          <Button small onclick={() => talk.send(idea)}>{idea}</Button>
+      <div class="starts">
+        {#each ideasFor(screen) as { icon, text } (text)}
+          <button type="button" onclick={() => talk.send(text)}><Icon name={icon} />{text}</button>
         {/each}
       </div>
     {/if}
@@ -59,12 +61,15 @@
   {#each talk.said as one (one.id)}
     {#if one.from === "person"}
       <p class="mine"><span class="unseen">You: </span>{one.text}</p>
-    {:else if one.text || one.found.length || one.links.length}
+    {:else if one.text || one.found.length || one.links.length || one.drafts.length}
       <div class="answer">
         {#if one.text}<p><span class="unseen">{NAME}: </span><Shown text={one.text} /></p>{/if}
         {#if one.found.length}
           <FoundList {talk} {pictures} found={one.found} onvisit={visited} />
         {/if}
+        {#each one.drafts as draft (draft.ref)}
+          <DraftCard {talk} {pictures} {draft} onvisit={visited} />
+        {/each}
         {#if one.links.length}
           <div class="ideas">
             {#each one.links as { label, href } (href)}
@@ -77,11 +82,8 @@
   {/each}
   <Asking {talk} />
   <p class="state" role="status">
-    {#if talk.busy && !talk.question}{NAME} is at it…{:else}{talk.problem}{/if}
+    {#if talk.busy && !talk.question}{NAME} is thinking…{:else}{talk.problem}{/if}
   </p>
-  {#if talk.said.length && !talk.busy}
-    <div><Button small icon="retry" onclick={() => talk.startOver()}>Start over</Button></div>
-  {/if}
 </div>
 
 <style>
@@ -100,10 +102,33 @@
   .mine {
     scroll-margin-top: 8px;
     justify-self: end;
-    max-width: 88%;
-    padding: 9px 13px;
-    border-radius: 10px 10px 2px 10px;
+    max-width: 84%;
+    padding: 9px 14px;
+    border-radius: 12px 12px 3px;
+    background: var(--yours);
+    color: var(--onyours);
+  }
+  .starts {
+    display: grid;
+    gap: 8px;
+  }
+  .starts button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 50px;
+    padding: 6px 14px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--r);
+    font-weight: 600;
+    text-align: left;
+  }
+  .starts button:hover {
     background: var(--soft);
+  }
+  .starts :global(svg) {
+    flex: none;
+    color: var(--mut);
   }
   .ideas {
     display: flex;
@@ -112,7 +137,7 @@
   }
   .state {
     color: var(--mut);
-    font-size: 14px;
+    font-style: italic;
   }
   .state:empty {
     display: none;

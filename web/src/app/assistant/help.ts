@@ -23,7 +23,7 @@ export const TOPICS = {
     "AI services are set up on the page “AI services”: an online service with a key, or a program on the person's own computer such as Ollama. Whoever runs this InnKeeper may offer models too. The default model is chosen there. A story asks once before a new service may read it.",
   privacy:
     "What the person writes is locked in their browser. Whoever runs this InnKeeper cannot read it in the database. An AI service reads what it is sent, because it has to answer. A model that is offered by this InnKeeper gets its requests through the server, which passes them on and does not store them. Without the password and the recovery code nobody can open the stories again.",
-  assistant: `${NAME} finds the person's things, explains the app and helps to write. It changes nothing by itself. It cannot publish, delete, spend money, or change passwords, keys or AI services. The conversation is not saved: it is gone when the page closes or locks.`,
+  assistant: `${NAME} finds the person's things, explains the app and writes drafts of characters, scenes and lore, or of changes to them. The person keeps, changes or throws away each part, and nothing is saved before that. It cannot publish, delete, spend money, or change passwords, keys or AI services. The conversation is not saved: it is gone when the page closes or locks.`,
 } as const;
 
 export type Topic = keyof typeof TOPICS;

@@ -1,0 +1,399 @@
+import { EngineError, newPiece, openScene } from "../../engine";
+import { SavedError } from "../../engine/saved";
+import type { Book } from "../../protocol/Book";
+import type { BuiltInKind } from "../../protocol/BuiltInKind";
+import type { Piece } from "../../protocol/Piece";
+import type { Reader } from "../../protocol/Reader";
+import { newPersona } from "../characters/personas";
+import { whyNot } from "../characters/story/words";
+import type { Data } from "../data";
+import {
+  check,
+  type Content,
+  type Field,
+  keep,
+  NotApplied,
+  opened,
+  openingsOf,
+  standing,
+  takeBack,
+  wordsIn,
+} from "./apply";
+import type { Thing, ThingKind } from "./things";
+
+/** What can be made new. */
+export const NEW_KINDS = [
+  "character",
+  "persona",
+  "place",
+  "faction",
+  "thing",
+  "event",
+  "rule",
+  "plot",
+  "other",
+  "scene",
+] as const;
+export type NewKind = (typeof NEW_KINDS)[number];
+export const isNewKind = (value: unknown): value is NewKind =>
+  NEW_KINDS.includes(value as NewKind);
+
+/** What the AI wants to stand in a draft. All of it is text from outside. */
+export interface Wanted {
+  name?: string;
+  line?: string;
+  age?: string;
+  words?: readonly string[];
+  examples?: string;
+  sections: readonly { title: string; text: string; reader?: string }[];
+  opening?: { title: string; text: string };
+  cast?: readonly { id: string; name: string }[];
+}
+
+/** The most parts of one draft. */
+const MOST_FIELDS = 40;
+const LONGEST_LINE = 300;
+const LONGEST_NAME = 200;
+
+/** A text that is not saved anywhere until the person keeps it, part by part. */
+export class Draft {
+  fields = $state.raw<readonly Field[]>([]);
+  /** The record is there. For something new, once the first part is kept. */
+  exists = $state(false);
+  /**
+   * The conversation held text by somebody else when it was written. Then each
+   * part is decided by itself.
+   */
+  careful = $state(false);
+  /** The AI had been told of other things of the person's own. */
+  marked = $state(false);
+  /** The lorebook that new lore goes into. Null for a new one. */
+  book = $state<string | null>(null);
+  /** Why the last part was not saved. */
+  problem = $state("");
+
+  constructor(
+    /** What the AI calls it. */
+    readonly ref: string,
+    readonly collection: ThingKind,
+    readonly kind: NewKind | undefined,
+    /** As it was when the draft began. */
+    readonly start: Content,
+  ) {
+    this.exists = !this.isNew;
+  }
+
+  get isNew(): boolean {
+    return this.kind !== undefined;
+  }
+
+  get id(): string {
+    return this.start.id;
+  }
+  /** What to call it on the screen. */
+  get title(): string {
+    return (
+      this.fields.find(({ what, state }) => what === "name" && state !== "gone")?.text || this.start.name
+    );
+  }
+}
+
+/** The drafts of one conversation. They are gone with it. */
+export class Drafts {
+  all = $state.raw<readonly Draft[]>([]);
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly data: Data) {}
+
+  /** Lets go of all that was not kept. */
+  clear(): void {
+    this.all = [];
+  }
+
+  byRef(ref: string): Draft | undefined {
+    return this.all.find((one) => one.ref === ref);
+  }
+
+  begin(kind: NewKind): Draft {
+    const start = startOf(kind);
+    const collection: ThingKind =
+      kind === "character" || kind === "persona" || kind === "scene" ? kind : "lore";
+    return this.add(new Draft(this.nextRef(), collection, kind, start));
+  }
+
+  /** A change to something that is there. Goes on with the one that it has. */
+  beginFor({ id, collection, content }: Thing): Draft {
+    return (
+      this.all.find((one) => one.id === id) ??
+      this.add(new Draft(this.nextRef(), collection, undefined, content))
+    );
+  }
+
+  /** One that came to nothing. */
+  drop(draft: Draft): void {
+    this.all = this.all.filter((one) => one !== draft);
+  }
+
+  private made = 0;
+  private nextRef = () => `draft-${++this.made}`;
+  private add(draft: Draft): Draft {
+    this.all = [...this.all, draft];
+    return draft;
+  }
+
+  /**
+   * Puts what the AI wrote in the draft, on top of what is not decided yet.
+   * `now` is the thing as it is. Returns what did not fit, in words for the AI.
+   */
+  fill(draft: Draft, now: Content, wanted: Wanted): string[] {
+    const problems: string[] = [];
+    const fields = [...draft.fields];
+    const add = (one: Omit<Field, "id" | "before" | "state">) => {
+      if (!one.text) return;
+      const before = standing(now, one as Field);
+      if (before === undefined) return void problems.push(`${labelOf(one)} does not fit here.`);
+      if (before === one.text) return;
+      const at = fields.findIndex((other) => isSamePlace(other, one));
+      // A kept part that is written again has its place in the record by now.
+      const id = at >= 0 && fields[at]!.state !== "kept" ? fields[at]!.id : crypto.randomUUID();
+      const field: Field = { ...one, id, before };
+      if (at >= 0) fields[at] = field;
+      else if (fields.length < MOST_FIELDS) fields.push(field);
+      else problems.push(`${labelOf(one)} is one too many.`);
+    };
+    const line = (what: Field["what"], text: string | undefined, most: number) => {
+      const short = (text ?? "").trim().replace(/\s+/g, " ");
+      if ([...short].length > most) problems.push(`The ${what} is too long.`);
+      else add({ what, title: "", text: short });
+    };
+
+    line("name", wanted.name, LONGEST_NAME);
+    // A story's own line is only for its page, and no AI is told of it.
+    if (draft.collection === "chat" && wanted.line) problems.push("A story has no line to change.");
+    else line("line", wanted.line, LONGEST_LINE);
+    line("age", wanted.age, 9);
+    add({ what: "words", title: "", text: wordsIn((wanted.words ?? []).join(",")).join(", ") });
+    for (const { title: long, text, reader } of wanted.sections) {
+      const title = long.trim().replace(/\s+/g, " ");
+      if (!title || [...title].length > LONGEST_NAME) {
+        problems.push("A section needs a short title.");
+        continue;
+      }
+      // Never a word about a section that no AI may read, not even that it is there.
+      const known =
+        "sections" in now
+          ? now.sections.filter((one) => one.reader !== "nobody" && isSame(one.title, title))
+          : [];
+      const [there] = known;
+      if (known.length > 1) problems.push(`More than one section is called “${title}”.`);
+      else if (there?.locked) problems.push(`“${title}” is locked, so it stays as it is.`);
+      else {
+        add({
+          what: "section",
+          title: there?.title ?? title,
+          text: text.trim(),
+          reader: there?.reader ?? readerFor(draft.collection, reader),
+          ...(there ? { target: there.id } : {}),
+        });
+      }
+    }
+    add({ what: "examples", title: "", text: wanted.examples?.trim() ?? "" });
+    const there = new Set("cast" in now ? now.cast.map(({ piece }) => piece) : []);
+    const joining = (wanted.cast ?? []).filter(({ id }) => !there.has(id));
+    if (joining.length && draft.collection !== "scene") problems.push("Only a scene has a cast to change.");
+    else if (joining.length) {
+      const names = joining.map(({ name }) => name || "Without a name").join(", ");
+      add({ what: "cast", title: "", text: names, people: joining.map(({ id }) => id) });
+    }
+    if (wanted.opening) {
+      const title = wanted.opening.title.trim().replace(/\s+/g, " ").slice(0, LONGEST_NAME);
+      const known = openingsOf(now).find((one) => title && isSame(one.title, title));
+      const target = known ? { target: known.id } : {};
+      add({ what: "opening", title: known?.title ?? title, text: wanted.opening.text.trim(), ...target });
+    }
+    draft.fields = fields;
+    return problems;
+  }
+
+  // What the person decides. Only their own press may call these.
+
+  /** Changes the text of a part that is not decided yet. */
+  change(draft: Draft, id: string, text: string): void {
+    const field = draft.fields.find((one) => one.id === id);
+    if (field?.what === "cast") {
+      draft.problem = "To change who is in it, throw this away and ask for others.";
+    } else this.set(draft, id, (one) => (one.state ? one : { ...one, text }));
+  }
+
+  throwAway(draft: Draft, id: string): void {
+    this.set(draft, id, (one) => (one.state ? one : { ...one, state: "gone" }));
+  }
+
+  async keep(draft: Draft, id: string): Promise<void> {
+    const field = draft.fields.find((one) => one.id === id);
+    if (!field || field.state) return;
+    // It is made under the name at the top of the draft.
+    const name = draft.fields.find(({ what, state }) => what === "name" && !state);
+    const parts = !draft.exists && name && name !== field ? [name, field] : [field];
+    for (const part of parts) this.set(draft, part.id, (one) => ({ ...one, state: "kept" }));
+    await this.save(draft, parts, (now) => parts.reduce(keep, now));
+  }
+
+  /** Decides again about a part. If it was kept, what was there comes back. */
+  async undo(draft: Draft, id: string): Promise<void> {
+    const field = draft.fields.find((one) => one.id === id);
+    if (!field?.state) return;
+    this.set(draft, id, (one) => ({ ...one, state: undefined }));
+    if (field.state === "gone") return;
+    await this.save(draft, [{ ...field, state: undefined }], (now) => takeBack(now, field), "kept");
+  }
+
+  private set(draft: Draft, id: string, change: (field: Field) => Field): void {
+    draft.fields = draft.fields.map((one) => (one.id === id ? change(one) : one));
+  }
+
+  /** One after another. If it fails, the parts are as they were. */
+  private save(
+    draft: Draft,
+    parts: readonly Field[],
+    change: (now: Content) => Content,
+    otherwise?: Field["state"],
+  ): Promise<void> {
+    draft.problem = "";
+    const saving = this.queue.then(async () => {
+      let now: Content | undefined;
+      try {
+        now = await this.read(draft);
+        const changed = change(now);
+        // A story has no place for it, so there the draft itself has to say so.
+        const isMarked = draft.marked && draft.collection !== "chat";
+        const content = isMarked ? mark(changed) : changed;
+        check(draft.collection, content);
+        await this.write(draft, content);
+      } catch (error) {
+        for (const { id } of parts) this.set(draft, id, (one) => ({ ...one, state: otherwise }));
+        draft.problem = wordsFor(error);
+        if (!(error instanceof NotApplied) || error.reason !== "changed" || !now) return;
+        // Show what stands there now, and let the person decide again.
+        for (const { id } of parts) {
+          this.set(draft, id, (one) =>
+            one.state ? one : { ...one, before: standing(now!, one) ?? one.before },
+          );
+        }
+      }
+    });
+    this.queue = saving;
+    return saving;
+  }
+
+  private async read(draft: Draft): Promise<Content> {
+    if (!draft.exists) return draft.start;
+    const item = await this.data.get(draft.id);
+    if (item?.state !== "open") throw new NotApplied("gone");
+    return opened(draft.collection, item.content);
+  }
+
+  private async write(draft: Draft, content: Content): Promise<void> {
+    const { id, collection } = draft;
+    if (draft.exists) return void (await this.data.save({ id, collection, content }));
+    if (collection !== "lore") {
+      await this.data.save({ id, collection, parent: null, content });
+    } else if (draft.book) {
+      await this.data.save({ id, collection, parent: draft.book, content });
+    } else {
+      const book = newBook();
+      await this.data.saveAll([
+        { id: book.id, collection: "lorebook", parent: null, content: book },
+        { id, collection, parent: book.id, content },
+      ]);
+      draft.book = book.id;
+    }
+    draft.exists = true;
+  }
+
+  /** What the person decided, for the AI. Says only what it wrote itself. */
+  state(): string {
+    return this.all
+      .map(({ ref, fields }) => {
+        const those = (state: Field["state"]) =>
+          fields.filter((one) => one.state === state).map(labelOf).join(", ");
+        const parts = (
+          [
+            ["kept", those("kept")],
+            ["thrown away", those("gone")],
+            ["not decided", those(undefined)],
+          ] as const
+        ).filter(([, names]) => names);
+        return `${ref}: ${parts.map(([how, names]) => `${how} ${names}`).join("; ")}`;
+      })
+      .join(". ");
+  }
+}
+
+/** The publishing, sharing and exporting screens ask about this again. */
+const mark = (content: Content): Content => ({ ...content, drafted_from_private: true }) as Content;
+
+function startOf(kind: NewKind): Content {
+  if (kind === "persona") return newPersona("", "");
+  if (kind === "scene") return openScene({ id: crypto.randomUUID(), name: "" });
+  const built_in: BuiltInKind = kind === "character" ? "person" : kind;
+  return newPiece({ built_in }, []) satisfies Piece;
+}
+
+const newBook = (): Book => ({
+  id: crypto.randomUUID(),
+  name: "Lore",
+  summary: "",
+  picture: null,
+  tags: [],
+  creator: "",
+  look_back: null,
+  kept: {},
+  drafted_from_private: false,
+});
+
+/** Never for no AI, and if in doubt the narrowest. */
+function readerFor(collection: ThingKind, wanted: string | undefined): Reader {
+  const fits: readonly string[] =
+    collection === "character" || collection === "persona" || collection === "lore"
+      ? ["everyone", "character", "narrator"]
+      : ["everyone", "narrator"];
+  if (wanted !== undefined && fits.includes(wanted)) return wanted as Reader;
+  return collection === "character" || collection === "persona" ? "character" : "narrator";
+}
+
+const isSame = (one: string, two: string) =>
+  one.trim().toLocaleLowerCase() === two.trim().toLocaleLowerCase();
+
+const isSamePlace = (one: Field, two: Omit<Field, "id" | "before">) =>
+  one.what === two.what &&
+  ((one.target !== undefined && one.target === two.target) || isSame(one.title, two.title));
+
+const LABELS: Record<Field["what"], string> = {
+  name: "Name",
+  line: "In one line",
+  age: "Age",
+  words: "Trigger words",
+  examples: "How they talk",
+  section: "Section",
+  opening: "Opening",
+  cast: "Cast",
+};
+export const labelOf = ({ what, title }: Pick<Field, "what" | "title">): string =>
+  what === "opening" && title ? `Opening: ${title}` : title || LABELS[what];
+
+const REASONS: Record<string, string> = {
+  changed: "This has changed since. Look at what stands there now, then decide again.",
+  gone: "It is not there any more, or cannot be opened.",
+  no_section: "That section is not there any more.",
+  locked: "That section is locked.",
+  not_a_number: "The age has to be a number.",
+  does_not_fit: "That does not fit here.",
+};
+function wordsFor(error: unknown): string {
+  if (error instanceof NotApplied) return REASONS[error.reason]!;
+  if (error instanceof EngineError || error instanceof SavedError) {
+    return REASONS[error.message] ?? whyNot(error.message);
+  }
+  return "It could not be saved. Try again.";
+}

@@ -32,9 +32,10 @@ export class Store {
   list = async (collection: Collection, parent: string | null = null) =>
     [...this.items.values()].filter((one) => one.collection === collection && one.parent === parent);
   save = async ({ id, collection, parent, content }: Draft) => {
-    this.put(collection, { ...(content as object), id: id! }, parent ?? null);
+    this.put(collection, { ...(content as object), id: id! }, parent ?? this.items.get(id!)?.parent);
     return id!;
   };
+  saveAll = async (drafts: Draft[]) => Promise.all(drafts.map((one) => this.save(one)));
   subscribe = (listener: (changes: Change[]) => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

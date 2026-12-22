@@ -24,7 +24,7 @@
       <Portrait
         name={thing.name}
         src={pictures.get(thing.content.picture)}
-        accent={talk.accentOf(thing)}
+        accent={talk.accentOf(thing.content)}
         size="small"
       />
       <span class="words">

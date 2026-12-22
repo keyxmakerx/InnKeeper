@@ -1,0 +1,92 @@
+<script lang="ts">
+  import Button from "../../ui/Button.svelte";
+  import Draft from "../../ui/Draft.svelte";
+  import type { DraftField } from "../../ui/draft";
+  import { readerNames } from "../../ui/readers";
+  import Select from "../../ui/Select.svelte";
+  import type { Pictures } from "../characters/pictures.svelte";
+  import Shown from "../characters/Shown.svelte";
+  import { type Draft as Drafted, labelOf } from "./drafts.svelte";
+  import { NAME } from "./name";
+  import type { Talk } from "./talk.svelte";
+
+  type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
+  let { talk, pictures, draft, onvisit }: Props = $props();
+
+  $effect(() => pictures.want(draft.start.picture));
+
+  const fields = $derived(
+    draft.fields.map((one): DraftField => {
+      const { id, reader, before, text, state } = one;
+      return {
+        id,
+        name: labelOf(one),
+        text,
+        ...(before ? { before } : {}),
+        ...(reader ? { reader: readerNames[reader] } : {}),
+        ...(state ? { state } : {}),
+      };
+    }),
+  );
+  const note = $derived(
+    [
+      draft.marked &&
+        `${NAME} had been told of other things of yours when it wrote this. Before you publish or share it, look for anything private in it.`,
+      draft.careful &&
+        "It had also read text by somebody else, or by an AI, and such text can hold tricks. So decide about each part by itself.",
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined,
+  );
+
+  function decide(field: DraftField) {
+    const { drafts } = talk;
+    const now = draft.fields.find(({ id }) => id === field.id);
+    if (!now) return;
+    if (field.state === now.state) drafts.change(draft, field.id, field.text);
+    else if (field.state === "kept") void drafts.keep(draft, field.id);
+    else if (field.state === "gone") drafts.throwAway(draft, field.id);
+    else void drafts.undo(draft, field.id);
+  }
+
+  const books = $derived(!draft.exists && draft.collection === "lore" ? talk.books() : undefined);
+  const link = $derived(draft.exists ? talk.linkTo(draft.id) : undefined);
+</script>
+
+<Draft
+  title={draft.title || "Without a name"}
+  src={pictures.get(draft.start.picture)}
+  accent={talk.accentOf(draft.start)}
+  {fields}
+  onchange={decide}
+  single={draft.careful}
+  {note}
+  foot={books || link || draft.problem ? foot : undefined}
+>
+  {#snippet words(text)}<Shown {text} />{/snippet}
+</Draft>
+
+{#snippet foot()}
+  <div class="foot">
+    {#if draft.problem}<p class="problem" role="alert">{draft.problem}</p>{/if}
+    {#if books}
+      <Select
+        label="Goes into"
+        options={[{ value: "", label: "A new lorebook" }, ...books.map(({ id, name }) => ({ value: id, label: name }))]}
+        bind:value={() => draft.book ?? "", (value) => (draft.book = value || null)}
+      />
+    {/if}
+    {#if link}<div><Button small href={link} onclick={onvisit}>Open it</Button></div>{/if}
+  </div>
+{/snippet}
+
+<style>
+  .foot {
+    display: grid;
+    gap: 10px;
+  }
+  .problem {
+    color: var(--bad);
+    font-weight: 600;
+  }
+</style>
