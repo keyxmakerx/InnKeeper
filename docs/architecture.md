@@ -175,6 +175,11 @@ limits.
   next sign-in. The old wrapped copies are kept, and content stays locked until
   a passkey, the old password or the recovery code opens it. "Start fresh" makes
   a new vault key and leaves old records locked, not deleted.
+- The browser gives a value made from the vault key when it makes a vault, and
+  shows it after unlocking. The server keeps only a keyed hash, which nothing can
+  add or change later, and notes for each session which vaults it has shown. That
+  is how it tells somebody who can open a vault from somebody who can only sign
+  in. A vault that goes out of use gets a date, once.
 
 ## 6. Record store
 

@@ -1,0 +1,230 @@
+//! Showing that a session holds the key of a vault.
+
+#[allow(dead_code)]
+mod common;
+
+use common::{Browser, Inn, blob, inn, key, sign_up_body};
+use innkeeper_server::auth::{
+    invites,
+    vaults::{self, Vault},
+};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const SHOW: &str = "/api/auth/vault/show";
+const CHANGE: &str = "/api/auth/vault/change";
+const FRESH: &str = "/api/auth/start-fresh";
+const SESSION: &str = "/api/auth/session";
+
+/// Someone with a vault, whose browser made it and so has shown its key.
+async fn guest(inn: &Inn, email: &str) -> (Browser, Uuid) {
+    guest_with(inn, email, |_| {}).await
+}
+
+async fn guest_with(inn: &Inn, email: &str, edit: impl Fn(&mut Value)) -> (Browser, Uuid) {
+    let mut browser = Browser::new(inn);
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let mut body = sign_up_body(invite.expose(), email);
+    edit(&mut body);
+    let (status, answer) = browser.post("/api/auth/sign-up", body).await;
+    assert_eq!(status, 200);
+    let vault = answer["account"]["vault"].as_str().unwrap();
+    (browser, vault.parse().unwrap())
+}
+
+/// Another session of the same person, as after a reset or with a stolen
+/// password. It has shown nothing.
+async fn elsewhere(inn: &Inn, email: &str) -> Browser {
+    let mut browser = Browser::new(inn);
+    let body = json!({ "email": email, "proof": blob(1, 32), "trust_device": false });
+    let status = browser.post("/api/auth/password/sign-in", body).await.0;
+    assert_eq!(status, 200);
+    browser
+}
+
+/// What the server knows about the account's vaults for this browser's session,
+/// those in use first.
+async fn seen(inn: &Inn, browser: &mut Browser) -> Vec<Vault> {
+    let account = browser.get(SESSION).await.1;
+    let user: Uuid = account["user"].as_str().unwrap().parse().unwrap();
+    let sessions = browser.get("/api/auth/sessions").await.1;
+    let mut sessions = sessions.as_array().unwrap().iter();
+    let session = sessions.find(|one| one["current"] == true).unwrap();
+    let session = session["id"].as_str().unwrap().parse().unwrap();
+    let mut db = inn.db.acquire().await.unwrap();
+    let mut all = vaults::of(&mut db, user, session).await.unwrap();
+    all.sort_by_key(|vault| json!(vault.id) != account["vault"]);
+    all
+}
+
+fn show(vault: Uuid, fill: u8) -> Value {
+    json!({ "vault": vault, "proof": blob(fill, 32) })
+}
+
+fn fresh(vault: Uuid, proof: Option<u8>) -> Value {
+    json!({
+        "password": { "kdf": 1, "salt": blob(8, 16), "proof": blob(1, 32) },
+        "keys": [key("password", vault, 6), key("recovery", vault, 7)],
+        "vault_proof": proof.map(|fill| blob(fill, 32)),
+    })
+}
+
+fn change(from: Uuid, to: Uuid) -> Value {
+    let mut body = fresh(to, Some(10));
+    body["from"] = json!(from);
+    body["seq"] = json!(0);
+    body["passkeys"] = json!([]);
+    body
+}
+
+fn unproven() -> (u16, Value) {
+    (403, json!({ "code": "vault_unproven" }))
+}
+
+const fn vault(id: Uuid, shown: bool, released: bool) -> Vault {
+    Vault {
+        id,
+        shown,
+        released,
+    }
+}
+
+#[tokio::test]
+async fn a_session_counts_only_once_it_has_shown_the_right_value() {
+    let inn = inn(false).await;
+    let (mut wren, wrens) = guest(&inn, "wren@inn.example").await;
+    let (mut finch, finchs) = guest(&inn, "finch@inn.example").await;
+    assert_eq!(seen(&inn, &mut wren).await, [vault(wrens, true, false)]);
+
+    let mut other = elsewhere(&inn, "wren@inn.example").await;
+    for body in [
+        show(wrens, 8),
+        show(Uuid::new_v4(), 9),
+        // Right for its owner only.
+        show(finchs, 9),
+    ] {
+        assert_eq!(other.post(SHOW, body).await, unproven());
+    }
+    for proof in [blob(9, 31), blob(9, 33), "not base64!".into()] {
+        let body = json!({ "vault": wrens, "proof": proof });
+        assert_eq!(other.post(SHOW, body).await.0, 400);
+    }
+    assert_eq!(seen(&inn, &mut other).await, [vault(wrens, false, false)]);
+    for _ in 0..2 {
+        assert_eq!(other.post(SHOW, show(wrens, 9)).await.0, 204);
+    }
+    assert_eq!(seen(&inn, &mut other).await, [vault(wrens, true, false)]);
+
+    // It ends with the session, and nobody else gains from it.
+    let mut third = elsewhere(&inn, "wren@inn.example").await;
+    assert_eq!(seen(&inn, &mut third).await, [vault(wrens, false, false)]);
+    assert_eq!(finch.post(SHOW, show(wrens, 9)).await, unproven());
+    let left = async || -> i64 {
+        let count = sqlx::query_scalar("SELECT COUNT(*) FROM shown_vaults");
+        count.fetch_one(&inn.db).await.unwrap()
+    };
+    assert_eq!(left().await, 3);
+    assert_eq!(other.post("/api/auth/sign-out", json!({})).await.0, 204);
+    assert_eq!(left().await, 2);
+    assert_eq!(other.post(SHOW, show(wrens, 9)).await.0, 401);
+}
+
+/// What a browser could write down later, a stranger could write down first.
+#[tokio::test]
+async fn a_vault_without_a_value_never_gets_one() {
+    let inn = inn(false).await;
+    let without = |body: &mut Value| body["vault_proof"] = Value::Null;
+    let (mut wren, wrens) = guest_with(&inn, "wren@inn.example", without).await;
+    assert_eq!(wren.post(SHOW, show(wrens, 9)).await, unproven());
+    assert_eq!(seen(&inn, &mut wren).await, [vault(wrens, false, false)]);
+    // The same vault again, now with a value.
+    assert_eq!(wren.post(FRESH, fresh(wrens, Some(9))).await.0, 409);
+    assert_eq!(wren.post(CHANGE, change(wrens, wrens)).await.0, 409);
+    assert_eq!(wren.post(SHOW, show(wrens, 9)).await, unproven());
+    // Changing the lock is still open to them.
+    let new = Uuid::new_v4();
+    assert_eq!(wren.post(CHANGE, change(wrens, new)).await.0, 204);
+    let now = [vault(new, true, false), vault(wrens, false, false)];
+    assert_eq!(seen(&inn, &mut wren).await, now);
+}
+
+#[tokio::test]
+async fn a_value_that_does_not_fit_makes_no_vault() {
+    let inn = inn(false).await;
+    let (mut wren, wrens) = guest(&inn, "wren@inn.example").await;
+    let new = Uuid::new_v4();
+    for (path, mut body) in [(FRESH, fresh(new, None)), (CHANGE, change(wrens, new))] {
+        body["vault_proof"] = blob(9, 31).into();
+        assert_eq!(wren.post(path, body).await.0, 400, "{path}");
+    }
+    assert_eq!(wren.get(SESSION).await.1["vault"], json!(wrens));
+    assert_eq!(seen(&inn, &mut wren).await, [vault(wrens, true, false)]);
+}
+
+/// Somebody who can sign in and not unlock starts fresh. Their vault does not
+/// open the owner's, and the owner has 30 days that nothing cuts short or extends.
+#[tokio::test]
+async fn a_fresh_start_leaves_the_old_vault_to_whoever_holds_its_key() {
+    let inn = inn(false).await;
+    let (mut wren, wrens) = guest(&inn, "wren@inn.example").await;
+    let mut stranger = elsewhere(&inn, "wren@inn.example").await;
+    let theirs = Uuid::new_v4();
+    // The lock changes only for somebody who can open it.
+    let refused = stranger.post(CHANGE, change(wrens, theirs)).await;
+    assert_eq!(refused, unproven());
+    let body = fresh(theirs, Some(11));
+    assert_eq!(stranger.post(FRESH, body).await.0, 204);
+    let now = [vault(theirs, true, false), vault(wrens, false, false)];
+    assert_eq!(seen(&inn, &mut stranger).await, now);
+    let notice = &stranger.get(SESSION).await.1["notices"][0];
+    assert_eq!(notice["kind"], "started_fresh");
+    let days = notice["safe_until"].as_i64().unwrap() - notice["at"].as_i64().unwrap();
+    assert_eq!(days, 30 * 24 * 60 * 60);
+
+    // The owner's sessions ended. With their old key they can still show it.
+    assert_eq!(wren.get(SESSION).await.0, 401);
+    let mut wren = elsewhere(&inn, "wren@inn.example").await;
+    assert_eq!(wren.post(SHOW, show(wrens, 9)).await.0, 204);
+    let now = [vault(theirs, false, false), vault(wrens, true, false)];
+    assert_eq!(seen(&inn, &mut wren).await, now);
+
+    let later = async |days: i64| {
+        sqlx::query("UPDATE vaults SET left_at = left_at - ?")
+            .bind(days * 24 * 60 * 60)
+            .execute(&inn.db)
+            .await
+            .unwrap();
+    };
+    later(29).await;
+    // Another vault now does not move the date of the first.
+    let third = Uuid::new_v4();
+    let body = fresh(third, Some(12));
+    assert_eq!(stranger.post(FRESH, body).await.0, 204);
+    let released = async |browser: &mut Browser| -> Vec<Uuid> {
+        let all = seen(&inn, browser).await.into_iter();
+        all.filter(|one| one.released).map(|one| one.id).collect()
+    };
+    assert!(released(&mut stranger).await.is_empty());
+    later(1).await;
+    assert_eq!(released(&mut stranger).await, [wrens]);
+    // Nor can the first come back.
+    let again = stranger.post(FRESH, fresh(wrens, Some(11))).await.0;
+    assert_eq!(again, 409);
+}
+
+#[tokio::test]
+async fn nobody_collects_vaults_without_end() {
+    let inn = inn(false).await;
+    let (mut wren, wrens) = guest(&inn, "wren@inn.example").await;
+    sqlx::query(
+        "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 999)
+         INSERT INTO vaults (user_id, vault, left_at)
+         SELECT users.id, randomblob(16), 0 FROM n, users",
+    )
+    .execute(&inn.db)
+    .await
+    .unwrap();
+    let body = change(wrens, Uuid::new_v4());
+    assert_eq!(wren.post(CHANGE, body).await.0, 413);
+    assert_eq!(wren.get(SESSION).await.1["vault"], json!(wrens));
+}

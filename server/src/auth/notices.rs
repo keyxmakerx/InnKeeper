@@ -9,7 +9,7 @@ use inn_protocol::{ErrorCode, Notice, NoticeKind, NoticesRead};
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-use super::{CurrentUser, now, sessions::CurrentSession};
+use super::{CurrentUser, keys::KEPT_FOR as KEYS_KEPT_FOR, now, sessions::CurrentSession};
 use crate::{AppState, error::ApiError, input::Input};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -103,7 +103,14 @@ fn from_rows(rows: Vec<(i64, String, i64)>) -> Result<Vec<Notice>, ApiError> {
                 .into_iter()
                 .find(|k| name(*k) == kind)
                 .ok_or(ApiError(ErrorCode::Internal))?;
-            Ok(Notice { id, kind, at })
+            let safe = matches!(kind, NoticeKind::PasswordReset | NoticeKind::StartedFresh);
+            let safe_until = safe.then_some(at + KEYS_KEPT_FOR);
+            Ok(Notice {
+                id,
+                kind,
+                at,
+                safe_until,
+            })
         })
         .collect()
 }

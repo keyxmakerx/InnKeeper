@@ -162,7 +162,8 @@ pub fn key(kind: &str, vault: Uuid, fill: u8) -> Value {
     json!({ "id": Uuid::new_v4(), "vault": vault, "kind": kind, "blob": blob(fill, 95) })
 }
 
-/// A complete sign-up. The sign-in half is `blob(1, 32)`.
+/// A complete sign-up. The sign-in half is `blob(1, 32)`, and what shows the
+/// vault's key is `blob(9, 32)`.
 pub fn sign_up_body(invite: &str, email: &str) -> Value {
     let vault = Uuid::new_v4();
     json!({
@@ -171,6 +172,7 @@ pub fn sign_up_body(invite: &str, email: &str) -> Value {
         "adult": true,
         "password": { "kdf": 1, "salt": blob(7, 16), "proof": blob(1, 32) },
         "keys": [key("password", vault, 2), key("recovery", vault, 3)],
+        "vault_proof": blob(9, 32),
         "trust_device": false,
     })
 }

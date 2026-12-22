@@ -91,6 +91,12 @@ pub struct SignUp {
     /// password the passkey must be able to unlock: send this only after the
     /// passkey has opened its copy.
     pub keys: Vec<WrappedKey>,
+    /// What later shows that a session holds the new vault's key: base64 of 32
+    /// bytes. It can never be added or changed afterwards. Without it, nobody can
+    /// replace or delete what the vault locks.
+    #[serde(default)]
+    #[ts(as = "Option<String>", optional)]
+    pub vault_proof: Option<Private<String>>,
     /// Keep this device signed in for longer.
     pub trust_device: bool,
 }
@@ -253,7 +259,7 @@ pub struct ChangeRecovery {
 /// browser seals it again. Ends all other sessions, and this one forgets its key.
 ///
 /// `conflict`: the account uses another vault than `from` by now, or something
-/// was written after `seq`.
+/// was written after `seq`. `vault_unproven`: show the key of `from` first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ChangeVault {
@@ -266,8 +272,27 @@ pub struct ChangeVault {
     pub password: Option<NewPassword>,
     /// The recovery code's, and the password's if there is one.
     pub keys: Vec<WrappedKey>,
+    /// What later shows that a session holds the new vault's key: base64 of 32
+    /// bytes. It can never be added or changed afterwards. Without it, nobody can
+    /// replace or delete what the vault locks.
+    #[serde(default)]
+    #[ts(as = "Option<String>", optional)]
+    pub vault_proof: Option<Private<String>>,
     /// Every other passkey is removed, because it could be a stranger's.
     pub passkeys: Vec<MovedPasskey>,
+}
+
+/// Shows that this session holds the key of one of the account's vaults. Send it
+/// after unlocking, once for each vault that this browser can open. Only then may
+/// the session replace or delete what that vault locks. Lasts until the session
+/// ends. `vault_unproven`: the value is wrong, or this vault has none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShowVaultKey {
+    pub vault: Uuid,
+    /// The same value as `vault_proof` when the vault was made.
+    #[ts(as = "String")]
+    pub proof: Private<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

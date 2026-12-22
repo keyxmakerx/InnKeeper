@@ -715,6 +715,9 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
     assert_eq!(stranger.post(FRESH, fresh).await.0, 204);
     let delete = "/api/auth/account/delete";
     assert_eq!(stranger.post(delete, json!({})).await.0, 409);
+    let letter = world.post.next().await;
+    assert_eq!(letter.to, WREN);
+    assert!(letter.text.contains("30 days"));
     innkeeper_server::auth::purge(&world.inn.db).await.unwrap();
 
     // The owner takes the account back. Every copy they had is still there.

@@ -27,6 +27,7 @@ pub mod sessions;
 mod ticket;
 mod token;
 mod totp;
+pub mod vaults;
 
 use std::{
     fmt,
@@ -100,6 +101,7 @@ struct AuthInner {
     /// Requests for a reset, counted by email.
     reset_limits: limits::Limits,
     backup_code_key: [u8; 32],
+    vault_proof_key: [u8; 32],
     /// With a new key at each start, because the list of used tickets starts
     /// empty then.
     tickets: Seal,
@@ -149,6 +151,7 @@ impl Auth {
             code_limits: limits::CodeLimits::default(),
             reset_limits: limits::Limits::default(),
             backup_code_key: secret.derive("innkeeper/v1/backup-code"),
+            vault_proof_key: secret.derive("innkeeper/v1/vault-proof-check"),
             tickets: Seal::for_this_run(),
             used_tickets: ticket::Used::default(),
             webauthn: passkeys::build(&config.origin),
@@ -209,6 +212,7 @@ pub fn api() -> Router<AppState> {
         .route("/reset/allow", post(reset::allow))
         .route("/start-fresh", post(reset::start_fresh))
         .route("/vault/change", post(new_key::change))
+        .route("/vault/show", post(vaults::show))
         .route("/notices", get(notices::list))
         .route("/notices/read", post(notices::read))
         .route("/confirm/password", post(password::confirm))

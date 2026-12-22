@@ -8,7 +8,7 @@ import type { WrappedKey } from "./WrappedKey";
  * browser seals it again. Ends all other sessions, and this one forgets its key.
  *
  * `conflict`: the account uses another vault than `from` by now, or something
- * was written after `seq`.
+ * was written after `seq`. `vault_unproven`: show the key of `from` first.
  */
 export type ChangeVault = { 
 /**
@@ -27,6 +27,12 @@ password: NewPassword | null,
  * The recovery code's, and the password's if there is one.
  */
 keys: Array<WrappedKey>, 
+/**
+ * What later shows that a session holds the new vault's key: base64 of 32
+ * bytes. It can never be added or changed afterwards. Without it, nobody can
+ * replace or delete what the vault locks.
+ */
+vault_proof?: string, 
 /**
  * Every other passkey is removed, because it could be a stranger's.
  */

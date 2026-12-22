@@ -77,6 +77,7 @@ const CODES: Record<ErrorCode, true> = {
   unauthorized: true,
   forbidden: true,
   confirm_needed: true,
+  vault_unproven: true,
   not_found: true,
   conflict: true,
   too_large: true,

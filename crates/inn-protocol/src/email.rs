@@ -90,6 +90,12 @@ pub struct StartFresh {
     pub passkey: Option<Uuid>,
     /// As in a sign-up, for a vault that is new.
     pub keys: Vec<WrappedKey>,
+    /// What later shows that a session holds the new vault's key: base64 of 32
+    /// bytes. It can never be added or changed afterwards. Without it, nobody can
+    /// replace or delete what the vault locks.
+    #[serde(default)]
+    #[ts(as = "Option<String>", optional)]
+    pub vault_proof: Option<Private<String>>,
 }
 
 /// Something that happened to the account.
@@ -103,6 +109,10 @@ pub struct Notice {
     /// Seconds since 1970.
     #[ts(type = "number")]
     pub at: i64,
+    /// After an emailed reset or a fresh start: until then nobody can delete the
+    /// old stories without their key.
+    #[ts(type = "number | null")]
+    pub safe_until: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

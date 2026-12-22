@@ -1,0 +1,170 @@
+//! Which vaults an account has had, and who has shown that they hold the key.
+//!
+//! Someone with only a session, such as after an emailed reset, cannot read what
+//! the vault holds. They must not be able to destroy it either. So the browser
+//! gives a value made from the vault's key when it makes the vault, and shows it
+//! again after unlocking.
+
+use axum::{extract::State, http::StatusCode};
+use hmac::Mac;
+use inn_protocol::{ErrorCode, Private, ShowVaultKey};
+use sqlx::SqliteConnection;
+use uuid::Uuid;
+
+use super::{Auth, conflict_if_taken, keys::KEPT_FOR, now, sessions::CurrentSession, token};
+use crate::{
+    AppState,
+    error::ApiError,
+    input::{Input, fixed_bytes},
+};
+
+/// More than anyone needs, so that nobody can fill the disk with them.
+const MOST: i64 = 1000;
+
+/// Notes a new vault that takes the place of the one in use, in the transaction
+/// that makes it. Never call this for a vault that is there already: whoever
+/// holds a session could otherwise write down a value of their own for it.
+/// Fails as a conflict if the account has had this one.
+pub(super) async fn begin(
+    auth: &Auth,
+    db: &mut SqliteConnection,
+    user: Uuid,
+    session: Uuid,
+    vault: Uuid,
+    proof: Option<&Private<String>>,
+) -> Result<(), ApiError> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM vaults WHERE user_id = ?")
+        .bind(user)
+        .fetch_one(&mut *db)
+        .await?;
+    if count >= MOST {
+        return Err(ApiError(ErrorCode::TooLarge));
+    }
+    // Only once, so that nothing moves the date later.
+    sqlx::query("UPDATE vaults SET left_at = ? WHERE user_id = ? AND left_at IS NULL")
+        .bind(now())
+        .bind(user)
+        .execute(&mut *db)
+        .await?;
+    let hash: Option<token::Hash> = proof
+        .map(|proof| fixed_bytes(proof.expose()))
+        .transpose()?
+        .map(|proof| auth.vault_proof(user, vault, &proof).finalize())
+        .map(|mac| mac.into_bytes().into());
+    sqlx::query("INSERT INTO vaults (user_id, vault, proof) VALUES (?, ?, ?)")
+        .bind(user)
+        .bind(vault)
+        .bind(hash.as_ref().map(|hash| &hash[..]))
+        .execute(&mut *db)
+        .await
+        .map_err(conflict_if_taken)?;
+    if hash.is_some() {
+        note(db, session, vault).await?;
+    }
+    Ok(())
+}
+
+async fn note(db: &mut SqliteConnection, session: Uuid, vault: Uuid) -> Result<(), ApiError> {
+    sqlx::query("INSERT OR IGNORE INTO shown_vaults (session_id, vault) VALUES (?, ?)")
+        .bind(session)
+        .bind(vault)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The same answer for a wrong value, for a vault without one and for a vault
+/// that the account never had.
+pub(super) async fn show(
+    State(state): State<AppState>,
+    session: CurrentSession,
+    Input(input): Input<ShowVaultKey>,
+) -> Result<StatusCode, ApiError> {
+    let proof = fixed_bytes(input.proof.expose())?;
+    let mut db = session.write(&state.db).await?;
+    let sql = "SELECT proof FROM vaults WHERE user_id = ? AND vault = ? AND proof IS NOT NULL";
+    let hash: Option<Vec<u8>> = sqlx::query_scalar(sql)
+        .bind(session.user)
+        .bind(input.vault)
+        .fetch_optional(&mut *db)
+        .await?;
+    let mac = state.auth.vault_proof(session.user, input.vault, &proof);
+    // Compares in constant time.
+    if !hash.is_some_and(|hash| mac.verify_slice(&hash).is_ok()) {
+        return Err(ApiError(ErrorCode::VaultUnproven));
+    }
+    note(&mut db, session.id, input.vault).await?;
+    db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// One vault of an account, as one session may treat it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Vault {
+    pub id: Uuid,
+    /// The session has shown that it holds the key.
+    pub shown: bool,
+    /// Out of use for so long that any session may delete what it locks, so that
+    /// nobody is stuck with a full account. Never a reason to replace anything.
+    pub released: bool,
+}
+
+/// Every vault the account has had. Read it in the transaction that makes the
+/// change.
+pub async fn of(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    session: Uuid,
+) -> Result<Vec<Vault>, ApiError> {
+    let rows: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT vault,
+                EXISTS (SELECT 1 FROM shown_vaults AS s
+                        WHERE s.session_id = ? AND s.vault = vaults.vault),
+                COALESCE(left_at <= ?, 0)
+         FROM vaults WHERE user_id = ?",
+    )
+    .bind(session)
+    .bind(now() - KEPT_FOR)
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+    let vault = |(id, shown, released)| Vault {
+        id,
+        shown,
+        released,
+    };
+    Ok(rows.into_iter().map(vault).collect())
+}
+
+/// Fails if the vault has a value and this session has not shown it.
+pub(super) async fn require_shown(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    session: Uuid,
+    vault: Uuid,
+) -> Result<(), ApiError> {
+    let unproven: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM vaults
+                        WHERE user_id = ? AND vault = ? AND proof IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM shown_vaults WHERE session_id = ? AND vault = ?)",
+    )
+    .bind(user)
+    .bind(vault)
+    .bind(session)
+    .bind(vault)
+    .fetch_one(db)
+    .await?;
+    if unproven {
+        Err(ApiError(ErrorCode::VaultUnproven))
+    } else {
+        Ok(())
+    }
+}
+
+impl Auth {
+    /// Bound to the account and the vault, so that a row counts for nothing else.
+    fn vault_proof(&self, user: Uuid, vault: Uuid, proof: &[u8; 32]) -> hmac::Hmac<sha2::Sha256> {
+        let place = [*user.as_bytes(), *vault.as_bytes()].concat();
+        token::keyed(&self.0.vault_proof_key, [&place, proof])
+    }
+}
