@@ -524,6 +524,7 @@ fn what_was_said_out_of_character_before_stays_there() {
     let (story, messages) = (story(), messages());
     let after = |n| Behind {
         after: Some(id(n)),
+        past: true,
         unseen: Vec::new(),
     };
     assert_eq!(left(&story, &messages, &after(66)), [60, 61, 68, 69, 70]);
@@ -543,6 +544,7 @@ fn whoever_is_not_shown_yet_is_nowhere() {
     }];
     let unseen = Behind {
         after: None,
+        past: false,
         unseen: vec![id(GUEST)],
     };
     let met = |messages: &[SavedMessage], behind: &Behind| met_in(&story, messages, behind);
@@ -580,4 +582,24 @@ fn whoever_is_not_shown_yet_is_nowhere() {
     // What is said out of character shows nobody.
     messages[1].out_of_character = aside(MessageReader::Everyone);
     assert!(!met(&messages, &unseen).contains(&id(GUEST)));
+}
+
+#[test]
+fn the_past_goes_along_without_what_was_said_beside_it() {
+    let mut story = story();
+    story.cast[0].place = Presence::Away;
+    let mut messages = messages();
+    messages[0].present = Present::Known([HOST, WREN].map(id).into());
+    messages.truncate(7);
+    let with = |past| Behind {
+        after: Some(id(66)),
+        past,
+        unseen: Vec::new(),
+    };
+    assert!(!met_in(&story, &messages, &with(false)).contains(&id(WREN)));
+    // Or a message of hers from then could not be sent.
+    assert!(met_in(&story, &messages, &with(true)).contains(&id(WREN)));
+    assert_eq!(left(&story, &messages, &with(true)), [60, 61]);
+    // Without the past nothing old is sent, whatever has an id.
+    assert!(left(&story, &messages, &with(false)).is_empty());
 }

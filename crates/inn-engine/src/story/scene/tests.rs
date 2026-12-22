@@ -1007,6 +1007,53 @@ fn the_place_of_the_scene_is_always_told() {
 }
 
 #[test]
+fn a_way_to_a_place_is_told_only_to_who_may_read_of_it() {
+    let ways = |inn: &dyn Fn(&mut Piece), voice| {
+        let mut story = at("Old harbour");
+        inn(&mut story.books[0].pieces[2]);
+        let text = sent(&story, voice);
+        holds(&text, &["From Old harbour one can go to"]);
+        text.contains("Inn, ")
+    };
+    let only = |reader| {
+        move |inn: &mut Piece| {
+            inn.summary = Default::default();
+            inn.sections.retain(|section| section.reader == reader);
+            assert_eq!(inn.sections.len(), 1);
+        }
+    };
+    let narrator = only(Reader::Narrator);
+    assert!(!ways(&narrator, wren()) && ways(&narrator, Audience::Narrator));
+    let nobody = only(Reader::Nobody);
+    assert!(!ways(&nobody, wren()) && !ways(&nobody, Audience::Narrator));
+    let empty = |inn: &mut Piece| {
+        inn.summary = Default::default();
+        inn.sections[0].text = " ".to_owned().into();
+        inn.sections.truncate(1);
+    };
+    assert!(ways(&empty, wren()));
+
+    // From Teodor's own lorebook, for his voice only.
+    let mut story = at("Old harbour");
+    let mut his = story.books[0].pieces.remove(2);
+    only(Reader::Character)(&mut his);
+    story.books.push(book(31, vec![his]));
+    let voice = story.characters.iter_mut().find(|one| one.id == id(2));
+    voice.unwrap().voice.as_mut().unwrap().books = vec![id(31)];
+    lacks(&sent(&story, wren()), &["Inn, "]);
+    holds(&sent(&story, Audience::Character(id(2))), &["Inn, "]);
+
+    // The place itself, if only its words are in the stamp.
+    let mut story = at("At the pier");
+    let old = &mut story.books[0].pieces[1];
+    only(Reader::Nobody)(old);
+    old.usage.words.any = vec!["pier".to_owned().into()];
+    let text = sent(&story, Audience::Narrator);
+    holds(&text, &["From here one can go to: Inn"]);
+    lacks(&text, &["Old harbour"]);
+}
+
+#[test]
 fn a_place_that_is_always_there_does_not_change_how_the_prompt_begins() {
     let system = |place| {
         let mut story = at(place);

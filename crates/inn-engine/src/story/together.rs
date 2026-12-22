@@ -108,9 +108,12 @@ impl Ids {
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct Behind {
-    /// The last message from before the story was opened. None if the whole branch
-    /// goes along. What was said out of character up to there stays in any case.
+    /// The last message from before the story was opened, also when the past goes
+    /// along. None only if there was no message yet. What was said out of character
+    /// up to there stays in any case.
     pub after: Option<Uuid>,
+    /// The messages from before go along too. Those with a new id are sent.
+    pub past: bool,
     /// Those of the cast whom the host has marked as not shown yet, by the host's
     /// ids. It wins over the stage and over who was there for a message.
     pub unseen: Vec<Uuid>,
@@ -126,6 +129,14 @@ impl Behind {
             // Without that message nobody knows where to begin, so all stay behind.
             at.map_or(messages.len(), |at| at + 1)
         })
+    }
+
+    /// How many messages the players get nothing of.
+    fn kept(&self, messages: &[SavedMessage]) -> usize {
+        match self.past {
+            true => 0,
+            false => self.before(messages),
+        }
     }
 
     fn hides(&self, id: Uuid) -> bool {
@@ -164,7 +175,7 @@ pub fn met_in(roleplay: &SavedRoleplay, messages: &[SavedMessage], behind: &Behi
         .map(|member| member.piece)
         .filter(|id| !behind.hides(*id))
         .for_each(&mut add);
-    for message in &messages[behind.before(messages)..] {
+    for message in &messages[behind.kept(messages)..] {
         let is_story = !message.hidden && message.out_of_character.is_none();
         if !is_story || !persona_was_there(roleplay, message) {
             continue;
@@ -323,7 +334,7 @@ pub fn shared_story(
         map: _,
         drafted_from_private: _,
     } = roleplay;
-    let before = behind.before(messages);
+    let before = behind.kept(messages);
     let has_ledger = ledger.runs != LedgerRuns::Off;
     let starts = match has_ledger {
         true => open_starts(&messages[..before], ledger),
@@ -436,6 +447,7 @@ pub fn shared_messages(
 ) -> Result<Vec<SharedMessage>, TogetherError> {
     ids.check()?;
     let seen_ids = &behind.seen(ids);
+    let kept = behind.kept(messages);
     let before = behind.before(messages);
     let settings = &roleplay.ledger;
     let has_ledger = settings.runs != LedgerRuns::Off;
@@ -492,7 +504,8 @@ pub fn shared_messages(
         };
         // It reads every secret, so that would be a fault elsewhere.
         let is_fault = *from == Speaker::Outside && out_of_character.is_none();
-        if ids.of(*id).is_none() || *hidden || stays || is_fault {
+        let is_past = at < kept;
+        if ids.of(*id).is_none() || *hidden || stays || is_fault || is_past {
             continue;
         }
         let speaker = match from {
