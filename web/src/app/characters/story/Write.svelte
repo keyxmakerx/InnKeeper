@@ -21,7 +21,6 @@
   import StoryFront from "../../../ui/StoryFront.svelte";
   import TextArea from "../../../ui/TextArea.svelte";
   import TextField from "../../../ui/TextField.svelte";
-  import { toast } from "../../../ui/toasts.svelte.ts";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WaysIn from "../../../ui/WaysIn.svelte";
   import { Models } from "../../ai/mine.svelte";
@@ -40,7 +39,8 @@
   import ModelField from "./ModelField.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
-  import { NotAPicture, Pictures, redraw } from "../pictures.svelte";
+  import Paint, { type Subject } from "../Paint.svelte";
+  import { Pictures } from "../pictures.svelte";
   import { inherited, rows, settingsOf, toSettings } from "./settings";
   import {
     adjust,
@@ -206,32 +206,29 @@
 
   // Pictures
 
-  let chooser: HTMLInputElement;
-  let choosingFor = "";
-  let uploading = $state(false);
+  /** Whose picture is being chosen: the story itself, or a piece. */
+  let painting = $state<string>();
 
-  function choose(id: string) {
-    choosingFor = id;
-    chooser.value = "";
-    chooser.click();
+  function subjectOf(of: string): Subject {
+    const piece = page.piece(of);
+    if (!piece) {
+      return {
+        title: "A picture for the story",
+        shape: "wide",
+        describe: (signal) => assistant.describe(undefined, signal),
+      };
+    }
+    const person = piece.voice !== null || isPerson(piece, page.kinds);
+    return {
+      title: `A picture for ${piece.name || "this"}`,
+      shape: person ? "arch" : "wide",
+      describe: (signal) => assistant.describe(of, signal),
+    };
   }
 
-  async function chosen() {
-    const [file] = chooser.files ?? [];
-    if (!file) return;
-    uploading = true;
-    try {
-      await page.savePicture(choosingFor, await redraw(file));
-      pictures.want(page.piece(choosingFor)?.picture ?? null);
-    } catch (error) {
-      toast(
-        error instanceof NotAPicture
-          ? "This file is not a picture that your browser can open."
-          : "The picture could not be saved. It needs a connection.",
-      );
-    } finally {
-      uploading = false;
-    }
+  async function keep(of: string, picture: Uint8Array) {
+    await page.savePicture(of, picture);
+    pictures.want((of === id ? page.story : page.piece(of))?.picture ?? null);
   }
 
   // Ways in
@@ -295,7 +292,7 @@
       member={story?.cast.find((one) => one.piece === line.id)}
       persona={you.some((one) => one.id === line.id)}
       {linkable}
-      onpicture={choose}
+      onpicture={(id) => (painting = id)}
       onvisit={visit}
       onopen={visit}
     />
@@ -312,14 +309,6 @@
     opened={unfold}
   />
 {/snippet}
-
-<input
-  bind:this={chooser}
-  type="file"
-  accept="image/png,image/jpeg,image/webp"
-  hidden
-  onchange={chosen}
-/>
 
 {#if page.state === "opening"}
   <p class="unseen" role="status">Opening the story…</p>
@@ -370,7 +359,6 @@
         </Notice>
       {/each}
     </div>
-    {#if uploading}<p class="unseen" role="status">Saving the picture…</p>{/if}
 
     <StoryFront
       title={story.name}
@@ -378,7 +366,7 @@
       src={pictures.get(story.picture)}
       ontitle={(name) => page.edit("front", { name }, true)}
       online={(summary) => page.edit("front", { summary }, true)}
-      onpicture={() => choose(id)}
+      onpicture={() => (painting = id)}
     >
       {#snippet undo()}{@render back("front", "the front page")}{/snippet}
       <Button look="main" href={address.play(id)}>
@@ -623,6 +611,18 @@
       </div>
     </PagePart>
   </OnePage>
+  {#if painting}
+    <Paint
+      subject={subjectOf(painting)}
+      {models}
+      readers={story.readers}
+      onallow={(service) => page.allow(service)}
+      onkeep={(picture) => keep(painting!, picture)}
+      onclose={() => (painting = undefined)}
+    >
+      {#snippet writes()}<GoesTo {assistant} />{/snippet}
+    </Paint>
+  {/if}
   <AskAi {assistant} {page} />
   {#if bringing}
     {const what = $derived(bringing)}

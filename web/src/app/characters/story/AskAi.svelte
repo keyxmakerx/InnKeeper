@@ -28,8 +28,13 @@
     <p>
       <b>{choice.service}</b>
       {known ? "may already read" : "will be able to read"} this story and its chat.
-      Each time you ask, it gets the section and your wish, with the name, the line under it and the
-      other sections that the same readers may know. Your notes for no AI are never sent.
+      {#if assistant.gets === "picture"}
+        For a description it gets only what everyone may read about this. Your notes for no AI are
+        never sent.
+      {:else}
+        Each time you ask, it gets the section and your wish, with the name, the line under it and
+        the other sections that the same readers may know. Your notes for no AI are never sent.
+      {/if}
     </p>
   {/if}
   {#snippet actions()}

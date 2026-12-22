@@ -1,4 +1,13 @@
-import { type AboutSection, askForWording, readWording } from "../../../engine";
+import {
+  type AboutSection,
+  askForWording,
+  EngineError,
+  pictureOfAPiece,
+  pictureOfThePlace,
+  readDescription,
+  readWording,
+} from "../../../engine";
+import type { PictureQuestion } from "../../../engine/types/PictureQuestion";
 import type { ModelRef } from "../../../protocol/ModelRef";
 import { type Adjust, NotAdjusted } from "../../../ui/readers";
 import { sessionEnded } from "../../account";
@@ -13,6 +22,8 @@ import type { StoryPage } from "./page.svelte";
 export class Assistant {
   /** The dialog that says who will read, and offers others. */
   asking = $state(false);
+  /** What the dialog says that it will get. */
+  gets = $state<"section" | "picture">("section");
   /** Set while a request waits for the answer in the dialog. */
   private waiting: ((goOn: boolean) => void) | undefined;
   private picked: ModelRef | null = $state.raw(null);
@@ -44,33 +55,10 @@ export class Assistant {
   /** `about` is asked again once the user has answered. */
   adjust(about: () => AboutSection | undefined): Adjust {
     return async (section, wish, signal) => {
-      if (!this.choice) throw new NotAdjusted("Choose an AI in the settings first.");
-      if (!this.page.allows(this.choice.ref.service) && !(await this.ask(signal))) {
-        throw new NotAdjusted("");
-      }
-      const [choice, now, readers] = [this.choice, about(), this.page.story?.readers];
-      if (!now || !readers) throw new NotAdjusted("");
-      const { instructions, question } = askForWording(now, section.id, wish);
-      const chat: Chat = {
-        messages: [
-          { role: "system", content: instructions },
-          { role: "user", content: question },
-        ],
-        params: {},
-      };
-      let reply = "";
-      try {
-        for await (const event of stream(choice.target, chat, readers, signal)) {
-          if (event.type === "delta") reply += event.text;
-          if (event.type === "done" && event.reason !== "stop") {
-            throw new NotAdjusted("The AI stopped before it was done.");
-          }
-        }
-      } catch (error) {
-        if (!(error instanceof AiError)) throw error;
-        if (error.problem === "signed_out") void sessionEnded();
-        throw new NotAdjusted(explain(error.problem));
-      }
+      await this.mayRead("section", signal);
+      const now = about();
+      if (!now) throw new NotAdjusted("");
+      const reply = await this.send(askForWording(now, section.id, wish), signal);
       // Written with what the readers of then may know, and not for others.
       const reader = (of?: AboutSection) => of?.sections.find(({ id }) => id === section.id)?.reader;
       if (reader(about()) !== reader(now)) {
@@ -80,6 +68,66 @@ export class Assistant {
       if (text === undefined) throw new NotAdjusted("The AI sent back nothing to use.");
       return text;
     };
+  }
+
+  /**
+   * Has the AI that writes describe a piece, or the scene of the story, for a
+   * picture. Nothing of it goes to a picture service here.
+   */
+  async describe(piece: string | undefined, signal: AbortSignal): Promise<string> {
+    await this.mayRead("picture", signal);
+    const story = this.page.story;
+    const about = piece === undefined ? undefined : this.page.piece(piece);
+    if (!story || (piece !== undefined && !about)) throw new NotAdjusted("");
+    let asked: PictureQuestion;
+    try {
+      asked = about
+        ? pictureOfAPiece(about, [], false)
+        : pictureOfThePlace({ roleplay: story, branch: [], characters: [], books: [], fits: [], turn_seed: 0 });
+    } catch (error) {
+      if (!(error instanceof EngineError)) throw error;
+      throw new NotAdjusted("Nothing is written yet that everyone may read. Describe the picture yourself.");
+    }
+    const text = readDescription(await this.send(asked, signal));
+    if (text === null) throw new NotAdjusted("The AI sent back nothing to use.");
+    return text;
+  }
+
+  /** Throws unless an AI is chosen and the user lets it read the story. */
+  private async mayRead(gets: "section" | "picture", signal: AbortSignal): Promise<void> {
+    if (!this.choice) throw new NotAdjusted("Choose an AI in the settings first.");
+    if (this.page.allows(this.choice.ref.service)) return;
+    this.gets = gets;
+    if (!(await this.ask(signal))) throw new NotAdjusted("");
+  }
+
+  private async send(
+    { instructions, question }: { instructions: string; question: string },
+    signal: AbortSignal,
+  ): Promise<string> {
+    const [choice, readers] = [this.choice, this.page.story?.readers];
+    if (!choice || !readers) throw new NotAdjusted("");
+    const chat: Chat = {
+      messages: [
+        { role: "system", content: instructions },
+        { role: "user", content: question },
+      ],
+      params: {},
+    };
+    let reply = "";
+    try {
+      for await (const event of stream(choice.target, chat, readers, signal)) {
+        if (event.type === "delta") reply += event.text;
+        if (event.type === "done" && event.reason !== "stop") {
+          throw new NotAdjusted("The AI stopped before it was done.");
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof AiError)) throw error;
+      if (error.problem === "signed_out") void sessionEnded();
+      throw new NotAdjusted(explain(error.problem));
+    }
+    return reply;
   }
 
   /** Whether the user agrees. Stopping the request counts as no. */

@@ -39,6 +39,7 @@
         models: [
           { id: "small", name: "Small One", context_tokens: null },
           { id: "large", name: "Large One", context_tokens: null },
+          { id: "brush", name: "Brush", context_tokens: null, purpose: "pictures" },
         ],
       },
     });
