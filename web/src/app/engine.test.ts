@@ -260,3 +260,63 @@ test("a saved roleplay and message come back whole, and faults are codes", () =>
   expect(emptyMessage(message)).toMatchObject({ id, name: "", text: "", hidden: true });
   expect(() => saveMessage({ ...message, text: "a".repeat(100_001) })).toThrow("too_long");
 });
+
+test("a story goes from the host to a player and the player's message back", () => {
+  const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+  const roleplay = openRoleplay(
+    JSON.stringify({
+      id: id(1),
+      name: "The ferry",
+      personas: [
+        { id: id(2), kind: "persona" },
+        { id: id(3), kind: "player" },
+      ],
+      cast: [{ piece: id(3), place: "stage", muted: true }],
+      playing: id(2),
+      seed: 7,
+    }),
+  );
+  const ids = { [id(2)]: id(12), [id(3)]: id(13), [id(4)]: id(14) };
+  const persona = (name: string, n: number): Piece => ({
+    ...engine.newPiece({ built_in: "person" }, []),
+    id: id(n),
+    name,
+  });
+
+  // Tom's browser, then the host's.
+  const sent = engine.personaToSend(persona("Tom", 3), null, false);
+  expect(() => engine.personaToSend(persona("Tom", 3), null, true)).toThrow("age_needed");
+  const tom = engine.takePersona(sent, id(3), false);
+  const words = { text: "Good evening.", out_of_character: null, picture: null };
+  engine.checkPlayerMessage(words);
+  const arrived = { id: id(4), after: null, written: 5 };
+  const present = { known: [id(2), id(3)] };
+  const message = engine.takeMessage(words, id(3), "Tom", arrived, present);
+  expect(message).toMatchObject({ from: { persona: id(3) }, name: "Tom", present });
+  const more = { ...words, from: "narrator" };
+  expect(() => engine.takeMessage(more, id(3), "Tom", arrived, present)).toThrow("bad_input");
+
+  expect(engine.metIn(roleplay, [message])).toEqual([id(3)]);
+  const opened = { explicit: false, so_far: "", after: null };
+  const story = engine.sharedStory(roleplay, [message], opened, ids);
+  const cast = [tom, persona("Sam", 2)].map((one) => engine.castOf(one, roleplay, false, ids));
+  const [shared] = engine.sharedMessages(roleplay, [message], [], ids);
+  expect(shared).toMatchObject({ of: id(4), message: null, notes: { present: [id(12), id(13)] } });
+  expect(() => engine.sharedMessages(roleplay, [message], [], { [id(3)]: id(3) })).toThrow("bad_ids");
+
+  // Tom's screen.
+  const seen = engine.viewStory({
+    id: id(30),
+    story,
+    cast,
+    playing: id(13),
+    persona: sent,
+    newest: id(14),
+  });
+  saveRoleplay(seen.roleplay);
+  expect(seen.pieces.map((one) => one.name)).toEqual(["Sam", "Tom"]);
+  const from = { from: { somebody: id(12) }, name: "Sam", text: "Hello.", by_ai: false };
+  const hello = engine.viewMessage({ ...from, out_of_character: null, picture: null }, arrived);
+  expect(hello.present).toEqual({ known: [] });
+  expect(engine.withNotes(hello, shared!.notes, []).present).toEqual({ known: [id(12), id(13)] });
+});
