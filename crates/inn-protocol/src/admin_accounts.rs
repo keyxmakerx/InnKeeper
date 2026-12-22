@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use uuid::Uuid;
 
 use crate::Private;
 
@@ -87,6 +88,37 @@ pub enum AdminNoticeKind {
     AdminAdded,
     /// Someone gave this admin's password and wrong codes, at least five times.
     WrongCodes,
+    /// Another admin account was removed.
+    AdminRemoved,
+}
+
+/// An admin, as other admins see them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AdminInfo {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub email: Private<String>,
+    /// Seconds since 1970.
+    #[ts(type = "number")]
+    pub created_at: i64,
+    /// The admin who is asking.
+    pub you: bool,
+}
+
+/// Removes another admin. Refused as a conflict for one's own account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RemoveAdmin {
+    pub id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChangeAdminPassword {
+    /// 14 characters or more.
+    #[ts(as = "String")]
+    pub password: Private<String>,
 }
 
 /// The admin has read their notices up to and including this one.

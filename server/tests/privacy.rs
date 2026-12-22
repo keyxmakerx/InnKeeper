@@ -18,7 +18,7 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, Inn, ORIGIN, blob, inn, key, sign_up_body, totp};
+use common::{Browser, Inn, ORIGIN, blob, inn, key, set_up_admin, sign_up_body, totp};
 use inn_protocol::SEALED_OVERHEAD;
 use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
@@ -355,6 +355,7 @@ async fn refused_admin_calls(desk: &mut Browser) {
         "sign-in",
         "confirm",
         "notices/read",
+        "admins/remove",
     ] {
         // The second email gets further before it is refused.
         for email in [MARK, "nobody@desk.example"] {
@@ -408,6 +409,16 @@ async fn real_admin_calls(inn: &Inn) {
         .unwrap();
     let mut sign_in = json!({ "email": email, "password": password, "totp": totp(secret, 0) });
     post(&mut desk, "sign-in", sign_in.clone()).await;
+    let other = format!("other-{EMAIL_MARK}@desk.example");
+    set_up_admin(inn, &mut Browser::admin(inn), &other).await;
+    let (status, admins) = desk.get("/admin/api/auth/admins").await;
+    assert_eq!(status, 200);
+    let mut admins = admins.as_array().unwrap().iter();
+    let other = admins.find(|a| a["you"] == false).unwrap();
+    post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
+    let change = json!({ "password": format!("{PROOF_MARK} by the door") });
+    post(&mut desk, "password/change", change).await;
+    post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);

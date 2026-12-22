@@ -7,6 +7,7 @@
 //! bytes, and the half of the password that unlocks them never arrives.
 
 pub mod admin;
+mod admin_care;
 mod caller;
 mod email;
 mod familiar;
