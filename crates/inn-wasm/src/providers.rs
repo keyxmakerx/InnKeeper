@@ -1,8 +1,9 @@
 //! Bindings for `inn-providers`. Values cross as JSON text. One that does not
-//! read as what it should be throws the string `bad_input`.
+//! read as what it should be throws the string `bad_input`. Text that a service may
+//! not have, because it would not hear the wish to keep nothing, throws `keeps_text`.
 
 use inn_protocol::{
-    ChatMessage, ChatParams, Decided, Picture, PictureSetup, ProviderKind, Question,
+    ChatMessage, ChatParams, Decided, ModelPurpose, Picture, PictureSetup, ProviderKind, Question,
     RelayErrorCode, SETTINGS, ToolDefinition,
 };
 use inn_providers::{
@@ -37,6 +38,15 @@ fn write(value: &impl Serialize) -> Result<String, JsValue> {
     serde_json::to_string(value).map_err(|_| JsValue::from_str("bad_input"))
 }
 
+/// Why there is no request for this service.
+fn no_call(service: &Service, purpose: ModelPurpose) -> JsValue {
+    JsValue::from_str(if service.kind.serves(purpose) {
+        "keeps_text"
+    } else {
+        "bad_input"
+    })
+}
+
 #[wasm_bindgen(js_name = chatCall)]
 pub fn chat(service: &str, chat: &str) -> Result<String, JsValue> {
     let (service, chat): (Service, OwnedChat) = (read(service)?, read(chat)?);
@@ -50,12 +60,18 @@ pub fn chat(service: &str, chat: &str) -> Result<String, JsValue> {
         repeats: chat.repeats,
         choices: &chat.choices,
     };
-    write(&chat_call(&service, &chat, Caller::Browser))
+    let call = chat_call(&service, &chat, Caller::Browser);
+    write(&call.ok_or_else(|| no_call(&service, ModelPurpose::Chat))?)
 }
 
+/// Throws `wrong_language` for a service that nothing may be sent to in this one.
 #[wasm_bindgen(js_name = modelsCall)]
 pub fn models(service: &str) -> Result<String, JsValue> {
-    write(&models_call(&read(service)?, Caller::Browser))
+    let service: Service = read(service)?;
+    if !service.listens() {
+        return Err(JsValue::from_str("wrong_language"));
+    }
+    write(&models_call(&service, Caller::Browser))
 }
 
 /// Throws the code as a string.
@@ -68,11 +84,11 @@ fn failed(code: RelayErrorCode) -> JsValue {
 /// for a ComfyUI that we cannot use.
 #[wasm_bindgen(js_name = readModels)]
 pub fn read_models(service: &str, body: &[u8]) -> Result<Option<String>, JsValue> {
-    let kind: ProviderKind = read::<Service>(service)?.kind;
-    if kind == ProviderKind::Comfyui {
+    let service: Service = read(service)?;
+    if service.kind == ProviderKind::Comfyui {
         check_version(body).map_err(failed)?;
     }
-    parse_models(kind, body).as_ref().map(write).transpose()
+    parse_models(&service, body).as_ref().map(write).transpose()
 }
 
 /// The table that settings screens are drawn from, a list of `Setting`.
@@ -98,10 +114,11 @@ pub fn read_choices_from(choices: &[u8], reply: &str) -> Result<String, JsValue>
 #[wasm_bindgen(js_name = decideCall)]
 pub fn decide(service: &str, state: &str, questions: &str) -> Result<String, JsValue> {
     let (service, questions): (Service, Vec<Question>) = (read(service)?, read(questions)?);
-    if !decision_fits(state, &questions) || service.kind != ProviderKind::OpenaiCompatible {
+    if !decision_fits(state, &questions) {
         return Err(JsValue::from_str("bad_input"));
     }
-    write(&decide_call(&service, state, &questions, Caller::Browser))
+    let call = decide_call(&service, state, &questions, Caller::Browser);
+    write(&call.ok_or_else(|| no_call(&service, ModelPurpose::Decisions))?)
 }
 
 /// The answers as a `Decided`, or nothing if this is something else.
@@ -126,10 +143,11 @@ struct PictureService {
 pub fn make_picture(service: &str, picture: &str) -> Result<String, JsValue> {
     let (from, picture): (PictureService, Picture) = (read(service)?, read(picture)?);
     let setup = from.picture_setup.unwrap_or_default();
-    let call = (picture_fits(&picture) && setup_fits(&setup))
-        .then(|| picture_call(&from.service, &setup, &picture, Caller::Browser))
-        .flatten();
-    write(&call.ok_or_else(|| JsValue::from_str("bad_input"))?)
+    if !picture_fits(&picture) || !setup_fits(&setup) {
+        return Err(JsValue::from_str("bad_input"));
+    }
+    let call = picture_call(&from.service, &setup, &picture, Caller::Browser);
+    write(&call.ok_or_else(|| no_call(&from.service, ModelPurpose::Pictures))?)
 }
 
 /// The file in the answer without anything that is not picture, such as the

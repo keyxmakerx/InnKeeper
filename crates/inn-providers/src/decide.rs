@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use inn_protocol::{AnswerOption, Private, Question};
+use inn_protocol::{AnswerOption, ModelPurpose, Private, Question};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Map, Value, json, value::RawValue};
 
@@ -52,13 +52,17 @@ fn questions_fit(questions: &[Question]) -> bool {
         && questions.iter().all(|question| fits(&question.options))
 }
 
-/// The request for one set of answers. They come back whole.
+/// The request for one set of answers. They come back whole. `None` if the service
+/// may not have it, see [`Service::takes`].
 pub fn decide_call(
     service: &Service,
     state: &str,
     questions: &[Question],
     caller: Caller,
-) -> HttpCall {
+) -> Option<HttpCall> {
+    if !service.takes(ModelPurpose::Decisions) {
+        return None;
+    }
     let body = Body {
         model: service.model.expose(),
         state: match serde_json::from_str::<&RawValue>(state) {
@@ -66,24 +70,21 @@ pub fn decide_call(
             _ => State::Text(state),
         },
         questions: Questions(questions),
-        provider: service.is_at("openrouter.ai").then(|| {
-            if service.no_retention {
-                json!({ "data_collection": "deny", "zdr": true })
-            } else {
-                json!({ "data_collection": "deny" })
-            }
+        provider: service.routing().or_else(|| {
+            let openrouter = service.is_at("openrouter.ai");
+            openrouter.then(|| json!({ "data_collection": "deny" }))
         }),
     };
     let mut headers = service.headers(caller);
     headers.push(("content-type", Private::new("application/json".to_owned())));
     // Writing plain text to memory cannot fail.
     let body = serde_json::to_string(&body).unwrap_or_default();
-    HttpCall {
+    Some(HttpCall {
         method: Method::Post,
         url: service.url("/systemone"),
         headers,
         body: Some(body.into()),
-    }
+    })
 }
 
 #[derive(Serialize)]
@@ -215,7 +216,7 @@ mod tests {
             "tiny",
         );
         let state = r#"{"who": {"Wren": 1}, "messages": [{"speaker": "Ash", "text": "Tea?"}]}"#;
-        let call = decide_call(&ollama, state, &questions(), Caller::Server);
+        let call = decide_call(&ollama, state, &questions(), Caller::Server).unwrap();
         assert_eq!(call.url.expose(), "http://localhost:11434/v1/systemone");
         assert_eq!(
             call.body.unwrap().expose(),
@@ -225,24 +226,35 @@ mod tests {
         );
         // Text that only looks like the start of JSON stays text.
         for text in ["Ash waits.", "{Ash waits.", "12"] {
-            let call = decide_call(&ollama, text, &questions(), Caller::Server);
+            let call = decide_call(&ollama, text, &questions(), Caller::Server).unwrap();
             let body: Value = serde_json::from_str(call.body.unwrap().expose()).unwrap();
             assert_eq!(body["state"], text);
         }
     }
 
     #[test]
-    fn openrouter_is_asked_to_keep_nothing() {
+    fn services_that_pass_text_on_are_asked_to_keep_nothing() {
         let router = service(
             ProviderKind::OpenaiCompatible,
             "https://openrouter.ai/api/v1",
             "a/b",
         );
-        let call = decide_call(&router, "Ash waits.", &questions(), Caller::Browser);
+        let call = decide_call(&router, "Ash waits.", &questions(), Caller::Browser).unwrap();
         let body: Value = serde_json::from_str(call.body.unwrap().expose()).unwrap();
         assert_eq!(
             body["provider"],
             json!({ "data_collection": "deny", "zdr": true })
+        );
+        let redpill = service(
+            ProviderKind::OpenaiCompatible,
+            "https://api.redpill.ai/v1",
+            "a/b",
+        );
+        let call = decide_call(&redpill, "Ash waits.", &questions(), Caller::Browser).unwrap();
+        let body: Value = serde_json::from_str(call.body.unwrap().expose()).unwrap();
+        assert_eq!(
+            body["provider"],
+            json!({ "aci_verified": true, "zdr": true })
         );
     }
 

@@ -1,6 +1,7 @@
 //! The same for pieces, which say in their own terms when they are used.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use inn_protocol::{AlsoRule, Importance, PromptPlace, Triggers, Usage};
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,7 @@ use uuid::Uuid;
 use super::{ActiveEntry, DEFAULT_SCAN_DEPTH, Key, KeyStyle, Place, Recent, lore_cost};
 use crate::prompt::{Part, PartKind, Sent};
 use crate::random::Random;
+use crate::text::find_word;
 use crate::work::Work;
 use crate::{Macros, NoteRole, private_debug};
 
@@ -32,9 +34,24 @@ pub struct LorePiece {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub char: Option<String>,
+    /// Only for a place.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub spot: Option<Spot>,
     /// Used whatever `usage` says: an event that is running, or a piece that the
     /// "when it fits" request chose.
     pub now: bool,
+}
+
+/// What is needed to see that the scene is at this place.
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Spot {
+    pub name: String,
+    /// One line with the names of the places that this one leads to, as far as this
+    /// voice may know them. Empty if there are none. Sent while the scene is here.
+    pub ways: String,
 }
 
 /// What a piece says in one place.
@@ -46,7 +63,7 @@ pub struct PlacedText {
     pub text: String,
 }
 
-private_debug!(LorePiece, PlacedText);
+private_debug!(LorePiece, PlacedText, Spot);
 
 impl LorePiece {
     fn macros(&self, shared: &Macros) -> Macros {
@@ -58,7 +75,9 @@ impl LorePiece {
 
     /// The most it can take up.
     pub(crate) fn cost(&self) -> usize {
-        self.texts.iter().map(|text| lore_cost(&text.text)).sum()
+        let ways = self.spot.iter().map(|spot| lore_cost(&spot.ways));
+        let texts = self.texts.iter().map(|text| lore_cost(&text.text));
+        texts.chain(ways).sum()
     }
 
     /// Used on every turn, with the same text.
@@ -82,6 +101,8 @@ pub(crate) struct PieceScan<'a> {
     pub links: &'a [Uuid],
     /// As in [`super::LoreScan`].
     pub lines: &'a [String],
+    /// Where the story is now, in the words of its stamp.
+    pub place: &'a str,
     pub budget: usize,
     pub macros: &'a Macros,
 }
@@ -137,6 +158,33 @@ pub(crate) fn calls(words: &Triggers, macros: &Macros, line: &str, work: &Work) 
     words.appear(&recent, work)
 }
 
+/// Which of the pieces are where the scene is. A name counts before the words
+/// that a piece comes in by, and "Old harbour" before "Harbour".
+fn here(pieces: &[LorePiece], place: &str, macros: &Macros) -> Vec<bool> {
+    let place = place.to_lowercase();
+    let find = |word: &str, piece: &LorePiece| {
+        let word = piece.macros(macros).expand(word).trim().to_lowercase();
+        find_word(&place, &word).map(|at| at..at + word.len())
+    };
+    let named = |piece: &LorePiece| find(&piece.spot.as_ref()?.name, piece);
+    let worded = |piece: &LorePiece| {
+        let words = &piece.usage.words;
+        piece.spot.as_ref().filter(|_| !words.patterns)?;
+        let mut words = words.any.iter();
+        words.find_map(|word| find(word.expose(), piece))
+    };
+    let mut found: Vec<Option<Range<usize>>> = pieces.iter().map(named).collect();
+    if found.iter().all(Option::is_none) {
+        found = pieces.iter().map(worded).collect();
+    }
+    let is_part = |one: &Range<usize>| {
+        let mut others = found.iter().flatten();
+        others.any(|other| other.start <= one.start && one.end <= other.end && other != one)
+    };
+    let is_here = |one: &Option<Range<usize>>| one.as_ref().is_some_and(|one| !is_part(one));
+    found.iter().map(is_here).collect()
+}
+
 /// The pieces to include, in prompt order. One brings in those it links to, but
 /// they bring in no others.
 /// Also gives all of them as parts, used or not.
@@ -157,12 +205,18 @@ pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry
         .iter()
         .map(|piece| random.fraction() * 100.0 < f64::from(piece.usage.chance))
         .collect();
+    let here = here(scan.pieces, scan.place, scan.macros);
     let mut called: Vec<bool> = scan
         .pieces
         .iter()
         .zip(&words)
-        .map(|(piece, words)| piece.now || piece.usage.always || words.appear(&recent, work))
+        .zip(&here)
+        .map(|((piece, words), here)| {
+            piece.now || *here || piece.usage.always || words.appear(&recent, work)
+        })
         .collect();
+    // Chance has no say in where the scene is.
+    let lucky: Vec<bool> = lucky.iter().zip(&here).map(|(a, b)| *a || *b).collect();
     let used = |piece: &LorePiece, called: bool, lucky: bool| called && (lucky || piece.now);
     let all = || scan.pieces.iter().zip(&lucky);
     let links: HashSet<Uuid> = all()
@@ -182,7 +236,12 @@ pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry
         if used(piece, called, *lucky) {
             active.push((at, piece));
         }
-        if !piece.texts.is_empty() {
+        let leads_on = here[at]
+            && piece
+                .spot
+                .as_ref()
+                .is_some_and(|spot| !spot.ways.is_empty());
+        if !piece.texts.is_empty() || leads_on {
             let part = Part::of(PartKind::Lore, 1, piece.cost()).from(piece.id, &piece.title);
             parts.push(part.sent(match (used(piece, called, *lucky), called) {
                 // Until there turns out to be room.
@@ -192,8 +251,8 @@ pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry
             }));
         }
     }
-    active.sort_by_key(|(_, piece)| {
-        let first = (piece.is_steady(), piece.importance, piece.now);
+    active.sort_by_key(|(at, piece)| {
+        let first = (piece.is_steady(), here[*at], piece.importance, piece.now);
         std::cmp::Reverse(first)
     });
     let mut left = scan.budget;
@@ -206,7 +265,19 @@ pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry
             opening: piece.is_steady(),
             title: Some(piece.title.clone()).filter(|title| !title.is_empty()),
         });
-        let texts: Vec<ActiveEntry> = texts.filter(|entry| !entry.text.is_empty()).collect();
+        // Beside the newest message, because it changes with the scene.
+        let ways = piece
+            .spot
+            .iter()
+            .filter(|_| here[at])
+            .map(|spot| ActiveEntry {
+                text: macros.expand(&spot.ways),
+                place: Place::AfterCharacter,
+                opening: false,
+                title: Some(piece.title.clone()).filter(|title| !title.is_empty()),
+            });
+        let texts = texts.chain(ways).filter(|entry| !entry.text.is_empty());
+        let texts: Vec<ActiveEntry> = texts.collect();
         let cost = texts.iter().map(|entry| lore_cost(&entry.text)).sum();
         if let Some(rest) = left.checked_sub(cost) {
             left = rest;
@@ -259,6 +330,7 @@ mod tests {
             importance: Importance::Standard,
             links: Vec::new(),
             char: None,
+            spot: None,
             now: false,
         }
     }
@@ -288,6 +360,7 @@ mod tests {
             pieces,
             links,
             lines: &lines,
+            place: "",
             budget,
             macros: &macros,
         };

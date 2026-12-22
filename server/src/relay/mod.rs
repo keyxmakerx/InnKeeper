@@ -178,6 +178,7 @@ async fn chat(
         (service, call)
     })
     .await?;
+    let call = call.ok_or(ApiError(ErrorCode::BadRequest))?;
     // The reply can take minutes, and the text is held only once from here.
     drop(upload);
 
@@ -275,7 +276,7 @@ pub async fn available_models(
         let status = answer.status();
         let body = stream::read_up_to(answer, MAX_LIST_BYTES).await;
         if status.is_success() {
-            let models = parse_models(service.kind, &body);
+            let models = parse_models(&service, &body);
             pictures::check_record(&state.relay, &service).await?;
             if service.kind == ProviderKind::Comfyui {
                 check_version(&body)?;

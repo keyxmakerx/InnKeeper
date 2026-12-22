@@ -15,7 +15,7 @@ use crate::{Entry, Lorebook, Macros, NoteRole, lenient, private_debug};
 
 mod pieces;
 
-pub use pieces::{LorePiece, PlacedText};
+pub use pieces::{LorePiece, PlacedText, Spot};
 pub(crate) use pieces::{PieceScan, activate_pieces, calls};
 
 const DEFAULT_SCAN_DEPTH: usize = 4;
