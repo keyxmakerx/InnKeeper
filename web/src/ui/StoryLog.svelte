@@ -31,6 +31,12 @@
   let pinned = $state(true);
   let seen = untrack(() => items.length);
   let moving = false;
+  /** What `at` led to last. */
+  let found = $state<string>();
+  /** For a moment, so that it is seen at once. */
+  let lit = $state(false);
+  const LIT_MS = 2000;
+  let unlight: ReturnType<typeof setTimeout> | undefined;
 
   const shown = $derived(items.slice(from, to));
 
@@ -59,10 +65,21 @@
     moving = true;
     from = Math.max(0, index - STEP);
     to = Math.min(items.length, index + STEP);
+    // Taken away first, so that it shows again for the same one.
+    lit = false;
     await tick();
-    const found = inside.querySelectorAll<HTMLElement>(":scope > li")[index - from];
+    found = wanted;
+    lit = true;
+    clearTimeout(unlight);
+    unlight = setTimeout(() => (lit = false), LIT_MS);
+    await tick();
+    const target = inside.querySelectorAll<HTMLElement>(":scope > li")[index - from];
     // Below the way back, which floats over the upper edge.
-    if (found) box.scrollTop += found.getBoundingClientRect().top - box.getBoundingClientRect().top - 70;
+    if (target) {
+      box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - 70;
+      // For the keyboard and for whoever has the page read aloud.
+      target.focus({ preventScroll: true });
+    }
     moving = false;
   }
 
@@ -108,7 +125,10 @@
       if (pinned) box.scrollTop = box.scrollHeight;
     });
     watcher.observe(inside);
-    return () => watcher.disconnect();
+    return () => {
+      watcher.disconnect();
+      clearTimeout(unlight);
+    };
   });
 </script>
 
@@ -119,7 +139,12 @@
     {#if from === 0}{@render top?.()}{/if}
     <ol bind:this={inside}>
       {#each shown as item, index (key(item))}
-        <li aria-setsize={items.length} aria-posinset={from + index + 1}>
+        <li
+          class={{ lit: lit && key(item) === found }}
+          tabindex={key(item) === found ? -1 : undefined}
+          aria-setsize={items.length}
+          aria-posinset={from + index + 1}
+        >
           {@render row(item, from + index)}
         </li>
       {/each}
@@ -158,6 +183,24 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 22px;
+  }
+  .lit {
+    border-radius: var(--r);
+    box-shadow: 0 0 0 8px transparent;
+    animation: found 2s ease-in;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lit {
+      background: var(--soft);
+      box-shadow: 0 0 0 8px var(--soft);
+    }
+  }
+  @keyframes found {
+    from,
+    40% {
+      background: var(--soft);
+      box-shadow: 0 0 0 8px var(--soft);
+    }
   }
   .jump {
     display: grid;

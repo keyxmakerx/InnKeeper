@@ -9,6 +9,7 @@
   let inside: Inside = $props();
   /** After a fresh start, until it is opened again. */
   let locked = $state(false);
+  let searching = $state(false);
   onMount(() => {
     let last = 0;
     const look = () => {
@@ -46,9 +47,10 @@
     </Notice>
   {/if}
 
-  {#if Stories}<SearchStories data={inside.data}><Stories {...inside} /></SearchStories>{/if}
+  {#if Stories}<SearchStories data={inside.data} bind:searching><Stories {...inside} /></SearchStories>{/if}
 
-  {#if Examples}
+  <!-- Beside what was found they would look like more of it. -->
+  {#if Examples && !searching}
     <section aria-labelledby="examples">
       <h2 id="examples">Stories to try</h2>
       <p>Open one and it becomes yours to play and change.</p>

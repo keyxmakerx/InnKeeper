@@ -5,7 +5,7 @@
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SearchField from "../../ui/SearchField.svelte";
-  import { toast } from "../../ui/toasts.svelte";
+  import { toast, toasts } from "../../ui/toasts.svelte";
   import type { Story } from "../chat/story.svelte";
   import type { Data } from "../data";
   import { openedFor } from "./going";
@@ -70,7 +70,13 @@
   $effect(() => {
     if (story.state === "closed") open = false;
   });
-  onDestroy(forget);
+  /** What was said last about another branch, while its Undo still counts. */
+  let told: number | undefined;
+  onDestroy(() => {
+    forget();
+    // Undo would change a story that nobody sees any more.
+    if (told !== undefined && toasts.now?.id === told) toasts.now = undefined;
+  });
 
   async function show(id: string) {
     const message = story.find(id);
@@ -92,6 +98,7 @@
           if (before) void story.goTo(before);
         },
       );
+      told = toasts.now?.id;
     }
     onshow(message);
   }

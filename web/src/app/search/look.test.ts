@@ -165,6 +165,14 @@ test("one more word needs no story to be unlocked again, unless it has changed",
   unlocked.clear();
   await count("breaks");
   expect(read).toBe(5);
+
+  // Nor is anything kept that was still being read when the search ended.
+  unlocked.clear();
+  const late = unlocked.read(data, "inn");
+  unlocked.clear();
+  await late;
+  await count("breaks");
+  expect(read).toBe(7);
 });
 
 test("only so much is kept in memory", async () => {

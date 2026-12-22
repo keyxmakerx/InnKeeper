@@ -10,8 +10,14 @@
   import { FIRST, type Hits, searchAll, searchOne, type StoryFound, Unlocked } from "./look";
   import { wordsIn } from "./words";
 
-  type Props = { data: Data; /** The stories, while nothing is searched. */ children: Snippet };
-  let { data, children }: Props = $props();
+  type Props = {
+    data: Data;
+    /** Something is searched. Only this part sets it. */
+    searching?: boolean;
+    /** The stories, while nothing is searched. */
+    children: Snippet;
+  };
+  let { data, searching = $bindable(false), children }: Props = $props();
 
   /** So long after the last key it begins. */
   const WAIT_MS = 250;
@@ -33,6 +39,10 @@
   const words = $derived(wordsIn(typed));
   /** Changes only when other words are looked for, and not with every space. */
   const wanted = $derived(JSON.stringify(words));
+
+  $effect(() => {
+    searching = words.length > 0;
+  });
 
   function clear() {
     found = [];

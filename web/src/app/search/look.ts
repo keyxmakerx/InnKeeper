@@ -70,16 +70,21 @@ export class Unlocked {
   /** Since their messages were last asked for. */
   private readonly changed = new Set<string>();
 
+  /** How often everything was forgotten. */
+  private times = 0;
+
   constructor(private readonly most = MOST_KEPT) {}
 
   async read(data: Data, story: string): Promise<Messages> {
     const known = this.kept.get(story);
     if (known) return known;
     this.changed.delete(story);
+    const { times } = this;
     const found = await messagesOf(data, story);
     const size = sizeOf(found);
-    // It may be from before a change that came while it was being read.
-    if (!this.changed.has(story) && !this.kept.has(story) && this.size + size <= this.most) {
+    // While it was being read it may have changed, or the search may have ended.
+    const isWanted = times === this.times && !this.changed.has(story);
+    if (isWanted && !this.kept.has(story) && this.size + size <= this.most) {
       this.kept.set(story, found);
       this.size += size;
     }
@@ -95,7 +100,9 @@ export class Unlocked {
   }
 
   clear(): void {
-    for (const story of [...this.kept.keys()]) this.forget(story);
+    this.times++;
+    this.kept.clear();
+    this.size = 0;
   }
 }
 

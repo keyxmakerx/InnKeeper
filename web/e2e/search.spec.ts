@@ -74,6 +74,11 @@ test("a story is searched, and a hit leads to its message", async ({ page }) => 
   await dialog.getByRole("searchbox").fill("secret drawer");
   await dialog.getByRole("button", { name: /Hidden from the AI/ }).click();
   await expect(page.getByText("A secret drawer.")).toBeInViewport();
+  // It is far above the newest, and the keyboard goes on from there.
+  await expect(page.locator("li:focus")).toContainText("A secret drawer.");
+  const lit = page.getByRole("region", { name: "The story" }).locator("li.lit");
+  await expect(lit).toContainText("A secret drawer.");
+  await expect(lit).toHaveCount(0);
 
   // Another branch comes on screen, says so, and can be left again.
   dialog = await openSearch(page);
@@ -95,11 +100,13 @@ test("all stories are searched from the start page", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Found in one story." })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Snowed In/ })).toBeVisible();
 
+  await expect(page.getByRole("heading", { name: "Stories to try" })).toHaveCount(0);
   await field(page).fill("quiet hour");
   await button(page, "Show all 59 in this story").click();
   await expect(page.getByRole("button", { name: /Quiet hour/ })).toHaveCount(59);
   await button(page, "Clear the search").click();
   await expect(page.getByRole("link", { name: /Snowed In/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Stories to try" })).toBeVisible();
 
   // The first message of the other branch is another version of one on screen.
   await field(page).fill('"old violin"');
@@ -107,6 +114,10 @@ test("all stories are searched from the start page", async ({ page }) => {
   await expect(page.getByText("This is another version.")).toBeVisible();
   await expect(newest(page)).toContainText("The old violin lies under the bed.");
   expect(page.url()).toMatch(/#\/story\/[\da-f-]{36}$/);
+  // Its Undo goes with the story.
+  await page.goto("/#/");
+  await expect(field(page)).toBeVisible();
+  await expect(page.getByText("This is another version.")).toHaveCount(0);
 });
 
 for (const [name, size] of Object.entries(sizes)) {
