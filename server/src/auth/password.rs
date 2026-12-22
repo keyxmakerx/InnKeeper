@@ -113,8 +113,8 @@ pub async fn sign_in(
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
     let proof = fixed_bytes(input.proof.expose())?;
-    let user = match check(&state, &caller, &email, &proof).await? {
-        Checked::Right(user) => user,
+    let (user, verifier) = match check(&state, &caller, &email, &proof).await? {
+        Checked::Right(user, verifier) => (user, verifier),
         Checked::Wrong => return Err(ApiError(ErrorCode::Unauthorized)),
         Checked::TooSoon(answer) => return Ok(answer),
     };
@@ -127,6 +127,18 @@ pub async fn sign_in(
         return Err(ApiError(ErrorCode::Forbidden));
     }
     let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    // The password may have changed since it was checked, which ended all
+    // sessions there were.
+    let still: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM passwords WHERE user_id = ? AND verifier = ?)",
+    )
+    .bind(user)
+    .bind(verifier)
+    .fetch_one(&mut *db)
+    .await?;
+    if !still {
+        return Err(ApiError(ErrorCode::Unauthorized));
+    }
     let session = sessions::start(&mut db, user, input.trust_device).await?;
     db.commit().await?;
     signed_in(&state, &caller, &email, user, session, input.trust_device).await
@@ -141,13 +153,13 @@ pub async fn confirm(
     let proof = fixed_bytes(input.proof.expose())?;
     let email = email_of(&state.db, session.user).await?;
     match check(&state, &caller, &email, &proof).await? {
-        Checked::Right(user) if user == session.user => {
+        Checked::Right(user, _) if user == session.user => {
             sessions::confirm(&state.db, session.id).await?;
             let keys = keys::list(&state.db, user).await?;
             Ok(Json(UnlockKeys { keys }).into_response())
         }
         // Not 401, which would tell the browser that the session has ended.
-        Checked::Right(_) | Checked::Wrong => Err(ApiError(ErrorCode::Forbidden)),
+        Checked::Right(..) | Checked::Wrong => Err(ApiError(ErrorCode::Forbidden)),
         Checked::TooSoon(answer) => Ok(answer),
     }
 }
@@ -203,7 +215,8 @@ async fn store(
 }
 
 enum Checked {
-    Right(Uuid),
+    /// Whose password it is, and the verifier it was compared with.
+    Right(Uuid, Vec<u8>),
     Wrong,
     TooSoon(Response),
 }
@@ -235,7 +248,7 @@ async fn check(
         .is_ok();
     if right && known {
         state.auth.0.limits.succeeded(who);
-        Ok(Checked::Right(user))
+        Ok(Checked::Right(user, verifier))
     } else {
         tracing::warn!("sign-in failed");
         Ok(Checked::Wrong)

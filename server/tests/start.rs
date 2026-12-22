@@ -1,5 +1,7 @@
 //! Starts the real program.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::{fs, process::Command};
 
 #[test]

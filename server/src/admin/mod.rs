@@ -3,6 +3,7 @@
 //! a `CurrentUser`.
 
 mod people;
+mod services;
 
 use axum::{
     Router, middleware,
@@ -17,6 +18,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
         .route("/health", get(health))
         .nest("/auth", auth::admin::api())
         .merge(people::api())
+        .merge(services::api())
         .route("/{*rest}", any(api_not_found))
         .layer(middleware::from_fn_with_state(
             state.clone(),

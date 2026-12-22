@@ -295,13 +295,13 @@ pub async fn offered(
         .collect()
 }
 
-/// See [`OfferedModel::reader`]. A new key or path asks nobody again, so neither
-/// is part of it. A gateway that picks the company by the path can therefore
-/// change it unnoticed: such paths belong in services of their own. Derived from the secret, so nobody
-/// can test a guess at the address against it.
+/// See [`OfferedModel::reader`]. The path is part of it, because some gateways
+/// pick the company by it. A new key asks nobody again, so it is not. Derived
+/// from the secret, so nobody can test a guess at the address against it.
 fn reader(secret: &ServerSecret, id: Uuid, kind: ProviderKind, url: &Url) -> Uuid {
     let (kind, origin) = (kind_name(kind), url.origin().ascii_serialization());
-    let key = secret.derive(&format!("innkeeper/v1/reader/{id}/{kind}/{origin}"));
+    let path = url.path();
+    let key = secret.derive(&format!("innkeeper/v1/reader/{id}/{kind}/{origin}{path}"));
     let (bytes, _) = key.split_first_chunk().expect("32 bytes hold 16");
     uuid::Builder::from_random_bytes(*bytes).into_uuid()
 }

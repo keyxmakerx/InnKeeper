@@ -419,3 +419,52 @@ async fn a_new_admin_password_ends_other_sessions() {
         assert_eq!(desk.post(path, json!({})).await, needed, "{path}");
     }
 }
+
+#[tokio::test]
+async fn a_sign_in_under_way_does_not_outlive_a_new_password() {
+    let inn = inn(true).await;
+    let (_, secret) = set_up_admin(&inn, &mut Browser::admin(&inn), KEEPER).await;
+    // Holds the sign-in up between checking the password and starting a session.
+    let mut change = inn.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let mut stranger = Browser::admin(&inn);
+    let proof = json!({
+        "email": KEEPER, "password": ADMIN_PASSWORD, "totp": totp(&secret, 30),
+    });
+    let ((status, _), ()) = tokio::join!(stranger.post(SIGN_IN, proof), async {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        sqlx::query("UPDATE admins SET verifier = zeroblob(32)")
+            .execute(&mut *change)
+            .await
+            .unwrap();
+        change.commit().await.unwrap();
+    });
+    assert_eq!(status, 401);
+}
+
+#[tokio::test]
+async fn two_admins_cannot_remove_each_other_at_once() {
+    let inn = inn(true).await;
+    let mut one = Browser::admin(&inn);
+    let mut two = Browser::admin(&inn);
+    set_up_admin(&inn, &mut one, KEEPER).await;
+    set_up_admin(&inn, &mut two, "second@desk.example").await;
+    let (_, admins) = one.get("/admin/api/auth/admins").await;
+    let id = |you: bool| {
+        let mut admins = admins.as_array().unwrap().iter();
+        json!({ "id": admins.find(|a| a["you"] == you).unwrap()["id"] })
+    };
+    // Both have shown who they are before either is removed.
+    let hold = inn.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let remove = "/admin/api/auth/admins/remove";
+    let (first, second, ()) = tokio::join!(
+        one.post(remove, id(false)),
+        two.post(remove, id(true)),
+        async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            hold.rollback().await.unwrap();
+        }
+    );
+    let mut answers = [first.0, second.0];
+    answers.sort_unstable();
+    assert_eq!(answers, [204, 404]);
+}

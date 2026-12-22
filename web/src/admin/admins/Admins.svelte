@@ -115,7 +115,10 @@
   open={removing !== undefined}
   onclose={() => (removing = undefined)}
 >
-  <p>{removing?.email} is signed out at once and can no longer open these pages.</p>
+  <p>
+    {removing?.email} is signed out at once and can no longer open these pages. Look at the open
+    invites too, because links they made still work.
+  </p>
   {#snippet actions()}
     <Button onclick={() => (removing = undefined)}>Keep</Button>
     <Button look="danger" onclick={removeThem}>Remove</Button>

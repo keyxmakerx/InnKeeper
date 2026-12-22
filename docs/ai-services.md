@@ -113,15 +113,12 @@ from a short-lived cache in memory." More would not be true:
 Every roleplay lists the services allowed to read it, and the app's one sending
 function refuses all others. The list holds random ids only, never an address. A
 user's own service gets a new id whenever its address changes. A global one is
-named by `OfferedModel.reader`, which changes when the admin points the service at
-another computer. Either way the user is asked again. A `ServiceRef`
-says which kind an id is, and the browser decides that from where the service came
-from, so the server cannot offer a model under the name of a user's own service. For a global one the server
-compares it once more before it sends anything.
-
-The path of a global address does not change its reader. If a gateway picks the company by its path,
-the admin should enter each path as a service of its own, and the admin screen
-should say so.
+named by `OfferedModel.reader`, which changes with the service's address, path
+included, because some gateways pick the company by the path. Either way the user
+is asked again. A `ServiceRef` says which kind an id is, and the browser decides
+that from where the service came from, so the server cannot offer a model under
+the name of a user's own service. For a global one the server compares the id
+once more before it sends anything.
 
 This cannot catch an admin who runs a program at the same address that passes
 the text on to somebody else.

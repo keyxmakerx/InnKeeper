@@ -4,7 +4,7 @@ use std::{collections::HashSet, fs, path::Path};
 
 const METHODS: [&str; 6] = ["get", "head", "post", "put", "patch", "delete"];
 
-fn sources(folder: &Path, all: &mut String) {
+pub fn sources(folder: &Path, all: &mut String) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
@@ -16,7 +16,7 @@ fn sources(folder: &Path, all: &mut String) {
 }
 
 /// The text up to the bracket that closes a call.
-fn arguments(call: &str) -> &str {
+pub fn arguments(call: &str) -> &str {
     let mut depth = 1;
     for (at, letter) in call.char_indices() {
         match letter {
@@ -86,6 +86,33 @@ fn is_nested(prefix: &str, nests: &[String]) -> bool {
                 .strip_prefix(nest.as_str())
                 .is_some_and(|rest| is_nested(rest, nests))
         })
+}
+
+/// Every address the server can log.
+pub struct Addresses {
+    pub paths: Vec<String>,
+    /// Prefixes that `paths` may be nested below.
+    pub nests: Vec<String>,
+}
+
+impl Addresses {
+    pub fn declared_in(code: &str) -> Self {
+        let (routes, nests) = declared(code);
+        let paths = routes.into_iter().map(|(_, path)| path).collect();
+        Self { paths, nests }
+    }
+
+    pub fn hold(&self, address: &str) -> bool {
+        let pages = ["(page or unknown)", "/", "/{*path}"];
+        let admin = ["/admin", "/admin/", "/admin/{*path}"];
+        let paths = self.paths.iter().map(String::as_str);
+        pages.contains(&address)
+            || admin.contains(&address)
+            || paths.chain(["/{*rest}"]).any(|path| {
+                let prefix = address.strip_suffix(path);
+                prefix.is_some_and(|prefix| is_nested(prefix, &self.nests))
+            })
+    }
 }
 
 /// The methods and full addresses that answered with success, from the log.

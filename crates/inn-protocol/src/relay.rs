@@ -137,7 +137,7 @@ pub struct OfferedModel {
     /// What goes in [`ChatRequest::model`].
     pub id: Uuid,
     /// Stands for the service that reads the text. The same for all models on
-    /// one service, and new when the admin points it at another computer.
+    /// one service, and new when the admin changes its address.
     pub reader: Uuid,
     /// The admin's name for that service, such as "OpenRouter".
     pub service_name: String,
