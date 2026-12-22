@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::text::only_what_shows;
-use crate::{Accent, LedgerChange, PublicReader, TurnOrder};
+use crate::{Accent, LedgerChange, PublicReader, TogetherAuthor, TurnOrder};
 
 type Checked = Result<(), StoryProblem>;
 
@@ -91,19 +91,6 @@ pub struct TogetherMessage {
     #[serde(deserialize_with = "Option::deserialize")]
     pub picture: Option<Uuid>,
     pub written_by: TogetherAuthor,
-}
-
-/// Who chose the words of a host's message, as the host's browser says. A report
-/// says it too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum TogetherAuthor {
-    /// The host, or it is an opening or from an old chat.
-    Person,
-    Ai,
-    /// An AI, and then the host changed it by hand.
-    AiChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

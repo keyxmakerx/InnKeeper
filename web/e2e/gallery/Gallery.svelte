@@ -58,7 +58,8 @@
     { text: "3 characters", on: true },
     { text: "The lorebook House rules", on: true },
     { text: "12 messages so far", on: false },
-    { text: "The name you play, Wren", on: false },
+    { text: "Your notes to the AI", on: false },
+    { text: "Wren becomes the reader's name", on: true },
   ];
   const themes = [
     { value: "system", label: "Device" },

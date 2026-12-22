@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Private, TogetherAuthor};
+use crate::Private;
 
 /// The most people in one story, the host included.
 pub const MAX_PLAYERS: usize = 6;
@@ -551,6 +551,17 @@ pub struct ShownPicture {
 /// them, such as one with two texts, and then show what a report does not.
 pub fn read_message(content: &[u8]) -> Option<MessageText> {
     serde_json::from_slice(content).ok()
+}
+
+/// Who chose the words of a host's message, as the host's browser says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TogetherAuthor {
+    Person,
+    Ai,
+    /// An AI, and then the host changed it.
+    AiChanged,
 }
 
 #[cfg(test)]

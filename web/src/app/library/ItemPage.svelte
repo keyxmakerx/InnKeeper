@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { LibraryItem } from "../../protocol/LibraryItem";
   import Button from "../../ui/Button.svelte";
   import CharacterCard from "../../ui/CharacterCard.svelte";
@@ -39,7 +39,8 @@
   // Nothing is fetched for something hidden.
   const wanted = $derived(known !== undefined && !gated ? known.revision : undefined);
   $effect(() => {
-    if (wanted === undefined || item?.entry.revision === wanted) return;
+    // Once for each version in the list. The item may be newer than the list by now.
+    if (wanted === undefined || untrack(() => item?.entry.revision) === wanted) return;
     failed = "";
     let left = false;
     library.api.item(id).then(
