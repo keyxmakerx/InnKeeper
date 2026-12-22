@@ -30,6 +30,10 @@ const MOST: i64 = 1000;
 /// got in for a moment could use up all the others, and the owner could never
 /// change their lock again.
 const MOST_LATELY: i64 = 20;
+/// Above that, a fresh start is still possible this long after the last one. An
+/// owner who takes the account back must not have to wait until the 30 days for
+/// their old stories are over.
+const FRESH_AFTER: i64 = 24 * 60 * 60;
 
 /// Notes a new vault that takes the place of the one in use, in the transaction
 /// that makes it. Fails as a conflict if the account has had this one.
@@ -43,8 +47,14 @@ pub(super) async fn begin(
 ) -> Result<(), ApiError> {
     let proof = fixed_bytes(proof.expose())?;
     let hash = auth.vault_proof(user, vault, &proof).finalize();
+    let fresh_again: bool =
+        sqlx::query_scalar("SELECT COALESCE(fresh_at <= ?, 1) FROM users WHERE id = ?")
+            .bind(now() - FRESH_AFTER)
+            .bind(user)
+            .fetch_one(&mut *db)
+            .await?;
     leave(db, user).await?;
-    add(db, user, vault, hash.into_bytes().into()).await?;
+    add(db, user, vault, hash.into_bytes().into(), fresh_again).await?;
     note(db, session, vault).await
 }
 
@@ -65,6 +75,7 @@ async fn add(
     user: Uuid,
     vault: Uuid,
     hash: token::Hash,
+    above_lately: bool,
 ) -> Result<(), ApiError> {
     let (all, lately): (i64, i64) = sqlx::query_as(
         "SELECT COUNT(*), COUNT(*) FILTER (WHERE left_at IS NULL OR left_at > ?)
@@ -74,7 +85,7 @@ async fn add(
     .bind(user)
     .fetch_one(&mut *db)
     .await?;
-    if all >= MOST || lately >= MOST_LATELY {
+    if all >= MOST || (lately >= MOST_LATELY && !above_lately) {
         return Err(ApiError(ErrorCode::TooLarge));
     }
     sqlx::query("INSERT INTO vaults (user_id, vault, proof) VALUES (?, ?, ?)")
@@ -100,7 +111,14 @@ pub(super) async fn prepare(
     let mac = state.auth.vault_proof(user, vault, &proof);
     let mut db = session.write(&state.db).await?;
     require_shown_in_use(&mut db, user, session.id).await?;
-    add(&mut db, user, vault, mac.finalize().into_bytes().into()).await?;
+    add(
+        &mut db,
+        user,
+        vault,
+        mac.finalize().into_bytes().into(),
+        false,
+    )
+    .await?;
     sqlx::query("UPDATE vaults SET left_at = ?, prepared_by = ? WHERE user_id = ? AND vault = ?")
         .bind(now())
         .bind(session.id)

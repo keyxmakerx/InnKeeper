@@ -229,11 +229,12 @@ async fn a_fresh_start_leaves_the_old_vault_to_whoever_holds_its_key() {
 }
 
 /// Somebody who got in for a moment starts fresh and changes their own lock over
-/// and over. The owner can still do so after 30 days.
+/// and over. The owner, back in, must not have to wait until their old stories
+/// may be deleted.
 #[tokio::test]
 async fn nobody_uses_up_the_vaults_of_somebody_else() {
     let inn = inn(false).await;
-    guest(&inn, "wren@inn.example").await;
+    let (_, wrens) = guest(&inn, "wren@inn.example").await;
     let mut stranger = elsewhere(&inn, "wren@inn.example").await;
     let mut last = Uuid::new_v4();
     assert_eq!(stranger.post(FRESH, fresh(last, 11)).await.0, 204);
@@ -257,13 +258,33 @@ async fn nobody_uses_up_the_vaults_of_somebody_else() {
     let run = async |sql: &'static str| {
         sqlx::query(sql).execute(&inn.db).await.unwrap();
     };
-    run("UPDATE vaults SET left_at = left_at - 2592000").await;
+    // A day later the owner is back.
+    run("UPDATE vaults SET left_at = left_at - 86400").await;
+    run("UPDATE wrapped_keys SET replaced_at = replaced_at - 86400").await;
+    run("UPDATE users SET fresh_at = fresh_at - 86400").await;
+    innkeeper_server::auth::purge(&inn.db).await.unwrap();
     let mut wren = elsewhere(&inn, "wren@inn.example").await;
-    let own = fresh(Uuid::new_v4(), 12);
-    assert_eq!(wren.post(FRESH, own).await.0, 204);
+    assert_eq!(wren.post(SHOW, show(wrens, 9)).await.0, 204);
+    let own = Uuid::new_v4();
+    assert_eq!(wren.post(FRESH, fresh(own, 12)).await.0, 204);
+    let all = seen(&inn, &mut wren).await;
+    assert_eq!(all[0], vault(own, true, false));
+    assert!(all.contains(&vault(wrens, true, false)));
+    let copies: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wrapped_keys WHERE vault = ?")
+        .bind(wrens)
+        .fetch_one(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(copies, 2);
+    // Only once a day.
+    refused(&mut wren).await;
 
+    // Everything is open again after a month, up to the last limit.
+    run("UPDATE vaults SET left_at = left_at - 2592000").await;
+    run("UPDATE users SET fresh_at = fresh_at - 2592000").await;
+    assert_eq!(wren.post(PREPARE, show(Uuid::new_v4(), 10)).await.0, 204);
     run(
-        "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 979)
+        "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 978)
          INSERT INTO vaults (user_id, vault, left_at)
          SELECT users.id, randomblob(16), 0 FROM n, users",
     )
