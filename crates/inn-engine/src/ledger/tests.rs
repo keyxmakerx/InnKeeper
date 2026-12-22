@@ -272,10 +272,12 @@ fn a_secret_line_stays_secret_until_the_user_opens_it() {
     assert!(!request(&mut ledger).contains("dagger"));
     ledger.set_settings(settings);
 
-    let felt = ledger.write(MARA, &LedgerLine::Feeling, Some("calm"), false);
+    let felt = ledger.write(MARA, &LedgerLine::Feeling, Some("calm"), Some(false));
     assert!(felt.unwrap()[0].notes.changes[0].secret);
     let line = other("Hidden dagger");
-    ledger.write(MARA, &line, Some("in hand"), false).unwrap();
+    ledger
+        .write(MARA, &line, Some("in hand"), Some(false))
+        .unwrap();
     assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Hidden dagger: in hand"]);
 }
 
@@ -326,7 +328,7 @@ fn a_full_page_takes_nothing_new() {
     assert_eq!(page.len(), 12);
     assert_eq!(page[..2], ["Doing: counting", "Line 00: changed"]);
     assert!(matches!(
-        ledger.write(MARA, &other("More"), Some("x"), false),
+        ledger.write(MARA, &other("More"), Some("x"), Some(false)),
         Err(StoryProblem::TooMany { most: 12, .. })
     ));
 
@@ -355,7 +357,7 @@ fn an_edited_or_hidden_message_no_longer_counts() {
         vec![said(1, "p1", "Doing", json!("sleeping"))],
     );
     ledger
-        .write(MARA, &other("Carries"), Some("a key"), false)
+        .write(MARA, &other("Carries"), Some("a key"), Some(false))
         .unwrap();
     round(&mut ledger, &ALL, 1, Vec::new());
     let kept = ledger.messages.clone();
@@ -598,7 +600,7 @@ fn what_changed_since_the_user_looked_is_marked() {
     );
     // What the user writes is no news to them.
     ledger
-        .write(MARA, &LedgerLine::Doing, Some("resting"), false)
+        .write(MARA, &LedgerLine::Doing, Some("resting"), Some(false))
         .unwrap();
     assert_eq!(marks(&ledger).len(), 1);
 
@@ -658,7 +660,7 @@ fn the_user_can_make_an_open_line_secret() {
     round(&mut ledger, &ALL, 1, open);
     assert_eq!(shown(&ledger, MARA, eyes(TEO)).len(), 1);
     ledger
-        .write(MARA, &ring, Some("a stolen ring"), true)
+        .write(MARA, &ring, Some("a stolen ring"), Some(true))
         .unwrap();
     assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
     let told = |reader| ledger.tell(reader, &ALL, &people(), PLENTY);
@@ -723,12 +725,14 @@ fn the_end_of_all_clothing_spares_what_is_locked_or_secret() {
     assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["coat: open"]);
     // The user's own word goes for all of it, and opens what was secret.
     ledger
-        .write(MARA, &LedgerLine::Clothing, None, true)
+        .write(MARA, &LedgerLine::Clothing, None, Some(true))
         .unwrap();
     assert!(shown(&ledger, MARA, NARRATOR).is_empty());
     assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
     let line = LedgerLine::Piece("garter dagger".to_owned().into());
-    ledger.write(MARA, &line, Some("worn"), false).unwrap();
+    ledger
+        .write(MARA, &line, Some("worn"), Some(false))
+        .unwrap();
     assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["garter dagger: worn"]);
 }
 
@@ -761,7 +765,7 @@ fn an_answer_never_holds_more_than_a_message_may() {
     let noted = round(&mut ledger, &ALL, 1, changes.collect());
     assert_eq!(noted[0].notes.changes.len(), 100);
     assert_eq!(noted[0].notes.check(), Ok(()));
-    let written = ledger.write(MARA, &LedgerLine::Doing, Some("resting"), false);
+    let written = ledger.write(MARA, &LedgerLine::Doing, Some("resting"), Some(false));
     assert!(written.unwrap().len() == 1);
 }
 
@@ -772,7 +776,7 @@ fn a_line_made_secret_stays_so_when_the_newest_message_is_written_again() {
         let open = vec![said(1, "p1", "Carries", json!("a stolen ring"))];
         round(&mut ledger, &ALL, 1, open);
         round(&mut ledger, &ALL, 1, Vec::new());
-        let noted = ledger.write(MARA, &other("Carries"), Some(words), true);
+        let noted = ledger.write(MARA, &other("Carries"), Some(words), Some(true));
         let noted: Vec<Uuid> = noted.unwrap().iter().map(|noted| noted.message).collect();
         let (first, newest) = (ledger.messages[0].id, ledger.messages[1].id);
         if words == "a ring" {
@@ -828,10 +832,39 @@ fn the_users_secret_also_takes_back_what_others_saw_before() {
     round(&mut ledger, &ALL, 1, vec![hidden]);
     round(&mut ledger, &ALL, 1, Vec::new());
     assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Carries: a ring"]);
-    let write = |ledger: &mut Ledger, now| ledger.write(MARA, &other("Carries"), Some(now), true);
+    let write =
+        |ledger: &mut Ledger, now| ledger.write(MARA, &other("Carries"), Some(now), Some(true));
     assert_eq!(write(&mut ledger, "two rings").unwrap().len(), 1);
     ledger.set_chat(2, vec![message(7, &ALL)]);
     assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
     // Correcting it again touches only the newest message.
     assert_eq!(write(&mut ledger, "three rings").unwrap().len(), 1);
+}
+
+#[test]
+fn a_line_is_opened_only_on_purpose() {
+    let mut ledger = Ledger::default();
+    let bite =
+        json!({"message": 1, "who": "p1", "line": "Bite mark", "now": "red", "secret": true});
+    let changes = vec![bite, said(1, "p1", "Doing", json!("resting"))];
+    round(&mut ledger, &ALL, 1, changes);
+    // The same name to the Ledger, and then a line that has ended.
+    let line = other("bite-mark");
+    for now in [Some("healing"), None, Some("back again")] {
+        ledger.write(MARA, &line, now, None).unwrap();
+        assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Doing: resting"]);
+    }
+    let page = ledger.page(MARA, NARRATOR);
+    assert!(
+        page.lines
+            .iter()
+            .any(|line| line.now == "back again" && line.secret)
+    );
+    let doing = &LedgerLine::Doing;
+    ledger.write(MARA, doing, Some("reading"), None).unwrap();
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Doing: reading"]);
+    ledger
+        .write(MARA, &line, Some("healed"), Some(false))
+        .unwrap();
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)).len(), 2);
 }

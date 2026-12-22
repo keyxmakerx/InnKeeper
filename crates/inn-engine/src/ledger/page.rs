@@ -344,17 +344,22 @@ impl Ledger {
     /// the messages they name. Empty if there is no message to hold it.
     ///
     /// It goes to the newest message that the character was there for. Those who
-    /// were there too know of it. If it is `secret`, everyone else loses what they
-    /// knew of the line, and it stays so when the newest message is written again.
-    /// Writing a secret line that
-    /// is not `secret` opens it to them. A removed line stays off the page until
-    /// the app takes it out of the settings.
+    /// were there too know of it.
+    ///
+    /// Without `secret` the line stays as secret as it is, also one that ended and
+    /// has the same name. If it is true, everyone else loses what they knew of the
+    /// line, and it stays so when the newest message is written again. If it is
+    /// false, a secret line is opened to them, so pass it only when the user says
+    /// so.
+    ///
+    /// A removed line stays off the page until the app takes it out of the
+    /// settings.
     pub fn write(
         &mut self,
         whose: Uuid,
         line: &LedgerLine,
         now: Option<&str>,
-        secret: bool,
+        secret: Option<bool>,
     ) -> Result<Vec<Noted>, StoryProblem> {
         let clean = |text: &str| Private::new(one_line(text, usize::MAX));
         let line = match line {
@@ -364,7 +369,10 @@ impl Ledger {
         };
         let key = Key::from(&line);
         let now = now.map(clean);
-        let everything = self.now(whose);
+        let narrator = [LedgerReader::Narrator];
+        let (views, secrets) = self.known(whose, &narrator, self.messages.len());
+        let everything = views.into_iter().next().unwrap_or_default();
+        let secret = secret.unwrap_or_else(|| secrets.has(&key));
         if now.is_some() && everything.is_full_for(&key) {
             let most = match key {
                 Key::Piece(_) if everything.has(&Key::Clothing) => LEDGER_LIMITS.pieces,
