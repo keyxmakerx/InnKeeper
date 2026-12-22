@@ -26,11 +26,12 @@ use crate::lore::{
     lore_cost,
 };
 use crate::story::Audience;
-use crate::text::estimate_tokens;
+use crate::text::{count_sentences, estimate_tokens};
 use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
 use crate::{
-    Aim, DepthNote, Left, Line, Member, NoteRole, OutOfCharacter, Passage, Presence, Present,
-    ReplyLength, Roleplay, Room, Speaker, Stamps, Wordiness, private_debug, stamp,
+    Aim, DepthNote, Left, Line, Member, NewLength, NoteRole, OutOfCharacter, Passage, Presence,
+    Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, Wordiness, private_debug,
+    stamp,
 };
 
 const CAST: &str = "This is an ongoing roleplay. You play {{char}} and nobody else.
@@ -114,6 +115,9 @@ const SHORT: &str = "Keep this reply short: one to three sentences.";
 const MEDIUM: &str = "Keep this reply to one or two paragraphs.";
 const LONG: &str = "Make this reply long: three to five paragraphs.";
 const OTHER_LENGTH: &str = "If the instructions, a note above or a character's description ask for another length, follow those.";
+/// The most sentences a longer version is asked for. More would run into the
+/// safety limit of tokens.
+const LONGEST_REWRITE: usize = 40;
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
 
@@ -319,7 +323,7 @@ pub fn build_prompt(
         + estimate_tokens(&build.next_cue())
         + estimate_tokens(NEAR_THE_END).max(estimate_tokens(THE_END))
         + estimate_tokens(&build.listening())
-        + estimate_tokens(&build.length_cue())
+        + build.length_room()
         + build.quiet_room()
         + estimate_tokens(AGAIN)
         + 6
@@ -504,7 +508,9 @@ pub fn build_prompt(
         messages.add(ChatRole::User, AGAIN);
     }
     // Small models keep to it only here.
-    if aim == Aim::Reply {
+    if let (Some(rewrite), Aim::Reply | Aim::Answer) = (&scene.rewrite, aim) {
+        messages.add(ChatRole::User, &rewrite_cue(rewrite));
+    } else if aim == Aim::Reply {
         messages.add(ChatRole::User, &build.length_cue());
     }
     if aim == Aim::Reply && scene.more_to_come {
@@ -1251,6 +1257,12 @@ impl Build<'_> {
         own.unwrap_or(self.scene.length)
     }
 
+    /// The same whether or not this turn writes a reply again.
+    fn length_room(&self) -> usize {
+        let longest = rewrite_words(LONGEST_REWRITE, false);
+        estimate_tokens(&self.length_cue()).max(estimate_tokens(&longest))
+    }
+
     fn length_cue(&self) -> String {
         let length = match (self.length(), self.speaker) {
             (ReplyLength::Short, _) => SHORT.to_owned(),
@@ -1361,6 +1373,32 @@ impl Build<'_> {
             .map(|name| format!("\n{name}:").into())
             .collect()
     }
+}
+
+fn rewrite_cue(rewrite: &Rewrite) -> String {
+    let before = count_sentences(&rewrite.text).max(1);
+    match rewrite.length {
+        NewLength::Shorter => rewrite_words(before.div_ceil(2).min(LONGEST_REWRITE), before == 1),
+        NewLength::Longer => rewrite_words((before * 2).clamp(3, LONGEST_REWRITE), false),
+    }
+}
+
+/// Counted, because small models make little of "half as long". `least` is for a
+/// reply that was one sentence already.
+fn rewrite_words(sentences: usize, least: bool) -> String {
+    let wanted = match sentences {
+        1 if least => "a few words or one gesture, less than a full sentence".to_owned(),
+        1 => "one sentence".to_owned(),
+        // Nobody counts to more, so the shape says it too.
+        9.. => format!(
+            "about {sentences} sentences, in {} paragraphs",
+            sentences.div_ceil(5)
+        ),
+        _ => format!("about {sentences} sentences"),
+    };
+    format!(
+        "[The length of this one reply is {wanted}. This goes before anything else that is said about length.]"
+    )
 }
 
 fn filled(text: Option<&str>) -> Option<&str> {
@@ -2111,6 +2149,31 @@ mod tests {
             ("[]", ""),
         ] {
             assert_eq!(tidy_reply(reply, "Tam", &[]), tidy);
+        }
+    }
+
+    #[test]
+    fn a_new_version_is_shorter_or_longer() {
+        let mut scene = scene(&["Wren", "Teo"]);
+        scene.branch = vec![line(Speaker::User, "Hello?")];
+        scene.length = ReplyLength::Long;
+        let once = build(&scene, 1, ROOMY);
+        let long = "She looks up. ".repeat(12);
+        for (text, length, words) in [
+            (long.as_str(), NewLength::Shorter, "is about 6 sentences."),
+            (&long, NewLength::Longer, "24 sentences, in 5 paragraphs."),
+            ("Yes. Go.", NewLength::Shorter, "is one sentence."),
+            ("Yes.", NewLength::Shorter, "one gesture"),
+            ("Yes.", NewLength::Longer, "about 3 sentences."),
+            ("", NewLength::Longer, "about 3 sentences."),
+        ] {
+            let text = text.to_owned();
+            scene.rewrite = Some(Rewrite { text, length });
+            let again = build(&scene, 1, ROOMY);
+            let sent = all(&again);
+            assert!(sent.contains(words), "{words} is not in {sent}");
+            assert!(!sent.contains(LONG) && !sent.contains("looks up"));
+            assert_eq!(once.window, again.window);
         }
     }
 

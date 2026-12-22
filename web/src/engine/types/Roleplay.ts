@@ -11,6 +11,7 @@ import type { Lorebook } from "./Lorebook";
 import type { Member } from "./Member";
 import type { Passage } from "./Passage";
 import type { Persona } from "./Persona";
+import type { Rewrite } from "./Rewrite";
 import type { Speaker } from "./Speaker";
 
 export type Roleplay = { 
@@ -115,6 +116,12 @@ more_to_come?: boolean,
  * again, see [`crate::says_it_again`].
  */
 again?: boolean, 
+/**
+ * For this turn: the reply that the user wants shorter or longer. What is
+ * written now becomes another version of it, so leave it out of `branch`.
+ * Not for [`Aim::Continue`].
+ */
+rewrite?: Rewrite | null, 
 /**
  * For this turn: how close "Let them talk" is to its limit. Near the end,
  * the model is asked to bring the scene to a close.

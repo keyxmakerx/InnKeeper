@@ -42,8 +42,8 @@ pub use model::{
 pub use prompt::{Prompt, PromptError, Window, build_prompt, tidy_reply, window};
 pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{
-    Aim, Line, Member, MessageReader, OutOfCharacter, Passage, Persona, Presence, Present,
-    ReplyLength, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
+    Aim, Line, Member, MessageReader, NewLength, OutOfCharacter, Passage, Persona, Presence,
+    Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
 };
 pub use story::{Story, StoryBook, models_for, scene_for};
 pub use text::estimate_tokens;

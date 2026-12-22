@@ -112,11 +112,34 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub again: bool,
+    /// For this turn: the reply that the user wants shorter or longer. What is
+    /// written now becomes another version of it, so leave it out of `branch`.
+    /// Not for [`Aim::Continue`].
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub rewrite: Option<Rewrite>,
     /// For this turn: how close "Let them talk" is to its limit. Near the end,
     /// the model is asked to bring the scene to a close.
     #[serde(default)]
     #[ts(optional = nullable)]
     pub left: Option<Left>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Rewrite {
+    /// The version on screen. Only its length is used.
+    pub text: String,
+    pub length: NewLength,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum NewLength {
+    Shorter,
+    Longer,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -277,7 +300,7 @@ impl Room {
     }
 }
 
-private_debug!(Roleplay, Member, Persona, Line, Passage);
+private_debug!(Roleplay, Rewrite, Member, Persona, Line, Passage);
 
 impl Roleplay {
     pub(crate) fn macros(&self, char: &str) -> Macros {
