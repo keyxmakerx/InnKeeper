@@ -265,9 +265,13 @@ To switch it on, open the stack and put all of
 It is the same file with the scene director beside it, so your data and your
 environment variables stay. **What you changed in the file itself does not.** Carry
 those lines over, such as your proxy's network and above all
-`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How to use a graphics chip, and what to do
-without internet access, stands in the file. Then start the stack, and press "Look
-for it" in `/admin` under AI services.
+`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How
+to use a graphics chip, and what to do without internet access, stands in the file.
+
+It uses four processor threads. If your machine has fewer, set
+`INNKEEPER_DIRECTOR_CPUS` to the number it has, or Docker refuses to start the
+director. Then start the stack, and press "Look for it" in `/admin` under AI
+services.
 
 ## Back up
 
