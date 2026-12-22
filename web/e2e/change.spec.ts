@@ -55,6 +55,15 @@ test("a new character is written without a story, with a lorebook and tags", asy
   await expect(list(page, "In this lorebook").getByRole("button", { name: "The pier" })).toBeVisible();
 });
 
+test("going back without writing leaves nobody empty behind", async ({ page }) => {
+  await collection(page);
+  await button(page, "New character").click();
+  await expect(nameField(page)).toHaveValue("New person");
+  await back(page);
+  await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
+  await expect(page.getByText("New person")).toHaveCount(0);
+});
+
 test("a character that a story uses says so, and the change shows there", async ({ page }) => {
   await collection(page, true);
   await page.getByRole("searchbox").fill("marta");
