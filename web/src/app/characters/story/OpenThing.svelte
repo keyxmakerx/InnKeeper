@@ -17,6 +17,8 @@
   import TextArea from "../../../ui/TextArea.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import UsageField from "../../../ui/UsageField.svelte";
+  import type { Assistant } from "./assistant.svelte";
+  import GoesTo from "./GoesTo.svelte";
   import type { StoryPage } from "./page.svelte";
   import {
     adjust,
@@ -34,6 +36,7 @@
 
   type Props = {
     page: StoryPage;
+    assistant: Assistant;
     piece: Piece;
     line: PieceLine;
     /** Only for the cast. */
@@ -46,7 +49,7 @@
     onopen: (id: string | undefined) => void;
   };
 
-  let { page, piece, line, member, persona, linkable, onpicture, onvisit, onopen }: Props = $props();
+  let { page, assistant, piece, line, member, persona, linkable, onpicture, onvisit, onopen }: Props = $props();
 
   const id = $derived(piece.id);
   const story = $derived(page.story!);
@@ -109,11 +112,16 @@
   {/if}
   <SectionEditor
     sections={piece.sections}
+    adjust={assistant.adjust(() => {
+      const now = page.piece(id);
+      return now && { name: now.name, line: now.summary, spoiler: now.spoiler, sections: now.sections };
+    })}
     readers={member || persona ? undefined : ["everyone", "narrator", "nobody"]}
     start={member || persona ? "character" : "everyone"}
     onchange={(sections, at, typing) =>
       edit(at, { sections: toSections(sections, piece.sections) }, typing)}
   >
+    {#snippet asks()}<GoesTo {assistant} />{/snippet}
     {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
   </SectionEditor>
   {#if member && piece.voice}

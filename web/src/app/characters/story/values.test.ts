@@ -84,6 +84,15 @@ test("a section keeps its place", () => {
   ]);
 });
 
+test("a locked text stays, whatever sends another", () => {
+  const [section] = newPiece({ built_in: "place" }, []).sections;
+  const before = [{ ...section!, text: "Mine", locked: true }];
+  const [kept] = toSections([{ ...before[0]!, title: "Other", text: "Other" }], before);
+  expect(kept).toEqual(before[0]);
+  const [open] = toSections([{ ...before[0]!, locked: false }], before);
+  expect(open).toMatchObject({ text: "Mine", locked: false });
+});
+
 test("a new story has the usual settings, and what is set comes back", () => {
   // The usual values stand in settings.ts too, so they must be the core's.
   expect(settingsOf(story)).toEqual({});

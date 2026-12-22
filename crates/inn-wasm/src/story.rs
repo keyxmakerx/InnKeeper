@@ -250,7 +250,7 @@ fn with_ids<T: Serialize>(
 pub fn ask_for_wording(about: &str, section: &str, wish: &str) -> Answer {
     let about: story::AboutSection = read(about)?;
     let request = story::ask_for_wording(&about, read(section)?, wish);
-    write(&request.map_err(|error| failed(error))?)
+    write(&request.map_err(failed)?)
 }
 
 /// The new text, or undefined if the answer holds none.

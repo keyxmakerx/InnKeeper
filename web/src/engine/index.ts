@@ -50,6 +50,7 @@ import type { PublicStory } from "../protocol/PublicStory";
 import type { SavedMessage } from "../protocol/SavedMessage";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 import type { Scene } from "../protocol/Scene";
+import type { Section } from "../protocol/Section";
 import type { Share } from "../protocol/Share";
 import type { ShareStatement } from "../protocol/ShareStatement";
 import type { Turns } from "../protocol/Turns";
@@ -451,3 +452,25 @@ export const copyShare = (share: Share, persona: Piece, kinds: readonly Kind[]) 
       newId,
     ),
   );
+
+/** What a section belongs to: a character, some lore, or the story itself. */
+export interface AboutSection {
+  name: string;
+  /** Null where only the user reads the line. */
+  line: string | null;
+  spoiler: boolean;
+  /** All of them, the one to change included. */
+  sections: readonly Section[];
+}
+
+/**
+ * What to send for another text of one section. Holds only what everybody who
+ * reads the section may know. Throws for one that is locked or for no AI.
+ */
+export const askForWording = (about: AboutSection, section: string, wish: string) =>
+  answer<{ instructions: string; question: string }>(() =>
+    core.askForWording(json(about), json(section), wish),
+  );
+
+/** The new text in what an AI answered, or undefined if there is none. */
+export const readWording = (reply: string) => core.readWording(reply);

@@ -15,7 +15,10 @@ function keyOf(entry: unknown): string | undefined {
   if (typeof entry === "string") return entry;
   if (!isObject(entry)) return undefined;
   const key = entry.id ?? entry.piece;
-  return typeof key === "string" ? key : undefined;
+  if (typeof key === "string") return key;
+  // An AI service that may read the story: `own` or `global` with its id.
+  const [[kind, id] = [], ...more] = Object.entries(entry);
+  return typeof id === "string" && more.length === 0 ? `${kind}:${id}` : undefined;
 }
 
 /** Undefined if its entries cannot be told apart. */

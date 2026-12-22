@@ -13,6 +13,27 @@
     location.hash = address.write(records.at(-1)!.id);
   }
 
+  let ai = $state("");
+
+  /** An AI service of one's own, which the test runs itself. */
+  async function addAi() {
+    await data.save({
+      collection: "provider",
+      content: {
+        name: "The Attic",
+        kind: "openai_compatible",
+        base_url: ai,
+        key: null,
+        no_retention: true,
+        models: [
+          { id: "small", name: "Small One", context_tokens: null },
+          { id: "large", name: "Large One", context_tokens: null },
+        ],
+      },
+    });
+    ai = "";
+  }
+
   /** 150 characters and 1,000 entries of lore. */
   async function fill() {
     const records = await storyRecords(150);
@@ -29,3 +50,5 @@
 <Button onclick={() => begin()}>Write a story</Button>
 <Button onclick={() => begin(150)}>Write a crowded story</Button>
 <Button onclick={fill}>Fill the collection</Button>
+<input aria-label="Address of an AI" bind:value={ai} />
+<Button onclick={addAi}>Add the AI</Button>

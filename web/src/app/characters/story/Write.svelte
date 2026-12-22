@@ -23,11 +23,15 @@
   import { toast } from "../../../ui/toasts.svelte.ts";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WaysIn from "../../../ui/WaysIn.svelte";
+  import { Models } from "../../ai/mine.svelte";
   import type { Conflict } from "../../data";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import SyncNotice from "../../shell/SyncNotice.svelte";
   import { personaLine, shortened } from "../personas";
+  import AskAi from "./AskAi.svelte";
+  import { Assistant } from "./assistant.svelte";
+  import GoesTo from "./GoesTo.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
   import { NotAPicture, Pictures, redraw } from "../pictures.svelte";
@@ -51,6 +55,13 @@
   const page = new StoryPage(data, id);
   // svelte-ignore state_referenced_locally
   const pictures = new Pictures(data);
+  // svelte-ignore state_referenced_locally
+  const models = new Models(data);
+  const assistant = new Assistant(page, models);
+  onDestroy(() => {
+    assistant.close();
+    models.close();
+  });
   // svelte-ignore state_referenced_locally
   let problem = $state.raw(data.problem);
 
@@ -253,6 +264,7 @@
   {#if piece}
     <OpenThing
       {page}
+      {assistant}
       {piece}
       {line}
       member={story?.cast.find((one) => one.piece === line.id)}
@@ -414,11 +426,15 @@
       <p class="mut first">What is going on when the story begins.</p>
       <SectionEditor
         sections={story.sections}
+        adjust={assistant.adjust(
+          () => page.story && { name: page.story.name, line: null, spoiler: false, sections: page.story.sections },
+        )}
         readers={["everyone", "narrator", "nobody"]}
         start="everyone"
         onchange={(sections, at, typing) =>
           page.edit(`situation/${at}`, { sections: toSections(sections, story.sections) }, typing)}
       >
+        {#snippet asks()}<GoesTo {assistant} />{/snippet}
         {#snippet undo(at, name)}{@render back(`situation/${at}`, name)}{/snippet}
       </SectionEditor>
     </PagePart>
@@ -522,6 +538,7 @@
       </div>
     </PagePart>
   </OnePage>
+  <AskAi {assistant} {page} />
 {:else if page.state !== "closed"}
   <div class="nothing">
     <h1>

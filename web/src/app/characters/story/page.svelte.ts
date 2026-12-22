@@ -15,7 +15,9 @@ import type { Kind } from "../../../protocol/Kind";
 import type { KindRef } from "../../../protocol/KindRef";
 import type { Piece } from "../../../protocol/Piece";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
+import type { ServiceRef } from "../../../protocol/ServiceRef";
 import { History } from "../../../ui/history.svelte.ts";
+import { sameService } from "../../ai";
 import type { Change, Conflict, Data, Item } from "../../data";
 import { merge, same } from "./merge";
 
@@ -381,6 +383,24 @@ export class StoryPage {
   /** Changes the story itself. */
   edit(at: string, part: Partial<SavedRoleplay>, typing = false): void {
     this.change(at, this.with(this.id, part), typing);
+  }
+
+  /**
+   * Lets an AI service read this story. Not a step of Undo, because what was
+   * sent stays sent.
+   */
+  allow(service: ServiceRef): void {
+    const held = this.records.get(this.id);
+    if (this.state !== "open" || !held || this.allows(service)) return;
+    const { readers } = held.content as SavedRoleplay;
+    const entries = this.with(this.id, { readers: [...readers, service] });
+    this.rewrite(this.id, held.content, entries[0]![1].content);
+    this.set(entries);
+    this.changed([this.id], false);
+  }
+
+  allows(service: ServiceRef): boolean {
+    return this.story?.readers.some((one) => sameService(one, service)) ?? false;
   }
 
   /** Changes a piece everywhere it is used, and how this story uses it. */

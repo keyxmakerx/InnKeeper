@@ -68,14 +68,19 @@ export function partOf(piece: Piece): "world" | "events" | "rules" {
 
 /** What the part does not know about stays as it was. */
 export const toSections = (values: readonly SectionValue[], before: readonly Section[]): Section[] =>
-  values.map(({ id, title, text, reader, locked }) => ({
-    id,
-    title,
-    text,
-    reader,
-    locked,
-    place: before.find((section) => section.id === id)?.place ?? null,
-  }));
+  values.map(({ id, title, text, reader, locked }) => {
+    const known = before.find((section) => section.id === id);
+    // Whatever comes from the page, a locked text stays until it is unlocked.
+    const fixed = known?.locked && locked ? known : { title, text };
+    return {
+      id,
+      title: fixed.title,
+      text: fixed.text,
+      reader,
+      locked,
+      place: known?.place ?? null,
+    };
+  });
 
 // When it is used. The story can differ from the piece.
 

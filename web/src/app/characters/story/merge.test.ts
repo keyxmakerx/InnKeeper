@@ -5,10 +5,11 @@ import { merge } from "./merge";
 const section = (id: string, text: string, reader: Reader = "everyone") => ({ id, text, reader });
 
 test("changes made in two places to different fields are both kept", () => {
-  const base = { name: "Inn", newest: 1, readers: ["a", "b"] };
+  const [a, b, c] = [{ own: "1" }, { global: "1" }, { own: "2" }];
+  const base = { name: "Inn", newest: 1, readers: [a, b] };
   const mine = { ...base, name: "The Inn" };
-  const theirs = { ...base, newest: 2, readers: ["b", "c"] };
-  expect(merge(base, mine, theirs)).toEqual({ name: "The Inn", newest: 2, readers: ["b", "c"] });
+  const theirs = { ...base, newest: 2, readers: [b, c] };
+  expect(merge(base, mine, theirs)).toEqual({ name: "The Inn", newest: 2, readers: [b, c] });
 });
 
 test("what both changed keeps ours", () => {

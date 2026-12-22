@@ -106,7 +106,7 @@ test("Undo takes back only what was done here", async () => {
   const page = await openPage(data, id);
   const name = page.story!.name;
   const saved = await stored(data, id);
-  await data.save({ id, collection: "chat", content: { ...saved, readers: [crypto.randomUUID()] } });
+  await data.save({ id, collection: "chat", content: { ...saved, readers: [{ own: crypto.randomUUID() }] } });
   await vi.waitFor(() => expect(page.story!.readers).toHaveLength(1));
   page.edit("front", { name: "Another title" }, true);
   // The chat goes on, and an AI service may no longer read the story.
@@ -130,6 +130,29 @@ test("Undo takes back only what was done here", async () => {
   page.undo();
   await page.flush();
   expect(await stored(data, id)).toMatchObject({ name, newest: later, readers: [] });
+  page.close();
+});
+
+test("an AI service may read once allowed, and no longer when another tab forbids it", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const mine = { own: crypto.randomUUID() };
+  const admins = { global: mine.own };
+  page.edit("front", { name: "Another title" });
+  page.allow(mine);
+  page.allow(mine);
+  expect(page.story!.readers).toEqual([mine]);
+  expect(page.allows(admins)).toBe(false);
+  // Undo is about the text.
+  page.undo();
+  expect(page.allows(mine)).toBe(true);
+  page.edit("front", { name: "A third title" });
+  await page.flush();
+  await data.save({ id, collection: "chat", content: { ...(await stored(data, id)), readers: [admins] } });
+  await vi.waitFor(() => expect(page.story!.readers).toEqual([admins]));
+  page.undo();
+  expect(page.story!.readers).toEqual([admins]);
   page.close();
 });
 
