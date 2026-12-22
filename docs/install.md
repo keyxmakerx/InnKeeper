@@ -246,12 +246,34 @@ runs on the machine, it must let Docker in:
 **An AI program in a container** joins a network with InnKeeper, the same way as
 a [proxy in a container](#a-proxy-in-a-container).
 
+### The scene director
+
+A small AI that only chooses, for example who speaks next. It is optional and
+runs on this machine, on the processor or on a graphics chip. It needs Docker 28
+or newer (`docker version` shows yours), 3 GB of free memory and 1 GB of disk.
+InnKeeper without it runs on older versions too. Add two lines to `.env` and run
+`docker compose up -d`:
+
+```
+COMPOSE_FILE=compose.yaml:compose.director.yaml
+COMPOSE_PROFILES=scene-director
+```
+
+The first line names every file Docker should read. If you have a
+`compose.override.yaml`, add `:compose.override.yaml` to its end. The second says
+which kind to run. How to use a graphics chip, and what to do without internet
+access, stands at the top of `compose.director.yaml` and beside the model there.
+
 ## Back up
 
 There are two things to save, **in two different places**. Whoever has both can
 read the keys of the AI services you offer and has an easier time guessing
-passwords. What people wrote stays locked either way, but the backup shows their
-email addresses.
+passwords.
+
+What people wrote stays locked in a backup. It does show who has an account, with
+the email address, when and how much each person stores, and how much they use
+the AI. Keep it as safe as the server itself. A new password does not protect
+older backups: they still open with the old one.
 
 1. The server secret, once. It never changes, and without it nobody can sign in
    with a password:
@@ -314,6 +336,15 @@ docker compose up -d
 Everybody has to sign in again, and open invites stop working. Browsers that
 have newer things than the backup notice it and offer to send them again. A
 backup from an older version works in a newer one, but not the other way round.
+
+Everything else is again as it was on the day of the backup. So before you let
+others in:
+
+- Look through the people and admins in `/admin`. Whoever you removed or switched
+  off since then is back.
+- Tell people that their password and recovery code from that day count again.
+  Whoever changed theirs because somebody else knew it must change it again.
+- Things that people deleted since then are back on the server.
 
 Never add `-v` to `docker compose down`. It deletes everything.
 
