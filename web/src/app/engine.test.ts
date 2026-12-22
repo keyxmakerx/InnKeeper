@@ -5,6 +5,8 @@ import { beforeAll, expect, test } from "vitest";
 import * as engine from "../engine";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../engine/saved";
 import type { Roleplay } from "../engine/types/Roleplay";
+import type { Story } from "../engine/types/Story";
+import type { Piece } from "../protocol/Piece";
 import { initSync } from "../wasm/inn_wasm";
 
 const here = import.meta.dirname;
@@ -23,7 +25,7 @@ test("a card becomes a prompt in the browser build", () => {
 
   const id = "00000000-0000-0000-0000-000000000001";
   const scene: Roleplay = {
-    style: "cast",
+    narrator: { style: "none", instructions: "" },
     cast: [{ id, card, place: "stage" }],
     persona: { id, name: "Sam" },
     branch: [{ id, from: "user", name: "Sam", present: { known: [id] }, text: "When does the tide turn?" }],
@@ -32,11 +34,21 @@ test("a card becomes a prompt in the browser build", () => {
   };
   expect(
     engine.nextTurn(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }),
-  ).toEqual({ speak: { speaker: { character: id }, more: true } });
+  ).toEqual({ speak: { speaker: { character: id }, more: true, left: null } });
+  expect(
+    engine.askWhoIsNext(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }, null),
+  ).toBeNull();
+  const turns = { order: "natural", most: 3, repeat: false } as const;
+  const failed = [{ character: id }, { character: id }];
+  expect(engine.afterEmpty(scene, turns, { replies: 0 }, null, failed)).toEqual({ stop: "no_words" });
+  expect([engine.hasWords("Hm."), engine.hasWords(" **\n")]).toEqual([true, false]);
+  expect(engine.cameOut(scene, "Sam")).toBe("user");
+  expect(engine.cameOut(scene, card.name)).toBeNull();
+  expect(engine.saysItAgain(scene, "The tide turns at noon.")).toBe(false);
   const turn: engine.Turn = {
     speaker: { character: id },
     aim: "reply",
-    room: { context: 8000, reply: 500 },
+    room: engine.roomForModel(8000),
   };
   const prompt = engine.buildPrompt(scene, turn);
   expect(engine.promptWindow(scene, turn)).toEqual(prompt.window);
@@ -45,8 +57,86 @@ test("a card becomes a prompt in the browser build", () => {
   expect(prompt.repeats).toBe(1);
 });
 
+test("a stored roleplay becomes a prompt for one voice", () => {
+  const [wren, sam, other] = [1, 2, 3].map((n) => `00000000-0000-0000-0000-00000000000${n}`) as [
+    string,
+    string,
+    string,
+  ];
+  const roleplay = openRoleplay(
+    JSON.stringify({
+      id: other,
+      name: "The ferry",
+      cast: [{ piece: wren, place: "stage" }],
+      personas: [{ id: sam, kind: "persona" }],
+      playing: sam,
+      narrator: { style: "none" },
+      seed: 7,
+    }),
+  );
+  const message = openMessage(
+    JSON.stringify({
+      id: other,
+      after: null,
+      written: 0,
+      from: { persona: sam },
+      name: "Sam",
+      text: "When does the ferry leave?",
+      hidden: false,
+      present: { known: [wren, sam] },
+      out_of_character: null,
+    }),
+  );
+  const story: Story = {
+    roleplay,
+    branch: [message],
+    characters: [
+      {
+        id: wren,
+        kind: { built_in: "person" },
+        name: "Wren",
+        voice: {},
+        sections: [
+          { id: sam, title: "Looks", text: "A yellow coat.", reader: "everyone" },
+          { id: other, title: "Fate", text: "Will leave soon.", reader: "narrator" },
+        ],
+      } as unknown as Piece,
+      { id: sam, kind: { built_in: "person" }, name: "Sam" } as unknown as Piece,
+    ],
+    books: [],
+    fits: [],
+    turn_seed: 1,
+  };
+  const scene = engine.sceneFor(story, { character: wren });
+  if (!scene) throw new Error("no scene");
+  const turn: engine.Turn = {
+    speaker: { character: wren },
+    aim: "reply",
+    room: engine.roomForModel(8000),
+  };
+  const text = JSON.stringify(engine.buildPrompt(scene, turn));
+  expect(text).toContain("A yellow coat.");
+  expect(text).not.toContain("Will leave soon.");
+  expect(() => engine.buildPrompt(scene, { ...turn, speaker: "narrator" })).toThrow();
+  expect(engine.sceneFor({ ...story, characters: [] }, "narrator")).toBeNull();
+
+  const model = { service: { own: other }, model: "small" };
+  const models = engine.modelsFor(roleplay, { character: wren }, model);
+  expect(engine.chooseModel(models, [model])?.source).toBe("user");
+  expect(engine.readers([model], [])).toEqual({ services: [{ own: other }], to_ask: [{ own: other }] });
+});
+
 test("our own lines come out of a streamed reply", () => {
-  const reader = engine.readReply("Ilse");
+  const id = "00000000-0000-0000-0000-000000000001";
+  const scene: Roleplay = {
+    narrator: { style: "voices_everyone", instructions: "" },
+    cast: [],
+    persona: { id, name: "Sam" },
+    branch: [],
+    chat_seed: 1,
+    turn_seed: 2,
+  };
+  const reader = engine.readReply(scene, "narrator");
   const shown = ["[Now: Day 3 | The", " bakery]\n", "Hm.", "\n[Next: Sam]"].map(reader.push);
   expect(shown).toEqual(["", "", "Hm.", ""]);
   expect(reader.finish()).toEqual({
@@ -56,6 +146,12 @@ test("our own lines come out of a streamed reply", () => {
   });
   expect(engine.typedOutOfCharacter("((slower))")).toBe("slower");
   expect(engine.typedOutOfCharacter("Slower.")).toBeUndefined();
+});
+
+test("the small question about who is next is read back", () => {
+  const question = { instructions: "", question: "", choices: ["narrator", "user"] };
+  expect(engine.readWhoIsNext(question, " 2.")).toBe("user");
+  expect(engine.readWhoIsNext(question, "Two")).toBeNull();
 });
 
 test("failures arrive as codes", () => {

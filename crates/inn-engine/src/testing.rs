@@ -1,8 +1,12 @@
 //! Made-up roleplays for tests.
 
+use inn_protocol::{Importance, Narrator, NarratorStyle, Private};
 use uuid::Uuid;
 
-use crate::{Card, Line, Member, Persona, Presence, Present, Roleplay, Speaker, Stamps, Style};
+use crate::{
+    Card, Line, Member, Persona, Presence, Present, ReplyLength, Roleplay, Speaker, Stamps,
+    Wordiness,
+};
 
 pub fn member(id: u128, name: &str) -> Member {
     Member {
@@ -15,13 +19,21 @@ pub fn member(id: u128, name: &str) -> Member {
         brief: Some(format!("BRIEF-{name} wears a grey coat.\nCarries a lamp.")),
         place: Presence::Stage,
         muted: false,
+        length: None,
+        wordiness: Wordiness::Usual,
+        importance: Importance::Standard,
     }
 }
 
 /// Members are numbered from 1.
 pub fn scene(names: &[&str]) -> Roleplay {
     Roleplay {
-        style: Style::Cast,
+        made_for: None,
+        narrator: Narrator {
+            style: NarratorStyle::None,
+            instructions: Private::default(),
+        },
+        narrator_length: None,
         cast: (1..)
             .zip(names)
             .map(|(id, name)| member(id, name))
@@ -33,9 +45,13 @@ pub fn scene(names: &[&str]) -> Roleplay {
         },
         scenario: None,
         lorebooks: Vec::new(),
+        lore: Vec::new(),
+        links: Vec::new(),
+        event_waits: false,
         branch: Vec::new(),
         greeting: None,
         memories: Vec::new(),
+        ledger: None,
         passages: Vec::new(),
         instructions: None,
         closing: None,
@@ -43,7 +59,11 @@ pub fn scene(names: &[&str]) -> Roleplay {
         stamps: Stamps::Off,
         chat_seed: 1,
         turn_seed: 1,
+        length: ReplyLength::FitsTheMoment,
+        chosen: None,
         more_to_come: false,
+        again: false,
+        left: None,
     }
 }
 
@@ -54,7 +74,7 @@ pub fn line(from: Speaker, text: &str) -> Line {
         name: match from {
             Speaker::User => "Sam".into(),
             Speaker::Character(id) => format!("Character {}", id.as_u128()),
-            Speaker::Narrator => String::new(),
+            Speaker::Narrator | Speaker::Outside => String::new(),
         },
         text: text.to_owned(),
         hidden: false,

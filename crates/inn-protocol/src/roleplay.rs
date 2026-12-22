@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use crate::story::{Meter, count, turns, unique, within};
 use crate::{
-    EventChange, Importance, LedgerNotes, LedgerSettings, Narrator, Private, STORY_LIMITS, Section,
-    Stamp, StoryPart, StoryProblem, Turns, Usage,
+    EventChange, Importance, LedgerNotes, LedgerSettings, Narrator, Private, STORY_LIMITS,
+    SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Turns, Usage,
 };
 
 /// What fits in a roleplay, beside [`STORY_LIMITS`].
@@ -64,6 +64,10 @@ pub struct SavedRoleplay {
     pub id: Uuid,
     #[ts(as = "String")]
     pub name: Private<String>,
+    /// From the scene, for the story's page. Never sent to an AI.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub summary: Private<String>,
     /// An encrypted picture that belongs to this record.
     #[serde(default)]
     pub picture: Option<Uuid>,
@@ -73,6 +77,12 @@ pub struct SavedRoleplay {
     /// The situation. A section for "this character" is the narrator's here.
     #[serde(default)]
     pub sections: Vec<Section>,
+    /// From the scene, so that the story can start afresh when that is gone. An AI
+    /// gets only the one that the user picks, as the first message. Skip a speaker
+    /// or somebody on stage who has left the cast: without a speaker, the narrator
+    /// says it.
+    #[serde(default)]
+    pub openings: Vec<SceneOpening>,
     /// Everyone in it, on stage or not. "Turn by turn" follows this order.
     #[serde(default)]
     pub cast: Vec<RoleplayMember>,
@@ -103,11 +113,11 @@ pub struct SavedRoleplay {
     /// roleplay's own.
     #[serde(default)]
     pub background_model: Option<ModelRef>,
-    /// The AI services that the user has allowed to read this roleplay, by
-    /// [`ModelRef::service`]. Ask before any other gets a word of it. This holds
-    /// only because a service with another address has another id.
+    /// The AI services that the user has allowed to read this roleplay. Ask before
+    /// any other gets a word of it. This holds only because a service with another
+    /// address has another id.
     #[serde(default)]
-    pub readers: Vec<Uuid>,
+    pub readers: Vec<ServiceRef>,
     #[serde(default)]
     pub turns: Turns,
     #[serde(default)]
@@ -142,6 +152,8 @@ pub struct SavedRoleplay {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct RoleplayMember {
+    /// May also name a persona who stays in the story while the user plays
+    /// another.
     pub piece: Uuid,
     #[serde(default)]
     pub place: Presence,
@@ -228,10 +240,8 @@ pub struct VoiceSettings {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ModelRef {
-    /// Stands for the AI service that reads the text. An id that InnKeeper made,
-    /// for the user's own services and for those of the admin. A service with
-    /// another address gets another id.
-    pub service: Uuid,
+    /// Who reads the text.
+    pub service: ServiceRef,
     /// As the service or InnKeeper names it. The user may have typed it.
     #[ts(as = "String")]
     pub model: Private<String>,
@@ -485,8 +495,9 @@ impl SavedRoleplay {
     /// Call before saving.
     pub fn check(&self) -> Result<(), StoryProblem> {
         let mut meter = Meter::new(STORY_LIMITS.record_bytes);
-        meter.heading(&self.name, &Private::default(), &[])?;
+        meter.heading(&self.name, &self.summary, &[])?;
         meter.sections(&self.sections)?;
+        meter.scene_openings(&self.openings)?;
 
         count(StoryPart::Cast, self.cast.len(), STORY_LIMITS.cast)?;
         unique(StoryPart::Cast, self.cast.iter().map(|m| m.piece))?;

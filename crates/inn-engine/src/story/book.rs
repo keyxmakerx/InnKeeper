@@ -6,13 +6,15 @@ use inn_protocol::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::kept::{Carried, EXTENSION, Field, Kept, same, take_text, to_map};
 use super::renew_ids;
 use crate::{Entry, Lorebook, decorators, lenient};
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ImportedBook {
     pub book: Book,
     pub pieces: Vec<Piece>,

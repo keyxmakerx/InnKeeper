@@ -12,14 +12,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::Serialize;
-
 use super::book::Kind;
 use super::choose::Viewer;
 use super::request::{Limits, Message};
 use super::text::{is_unspaced, sentences};
 use super::view::View;
-use crate::private_debug;
+use crate::Passage;
 
 /// The newest messages say what to look for.
 const NEWEST: usize = 4;
@@ -52,17 +50,6 @@ const COMMON: &str = "a about an and any anything are as at be been but by can c
     no not now of off on or our out recall remember she should so something tell that the their \
     them then there these they thing think this those to up us was we were what when where which \
     who why will with would yes you your";
-
-/// Part of an old message, for the prompt.
-#[derive(Clone, PartialEq, Eq, Serialize)]
-pub struct Passage {
-    /// Place of the message on the branch.
-    pub at: usize,
-    /// One line, without the name of whoever wrote it.
-    pub text: String,
-}
-
-private_debug!(Passage);
 
 struct Found {
     at: usize,
@@ -180,6 +167,8 @@ impl View<'_> {
             left = left.saturating_sub((limits.count)(&text) + NAME);
             passages.push(Passage {
                 at: message.at,
+                id: chat[message.at].at.id.clone(),
+                revision: chat[message.at].at.revision,
                 text,
             });
         }

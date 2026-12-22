@@ -1,0 +1,648 @@
+use inn_protocol::{
+    Again, Narrator, NarratorTurn, Outcome, PersonaKind, Plan, ReplyLength, RoleplayGroup,
+    RoleplayMember, RoleplayPersona, ServiceRef, Voice, Wordiness,
+};
+
+use super::super::testing::{id, piece, section};
+use super::*;
+use crate::{Aim, PromptError, Room, Stretch, Turns, build_prompt, next_turn};
+
+const ROOM: Room = Room {
+    context: 8_000,
+    reply: 500,
+};
+
+/// One section for each reader, with a word that tells whose it is.
+fn sections(name: &str) -> Vec<Section> {
+    [
+        ("Looks", Reader::Everyone),
+        ("Fear", Reader::Character),
+        ("Fate", Reader::Narrator),
+        ("To do", Reader::Nobody),
+    ]
+    .into_iter()
+    .zip(100..)
+    .map(|((title, reader), n)| section(n, title, &format!("{name}-{reader:?}."), reader))
+    .collect()
+}
+
+fn character(n: u128, name: &str) -> Piece {
+    Piece {
+        voice: Some(Voice::default()),
+        sections: sections(name),
+        summary: format!("{name}-Summary").into(),
+        ..piece(n, name)
+    }
+}
+
+fn message(n: u128, from: inn_protocol::Speaker, text: &str) -> SavedMessage {
+    let message = serde_json::json!({
+        "id": id(n), "after": null, "written": 0, "from": from, "name": "Someone", "text": text, "hidden": false, "out_of_character": null,
+        "present": { "known": [id(1), id(2), id(3), id(9)] },
+    });
+    serde_json::from_value(message).unwrap()
+}
+
+/// Wren (1) and Teodor (2) on stage, Ilse (3) away. The user is Sam (9).
+fn story() -> Story {
+    let roleplay = serde_json::json!({
+        "id": id(50), "name": "The ferry", "playing": id(9), "seed": 7,
+        "personas": [RoleplayPersona { id: id(9), kind: PersonaKind::Persona }],
+    });
+    let mut roleplay: SavedRoleplay = serde_json::from_value(roleplay).unwrap();
+    let place = |n| {
+        if n == 3 {
+            Presence::Away
+        } else {
+            Presence::Stage
+        }
+    };
+    roleplay.cast = (1..4)
+        .map(|n| RoleplayMember {
+            piece: id(n),
+            place: place(n),
+            muted: false,
+            group: None,
+            voice: VoiceSettings::default(),
+        })
+        .collect();
+    roleplay.narrator = Narrator {
+        style: NarratorStyle::BesideCast {
+            speaks: NarratorTurn::WhenNeeded,
+        },
+        instructions: Private::default(),
+    };
+    let from = inn_protocol::Speaker::Persona(id(9));
+    Story {
+        roleplay,
+        branch: vec![message(60, from, "Ilse sent me to the harbour.")],
+        characters: vec![
+            character(1, "Wren"),
+            character(2, "Teodor"),
+            character(3, "Ilse"),
+            piece(9, "Sam"),
+        ],
+        books: Vec::new(),
+        fits: Vec::new(),
+        turn_seed: 1,
+    }
+}
+
+fn wren() -> Audience {
+    Audience::Character(id(1))
+}
+
+fn book(n: u128, pieces: Vec<Piece>) -> StoryBook {
+    let book = serde_json::json!({ "id": id(n), "name": "Lore" });
+    StoryBook {
+        book: serde_json::from_value(book).unwrap(),
+        pieces,
+    }
+}
+
+/// Everything the model is sent.
+fn sent(story: &Story, voice: Audience) -> String {
+    let (speaker, aim) = match voice {
+        Audience::Character(id) => (Speaker::Character(id), Aim::Reply),
+        Audience::Narrator => (Speaker::Narrator, Aim::Reply),
+        Audience::Outside => (Speaker::Outside, Aim::Answer),
+    };
+    let scene = scene_for(story, voice).unwrap();
+    let prompt = build_prompt(&scene, speaker, aim, ROOM).unwrap();
+    let texts = prompt.messages.iter().map(|m| m.content.expose().as_str());
+    texts.collect::<Vec<_>>().join("\n---\n")
+}
+
+fn holds(text: &str, words: &[&str]) {
+    for word in words {
+        assert!(text.contains(word), "{word} is missing from: {text}");
+    }
+}
+
+fn lacks(text: &str, words: &[&str]) {
+    for word in words {
+        assert!(!text.contains(word), "{word} is in: {text}");
+    }
+}
+
+#[test]
+fn each_voice_is_told_what_it_may_read() {
+    let mut story = story();
+    story.roleplay.sections = sections("Scene");
+    story.roleplay.books = vec![id(20)];
+    let mut lore = piece(21, "Quay");
+    lore.sections = sections("Quay");
+    lore.usage.always = true;
+    story.books = vec![book(20, vec![lore])];
+
+    let text = sent(&story, wren());
+    holds(
+        &text,
+        &[
+            "Wren-Everyone",
+            "Wren-Character",
+            "Teodor-Summary",
+            "Teodor-Everyone",
+            "Ilse-Summary",
+            "Scene-Everyone",
+            "Quay-Everyone",
+        ],
+    );
+    lacks(
+        &text,
+        &[
+            "Teodor-Character",
+            "Ilse-Everyone",
+            "Ilse-Character",
+            "Scene-Character",
+            "Quay-Character",
+            "-Narrator",
+            "-Nobody",
+            "knows this",
+        ],
+    );
+
+    let narrator = sent(&story, Audience::Narrator);
+    let mark = inn_protocol::OutOfCharacter {
+        reader: inn_protocol::MessageReader::Only(Audience::Outside),
+        standing: false,
+    };
+    story.branch[0].out_of_character = Some(mark);
+    for text in [narrator, sent(&story, Audience::Outside)] {
+        holds(
+            &text,
+            &[
+                "## Fear (among the characters, only Wren knows this)\nWren-Character",
+                "## Fate (no character knows this)\nTeodor-Narrator",
+                "## Looks\nTeodor-Everyone",
+                "Scene-Character",
+                "## Fate (no character knows this)\nScene-Narrator",
+                "Quay-Narrator",
+            ],
+        );
+        lacks(&text, &["-Nobody"]);
+    }
+}
+
+#[test]
+fn nothing_secret_is_in_the_scene_itself() {
+    let mut story = story();
+    story.roleplay.playing = id(3);
+    story.roleplay.personas[0] = RoleplayPersona {
+        id: id(3),
+        kind: PersonaKind::Character,
+    };
+    let scene = serde_json::to_string(&scene_for(&story, wren()).unwrap()).unwrap();
+    holds(&scene, &["Wren-Character", "Ilse-Everyone"]);
+    lacks(
+        &scene,
+        &["Teodor-Character", "Ilse-Character", "-Narrator", "-Nobody"],
+    );
+}
+
+#[test]
+fn a_scene_is_for_one_voice_only() {
+    let scene = scene_for(&story(), wren()).unwrap();
+    for speaker in [Speaker::Character(id(2)), Speaker::Narrator] {
+        let refused = build_prompt(&scene, speaker, Aim::Reply, ROOM);
+        assert_eq!(refused.err(), Some(PromptError::MadeForAnother));
+    }
+    // Whose turn it is does not depend on it.
+    let turn = |voice| {
+        let scene = scene_for(&story(), voice).unwrap();
+        next_turn(&scene, Turns::default(), Stretch::default(), None)
+    };
+    assert_eq!(turn(wren()), turn(Audience::Narrator));
+}
+
+#[test]
+fn whom_the_user_plays_is_not_in_the_cast() {
+    let mut story = story();
+    story.roleplay.playing = id(2);
+    story.roleplay.personas.push(RoleplayPersona {
+        id: id(2),
+        kind: PersonaKind::Character,
+    });
+    let scene = scene_for(&story, wren()).unwrap();
+    assert_eq!(scene.persona.name, "Teodor");
+    assert!(scene.cast.iter().all(|member| member.id != id(2)));
+    let text = sent(&story, wren());
+    holds(&text, &["# Teodor (the user)", "Teodor-Everyone"]);
+    lacks(&text, &["Teodor-Character", "Teodor-Narrator"]);
+}
+
+#[test]
+fn a_member_gets_the_settings_of_the_piece_and_the_group() {
+    let mut story = story();
+    let voice = story.characters[0].voice.as_mut().unwrap();
+    voice.called = "Birdie".to_owned().into();
+    voice.talkativeness = 80;
+    voice.wordiness = Wordiness::FewWords;
+    story.roleplay.groups = vec![RoleplayGroup {
+        id: id(30),
+        name: Private::default(),
+        voice: VoiceSettings {
+            model: None,
+            length: Some(ReplyLength::Short),
+        },
+    }];
+    for member in &mut story.roleplay.cast {
+        member.group = Some(id(30));
+    }
+    story.roleplay.cast[1].voice.length = Some(ReplyLength::Long);
+    story.roleplay.adjusted = vec![inn_protocol::AdjustedPiece {
+        piece: id(2),
+        importance: Some(Importance::Minor),
+        usage: None,
+    }];
+    let scene = scene_for(&story, Audience::Character(id(2))).unwrap();
+    let wren = &scene.cast[0];
+    assert_eq!(wren.name(), "Birdie");
+    assert_eq!(wren.card.talkativeness(), 0.8);
+    assert_eq!(wren.wordiness, Wordiness::FewWords);
+    assert_eq!(wren.length, Some(ReplyLength::Short));
+    assert_eq!(scene.cast[1].length, Some(ReplyLength::Long));
+    // Those who matter little are described in one line.
+    let scene = scene_for(&story, self::wren()).unwrap();
+    assert_eq!(scene.cast[1].importance, Importance::Minor);
+    assert_eq!(scene.cast[1].brief.as_deref(), Some("Teodor-Summary"));
+}
+
+#[test]
+fn sections_stand_where_they_belong() {
+    let mut story = story();
+    let all = [
+        ("rules", PromptPlace::Instructions),
+        ("before", PromptPlace::BeforeCharacters),
+        ("after", PromptPlace::AfterCharacters),
+        ("setting", PromptPlace::Scenario),
+        ("note", PromptPlace::AmongMessages { below: 1 }),
+        ("end", PromptPlace::End),
+    ];
+    let placed = |whose: &str| -> Vec<Section> {
+        all.iter()
+            .zip(200..)
+            .map(|((name, place), n)| Section {
+                place: Some(*place),
+                ..section(n, "", &format!("{whose}-{name}."), Reader::Everyone)
+            })
+            .collect()
+    };
+    story.characters[0].sections = placed("Wren");
+    story.roleplay.sections = placed("Scene");
+    let from = inn_protocol::Speaker::Persona(id(9));
+    story.branch.push(message(61, from, "The newest."));
+    let text = sent(&story, wren());
+    let mut at = 0;
+    // The app's own rules stay beside a character's.
+    for part in [
+        "You play Wren and nobody else",
+        "Wren-rules",
+        "Scene-rules",
+        "Scene-before",
+        "# Wren\n",
+        "Wren-before",
+        "Wren-after",
+        "# Scenario\n",
+        "Scene-setting",
+        "Scene-after",
+        "---",
+        "Scene-note",
+        "The newest.",
+        "Scene-end",
+        "Wren-end",
+    ] {
+        let next = text[at..].find(part);
+        at += next.unwrap_or_else(|| panic!("{part} is not after the last one in: {text}"));
+    }
+    holds(&text, &["Wren-setting", "Wren-note"]);
+    // How Wren is played is not for the narrator, unless everyone may read it.
+    for section in &mut story.characters[0].sections {
+        section.reader = Reader::Character;
+    }
+    let text = sent(&story, Audience::Narrator);
+    holds(&text, &["Wren-before", "Wren-note"]);
+    lacks(&text, &["Wren-rules", "Wren-end"]);
+}
+
+#[test]
+fn lore_comes_with_whoever_is_there() {
+    let mut story = story();
+    let lore = |n, name: &str| {
+        let mut lore = piece(n, name);
+        lore.sections = vec![section(
+            n + 1,
+            "",
+            &format!("{name} text."),
+            Reader::Character,
+        )];
+        lore.usage.always = true;
+        lore
+    };
+    let with = |n: u128, name| book(n, vec![lore(n + 1, name)]);
+    story.books = vec![with(20, "Quay"), with(30, "Mill"), with(40, "Cave")];
+    for (at, book) in [(0, 20), (1, 30), (2, 40)] {
+        story.characters[at].voice.as_mut().unwrap().books = vec![id(book)];
+    }
+    let text = sent(&story, wren());
+    holds(&text, &["Quay text."]);
+    lacks(&text, &["Mill text.", "Cave text."]);
+    let text = sent(&story, Audience::Narrator);
+    holds(&text, &["Quay text."]);
+    lacks(&text, &["Cave text."]);
+    // Once two have it, it is nobody's.
+    story.characters[2].voice.as_mut().unwrap().books = vec![id(20)];
+    lacks(&sent(&story, wren()), &["Quay text."]);
+}
+
+#[test]
+fn a_spoiler_is_not_named_to_the_characters() {
+    let mut story = story();
+    let mut lore = piece(21, "The drowned king");
+    lore.sections = vec![section(22, "", "A bell rings at night.", Reader::Everyone)];
+    lore.usage.always = true;
+    lore.spoiler = true;
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![lore])];
+    let text = sent(&story, wren());
+    holds(&text, &["A bell rings at night."]);
+    lacks(&text, &["drowned king"]);
+    let text = sent(&story, Audience::Narrator);
+    holds(
+        &text,
+        &["The drowned king (a secret so far): A bell rings at night."],
+    );
+}
+
+#[test]
+fn the_roleplay_decides_when_a_piece_is_used() {
+    let mut story = story();
+    let mut lore = piece(21, "Quay");
+    lore.sections = vec![section(22, "", "Tar and rope.", Reader::Everyone)];
+    lore.usage.words.any = vec!["harbour".to_owned().into()];
+    lore.usage.when_it_fits = true;
+    let usage = lore.usage.clone();
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![lore])];
+    let used = |story: &Story| sent(story, wren()).contains("Tar and rope.");
+    assert!(used(&story));
+    let mut adjust = |change: fn(&mut Usage)| {
+        let mut usage = usage.clone();
+        change(&mut usage);
+        story.roleplay.adjusted = vec![inn_protocol::AdjustedPiece {
+            piece: id(21),
+            importance: None,
+            usage: Some(usage),
+        }];
+        story.clone()
+    };
+    assert!(!used(&adjust(|usage| usage.enabled = false)));
+    let mut fits = adjust(|usage| usage.words.any.clear());
+    assert!(!used(&fits));
+    fits.fits = vec![id(21)];
+    assert!(used(&fits));
+}
+
+#[test]
+fn an_event_is_there_only_while_it_runs() {
+    let mut story = story();
+    let mut storm = piece(21, "Storm");
+    storm.sections = vec![section(22, "", "Rain and wind.", Reader::Everyone)];
+    storm.usage.always = true;
+    storm.plan = Some(Plan {
+        starts: Vec::new(),
+        lasts: None,
+        outcomes: Vec::<Outcome<Uuid>>::new(),
+        again: Again::default(),
+    });
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![storm])];
+    let waits = |story: &Story| scene_for(story, wren()).unwrap().event_waits;
+    lacks(&sent(&story, Audience::Narrator), &["Rain and wind."]);
+    assert!(!waits(&story));
+
+    let step = |change| inn_protocol::EventChange {
+        event: id(21),
+        change,
+    };
+    story.branch[0].events = vec![step(EventStep::Started)];
+    let told = "Happening now, Storm: Rain and wind.";
+    holds(&sent(&story, Audience::Narrator), &[told]);
+    // The narrator tells it, and is called for that.
+    lacks(&sent(&story, wren()), &["Rain and wind."]);
+    assert!(waits(&story));
+    let from = inn_protocol::Speaker::Narrator;
+    story.branch.push(message(61, from, "It begins to rain."));
+    assert!(!waits(&story));
+    holds(&sent(&story, Audience::Narrator), &[told]);
+
+    let mut alone = story.clone();
+    alone.roleplay.narrator.style = NarratorStyle::None;
+    holds(&sent(&alone, wren()), &[told]);
+
+    let ended = EventStep::Ended { outcome: None };
+    story.branch[1].events = vec![step(ended)];
+    lacks(&sent(&story, Audience::Narrator), &["Rain and wind."]);
+}
+
+#[test]
+fn a_narrator_is_called_for_an_event() {
+    let mut scene = scene_for(&story(), wren()).unwrap();
+    let first = |scene: &Roleplay| {
+        let next = next_turn(scene, Turns::default(), Stretch::default(), None);
+        format!("{next:?}").contains("speaker: Narrator")
+    };
+    let mut before = scene.branch[0].clone();
+    before.from = Speaker::Character(id(1));
+    scene.branch.insert(0, before);
+    assert!(!first(&scene));
+    scene.event_waits = true;
+    assert!(first(&scene));
+}
+
+#[test]
+fn models_come_from_the_closest_setting() {
+    let mut roleplay = story().roleplay;
+    let model = |n| {
+        Some(ModelRef {
+            service: ServiceRef::Own(id(n)),
+            model: Private::default(),
+        })
+    };
+    let voice = |n| VoiceSettings {
+        model: model(n),
+        length: None,
+    };
+    roleplay.cast[0].voice = voice(1);
+    roleplay.cast[0].group = Some(id(30));
+    roleplay.groups = vec![RoleplayGroup {
+        id: id(30),
+        name: Private::default(),
+        voice: voice(2),
+    }];
+    roleplay.narrator_voice = voice(3);
+    roleplay.outside_voice = voice(4);
+    roleplay.voice = voice(5);
+    let models = models_for(&roleplay, wren(), model(6));
+    assert_eq!(models.member, model(1));
+    assert_eq!(models.group, model(2));
+    assert_eq!(models.narrator, None);
+    assert_eq!((models.roleplay, models.user), (model(5), model(6)));
+    let models = models_for(&roleplay, Audience::Character(id(2)), None);
+    assert_eq!((models.member, models.group), (None, None));
+    let models = models_for(&roleplay, Audience::Outside, None);
+    assert_eq!((models.outside, models.narrator), (model(4), model(3)));
+}
+
+#[test]
+fn a_persona_keeps_their_own_secrets() {
+    let mut story = story();
+    let text = sent(&story, wren());
+    lacks(&text, &["(the user)"]);
+    let sam = &mut story.characters[3];
+    sam.summary = "Sam-Summary".to_owned().into();
+    sam.sections = sections("Sam");
+    let text = sent(&story, wren());
+    holds(&text, &["# Sam (the user)\nSam-Summary\n", "Sam-Everyone"]);
+    lacks(&text, &["Sam-Character", "Sam-Narrator", "Sam-Nobody"]);
+    let text = sent(&story, Audience::Narrator);
+    let secret = "## Fear (among the characters, only Sam knows this)\nSam-Character";
+    holds(&text, &[secret, "Sam-Narrator"]);
+    lacks(&text, &["Sam-Nobody"]);
+    // One who stands by is in the cast as well, and nobody writes for whoever is
+    // played.
+    let mut by = story.roleplay.cast[0].clone();
+    by.piece = id(9);
+    by.muted = true;
+    story.roleplay.cast.push(by);
+    let ids = |story: &Story| -> Vec<Uuid> {
+        let scene = scene_for(story, wren()).unwrap();
+        scene.cast.iter().map(|member| member.id).collect()
+    };
+    assert_eq!(ids(&story), [id(1), id(2), id(3)]);
+    story.roleplay.playing = id(2);
+    assert_eq!(ids(&story), [id(1), id(3), id(9)]);
+    let text = sent(&story, wren());
+    holds(&text, &["- Sam: Sam-Summary\nSam-Everyone"]);
+    lacks(&text, &["Sam-Character"]);
+    let text = sent(&story, Audience::Character(id(9)));
+    holds(&text, &["# Sam\n", "Sam-Character"]);
+    lacks(&text, &["Sam-Narrator", "Teodor-Character"]);
+    story.characters.pop();
+    story.roleplay.playing = id(9);
+    assert!(scene_for(&story, wren()).is_none());
+}
+
+#[test]
+fn placeholders_do_not_name_a_spoiler() {
+    let mut story = story();
+    let mut king = character(21, "King Osric");
+    king.spoiler = true;
+    king.sections = vec![section(22, "", "{{char}} rings a bell.", Reader::Everyone)];
+    king.usage.words.any = vec!["{{char}}".to_owned().into()];
+    story.roleplay.books = vec![id(20)];
+    story.books = vec![book(20, vec![king])];
+    lacks(&sent(&story, wren()), &["rings a bell"]);
+    story.branch[0].text = "King Osric?".to_owned().into();
+    holds(&sent(&story, wren()), &["\n\nsomeone rings a bell."]);
+    let scene = scene_for(&story, wren()).unwrap();
+    assert_eq!((scene.lore[0].title.as_str(), scene.lore.len()), ("", 1));
+    let told = "King Osric (a secret so far): King Osric rings a bell.";
+    holds(&sent(&story, Audience::Narrator), &[told]);
+
+    // The name for prompts is the one to use.
+    let king = &mut story.books[0].pieces[0];
+    king.spoiler = false;
+    king.voice.as_mut().unwrap().called = "The stranger".to_owned().into();
+    story.branch[0].text = "The stranger?".to_owned().into();
+    let text = sent(&story, wren());
+    holds(&text, &["The stranger rings a bell."]);
+    lacks(&text, &["Osric"]);
+}
+
+#[test]
+fn a_spoiler_in_the_cast_is_named_once_they_are_known() {
+    let mut story = story();
+    story.characters[2].name = "King Osric".to_owned().into();
+    story.characters[2].spoiler = true;
+    story.roleplay.cast[2].place = Presence::Nearby;
+    let names = |story: &Story, voice| {
+        let scene = scene_for(story, voice).unwrap();
+        let speaker = match voice {
+            Audience::Character(id) => Speaker::Character(id),
+            _ => Speaker::Narrator,
+        };
+        let prompt = build_prompt(&scene, speaker, Aim::Reply, ROOM).unwrap();
+        let sent = serde_json::to_string(&(prompt.messages, prompt.stop)).unwrap();
+        sent.contains("Osric")
+    };
+    assert!(!names(&story, wren()));
+    assert!(names(&story, Audience::Narrator));
+    // A message counts only for those who heard it.
+    let from = inn_protocol::Speaker::Character(id(2));
+    let mut whisper = message(61, from, "It was King Osric.");
+    whisper.present = inn_protocol::Present::Known(vec![id(2)]);
+    story.branch.push(whisper);
+    assert!(!names(&story, wren()));
+    assert!(names(&story, Audience::Character(id(2))));
+    story.branch.pop();
+    story.roleplay.cast[2].place = Presence::Stage;
+    assert!(names(&story, wren()));
+}
+
+#[test]
+fn the_narrator_knows_what_is_secret_wherever_it_stands() {
+    let mut story = story();
+    let places = [
+        PromptPlace::Instructions,
+        PromptPlace::BeforeCharacters,
+        PromptPlace::AfterCharacters,
+        PromptPlace::Scenario,
+        PromptPlace::AmongMessages { below: 1 },
+        PromptPlace::End,
+    ];
+    let secrets = |whose: &str| -> Vec<Section> {
+        let places = places.iter().zip(300..);
+        let sections = places.map(|(place, n)| Section {
+            place: Some(*place),
+            ..section(n, "", &format!("{whose}-secret."), Reader::Narrator)
+        });
+        sections.collect()
+    };
+    story.roleplay.sections = secrets("Scene");
+    story.characters[0].sections = secrets("Wren");
+    let text = sent(&story, Audience::Narrator);
+    for whose in ["Scene", "Wren"] {
+        let marked = format!("(no character knows this)\n{whose}-secret.");
+        let all = text.matches(&format!("{whose}-secret.")).count();
+        assert_eq!((all, text.matches(&marked).count()), (6, 6), "{text}");
+    }
+    lacks(&sent(&story, wren()), &["-secret."]);
+
+    // Only a card that nobody has sorted goes without.
+    let own = |n| section(n, "", "Own.", Reader::Character);
+    let mark = "only Wren knows this";
+    story.characters[0].sections = vec![own(301)];
+    lacks(&sent(&story, Audience::Narrator), &[mark]);
+    let hidden = section(302, "", "Hidden.", Reader::Nobody);
+    story.characters[0].sections.push(hidden);
+    holds(&sent(&story, Audience::Narrator), &[mark]);
+}
+
+#[test]
+fn a_storys_summary_and_openings_are_never_sent() {
+    let mut story = story();
+    story.roleplay.summary = "UNSENT".to_owned().into();
+    story.roleplay.openings = vec![inn_protocol::SceneOpening {
+        id: id(70),
+        title: "UNSENT".to_owned().into(),
+        text: "UNSENT".to_owned().into(),
+        speaker: Some(id(1)),
+        stage: Vec::new(),
+        stamp: None,
+    }];
+    for voice in [wren(), Audience::Narrator] {
+        let scene = serde_json::to_string(&scene_for(&story, voice).unwrap()).unwrap();
+        lacks(&(scene + &sent(&story, voice)), &["UNSENT"]);
+    }
+}

@@ -15,6 +15,11 @@ first_line: number | null,
  */
 memories: number, 
 /**
+ * Tokens for all lines of the Ledger together, as for memories. 0 if the
+ * story keeps none.
+ */
+ledger: number, 
+/**
  * Tokens for all passages together, each with the name of who said it. The
  * heading is already taken off. 0 while the whole chat fits.
  */
