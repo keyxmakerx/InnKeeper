@@ -1,9 +1,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import Things from "../../../src/app/map/Things.svelte";
   import Button from "../../../src/ui/Button.svelte";
   import Dialog from "../../../src/ui/Dialog.svelte";
   import Icon from "../../../src/ui/Icon.svelte";
   import IconButton from "../../../src/ui/IconButton.svelte";
+  import { type Ground, kindOf } from "../../../src/ui/ground";
+  import { entryOf } from "../../../src/ui/map-things";
   import type { Brush, MapPerson, MapPlace, Painted, Room, Scenery, Spot, Way } from "../../../src/ui/map";
   import { type OwnTheme, type ThemeId, themeOf, themes } from "../../../src/ui/map-themes";
   import MapActions from "../../../src/ui/MapActions.svelte";
@@ -61,6 +64,9 @@
   let picked = $state<string>();
   let brush = $state.raw<Brush>({ hold: "things", mix: [{ kind: "trees", many: true }], apart: 0.45, ground: "water", colour: "leaf", wide: 0.6, wipe: false });
   let painting = $state(untrack(() => paints));
+  let choosing = $state(false);
+  /** What stands here, as a stored map would say it. */
+  const standing = $derived({ things: kept.scenery.map(({ id, kind, form = "" }) => ({ id, thing: entryOf(form)?.thing ?? { trees: "tall_plant", house: "dwelling" }[kind as string] ?? "other", form, colour: "", at: [0, 0], size: 100, turn: 0, floor: "" })) } as Pick<Ground, "things">);
   let moving = $state(false);
   let settings = $state(false);
   let naming = $state<string>();
@@ -154,7 +160,7 @@
     if (kept.places.some((one) => one.id === id)) return { ...kept, moved: { ...kept.moved, [id]: spot } };
     return { ...kept, scenery: kept.scenery.map((one) => (one.id === id ? { ...one, ...spot } : one)) };
   }
-  function add(what: "place" | "room" | "part" | "stairs" | "floor" | Scenery["kind"], count: number) {
+  function add(what: "place" | "room" | "part" | "stairs" | "floor" | Scenery["kind"], count: number, form = "") {
     const id = crypto.randomUUID();
     const was = picked ? map?.spotOf(picked) : undefined;
     const middle = map!.centre();
@@ -190,7 +196,7 @@
       change({ places: [...kept.places, { id, name: "New place", icon: "place", building: "house", been: "Day 3, evening" }], moved: { ...kept.moved, [id]: spot } });
       picked = id;
     } else {
-      change({ scenery: [...kept.scenery, { id, kind: what, ...spot }] });
+      change({ scenery: [...kept.scenery, { id, kind: what, ...(form ? { form } : {}), ...spot }] });
       picked = id;
     }
   }
@@ -376,7 +382,7 @@
   {:else if editing && painting}
     <div class="tools"><MapBrush bind:brush bind:moving theme={themeOf(kept.theme, kept.own)} used={[...new Set((kept.painted ?? []).flatMap((one) => (one.colour?.startsWith("#") ? [one.colour] : [])))].slice(0, 6)} onundo={before.length ? undo : undefined} ondone={() => (painting = moving = false)} /></div>
   {:else if editing}
-    <div class="tools">{#key bar}<MapBar offers={kept.indoors ? ["room", "part", "thing", "stairs", "floor"] : ["place", "paint", "thing"]} onthing={() => add("trees", 1)} onpaint={() => { picked = undefined; painting = true; }} onadd={add} onundo={before.length ? undo : undefined} ondone={() => { editing = false; picked = joining = undefined; }} onsay={say} {asking} {ideas} saying={bar > 0} />{/key}</div>
+    <div class="tools">{#key bar}<MapBar offers={kept.indoors ? ["room", "part", "thing", "stairs", "floor"] : ["place", "paint", "thing"]} onthing={() => (choosing = true)} onpaint={() => { picked = undefined; painting = true; }} onadd={add} onundo={before.length ? undo : undefined} ondone={() => { editing = false; picked = joining = undefined; }} onsay={say} {asking} {ideas} saying={bar > 0} />{/key}</div>
   {:else if list === "map" && !open && going[at]}
     <p class="news"><Icon name="book" size={16} /><b>Ledger</b> {news}</p>
   {/if}
@@ -398,6 +404,8 @@
     <Switch label="People walk around" hint="When the Ledger says where they are heading. It asks no AI." bind:checked={walks} />
   </div>
 </Dialog>
+
+<Things bind:open={choosing} ground={standing} theme={themeOf(kept.theme, kept.own)} onthing={({ thing, form }) => add(kindOf(thing, form), 1, form)} onsign={() => toast("Your own signs come next")} />
 
 <Dialog title="What is it called?" open={!!naming} onclose={() => (naming = undefined)}>
   <TextField label="Name" bind:value={name} />
