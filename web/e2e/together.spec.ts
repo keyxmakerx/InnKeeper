@@ -48,6 +48,8 @@ async function comeIn(host: Person, guest: Person, name: string, since: "from he
   expect(await guest.page.evaluate(() => window.table.whereAt())).toBe("in");
   await guest.page.evaluate(() => window.table.sitDown());
   await expect.poll(async () => (await look(host)).people.find((one) => one.name === name)?.here).toBe(true);
+  // The host's browser gives them their place a moment later.
+  await expect.poll(async () => (await look(guest)).people.length).toBeGreaterThan(0);
 }
 
 /** The host with Tom and Una, each with an account and a browser of their own. */
