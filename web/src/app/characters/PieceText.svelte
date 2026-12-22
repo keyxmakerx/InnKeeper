@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Piece } from "../../protocol/Piece";
   import { readerNames } from "../../ui/readers";
-  import { stampText } from "./drafted";
+  import { lineName, stampText, valueText, wornText } from "./drafted";
   import Shown from "./Shown.svelte";
 
   let { piece }: { piece: Piece } = $props();
@@ -49,6 +49,12 @@
 {#each piece.voice?.openings ?? [] as { id, title, text, stamp } (id)}
   {const when = $derived(["Shown when a story begins", stampText(stamp)].filter(Boolean).join(", "))}
   {@render section(title || "First message", when, text)}
+{/each}
+{#each piece.voice?.ledger.lines ?? [] as { line, now }, at (at)}
+  {@render section(lineName(line), "Their page of the Ledger when a story begins", valueText(now))}
+{/each}
+{#each piece.voice?.ledger.outfits ?? [] as { id, name, pieces } (id)}
+  {@render section(name, "An outfit", pieces.map(wornText).join(", "))}
 {/each}
 
 <style>

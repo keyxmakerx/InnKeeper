@@ -37,6 +37,14 @@ const piece = (): Piece => ({
     called: next(),
     openings: [next(), ""].map((text, at) => ({ id: `opening ${at}`, title: next(), text, group: false, stamp: stamp() })),
     examples: next(), talkativeness: 50, wordiness: "usual", playable: false, books: [],
+    ledger: {
+      lines: [
+        { line: "doing", now: next(), secret: false },
+        { line: { piece: next() }, now: next(), secret: true },
+        { line: { other: next() }, now: { now: 7, most: 9 }, secret: false },
+      ],
+      outfits: [{ id: "outfit", name: next(), pieces: [{ name: next(), state: next() }] }],
+    },
   },
   drafted_from_private: true,
   plan: {

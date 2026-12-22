@@ -200,6 +200,12 @@
       ...[...pieces, ...lore].flatMap((one) => one.sections.map((s) => ({ ...s, of: one.name }))),
     ].flatMap(({ id, title, of }) => (ids.has(id) ? [[title || "Untitled", of].filter(Boolean).join(", ")] : []));
   });
+  /** Someone in the copy has a starting page in the Ledger, which no copy takes along. */
+  const beginWith = $derived(
+    [...(all?.pieces ?? []), ...(all?.cast ?? [])].some(
+      ({ piece: { voice } }) => voice && (voice.ledger.lines.length || voice.ledger.outfits.length),
+    ),
+  );
   const places = $derived(
     packed && shared
       ? shared.name_left.map((pointer) => {
@@ -416,6 +422,11 @@
       {#if leftOut.length}
         <Notice title="These notes of yours stay behind, because no AI reads them">
           <ul class="dots">{#each leftOut as one}<li><Shown text={one} /></li>{/each}</ul>
+        </Notice>
+      {/if}
+      {#if beginWith}
+        <Notice title="Stays with you">
+          What characters begin a new story with in the Ledger, and their outfits. The copy does not hold it.
         </Notice>
       {/if}
       <Drafted {data} {unread} onread={packAgain} />

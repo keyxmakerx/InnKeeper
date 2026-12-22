@@ -2,9 +2,12 @@ import { openBook, openPiece } from "../../engine";
 import { openRoleplay } from "../../engine/saved";
 import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
+import type { LedgerLine } from "../../protocol/LedgerLine";
+import type { LedgerValue } from "../../protocol/LedgerValue";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Stamp } from "../../protocol/Stamp";
+import type { Worn } from "../../protocol/Worn";
 import type { Data } from "../data";
 import { same } from "./story/merge";
 
@@ -22,6 +25,20 @@ function open(collection: Collection, saved: unknown): Marked["content"] {
 
 export const stampText = (stamp: Stamp | null): string =>
   [stamp?.time, stamp?.place].filter(Boolean).join(", ");
+
+const lineNames = { doing: "Doing", feeling: "Feeling", clothing: "Clothing" };
+
+export function lineName(line: LedgerLine): string {
+  if (typeof line === "string") return lineNames[line];
+  return "piece" in line ? line.piece : line.other;
+}
+
+export function valueText(value: LedgerValue): string {
+  if (typeof value === "string") return value;
+  return "by" in value ? String(value.by) : `${value.now} of ${value.most}`;
+}
+
+export const wornText = ({ name, state }: Worn): string => (state ? `${name} (${state})` : name);
 
 /** Those that the assistant drafted after reading private things. */
 export const marked = (all: readonly Marked[]) =>
