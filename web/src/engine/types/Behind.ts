@@ -5,10 +5,15 @@
  */
 export type Behind = { 
 /**
- * The last message from before the story was opened. None if the whole branch
- * goes along. What was said out of character up to there stays in any case.
+ * The last message from before the story was opened, also when the past goes
+ * along. None only if there was no message yet. What was said out of character
+ * up to there stays in any case.
  */
 after: string | null, 
+/**
+ * The messages from before go along too. Those with a new id are sent.
+ */
+past: boolean, 
 /**
  * Those of the cast whom the host has marked as not shown yet, by the host's
  * ids. It wins over the stage and over who was there for a message.

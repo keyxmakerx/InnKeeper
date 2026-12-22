@@ -296,7 +296,7 @@ test("a story goes from the host to a player and the player's message back", () 
   const more = { ...words, from: "narrator" };
   expect(() => engine.takeMessage(more, id(3), "Tom", arrived, present)).toThrow("bad_input");
 
-  const behind = { after: null, unseen: [] };
+  const behind = { after: null, past: false, unseen: [] };
   const bad = { [id(3)]: id(3) };
   expect(engine.metIn(roleplay, [message], behind)).toEqual([id(3)]);
   const opened = { explicit: false, so_far: "" };
