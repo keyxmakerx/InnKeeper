@@ -1,7 +1,7 @@
 import type { Picture } from "../../protocol/Picture";
 import type { PictureJob } from "../../wasm/inn_wasm";
 import { core } from "./core";
-import { call, openSocket, readable, send, sendLast } from "./direct";
+import { call, openSocket, readable, readAll, send, sendLast } from "./direct";
 import { AiError } from "./problem";
 
 /** Previews and progress come as well. The same limit as on our server. */
@@ -10,9 +10,10 @@ const MAX_BYTES = 64 * 1024 * 1024;
 const STOPPING = 60_000;
 /** For a job that has not begun, and may just do so. */
 const BEGINNING = 2_000;
-/** Between two attempts, when the job may or may not be over. */
-const AGAIN = 15_000;
+/** Between further attempts, when nobody saw the job end. The last is after an hour. */
+const LATER = [15_000, 45_000, 240_000, 600_000, 2_700_000];
 const TIDYING = 10_000;
+const MAX_ANSWER_BYTES = 64 * 1024;
 
 /**
  * One picture from the user's own ComfyUI. It has no sign-in and lists its jobs
@@ -32,7 +33,7 @@ export async function comfyPicture(
   try {
     // Before the job, or the picture could come while nobody listens.
     run = new Run(job, await openSocket(job.socket(), signal));
-    await call(job.start(), signal);
+    await run.start(signal);
     await Promise.race([run.ended, aborted(signal)]);
     if (!run.file) throw new AiError(run.over ? "bad_picture" : "service_failed");
     return run.file;
@@ -49,18 +50,22 @@ class Run {
   over = false;
   /** Then, or when the socket closes. */
   readonly ended: Promise<void>;
-  /** As far as anybody can tell. */
   private began = false;
   private lost = false;
+  /** Each is one request. */
+  private stop: string[];
+  private forget: string[];
   private left = MAX_BYTES;
 
   constructor(
     private readonly job: PictureJob,
     private readonly socket: WebSocket,
   ) {
+    this.stop = job.stop();
+    this.forget = job.forget();
     this.ended = new Promise((resolve) => {
       socket.onclose = () => {
-        this.began = this.lost = true;
+        this.lost = true;
         resolve();
       };
       socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
@@ -81,35 +86,43 @@ class Run {
 
   /** The last chance before the page is gone. */
   private readonly leave = () => {
-    for (const request of [...this.job.stop(), ...this.job.forget()]) sendLast(request);
+    for (const request of [...this.stop, ...this.forget]) sendLast(request);
   };
 
-  private async forget(): Promise<void> {
-    for (const request of this.job.forget()) await quietly(request);
+  async start(signal: AbortSignal): Promise<void> {
+    const response = await call(this.job.start(), signal);
+    const answer = await readAll(response, MAX_ANSWER_BYTES, signal);
+    if (this.job.started(answer ?? new Uint8Array())) return;
+    // It has another id there, so these now name that one.
+    this.stop = this.job.stop();
+    this.forget = this.job.forget();
+    throw new AiError("too_old");
   }
 
   async tidy(): Promise<void> {
     try {
       if (!this.over) {
-        for (const request of this.job.stop()) await quietly(request);
+        await quietly(this.stop);
         // It enters the history only when it is over. That it has begun can
         // become known in here, and then it gets longer.
         const start = Date.now();
-        while (!this.over && Date.now() - start < (this.began ? STOPPING : BEGINNING)) {
+        const waits = () => Date.now() - start < (this.began ? STOPPING : BEGINNING);
+        while (!this.over && !this.lost && waits()) {
           await Promise.race([this.ended, wait(BEGINNING)]);
-          if (!this.lost || this.over) continue;
-          // Nobody says when it is over.
-          await wait(BEGINNING);
-          await this.forget();
-          await wait(AGAIN);
         }
       }
-      await this.forget();
-    } finally {
-      globalThis.removeEventListener?.("pagehide", this.leave);
+      const seen = this.over;
       this.socket.onmessage = null;
       this.socket.close();
       this.job.free();
+      if ((await quietly(this.forget)) && seen) return;
+      // It may still run, such as while it loads a model, or could not be reached.
+      for (const pause of LATER) {
+        await wait(pause);
+        await quietly([...this.stop, ...this.forget]);
+      }
+    } finally {
+      globalThis.removeEventListener?.("pagehide", this.leave);
     }
   }
 }
@@ -117,12 +130,15 @@ class Run {
 const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
-/** Nobody waits for this one, and nothing can be done if it fails. */
-const quietly = (request: string) =>
-  send(request, AbortSignal.timeout(TIDYING)).then(
-    () => {},
-    () => {},
-  );
+/** Nobody waits for these. Gives whether all of them worked. */
+async function quietly(requests: string[]): Promise<boolean> {
+  let worked = true;
+  for (const request of requests) {
+    const sent = send(request, AbortSignal.timeout(TIDYING));
+    worked = (await sent.then(({ ok }) => ok, () => false)) && worked;
+  }
+  return worked;
+}
 
 const aborted = (signal: AbortSignal) =>
   new Promise<never>((_, reject) => {

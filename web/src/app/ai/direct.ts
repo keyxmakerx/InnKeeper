@@ -1,6 +1,6 @@
 import type { ChatEvent } from "../../protocol/ChatEvent";
 import { core } from "./core";
-import { AiError } from "./problem";
+import { AiError, type Problem } from "./problem";
 import { isLocal, isOurs, originOf } from "./service";
 import { pieces } from "./stream";
 
@@ -24,12 +24,12 @@ export function limitTime(milliseconds: number, signal?: AbortSignal) {
   };
 }
 
-/** The Rust side throws a plain string when it cannot read what it is given. */
+/** The Rust side throws the problem as a plain string. */
 export function readable<T>(work: () => T): T {
   try {
     return work();
-  } catch {
-    throw new AiError("bad_input");
+  } catch (thrown) {
+    throw new AiError(typeof thrown === "string" ? (thrown as Problem) : "bad_input");
   }
 }
 

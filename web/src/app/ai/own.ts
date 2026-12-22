@@ -106,15 +106,14 @@ export async function pictureOwn(
   const time = limitTime(PICTURE_TIME, signal);
   try {
     if (!anyway && (await keepsRecord(service, time.signal))) throw new AiError("keeps_record");
-    if (comfy) return await comfyPicture(json, picture, time.signal);
+    if (comfy) {
+      // Says whether its version is too old.
+      await listOwnModels(service, time.signal);
+      return await comfyPicture(json, picture, time.signal);
+    }
     const response = await call(request, time.signal);
     const body = await readAll(response, MAX_PICTURE_BYTES, time.signal);
-    let file: Uint8Array | undefined;
-    try {
-      file = body && readPicture(json, body);
-    } catch (error) {
-      throw error === "refused" ? new AiError("refused") : error;
-    }
+    const file = body && readable(() => readPicture(json, body));
     if (file === undefined) throw new AiError("bad_picture");
     return file;
   } finally {
@@ -179,7 +178,7 @@ export async function listOwnModels(
   const time = limitTime(LIST_TIME, signal);
   try {
     const body = await readAll(await call(request, time.signal), MAX_LIST_BYTES, time.signal);
-    const models = body && readModels(json, body);
+    const models = body && readable(() => readModels(json, body));
     if (models === undefined) throw new AiError("service_failed");
     return JSON.parse(models) as ModelInfo[];
   } finally {

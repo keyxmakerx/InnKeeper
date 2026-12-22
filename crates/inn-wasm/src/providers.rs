@@ -6,10 +6,10 @@ use inn_protocol::{
     RelayErrorCode, SETTINGS, ToolDefinition,
 };
 use inn_providers::{
-    Caller, Chance, Chat, ComfyJob, Decisions, Heard, Service, chat_call, choices_fit, decide_call,
-    decision_fits, failure, keeps_record, models_call, parse_models, picture_call, picture_fits,
-    picture_words, read_choices, read_decisions, read_picture, read_workflow, record_call,
-    setup_fits, workflow_writes,
+    Caller, Chance, Chat, ComfyJob, Decisions, Heard, Service, chat_call, check_version,
+    choices_fit, decide_call, decision_fits, failure, keeps_record, models_call, parse_models,
+    picture_call, picture_fits, picture_words, read_choices, read_decisions, read_picture,
+    read_workflow, record_call, setup_fits, workflow_writes,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
@@ -58,10 +58,20 @@ pub fn models(service: &str) -> Result<String, JsValue> {
     write(&models_call(&read(service)?, Caller::Browser))
 }
 
-/// The models as JSON, or nothing if this is not a list of models.
+/// Throws the code as a string.
+fn failed(code: RelayErrorCode) -> JsValue {
+    let code = serde_json::to_value(code).unwrap_or_default();
+    JsValue::from_str(code.as_str().unwrap_or("service_failed"))
+}
+
+/// The models as JSON, or nothing if this is not a list of models. Throws `too_old`
+/// for a ComfyUI that we cannot use.
 #[wasm_bindgen(js_name = readModels)]
 pub fn read_models(service: &str, body: &[u8]) -> Result<Option<String>, JsValue> {
     let kind: ProviderKind = read::<Service>(service)?.kind;
+    if kind == ProviderKind::Comfyui {
+        check_version(body).map_err(failed)?;
+    }
     parse_models(kind, body).as_ref().map(write).transpose()
 }
 
@@ -129,7 +139,7 @@ pub fn make_picture(service: &str, picture: &str) -> Result<String, JsValue> {
 pub fn read_picture_from(service: &str, body: Vec<u8>) -> Result<Option<Vec<u8>>, JsValue> {
     match read_picture(read::<Service>(service)?.kind, body) {
         Ok(file) => Ok(inn_picture::clean(&file)),
-        Err(RelayErrorCode::Refused) => Err(JsValue::from_str("refused")),
+        Err(code @ RelayErrorCode::Refused) => Err(failed(code)),
         Err(_) => Ok(None),
     }
 }
@@ -203,6 +213,12 @@ impl PictureJob {
 
     pub fn start(&self) -> Result<String, JsValue> {
         write(&self.0.start())
+    }
+
+    /// Whether the answer to `start` names our job. If not, `stop` and `forget` have
+    /// changed.
+    pub fn started(&mut self, answer: &[u8]) -> bool {
+        self.0.started(answer)
     }
 
     /// Each is one request.

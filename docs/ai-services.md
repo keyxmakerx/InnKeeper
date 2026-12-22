@@ -223,8 +223,14 @@ over https that opens a socket to a program on the same computer was not tried.
 - **ComfyUI has no sign-in and lists every job with its description.** So `ComfyJob` has
   `stop` and `forget`, which name our own job, and both callers use them after success, an
   error, a timeout and a closed page. An entry enters the history only once the job is
-  over, so we wait for that. One can stay behind if our server stops, or if a page closes
-  while its job runs.
+  over, so we wait up to a minute for that. ComfyUI cannot be stopped while it loads a
+  model. If nobody saw the job end, or ComfyUI was out of reach, we delete again after 15
+  seconds and 1, 5, 15 and 60 minutes, more or less. An entry can stay behind if our
+  server stops or the page closes before that.
+- **Versions before 0.3.57 are refused** (`too_old`), when the service is added and before
+  every picture. Until 0.3.44 ComfyUI gave each job an id of its own, so ours deleted
+  nothing. Until 0.3.56 it ignored the id when asked to stop, and stopped somebody else's
+  picture. If the answer to a new job names another id all the same, that one is deleted.
 - Each job has a new random `client_id`. Without one, its messages go to everyone.
 - ComfyUI may keep the last description in its memory. The switch `forget` clears that, and
   the loaded model with it.

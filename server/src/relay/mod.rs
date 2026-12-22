@@ -24,9 +24,12 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::stream::poll_fn;
-use inn_protocol::{ChatRequest, Decided, ErrorCode, ModelPurpose, OfferedModel, RelayErrorCode};
+use inn_protocol::{
+    ChatRequest, Decided, ErrorCode, ModelPurpose, OfferedModel, ProviderKind, RelayErrorCode,
+};
 use inn_providers::{
-    Caller, Chat, HttpCall, Method, ModelInfo, chat_call, choices_fit, models_call, parse_models,
+    Caller, Chat, HttpCall, Method, ModelInfo, chat_call, check_version, choices_fit, models_call,
+    parse_models,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -273,6 +276,9 @@ pub async fn available_models(
         if status.is_success() {
             let models = parse_models(service.kind, &body);
             pictures::check_record(&state.relay, &service).await?;
+            if service.kind == ProviderKind::Comfyui {
+                check_version(&body)?;
+            }
             models.ok_or(RelayErrorCode::ServiceFailed)
         } else {
             Err(stream::code_of(&inn_providers::failure(

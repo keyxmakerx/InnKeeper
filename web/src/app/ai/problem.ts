@@ -57,6 +57,8 @@ const WORDS: Record<Problem, string> = {
   no_tools: "This model cannot run the assistant. Pick another one for it.",
   keeps_record:
     "This program writes down what you ask it for, in a file on its computer. Whoever runs it can switch that off.",
+  too_old:
+    "This ComfyUI is too old to delete what you ask it for. Whoever runs it needs to update it to 0.3.57 or newer.",
   service_failed: "The AI service could not answer.",
   not_agreed: "You have not allowed this AI service to read this roleplay.",
   model_moved: "This model now runs on another service. Choose it again to allow that one.",

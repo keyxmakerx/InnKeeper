@@ -361,7 +361,7 @@ async fn comfyui_sends_the_finished_picture_and_keeps_nothing() {
 #[tokio::test]
 async fn hanging_up_stops_and_deletes_a_job_at_comfyui() {
     let inn = inn(false).await;
-    for mood in [Mood::Hangs, Mood::Busy, Mood::Late] {
+    for mood in [Mood::Hangs, Mood::Busy, Mood::Late, Mood::Unanswered] {
         let user = &user(&inn).await;
         let comfy = comfy::start(mood, PNG).await;
         let model = comfy::offer(&inn, &comfy.address, &workflow()).await;
@@ -377,6 +377,43 @@ async fn hanging_up_stops_and_deletes_a_job_at_comfyui() {
         cleaned(&comfy).await;
         // The next one need not wait for that.
         assert_eq!(send(&inn, user, &model).await.status(), 200);
+    }
+}
+
+#[tokio::test]
+async fn a_job_that_stops_late_is_deleted_later() {
+    let inn = inn(false).await;
+    let user = &user(&inn).await;
+    let comfy = comfy::start(Mood::Loading, PNG).await;
+    let model = comfy::offer(&inn, &comfy.address, &workflow()).await;
+    let response = send(&inn, user, &model).await;
+    while comfy.is_clean() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    drop(response);
+    // Only we move the clock: it stands still while a thread is busy.
+    tokio::time::pause();
+    let mut clean = Vec::new();
+    for _ in 0..90 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        let real = || std::thread::sleep(Duration::from_millis(10));
+        tokio::task::spawn_blocking(real).await.unwrap();
+        clean.push(comfy.is_clean());
+    }
+    assert!(!clean[65] && clean[85], "{clean:?}");
+}
+
+#[tokio::test]
+async fn a_comfyui_that_does_not_know_our_jobs_is_refused() {
+    let inn = inn(false).await;
+    let refused = Err(RelayErrorCode::TooOld);
+    for (mood, sent) in [(Mood::Old, 0), (Mood::Renames, 1)] {
+        let user = &user(&inn).await;
+        let comfy = comfy::start(mood, PNG).await;
+        let model = comfy::offer(&inn, &comfy.address, &workflow()).await;
+        assert_eq!(make(&inn, user, &model).await, refused);
+        cleaned(&comfy).await;
+        assert_eq!(comfy.bodies().len(), sent);
     }
 }
 

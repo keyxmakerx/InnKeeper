@@ -286,23 +286,37 @@ test("a picture comes from the user's own ComfyUI, which keeps nothing of it", a
   expect(sent.prompt["7"]!.inputs.text).toMatch(/^A lamp\n.*adult/);
   expect(sent.prompt["5"]!.inputs).toEqual({ width: 1216, height: 832 });
 
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  const pass = async (seconds: number) => {
+    for (let second = 0; second < seconds; second++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      // Its requests are real and take a moment.
+      await new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
+    }
+  };
+  comfy.version = "0.3.56";
+  comfy.seen.length = 0;
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["too_old", null]);
+  expect(comfy.seen).toEqual([]);
+  comfy.version = "0.4.0";
+  comfy.rename = () => crypto.randomUUID();
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["too_old", null]);
+  await pass(5);
+  await cleaned();
+  comfy.rename = (id) => id;
+
   comfy.mood = "breaks";
   expect(await problem(makePicture(target, lamp, readers))).toEqual(["bad_picture", null]);
   await cleaned();
 
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  for (const mood of ["hangs", "late", "lost"] as const) {
+  for (const mood of ["hangs", "late", "loads", "lost"] as const) {
     comfy.mood = mood;
     const stop = new AbortController();
     const waiting = makePicture(target, lamp, readers, { signal: stop.signal }).catch(String);
     await vi.waitFor(() => expect(comfy.running ?? comfy.waiting).toBeDefined());
     stop.abort("stopped");
     expect(await waiting).toBe("stopped");
-    for (let second = 0; second < 40; second++) {
-      await vi.advanceTimersByTimeAsync(1_000);
-      // Its requests are real and take a moment.
-      await new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
-    }
+    await pass(90);
     await cleaned();
   }
 });

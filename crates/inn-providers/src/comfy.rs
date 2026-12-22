@@ -7,7 +7,8 @@
 use std::collections::BTreeSet;
 
 use inn_protocol::{
-    OpenPlace, Picture, PictureSetup, Place, Private, ProviderKind, Workflow, WorkflowParts,
+    OpenPlace, Picture, PictureSetup, Place, Private, ProviderKind, RelayErrorCode, Workflow,
+    WorkflowParts,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -16,6 +17,7 @@ use uuid::Uuid;
 use crate::{
     Caller, HttpCall, Method, Service,
     decide::depth,
+    models::models_call,
     pictures::{Words, is_picture, size},
 };
 
@@ -329,8 +331,28 @@ impl ComfyJob {
         }
     }
 
+    /// Comes before everything else. Its answer is for [`check_version`].
+    pub fn version(&self) -> HttpCall {
+        models_call(&self.service, self.caller)
+    }
+
     pub fn start(&self) -> HttpCall {
         self.post("/api/prompt", self.body.clone())
+    }
+
+    /// Takes the answer to `start`. `false` if the job got another id than ours.
+    /// `stop` and `forget` then name that one, and there is no picture.
+    pub fn started(&mut self, answer: &[u8]) -> bool {
+        #[derive(Deserialize)]
+        struct Started {
+            prompt_id: Uuid,
+        }
+        let Ok(Started { prompt_id }) = serde_json::from_slice(answer) else {
+            return false;
+        };
+        let ours = prompt_id == self.chance.job;
+        self.chance.job = prompt_id;
+        ours
     }
 
     /// Takes the job from the waiting list, or stops it if it runs. Without the
@@ -410,12 +432,46 @@ impl ComfyJob {
     }
 }
 
+/// Reads the answer to [`ComfyJob::version`]. Before 0.3.45, ComfyUI makes up its own
+/// ids for jobs, so ours deletes nothing. Before 0.3.57 it stops whatever runs, perhaps
+/// for somebody else.
+pub fn check_version(answer: &[u8]) -> Result<(), RelayErrorCode> {
+    let answer: Value = serde_json::from_slice(answer).unwrap_or_default();
+    let system = answer["system"].as_object();
+    let system = system.ok_or(RelayErrorCode::ServiceFailed)?;
+    let version = system.get("comfyui_version").and_then(Value::as_str);
+    let mut parts = version.unwrap_or_default().split('.');
+    let mut next = || parts.next().and_then(|part| part.parse::<u32>().ok());
+    // The last part can hold more than a number, as in "0.4.0rc1".
+    let known = next().zip(next()).map(|(a, b)| (a, b, next().unwrap_or(0)));
+    if known.is_some_and(|version| version >= (0, 3, 57)) {
+        Ok(())
+    } else {
+        Err(RelayErrorCode::TooOld)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use inn_protocol::PictureShape;
 
     use super::*;
     use crate::service::service;
+
+    #[test]
+    fn a_version_that_mixes_up_jobs_is_refused() {
+        let check =
+            |system: Value| check_version(json!({ "system": system }).to_string().as_bytes());
+        for good in ["0.3.57", "0.3.60", "0.49.0", "0.4.0rc1", "1.0"] {
+            assert_eq!(check(json!({ "comfyui_version": good })), Ok(()), "{good}");
+        }
+        for old in ["0.3.56", "0.3.40", "0.2.99", "", "new"] {
+            let checked = check(json!({ "comfyui_version": old }));
+            assert_eq!(checked, Err(RelayErrorCode::TooOld), "{old}");
+        }
+        assert_eq!(check(json!({ "os": "posix" })), Err(RelayErrorCode::TooOld));
+        assert_eq!(check_version(b"<html>"), Err(RelayErrorCode::ServiceFailed));
+    }
 
     /// Stable Diffusion as ComfyUI's own example has it, with a second branch
     /// that saves.

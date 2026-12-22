@@ -70,7 +70,7 @@ export const PRESETS = [
     kind: "comfyui",
     base_url: "",
     about:
-      "Anyone who can reach ComfyUI can read its list of jobs, so let only this server reach it. InnKeeper deletes each job when it is done. If this server stops in the middle of one, that entry stays until ComfyUI restarts.",
+      "Anyone who can reach ComfyUI can read its list of jobs, so let only this server reach it. InnKeeper deletes each job when it is done. An entry stays until ComfyUI restarts if this server stops in the middle of a picture, or cannot reach ComfyUI for an hour after it.",
   },
   {
     value: "other",
@@ -120,6 +120,7 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   no_tools: "It answered with an error.",
   keeps_record:
     "It writes down what it is asked for. Start it with --no-prompt-history, then ask again.",
+  too_old: "It is too old to delete its jobs again. Update ComfyUI to 0.3.57 or newer, then ask again.",
   service_failed: "It answered with something else than a list of models. Check the address.",
 };
 

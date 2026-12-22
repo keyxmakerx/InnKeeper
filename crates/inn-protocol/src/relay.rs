@@ -244,6 +244,9 @@ pub enum RelayErrorCode {
     /// This picture program writes descriptions to its disk, and its owner can
     /// switch that off. Nothing was sent.
     KeepsRecord,
+    /// This ComfyUI cannot delete one job by its id, so the description would stay.
+    /// Nothing was sent, unless it gave its version wrongly.
+    TooOld,
     ServiceFailed,
 }
 

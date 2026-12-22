@@ -10,10 +10,13 @@ export class FakeComfy {
   running: string | undefined;
   /**
    * "late" begins when it is told to stop, and "lost" then closes the socket. Both
-   * first end a step of three seconds.
+   * first end a step of three seconds. "loads" takes 70 seconds.
    */
-  mood: "works" | "breaks" | "hangs" | "late" | "lost" = "works";
+  mood: "works" | "breaks" | "hangs" | "late" | "loads" | "lost" = "works";
   waiting: string | undefined;
+  version = "0.3.57";
+  /** What it calls a job. */
+  rename = (id: string) => id;
   private socket: Duplex | undefined;
 
   constructor(
@@ -42,17 +45,23 @@ export class FakeComfy {
 
   /** The body of the answer, or nothing for a path it does not know. */
   answer(path: string, text: string): string | undefined {
-    if (path === "/api/system_stats") return '{"system":{"os":"posix"},"devices":[]}';
+    if (path === "/api/system_stats") {
+      return JSON.stringify({ system: { comfyui_version: this.version } });
+    }
     const names = ["prompt", "queue", "interrupt", "history", "free"].map((name) => `/api/${name}`);
     if (!names.includes(path)) return undefined;
     const body = JSON.parse(text) as Record<string, unknown>;
     this.seen.push([path, body]);
-    if (path === "/api/prompt") this.run(body as { prompt_id: string });
+    if (path === "/api/prompt") {
+      const id = this.rename(body.prompt_id as string);
+      this.run({ ...body, prompt_id: id });
+      return JSON.stringify({ prompt_id: id });
+    }
     if (path === "/api/queue" && this.waiting) this.begin(this.waiting);
     if (path === "/api/interrupt" && body.prompt_id === this.running) {
       if (this.mood === "lost") this.socket?.destroy();
       if (this.mood === "hangs") this.end();
-      else setTimeout(() => this.end(), 3_000);
+      else setTimeout(() => this.end(), this.mood === "loads" ? 70_000 : 3_000);
     }
     if (path === "/api/history") for (const id of body.delete as string[]) this.history.delete(id);
     return "{}";
@@ -68,7 +77,7 @@ export class FakeComfy {
     if (this.mood === "late") return void (this.waiting = body.prompt_id);
     this.begin(body.prompt_id);
     this.send(2, Buffer.concat([Buffer.from([0, 0, 0, 1, 0, 0, 0, 2]), this.picture, Buffer.from("preview")]));
-    if (this.mood === "hangs" || this.mood === "lost") return;
+    if (["hangs", "loads", "lost"].includes(this.mood)) return;
     if (this.mood === "breaks") this.say("execution_error", { prompt_id: this.running, body });
     else {
       this.executing("9");

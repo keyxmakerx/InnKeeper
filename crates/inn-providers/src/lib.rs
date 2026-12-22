@@ -20,7 +20,7 @@ mod settings;
 mod tools;
 
 pub use choices::{choices_fit, read_choices};
-pub use comfy::{Chance, ComfyJob, Heard, read_workflow, workflow_writes};
+pub use comfy::{Chance, ComfyJob, Heard, check_version, read_workflow, workflow_writes};
 pub use decide::{Decisions, decide_call, decision_fits, read_decisions};
 pub use failure::failure;
 pub use models::{ModelInfo, models_call, parse_models};

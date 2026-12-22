@@ -9,7 +9,9 @@ use axum::{
 };
 use futures_util::StreamExt;
 use inn_protocol::{ErrorCode, Picture, PictureSetup, RelayErrorCode};
-use inn_providers::{Caller, Chance, ComfyJob, Heard, HttpCall, Service, failure, workflow_writes};
+use inn_providers::{
+    Caller, Chance, ComfyJob, Heard, HttpCall, Service, check_version, failure, workflow_writes,
+};
 use reqwest::Upgraded;
 use tokio::{
     sync::OwnedSemaphorePermit,
@@ -36,8 +38,14 @@ const MAX_BYTES: usize = 64 * 1024 * 1024;
 const STOPPING: Duration = Duration::from_secs(60);
 /// For a job that has not begun, and may just do so.
 const BEGINNING: Duration = Duration::from_secs(2);
-/// Between two attempts, when the job may or may not be over.
-const AGAIN: Duration = Duration::from_secs(15);
+/// Between further attempts, when nobody saw the job end. The last is after an hour.
+const LATER: [Duration; 5] = [
+    Duration::from_secs(15),
+    Duration::from_secs(45),
+    Duration::from_mins(4),
+    Duration::from_mins(10),
+    Duration::from_mins(45),
+];
 const TIDYING: Duration = Duration::from_secs(10);
 
 const FAILED: RelayErrorCode = RelayErrorCode::ServiceFailed;
@@ -93,17 +101,17 @@ impl Job {
         if self.writes {
             return Err(RelayErrorCode::KeepsRecord);
         }
+        let version = self.relay.prepare(self.job.version()).send().await;
+        check_version(&answered(version).await?)?;
         // Before the job, or the picture could come while nobody listens.
         self.socket = Some(self.connect().await?);
         self.known = true;
-        let answer = self.relay.prepare(self.job.start()).send().await;
-        let answer = answer.map_err(|error| stream::send_failure(&error))?;
-        let status = answer.status();
-        if !status.is_success() {
-            let body = stream::read_up_to(answer, stream::MAX_ERROR_BYTES).await;
-            return Err(stream::code_of(&failure(status.as_u16(), &body)));
-        }
+        let started = self.relay.prepare(self.job.start()).send().await;
+        let started = answered(started).await?;
         *charged = true;
+        if !self.job.started(&started) {
+            return Err(RelayErrorCode::TooOld);
+        }
         let mut made = None;
         let mut place = None;
         while !self.over {
@@ -180,40 +188,61 @@ impl Job {
         }
         if !self.over {
             let stop = self.job.stop();
-            self.send_all(stop).await;
+            self.relay.send_all(stop).await;
             // It enters the history only when it is over. That it has begun can
             // become known in here, and then it gets longer.
             let start = Instant::now();
             while !self.over {
                 let patience = if self.began { STOPPING } else { BEGINNING };
-                let Some(left) = patience.checked_sub(start.elapsed()) else {
-                    break;
-                };
+                let left = patience.saturating_sub(start.elapsed());
                 match timeout(left, self.next()).await {
                     Ok(Some(Message::Text(text))) => drop(self.hear(&text)),
-                    Ok(Some(_)) | Err(_) => {}
-                    // The socket is gone, so nobody says whether it has begun or
-                    // when it is over.
-                    Ok(None) => {
-                        self.began = true;
-                        sleep(BEGINNING).await;
-                        let forget = self.job.forget();
-                        self.send_all(forget).await;
-                        sleep(AGAIN).await;
-                    }
+                    Ok(Some(_)) => {}
+                    // The socket is gone, or the time is up.
+                    _ => break,
                 }
             }
         }
         let forget = self.job.forget();
-        self.send_all(forget).await;
+        if self.relay.send_all(forget).await && self.over {
+            return;
+        }
+        // It may still run, such as while it loads a model, or could not be reached.
+        let calls = [self.job.stop(), self.job.forget()].concat();
+        let relay = self.relay.clone();
+        // With the socket and the description.
+        drop(self);
+        for pause in LATER {
+            sleep(pause).await;
+            relay.send_all(calls.clone()).await;
+        }
     }
+}
 
-    async fn send_all(&mut self, calls: Vec<HttpCall>) {
+async fn answered(
+    answer: Result<reqwest::Response, reqwest::Error>,
+) -> Result<Vec<u8>, RelayErrorCode> {
+    let answer = answer.map_err(|error| stream::send_failure(&error))?;
+    let status = answer.status();
+    let body = stream::read_up_to(answer, stream::MAX_ERROR_BYTES).await;
+    if status.is_success() {
+        Ok(body)
+    } else {
+        Err(stream::code_of(&failure(status.as_u16(), &body)))
+    }
+}
+
+impl Relay {
+    /// Whether all of them worked.
+    async fn send_all(&self, calls: Vec<HttpCall>) -> bool {
+        let mut worked = true;
         for call in calls {
-            let sent = timeout(TIDYING, self.relay.prepare(call).send()).await;
+            let sent = timeout(TIDYING, self.prepare(call).send()).await;
             if !matches!(sent, Ok(Ok(answer)) if answer.status().is_success()) {
                 tracing::warn!("a picture service did not delete a job");
+                worked = false;
             }
         }
+        worked
     }
 }

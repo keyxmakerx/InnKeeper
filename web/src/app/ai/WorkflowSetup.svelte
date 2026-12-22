@@ -132,7 +132,8 @@
     InnKeeper leaves out nodes at the end that save the picture, and deletes each job from
     ComfyUI’s list. Whoever runs ComfyUI can still look while it works.
     {#if !shared}
-      If you close this page in the middle of a picture, its entry can stay until ComfyUI restarts.
+      Its entry can stay until ComfyUI restarts if you close this page in the middle of a picture,
+      or if this page cannot reach ComfyUI afterwards.
     {/if}
   </Notice>
 {/if}

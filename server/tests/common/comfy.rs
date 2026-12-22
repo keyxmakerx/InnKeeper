@@ -34,6 +34,14 @@ pub enum Mood {
     Busy,
     /// Has begun when it is told to stop, and first ends a step of three seconds.
     Late,
+    /// Runs, takes as long to stop, and does not answer before that.
+    Unanswered,
+    /// Loads a model, and stops only after 70 seconds.
+    Loading,
+    /// A version that stops other people's jobs.
+    Old,
+    /// Gives a job another id, whatever version it claims to be.
+    Renames,
     Refuses,
 }
 
@@ -82,6 +90,7 @@ pub async fn start(mood: Mood, picture: &[u8]) -> Comfy {
     };
     let router = Router::new()
         .route("/ws", get(socket))
+        .route("/api/system_stats", get(version))
         .route("/api/prompt", post(prompt))
         .route("/api/queue", post(queue))
         .route("/api/interrupt", post(interrupt))
@@ -115,8 +124,26 @@ fn text(kind: &str, data: Value) -> Message {
     Message::Text(json!({ "type": kind, "data": data }).to_string().into())
 }
 
+async fn version(State(comfy): State<Comfy>) -> Json<Value> {
+    let old = comfy.mood == Mood::Old;
+    let version = if old { "0.3.56" } else { "0.3.57" };
+    Json(json!({ "system": { "comfyui_version": version } }))
+}
+
 async fn prompt(State(comfy): State<Comfy>, Json(body): Json<Value>) -> Response {
-    let id = body["prompt_id"].as_str().unwrap().to_owned();
+    let answer = begin(&comfy, &body);
+    if comfy.mood == Mood::Unanswered {
+        std::future::pending::<()>().await;
+    }
+    answer
+}
+
+fn begin(comfy: &Comfy, body: &Value) -> Response {
+    let mut id = body["prompt_id"].as_str().unwrap().to_owned();
+    if comfy.mood == Mood::Renames {
+        id = uuid::Uuid::new_v4().to_string();
+    }
+    let answer = Json(json!({ "prompt_id": id }));
     let client = body["client_id"].as_str().unwrap().to_owned();
     let output = body["prompt"].as_object().unwrap().iter();
     let output = output
@@ -133,7 +160,7 @@ async fn prompt(State(comfy): State<Comfy>, Json(body): Json<Value>) -> Response
     lists.jobs.push((id.clone(), client.clone()));
     if matches!(comfy.mood, Mood::Busy | Mood::Late) {
         lists.waiting.insert(id);
-        return Json(json!({})).into_response();
+        return answer.into_response();
     }
     lists.running.insert(id.clone());
     let socket = lists.sockets[&client].clone();
@@ -147,7 +174,9 @@ async fn prompt(State(comfy): State<Comfy>, Json(body): Json<Value>) -> Response
     send(file(1, b"\xff\xd8\xff a preview"));
     send(file(2, b"\x89PNG\r\n\x1a\n a preview"));
     match comfy.mood {
-        Mood::Hangs => return Json(json!({})).into_response(),
+        Mood::Hangs | Mood::Unanswered | Mood::Loading | Mood::Renames => {
+            return answer.into_response();
+        }
         Mood::Breaks => send(text(
             "execution_error",
             json!({ "prompt_id": id, "current_inputs": body }),
@@ -160,7 +189,7 @@ async fn prompt(State(comfy): State<Comfy>, Json(body): Json<Value>) -> Response
     }
     drop(lists);
     comfy.end(&id);
-    Json(json!({})).into_response()
+    answer.into_response()
 }
 
 impl Comfy {
@@ -209,15 +238,16 @@ async fn history(State(comfy): State<Comfy>, Json(body): Json<Value>) {
 async fn interrupt(State(comfy): State<Comfy>, Json(body): Json<Value>) {
     match body["prompt_id"].as_str() {
         Some(id) => {
-            if comfy.mood == Mood::Late {
-                let (comfy, id) = (comfy.clone(), id.to_owned());
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                    comfy.end(&id);
-                });
-            } else {
-                comfy.end(id);
-            }
+            let step = match comfy.mood {
+                Mood::Late | Mood::Unanswered => 3,
+                Mood::Loading => 70,
+                _ => return comfy.end(id),
+            };
+            let (comfy, id) = (comfy.clone(), id.to_owned());
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(step)).await;
+                comfy.end(&id);
+            });
         }
         None => comfy.lists.lock().unwrap().careless += 1,
     }
