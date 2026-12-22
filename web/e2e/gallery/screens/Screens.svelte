@@ -7,8 +7,10 @@
   import { showTheme } from "../../../src/ui/theme";
   import Toasts from "../../../src/ui/Toasts.svelte";
   import Assistant from "./Assistant.svelte";
+  import Book from "./Book.svelte";
   import Browse from "./Browse.svelte";
   import Clash from "./Clash.svelte";
+  import Clothes from "./Clothes.svelte";
   import { faces, items as things, lantern } from "./data";
   import Item from "./Item.svelte";
   import Paint from "./Paint.svelte";
@@ -41,8 +43,10 @@
     { id: "security", title: "Security", about: "Everything that opens your stories, and where you are signed in.", at: "settings", src: things[12]!.src! },
     { id: "conflict", title: "Changed in two places", about: "When your phone and computer disagree.", at: "stories", src: faces.wren.src, tall: true },
     { id: "sent", title: "What will be sent", about: "Everything an AI is told for one reply, and what stays out.", at: "stories", src: lantern.src },
+    { id: "ledger", title: "The Ledger, with outfits and numbers", about: "Open someone, then “Outfits” under Clothing. Or add a line that holds a number.", at: "stories", src: faces.wren.src, tall: true },
+    { id: "clothes", title: "Clothes on a character’s page", about: "Outfits by name, and how someone begins a new story.", at: "people", src: faces.wren.src, tall: true },
   ];
-  const simple: Record<string, Component> = { library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent };
+  const simple: Record<string, Component> = { library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes };
 
   const read = () => decodeURIComponent(location.hash.slice(1)) || "list";
   let page = $state(read());

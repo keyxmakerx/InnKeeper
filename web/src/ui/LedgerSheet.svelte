@@ -1,14 +1,16 @@
 <script lang="ts">
   import Button from "./Button.svelte";
   import Icon from "./Icon.svelte";
-  import { count, type Garment, type LedgerLine, type LedgerPage, longestName, longestValue, mostLines, wornStates } from "./ledger";
+  import { cleanWords, count, highestNumber, type LedgerLine, type LedgerPage, longestName, longestValue, mostLines, type Outfit } from "./ledger";
   import LedgerRow from "./LedgerRow.svelte";
   import NumberField from "./NumberField.svelte";
+  import Outfits from "./Outfits.svelte";
   import Portrait from "./Portrait.svelte";
   import Segments from "./Segments.svelte";
   import Switch from "./Switch.svelte";
   import TextField from "./TextField.svelte";
   import { voiceClass } from "./theme";
+  import WornPieces from "./WornPieces.svelte";
 
   type Props = {
     page: LedgerPage;
@@ -17,41 +19,38 @@
     onremove: (line: LedgerLine) => void;
     /** Lets the AI write a removed line again. */
     onallow: (name: string) => void;
+    /** Saves what they wear under a name, among `outfits` of the page. */
+    onoutfit?: (outfit: Outfit) => void;
+    /** What a new story begins with, on the character's own page, which has the name and face already. */
+    begins?: boolean;
   };
 
-  let { page, onchange, onremove, onallow }: Props = $props();
+  let { page, onchange, onremove, onallow, onoutfit, begins = false }: Props = $props();
   let open = $state<string>();
   let list = $state<HTMLElement>();
   let adding = $state("");
+  let kind = $state<"words" | "number">("words");
+  let now = $state(50);
+  let most = $state(50);
+  let dressing = $state(false);
   const named = $derived(page.who.id === "you" ? "you" : page.who.name);
   const onlyThey = $derived(`Only ${named} and the narrator know`);
   // Nobody in the newest message could have seen what is written about somebody away.
   const unseen = $derived(page.seen ? { secret: true } : {});
-  const states = wornStates.map((value) => ({ value: value as string, label: value[0]!.toUpperCase() + value.slice(1) }));
-  const known = (state: string) => wornStates.some((one) => one === state);
-
   const toggle = (id: string) => (open = open === id ? undefined : id);
-  const clean = (typed: string, most: number) => typed.replace(/\s+/g, " ").trim().slice(0, most);
-  function piece(line: LedgerLine & { pieces: Garment[] }, id: string, part: Partial<Garment>) {
-    onchange({ ...line, pieces: line.pieces.map((one) => (one.id === id ? { ...one, ...part, fresh: undefined } : one)) });
-  }
   function start(id: string) {
     open = id;
     requestAnimationFrame(() => list?.querySelector<HTMLInputElement>(".in:not([hidden]) input")?.focus());
   }
   function add(event: SubmitEvent) {
     event.preventDefault();
-    const name = clean(adding, longestName);
+    const name = cleanWords(adding, longestName);
     if (!name) return;
     const id = crypto.randomUUID();
-    onchange({ id, name, text: "", ...unseen });
+    onchange({ id, name, ...(kind === "number" ? { now, most } : { text: "" }), ...unseen });
     adding = "";
-    start(id);
-  }
-  function addPiece(line: LedgerLine & { pieces: Garment[] }) {
-    const id = crypto.randomUUID();
-    onchange({ ...line, pieces: [...line.pieces, { id, name: "", state: "worn", ...unseen }] });
-    start(id);
+    if (kind === "words") start(id);
+    [kind, now, most] = ["words", 50, 50];
   }
 </script>
 
@@ -76,7 +75,8 @@
 {/snippet}
 
 <!-- One person's page. Every line can be corrected where it stands. -->
-<article class={[voiceClass(page.who.accent ?? "gray"), { away: page.seen }]} aria-labelledby="ledger-name">
+<article class={[voiceClass(page.who.accent ?? "gray"), { away: page.seen }]} aria-labelledby={begins ? undefined : "ledger-name"} aria-label={begins ? `How ${named} begins a story` : undefined}>
+  {#if !begins}
   <header>
     <Portrait name={page.who.name} src={page.who.src} accent={page.who.accent} />
     <div>
@@ -84,6 +84,7 @@
       <p class="place"><Icon name="place" size={15} />{page.place}{#if page.seen}, last seen {page.seen}{/if}</p>
     </div>
   </header>
+  {/if}
   {#if page.seen}<p class="still">Not here now, so nothing on this page changes until they are back.</p>{/if}
 
   <ul bind:this={list}>
@@ -110,54 +111,41 @@
             label={line.name}
             value={line.text}
             maxlength={longestValue}
-            onchange={(event) => onchange({ ...line, text: clean(event.currentTarget.value, longestValue), fresh: undefined, was: undefined })}
+            onchange={(event) => onchange({ ...line, text: cleanWords(event.currentTarget.value, longestValue), fresh: undefined, was: undefined })}
           />
         {:else if "now" in line}
           <p class="set">
             Now <NumberField label="{line.name} now" min={0} max={line.most} value={line.now} onchange={(now) => onchange({ ...line, now, fresh: undefined, was: undefined })} />
-            of <NumberField label="Most {line.name.toLowerCase()}" max={9999} value={line.most} onchange={(most) => onchange({ ...line, most, now: Math.min(line.now, most) })} />
+            of <NumberField label="Most {line.name.toLowerCase()}" max={highestNumber} value={line.most} onchange={(most) => onchange({ ...line, most, now: Math.min(line.now, most) })} />
           </p>
         {/if}
         {@render care(line)}
       </LedgerRow>
       {#if "pieces" in line}
-        {#each line.pieces as one (one.id)}
-          <LedgerRow piece name={one.name || "New piece"} open={open === one.id} ontoggle={() => toggle(one.id)} fresh={one.fresh} secret={one.secret ? onlyThey : undefined}>
-            {#snippet value()}<span class={["state", { plain: one.state === "worn", off: one.state === "off" }]}>{one.state}</span>{/snippet}
-            <Segments label="How {one.name || "it"} is" options={states} value={one.state} onchange={(state) => piece(line, one.id, { state })} />
-            <TextField
-              label="Or in your own words"
-              value={known(one.state) ? "" : one.state}
-              placeholder="such as soaked, or half laced"
-              maxlength={longestName}
-              onchange={(event) => {
-                const state = clean(event.currentTarget.value, longestName);
-                if (state) piece(line, one.id, { state });
-              }}
-            />
-            <TextField
-              label="What it is"
-              value={one.name}
-              maxlength={longestName}
-              onchange={(event) => piece(line, one.id, { name: clean(event.currentTarget.value, longestName) })}
-            />
-            {@render secrecy(one, (secret) => piece(line, one.id, { secret }))}
-            <div>
-              <Button small icon="remove" onclick={() => onchange({ ...line, pieces: line.pieces.filter(({ id }) => id !== one.id) })}>
-                Remove {one.name.toLowerCase() || "this piece"}
-              </Button>
-            </div>
-          </LedgerRow>
-        {/each}
-        <li class="more"><Button small icon="add" onclick={() => addPiece(line)}>Add a piece</Button></li>
+        <WornPieces bind:open pieces={line.pieces} {onlyThey} unseen={!!page.seen} onchange={(pieces) => onchange({ ...line, pieces })}>
+          {#snippet more()}
+            {#if onoutfit}<Button small aria-expanded={dressing} onclick={() => (dressing = !dressing)}>Outfits</Button>{/if}
+          {/snippet}
+        </WornPieces>
+        {#if dressing && onoutfit}
+          <li><Outfits {named} outfits={page.outfits ?? []} worn={line.pieces} onsave={onoutfit} onwear={(pieces) => onchange({ ...line, fresh: undefined, pieces: pieces.map((one) => ({ ...one, ...unseen })) })} /></li>
+        {/if}
       {/if}
     {/each}
   </ul>
 
   {#if page.lines.length < mostLines}
     <form onsubmit={add}>
-      <TextField label="Add a line" bind:value={adding} placeholder="such as Carries" maxlength={longestName} />
+      <TextField label="Add a line" bind:value={adding} placeholder={kind === "number" ? "such as Health" : "such as Carries"} maxlength={longestName} />
       <Button type="submit">Add</Button>
+      <div class="kind"><Segments label="What it holds" options={[{ value: "words", label: "Words" }, { value: "number", label: "A number" }]} bind:value={kind} /></div>
+      {#if kind === "number"}
+        <p class="set begin">
+          Begins at <NumberField label="It begins at" min={0} max={most} value={now} onchange={(next) => (now = next)} />
+          of <NumberField label="The most it can be" max={highestNumber} value={most} onchange={(next) => { if (now === most || now > next) now = next; most = next; }} />
+        </p>
+        <p class="begin">The AI says how much is lost or gained, and InnKeeper does the sum.</p>
+      {/if}
     </form>
   {:else}<p>This page is full. Remove a line to add another.</p>{/if}
   {#if page.removed?.length}
@@ -212,25 +200,6 @@
   .count {
     color: var(--mut);
   }
-  .state {
-    display: inline-block;
-    padding: 1px 9px;
-    border: 1.5px solid var(--voice);
-    border-radius: 3px;
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .state.plain {
-    padding-inline: 0;
-    border-color: transparent;
-    color: var(--mut);
-    font-weight: 400;
-  }
-  .state.off {
-    border-color: var(--edge);
-    border-style: dashed;
-    color: var(--mut);
-  }
   .number {
     font-weight: 600;
   }
@@ -252,12 +221,13 @@
   .set {
     color: var(--ink);
   }
-  .more {
-    padding: 8px 0 10px 117px;
-    border-bottom: 1px solid var(--line);
+  .kind,
+  .begin {
+    flex-basis: 100%;
   }
   form {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
     gap: 8px;
   }
@@ -272,9 +242,6 @@
     text-underline-offset: 3px;
   }
   @media (max-width: 640px) {
-    .more {
-      padding-left: 105px;
-    }
     .removed button {
       min-height: 44px;
     }

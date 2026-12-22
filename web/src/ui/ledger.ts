@@ -2,6 +2,8 @@ import type { Speaker } from "./cast";
 
 /** Something someone wears. The state is one of `wornStates` or the person's own words. */
 export type Garment = { id: string; name: string; state: string; secret?: boolean; fresh?: Fresh };
+/** Clothes under a name. They belong to the character, not to one story. */
+export type Outfit = { id: string; name: string; pieces: Garment[] };
 export type Fresh = "new" | "changed";
 
 /** One line of a page: words, pieces of clothing, or a number with a most. */
@@ -30,12 +32,16 @@ export type LedgerPage = {
   lines: LedgerLine[];
   /** Names of lines the person removed, which do not come back by themselves. */
   removed?: string[];
+  outfits?: Outfit[];
 };
 
 export const wornStates = ["worn", "open", "torn", "off"] as const;
 export const mostLines = 12;
 export const longestName = 30;
 export const longestValue = 120;
+export const highestNumber = 9999;
+
+export const cleanWords = (typed: string, most: number) => typed.replace(/\s+/g, " ").trim().slice(0, most);
 
 export const isFresh = (page: LedgerPage) =>
   page.lines.some((line) => line.fresh || ("pieces" in line && line.pieces.some(({ fresh }) => fresh)));
@@ -51,4 +57,10 @@ export function count(pieces: readonly Garment[]): string {
   if (!pieces.length) return "nothing";
   const off = pieces.filter(({ state }) => state === "off").length;
   return `${pieces.length} ${pieces.length === 1 ? "piece" : "pieces"}${off ? `, ${off} off` : ""}`;
+}
+
+/** "Green dress, linen apron, boots (off)", for an outfit in a list. */
+export function wears(pieces: readonly Garment[]): string {
+  const words = pieces.filter(({ name }) => name).map(({ name, state }) => (state === "worn" ? name : `${name} (${state})`));
+  return words.map((word, at) => (at ? word.replace(/^\p{Lu}(?=\p{Ll})/u, (first) => first.toLowerCase()) : word)).join(", ");
 }
