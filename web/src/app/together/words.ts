@@ -45,7 +45,10 @@ const calls: Partial<Record<ApiError["code"], string>> = {
 
 /** What joining means, for whoever invites and whoever is invited. */
 export const ADMIN =
-  "Whoever runs this server sees that this story is shared, who is in it, how big it is and when. They can’t open it.";
+  "Whoever runs this server sees that this story is shared, who is in it, how big it is and when. They can’t open it. If somebody in it reports a message to them, they can read that message.";
+
+/** After the host has asked for another AI service away from the story itself. */
+export const ASKED = "The others are asked while you have the story open.";
 
 /** "Ana, Tom and Una". */
 export const listed = (names: readonly string[]): string =>

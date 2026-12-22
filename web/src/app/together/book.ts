@@ -56,7 +56,7 @@ export interface HostBook extends Seat {
   /** Waits until everybody has said yes. */
   wants_explicit: boolean;
   /** What the others were told about each AI service, for when it cannot be asked. */
-  described: { service: ServiceRef; name: string; local: boolean }[];
+  described: { service: ServiceRef; /** In the shared story. */ id: string; name: string; local: boolean }[];
   /** The characters wait until everybody who is here has written. */
   everyone_first: boolean;
   /** AI services that the host picked and that not everybody has agreed to. */

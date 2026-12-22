@@ -371,9 +371,11 @@ export class Playing {
     this.begin(new Stretch(null, this.newest), aside);
   }
 
-  /** Lets the characters talk among themselves until the scene comes to rest. */
-  talk(): void {
-    this.begin(new Stretch(this.story.saved?.talk.limit ?? null, this.newest));
+  /** Lets the characters talk among themselves until the scene comes to rest, or after
+   * `most` replies. */
+  talk(most = Infinity): void {
+    const limit = this.story.saved?.talk.limit;
+    this.begin(new Stretch(limit === undefined ? null : Math.min(limit, most), this.newest));
   }
 
   /** Makes someone the next to speak, once, or takes that back. */

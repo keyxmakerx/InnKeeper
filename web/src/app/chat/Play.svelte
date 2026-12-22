@@ -29,6 +29,7 @@
   import { NAME } from "../assistant/name";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
+  import type { Asks } from "../together/gate";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
@@ -64,6 +65,8 @@
     waits: () => boolean;
     /** Whom they have met. */
     met: () => readonly string[];
+    /** What asks an AI, once everybody has agreed to it. */
+    asks: Asks;
     /** Called while the screen is being made, with what plays the story. */
     onopen: (playing: Playing) => void;
   };
@@ -82,7 +85,7 @@
         fallback: () => models.default,
         tuningOf: (model) => models.tuningOf(model),
         waits: () => others?.waits() ?? false,
-        ...(others && { met: () => others.met() }),
+        ...(others && { met: () => others.met(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
   const { story, ledger, memory } = playing;
@@ -712,6 +715,7 @@
     {models}
     {pictures}
     message={picturing}
+    asks={others?.asks}
     onclose={() => (pictured = undefined)}
   />
 {/if}

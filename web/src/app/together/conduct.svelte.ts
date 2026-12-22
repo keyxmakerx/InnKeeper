@@ -4,6 +4,9 @@ import { isPerson, speakerId } from "../chat/story.svelte";
 import type { HostRoom } from "./room.svelte";
 import type { Wish } from "./table.svelte";
 
+/** The host pays for what another player asks for. */
+const MOST_TALK = 10;
+
 /**
  * Plays the host's story for everybody in it: when the characters answer somebody
  * else, and what the others may ask for. It only ever presses the same buttons as
@@ -105,7 +108,7 @@ export class Conductor {
     if (wish === "stop") return void playing.stop();
     if (playing.paused || playing.covered) return;
     this.done = playing.story.branch.at(-1)?.id;
-    if (wish === "talk") return playing.talk();
+    if (wish === "talk") return playing.talk(MOST_TALK);
     if ("nudge" in wish) {
       const known = nudges.find(({ nudge }) => nudge === wish.nudge);
       if (!known) return;

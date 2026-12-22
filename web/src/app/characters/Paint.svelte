@@ -30,6 +30,8 @@
   import { sessionEnded } from "../account";
   import { AiError, explain, isLocal, makePicture, pictureWords, type Readers, sameService } from "../ai";
   import type { Choice, Models } from "../ai/mine.svelte";
+  import { toast } from "../../ui/toasts.svelte";
+  import { ASKED } from "../together/words";
   import { address } from "../shell/address";
   import { NotAPicture, redraw } from "./pictures.svelte";
   import { namingOf } from "./story/values";
@@ -46,11 +48,15 @@
     /** Saves the picture that was picked. Rejects if it could not. */
     onkeep: (picture: Uint8Array) => Promise<void>;
     onclose: () => void;
+    /** Others are in the story too. Then `onallow` only asks them. */
+    isShared?: boolean;
+    /** Looks again who may read, right before something goes out. */
+    onlook?: () => Promise<void>;
     /** Which AI writes the description, and a way to change it. */
     writes: Snippet;
   };
 
-  let { subject, models, readers, inStory, onallow, onkeep, onclose, writes }: Props = $props();
+  let { subject, models, readers, inStory, onallow, onkeep, onclose, isShared = false, onlook, writes }: Props = $props();
 
   let open = $state(true);
   let text = $state("");
@@ -113,10 +119,17 @@
       problem = "Write what the picture shows first.";
       return;
     }
-    // The button said so.
-    if (!known) onallow(painter.ref.service);
     const stop = new AbortController();
     painting = stop;
+    await onlook?.();
+    if (stop.signal.aborted) return;
+    // The button said so.
+    if (!known) onallow(painter.ref.service);
+    if (!known) {
+      painting = undefined;
+      toast(ASKED);
+      return;
+    }
     const shape = subject.shape === "arch" ? "tall" : "wide";
     try {
       const blob = await makePicture(target, { description: text, shape, intimate: false }, readers, {
@@ -220,7 +233,12 @@
         {#await pictureWords(false) then words}
           <p class="mut added"><Icon name="lock" size={16} /><span>Always added: “{words}”</span></p>
         {/await}
-        {#if !known}
+        {#if !known && isShared}
+          <Notice title="The others have to agree first">
+            {painter.service} may not read anything of this story yet. Everybody in it is asked, and once all have
+            said yes, it can paint here.
+          </Notice>
+        {:else if !known}
           <Notice title="New for {inStory ? 'this story' : 'this page'}">
             {painter.service} may not read anything {inStory ? "of this story" : "here"} yet. It is told
             only what is written above. From then on it counts as one that may read
@@ -247,7 +265,7 @@
     <Button onclick={() => (open = false)}>Close</Button>
     {#if painter && (!shown || painting)}
       <Button look="main" icon="picture" busy={!!painting} onclick={() => paint()}>
-        {known ? "Paint it with" : "Allow and paint with"} {painter.service}
+        {known ? `Paint it with ${painter.service}` : isShared ? "Ask the others" : `Allow and paint with ${painter.service}`}
       </Button>
     {/if}
   {/snippet}

@@ -13,6 +13,7 @@ import { type Marked, marked } from "../characters/drafted";
 import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
+import { ask, type Describe, missingFor } from "./agreed.svelte";
 import { Album, type Draw, drawAnew, isNoPicture, shownIn, withPictureId } from "./album";
 import type { Bookmark, HostBook, Known, Person } from "./book";
 import { agreedFrom } from "./desk";
@@ -37,7 +38,7 @@ export interface HostOptions {
   book: Bookmark<HostBook>;
   shared: Shared;
   /** What the others are told about an AI service. */
-  describe: (service: ServiceRef) => Omit<ServiceShown, "id"> | undefined;
+  describe: Describe;
   /** Whether this window is the one that plays. Another one changes nothing for the others. */
   plays: () => boolean;
   draw?: Draw;
@@ -70,7 +71,7 @@ export class HostStore implements StoryStore {
   private readonly data: Data;
   private readonly book: Bookmark<HostBook>;
   private readonly shared: Shared;
-  private readonly describe: HostOptions["describe"];
+  private readonly describe: Describe;
   private readonly plays: () => boolean;
   private readonly unsubscribe: (() => void)[];
   /** The host's own messages, kept up to date. */
@@ -254,16 +255,11 @@ export class HostStore implements StoryStore {
   // Which AI services read the story
 
   /** Those of them that everybody in the story has said yes to. */
-  private async agreed(services: readonly ServiceRef[]): Promise<ServiceRef[]> {
-    const shown = await Promise.all(services.map((one) => this.show(one)));
+  async agreed(services: readonly ServiceRef[]): Promise<ServiceRef[]> {
+    await Promise.all(services.map((one) => this.show(one)));
     // Another window may have let somebody in who has agreed to less.
     await this.book.read();
-    return services.filter((_, n) => this.missing(shown[n]!).length === 0);
-  }
-
-  /** Who has not said yes to exactly this. Under another name it is asked for anew. */
-  private missing(service: ServiceShown): Person[] {
-    return this.book.now.people.filter(({ gone, agreed }) => !gone && !agreed.services.some((one) => isSame(one, service)));
+    return services.filter((one) => missingFor(this.book.now, one, this.describe).length === 0);
   }
 
   async show(service: ServiceRef): Promise<ServiceShown> {
@@ -273,7 +269,7 @@ export class HostStore implements StoryStore {
     if (now && (now.name !== known?.name || now.local !== known.local)) {
       await this.book.change((book) => {
         const others = book.described.filter((one) => !sameService(one.service, service));
-        return { ...book, described: [...others, { service, ...now }] };
+        return { ...book, described: [...others, { service, id, ...now }] };
       });
     }
     // Without a connection it is still the one that everybody said yes to.
@@ -283,10 +279,7 @@ export class HostStore implements StoryStore {
 
   /** Asks everybody whether these may read the story. */
   async want(services: readonly ServiceRef[]): Promise<void> {
-    await this.book.change((now) => {
-      const fresh = services.filter((one) => !now.wanted.some((other) => sameService(one, other)));
-      return fresh.length > 0 ? { ...now, wanted: [...now.wanted, ...fresh] } : now;
-    });
+    await ask(this.book, services);
     this.kick();
   }
 
@@ -339,7 +332,7 @@ export class HostStore implements StoryStore {
     return Promise.all(
       this.book.now.wanted.map(async (service) => {
         const shown = await this.show(service);
-        return { service, shown, missing: this.missing(shown).map(({ name }) => name) };
+        return { service, shown, missing: missingFor(this.book.now, service, this.describe).map(({ name }) => name) };
       }),
     );
   }

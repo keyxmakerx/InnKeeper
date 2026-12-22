@@ -11,6 +11,8 @@ import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "../library/api";
 import { explain as explainLibrary } from "../library/words";
 import type { Screen } from "../shell/address";
+import { describe } from "../together/services";
+import { ASKED } from "../together/words";
 import { Desk, type Found, type Link, type Question, TOOLS } from "./desk";
 import { type Draft, Drafts } from "./drafts.svelte";
 import { shorten, sizeOf, spoken } from "./history";
@@ -140,7 +142,7 @@ export class Talk {
 
   constructor(private readonly options: TalkOptions) {
     const { data } = options;
-    this.things = new Things(data);
+    this.things = new Things(data, (service) => describe(options.models, service));
     this.published = new Published(data, options.library);
     this.drafts = new Drafts(data);
     this.desk = this.newDesk();
@@ -228,6 +230,7 @@ export class Talk {
     const ref = await desk.handOver(thing.id, readerOf(choice.target)).finally(() => (this.busy = false));
     if (desk !== this.desk || this.closed) return;
     if (!ref) return void (this.problem = "It is not there any more.");
+    if (ref === "waits") return void (this.problem = `Everybody in this story has to agree first. ${ASKED}`);
     this.said = this.said.map((one) => ({
       ...one,
       found: one.found.map((it) => (it.thing.id === thing.id ? { ...it, keptBack: false } : it)),

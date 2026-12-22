@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import IconButton from "../../ui/IconButton.svelte";
+  import { decide, makePicture, stream } from "../ai";
   import Play from "../chat/Play.svelte";
   import type { Playing } from "../chat/playing.svelte";
   import type { Data } from "../data";
   import { Company } from "./company.svelte";
   import { Conductor } from "./conduct.svelte";
+  import { gate } from "./gate";
   import NowLine from "./NowLine.svelte";
   import type { HostRoom } from "./room.svelte";
   import WhoPlays from "./WhoPlays.svelte";
@@ -45,6 +47,7 @@
     playedBy,
     waits: () => conductor?.waits ?? true,
     met: () => room.store.known,
+    asks: gate(room.store, { stream, decide, makePicture }),
     onopen: (playing: Playing) => (conductor = new Conductor(room, playing)),
   }}
 />

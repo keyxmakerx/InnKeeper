@@ -3,11 +3,14 @@ import { resolve } from "node:path";
 import { flushSync } from "svelte";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { initSync } from "../../wasm/inn_wasm";
+import { decide, makePicture, type Readers } from "../ai";
 import { Playing } from "../chat/playing.svelte";
 import { Story } from "../chat/story.svelte";
 import type { Answer } from "../chat/testing";
 import type { Data } from "../data";
 import { Conductor } from "./conduct.svelte";
+import type { HostBook } from "./book";
+import { gate } from "./gate";
 import type { HostRoom } from "./room.svelte";
 import { HostTable, PlayerTable } from "./table.svelte";
 import { openInn } from "./testing";
@@ -32,7 +35,7 @@ async function sit(answers: Answer[] = []) {
   const toms = new PlayerTable(tom.shared, tom.server, tom.store, tom.book);
   void toms.follow();
   let conductor!: Conductor;
-  const playing = new Playing({ ...inn.options, data: store as unknown as Data, waits: () => conductor.waits, met: () => store.known });
+  const playing = new Playing({ ...inn.options, data: store as unknown as Data, waits: () => conductor.waits, met: () => store.known, ...gate(store, { stream: inn.options.stream!, decide, makePicture }) });
   const room = { role: "host", server: server.as("host"), shared, desk, store, book, table, close: () => {} } satisfies HostRoom;
   const stop = $effect.root(() => void (conductor = new Conductor(room, playing)));
   open.push(() => {
@@ -165,3 +168,37 @@ test("somebody who begins to write is heard before the next of the characters", 
   toms.stopTyping();
   await vi.waitFor(() => expect(inn.asked).toHaveLength(2), { timeout: 9000 });
 }, 20_000);
+
+test("“Let them talk” ends sooner if somebody else asked for it", async () => {
+  const words = ["amber", "birch", "cellar", "dusk", "ember", "frost", "gable", "hearth", "iron", "jug", "kettle", "ladle", "moss", "nail", "oak"];
+  const answers = words.map((word, at) => `“${word} and ${word}, I say, the ${words.at(-at - 1)} too.” [Next: ${at % 2 ? "Marta Quill" : "Osric Vane"}]`);
+  const { inn, toms, playing } = await sit(answers);
+  await playing.story.save([], (now) => ({ ...now, talk: { ...now.talk, limit: 30, pause: 0 } }));
+  await vi.waitFor(() => expect(toms.waiting).toBeUndefined());
+  await toms.wish("talk");
+  await vi.waitFor(() => expect(playing.ended).toMatchObject({ why: "number", talk: true }), { timeout: 15_000 });
+  expect(inn.asked).toHaveLength(10);
+}, 20_000);
+
+test("nothing goes to an AI once somebody is in who has not agreed, also before this window hears of it", async () => {
+  const { inn, playing } = await sit();
+  const { readers } = playing.story.saved!;
+  const seen: Readers[] = [];
+  const spy = async function* (_target: unknown, _chat: unknown, given: Readers) {
+    seen.push(given);
+  };
+  const { stream } = gate(inn.store, { stream: spy as never, decide, makePicture });
+  const send = async () => {
+    for await (const _ of stream({} as never, {} as never, readers));
+  };
+  await send();
+  // As another window saves it. The news of it is late.
+  const { items } = inn.data as unknown as { items: Map<string, { content: HostBook }> };
+  const item = items.get(inn.book.id)!;
+  const [tom] = item.content.people;
+  const other = { ...tom!, player: crypto.randomUUID(), agreed: { services: [], explicit: false } };
+  items.set(inn.book.id, { ...item, content: { ...item.content, people: [tom!, other] } });
+  await send();
+  expect(seen).toEqual([readers, []]);
+  expect(readers).toHaveLength(1);
+});

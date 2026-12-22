@@ -67,6 +67,8 @@ export const person = (name: string, part: Partial<Piece> = {}): Piece => ({
 export const modelsOf = (choices: Choice[]): Models =>
   ({
     choices,
+    services: [],
+    offered: [],
     default: choices[0]?.ref ?? null,
     find: (ref: ModelRef) => choices.find((one) => JSON.stringify(one.ref) === JSON.stringify(ref)),
   }) as unknown as Models;
