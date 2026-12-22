@@ -9,6 +9,7 @@ export type Screen =
   | { name: "begin"; scene: string }
   | { name: "play"; story: string }
   | { name: "write"; story: string }
+  | { name: "collection" }
   | { name: "services" }
   | { name: "settings" }
   | { name: "security" }
@@ -19,6 +20,7 @@ export const address = {
   begin: (scene: string) => `#/begin/${scene}`,
   play: (story: string) => `#/story/${story}`,
   write: (story: string) => `#/story/${story}/write`,
+  collection: "#/collection",
   services: "#/services",
   settings: "#/settings",
   security: "#/settings/security",
@@ -28,6 +30,7 @@ const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export function screenAt(hash: string): Screen {
   if (hash === "" || hash === "#" || hash === address.start) return { name: "start" };
+  if (hash === address.collection) return { name: "collection" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };
   if (hash === address.security) return { name: "security" };

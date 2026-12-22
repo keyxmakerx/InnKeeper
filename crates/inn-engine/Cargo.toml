@@ -15,6 +15,7 @@ inn-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs = { version = "12", features = ["no-serde-warnings", "serde-json-impl", "uuid-impl"] }
+unicode-normalization = "0.1"
 uuid.workspace = true
 
 [lints]

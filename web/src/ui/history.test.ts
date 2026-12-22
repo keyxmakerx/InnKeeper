@@ -27,6 +27,15 @@ test("typing in one place is one step, until something else happens", () => {
   expect([history.undo(), history.undo(), history.undo()]).toEqual(["3", "2", "1"]);
 });
 
+test("a change from elsewhere goes into every step", () => {
+  const history = new History<string>();
+  history.add("a", "1");
+  history.add("b", "2");
+  history.rewrite((before) => `${before}!`);
+  expect(history.at).toBe("b");
+  expect([history.undo(), history.undo()]).toEqual(["2!", "1!"]);
+});
+
 test("the oldest steps are let go", () => {
   const history = new History<number>();
   for (let i = 0; i < 150; i++) history.add("n", i);

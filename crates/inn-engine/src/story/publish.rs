@@ -38,6 +38,17 @@ impl Numbers {
         }
     }
 
+    /// The number that was given to this id, if any.
+    pub(super) fn known(&self, id: Uuid) -> Option<u16> {
+        self.given.get(&id).copied()
+    }
+
+    /// The id that this number was given to.
+    pub(super) fn id(&self, number: u16) -> Option<Uuid> {
+        let mut given = self.given.iter();
+        given.find_map(|(id, known)| (*known == number).then_some(*id))
+    }
+
     fn of(&mut self, id: Uuid) -> Result<u16, PublishError> {
         if let Some(number) = self.given.get(&id) {
             return Ok(*number);

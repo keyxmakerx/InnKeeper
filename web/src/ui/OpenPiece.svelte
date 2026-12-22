@@ -17,6 +17,8 @@
     onown?: () => void;
     onname: (name: string) => void;
     online: (line: string) => void;
+    /** Who may be told that line. */
+    linereaders?: string;
     ondone: () => void;
     /** Beside the name, for an `UndoButton`. */
     undo?: Snippet;
@@ -33,11 +35,13 @@
     onown,
     onname,
     online,
+    linereaders,
     ondone,
     undo,
     children,
     side,
   }: Props = $props();
+  const id = $props.id();
 </script>
 
 <!-- One thing, unfolded where it stands. It saves by itself. -->
@@ -64,7 +68,9 @@
         placeholder="Say what it is in one line"
         value={item.line ?? ""}
         oninput={(event) => online(event.currentTarget.value)}
+        aria-describedby={linereaders && `${id}-readers`}
       />
+      {#if linereaders}<p class="readers" id="{id}-readers">{linereaders}</p>{/if}
       <div class="notes">
         {#if item.kind}<KindBadge {...item.kind} accent={item.accent} />{/if}
         <SavedNote {waiting} />
@@ -133,6 +139,11 @@
   .line {
     margin-top: 2px;
     color: var(--mut);
+  }
+  .readers {
+    margin: 2px 0 0;
+    color: var(--mut);
+    font-size: 13px;
   }
   .notes {
     display: flex;

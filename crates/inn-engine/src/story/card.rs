@@ -4,7 +4,9 @@ use inn_protocol::{
     Book, BuiltInKind, Importance, KindRef, LedgerStart, Opening, Piece, Private, PromptPlace,
     Reader, STORY_LIMITS, Section, Usage, Voice, Wordiness,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::book::{ImportedBook, adopt, for_others, read_book, shareable, write_book};
@@ -12,13 +14,16 @@ use super::kept::{Carried, EXTENSION, Field, Kept, same, take_text, to_map};
 use super::renew_ids;
 use crate::Card;
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ImportedCharacter {
     pub piece: Piece,
     /// The lorebook that came inside the card. The character's voice names it.
     pub book: Option<ImportedBook>,
 }
 
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ExportedCard {
     pub card: Card,
     /// Sections that only InnKeeper will find in the file. The screen says so.
