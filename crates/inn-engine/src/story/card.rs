@@ -307,9 +307,14 @@ fn write_card(piece: &Piece) -> (Card, Vec<Uuid>) {
         write_note(&mut card, &kept.write(Field::Note, sections, ""), depth);
     }
 
-    // The translations of notes that stay out stay out too.
+    // Translations go along only with the notes that they translate. No section
+    // shows them, so without those notes nobody would know of them.
     let notes = kept.whole.get(&Field::CreatorNotes);
-    if notes.is_some_and(|id| piece.sections.iter().all(|section| section.id != *id)) {
+    if !piece
+        .sections
+        .iter()
+        .any(|section| Some(&section.id) == notes)
+    {
         card.other.remove("creator_notes_multilingual");
     }
 
@@ -557,6 +562,14 @@ mod tests {
         assert!(card.other.contains_key("creator_notes_multilingual"));
         let exported = export(&import(&card)).card;
         assert!(!exported.other.contains_key("creator_notes_multilingual"));
+        let mut only_translated = card.clone();
+        only_translated.creator_notes.clear();
+        let exported_too = export_all(&import(&only_translated)).card;
+        assert!(
+            !exported_too
+                .other
+                .contains_key("creator_notes_multilingual")
+        );
         // Nor do they come back through another round.
         let again = export(&import(&exported));
         assert!(again.card == exported && again.left_out.is_empty());
