@@ -1,4 +1,6 @@
+import { castOf, EngineError, metIn, sharedMessages, sharedStory, takeMessage, takePersona } from "../../engine";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
+import type { Ids } from "../../engine/types/Ids";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -6,11 +8,12 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { TogetherState } from "../../protocol/TogetherState";
 import { sameService } from "../ai/stream";
 import { withMeanwhile } from "../chat/personas";
-import { isDeleted, isPerson, reworded } from "../chat/story.svelte";
+import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import type { Bookmark, HostBook, Person } from "./book";
-import type { Agreed, NewIds, OpenNotes, Rules, SecretNotes, ServiceShown, StoryStore, TogetherStory } from "./parts";
+import { agreedFrom } from "./desk";
+import type { CastRecord, HostMessage, NotesRecord, SecretRecord, ServiceShown, StoryRecord, StoryStore } from "./parts";
 import type { Entry, Shared, Write } from "./shared";
 import { isOldEnough } from "./words";
 
@@ -30,7 +33,6 @@ export interface HostOptions {
   data: Data;
   book: Bookmark<HostBook>;
   shared: Shared;
-  rules: Rules;
   /** What the others are told about an AI service. */
   describe: (service: ServiceRef) => Omit<ServiceShown, "id">;
   /** Whether this window is the one that plays. Another one changes nothing for the others. */
@@ -52,7 +54,6 @@ export class HostStore implements StoryStore {
   private readonly data: Data;
   private readonly book: Bookmark<HostBook>;
   private readonly shared: Shared;
-  private readonly rules: Rules;
   private readonly describe: HostOptions["describe"];
   private readonly plays: () => boolean;
   private readonly unsubscribe: (() => void)[];
@@ -65,15 +66,19 @@ export class HostStore implements StoryStore {
   private working: Promise<void> | undefined;
   private again = false;
   private closed = false;
-  /** What each thing of the host is called in the shared story, and the way back. */
+  /** What each thing of the host is called in the shared story. */
   private readonly names = new Map<string, string>();
+  /** The id that somebody else's message has in the host's records, and in the shared story. */
+  private readonly taken = new Map<string, string>();
+  private readonly given = new Map<string, string>();
+  /** What was compared with the shared story before, so that a long one is not done anew. */
+  private compared = new Map<string, { own: SavedMessage; entry: Entry | undefined; vault: string }>();
   private readonly listeners = new Set<() => void>();
 
-  constructor({ data, book, shared, rules, describe, plays }: HostOptions) {
+  constructor({ data, book, shared, describe, plays }: HostOptions) {
     this.data = data;
     this.book = book;
     this.shared = shared;
-    this.rules = rules;
     this.describe = describe;
     this.plays = plays;
     this.unsubscribe = [data.subscribe((changes) => this.heard(changes)), shared.subscribe(() => this.kick())];
@@ -195,7 +200,7 @@ export class HostStore implements StoryStore {
       if (!persona) continue;
       const { id } = persona;
       if (!next.personas.some((one) => one.id === id)) {
-        next = { ...next, personas: [...next.personas, { id, kind: "persona" }] };
+        next = { ...next, personas: [...next.personas, { id, kind: "player" }] };
       }
       const member = next.cast.find(({ piece }) => piece === id);
       if (gone && member?.place === "stage") next = withMeanwhile(next, id, "leaves");
@@ -214,11 +219,12 @@ export class HostStore implements StoryStore {
   /** Those of them that everybody in the story has said yes to. */
   private async agreed(services: readonly ServiceRef[]): Promise<ServiceRef[]> {
     const shown = await Promise.all(services.map((one) => this.show(one)));
-    return services.filter((_, n) => this.missing(shown[n]!.id).length === 0);
+    return services.filter((_, n) => this.missing(shown[n]!).length === 0);
   }
 
-  private missing(service: string): Person[] {
-    return this.book.now.people.filter(({ gone, agreed }) => !gone && !agreed.services.includes(service));
+  /** Who has not said yes to exactly this. Under another name it is asked for anew. */
+  private missing(service: ServiceShown): Person[] {
+    return this.book.now.people.filter(({ gone, agreed }) => !gone && !agreed.services.some((one) => isSame(one, service)));
   }
 
   async show(service: ServiceRef): Promise<ServiceShown> {
@@ -249,7 +255,7 @@ export class HostStore implements StoryStore {
     return Promise.all(
       this.book.now.wanted.map(async (service) => {
         const shown = await this.show(service);
-        return { service, shown, missing: this.missing(shown.id).map(({ name }) => name) };
+        return { service, shown, missing: this.missing(shown).map(({ name }) => name) };
       }),
     );
   }
@@ -353,25 +359,34 @@ export class HostStore implements StoryStore {
     }
   }
 
-  /** What the others bring: their persona, and what they have agreed to. */
+  /** What the others bring: their persona, and what they have said yes to. */
   private async takePeople(): Promise<void> {
-    for (const entry of this.shared.all("persona")) {
-      const person = this.book.now.people.find(({ player }) => player === entry.author);
-      if (!person || person.gone || entry.state !== "open" || entry.only !== entry.author) continue;
-      // One persona for each. Their next one is a new version of the same record.
-      if (person.persona && person.persona.id !== entry.id) continue;
-      let persona: Piece;
-      let agreed: Agreed;
-      try {
-        ({ persona, agreed } = this.rules.takeBrought(entry.content, entry.id));
-      } catch {
-        continue;
+    const { explicit, wants_explicit } = this.book.now;
+    for (const person of this.book.now.people) {
+      if (person.gone) continue;
+      const newest = (kind: "persona" | "yes") =>
+        this.shared.all(kind).findLast(({ state, only, author }) => state === "open" && only === person.player && author === person.player);
+      let next = person;
+      const brought = newest("persona");
+      if (brought) {
+        try {
+          const persona = takePersona(brought.content, await ownFor(this.shared.seat.story, person.player), explicit || wants_explicit);
+          next = { ...next, persona };
+        } catch (error) {
+          // Not old enough, or something that is no persona. What was there before stays.
+          if (!(error instanceof EngineError)) throw error;
+        }
       }
-      if (!person.persona && (await this.data.get(entry.id))) continue;
-      const { explicit, wants_explicit } = this.book.now;
-      const fits = !(explicit || wants_explicit) || (agreed.explicit && isOldEnough(persona));
-      const next = { ...person, agreed: fits ? agreed : { ...agreed, explicit: false }, persona: fits ? persona : person.persona };
-      if (JSON.stringify(next) === JSON.stringify(person)) continue;
+      const yes = newest("yes");
+      if (yes) {
+        try {
+          next = { ...next, agreed: agreedFrom(yes.content) };
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+        }
+      }
+      if (next.persona && !isOldEnough(next.persona)) next = { ...next, agreed: { ...next.agreed, explicit: false } };
+      if (isSame(next, person)) continue;
       await this.book.change((now) => ({ ...now, people: now.people.map((one) => (one.player === next.player ? next : one)) }));
     }
   }
@@ -392,14 +407,13 @@ export class HostStore implements StoryStore {
     let { taken } = book.now;
 
     const entries = shared.messages();
-    const order = new Map(entries.map(({ id, place }) => [id, place]));
-    const placeOf = async (own: SavedMessage) => order.get(this.isFromOthers(own) ? own.id : await this.nameFor(`message/${own.id}`));
-
+    const places = new Map(entries.map(({ id, place }) => [id, place]));
     for (const entry of entries) {
-      if (entry.author === shared.me.player) continue;
+      if (entry.author === shared.player) continue;
       const person = book.now.people.find(({ player }) => player === entry.author);
       if (!person) continue;
-      const own = tree.get(entry.id);
+      const id = await this.takenAs(entry.id);
+      const own = tree.get(id);
       if (own) {
         const next = this.asChanged(own, entry, person);
         if (next) put(next);
@@ -407,32 +421,31 @@ export class HostStore implements StoryStore {
       }
       if (entry.place <= taken || entry.state !== "open" || !person.persona) continue;
       taken = entry.place;
-      let given;
-      try {
-        given = this.rules.takeMessage(entry.content);
-      } catch {
-        continue;
-      }
-      // An id that already means something here is refused.
-      if (await data.get(entry.id)) continue;
 
       // After the last one on screen that everybody has before it.
       const branch = tree.branch(newest).messages;
       let after: SavedMessage | undefined;
       let next: SavedMessage | undefined;
       for (const one of branch.toReversed()) {
-        const place = await placeOf(one);
+        const place = places.get(await this.nameOf(one));
         const isBefore = place === undefined ? !this.isAfterStart(one) : place < entry.place;
-        // What only the host has stays with what it follows.
-        const isPrivate = place === undefined && !isBefore && this.isKeptBack(one, branch);
+        // What stays with the host stays with what it follows.
+        const isPrivate = place === undefined && !isBefore && book.now.stays.includes(one.id);
         if (isBefore || isPrivate) after ??= one;
         if (isBefore) break;
         if (!isPrivate) [next, after] = [one, undefined];
       }
       const moved = next ? [...tree.versions(next)] : [];
-      put(asSaved(entry.id, after?.id ?? null, given, person.persona, story));
-      if (next) for (const one of moved) put({ ...one, after: entry.id });
-      else newest = entry.id;
+      const arrived = { id, after: after?.id ?? null, written: Date.now() };
+      const present = { known: [...new Set([story.playing, ...onStage(story)])] };
+      try {
+        put(takeMessage(entry.content, person.persona.id, person.persona.name, arrived, present));
+      } catch (error) {
+        if (!(error instanceof EngineError)) throw error;
+        continue;
+      }
+      if (next) for (const one of moved) put({ ...one, after: id });
+      else newest = id;
     }
 
     const drafts: Draft[] = [...changed.values()].map((message) => ({
@@ -458,22 +471,12 @@ export class HostStore implements StoryStore {
     if (entry.state === "removed" || (entry.state === "emptied" && person.gone)) return emptyMessage(own);
     if (entry.state !== "open") return undefined;
     try {
-      const { text } = this.rules.takeMessage(entry.content);
+      const { text } = takeMessage(entry.content, person.persona!.id, own.name, own, own.present);
       return text === own.text ? undefined : reworded(own, text);
-    } catch {
+    } catch (error) {
+      if (!(error instanceof EngineError)) throw error;
       return undefined;
     }
-  }
-
-  /** Whether a message of the host's stays with the host. */
-  private isKeptBack(message: SavedMessage, branch: readonly SavedMessage[]): boolean {
-    return this.rules.message(message, () => undefined, this.isAnswerToOthers(message, branch)) === "kept_back";
-  }
-
-  /** Whether the last person who wrote before this was somebody else than the host. */
-  private isAnswerToOthers(message: SavedMessage, branch: readonly SavedMessage[]): boolean {
-    const before = branch.slice(0, branch.indexOf(message)).findLast(({ from }) => isPerson(from));
-    return before !== undefined && this.isFromOthers(before);
   }
 
   /** Whether the others may have it at all. */
@@ -481,6 +484,21 @@ export class HostStore implements StoryStore {
     const { from } = this.book.now;
     if (from === null) return true;
     return !this.tree.branch(from).messages.some(({ id }) => id === message.id);
+  }
+
+  /** The id that somebody else's message gets here. Theirs would be known outside. */
+  private async takenAs(shared: string): Promise<string> {
+    const known = this.taken.get(shared);
+    if (known) return known;
+    const own = await ownFor(this.shared.seat.story, shared);
+    this.taken.set(shared, own);
+    this.given.set(own, shared);
+    return own;
+  }
+
+  /** What a message is called in the shared story. */
+  private async nameOf(message: SavedMessage): Promise<string> {
+    return this.isFromOthers(message) ? (this.given.get(message.id) ?? "") : this.nameFor(`message/${message.id}`);
   }
 
   private async nameFor(own: string): Promise<string> {
@@ -491,9 +509,40 @@ export class HostStore implements StoryStore {
     return name;
   }
 
+  // Passing on
+
+  /** Keeps somebody out of everything that the others get, until they speak in front
+   * of a persona or the host shows them. */
+  async hide(piece: string, hidden: boolean): Promise<void> {
+    await this.book.change((now) => ({
+      ...now,
+      hidden: hidden ? [...new Set([...now.hidden, piece])] : now.hidden.filter((one) => one !== piece),
+      met: hidden || now.met.includes(piece) ? now.met : [...now.met, piece],
+    }));
+    this.kick();
+  }
+
+  /** Whom the others know by now. Somebody who was met stays known. */
+  private async meetPeople(story: SavedRoleplay, branch: readonly SavedMessage[]): Promise<readonly string[]> {
+    const { book } = this;
+    const personas = new Set(story.personas.map(({ id }) => id));
+    const isSeen = ({ present }: SavedMessage) => present === "unknown" || present.known.some((one) => personas.has(one));
+    const fresh = [];
+    for (const one of branch) if (!this.shared.get(await this.nameOf(one)) && !book.now.stays.includes(one.id)) fresh.push(one);
+    const spoke = new Set(fresh.filter((one) => !one.hidden && !one.out_of_character && isSeen(one)).map(({ from }) => speakerId(from)));
+    const hidden = book.now.hidden.filter((one) => !spoke.has(one));
+    const met = metIn(story, branch).filter((one) => !hidden.includes(one));
+    const all = [...new Set([...book.now.met, ...met])];
+    if (all.length !== book.now.met.length || hidden.length !== book.now.hidden.length) {
+      await book.change((now) => ({ ...now, met: [...new Set([...now.met, ...met])], hidden }));
+    }
+    return all.filter((one) => !hidden.includes(one));
+  }
+
   /** What stands in the shared story and should not, or the other way round. */
   private async toWrite(): Promise<Write[]> {
-    const { book, shared, rules, tree } = this;
+    const { book, shared, tree } = this;
+    const { vault } = shared;
     const story = await this.story();
     if (!story) return [];
     await this.load();
@@ -502,127 +551,179 @@ export class HostStore implements StoryStore {
     if (!whole) return [];
     const branch = messages.filter((one) => this.isAfterStart(one));
 
-    const met = new Set([...book.now.met, ...rules.met(story, branch), ...onStage(story)]);
-    if (met.size !== book.now.met.length) await book.change((now) => ({ ...now, met: [...new Set([...now.met, ...met])] }));
-
-    const casts = new Map<string, string>();
-    const people = [...new Set([...story.personas.map(({ id }) => id), ...met])];
-    for (const own of people) casts.set(own, await this.nameFor(`cast/${own}`));
-    const ids: NewIds = (own) => casts.get(own);
+    const known = await this.meetPeople(story, branch);
+    const people = [...new Set([...story.personas.map(({ id }) => id), ...known])];
+    const cast = new Map<string, { id: string; since: number }>();
+    for (const own of people) {
+      const { place } = shared.get(await this.nameFor(`cast/${vault}/${own}`)) ?? {};
+      cast.set(own, { id: await this.nameFor(`cast/${own}`), since: place ?? Infinity });
+    }
+    /** The names that people had when a message with that place went out. What has
+     * left stays as it left, also if somebody is met later. */
+    const idsAt = (place: number): Ids =>
+      Object.fromEntries([...cast].flatMap(([own, { id, since }]) => (place === Infinity || since < place ? [[own, id]] : [])));
 
     const writes: Write[] = [];
-    const put = async (kind: Write["kind"], seed: string, content: unknown, only: string | null = null) => {
-      const known = shared.get(await this.nameFor(seed));
-      const isOld = only === null && known !== undefined && known.vault !== shared.info.vault;
-      const isSame = known?.state === (content === undefined ? "removed" : "open") && same(known.content, content);
-      // Under an old key, a message can be taken away and no longer changed.
-      if (kind === "message" && isOld && !isSame) {
-        if (content === "kept_back" && known.state === "open") writes.push({ kind, seed, only, content: undefined });
-      } else if (!isSame || (isOld && kind !== "message" && kind !== "ledger")) {
-        if (known || content !== undefined) writes.push({ kind, seed, only, content });
-      }
-    };
+    await this.putCast(story, idsAt(Infinity), people, writes);
+    await this.putMessages(story, messages, branch, idsAt, writes);
+    await this.putStory(story, messages, branch, idsAt(Infinity), writes);
+    return writes;
+  }
 
+  /** Under a new key, everything but the messages is written anew, for whoever came. */
+  private async putCast(story: SavedRoleplay, ids: Ids, people: readonly string[], writes: Write[]): Promise<void> {
+    const { shared, book } = this;
     for (const own of people) {
-      const person = this.personOf(own);
       const item = await this.get<Piece>(own);
       if (item?.state !== "open") continue;
-      const isPersona = story.personas.some(({ id }) => id === own);
-      const place = own === story.playing ? "stage" : (story.cast.find(({ piece }) => piece === own)?.place ?? "away");
-      const player = person?.player ?? (isPersona ? shared.me.player : null);
-      await put("cast", `cast/${own}`, rules.cast(item.content, ids(own)!, player, place));
+      const person = this.personOf(own);
+      const player = person?.player ?? (story.personas.some(({ id }) => id === own) ? shared.player : null);
+      let content: CastRecord;
+      try {
+        content = { cast: castOf(item.content, story, book.now.explicit, ids), player };
+      } catch (error) {
+        // Without a stated age, in a story that needs one.
+        if (!(error instanceof EngineError)) throw error;
+        continue;
+      }
+      await this.put(writes, "cast", `cast/${shared.vault}/${own}`, content);
+    }
+  }
+
+  private async putMessages(
+    story: SavedRoleplay,
+    messages: readonly SavedMessage[],
+    branch: readonly SavedMessage[],
+    idsAt: (place: number) => Ids,
+    writes: Write[],
+  ): Promise<void> {
+    const { shared, book } = this;
+    const { vault } = shared;
+    const { opened } = book.now;
+    const past = new Set(opened === null ? [] : this.tree.branch(opened).messages.map(({ id }) => id));
+
+    // Only what may be different now, by the names that count for it.
+    const compared: typeof this.compared = new Map();
+    const groups = new Map<string, { ids: Ids; some: { message: SavedMessage; entry: Entry | undefined; about: Entry | undefined }[] }>();
+    const names = new Map<string, string>();
+    for (const message of branch) names.set(message.id, await this.nameOf(message));
+    const lastSent = branch.findLastIndex(({ id }) => shared.get(names.get(id)!) !== undefined);
+    const stays = new Set(book.now.stays);
+    for (const [at, message] of branch.entries()) {
+      const name = names.get(message.id)!;
+      const entry = shared.get(name);
+      const isTheirs = this.isFromOthers(message);
+      if (!entry) {
+        // It would stand after what came later.
+        if (at < lastSent || (past.has(message.id) && message.out_of_character)) stays.add(message.id);
+        if (stays.has(message.id) || isTheirs) continue;
+      }
+      if (isTheirs && isDeleted(message)) {
+        if (entry!.state !== "removed") writes.push({ kind: "message", id: name, content: undefined });
+        continue;
+      }
+      const about = isTheirs ? shared.get(await this.nameFor(`notes/${name}`)) : entry;
+      const before = this.compared.get(message.id);
+      compared.set(message.id, { own: message, entry: about, vault });
+      if (before && before.own === message && before.entry === about && before.vault === vault) continue;
+      const ids = idsAt(about?.place ?? Infinity);
+      const key = Object.keys(ids).join();
+      const group = groups.get(key) ?? { ids, some: [] };
+      group.some.push({ message, entry, about });
+      groups.set(key, group);
     }
 
-    // What everybody reads, in order, so that new ones follow each other.
-    const shown = new Set<string>();
-    for (const message of branch) {
-      const { open, secret } = rules.notes(message, ids);
-      if (this.isFromOthers(message)) {
-        const entry = shared.get(message.id);
-        if (!entry) continue;
-        if (isDeleted(message)) {
-          if (entry.state !== "removed") writes.push({ kind: "message", id: message.id, content: undefined });
+    const made = new Map<string, { write: () => Promise<void> }>();
+    for (const { ids, some } of groups.values()) {
+      const wanted = Object.fromEntries(some.map(({ message }) => [message.id, names.get(message.id)!]));
+      const found = new Map(sharedMessages(story, messages, book.now.answers, { ...ids, ...wanted }).map((one) => [one.of, one]));
+      for (const { message, entry } of some) {
+        const one = found.get(message.id);
+        const name = wanted[message.id]!;
+        if (!one && !entry) {
+          // Decided once. It does not come in later, when somebody in it has been met.
+          stays.add(message.id);
           continue;
         }
-        shown.add(message.id);
-        await put("ledger", `notes/${message.id}`, { message: message.id, ...open } satisfies OpenNotes);
-      } else {
-        const seed = `message/${message.id}`;
-        shown.add(await this.nameFor(seed));
-        const content = rules.message(message, ids, this.isAnswerToOthers(message, branch));
-        // Nobody has to know that there is something.
-        if (content === "kept_back" && !shared.get(await this.nameFor(seed))) continue;
-        await put("message", seed, content);
-      }
-      for (const { player, persona, gone } of book.now.people) {
-        if (!persona || gone) continue;
-        const ledger = secret.find((one) => one.persona === persona.id)?.ledger ?? [];
-        const about = this.isFromOthers(message) ? message.id : await this.nameFor(`message/${message.id}`);
-        const lines = ledger.length > 0 ? ({ message: about, ledger } satisfies SecretNotes) : undefined;
-        await put("ledger", `secret/${player}/${message.id}`, lines, player);
-      }
-    }
-    const off: string[] = [];
-    for (const entry of shared.messages()) {
-      if (shown.has(entry.id) || entry.state !== "open") continue;
-      if (entry.author !== shared.me.player) off.push(entry.id);
-      else if (entry.content !== "kept_back") {
-        const isOld = entry.vault !== shared.info.vault;
-        writes.push({ kind: "message", id: entry.id, content: isOld ? undefined : "kept_back" });
+        made.set(message.id, {
+          write: async () => {
+            if (this.isFromOthers(message)) {
+              if (one) await this.put(writes, "notes", `notes/${name}`, { message: name, notes: one.notes } satisfies NotesRecord);
+            } else {
+              const content: HostMessage = one?.message ? { message: one.message, notes: one.notes } : null;
+              await this.put(writes, "message", `message/${message.id}`, content);
+            }
+            for (const { player, persona, gone } of book.now.people) {
+              if (!persona || gone) continue;
+              const ledger = one?.secrets.find((secret) => secret.persona === persona.id)?.ledger ?? [];
+              const lines = ledger.length > 0 ? ({ message: name, ledger } satisfies SecretRecord) : undefined;
+              await this.put(writes, "notes", `secret/${player}/${name}`, lines, player);
+            }
+          },
+        });
       }
     }
+    // In the order of the story, so that new ones follow each other.
+    for (const { id } of branch) await made.get(id)?.write();
+    this.compared = compared;
+    if (stays.size !== book.now.stays.length) await book.change((now) => ({ ...now, stays: [...new Set([...now.stays, ...stays])] }));
+  }
 
-    const { explicit, wants_explicit, wanted, so_far } = book.now;
-    const whole_story: TogetherStory = {
-      ...rules.story(story, ids, so_far),
+  private async putStory(
+    story: SavedRoleplay,
+    messages: readonly SavedMessage[],
+    branch: readonly SavedMessage[],
+    ids: Ids,
+    writes: Write[],
+  ): Promise<void> {
+    const { shared, book } = this;
+    const { from, so_far, explicit, wants_explicit, wanted } = book.now;
+    const shown = new Set(await Promise.all(branch.map((one) => this.nameOf(one))));
+    const off: string[] = [];
+    for (const { id, state, author, content, vault } of shared.messages()) {
+      if (shown.has(id) || state !== "open") continue;
+      if (author !== shared.player) off.push(id);
+      // Under an old key it can only be taken away.
+      else if (content !== null) writes.push({ kind: "message", id, content: vault === shared.vault ? null : undefined });
+    }
+    const after = messages.some(({ id }) => id === from) ? from : null;
+    const content: StoryRecord = {
+      story: sharedStory(story, messages, { explicit, so_far, after }, ids),
       services: await Promise.all((await this.agreed(story.readers)).map((one) => this.show(one))),
       wanted: await Promise.all(wanted.map((one) => this.show(one))),
-      explicit,
       wants_explicit,
       off,
     };
-    await put("story", "story", whole_story);
-    return writes;
+    await this.put(writes, "story", `story/${shared.vault}`, content);
+  }
+
+  private async put(writes: Write[], kind: Write["kind"], seed: string, content: unknown, only: string | null = null): Promise<void> {
+    const known = this.shared.get(await this.nameFor(seed));
+    if (!known) {
+      if (content !== undefined && content !== null) writes.push({ kind, seed, only, content });
+      return;
+    }
+    if (known.state === "removed" || (known.state === "open" && isSame(known.content, content))) return;
+    // What was locked with an old key can be taken away and no longer changed.
+    const isOld = only === null && known.vault !== this.shared.vault;
+    if (!isOld) writes.push({ kind, seed, only, content });
+    else if (content === null || content === undefined) writes.push({ kind, seed, only, content: undefined });
   }
 }
 
 const onStage = ({ cast }: SavedRoleplay): string[] =>
   cast.filter(({ place }) => place === "stage").map(({ piece }) => piece);
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const asStory = (content: unknown): SavedRoleplay => openRoleplay(JSON.stringify(content));
 const asMessage = (content: unknown): SavedMessage => openMessage(JSON.stringify(content));
 const plain = (message: SavedMessage): unknown => JSON.parse(saveMessage(message));
 
-/** What somebody else wrote, as a message of the host's story. Everything but the
- * words is decided here. */
-function asSaved(
-  id: string,
-  after: string | null,
-  { text, aside }: ReturnType<Rules["takeMessage"]>,
-  persona: Piece,
-  story: SavedRoleplay,
-): SavedMessage {
-  const present = { known: [...new Set([story.playing, ...onStage(story)])] };
-  return asMessage({
-    id,
-    after,
-    written: Date.now(),
-    from: { persona: persona.id },
-    name: persona.name,
-    text,
-    revision: 0,
-    hidden: false,
-    present,
-    stamp: null,
-    out_of_character: aside && { reader: aside === "everyone" ? "everyone" : { only: "narrator" }, standing: false },
-    events: [],
-    ledger: { read: null, changes: [] },
-    mark: null,
-    model: null,
-    ended: "complete",
-    opening: null,
-    begins_stretch: false,
-    picture: null,
-  });
+/** An id for something of somebody else's in the host's records. Always the same one,
+ * so that two devices of the host's agree. */
+async function ownFor(story: string, theirs: string): Promise<string> {
+  const named = new TextEncoder().encode(`innkeeper/together/taken/${story}/${theirs}`);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", named));
+  const hex = Array.from(hash.subarray(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 }

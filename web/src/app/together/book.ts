@@ -1,8 +1,8 @@
 import type { Piece } from "../../protocol/Piece";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { ApiError, type Data } from "../data";
-import type { Agreed, Member, Terms } from "./parts";
-import type { Seat } from "./shared";
+import type { Agreed } from "./parts";
+import type { Learned, Player, Seat } from "./shared";
 
 /** A link that the host has made. An ask that came by any other is ignored. */
 export interface OpenLink {
@@ -21,9 +21,8 @@ export interface Person {
   player: string;
   /** What they call themselves. */
   name: string;
-  /** Their public keys, and the vaults in which what they write counts. */
-  member: Member;
-  vaults: string[];
+  /** Their public keys. */
+  member: Player;
   agreed: Agreed;
   /** Under the id that it has in the host's story. None until it has arrived. */
   persona: Piece | null;
@@ -44,8 +43,17 @@ export interface HostBook extends Seat {
   wants_explicit: boolean;
   /** AI services that the host picked and that not everybody has agreed to. */
   wanted: ServiceRef[];
+  /** The newest message when the story was opened. What was said out of character
+   * until then stays, also if the rest is shared. */
+  opened: string | null;
   /** Whom of the cast the others know, by the host's ids. */
   met: string[];
+  /** Whom the host does not show yet, such as somebody behind the curtain. */
+  hidden: string[];
+  /** Messages since then that stay with the host for good. */
+  stays: string[];
+  /** Answers of the AI to the host that the host shares all the same. */
+  answers: string[];
   /** The newest message of the shared story that the host's story has taken in. */
   taken: number;
   links: OpenLink[];
@@ -61,7 +69,7 @@ export interface PlayerBook extends Seat {
   called: string;
   link: string;
   /** What the invite said. */
-  terms: Terms;
+  terms: Agreed;
   agreed: Agreed;
   persona: Piece;
 }
@@ -102,11 +110,12 @@ export class Bookmark<T extends Book = Book> {
   }
 
   /** Never goes back to an older list, whichever window saw the newer one. */
-  readonly remember = async ({ list, story_keys }: Pick<Seat, "list" | "story_keys">): Promise<void> => {
+  readonly remember = async ({ seen, story_keys }: Learned): Promise<void> => {
     await this.change((now) => {
-      const newer = !now.list || !list || list.number >= now.list.number ? list : now.list;
-      const known = new Map([...now.story_keys, ...story_keys].map((one) => [one.vault, one]));
-      return { ...now, list: newer, story_keys: [...known.values()] };
+      const isNewer = !now.seen || (seen !== null && seen.number >= now.seen.number);
+      const known = new Set(now.story_keys.map(({ vault }) => vault));
+      const keys = [...now.story_keys, ...story_keys.filter(({ vault }) => !known.has(vault))];
+      return { ...now, seen: isNewer ? seen : now.seen, story_keys: keys };
     });
   };
 }

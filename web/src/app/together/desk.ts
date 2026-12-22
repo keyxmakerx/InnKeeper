@@ -1,21 +1,17 @@
 import { ApiError, type Data } from "../data";
-import { fromBase64, toBase64, VaultError } from "../vault";
+import { fromBase64, type OpenVault, toBase64, together, VaultError } from "../vault";
 import { Bookmark, type HostBook, type OpenLink, type Person } from "./book";
-import type { Agreed, Invitation, Keys, Member, Parts, Players, StoryKey } from "./parts";
-import { decode, encode, Shared, type Write } from "./shared";
+import type { Agreed, Invitation, Server, ServiceShown } from "./parts";
+import type { Player, Shared } from "./shared";
 
-/** What somebody says who asks to be let in. */
-export interface Ask {
+/** Somebody at the door. */
+export interface Knock {
+  member: Player;
   /** What they call themselves. */
   name: string;
   agreed: Agreed;
-}
-
-/** Somebody at the door. */
-export interface Knock extends Ask {
-  player: string;
-  member: Member;
-  /** The host's own note on the link they came by. */
+  /** The link they came by, and the host's own note on it. */
+  link: string;
   label: string;
   /** Compare it with theirs, by another way than the link. */
   code: string;
@@ -24,55 +20,57 @@ export interface Knock extends Ask {
 /** How much somebody new may read. */
 export type Since = "from here on" | "from the beginning";
 
-const LONGEST_NAME = 60;
-
 export interface NewTable {
   /** The host's own story. */
   chat: string;
   /** The last message that stays with the host. None shares the whole branch. */
   from: string | null;
+  /** The newest message now. */
+  opened: string | null;
   so_far: string;
   explicit: boolean;
 }
 
+const DAY_MS = 86_400_000;
+/** As long as the server keeps a link. */
+const LINK_DAYS = 7;
+const LONGEST_NAME = 60;
+const MOST_SERVICES = 50;
+
 /** Opens one of the host's stories to others. Nothing of it is sent before the
  * first of them is in. */
-export async function openTable(data: Data, { keys, server }: Pick<Parts, "keys" | "server">, what: NewTable): Promise<Bookmark<HostBook>> {
+export async function openTable(data: Data, server: Server, own: OpenVault, what: NewTable): Promise<Bookmark<HostBook>> {
   const story = crypto.randomUUID();
-  const player = crypto.randomUUID();
-  const { keys: own, secrets } = await keys.newPlayer();
-  const me = await keys.usePlayer({ player, keys: own }, secrets);
-  const first = keys.newStoryKey();
-  const list = {
-    story,
-    host: player,
-    number: Date.now(),
-    players: [{ id: player, keys: own, vaults: [first.vault] }],
-    vaults: [{ id: first.vault, start: keys.newStart() }],
-  };
+  const { me: player, secrets } = await together.newPlayer();
+  const me = await together.Me.from(player, secrets, own);
+  const first = together.newStoryKey();
   const { explicit, ...rest } = what;
   // The keys first. Without them, a page that closes now would leave a story that nobody can open.
   const book = await Bookmark.create<HostBook>(data, {
     ...rest,
     role: "host",
     story,
-    player,
-    keys: own,
+    me: player,
     secrets,
-    host: { player, keys: own },
-    list: null,
+    host: player,
+    seen: null,
     story_keys: [first],
     explicit,
     wants_explicit: explicit,
     wanted: [],
     met: [],
+    hidden: [],
+    stays: [],
+    answers: [],
     taken: 0,
     links: [],
     people: [],
   });
-  const players = { number: list.number, blob: toBase64(await keys.sealPlayers(first, list, me)) };
+  const vault = await together.openStory(first, own);
+  const list = { number: together.nextNumber(0), closing: null, service: "", holds: explicit, players: [player] };
+  const { blob } = await together.sealPlayers(vault, me, story, list);
   try {
-    await server.start({ story, vault: first.vault, player, players });
+    await server.start({ story, vault: first.vault, player: player.player, players: { number: list.number, blob: toBase64(blob) } });
   } catch (error) {
     await data.remove(book.id);
     throw error;
@@ -85,8 +83,8 @@ export class Desk {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly keys: Keys,
-    private readonly server: Parts["server"],
+    private readonly server: Server,
+    private readonly own: OpenVault,
     private readonly book: Bookmark<HostBook>,
     private readonly shared: Shared,
   ) {}
@@ -100,11 +98,12 @@ export class Desk {
 
   // Links
 
-  /** A link for one person. Returns what comes after `#join=`. */
-  async invite(label: string, says: Invitation): Promise<OpenLink> {
-    const { story } = this.shared.seat;
-    const { link, findHash, blob } = await this.keys.sealInvite(story, this.shared.me, encode(says));
-    const { id, last_day } = await this.server.newLink({ story, find_hash: findHash, blob: toBase64(blob) });
+  /** A link for one person. `link` in it is what comes after `#join=`. */
+  async invite(label: string, about: Invitation): Promise<OpenLink> {
+    const { me, seat } = this.shared;
+    const until = Date.now() + LINK_DAYS * DAY_MS;
+    const { link, findHash, blob } = await together.sealInvite(me, { story: seat.story, until, about });
+    const { id, last_day } = await this.server.newLink({ story: seat.story, find_hash: findHash, blob: toBase64(blob) });
     const made: OpenLink = { id, link, label, last_day, state: "open" };
     await this.book.change((now) => ({ ...now, links: [...now.links, made] }));
     return made;
@@ -125,55 +124,57 @@ export class Desk {
   /** Those who wait at the door. Whoever came by a link that the host did not make,
    * or that is no longer open, is not shown. */
   async knocks(): Promise<Knock[]> {
-    const { shared, keys, book } = this;
-    const { story } = shared.seat;
+    const { me, seat } = this.shared;
     const found: Knock[] = [];
-    for (const { link: id, player, blob } of await this.server.asks(story)) {
-      const link = book.now.links.find((one) => one.id === id && one.state === "open" && one.last_day * 1000 + DAY > Date.now());
-      if (!link) continue;
+    for (const { link: id, player, blob } of await this.server.asks(seat.story)) {
+      const link = this.book.now.links.find((one) => one.id === id);
+      if (link?.state !== "open" || link.last_day * 1000 + DAY_MS < Date.now()) continue;
       try {
-        const { asker, content } = await keys.openAsk(link.link, story, shared.me, player, fromBase64(blob));
-        const { name, agreed } = askFrom(decode(content));
-        const code = await keys.code(link.link, story, shared.seat.host, asker, name);
-        found.push({ player, member: asker, name, agreed, label: link.label, code });
+        const ask = await together.openAsk(me, seat.story, link.link, fromBase64(blob));
+        const name = ask.name.trim();
+        if (ask.player.player !== player || name === "" || name.length > LONGEST_NAME) continue;
+        const agreed = agreedFrom(ask.about);
+        const code = await together.codeOf(link.link, seat.story, seat.host, ask.player, ask.name);
+        found.push({ member: ask.player, name, agreed, link: id, label: link.label, code });
       } catch (error) {
-        if (!(error instanceof VaultError || error instanceof SyntaxError || error instanceof TypeError)) throw error;
+        if (!(error instanceof VaultError || error instanceof TypeError || error instanceof DOMException)) throw error;
+        if (error instanceof VaultError && error.code === "locked") throw error;
       }
     }
     return found;
   }
 
-  async refuse(player: string): Promise<void> {
-    await this.server.refuse(this.shared.seat.story, player);
+  async refuse({ member }: Knock): Promise<void> {
+    await this.server.refuse(this.shared.seat.story, member.player);
   }
 
   /** Lets somebody in whose code is the same. Call it only once the host has said so. */
-  letIn({ player, member, name, agreed }: Knock, since: Since): Promise<void> {
+  letIn({ member, name, agreed, link }: Knock, since: Since): Promise<void> {
     return this.inTurn(async () => {
       const { shared, book, server } = this;
       const { story } = shared.seat;
+      const { player } = member;
       const { explicit, wants_explicit } = book.now;
       if ((explicit || wants_explicit) && !agreed.explicit) throw new ApiError("forbidden");
       await shared.pull();
       // Whoever comes in now must not open what was written before.
-      if (since === "from here on" && shared.messages().length > 0) await this.newKey([]);
-      const now = shared.players;
-      const vaults = since === "from here on" ? [shared.info.vault] : now.vaults.map(({ id }) => id);
-      const list = this.after({ ...now, players: [...now.players, { id: player, keys: member.keys, vaults }] });
-      const its = shared.seat.story_keys.filter(({ vault }) => vaults.includes(vault));
-      const handed = [await this.hand(member, its, list.number)];
+      const isNew = since === "from here on";
+      if (isNew && shared.messages().length > 0) await this.newKey([]);
+      const number = together.nextNumber(shared.list.number);
+      const keys = shared.seat.story_keys.filter(({ vault }) => !isNew || vault === shared.vault);
+      const handed = await Promise.all(keys.map((key) => this.hand(key, number, member)));
+      const players = await this.seal(shared.vault, { ...shared.list, number, players: [...shared.list.players, member] });
       // Before the server does it, so that no AI reads on without their yes.
-      const asked = (await server.asks(story)).find((one) => one.player === player);
-      if (!asked) throw new ApiError("not_found");
-      const person: Person = { player, name, member, vaults, agreed, persona: null, gone: false };
-      await book.change((one) => ({ ...one, people: [...one.people.filter((other) => other.player !== player), person] }));
+      const person: Person = { player, name, member, agreed, persona: null, gone: false };
+      const without = (now: HostBook) => now.people.filter((one) => one.player !== player);
+      await book.change((now) => ({ ...now, people: [...without(now), person] }));
       try {
-        await server.letIn({ story, player, players: await this.seal(list, shared.seat.story_keys), handed });
+        await server.letIn({ story, player, players, handed });
       } catch (error) {
-        await book.change((one) => ({ ...one, people: one.people.filter((other) => other.player !== player) }));
+        await book.change((now) => ({ ...now, people: without(now) }));
         throw error;
       }
-      await this.markLink(asked.link, "used");
+      await this.markLink(link, "used");
       await shared.refresh();
     });
   }
@@ -192,8 +193,6 @@ export class Desk {
     return this.inTurn(async () => {
       await this.shared.refresh();
       if (this.shared.state === "waits_for_host") await this.newKey(this.shared.info.left ?? []);
-      // It may have broken off before the last word on a key was written.
-      if (this.shared.state === "open") await this.closeAll();
     });
   }
 
@@ -204,89 +203,59 @@ export class Desk {
     });
   }
 
-  private after(players: Omit<Players, "hash">): Omit<Players, "hash"> {
-    const { story, host, players: all, vaults } = players;
-    return { story, host, number: Math.max(Date.now(), this.shared.players.number + 1), players: all, vaults };
+  private async seal(vault: string, { number, closing, holds, players }: Omit<together.PlayerList, "host" | "service">) {
+    const key = this.shared.seat.story_keys.find((one) => one.vault === vault)!;
+    const shared = await together.openStory(key, this.own);
+    // What each has agreed to stands in their own yes, because it can change without a new list.
+    const list = { number, closing, holds, players, service: "" };
+    const { blob } = await together.sealPlayers(shared, this.shared.me, this.shared.seat.story, list);
+    return { number, blob: toBase64(blob) };
   }
 
-  private async seal(list: Omit<Players, "hash">, story_keys: readonly StoryKey[]) {
-    const newest = story_keys.find(({ vault }) => vault === list.vaults.at(-1)!.id)!;
-    return { number: list.number, blob: toBase64(await this.keys.sealPlayers(newest, list, this.shared.me)) };
+  private async hand(key: together.StoryKey, number: number, to: Player) {
+    const { me, seat } = this.shared;
+    return { player: to.player, vault: key.vault, blob: toBase64(await together.handOver(me, seat.story, key, number, to)) };
   }
 
-  private async hand(to: Member, story_keys: readonly StoryKey[], number: number) {
-    const { story } = this.shared.seat;
-    const blob = toBase64(await this.keys.hand(story_keys, story, number, to, this.shared.me));
-    return { player: to.player, vault: story_keys.at(-1)!.vault, blob };
-  }
-
-  /** A new vault for everybody but `gone`, and the last word on the one before. */
+  /** A new key for everybody but `gone`, and the last word on the one before. */
   private async newKey(gone: readonly string[]): Promise<void> {
-    const { shared, keys, book, server } = this;
-    const { story, player: host } = shared.seat;
+    const { shared, book, server } = this;
+    const { story } = shared.seat;
     await shared.pull();
-    const fresh = keys.newStoryKey();
-    const now = shared.players;
-    const story_keys = [...shared.seat.story_keys, fresh];
-    const list = this.after({
-      ...now,
-      players: now.players.filter(({ id }) => !gone.includes(id)).map((one) => ({ ...one, vaults: [...one.vaults, fresh.vault] })),
-      vaults: [...now.vaults, { id: fresh.vault, start: shared.newestLink }],
-    });
+    const { parts, hash } = await shared.closeVault();
+    const fresh = together.newStoryKey();
     // Kept first, so that nothing is locked with a key that nobody has.
     await shared.keep(fresh);
-    const others = list.players.filter(({ id }) => id !== host);
-    const handed = await Promise.all(others.map(({ id, keys: its }) => this.hand({ player: id, keys: its }, [fresh], list.number)));
-    await server.newKey({ story, vault: fresh.vault, players: await this.seal(list, story_keys), handed });
-    await book.change((one) => ({ ...one, people: one.people.map((other) => withKey(other, gone, fresh.vault)) }));
+    const number = together.nextNumber(shared.list.number);
+    const players = shared.list.players.filter(({ player }) => !gone.includes(player));
+    const list = await this.seal(fresh.vault, { number, closing: hash, holds: book.now.explicit, players });
+    const others = players.filter(({ player }) => player !== shared.player);
+    const handed = await Promise.all(others.map((one) => this.hand(fresh, number, one)));
+    const closing = parts.map(({ id, blob }) => ({ id, blob: toBase64(blob) }));
+    await server.newKey({ story, vault: fresh.vault, players: list, handed, closing });
+    await book.change((now) => ({ ...now, people: now.people.map((one) => (gone.includes(one.player) ? { ...one, gone: true } : one)) }));
     await shared.refresh();
-    await this.closeAll();
-  }
-
-  /**
-   * The last word on every key that is no longer used: what was locked with it, and
-   * who wrote it. Without it, somebody who left could go on writing there together
-   * with whoever runs the server. Only those who had the key get it, so whoever
-   * comes later learns nothing of what was before.
-   */
-  private async closeAll(): Promise<void> {
-    const { shared, keys, book } = this;
-    const writes: Write[] = [];
-    for (const { id: vault } of shared.players.vaults) {
-      if (vault === shared.info.vault) continue;
-      const sealed = shared.sealedIn(vault);
-      for (const { id: only, vaults } of shared.players.players) {
-        if (!vaults.includes(vault)) continue;
-        // Those who left are known from here on, by the keys that they had.
-        const former = book.now.people.flatMap(({ gone, player, member, vaults: its }) =>
-          gone && its.includes(vault) ? [{ id: player, keys: member.keys, vaults: its.filter((one) => vaults.includes(one)) }] : [],
-        );
-        for (let part = 0; part === 0 || part * AT_ONCE < sealed.length; part++) {
-          const seed = `closing/${vault}/${only}/${part}`;
-          if (shared.get(await shared.idOf(seed))) continue;
-          const some = sealed.slice(part * AT_ONCE, (part + 1) * AT_ONCE);
-          writes.push({ kind: "closing", seed, only, content: decode(await keys.closeVault(vault, some, former)) });
-        }
-      }
-    }
-    await shared.write(writes);
   }
 }
 
-const DAY = 86_400_000;
-/** So many records of a vault are named in one closing. */
-const AT_ONCE = 4000;
+/** What a stranger says they agree to. */
+export function agreedFrom(given: unknown): Agreed {
+  const { services, explicit } = fieldsOf(given, ["services", "explicit"]);
+  if (!Array.isArray(services) || services.length > MOST_SERVICES || typeof explicit !== "boolean") throw new TypeError("Not a yes");
+  return { services: services.map(serviceFrom), explicit };
+}
 
-const withKey = (one: Person, gone: readonly string[], vault: string): Person => {
-  if (one.gone) return one;
-  return gone.includes(one.player) ? { ...one, gone: true } : { ...one, vaults: [...one.vaults, vault] };
-};
+export function serviceFrom(given: unknown): ServiceShown {
+  const { id, name, local } = fieldsOf(given, ["id", "name", "local"]);
+  if (typeof id !== "string" || typeof name !== "string" || typeof local !== "boolean") throw new TypeError("Not a service");
+  return { id, name, local };
+}
 
-function askFrom(given: unknown): Ask {
-  const { name, agreed } = given as Partial<Ask>;
-  const isFine =
-    typeof name === "string" && name.trim() !== "" && name.length <= LONGEST_NAME &&
-    typeof agreed?.explicit === "boolean" && Array.isArray(agreed.services) && agreed.services.every((one) => typeof one === "string");
-  if (!isFine) throw new TypeError("Not an ask");
-  return { name: name.trim(), agreed: { services: agreed.services, explicit: agreed.explicit } };
+/** An object with exactly these fields. */
+export function fieldsOf<K extends string>(given: unknown, names: readonly K[]): Record<K, unknown> {
+  const isObject = typeof given === "object" && given !== null && !Array.isArray(given);
+  if (!isObject || Object.keys(given).length !== names.length || !names.every((name) => Object.hasOwn(given, name))) {
+    throw new TypeError("Other fields than expected");
+  }
+  return given as Record<K, unknown>;
 }

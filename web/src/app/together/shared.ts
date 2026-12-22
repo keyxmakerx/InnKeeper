@@ -1,36 +1,27 @@
-import type { PlayerKeys } from "../../protocol/PlayerKeys";
 import type { TogetherKind } from "../../protocol/TogetherKind";
 import type { TogetherState } from "../../protocol/TogetherState";
 import { ApiError } from "../data";
-import { fromBase64, toBase64, VaultError } from "../vault";
-import type {
-  Bytes,
-  Closing,
-  Info,
-  Keys,
-  ListSeen,
-  Me,
-  Member,
-  News,
-  Place,
-  Players,
-  PlayerSecrets,
-  Server,
-  StoryKey,
-  WireRecord,
-} from "./parts";
+import { fromBase64, type OpenVault, toBase64, together, VaultError, vaultOf } from "../vault";
+import type { Info, News, Server, WireRecord, WireWrite } from "./parts";
+
+type Bytes = Uint8Array<ArrayBuffer>;
+export type Player = together.Player;
 
 /** Somebody's place in a shared story. Kept in their own records. */
 export interface Seat {
   story: string;
-  player: string;
-  keys: PlayerKeys;
-  secrets: PlayerSecrets;
-  host: Member;
+  /** Made for this story, as everything here. */
+  me: Player;
+  secrets: together.PlayerSecrets;
+  host: Player;
   /** The newest list of players that this person's browsers have trusted. */
-  list: ListSeen | null;
-  story_keys: StoryKey[];
+  seen: together.SeenList | null;
+  /** The oldest first. */
+  story_keys: together.StoryKey[];
 }
+
+/** What of it changes, and has to be kept. */
+export type Learned = Pick<Seat, "seen" | "story_keys">;
 
 /** One record of the shared story, as far as it can be read here. */
 export interface Entry {
@@ -39,7 +30,6 @@ export interface Entry {
   /** Whoever signed the first version. What the server says, if it cannot be read. */
   readonly author: string;
   readonly only: string | null;
-  readonly version: number;
   /** For messages: where it stands in the story. */
   readonly place: number;
   readonly vault: string | undefined;
@@ -61,7 +51,7 @@ export type Write = {
   kind: TogetherKind;
   /** Only this player and the host. */
   only?: string | null;
-  /** Undefined takes it away. */
+  /** Undefined takes it away for good. */
   content: unknown;
 } & (
   | { /** The id comes from it, so the same seed always writes the same record. */
@@ -73,16 +63,31 @@ export type Write = {
 interface Kept {
   wire: WireRecord;
   entry: Entry;
-  /** What the author gave as the link before it. */
-  chain?: string;
-  value?: string | null;
+  /** As it was signed. */
+  read?: together.Read;
 }
 
-const BY_PLAYERS: readonly TogetherKind[] = ["message", "persona", "wish"];
+/** One key of the story, with what was locked by it. */
+interface Chapter {
+  key: together.StoryKey;
+  vault: OpenVault;
+  /** How it ended. None for the newest, or if the server does not show it. */
+  closing?: together.Closing;
+  /** The hash that names the closing. */
+  named?: string;
+}
+
+/** A stretch of the chain that was followed before. */
+interface Followed {
+  messages: together.InOrder[];
+  link: string;
+}
+
+const ALONE: readonly TogetherKind[] = ["persona", "yes", "notes", "ledger"];
 const TRIES = 8;
 
 export const encode = (content: unknown): Bytes => new TextEncoder().encode(JSON.stringify(content));
-export const decode = (bytes: Bytes): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+const decode = (bytes: Bytes): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 
 /**
  * One shared story as this person can read it. Fetches, opens and checks what the
@@ -90,41 +95,49 @@ export const decode = (bytes: Bytes): unknown => JSON.parse(new TextDecoder("utf
  * what the records mean. Everything stays in memory.
  */
 export class Shared {
-  info: Info;
-  players!: Players;
+  /** Who plays, as the host has signed it. */
+  list!: together.PlayerList;
 
+  private table!: together.Table;
+  /** The oldest first. The last one is in use. */
+  private chapters: Chapter[] = [];
   private readonly records = new Map<string, Kept>();
-  /** In the order of the story, with the link before each. */
-  private line: { id: string; before: string; after: string }[] = [];
+  private line: readonly Entry[] = [];
   private gaps: ReadonlySet<string> = new Set();
-  /** From before this person came. */
-  private early: ReadonlySet<string> = new Set();
-  private readonly closings = new Map<string, Closing[]>();
+  private odd: ReadonlySet<string> = new Set();
+  /** For the next message. */
+  private link = "";
+  private readonly followed = new Map<string, Followed>();
+  /** The link that belongs to a message which does not open. */
+  private readonly unlinked = new Map<string, string>();
+  /** Something is missing at the very end, or a whole stretch of the past. */
+  private missing = false;
   private since = 0;
+  /** Vaults of this story that this person has no key for. */
+  private readonly strange = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(changed: ReadonlySet<string>) => void>();
   private closed = false;
 
   private constructor(
-    private readonly keys: Keys,
     private readonly server: Server,
     readonly seat: Seat,
-    readonly me: Me,
+    readonly me: together.Me,
+    private readonly own: OpenVault,
     /** Keeps the seat in the person's own records. */
-    private readonly remember: (seat: Pick<Seat, "list" | "story_keys">) => Promise<void>,
-    info: Info,
-  ) {
-    this.info = info;
-  }
+    private readonly remember: (learned: Learned) => Promise<void>,
+    public info: Info,
+  ) {}
 
+  /** `own` is the person's own vault: when it locks, this story does too. */
   static async open(
-    keys: Keys,
     server: Server,
     seat: Seat,
-    remember: (seat: Pick<Seat, "list" | "story_keys">) => Promise<void>,
+    own: OpenVault,
+    remember: (learned: Learned) => Promise<void>,
   ): Promise<Shared> {
-    const me = await keys.usePlayer({ player: seat.player, keys: seat.keys }, seat.secrets);
-    const shared = new Shared(keys, server, { ...seat }, me, remember, await infoOf(server, seat));
+    const me = await together.Me.from(seat.me, seat.secrets, own);
+    const shared = new Shared(server, { ...seat }, me, own, remember, await infoOf(server, seat.story));
     await shared.takeInfo(shared.info);
     return shared;
   }
@@ -133,6 +146,8 @@ export class Shared {
     this.closed = true;
     this.records.clear();
     this.line = [];
+    this.followed.clear();
+    this.chapters = [];
     this.listeners.clear();
   }
 
@@ -144,26 +159,37 @@ export class Shared {
 
   // Reading
 
-  get isHost(): boolean {
-    return this.me.player === this.seat.host.player;
+  /** This person's id in the story. */
+  get player(): string {
+    return this.seat.me.player;
+  }
+
+  get host(): string {
+    return this.seat.host.player;
   }
 
   get state(): TogetherState {
     return this.info.state;
   }
 
+  /** The vault in use. Whoever came last can read what was written in it. */
+  get vault(): string {
+    return this.info.vault;
+  }
+
   get(id: string): Entry | undefined {
     return this.records.get(id)?.entry;
   }
 
-  /** All of a kind but messages, in no particular order. */
+  /** All of a kind but messages, in the order they were first written. */
   all(kind: TogetherKind): Entry[] {
-    return [...this.records.values()].map(({ entry }) => entry).filter((one) => one.kind === kind);
+    const found = [...this.records.values()].map(({ entry }) => entry).filter((one) => one.kind === kind);
+    return found.sort((a, b) => a.place - b.place);
   }
 
   /** In the order that everybody sees. Without those from before this person came. */
-  messages(): Entry[] {
-    return this.line.map(({ id }) => this.records.get(id)!.entry).filter(({ id }) => !this.early.has(id));
+  messages(): readonly Entry[] {
+    return this.line;
   }
 
   /** Whether something that others have is missing right before this message. */
@@ -171,22 +197,45 @@ export class Shared {
     return this.gaps.has(id);
   }
 
-  idOf(seed: string): Promise<string> {
-    return this.keys.ownId(this.seat.story, this.me.keys, seed);
+  /** Whether something is missing that has no message after it. */
+  get isCut(): boolean {
+    return this.missing;
   }
 
-  member(player: string): Member | undefined {
-    const { host } = this.seat;
-    if (player === host.player) return host;
-    const found = this.everybody().players.find(({ id }) => id === player);
-    return found && { player, keys: found.keys };
+  /** Whether a wish was made for what is newest now. */
+  isAboutNow(id: string): boolean {
+    return this.records.get(id)?.read?.link === this.link;
+  }
+
+  /** The id that this person's record with that seed has. */
+  async idOf(seed: string): Promise<string> {
+    return (await together.ownId(this.me, seed)).id;
+  }
+
+  member(player: string): Player | undefined {
+    return this.list.players.find((one) => one.player === player);
   }
 
   // Fetching
 
   /** Fetches what is new. One after another with everything else that changes it. */
   pull(): Promise<void> {
-    return this.inTurn(() => this.fetch());
+    return this.inTurn(async () => {
+      const changed = new Set<string>();
+      await this.fetch(changed);
+      // Locked with a key that this browser has not heard of: a new one, or an old one
+      // that is not for this person.
+      const vaults = [...changed].flatMap((id) => (this.get(id)?.state === "before" ? this.get(id)!.vault! : []));
+      const isNew = vaults.some((one) => !this.strange.has(one));
+      for (const one of vaults) this.strange.add(one);
+      if (isNew) await this.renew(changed);
+      else await this.settle(changed);
+    });
+  }
+
+  /** Asks how the story stands too: its state, its players and its keys. */
+  refresh(): Promise<void> {
+    return this.inTurn(() => this.renew());
   }
 
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
@@ -198,219 +247,257 @@ export class Shared {
     return result;
   }
 
-  private async fetch(): Promise<void> {
-    const changed = new Set<string>();
-    for (;;) {
-      const page = await this.server.changes(this.seat.story, this.since);
-      await this.take(page.records, changed);
-      this.since = page.next ?? Math.max(this.since, page.latest);
-      if (page.next === null) break;
-    }
-    await this.settle(changed);
-  }
-
-  /** Asks how the story stands: its state, its players and its keys. */
-  refresh(): Promise<void> {
-    return this.inTurn(() => this.renew());
-  }
-
-  private async renew(): Promise<void> {
-    await this.takeInfo(await infoOf(this.server, this.seat));
-    const changed = new Set<string>();
+  private async renew(changed = new Set<string>()): Promise<void> {
+    await this.takeInfo(await infoOf(this.server, this.seat.story));
+    await this.fetch(changed);
+    // A new key can open what did not open before, and a new list can end what counted.
     await this.readAgain(changed);
     await this.settle(changed);
   }
 
+  private async fetch(changed: Set<string>): Promise<void> {
+    for (;;) {
+      const page = await this.server.changes(this.seat.story, this.since);
+      await this.take(page.records, changed);
+      this.since = page.next ?? Math.max(this.since, page.latest);
+      if (page.next === null) return;
+    }
+  }
+
   private async takeInfo(info: Info): Promise<void> {
-    const { seat, keys } = this;
-    if (info.story !== seat.story || info.player !== seat.player || info.host !== seat.host.player) {
-      throw new VaultError("damaged");
-    }
-    const known = new Map(seat.story_keys.map((one) => [one.vault, one]));
+    const { seat, me } = this;
+    if (info.story !== seat.story || info.player !== this.player || info.host !== this.host) throw new VaultError("damaged");
+    const story_keys = [...seat.story_keys];
     for (const { vault, blob } of info.handed) {
-      if (known.has(vault)) continue;
-      for (const key of await keys.takeKeys(fromBase64(blob), seat.story, this.me, seat.host)) known.set(key.vault, key);
+      if (story_keys.some((one) => one.vault === vault)) continue;
+      story_keys.push((await together.takeOver(me, seat.story, vault, seat.host, fromBase64(blob))).key);
     }
-    const story_keys = [...known.values()];
-    const players = await keys.openPlayers(story_keys, seat.story, info.players, seat.host, seat.list);
-    const { number, hash } = players;
-    if (seat.list?.number !== number || story_keys.length !== seat.story_keys.length) {
-      await this.remember({ list: { number, hash }, story_keys });
+    const chapters = await Promise.all(
+      story_keys.map(async (key) => {
+        const known = this.chapters.find((one) => one.key.vault === key.vault);
+        return known ?? { key, vault: await together.openStory(key, this.own) };
+      }),
+    );
+    const newest = chapters.find(({ key }) => key.vault === info.vault);
+    if (!newest) throw new VaultError("other_vault");
+    const blob = fromBase64(info.players.blob);
+    const { list, table, seen } = await together.openPlayers(newest.vault, seat.story, seat.host, blob, seat.seen ?? undefined);
+    if (seat.seen?.number !== seen.number || story_keys.length !== seat.story_keys.length) {
+      await this.remember({ seen, story_keys });
     }
-    Object.assign(seat, { list: { number, hash }, story_keys });
-    this.players = players;
+    Object.assign(seat, { seen, story_keys } satisfies Learned);
+    this.chapters = [...chapters.filter((one) => one !== newest), newest];
+    this.list = list;
+    this.table = table;
     this.info = info;
   }
 
   private async take(wires: readonly WireRecord[], changed: Set<string>): Promise<void> {
-    for (const wire of wires) {
-      const known = this.records.get(wire.id);
-      // Never back to an older one, and never to another place in the story.
-      if (known && (wire.version <= known.wire.version || wire.kind !== known.wire.kind)) continue;
-      const place = known?.wire.place ?? wire.place;
-      let next = await this.read({ ...wire, place });
-      if (next.stale) {
-        await this.takeInfo(await infoOf(this.server, this.seat));
-        next = await this.read({ ...wire, place });
+    for (const given of wires) {
+      const known = this.records.get(given.id);
+      // Never back to an older one, never to another place in the story, and nothing
+      // comes back that was taken away.
+      if (known && (given.version <= known.wire.version || given.kind !== known.wire.kind || known.entry.state === "removed")) continue;
+      const wire = { ...given, place: known?.wire.place ?? given.place };
+      let next = await this.read(wire);
+      if (next === "newer_list") {
+        await this.takeInfo(await infoOf(this.server, this.seat.story));
+        next = await this.read(wire);
       }
-      // It stays the message of whoever wrote it, also if the host removes it.
-      const isKnown = known && ["open", "removed"].includes(known.entry.state);
-      const author = isKnown ? known.entry.author : next.entry.author;
-      this.records.set(wire.id, { ...next, entry: { ...next.entry, author } });
+      const read = next === "newer_list" ? { wire, entry: entryOf(wire, "unreadable") } : next;
+      // It stays the message of whoever wrote it, also if the host takes it away.
+      const author = known?.read ? known.entry.author : read.entry.author;
+      this.records.set(wire.id, { ...read, entry: { ...read.entry, author } });
       changed.add(wire.id);
     }
   }
 
-  private async read(wire: WireRecord): Promise<Kept & { stale?: boolean }> {
-    const { id, kind, only, version, place, author } = wire;
-    const entry = (state: Entry["state"], more: Partial<Entry> = {}): Entry => ({
-      id, kind, author, only, version, place, vault: undefined, state, content: undefined, ...more,
-    });
-    if (wire.blob === null) return { wire, entry: entry("emptied") };
-    const where: Place = { story: this.seat.story, id, kind, version };
-    let vault: string | undefined;
-    try {
-      const blob = fromBase64(wire.blob);
-      if (only !== null) return { wire, entry: entry("open", await this.readForTwo(where, wire, blob)) };
-      vault = this.keys.vaultOf(blob);
-      const key = this.seat.story_keys.find((one) => one.vault === vault);
-      if (!key) {
-        // Under a key that the list names, it is not from before.
-        const isNew = vault === this.info.vault;
-        return { wire, entry: entry(isNew ? "unreadable" : "before", { vault }) };
-      }
-      if (!(await this.counts(vault, wire))) return { wire, entry: entry("unreadable", { vault }) };
-      const opened = await this.keys.open(key, where, this.everybody(), blob);
-      if (!BY_PLAYERS.includes(kind) && opened.author !== this.seat.host.player) return { wire, entry: entry("unreadable", { vault }) };
-      const its = { vault, author: opened.author };
-      const read = opened.removed ? entry("removed", its) : entry("open", { ...its, content: decode(opened.content) });
-      return { wire, entry: read, chain: opened.chain, value: opened.value, stale: opened.list > this.players.number };
-    } catch (error) {
-      if (error instanceof VaultError && error.code === "locked") throw error;
-      if (!(error instanceof VaultError || error instanceof SyntaxError || error instanceof TypeError)) throw error;
-      // Perhaps by somebody whom this browser has not heard of yet.
-      const stale = only === null && !this.players.players.some((one) => one.id === author);
-      return { wire, entry: entry("unreadable", { vault }), stale };
-    }
-  }
-
-  /** Whether a record under this key was there when the key was given up, if it was. */
-  private async counts(vault: string, wire: WireRecord): Promise<boolean> {
-    const closings = this.closings.get(vault);
-    if (!closings) return true;
-    for (const one of closings) if (await one.has(wire)) return true;
-    return false;
-  }
-
-  /** With those who are gone, so that what they wrote before can be read. */
-  private everybody(): Players {
-    const former = [...this.closings.values()].flat().flatMap((one) => one.former);
-    return { ...this.players, players: [...this.players.players, ...former] };
-  }
-
-  private async readForTwo(where: Place, { only, author }: WireRecord, blob: Bytes): Promise<Partial<Entry>> {
-    const by = this.member(author);
-    const isMine = this.isHost || only === this.me.player;
-    if (!by || !isMine || (author !== only && author !== this.seat.host.player)) throw new VaultError("damaged");
-    if (!BY_PLAYERS.includes(where.kind) && author !== this.seat.host.player) throw new VaultError("damaged");
-    const content = decode(await this.keys.openForTwo(where, this.me, by, blob));
-    return content === null ? { state: "removed" } : { content };
-  }
-
-  /** Works out what follows from all records together. */
-  private async settle(changed: Set<string>): Promise<void> {
-    await this.takeClosings(changed);
-    const messages = [...this.records.values()].filter(({ entry }) => entry.kind === "message");
-    messages.sort((a, b) => a.wire.place - b.wire.place);
-    const { vaults } = this.players;
-    // The chain goes on from one key to the next, so it begins with the first key here.
-    const start = vaults.find(({ id }) => this.seat.story_keys.some(({ vault }) => vault === id))!.start;
-    const line: typeof this.line = [];
-    const gaps = new Set<string>();
-    const early = new Set<string>();
-    /** Emptied ones before anything that opens. They may be from before this person came. */
-    let unsure: string[] = [];
-    let link = start;
-    const add = async (id: string, before: string) => {
-      const known = this.line[line.length];
-      const isSame = known?.id === id && known.before === before;
-      link = isSame ? known.after : await this.keys.nextLink(before, id);
-      line.push({ id, before, after: link });
-    };
-    for (const { entry, chain } of messages) {
-      const { id, state } = entry;
-      const isFirst = line.length === unsure.length;
-      if (isFirst && state === "before") {
-        early.add(id);
-      } else if (isFirst && state === "emptied") {
-        unsure.push(id);
-        await add(id, link);
-      } else {
-        // As many of those as fit do not belong to it.
-        while (chain !== undefined && chain !== link && unsure.length > 0 && isFirst) {
-          early.add(unsure[0]!);
-          unsure = unsure.slice(1);
-          line.length = 0;
-          link = start;
-          for (const one of unsure) await add(one, link);
-        }
-        // An old message that was taken away later, under a key that is known here.
-        if (isFirst && state === "removed" && chain !== link) {
-          early.add(id);
-          continue;
-        }
-        if (chain !== undefined && chain !== link) gaps.add(id);
-        unsure = [];
-        await add(id, chain ?? link);
-      }
-    }
-    // Nobody can say yet.
-    for (const id of unsure) early.add(id);
-    this.early = early;
-    for (const id of gaps) if (!this.gaps.has(id)) changed.add(id);
-    this.gaps = gaps;
-    this.line = line;
-    this.tell(changed);
-    changed.clear();
-  }
-
-  private async takeClosings(changed: Set<string>): Promise<void> {
-    const fresh = this.all("closing").filter(({ id, state }) => state === "open" && changed.has(id));
-    for (const { content } of fresh) {
-      const closing = this.keys.readClosing(encode(content));
-      if (closing.vault === this.info.vault) continue;
-      this.closings.set(closing.vault, [...(this.closings.get(closing.vault) ?? []), closing]);
-    }
-    if (fresh.length > 0) await this.readAgain(changed);
-  }
-
-  /** A new key or list can change what opens, and what counts. */
   private async readAgain(changed: Set<string>): Promise<void> {
+    await this.takeClosings();
     for (const { wire, entry } of [...this.records.values()]) {
       const next = await this.read(wire);
-      if (next.entry.state === entry.state) continue;
+      if (next === "newer_list" || next.entry.state === entry.state) continue;
       this.records.set(wire.id, next);
       changed.add(wire.id);
     }
   }
 
-  private tell(changed: ReadonlySet<string>): void {
+  private async read(wire: WireRecord): Promise<Kept | "newer_list"> {
+    const { id, kind, only, version } = wire;
+    if (wire.blob === null) return { wire, entry: entryOf(wire, "emptied") };
+    const { story } = this.seat;
+    let vault: string | undefined;
+    try {
+      const blob = fromBase64(wire.blob);
+      const place = { id, version };
+      let read: together.Read;
+      if (only !== null) {
+        if (!ALONE.includes(kind)) throw new VaultError("damaged");
+        read = await together.openAlone(this.me, this.table, only, kind as together.AloneKind, place, blob);
+      } else {
+        vault = vaultOf(blob);
+        const chapter = this.chapters.find((one) => one.key.vault === vault);
+        // Under the key in use, it is not from before.
+        if (!chapter) return { wire, entry: entryOf(wire, vault === this.vault ? "unreadable" : "before", { vault }) };
+        // Those are read together, once all are there.
+        if (kind === "closing") return { wire, entry: entryOf(wire, "open", { vault }) };
+        const isNewest = vault === this.vault;
+        if (!isNewest && !chapter.closing) return { wire, entry: entryOf(wire, "unreadable", { vault }) };
+        const table = isNewest ? this.table : chapter.closing!.table;
+        read = await together.openRecord(chapter.vault, table, kind as together.SharedKind, place, blob);
+        if (!isNewest && !(await chapter.closing!.holds(place, blob, read))) throw new VaultError("damaged");
+      }
+      const { author, removed, content } = read;
+      const entry = removed
+        ? entryOf(wire, "removed", { vault, author })
+        : entryOf(wire, "open", { vault, author, content: decode(content) });
+      return { wire, entry, read };
+    } catch (error) {
+      if (error instanceof VaultError && error.code === "newer_list") return "newer_list";
+      if (error instanceof VaultError && error.code === "locked") throw error;
+      // The browser throws a DOMException for text that is not base64.
+      const isExpected = error instanceof VaultError || error instanceof SyntaxError || error instanceof TypeError || error instanceof DOMException;
+      if (!isExpected) throw error;
+      return { wire, entry: entryOf(wire, "unreadable", { vault }) };
+    }
+  }
+
+  // The order of the story
+
+  /** Reads how each key ended, from the newest back. Only the list of players and the
+   * closing after it say which closing counts. Returns whether any is new. */
+  private async takeClosings(): Promise<boolean> {
+    let isNew = false;
+    const [newest, ...older] = this.chapters.toReversed();
+    const order = [newest!];
+    const sealed = this.all("closing").map(({ id, vault }) => ({ id, vault, blob: this.records.get(id)!.wire.blob }));
+    for (let named = this.list.closing; named !== null; ) {
+      let found: Chapter | undefined;
+      for (const chapter of older) {
+        if (order.includes(chapter)) continue;
+        if (chapter.named !== named) {
+          const parts = sealed.flatMap(({ id, vault, blob }) => (blob && vault === chapter.key.vault ? [{ id, blob: fromBase64(blob) }] : []));
+          if (parts.length === 0) continue;
+          try {
+            chapter.closing = await together.openClosing(chapter.vault, this.seat.story, this.seat.host, named, parts);
+            chapter.named = named;
+            isNew = true;
+          } catch (error) {
+            if (!(error instanceof VaultError) || error.code === "locked") throw error;
+            continue;
+          }
+        }
+        found = chapter;
+        break;
+      }
+      // Before that this person was not there.
+      if (!found) break;
+      order.unshift(found);
+      named = found.closing!.before;
+    }
+    this.chapters = [...older.filter((one) => !order.includes(one)), ...order];
+    return isNew;
+  }
+
+  /** Works out what follows from all records together, and tells what is different. */
+  private async settle(changed: Set<string>): Promise<void> {
+    if ([...changed].some((id) => this.get(id)?.kind === "closing") && (await this.takeClosings())) await this.readAgain(changed);
+    if (this.line.length === 0 || this.link === "" || [...changed].some((id) => this.get(id)?.kind === "message")) {
+      await this.arrange(changed);
+    }
     if (changed.size === 0) return;
-    const ids = new Set(changed);
-    for (const listener of [...this.listeners]) listener(ids);
+    for (const listener of [...this.listeners]) listener(new Set(changed));
+  }
+
+  private async arrange(changed: Set<string>): Promise<void> {
+    let rest = this.all("message");
+    const line: Entry[] = [];
+    const gaps = new Set<string>();
+    const odd = new Set<string>();
+    // A key without its closing: nothing of it can be shown.
+    const known = this.chapters.filter(({ closing, key }) => closing || key.vault === this.vault);
+    const unknown = this.chapters.filter((one) => !known.includes(one)).map(({ key }) => key.vault);
+    rest = rest.filter(({ vault }) => vault === undefined || !unknown.includes(vault));
+    let missing = unknown.length > 0;
+    for (const [at, chapter] of known.entries()) {
+      const start = await together.firstLink(this.seat.story, chapter.key.vault);
+      if (at === 0) rest = await this.withoutEarlier(rest, start);
+      const later = new Set(known.slice(at + 1).map(({ key }) => key.vault));
+      const its = chapter.closing ? await this.until(chapter.closing.link, start, rest, later) : rest;
+      rest = rest.slice(its.length);
+      const found = await this.followFrom(chapter, start, its);
+      for (const id of found.gaps) gaps.add(id);
+      for (const id of found.odd) odd.add(id);
+      // Shows before the first message under the next key, if there is one yet.
+      const next = rest[0]?.id;
+      if (found.cut && next) gaps.add(next);
+      else if (found.cut) missing = true;
+      this.link = found.link;
+      line.push(...its);
+    }
+    for (const id of [...gaps, ...odd]) if (!this.gaps.has(id) && !this.odd.has(id)) changed.add(id);
+    this.gaps = gaps;
+    this.odd = odd;
+    this.missing = missing;
+    this.line = line;
+  }
+
+  /** Without what was written before this person came. A key that is not theirs says
+   * so. What was taken away since says it by its link, and what the server emptied
+   * says nothing, so it is left out if the others fit without it. */
+  private async withoutEarlier(messages: readonly Entry[], start: string): Promise<Entry[]> {
+    let rest = messages.slice(messages.findLastIndex(({ state }) => state === "before") + 1);
+    const linkOf = ({ id }: Entry) => this.records.get(id)?.read?.link;
+    for (;;) {
+      const at = rest.findIndex(({ state }) => state !== "emptied");
+      const first = rest[at];
+      if (!first) return [];
+      const link = linkOf(first);
+      if (link === undefined) return rest;
+      for (let from = 0; from <= at; from++) {
+        let before = start;
+        for (const { id } of rest.slice(from, at)) before = await together.nextLink(before, id);
+        if (before === link) return rest.slice(from);
+      }
+      if (first.state !== "removed") return rest.slice(at);
+      rest = rest.slice(at + 1);
+    }
+  }
+
+  /** The messages up to the last one that the closing knows. */
+  private async until(end: string, start: string, messages: readonly Entry[], later: ReadonlySet<string>): Promise<Entry[]> {
+    let link = start;
+    for (const [at, { id, vault, state }] of messages.entries()) {
+      if (link === end) return messages.slice(0, at);
+      if (state === "open" && vault !== undefined && later.has(vault)) return messages.slice(0, at);
+      link = await together.nextLink(link, id);
+    }
+    return [...messages];
+  }
+
+  /** Goes on from where it ended last time, if nothing before has changed. */
+  private async followFrom({ key, closing }: Chapter, start: string, entries: readonly Entry[]): Promise<together.Followed> {
+    const messages = entries.map(({ id }): together.InOrder => {
+      const link = this.records.get(id)?.read?.link;
+      return link === undefined ? { id } : { id, link };
+    });
+    if (messages.some(({ link }) => link === undefined)) {
+      let link = start;
+      for (const one of messages) {
+        link = one.link ?? link;
+        if (one.link === undefined) this.unlinked.set(one.id, link);
+        link = await together.nextLink(link, one.id);
+      }
+    }
+    const before = this.followed.get(key.vault);
+    const isSame = before?.messages.every(({ id, link }, at) => messages[at]?.id === id && messages[at].link === link);
+    const from = before && isSame ? before : { messages: [], link: start };
+    const found = await together.followChain(from.link, messages.slice(from.messages.length), closing?.link);
+    if (found.gaps.length + found.odd.length === 0) this.followed.set(key.vault, { messages, link: found.link });
+    return found;
   }
 
   // Writing
-
-  private get newestPlace(): number {
-    return Math.max(0, ...this.all("message").map(({ place }) => place));
-  }
-
-  /** The link after the newest message, for whoever writes next. */
-  private get newest(): string {
-    const link = this.line.at(-1)?.after;
-    return link ?? this.players.vaults.find(({ id }) => id === this.info.vault)!.start;
-  }
 
   /**
    * Writes all of these or nothing. A new message goes after the newest one there
@@ -419,95 +506,116 @@ export class Shared {
   write(writes: readonly Write[]): Promise<string[]> {
     if (writes.length === 0) return Promise.resolve([]);
     return this.inTurn(async () => {
+      if (this.link === "") await this.settle(new Set());
       for (let tries = 1; ; tries++) {
         if (this.state !== "open") throw new ApiError("conflict");
-        const batch = await this.seal(writes);
+        const sealed = await this.seal(writes);
         try {
-          const written = await this.server.write({
-            story: this.seat.story,
-            seen: this.newestPlace,
-            writes: batch,
-          });
+          const seen = Math.max(0, ...this.all("message").map(({ place }) => place));
+          const written = await this.server.write({ story: this.seat.story, seen, writes: sealed });
           const changed = new Set<string>();
           await this.take(written, changed);
           await this.settle(changed);
-          return batch.map(({ id }) => id);
+          return sealed.map(({ id }) => id);
         } catch (error) {
           if (!(error instanceof ApiError) || error.code !== "conflict" || tries === TRIES) throw error;
           await this.renew();
-          await this.fetch();
         }
       }
     });
   }
 
-  private async seal(writes: readonly Write[]) {
-    const { seat, me, keys } = this;
-    const key = seat.story_keys.find(({ vault }) => vault === this.info.vault);
-    if (!key) throw new ApiError("conflict");
-    let newest = this.newest;
-    const batch = [];
+  private async seal(writes: readonly Write[]): Promise<WireWrite[]> {
+    const { me, seat, table } = this;
+    const { vault } = this.chapters.at(-1)!;
+    const { number } = table;
+    let newest = this.link;
+    const alone = new Map<string, string>();
+    const batch: WireWrite[] = [];
     for (const write of writes) {
       const { kind, only = null, content } = write;
-      const id = "id" in write ? write.id : await this.idOf(write.seed);
-      const known = this.records.get(id);
-      const value = known?.entry.author === me.player ? known.value : null;
-      const from = "seed" in write ? { seed: write.seed } : value ? { value } : null;
-      const place: Place = { story: seat.story, id, kind, version: (known?.wire.version ?? 0) + 1 };
-      let blob: Bytes;
+      const named = "id" in write ? this.records.get(write.id) : undefined;
+      const isMine = named?.read?.author === this.player;
+      const own = "seed" in write ? await together.ownId(me, write.seed) : { id: write.id, random: isMine ? named.read!.random : "" };
+      const known = named ?? this.records.get(own.id);
+      const version = (known?.wire.version ?? 0) + 1;
+      const at = { id: own.id, kind, only, base_version: version - 1 };
       if (only !== null) {
-        const readers = [seat.host, this.member(only)].filter((one) => one !== undefined);
-        blob = await keys.sealForTwo(place, me, readers, encode(content ?? null));
-      } else {
-        const chain = known && kind === "message" ? (this.line.find((one) => one.id === id)?.before ?? newest) : newest;
-        const bytes = content === undefined ? undefined : encode(content);
-        blob = await keys.seal(key, place, me, { list: this.players.number, chain, from, content: bytes });
-        if (kind === "message" && !known) newest = await keys.nextLink(newest, id);
+        const player = this.member(only);
+        if (!player) throw new ApiError("not_found");
+        const link = alone.get(only) ?? (await this.linkAlone(only));
+        const blobs = await together.sealAlone(
+          me, table, player, kind as together.AloneKind, { own, version, link, number },
+          content === undefined ? "removed" : encode(content),
+        );
+        if (!known) alone.set(only, await together.nextLink(link, own.id));
+        batch.push({ ...at, blob: toBase64(blobs.player), host_blob: toBase64(blobs.host) });
+        continue;
       }
-      batch.push({ id, kind, only, base_version: place.version - 1, blob: toBase64(blob) });
+      const link = known && kind === "message" ? (known.read?.link ?? this.unlinked.get(own.id) ?? newest) : newest;
+      const shared = kind as together.SharedKind;
+      const blob =
+        content === undefined
+          ? await together.sealRemoval(vault, me, seat.story, shared, { id: own.id, version, link, number, ...(own.random && { random: own.random }) })
+          : await together.sealRecord(vault, me, seat.story, shared, { own, version, link, number }, encode(content));
+      if (kind === "message" && !known) newest = await together.nextLink(newest, own.id);
+      batch.push({ ...at, blob: toBase64(blob) });
     }
     return batch;
   }
 
-  // Keys
+  /** What only one player gets has a chain of its own, for each of the two who write. */
+  private async linkAlone(only: string): Promise<string> {
+    let link = await together.firstLinkAlone(this.seat.story, only, this.player);
+    for (const { wire, entry } of [...this.records.values()].sort((a, b) => a.wire.place - b.wire.place)) {
+      if (wire.only === only && entry.author === this.player) link = await together.nextLink(link, wire.id);
+    }
+    return link;
+  }
 
-  /** What the host's browser needs to change who plays. */
-  get newestLink(): string {
-    return this.newest;
+  // Keys, for the host
+
+  /** Ends the vault in use. What does not count here does not count for anybody after it. */
+  closeVault(): Promise<{ parts: together.SealedClosing[]; hash: string }> {
+    return this.inTurn(async () => {
+      const { vault, key } = this.chapters.at(-1)!;
+      const records = [...this.records.values()].flatMap(({ wire: { id, version, blob }, entry }) =>
+        entry.vault === key.vault && entry.kind !== "closing" && (entry.state === "open" || entry.state === "removed") && blob
+          ? [{ id, version, blob: fromBase64(blob) }]
+          : [],
+      );
+      return together.closeVault(vault, this.me, this.table, this.link, this.list.closing, records);
+    });
   }
 
   /** Keeps a key before anything is locked with it. */
-  async keep(key: StoryKey): Promise<void> {
+  async keep(key: together.StoryKey): Promise<void> {
     const story_keys = [...this.seat.story_keys, key];
-    await this.remember({ list: this.seat.list, story_keys });
+    await this.remember({ seen: this.seat.seen, story_keys });
     this.seat.story_keys = story_keys;
-  }
-
-  /** Every record of a vault, as the server gave it. */
-  sealedIn(vault: string): WireRecord[] {
-    return [...this.records.values()].filter(({ entry }) => entry.vault === vault).map(({ wire }) => wire);
   }
 
   // News
 
   /**
    * Follows the story until the signal says stop. If the open request breaks, it
-   * asks every few seconds. `take` gets what changes all the time.
+   * asks every few seconds. `take` gets what changes all the time, and undefined
+   * while nothing comes.
    */
   async follow(take: (news: News | undefined) => void, signal: AbortSignal, window?: string, pause = 4000): Promise<void> {
     while (!signal.aborted) {
       try {
         for await (const news of this.server.news(this.seat.story, signal, window)) {
+          const isOther = news.state !== this.state || news.players > this.table.number;
+          if (isOther) await this.refresh();
+          else if (news.latest > this.since) await this.pull();
           take(news);
-          if (news.state !== this.state || news.players !== this.players.number) await this.refresh();
-          if (news.latest > this.since) await this.pull();
         }
       } catch (error) {
         if (this.closed || signal.aborted) return;
         if (!(error instanceof ApiError)) throw error;
         // Taken out, or the story is gone.
         if (error.code === "not_found") {
-          this.info = { ...this.info, state: "ended" };
           take(undefined);
           return;
         }
@@ -519,11 +627,15 @@ export class Shared {
   }
 }
 
+function entryOf({ id, kind, author, only, place }: WireRecord, state: Entry["state"], more: Partial<Entry> = {}): Entry {
+  return { id, kind, author, only, place, vault: undefined, state, content: undefined, ...more };
+}
+
 function isExpected(error: unknown): void {
   if (!(error instanceof ApiError)) throw error;
 }
 
-async function infoOf(server: Server, { story }: Seat): Promise<Info> {
+async function infoOf(server: Server, story: string): Promise<Info> {
   const info = (await server.list()).find((one) => one.story === story);
   if (!info) throw new ApiError("not_found");
   return info;

@@ -36,6 +36,11 @@ pub enum TogetherKind {
     Cast,
     /// An open line of the Ledger.
     Ledger,
+    /// What the host's browser worked out about a message: who was there, when it
+    /// was and what it changed.
+    Notes,
+    /// A player's yes to the AI services that read the story, for the host alone.
+    Yes,
     /// What a vault held when the host made a new key. Nothing else counts there.
     Closing,
 }

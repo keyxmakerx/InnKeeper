@@ -76,7 +76,7 @@ abstract class Table {
   protected hear(news: News | undefined): void {
     this.alone = news === undefined;
     this.news = news;
-    const writing = (news?.writing ?? []).some((player) => player !== this.shared.me.player);
+    const writing = (news?.writing ?? []).some((player) => player !== this.shared.player);
     if (writing) {
       clearTimeout(this.loud);
       this.loud = undefined;
@@ -95,7 +95,7 @@ abstract class Table {
   protected waits(state: TogetherState, isHere: (player: string) => boolean): Waiting | undefined {
     if (state === "ended") return "ended";
     if (state === "waits_for_host") return "new key";
-    return this.news && !isHere(this.shared.seat.host.player) ? "host away" : undefined;
+    return this.news && !isHere(this.shared.host) ? "host away" : undefined;
   }
 
   /** Somebody types here. Call it on every key. */
@@ -202,7 +202,7 @@ export class HostTable extends Table {
   protected look(): void {
     const { news } = this;
     const { people } = this.book.now;
-    const { state, me } = this.shared;
+    const { state, player: own } = this.shared;
     const here = new Set(news?.here);
     const writing = new Set(news?.writing);
     this.people = people
@@ -215,7 +215,7 @@ export class HostTable extends Table {
         here: here.has(player),
         writing: writing.has(player),
       }));
-    this.waiting = this.waits(state, (player) => player === me.player);
+    this.waiting = this.waits(state, (player) => player === own);
     void this.store.unanswered().then((asked) => (this.asked = asked));
   }
 
@@ -300,9 +300,9 @@ export class PlayerTable extends Table {
     const here = new Set(news?.here);
     const writing = new Set(news?.writing);
     this.people = this.store.cast.flatMap(({ id, player, name }) =>
-      player === null || player === shared.me.player || !this.isSeated(player)
+      player === null || player === shared.player || !this.isSeated(player)
         ? []
-        : [{ player, persona: id, name, host: player === shared.seat.host.player, here: here.has(player), writing: writing.has(player) }],
+        : [{ player, persona: id, name, host: player === shared.host, here: here.has(player), writing: writing.has(player) }],
     );
     this.waiting = this.waits(shared.state, (player) => here.has(player));
     this.troubles = this.store.troubles;
@@ -314,7 +314,6 @@ export class PlayerTable extends Table {
 
   /** Asks the host's browser for something. It may say no without a word. */
   async wish(what: Wish): Promise<void> {
-    const { me } = this.shared;
     await this.shared.write([{ kind: "wish", seed: `wish/${crypto.randomUUID()}`, only: me.player, content: what }]);
   }
 }
