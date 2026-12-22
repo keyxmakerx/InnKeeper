@@ -8,7 +8,7 @@ import type { Plan } from "../../../protocol/Plan";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import { initSync } from "../../../wasm/inn_wasm";
 import { inherited, rows, settingsOf, toSettings } from "./settings";
-import { adjust, planValue, putInGroup, toPlan, toSections, toUsage, usageIn, usageValue } from "./values";
+import { adjust, namingOf, peopleIn, planValue, putInGroup, toPlan, toSections, toUsage, usageIn, usageValue } from "./values";
 
 let story: SavedRoleplay;
 const ids = Array.from({ length: 5 }, () => crypto.randomUUID());
@@ -26,6 +26,18 @@ beforeAll(() => {
       seed: 1,
     }),
   );
+});
+
+test("words for a picture say whom they name, and never who is a spoiler", () => {
+  const person = (name: string, more = {}) => ({ ...newPiece({ built_in: "person" }, []), name, ...more });
+  const inn = { ...newPiece({ built_in: "place" }, []), name: "Lantern", voice: null };
+  const all = [person("Marta Quill"), person("Osric"), person("Pim", { spoiler: true }), inn];
+  const people = peopleIn(all, []);
+  expect(people).toEqual(all.slice(0, 3));
+  expect(namingOf("A woman in a grey coat by the Lantern", people)).toBeUndefined();
+  expect(namingOf(" ", people)).toBeUndefined();
+  expect(namingOf("Osric beside Marta", people)).toBe("This names Marta Quill and Osric");
+  expect(namingOf("Osric beside Pim", people)).toBe("This holds somebody’s name");
 });
 
 test("a plan keeps what the screen does not show", () => {

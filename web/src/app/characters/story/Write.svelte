@@ -45,6 +45,7 @@
     isPerson,
     linkableOf,
     partOf,
+    peopleIn,
     placeOf,
     rowOf,
     toSections,
@@ -192,20 +193,26 @@
   /** Whose picture is being chosen: the story itself, or a piece. */
   let painting = $state<string>();
 
+  const everybody = $derived(
+    peopleIn([...page.cast.map(({ piece }) => piece), ...page.personas, ...page.lore], page.kinds),
+  );
+
   function subjectOf(of: string): Subject {
     const piece = page.piece(of);
     if (!piece) {
       return {
         title: "A picture for the story",
         shape: "wide",
-        describe: (signal) => assistant.describe(undefined, signal),
+        describe: (signal) => assistant.describe(undefined, everybody, signal),
+        people: everybody,
       };
     }
     const person = piece.voice !== null || isPerson(piece, page.kinds);
     return {
       title: `A picture for ${piece.name || "this"}`,
       shape: person ? "arch" : "wide",
-      describe: (signal) => assistant.describe(of, signal),
+      describe: (signal) => assistant.describe(of, everybody, signal),
+      people: everybody,
     };
   }
 
