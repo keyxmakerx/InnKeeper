@@ -1,5 +1,5 @@
 import { isNewKind, NEW_KINDS, type NewKind } from "./drafts.svelte";
-import { isSameTitle, titleIn, usualSections } from "./tidy";
+import { isForAll, isSameTitle, narrower, titleIn, usualSections } from "./tidy";
 
 /** A draft in the words of a model that cannot call tools. */
 export interface Written {
@@ -126,18 +126,25 @@ export function readDrafts(answer: string, asked = ""): { said: string; drafts: 
       // Such as the next question.
       sections = undefined;
       said.push(line);
-    } else if (!READER.test(line)) sections.at(-1)?.text.push(line);
+    } else {
+      const reader = READER.exec(line)?.[1]!.toLowerCase();
+      const last = sections.at(-1);
+      if (!reader) last?.text.push(line);
+      // The narrowest is what a note for nobody comes to.
+      else if (last) last.reader = last.reader ? narrower(last.reader, reader) : reader === "nobody" ? "narrator" : reader;
+    }
   }
   return { said: said.join("\n").trim(), drafts: drafts.map(inOrder) };
 }
 
 /** A draft as the tool takes it. */
 function inOrder({ kind, wanted }: Written): Written {
-  const all = (wanted.sections as { title: string; text: string[] }[]).map(({ text, ...one }) => ({
+  const all = (wanted.sections as { title: string; text: string[]; reader?: string }[]).map(({ text, ...one }) => ({
     ...one,
     text: text.join("\n").trim(),
   }));
-  const isOpening = ({ title }: Title) => hasOpening(kind) && isSameTitle(title, OPENING);
+  const isOpening = (one: { title: string; reader?: string }) =>
+    hasOpening(kind) && isSameTitle(one.title, OPENING) && isForAll(one);
   const opening = all.find(isOpening);
   return {
     kind,

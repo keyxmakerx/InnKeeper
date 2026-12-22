@@ -27,6 +27,8 @@ export interface Field {
   target?: string;
   /** Who reads the section. A draft can choose that only for a new one. */
   reader?: Reader;
+  /** The AI wanted it for these only, but more may read the section that it goes into. */
+  meant?: Reader;
   /** What stands there now. */
   before: string;
   text: string;

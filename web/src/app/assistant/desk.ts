@@ -9,7 +9,7 @@ import { collectionOf, type Draft, type Drafts, isNewKind, NEW_KINDS, type NewKi
 import { isTopic, TOPICS } from "./help";
 import type { Published } from "./published";
 import { find } from "./search";
-import { givenAway, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
+import { givenAway, isForAll, isSameTitle, tellSecrets, tidy, usualSections } from "./tidy";
 import {
   kindForAi,
   lineForAi,
@@ -524,7 +524,7 @@ export class Desk {
       drafts.drop(draft);
       return notDrafted(["Nothing in it is new.", ...problems].join(" "));
     }
-    const told = "line" in wanted ? givenAway(draft) : undefined;
+    const told = "line" in wanted ? givenAway(draft, true) : undefined;
     if (told && !draft.fields.some(({ what, own }) => what === "line" && own)) {
       problems.push(
         `The line gives away what stands in “${told}”, and every AI in the story reads the line. Draft only the line again with this ref, about what any stranger could see.`,
@@ -682,7 +682,7 @@ const textIn = (value: unknown): string | undefined =>
 
 /** Small models name a scene only in the title of its first section. */
 const ownTitle = ({ sections: [first] }: Wanted): string | undefined =>
-  first && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
+  first && isForAll(first) && !usualSections("scene").some(({ title }) => isSameTitle(title, first.title)) ? first.title : undefined;
 
 /** Takes what has the right shape, and leaves out the rest. */
 function wantedIn(wanted: Record<string, unknown>): Wanted {

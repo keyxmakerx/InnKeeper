@@ -70,11 +70,21 @@ const NAMED = /^\W*name\W*:[\s*_]*(.+?)[*_]*\s*(?:\n|$)/i;
  * a character for the character too. */
 const WIDTHS = ["everyone", "character", undefined, "narrator"];
 const widthOf = (reader: string | undefined) => WIDTHS.indexOf(WIDTHS.includes(reader) ? reader : undefined);
-const narrower = (one: string | undefined, two: string | undefined) =>
+/** The narrower reader, if a text for `wanted` went where `given` may read it. */
+export const meantFor = (wanted: string | undefined, given: Reader | undefined): Reader | undefined =>
+  given && given !== "nobody" && READERS.includes(wanted ?? "") && widthOf(wanted) > widthOf(given)
+    ? (wanted as Reader)
+    : undefined;
+export const narrower = (one: string | undefined, two: string | undefined) =>
   WIDTHS[Math.max(widthOf(one), widthOf(two))];
 
 /** An age and nothing else. “Under 18” is no age. */
 const AGE = /^[\s*_"]*(\d{1,6})(\s*|-)(years?([\s-]old| of age)?|y\/?o|jahre?( alt)?|años|ans|anni|anos)?[\s*_".]*$/i;
+
+/** Whether every AI in the story may know what a section holds. A name, line,
+ * age or opening is told to all, so it is never taken from any other. */
+export const isForAll = ({ title, reader }: { title: string; reader?: string | undefined }): boolean =>
+  (reader === undefined || reader === "everyone") && !isSecret(title);
 
 /** Only a number can be kept. Anything else stays for the person to see. */
 const ageIn = (written: string): string => {
@@ -95,21 +105,22 @@ export function tidy(wanted: Wanted): Wanted {
     const { title, reader = one.reader } = titleIn(one.title);
     const field = plain(title);
     let words = withoutLabel(title, one.text);
-    const called = NAMED.exec(words);
+    const isOpen = isForAll({ title, reader });
+    const called = isOpen && NAMED.exec(words);
     if (called && fields.name && (isStandIn(fields.name) || isSameTitle(fields.name, called[1]!))) {
       fields.name = called[1]!;
       words = words.slice(called[0].length).trim();
     }
     const [first = "", ...others] = words.split("\n");
     const age = withoutLabel("age", first);
-    if (field !== "age" && age !== first && AGE.test(age) && (fields.age === undefined || ageIn(fields.age) === ageIn(age))) {
+    if (isOpen && field !== "age" && age !== first && AGE.test(age) && (fields.age === undefined || ageIn(fields.age) === ageIn(age))) {
       fields.age = age;
       words = others.join("\n").trim();
     }
     if (!words.trim() || isPlaceholder(words.trim())) continue;
-    if (field === "name" || field === "line" || field === "age") {
-      fields[field] ??= words;
-      continue;
+    if (isOpen && (field === "name" || field === "line" || field === "age")) {
+      const now = (fields[field] ??= words);
+      if (now === words || (field === "age" && ageIn(now) === ageIn(words))) continue;
     }
     const at = kept.findIndex((other) => isSameTitle(other.title, title));
     const before = kept[at];
@@ -136,8 +147,13 @@ const wordsOf = (text: string) =>
 /**
  * The secret section whose words also stand in the line, which every AI in the
  * story reads. Only a hint, because it compares words and not what they mean.
+ * An answer `toAi` leaves out what the person wrote, or lines could be tried
+ * until they show its words.
  */
-export function givenAway({ fields, start, title }: Draft): string | undefined {
+export function givenAway(draft: Draft, toAi = false): string | undefined {
+  const { start } = draft;
+  const fields = toAi ? draft.fields.map((one) => (one.own ? { ...one, text: one.before } : one)) : draft.fields;
+  const title = fields.find(({ what, state }) => what === "name" && state !== "gone")?.text || start.name;
   const line = fields.find(({ what, state }) => what === "line" && state !== "gone");
   if (!line) return undefined;
   const drafted = fields.filter(({ what, state }) => what === "section" && state !== "gone");

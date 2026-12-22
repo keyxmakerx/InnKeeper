@@ -299,11 +299,12 @@ test("what the person wrote in a draft stays when Keeper writes it again", async
   // A new text that forgets the old one can go after it instead.
   await draft.getByRole("button", { name: "Keep Appearance" }).click();
   ai.moves = [
-    { draft: { ref: "draft-1", line: "Reads letters.", sections: [{ title: "Appearance", text: "A scar on one hand." }] } },
+    { draft: { ref: "draft-1", line: "Reads letters.", sections: [{ title: "Appearance", text: "A scar on one hand.", reader: "narrator" }] } },
     "A scar.",
   ];
   await ask(page, "Give her a scar");
   await expect(draft).toContainText("The new text of “Appearance” leaves out most of what stands there now.");
+  await expect(draft).toContainText("only for the narrator, but every AI in the story reads that section.");
   await expectAccessible(page);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/shorter-computer-light.png` });
   await draft.getByRole("button", { name: "Add to Appearance instead" }).click();

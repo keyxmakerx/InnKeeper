@@ -581,6 +581,92 @@ test("text for some in a section that everyone reads is said to the AI", async (
   expect(part(drafted(), "Appearance").reader).toBe("everyone");
 });
 
+test("name, line, age and opening are never taken out of what only some may read", () => {
+  const forFew = [
+    { title: "Name (narrator)", text: "Odile Trueborn" },
+    { title: "Line", text: "She killed him.", reader: "character" },
+    { title: "Age (narrator)", text: "312" },
+    { title: "Secrets", text: "Name: Odile Trueborn\nAge: 312" },
+    { title: "Past", text: "Age: 312\nMore.", reader: "narrator" },
+    { title: "Origin", text: "Name: Odile Trueborn", reader: "narrator" },
+  ];
+  const { name, line, age, sections } = tidied({ name: "New character", sections: forFew });
+  expect([name, line, age]).toEqual(["New character", undefined, undefined]);
+  expect(sections.map(({ title, text, reader }) => [title, text, reader])).toEqual([
+    ["Name", "Odile Trueborn", "narrator"],
+    ["Line", "She killed him.", "character"],
+    ["Age", "312", "narrator"],
+    ["Secrets", "Name: Odile Trueborn\nAge: 312", undefined],
+    ["Past", "Age: 312\nMore.", "narrator"],
+    ["Origin", "Name: Odile Trueborn", "narrator"],
+  ]);
+  // A second one that differs stays to be seen.
+  const twice = tidied({ line: "Bakes.", age: "52", sections: [{ title: "Line", text: "Bakes well." }, { title: "Age", text: "52 years old" }] });
+  expect(twice.sections).toEqual([{ title: "Line", text: "Bakes well." }]);
+  const opening = (title: string) => readDrafts(`DRAFT scene\nName: Fog\n## ${title}\nIt was her.\nEND`).drafts[0]!.wanted;
+  expect(opening("Opening").opening).toEqual({ title: "", text: "It was her." });
+  expect(opening("Opening (narrator)")).toEqual({
+    name: "Fog",
+    sections: [{ title: "Opening", text: "It was her.", reader: "narrator" }],
+  });
+});
+
+test("a scene is not called after what only the narrator reads", async () => {
+  const scene = (first: object) => ({ draft: { kind: "scene", sections: [first] } });
+  ai.moves = [
+    scene({ title: "She is the killer", text: "It was her.", reader: "narrator" }),
+    scene({ title: "Secret of the inn", text: "It burns." }),
+    "Hm?",
+  ];
+  await talk.send("A scene");
+  expect(said(0)).toContain("needs a name");
+  expect(said(1)).toContain("needs a name");
+});
+
+test("who reads a section may stand on a line of its own", () => {
+  const readers = (text: string) =>
+    (readDrafts(`DRAFT character\nName: Odile\n${text}\nEND`).drafts[0]!.wanted.sections as { reader?: string }[]).map(({ reader }) => reader);
+  expect(readers("## Appearance\n(narrator)\nA mark.")).toEqual(["narrator"]);
+  expect(readers("## Appearance (character)\n(everyone)\nA mark.")).toEqual(["character"]);
+  expect(readers("## Appearance\nnobody\nA mark.\n## Past\nOld.")).toEqual(["narrator", undefined]);
+});
+
+test("a text that more may read than the AI meant says so on the card", async () => {
+  ai.moves = ["DRAFT character\nName: Odile\n## Appearance (narrator)\nA mark.\n## Profile\nBakes.\n## Secrets (narrator)\nReads.\nEND"];
+  await talk.send("Make Odile");
+  const draft = drafted();
+  expect(draft.fields.map(({ title, reader, meant }) => [title, reader, meant])).toEqual([
+    ["", undefined, undefined],
+    ["Appearance", "everyone", "narrator"],
+    ["Profile", "everyone", undefined],
+    ["Secrets", "character", "narrator"],
+  ]);
+});
+
+test("a title that only resembles one does not lead to more readers", async () => {
+  const odile = person("Odile", { sections: [section("Habits", "Rises early.")] });
+  store.put("character", odile);
+  const habit = (reader: string) => ({ draft: { ref: "character-1", sections: [{ title: "Habit", text: "Reads letters.", reader }] } });
+  ai.moves = [{ search: { words: "odile" } }, habit("narrator"), "Here."];
+  await talk.send("Give Odile a habit");
+  expect(part(drafted(), "Habit")).toMatchObject({ reader: "narrator", before: "" });
+  expect(part(drafted(), "Habit").target).toBeUndefined();
+  ai.moves = [habit("everyone"), "Here."];
+  await talk.send("One that all know");
+  expect(part(drafted(), "Habits")).toMatchObject({ reader: "everyone", before: "Rises early." });
+});
+
+test("the AI cannot try out what the person wrote", async () => {
+  ai.moves = [{ draft: { kind: "character", name: "Odile", sections: [{ title: "Secrets", text: "Owes money." }] } }, "Here."];
+  await talk.send("Make Odile");
+  const draft = drafted();
+  talk.drafts.change(draft, part(draft, "Secrets").id, "She forges golden coins.");
+  ai.moves = [{ draft: { ref: "draft-1", line: "Forges golden coins." } }, "Here."];
+  await talk.send("Give her a line");
+  expect(said(-1)).not.toContain("problems");
+  expect(givenAway(draft)).toBe("Secrets");
+});
+
 test("an age is taken only where nothing else is said", async () => {
   for (const age of ["52", "52 years old", "52 years of age", "52 Jahre alt", "Age: 52", "**52**"]) {
     expect(tidied({ age }).age).toBe("52");

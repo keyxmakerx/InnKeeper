@@ -21,7 +21,7 @@ import {
   wordsIn,
 } from "./apply";
 import type { Thing, ThingKind } from "./things";
-import { isSameTitle } from "./tidy";
+import { isSameTitle, meantFor } from "./tidy";
 
 /** What can be made new. */
 export const NEW_KINDS = [
@@ -224,12 +224,16 @@ export class Drafts {
       // Never a word about a section that no AI may read, not even that it is there.
       const open = "sections" in now ? now.sections.filter(({ reader }) => reader !== "nobody") : [];
       const same = open.filter((one) => isSame(one.title, title));
-      const known = same.length ? same : open.filter((one) => isSameTitle(one.title, title));
+      // A title that only resembles it does not lead to more readers.
+      const known = same.length
+        ? same
+        : open.filter((one) => isSameTitle(one.title, title) && !meantFor(reader, one.reader));
       const [there] = known;
       if (known.length > 1) problems.push(`More than one section is called “${title}”.`);
       else if (there?.locked) problems.push(`“${title}” is locked, so it stays as it is.`);
       else {
-        if (there?.reader === "everyone" && reader !== undefined && reader !== "everyone") {
+        const meant = meantFor(reader, there?.reader);
+        if (meant && there?.reader === "everyone") {
           problems.push(`“${title}” is for every AI in the story. What only some may know belongs in another section.`);
         }
         add({
@@ -238,6 +242,7 @@ export class Drafts {
           text: text.trim(),
           reader: there?.reader ?? readerFor(draft.collection, reader),
           ...(there ? { target: there.id } : {}),
+          ...(meant ? { meant } : {}),
           ...(!there && "sections" in now && now.sections.some((one) => isSame(one.title, title))
             ? { twin: true }
             : {}),

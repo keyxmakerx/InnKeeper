@@ -34,6 +34,8 @@
   const undecided = $derived(draft.fields.filter(({ state }) => !state));
   const again = $derived(undecided.filter((one) => one.again !== undefined));
   const twins = $derived(undecided.filter(({ twin }) => twin));
+  /** For whom the AI wanted them, and who reads them instead. */
+  const wider = $derived(undecided.filter(({ meant, own }) => meant && !own));
   const secret = $derived(givenAway(draft));
   const secretly = $derived(tellSecrets(draft).filter(({ what }) => what !== "line" || !secret));
   /** Each can be added to what stands there. */
@@ -41,6 +43,10 @@
   const note = $derived(
     [
       talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another.",
+      ...wider.map(
+        ({ title, meant, reader }) =>
+          `${NAME} meant the text of “${title}” only for ${meant === "narrator" ? "the narrator" : "this character and the narrator"}, but ${reader === "everyone" ? "every AI in the story" : "this character’s AI"} reads that section.`,
+      ),
       secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
       secretly.length > 0 &&
         `${names(secretly)} may tell a secret, and every AI in the story reads that.`,
