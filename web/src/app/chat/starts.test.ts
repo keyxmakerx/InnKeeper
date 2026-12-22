@@ -4,7 +4,7 @@ import { beforeAll, expect, test } from "vitest";
 import type { Piece } from "../../protocol/Piece";
 import { initSync } from "../../wasm/inn_wasm";
 import { newPersona } from "../characters/personas";
-import { beginFrom } from "./begin";
+import { beginFrom, draftsOf } from "./begin";
 import { playAs } from "./personas";
 import { withOutfit } from "./starts";
 import { playInn } from "./testing";
@@ -32,6 +32,21 @@ test("a story begins with a copy of everyone's own page", async () => {
     [persona.id, "a letter"],
     [marta, "a ring of keys"],
   ]);
+});
+
+test("a story knows that the assistant drafted its texts from something private", async () => {
+  const { scene, persona, pieces, who } = await playInn();
+  const marta = pieces.get(who.Marta.character)!;
+  const marked = (from: typeof scene, piece: Piece) => {
+    const made = beginFrom(from, persona, from.openings[0], new Map([...pieces, [piece.id, piece]]));
+    return (draftsOf(made)[0]!.content as { drafted_from_private: boolean }).drafted_from_private;
+  };
+  expect(marked(scene, marta)).toBe(false);
+  expect(marked({ ...scene, drafted_from_private: true }, marta)).toBe(true);
+  // Marta's own record carries the mark, and the story only if it copies something of it.
+  const drafted = { ...marta, drafted_from_private: true };
+  expect(marked(scene, drafted)).toBe(false);
+  expect(marked(scene, beginning(drafted, "a ring of keys"))).toBe(true);
 });
 
 test("whoever joins later brings their page, once", async () => {

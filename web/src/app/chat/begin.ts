@@ -57,6 +57,7 @@ export function beginFrom(
     narrator: scene.narrator,
     turns: scene.turns,
     seed: newSeed(),
+    drafted_from_private: scene.drafted_from_private,
   };
   const joining = members.flatMap((id) => cast.get(id) ?? []);
   const roleplay = withStarts(openRoleplay(JSON.stringify(settled)), [persona, ...joining]);
