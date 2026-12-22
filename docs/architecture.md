@@ -217,7 +217,7 @@ parallel.
 | `GET /api/records/changes?since=&limit=` | Sync |
 | `POST /api/records/list` | Page through a chat |
 | `POST /api/records/batch` | Create, update and delete together |
-| `/api/blobs`: store, fetch and delete | Encrypted pictures |
+| `/api/blobs`: store, fetch, delete, and delete all but some of a record's | Encrypted pictures |
 
 Ids of private things never appear in an address, because a proxy in front of
 InnKeeper normally logs addresses. They travel in request bodies or headers, so

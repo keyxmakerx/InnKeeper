@@ -347,6 +347,24 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         ),
         (
             "POST",
+            "/api/blobs/keep",
+            MARK,
+            json!({ "record": MARK, "version": 1, "keep": [MARK] })
+                .to_string()
+                .into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/blobs/keep",
+            MARK,
+            json!({ "record": id, "version": 1, "keep": [id], "note": MARK })
+                .to_string()
+                .into(),
+            204,
+        ),
+        (
+            "POST",
             "/api/blobs/delete",
             MARK,
             json!({ "id": MARK }).to_string().into(),
