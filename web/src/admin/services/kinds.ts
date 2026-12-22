@@ -65,6 +65,15 @@ export const PRESETS = [
       "Arli AI says it does not log or store what people write. Its smaller plans answer one person at a time.",
   },
   {
+    value: "lebrel",
+    label: "Lebrel",
+    name: "Lebrel",
+    kind: "openai_compatible",
+    base_url: "https://attested.lebrel.ai/v1",
+    about:
+      "Lebrel says it runs its own models in protected hardware and does not store what people write. InnKeeper does not check its proof. Only those models, with names that begin with “lebrel/”, can be offered: the others belong to companies that may store the text.",
+  },
+  {
     value: "anthropic",
     label: "Anthropic (Claude)",
     name: "Anthropic",
