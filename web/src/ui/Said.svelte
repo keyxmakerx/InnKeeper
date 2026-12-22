@@ -84,11 +84,13 @@
     {#if after}<div bind:offsetHeight={below}>{@render after()}</div>{/if}
   </div>
   <div class="tools">
-    <Button small icon="list" onclick={onread}>Read back</Button>
+    <Button small icon="list" onclick={onread}><span class="label">Read back</span></Button>
     <span class="gap"></span>
-    <IconButton icon="back" label="Earlier" disabled={at <= 1} onclick={() => onat(at - 1)} />
-    <span class="at">{at} of {count}</span>
-    <IconButton icon="next" label="Later" disabled={at >= count} onclick={() => onat(at + 1)} />
+    <span class="steps">
+      <IconButton icon="back" label="Earlier" disabled={at <= 1} onclick={() => onat(at - 1)} />
+      <span class="at">{at} of {count}</span>
+      <IconButton icon="next" label="Later" disabled={at >= count} onclick={() => onat(at + 1)} />
+    </span>
     {@render tools?.()}
   </div>
 </article>
@@ -185,6 +187,11 @@
   .gap {
     flex: 1;
   }
+  .steps {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
   .at {
     min-width: 52px;
     color: var(--mut);
@@ -202,7 +209,29 @@
       font-size: 18px;
     }
     .tools {
+      gap: 0;
       margin-right: -10px;
+    }
+    /* Room for three more buttons beside them. */
+    .steps {
+      gap: 0;
+    }
+    .steps > :global(button) {
+      width: 36px;
+    }
+    .at {
+      min-width: 44px;
+      font-size: 13px;
+    }
+  }
+  @media (max-width: 400px) {
+    .label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
 </style>

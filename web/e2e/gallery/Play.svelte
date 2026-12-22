@@ -397,7 +397,11 @@
   {#if keeping}<IconButton icon="book" label="Ledger" aria-haspopup="dialog" onclick={() => openLedger()} />{/if}
   <IconButton icon="more" label="Cast, memory and scene" aria-haspopup="dialog" onclick={() => (menu = true)} />
 {/snippet}
-{#snippet again()}<Rewrite onwrite={(length) => rewrite(beat, length)} />{/snippet}
+{#snippet again()}
+  <Rewrite onwrite={(length) => rewrite(beat, length)} />
+  <IconButton icon="idea" label="Nudge the next reply" onclick={() => toast("The nudges open here")} />
+  <IconButton icon="picture" label="Picture of this moment" onclick={() => toast("The easel opens here")} />
+{/snippet}
 {#snippet after()}
   {#if news.length && !run}<LedgerNews {news} onopen={() => openLedger(toldOf)} />{/if}
   {#if soon}<NextUp who={speaker(soon)!} seconds={pause} held={!!text} paused={paused || held} yours={mine && paused} onundo={next === soon ? () => call(next!) : undefined} />
