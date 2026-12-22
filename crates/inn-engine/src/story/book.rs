@@ -123,7 +123,7 @@ pub fn book_to_lorebook(
     renew_ids(&mut fresh, new_id);
     ExportedBook {
         only_here: pieces.iter().flat_map(only_here).collect(),
-        lorebook: write_book(book, &pieces, &fresh),
+        lorebook: write_book(book, &pieces, &fresh, Reader::Everyone),
         left_out,
     }
 }
@@ -142,7 +142,14 @@ pub(super) fn shareable(piece: &Piece, include: &[Uuid], left_out: &mut Vec<Uuid
 }
 
 /// `fresh` are the same pieces with ids that may leave the user's records.
-pub(super) fn write_book(book: &Book, pieces: &[Piece], fresh: &[Piece]) -> Lorebook {
+/// `reader` is who may read an entry of this file that does not say so itself.
+/// Every entry that differs from that has to say it.
+pub(super) fn write_book(
+    book: &Book,
+    pieces: &[Piece],
+    fresh: &[Piece],
+    reader: Reader,
+) -> Lorebook {
     let kept: KeptBook =
         serde_json::from_value(Value::Object(book.kept.expose().clone())).unwrap_or_default();
     let mut lorebook: Lorebook =
@@ -173,14 +180,10 @@ pub(super) fn write_book(book: &Book, pieces: &[Piece], fresh: &[Piece]) -> Lore
         .map(|(piece, fresh)| {
             let at = Kept::of(piece).at.unwrap_or(usize::MAX);
             let mut entry = entry_from_piece(piece);
-            let says_all = [true, false].into_iter().any(|split| {
-                [Reader::Everyone, Reader::Character]
-                    .into_iter()
-                    .any(|reader| {
-                        same(piece, &read_entry(&entry, 0, reader, split, &mut Uuid::nil))
-                    })
-            });
-            if !says_all || differs_in_reader(piece) {
+            let says_all = [true, false]
+                .into_iter()
+                .any(|split| same(piece, &read_entry(&entry, 0, reader, split, &mut Uuid::nil)));
+            if !says_all {
                 let carried = json!(Carried::new(fresh));
                 entry.extensions.insert(EXTENSION.to_owned(), carried);
             }
@@ -232,14 +235,6 @@ pub(super) fn for_others(section: &Section) -> bool {
     matches!(section.reader, Reader::Everyone | Reader::Character)
 }
 
-/// Whether the file must say who reads what, because reading it as a whole
-/// would treat all sections alike.
-fn differs_in_reader(piece: &Piece) -> bool {
-    let mut readers = piece.sections.iter().map(|section| section.reader);
-    let first = readers.next();
-    readers.any(|reader| Some(reader) != first)
-}
-
 fn read_entry(
     entry: &Entry,
     at: usize,
@@ -248,8 +243,20 @@ fn read_entry(
     new_id: &mut dyn FnMut() -> Uuid,
 ) -> Piece {
     let mut source = entry.clone();
+    let says_more = source.extensions.contains_key(EXTENSION);
     let carried = Carried::take(&mut source.extensions);
     let original = source.clone();
+    // If the text was changed since, nobody can tell which part of it was the
+    // secret one. The same goes for what is carried but cannot be read.
+    let holds_secrets = carried.as_ref().map_or(says_more, |carried| {
+        let mut sections = carried.piece.sections.iter();
+        sections.any(|section| section.reader == Reader::Character)
+    });
+    let reader = if holds_secrets {
+        Reader::Character
+    } else {
+        reader
+    };
 
     let (lines, text) = decorators::split(&entry.content);
     let mut kept = Kept {
@@ -684,6 +691,37 @@ mod tests {
         assert_eq!(storm.sections[1].reader, Reader::Narrator);
         assert_eq!(storm.importance, Importance::Critical);
         assert_eq!(storm.links, [after.pieces[1].id]);
+    }
+
+    #[test]
+    fn a_characters_secrets_stay_its_own_in_a_lorebook_file() {
+        // As a lorebook inside a card starts out.
+        let mine = book_from_lorebook(&world(), "", Reader::Character, true, &mut counter());
+        let mut file = export(&mine);
+        let readers = |file: &Lorebook| -> Vec<Reader> {
+            let pieces = import(file).pieces;
+            let sections = pieces.iter().flat_map(|piece| &piece.sections);
+            sections.map(|section| section.reader).collect()
+        };
+        assert_eq!(readers(&file), [Reader::Character; 3]);
+
+        file.entries[0].content = "Changed elsewhere.".into();
+        let damaged = json!({ "piece": 4 });
+        file.entries[1]
+            .extensions
+            .insert(EXTENSION.to_owned(), damaged);
+        assert_eq!(readers(&file), [Reader::Character; 3]);
+    }
+
+    #[test]
+    fn a_file_never_names_a_kind_the_user_made() {
+        let mut before = rich();
+        before.pieces[0].kind = KindRef::Own(id(77));
+        let file = export(&before);
+        let text = String::from_utf8(file.to_json()).unwrap();
+        assert!(!text.contains(&id(77).to_string()));
+        let kind = import(&file).pieces[0].kind;
+        assert_eq!(kind, KindRef::BuiltIn(BuiltInKind::Other));
     }
 
     #[test]

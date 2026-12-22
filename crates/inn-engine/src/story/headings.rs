@@ -1,6 +1,6 @@
 //! Splits a long text into its titled parts, and joins them again.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 const LONGEST_TITLE: usize = 80;
 
@@ -34,6 +34,9 @@ const STYLES: [(&str, &str); 9] = [
     ("", ":"),
 ];
 
+/// How many line breaks stand after a heading, and between two parts.
+const SPACINGS: [(usize, usize); 4] = [(1, 2), (1, 1), (2, 2), (1, 3)];
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct Part {
     /// Empty for text before the first heading.
@@ -52,13 +55,11 @@ pub fn split(text: &str) -> Option<(Layout, Vec<Part>)> {
         if headings.len() < 2 {
             return None;
         }
-        [(1, 2), (1, 1), (2, 2), (1, 3)]
-            .into_iter()
-            .find_map(|(after, gap)| {
-                let layout = Layout::new(style, &line.repeat(after), &line.repeat(gap));
-                let parts = parts(text, &headings, &layout);
-                (join(&layout, &parts) == text).then_some((layout, parts))
-            })
+        SPACINGS.into_iter().find_map(|spacing| {
+            let layout = Layout::spaced(style, line, spacing);
+            let parts = parts(text, &headings, &layout);
+            (join(&layout, &parts) == text).then_some((layout, parts))
+        })
     })
 }
 
@@ -77,7 +78,29 @@ pub fn join(layout: &Layout, parts: &[Part]) -> String {
         .join(&layout.gap)
 }
 
+/// Only a layout that [`split`] could have found. A file may hold any text in
+/// this place, which would show in no section and still go out with the next
+/// export.
+pub fn known_layout<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Layout>, D::Error> {
+    let layout = Option::<Layout>::deserialize(from)?;
+    Ok(layout.filter(Layout::is_known))
+}
+
 impl Layout {
+    fn spaced(style: (&str, &str), line: &str, (after, gap): (usize, usize)) -> Self {
+        Self::new(style, &line.repeat(after), &line.repeat(gap))
+    }
+
+    fn is_known(&self) -> bool {
+        STYLES.into_iter().any(|style| {
+            ["\n", "\r\n"].into_iter().any(|line| {
+                SPACINGS
+                    .into_iter()
+                    .any(|spacing| Self::spaced(style, line, spacing) == *self)
+            })
+        })
+    }
+
     fn new((open, close): (&str, &str), after: &str, gap: &str) -> Self {
         Self {
             open: open.to_owned(),
@@ -180,6 +203,25 @@ mod tests {
         assert_eq!(titles("# Looks\n\n# Past"), ["Looks", "Past"]);
         let uneven = "## Looks\nTall.\n\n\n\n## Past\nSea.\n## Now\nHere.";
         assert_eq!(titles(uneven), ["Looks", "Past", "Now"]);
+    }
+
+    #[test]
+    fn only_known_layouts_are_read() {
+        #[derive(Deserialize)]
+        struct Holder(#[serde(deserialize_with = "known_layout")] Option<Layout>);
+        let read = |layout: &Layout| {
+            let json = serde_json::to_string(layout).unwrap();
+            serde_json::from_str::<Holder>(&json).unwrap().0
+        };
+        for text in ["[A]\r\nx\r\n\r\n[B]\r\ny", "A:\nx\nB:\ny"] {
+            let (layout, _) = split(text).unwrap();
+            assert_eq!(read(&layout), Some(layout));
+        }
+        assert_eq!(read(&Layout::default()), Some(Layout::default()));
+        for gap in ["\n\nHidden words.\n\n", "", "\n\n\n\n\n\n\n\n"] {
+            let layout = Layout::new(("## ", ""), "\n", gap);
+            assert_eq!(read(&layout), None, "{gap:?}");
+        }
     }
 
     #[test]
