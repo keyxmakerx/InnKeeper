@@ -45,10 +45,13 @@ function answered(target: Target): void {
  */
 export async function* stream(
   target: Target,
-  chat: Chat,
+  { isBackground, ...chat }: Chat,
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
+  if (isBackground && (await accepts(target)).low_saves) {
+    chat.params = { ...chat.params, reasoning_effort: "low" };
+  }
   let first = true;
   const events =
     "own" in target
