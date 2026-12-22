@@ -359,10 +359,10 @@ test("an admin looks for the scene director and times one", async ({ page }) => 
       expect(wide).toBeLessThanOrEqual(viewport.width);
     }
   };
-  await expect(part.getByText("COMPOSE_PROFILES=scene-director")).toBeVisible();
-  await part.getByLabel("What should it run on?").selectOption("graphics");
-  await expect(part.getByText("COMPOSE_PROFILES=scene-director-vulkan")).toBeVisible();
-  await expect(part.getByText("stat -c %g /dev/dri/renderD128")).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await part.getByRole("button", { name: "Copy the file" }).click();
+  const file = await page.evaluate(() => navigator.clipboard.readText());
+  expect(file).toContain("  scene-director-model:\n");
   await part.getByRole("button", { name: "Look for it" }).click();
   await expect(part.getByText("Nothing answers yet.")).toBeVisible();
   await expect(part.getByRole("button", { name: "Let everyone use it" })).toHaveCount(0);

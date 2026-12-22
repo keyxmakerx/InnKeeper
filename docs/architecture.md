@@ -401,9 +401,9 @@ and users can connect their own, which the browser calls directly.
 ## 8. Accounts and /admin
 
 - Everything for administration, pages and API alike, sits under `/admin`, so a
-  single proxy rule covers it. The Docker image serves it on its own port, 8081,
-  and the public port answers 404 for it. A proxy that forgets the rule
-  therefore exposes nothing.
+  single proxy rule covers it. With an address of its own
+  (`INNKEEPER_ADMIN_ORIGIN`), it moves to a port of its own, 8081, and the public
+  port answers 404 for it.
 - The admin app is its own bundle with its own session cookie. For the strongest
   separation it can use its own hostname (`INNKEEPER_ADMIN_ORIGIN`), because
   cookie paths alone are not a security boundary. At the app's own address, a
@@ -706,9 +706,9 @@ stop.
   takes longer than answering. It does not write memories unless the user picks
   it for that.
 
-**Shipped with InnKeeper, switched on by the admin.** `compose.director.yaml` adds
-a second container for those who want it. It is a file of its own, because its
-network needs Docker 28. It runs one small model on the server's
+**Shipped with InnKeeper, switched on by the admin.** `compose.director.yaml` is
+`compose.yaml` with a second container, for those who want it. It is a file of its
+own, to be put in the place of the other, because its network needs Docker 28. It runs one small model on the server's
 own processor or graphics chip, and shows up as a service that the admin can
 offer for this job. The model is `d1-2B` by Liquid AI, which only chooses from
 lists and cannot write, so it never refuses. It chose well in 78 of 82 made-up
