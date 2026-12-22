@@ -294,12 +294,12 @@ test("an admin looks for the scene director and times one", async ({ page }) => 
   await setUp(page);
   await page.getByRole("link", { name: "AI services" }).click();
   const part = page.getByRole("region", { name: "Scene director" });
-  const look = async () => {
+  const look = async (picture: string) => {
     for (const [name, viewport] of Object.entries(sizes)) {
       await page.setViewportSize(viewport);
       await expectAccessible(page);
       const folder = process.env.ADMIN_PICTURES;
-      if (folder) await page.screenshot({ path: `${folder}/director-${name}.png`, fullPage: true });
+      if (folder) await page.screenshot({ path: `${folder}/${picture}-${name}.png`, fullPage: true });
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(wide).toBeLessThanOrEqual(viewport.width);
     }
@@ -311,7 +311,7 @@ test("an admin looks for the scene director and times one", async ({ page }) => 
   await part.getByRole("button", { name: "Look for it" }).click();
   await expect(part.getByText("Nothing answers yet.")).toBeVisible();
   await expect(part.getByRole("button", { name: "Let everyone use it" })).toHaveCount(0);
-  await look();
+  await look("director-off");
 
   // What the page does once the container answers.
   await page.route("**/admin/api/director/time", (route) =>
@@ -324,7 +324,7 @@ test("an admin looks for the scene director and times one", async ({ page }) => 
   await expect(part.getByRole("button", { name: "Look for it" })).toHaveCount(0);
   await expect(part.getByRole("button", { name: "Time it: Scene director" })).toBeVisible();
   await page.unroute("**/admin/api/director/time");
-  await look();
+  await look("director");
   await removeService(page, "This server");
 
   const service = await pretendDirector();
