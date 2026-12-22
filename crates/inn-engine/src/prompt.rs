@@ -25,6 +25,7 @@ use crate::lore::{
     ActiveEntry, LorePiece, LoreScan, LoreSource, PieceScan, Place, activate_pieces, activate_with,
     lore_cost,
 };
+use crate::players::{plain_text, single_brackets};
 use crate::roleplay::listed;
 use crate::story::{Audience, MOST_MORE};
 use crate::text::{count_sentences, estimate_tokens};
@@ -1397,12 +1398,20 @@ impl Build<'_> {
                 continue;
             };
             // On one line each, so that a passage cannot pass for a heading.
-            let words: Vec<&str> = passage.text.split_whitespace().collect();
+            let text = match line.by_player {
+                true => self.plain(&passage.text),
+                false => passage.text.clone(),
+            };
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let mut words = words.join(" ");
+            if line.by_player {
+                words = single_brackets(&words);
+            }
             let name = match line.from {
                 Speaker::Narrator => String::new(),
                 _ => format!("{}: ", line.name),
             };
-            let text = format!("\n- {name}{}{}", words.join(" "), self.heard_by(line));
+            let text = format!("\n- {name}{words}{}", self.heard_by(line));
             let Some(rest) = left.checked_sub(estimate_tokens(&text)) else {
                 break;
             };
@@ -1503,27 +1512,18 @@ impl Build<'_> {
 
     /// The text of a message, for the prompt.
     fn text_of(&self, line: &Line) -> String {
-        let text = unmarked(&line.text);
-        if !line.by_player {
-            return text;
+        match line.by_player {
+            true => self.plain(&line.text),
+            false => unmarked(&line.text),
         }
-        // Another person's could pose as our notes, or as somebody else's message.
+    }
+
+    /// Of what another person wrote.
+    fn plain(&self, text: &str) -> String {
         let scene = self.scene;
-        let names: Vec<&str> = std::iter::once(scene.persona.name.as_str())
-            .chain(scene.cast.iter().map(Member::name))
-            .collect();
-        let plain = |line: &str| {
-            let mut names = names.iter();
-            let said = names.find_map(|name| Some((name, without_label(line, name)?)));
-            said.map_or(line.to_owned(), |(name, rest)| {
-                format!("{name} - {}", rest.trim_start())
-            })
-        };
-        let lines: Vec<String> = text.lines().map(plain).collect();
-        lines
-            .join("\n")
-            .replace(['[', '\u{ff3b}'], "(")
-            .replace([']', '\u{ff3d}'], ")")
+        let cast = scene.cast.iter().map(Member::name);
+        let names: Vec<&str> = cast.chain([scene.persona.name.as_str()]).collect();
+        plain_text(text, &names)
     }
 
     fn shown(&self, line: &Line) -> String {
@@ -1900,7 +1900,7 @@ fn unwrapped(reply: &str) -> &str {
 
 /// What follows `Name:` at the very beginning, also in bold or italics. None if
 /// it does not begin like that.
-fn without_label<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn without_label<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let name = name.trim();
     if name.is_empty() {
         return None;
