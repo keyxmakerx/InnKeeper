@@ -19,9 +19,7 @@ mod direct;
 
 pub(crate) use ask::{MOST_QUIET, quiet_for_a_while};
 pub use ask::{NextQuestion, ask_who_is_next, read_who_is_next};
-pub use direct::{
-    Asked, AskedOption, Direction, DirectorQuestion, ask_the_director, read_the_director,
-};
+pub use direct::{Direction, DirectorQuestion, ask_the_director, read_the_director};
 
 /// The limits that a user can set for "Let them talk".
 const SHORTEST_TALK: u32 = 5;
