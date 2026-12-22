@@ -7,6 +7,11 @@ export interface Asked {
   messages: { role: string; content: string }[];
 }
 
+interface Decision {
+  instructions: string;
+  criteria?: Record<string, unknown>;
+}
+
 /** How the pretend service treats one request. */
 type Answer = (response: ServerResponse, asked: Asked) => void | Promise<void>;
 
@@ -55,8 +60,14 @@ export class PretendService {
   /** What the Ledger asked, and the changes it is told, one list for each request. */
   readonly read: Asked[] = [];
   changes: object[][] = [];
+  /** What memory asked, and what it is told to remember, one for each request. */
+  readonly remembering: Asked[] = [];
+  finds: object[][] = [];
   /** The small questions who is next. They get no usable answer. */
   readonly questions: Asked[] = [];
+  /** What the scene director was asked, and who it says is next, by name. */
+  readonly directing: { state: unknown; questions: Record<string, Decision> }[] = [];
+  directions: string[] = [];
   private constructor(private readonly server: Server) {}
 
   static async start(): Promise<PretendService> {
@@ -67,11 +78,17 @@ export class PretendService {
       let body = "";
       request.on("data", (part: Buffer) => (body += part.toString()));
       request.on("end", () => {
+        if (request.url === "/v1/systemone") return void service.decide(body, response);
         const asked = JSON.parse(body) as Asked;
         if (asked.max_tokens === 1000) {
           service.read.push(asked);
           const changes = service.changes.shift() ?? [];
           return void say(JSON.stringify({ changes }))(response, asked);
+        }
+        if (asked.max_tokens === 2000) {
+          service.remembering.push(asked);
+          const found = { scenes: [{ text: "They talked by the fire." }], memories: service.finds.shift() ?? [] };
+          return void say(JSON.stringify(found))(response, asked);
         }
         if (asked.max_tokens === 500) {
           service.questions.push(asked);
@@ -84,6 +101,21 @@ export class PretendService {
     const service = new PretendService(server);
     await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
     return service;
+  }
+
+  /** Picks the same name wherever it can be picked, and says no to the rest. */
+  private decide(body: string, response: ServerResponse): void {
+    const asked = JSON.parse(body) as PretendService["directing"][number];
+    this.directing.push(asked);
+    const name = this.directions.shift();
+    const answers = Object.entries(asked.questions).map(([question, { criteria }]) => {
+      if (!criteria) return [question, { noul: 0.02 }];
+      const options = Object.keys(criteria);
+      const likely = (option: string) => (option === name ? 0.9 : 0.1 / options.length);
+      const probabilities = options.map((option) => [option, likely(option)]);
+      return [question, { probabilities: Object.fromEntries(probabilities) as object }];
+    });
+    response.end(JSON.stringify({ answers: Object.fromEntries(answers) as object }));
   }
 
   get address(): string {

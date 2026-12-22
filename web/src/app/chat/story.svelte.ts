@@ -74,6 +74,8 @@ export class Story {
   pieces = $state.raw<ReadonlyMap<string, Piece>>(new Map());
   /** The lorebooks of the roleplay and of its cast. */
   books = $state.raw<readonly StoryBook[]>([]);
+  /** Names of pieces and books that do not open any more. No AI is told of them. */
+  damaged = $state.raw<readonly string[]>([]);
   /** Why the last change could not be saved. */
   unsaved = $state<string>();
 
@@ -148,25 +150,27 @@ export class Story {
   }
 
   private async loadPieces(saved: SavedRoleplay): Promise<void> {
-    const pieces = await Promise.all(peopleOf(saved).map((id) => this.read<Piece>(id)));
+    const damaged: string[] = [];
+    const pieces = await Promise.all(peopleOf(saved).map((id) => this.read<Piece>(id, damaged)));
     const known = pieces.filter((piece) => piece !== undefined);
     const shelf = shelfOf(saved, known);
     const books = await Promise.all(
       [...shelf].map(async (id): Promise<StoryBook[]> => {
-        const book = await this.read<Book>(id);
+        const book = await this.read<Book>(id, damaged);
         if (!book) return [];
         const lore = await this.data.list<Piece>("lore", id);
-        return [{ book, pieces: lore.flatMap((item) => contentOf(item) ?? []) }];
+        return [{ book, pieces: lore.flatMap((item) => opened(item, damaged) ?? []) }];
       }),
     );
     if (this.isClosed()) return;
     this.pieces = new Map(known.map((piece) => [piece.id, piece]));
     this.books = books.flat();
+    this.damaged = damaged;
   }
 
-  private async read<T>(id: string): Promise<T | undefined> {
+  private async read<T extends { name: string }>(id: string, damaged: string[]) {
     const item = await this.data.get<T>(id);
-    return item && contentOf(item);
+    return item && opened(item, damaged);
   }
 
   /** Lets go of everything. Also call it when the screen goes away. */
@@ -180,6 +184,7 @@ export class Story {
     this.tree = new Tree();
     this.pieces = new Map();
     this.books = [];
+    this.damaged = [];
     this.unsaved = undefined;
   }
 
@@ -190,7 +195,9 @@ export class Story {
   private heard(changes: readonly Change[]): void {
     const { data, id } = this;
     if (data.problem === "closed") return this.close();
-    const messages = changes.filter(({ parent }) => parent === id);
+    const messages = changes.filter(
+      ({ collection, parent }) => parent === id && collection === "message",
+    );
     const story = changes.some((change) => change.id === id);
     // It was not here when it was asked for, and now it is.
     if (story && !this.saved && (this.state === "gone" || this.state === "unknown")) {
@@ -289,6 +296,9 @@ export class Story {
       }
       if (drafts.length === 0) return;
       await data.saveAll(drafts);
+      // Somebody new in the story, whom nothing may be asked for without.
+      const known = new Set(peopleOf(before));
+      if (peopleOf(after).some((one) => !known.has(one))) await this.loadPieces(after);
       if (this.isClosed()) return;
       for (const message of messages) this.tree.put(message);
       this.saved = after;
@@ -308,10 +318,10 @@ export class Story {
     }
   }
 
-  /** Who is on stage, in the order of the cast. */
+  /** Who is on stage beside whoever the user plays, in the order of the cast. */
   get stage(): string[] {
     return (this.saved?.cast ?? [])
-      .filter(({ place }) => place === "stage")
+      .filter(({ piece, place }) => place === "stage" && piece !== this.saved?.playing)
       .map(({ piece }) => piece);
   }
 
@@ -504,6 +514,8 @@ export function onStage(saved: SavedRoleplay, present: Present | undefined): Sav
   if (present === undefined || present === "unknown") return saved;
   const here = new Set(present.known);
   const cast = saved.cast.map((one): typeof one => {
+    // Whom the user plays is there anyway. What was chosen for later stays.
+    if (one.piece === saved.playing) return one;
     if (here.has(one.piece)) return { ...one, place: "stage" };
     return one.place === "stage" ? { ...one, place: "away" } : one;
   });
@@ -528,15 +540,23 @@ const shelfOf = (saved: SavedRoleplay, people: Iterable<Piece>): Set<string> =>
 const idsIn = (saved: SavedRoleplay, pieces: ReadonlyMap<string, Piece>): Set<string> =>
   new Set([...peopleOf(saved), ...shelfOf(saved, pieces.values())]);
 
-/** What a record holds, or what it last held if it no longer opens. */
-const contentOf = <T>(item: Item<T>): T | undefined =>
-  item.state === "open" ? item.content : item.last;
+/** What a record holds. If it was altered or does not open, its name goes into
+ * `damaged`, and nothing of it may reach an AI. */
+function opened<T extends { name: string }>(item: Item<T>, damaged: string[]): T | undefined {
+  if (item.state === "open") return item.content;
+  damaged.push(item.last?.name ?? "Something without a name");
+  return undefined;
+}
 
+/** A message that does not open any more shows what it last said. It counts as
+ * hidden, so no AI is sent it until the user saves it again. */
 function readable(item: Item<SavedMessage>): SavedMessage[] {
-  const content = contentOf(item);
+  const isOpen = item.state === "open";
+  const content = isOpen ? item.content : item.last;
   if (!content) return [];
   try {
-    return [openMessage(JSON.stringify(content))];
+    const message = openMessage(JSON.stringify(content));
+    return [isOpen ? message : { ...message, hidden: true }];
   } catch (error) {
     if (error instanceof SavedError) return [];
     throw error;

@@ -109,7 +109,7 @@ export class MemoryPage {
   }
 
   /** What stays although a message behind it is hidden, because the user pinned,
-   * locked or worded it. */
+   * locked or changed it. */
   outliving(): Shown[] {
     return this.#keptFrom((id) => this.#messages.get(id)?.hidden ?? false);
   }
@@ -178,7 +178,10 @@ export class MemoryPage {
         // The newest keeps the id of the memory, so that its line stays open
         // when the wording changes.
         if (version === told.at(-1)) {
-          return { ...this.#line(memory, version, versions), shared: told.length > 1 };
+          const line = this.#line(memory, version, versions);
+          // A change that waits is not known to anyone yet.
+          const held = who === undefined ? line.held : [];
+          return { ...line, held, shared: told.length > 1 };
         }
         const line = this.#line(memory, version, []);
         return { ...line, id: JSON.stringify([memory.id, version.run]), held: [], shared: true };
@@ -227,7 +230,26 @@ export class MemoryPage {
   }
 
   /** What the engine has to do. Opening and hiding messages is up to the page. */
-  actionFor(line: Shown, change: MemoryChange): MemoryAction | undefined {
+  actionsFor(line: Shown, change: MemoryChange): MemoryAction[] {
+    const isClaim = change.type === "tell" && line.claimed?.includes(change.who);
+    if (change.type === "tell" && !change.knows && !isClaim) return this.#forget(line, change.who);
+    const action = this.#oneFor(line, change);
+    return action ? [action] : [];
+  }
+
+  /** Takes a memory from somebody in all its wordings. Otherwise they would be
+   * told the one before it. */
+  #forget({ memory }: Shown, who: string): MemoryAction[] {
+    const { versions } = this.known.memories.find(({ id }) => id === memory)!;
+    return versions
+      .filter(({ wording }) => includes(wording.known_by, who))
+      .map(({ run, wording }) => {
+        const known_by = this.#knowers(wording.known_by, who, false);
+        return { type: "edit", memory, run, wording: { ...wording, known_by } };
+      });
+  }
+
+  #oneFor(line: Shown, change: MemoryChange): MemoryAction | undefined {
     const { memory, run, wording } = line;
     switch (change.type) {
       case "edit":

@@ -81,9 +81,11 @@ test("shorter and longer ask for another length, once", async () => {
   await done(inn.playing.rewrite(inn.cellar, "longer"));
   await done(inn.playing.rewrite(inn.cellar));
   const [shorter, longer, again] = inn.asked.slice(-3);
-  expect(shorter).toContain("Keep this reply short");
-  expect(longer).toContain("Make this reply long");
-  expect(again).not.toMatch(/Keep this reply short|Make this reply long/);
+  const length = "The length of this one reply is";
+  // The reply on screen was one sentence, and the one after it too.
+  expect(shorter).toContain(`${length} a few words`);
+  expect(longer).toContain(`${length} about 3 sentences`);
+  expect(again).not.toContain(length);
   expect(inn.story.versions(inn.cellar)).toHaveLength(4);
 });
 

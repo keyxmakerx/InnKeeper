@@ -1,0 +1,73 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { initSync } from "../../wasm/inn_wasm";
+import type { Audience } from "../../protocol/Audience";
+import { explainRequest, wholeText } from "./sent";
+import { playInn } from "./testing";
+
+beforeAll(() => {
+  const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
+  initSync({ module: readFileSync(file) });
+});
+beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+afterEach(() => void vi.useRealTimers());
+
+type Inn = Awaited<ReturnType<typeof playInn>>;
+const look = ({ playing }: Inn, voice: Audience, spoilers = false) => {
+  const preview = playing.preview(voice);
+  if (preview === "no_model") throw new Error(preview);
+  return { ...explainRequest(preview, voice, spoilers), text: wholeText(preview) };
+};
+
+test("what is shown is what is then sent, and looking sends nothing", async () => {
+  const inn = await playInn(["Evening."]);
+  await inn.story.trySave([], (now) => ({ ...now, turns: { ...now.turns, most: 1 } }));
+  inn.playing.draft = "Hello, Marta.";
+  const sent = inn.playing.send(undefined);
+  await vi.advanceTimersByTimeAsync(3000);
+  await sent;
+  const before = inn.asked.length;
+  const { parts, text } = look(inn, inn.who.Marta);
+  expect(inn.asked).toHaveLength(before);
+  expect(parts.find(({ name }) => name === "Messages")?.from).toBe("3 messages");
+  inn.playing.call(inn.who.Marta);
+  await vi.advanceTimersByTimeAsync(3000);
+  const words = (all: string) => all.replaceAll(/\s+/g, " ").trim();
+  // The seed only decides between lore that comes up now and then.
+  expect(words(inn.asked.at(-1)!)).toBe(words(text));
+});
+
+test("it names what stays out and why, for each voice", async () => {
+  const inn = await playInn();
+  const { character } = inn.who.Osric;
+  const osric = inn.pieces.get(character)!;
+  const [first] = osric.sections;
+  const secret = { ...first!, id: crypto.randomUUID(), title: "Hides", text: "He took the ring." };
+  const content = { ...osric, sections: [...osric.sections, { ...secret, reader: "character" }] };
+  await inn.store.saveAll([{ id: character, collection: "character", parent: null, content }]);
+  await vi.advanceTimersByTimeAsync(10);
+  const marta = look(inn, inn.who.Marta);
+  expect(marta.left).toContainEqual(
+    expect.objectContaining({ name: `${osric.name}: Hides`, why: "It is not for them to know." }),
+  );
+  expect(marta.text).not.toContain("He took the ring.");
+  expect(look(inn, inn.who.Osric).text).toContain("He took the ring.");
+});
+
+test("a spoiler is neither named nor shown until the user asks for it", async () => {
+  const inn = await playInn();
+  const { character } = inn.who.Osric;
+  const osric = inn.pieces.get(character)!;
+  const content = { ...osric, spoiler: true };
+  await inn.store.saveAll([{ id: character, collection: "character", parent: null, content }]);
+  await vi.advanceTimersByTimeAsync(10);
+  const told = look(inn, inn.who.Osric);
+  expect(told.spoils).toBe(true);
+  const shown = (parts: typeof told.parts) => parts.filter(({ from }) => from?.includes("Their own page"));
+  const veiled = shown(told.parts);
+  expect(veiled.length).toBeGreaterThan(0);
+  expect(veiled.every(({ name, text }) => name === "Something marked as a spoiler" && !text)).toBe(true);
+  const open = shown(look(inn, inn.who.Osric, true).parts);
+  expect(open.every(({ name, text }) => name === osric.name && text)).toBe(true);
+});

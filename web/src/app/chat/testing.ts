@@ -3,11 +3,13 @@ import { recordsOf } from "../characters/records";
 import { newPersona } from "../characters/personas";
 import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
-import type { ReplyEvent, stream } from "../ai";
+import type { SceneDirector } from "../../protocol/SceneDirector";
+import type { decide, ReplyEvent, stream } from "../ai";
 import { checkAgreed } from "../ai/stream";
 import type { Choice } from "../ai/mine.svelte";
 import type { Change, Data, Draft, Item } from "../data";
 import { beginFrom, draftsOf } from "./begin";
+import { MOST_REMEMBERED } from "../memory/memory.svelte";
 import { MOST_ANSWERED } from "./ledger.svelte";
 import { MOST_PICKED, Playing } from "./playing.svelte";
 
@@ -26,6 +28,7 @@ export function pretendData() {
     list: async (collection: string, parent: string | null = null) =>
       [...items.values()].filter((one) => one.collection === collection && one.parent === parent),
     fetchPage: async () => null,
+    tell,
     /** Replaced by tests in which something arrives. */
     sync: async () => {},
     saveAll: async (drafts: Draft[]) => {
@@ -89,6 +92,9 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
   /** What the Ledger asks goes by itself, and is answered from `changes`. */
   const read: string[] = [];
   const changes: (object[] | Error)[] = [];
+  /** What memory asks goes by itself, and is answered from `finds`. */
+  const remembering: string[] = [];
+  const finds: (object | string | Error)[] = [];
   /** The questions who is next, and what is said to them. */
   const questions: string[] = [];
   const picks: Answer[] = [];
@@ -100,6 +106,14 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
       const found = changes.shift() ?? [];
       if (found instanceof Error) throw found;
       yield { type: "delta", text: JSON.stringify({ changes: found }) } as ReplyEvent;
+      return;
+    }
+    if (chat.params?.max_tokens === MOST_REMEMBERED) {
+      remembering.push(text);
+      const found = finds.shift() ?? { scenes: [{ text: "They talked." }], memories: [] };
+      if (found instanceof Error) throw found;
+      const answer = typeof found === "string" ? found : JSON.stringify(found);
+      yield { type: "delta", text: answer } as ReplyEvent;
       return;
     }
     const isQuestion = chat.params?.max_tokens === MOST_PICKED;
@@ -118,16 +132,45 @@ export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 
     yield { type: "delta", text: typeof answer === "function" ? answer(text) : answer } as ReplyEvent;
     yield { type: "done", reason: "stop" } as ReplyEvent;
   };
+  /** The model that may direct. What it is asked, and what it says to each question
+   * by the start of its words. It is unsure about everything else. */
+  const decider: Choice = { ...model, ref: { service: { own: crypto.randomUUID() }, model: "tiny" } };
+  const directing: { state: string; asks: string[] }[] = [];
+  const directions: (Record<string, string | boolean> | Error | "never")[] = [];
+  const pretendToDecide: typeof decide = async (_target, state, questions, readers, signal) => {
+    checkAgreed(readers, decider.ref.service);
+    directing.push({ state, asks: questions.map(({ ask }) => ask) });
+    const says = directions.shift() ?? {};
+    if (says instanceof Error) throw says;
+    if (says === "never") {
+      await new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason)));
+    }
+    return questions.map(({ ask, options = [] }) => {
+      const said = Object.entries(says).find(([begins]) => ask.startsWith(begins))?.[1];
+      if (said === undefined) return null;
+      if (typeof said === "boolean") return [said ? 0.95 : 0.05];
+      return options.map(({ name }) => (name.startsWith(said) ? 0.95 : 0.01));
+    });
+  };
   const playing = new Playing({
     data,
     id: roleplay.id,
     models: () => [model],
     fallback: () => model.ref,
+    deciders: () => [decider],
     stream: pretend,
+    decide: pretendToDecide,
   });
-  await playing.story.open();
+  await playing.open();
   const ids = [...cast.values()].map(({ id, name }) => [name.split(" ")[0]!, { character: id }] as const);
   const who = Object.fromEntries(ids) as Cast;
   const { story } = playing;
-  return { playing, story, store, asked, answers, questions, picks, read, changes, who, scene, persona, pieces: cast };
+  /** Has the scene directed, and allows that model to read it. */
+  const direct = (what: Partial<SceneDirector> = {}) =>
+    story.save([], (now) => ({
+      ...now,
+      director: { ...now.director, model: decider.ref, ...what },
+      readers: [...now.readers, decider.ref.service],
+    }));
+  return { direct, decider, directing, directions, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
 }

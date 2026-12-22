@@ -5,7 +5,7 @@ import { button, heading, join, leave, password, PASSWORD, someone } from "./acc
 import { begin, breakOff, fail, PretendService, refuse, say, silence } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
-test.use({ baseURL: "http://localhost:8093", contextOptions: { reducedMotion: "reduce" } });
+test.use({ baseURL: "http://localhost:8095", contextOptions: { reducedMotion: "reduce" } });
 
 let service: PretendService;
 let said: string[];
@@ -32,7 +32,10 @@ async function addService(page: Page, model = "small-lantern") {
     kind: "openai_compatible",
     base_url: `${service.address}/v1`,
     key: null,
-    models: [{ id: model, name: model, context_tokens: 8000 }],
+    models: [
+      { id: model, name: model, context_tokens: 8000 },
+      { id: "small-compass", name: "small-compass", purpose: "decisions", context_tokens: null },
+    ],
     no_retention: true,
   };
   await page.evaluate(
@@ -525,4 +528,52 @@ test("the user plays somebody else, and answers as the one who stands by", async
   await expect(page.getByRole("article").filter({ hasText: "Good evening, Marta." })).toContainText("Sam");
   await expect(page.getByRole("article").filter({ hasText: "Good evening too" })).toContainText("Mara");
   expect(said.join("\n")).not.toMatch(/Mara|Sam/);
+});
+
+test("a scene director picks who is next, and a nudge counts for one reply", async ({ page }) => {
+  const picture = async (name: string) => {
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${name}.png` });
+  };
+  await play(page);
+  service.answers = [say("“Evening, Sam.”", YOURS)];
+  await write(page, "Good evening, Marta.");
+  await allow(page);
+  await expect(newest(page)).toContainText("“Evening, Sam.”");
+  await quiet(page);
+  expect(service.directing).toEqual([]);
+
+  await button(page, "Turns and settings").click();
+  await page.getByLabel("Scene director").selectOption({ label: "small-compass, run by Lamp under the stairs" });
+  await expect(page.getByLabel("It may nudge a reply")).toBeVisible();
+  await expectAccessible(page);
+  await picture("director-settings");
+  await page.keyboard.press("Escape");
+
+  await button(page, "Nudge the next reply").click();
+  await page.getByLabel("Add one").fill("Somebody tells a joke about geese");
+  await button(page, "Add").click();
+  await expect(button(page, "Somebody tells a joke about geese")).toBeVisible();
+  await expectAccessible(page);
+  await picture("nudges");
+  await button(page, "Somebody tells a joke about geese").click();
+  await expect(page.getByText("For the next reply: Somebody tells a joke about geese.")).toBeVisible();
+  await picture("nudged");
+
+  service.answers = [say("“Two geese walk in,” says Osric."), say("“And out again.”"), say("“Ha.”")];
+  service.directions = ["Pim Hallow", "Pim Hallow", "Marta Quill"];
+  await button(page, "Osric Vane answers next").click();
+  await expect(newest(page)).toContainText("Two geese walk in");
+  await quiet(page);
+  await expect(page.getByText("For the next reply")).toBeHidden();
+  const words = ({ messages }: (typeof service.asked)[number]) =>
+    messages.map(({ content }) => content).join("\n");
+  expect(words(service.asked[1]!)).toContain("a joke about geese");
+  await button(page, "Let them talk").click();
+  await expect(newest(page)).toContainText("“And out again.”");
+  expect(words(service.asked[2]!)).not.toContain("a joke about geese");
+  await expect(page.getByText("Pim Hallow is about to write", { exact: true })).toBeVisible();
+  await button(page, "Stop").click();
+  expect(service.directing.length).toBeGreaterThan(1);
+  expect(service.questions).toEqual([]);
+  expect(said.join("\n")).not.toMatch(/geese|Sam/);
 });

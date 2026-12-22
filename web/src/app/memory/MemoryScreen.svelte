@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import type { MemoryAction } from "../../engine/types/MemoryAction";
   import type { MemoryUse } from "../../protocol/MemoryUse";
   import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
   import Button from "../../ui/Button.svelte";
@@ -66,6 +67,11 @@
       return now ? { ...line, title: now.title, text: now.text } : line;
     });
 
+  async function act(actions: MemoryAction[]): Promise<boolean> {
+    for (const action of actions) if (!(await memory.act(action))) return false;
+    return true;
+  }
+
   /** False if something the user wrote could not be saved. It then stays on screen. */
   async function saveTyped(): Promise<boolean> {
     clearTimeout(timer);
@@ -76,8 +82,7 @@
       const { line, title, text } = now;
       // They are about to write something else, and deleting has its own button.
       if (!text.trim()) continue;
-      const action = page.actionFor(line, { type: "edit", title, text });
-      if (action && !(await memory.act(action))) all = false;
+      if (!(await act(page.actionsFor(line, { type: "edit", title, text })))) all = false;
       else if (typed[id] === now) typed = without(typed, id);
     }
     return all;
@@ -125,8 +130,7 @@
     if (what.type === "remove") typed = without(typed, line.id);
     else if (!(await saveTyped())) return;
     const now = [...page.facts(who), ...page.story(who), ...page.undone()];
-    const action = page.actionFor(now.find(({ id }) => id === line.id) ?? line, what);
-    if (!action || !(await memory.act(action))) return;
+    if (!(await act(page.actionsFor(now.find(({ id }) => id === line.id) ?? line, what)))) return;
     if (what.type === "read-again") await read();
     if (what.type === "remove") await removed(line, what.hide);
   }
@@ -260,8 +264,8 @@
   {#if outliving.length && !words}
     <div class="gap">
       <Notice title="Kept, although a message is hidden">
-        You pinned, locked or wrote these yourself, so they are still told. Delete one if it should
-        go too.
+        You pinned, locked, changed or wrote these yourself, so they are still told. Delete one if it
+        should go too.
         <ul>
           {#each outliving as line (line.id)}
             <li>
@@ -313,6 +317,7 @@
         ? "It begins by itself once the story is a little longer."
         : "Remembering is switched off below."}
     </p>
+    <Button busy={memory.reading} onclick={read}>Remember now</Button>
   {:else if empty}
     <p class="none">
       {person?.name ?? "Nobody"} remembers {words ? "nothing like that" : "nothing yet"}.
@@ -342,7 +347,7 @@
       hint="Each time is one more AI request, while InnKeeper is open."
       bind:value={every}
     />
-    <Button busy={memory.reading} onclick={read}>Remember now</Button>
+    {#if !nothing}<Button busy={memory.reading} onclick={read}>Remember now</Button>{/if}
   </section>
   <section>
     <Row title="What it can and cannot do" icon="info">
@@ -359,8 +364,9 @@
         </p>
         <p>
           A memory you delete can come up again while its message is in the story. Hide the message
-          too, and no AI is told about it any more. What you pinned, locked or wrote yourself stays
-          until you delete it.
+          too, and it does not come back from there. Something of it can still stand in another
+          message or another memory, so search for it if it matters. What you pinned, locked, changed
+          or wrote yourself stays until you delete it.
         </p>
       </div>
     </Row>

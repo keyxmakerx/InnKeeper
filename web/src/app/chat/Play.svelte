@@ -3,6 +3,8 @@
   import type { Audience } from "../../protocol/Audience";
   import type { MessageReader } from "../../protocol/MessageReader";
   import type { SavedMessage } from "../../protocol/SavedMessage";
+  import type { Speaker } from "../../protocol/Speaker";
+  import AsksYou from "../../ui/AsksYou.svelte";
   import Button from "../../ui/Button.svelte";
   import { outside, type Speaker as Shown } from "../../ui/cast";
   import Compose from "../../ui/Compose.svelte";
@@ -30,13 +32,19 @@
   import AllowReader from "./AllowReader.svelte";
   import ChooseModel from "./ChooseModel.svelte";
   import DeleteMessage from "./DeleteMessage.svelte";
+  import MemoryScreen from "../memory/MemoryScreen.svelte";
   import { YOU } from "./ledger.svelte";
   import { markText } from "./marks";
   import MessageTools from "./MessageTools.svelte";
   import { modelFor } from "./models";
+  import { meanwhileOf, playAs } from "./personas";
+  import Personas from "./Personas.svelte";
   import { Pictures } from "./pictures.svelte";
   import { Playing } from "./playing.svelte";
   import { isDeleted, isPerson, speakerId } from "./story.svelte";
+  import Nudges from "./Nudges.svelte";
+  import { labelOf } from "./nudges";
+  import NextRequest from "./NextRequest.svelte";
   import StorySettings from "./StorySettings.svelte";
   import { turnsOf, whyEnded } from "./turns";
 
@@ -46,11 +54,11 @@
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
   const playing = untrack(
-    () => new Playing({ data, id, models: () => models.choices, fallback: () => models.default }),
+    () => new Playing({ data, id, models: () => models.choices, deciders: () => models.deciders, fallback: () => models.default }),
   );
-  const { story, ledger } = playing;
+  const { story, ledger, memory } = playing;
 
-  const opened = story.open();
+  const opened = playing.open();
   let problem = $state.raw(untrack(() => data.problem));
   const forget = untrack(() => data).subscribe(() => {
     problem = data.problem;
@@ -75,13 +83,26 @@
   let everybody = $state(false);
   let settings = $state(false);
   let keeping = $state(false);
+  let casting = $state(false);
+  let looking = $state(false);
+  let remembering = $state(false);
+  let nudging = $state(false);
   let deleting = $state.raw<SavedMessage>();
   /** Whose page of the Ledger is open. */
   let whose = $state<string>();
   // Nobody can cut in on what they cannot see.
   $effect(() => {
     playing.covered =
-      bringing || everybody || settings || keeping || choosing !== undefined || deleting !== undefined;
+      bringing ||
+      everybody ||
+      settings ||
+      keeping ||
+      casting ||
+      looking ||
+      remembering ||
+      nudging ||
+      choosing !== undefined ||
+      deleting !== undefined;
   });
   let toldOverflow = $state(false);
 
@@ -89,11 +110,13 @@
   const hasNarrator = $derived(saved !== undefined && saved.narrator.style !== "none");
   const back = { label: "Your stories", href: address.start };
 
-  const modelOf = (from: Audience) =>
-    saved && modelFor(saved, from, models.choices, models.default)?.model;
+  const modelOf = (from: Speaker) =>
+    saved && !isPerson(from)
+      ? modelFor(saved, from, models.choices, models.default)?.model
+      : undefined;
 
   /** Someone as the shared parts show them. The user has no face here. */
-  function shown(from: Audience, model = modelOf(from)?.name): Shown {
+  function shown(from: Speaker, model = modelOf(from)?.name): Shown {
     if (from === "outside") return outside(model);
     if (from === "narrator") return { id: "narrator", name: "Narrator", narrator: true, model };
     const piece = story.pieces.get(speakerId(from));
@@ -105,15 +128,28 @@
       model,
     };
   }
+  /** Several of the user's own are in the story, so the words need their name. */
+  const several = $derived((saved?.personas.length ?? 0) > 1);
   const writer = ({ from, model, name }: SavedMessage): Shown | undefined => {
-    if (isPerson(from)) return undefined;
+    if (isPerson(from)) {
+      // Whoever else the user played stands there like one of the others.
+      const isYou = from.persona === saved?.playing;
+      return isYou ? undefined : { ...shown(from), name: name || story.nameOf(from) };
+    }
     const known = model && models.choices.find(({ ref }) => sameModel(ref, model));
     const who = shown(from, model ? (known?.name ?? model.model) : undefined);
     // The name on a message stays when the character is renamed.
     return name && typeof from === "object" ? { ...who, name } : who;
   };
 
-  const cast = $derived(story.stage.map((piece) => shown({ character: piece })));
+  /** The user's own who stand by. No AI writes for them. */
+  const quiet = $derived(
+    (saved?.personas ?? []).filter(({ id }) => saved && meanwhileOf(saved, id) === "stands_by"),
+  );
+  const isQuiet = (piece: string) => quiet.some(({ id }) => id === piece);
+  const cast = $derived(
+    story.stage.map((piece) => shown(isQuiet(piece) ? { persona: piece } : { character: piece })),
+  );
   /** Someone as the Ledger shows them, the user included. */
   function face(id: string): Shown {
     if (id !== saved?.playing) return { ...shown({ character: id }), model: undefined };
@@ -131,7 +167,7 @@
   }
   const offStage = $derived(
     (saved?.cast ?? [])
-      .filter(({ place }) => place !== "stage")
+      .filter(({ piece, place }) => place !== "stage" && piece !== saved?.playing)
       .map(({ piece }) => shown({ character: piece })),
   );
   $effect(() => {
@@ -169,6 +205,15 @@
     return from && !isPerson(from) ? speakerId(from) : undefined;
   });
 
+  const nameById = (id: string) => story.nameOf({ persona: id });
+  /** One of the user's own who stands by, and whom somebody spoke to. */
+  const asked = $derived.by(() => {
+    const why = playing.ended?.why;
+    if (typeof why !== "object" || why.stands_by === saved?.playing) return undefined;
+    const from = story.branch.findLast((line) => !line.hidden && !line.out_of_character)?.from;
+    return from && { id: why.stands_by, from: story.nameOf(from) };
+  });
+
   const called = $derived(playing.chosen && speakerId(playing.chosen));
   /** The number beside Stop, for more than one reply. */
   const counted = $derived.by(() => {
@@ -187,7 +232,9 @@
   const readers = $derived([
     ...(hasNarrator ? [{ value: "narrator", label: "The narrator" }] : []),
     { value: "everyone", label: "Everyone" },
-    ...cast.map(({ id, name }) => ({ value: id, label: name })),
+    ...cast
+      .filter(({ id }) => !isQuiet(id))
+      .map(({ id, name }) => ({ value: id, label: name })),
     { value: "outside", label: "Nobody else" },
   ]);
   function readerKey(reader: MessageReader): string {
@@ -209,6 +256,15 @@
   const voiceOf = (id: string): Audience => 
     id === "narrator" || id === "outside" ? id : { character: id };
   const possessive = (from: Audience) => `${story.nameOf(from)}’s AI`;
+
+  /** Who could write the next reply, the likeliest first. */
+  function voices(): Shown[] {
+    const last = story.branch.findLast((line) => !isPerson(line.from) && !line.out_of_character);
+    const likely = playing.soon ?? playing.chosen ?? last?.from;
+    const all = [...cast, ...(hasNarrator ? [shown("narrator")] : []), shown("outside")];
+    const first = likely && all.find(({ id }) => id === speakerId(likely));
+    return first ? [first, ...all.filter((one) => one !== first)] : all;
+  }
 
   function send() {
     where = undefined;
@@ -241,9 +297,23 @@
 {/snippet}
 
 {#snippet menu()}
+  {#if !several}
+    <IconButton
+      icon="person"
+      label="You play {story.persona?.name ?? 'nobody'}"
+      aria-haspopup="dialog"
+      onclick={() => (casting = true)}
+    />
+  {/if}
   {#if ledger.on}
     <IconButton icon="book" label="Ledger" aria-haspopup="dialog" onclick={() => openLedger()} />
   {/if}
+  <IconButton
+    icon="memory"
+    label="What is remembered"
+    aria-haspopup="dialog"
+    onclick={() => (remembering = true)}
+  />
   <IconButton
     icon="more"
     label="Turns and settings"
@@ -252,7 +322,22 @@
   />
 {/snippet}
 
+{#snippet nudge()}
+  <IconButton
+    icon="idea"
+    label="Nudge the next reply"
+    aria-haspopup="dialog"
+    onclick={() => (nudging = true)}
+  />
+{/snippet}
+
 {#snippet after()}
+  {#if playing.push}
+    <StoryNote
+      text="For the next reply: {labelOf(playing.push)}."
+      action={{ label: "Undo", onclick: () => (playing.push = undefined) }}
+    />
+  {/if}
   {#if ledger.news.length > 0}
     <LedgerNews
       news={ledger.news.map(({ text }) => text)}
@@ -286,7 +371,7 @@
   {:else if playing.ended && saved}
     {const { ids, talk: talked } = $derived(playing.ended)}
     <StoryNote
-      text={whyEnded(playing.ended, saved.turns.order, (persona) => story.nameOf({ persona }))}
+      text={whyEnded(playing.ended, saved.turns.order, nameById)}
       action={talked ? { label: "Keep going", onclick: talk } : undefined}
       also={ids.length > 0
         ? {
@@ -327,14 +412,29 @@
     />
   {/if}
   <SyncNotice {data} {problem} />
+  {#if story.damaged.length > 0}
+    <Notice look="warning" title="Something does not open any more">
+      {story.damaged.join(", ")}. No AI is told about it.
+    </Notice>
+  {/if}
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
 {/snippet}
 
 {#snippet again()}
-  <Rewrite onwrite={(length) => rewrite(beat!, length === "same" ? undefined : length)} />
+  {#if beat && !isPerson(beat.from) && beat.id !== playing.writing?.id}
+    <Rewrite onwrite={(length) => rewrite(beat!, length === "same" ? undefined : length)} />
+  {/if}
+  {#if at === beats.length - 1}{@render nudge()}{/if}
 {/snippet}
 
 {#snippet write()}
+  {#if asked}
+    <AsksYou
+      from={asked.from}
+      to={{ ...shown({ persona: asked.id }) }}
+      onanswer={() => void story.trySave([], (now) => playAs(now, asked.id))}
+    />
+  {/if}
   <Compose
     bind:text={playing.draft}
     bind:aside
@@ -355,6 +455,9 @@
       label: orderNames[turnsOf(saved?.turns.order ?? "natural")],
       onclick: () => (settings = true),
     }}
+    playing={several && story.persona
+      ? { ...shown({ persona: story.persona.id }), onclick: () => (casting = true) }
+      : undefined}
   />
 {/snippet}
 
@@ -386,10 +489,11 @@
           {const who = $derived(writer(line))}
           <Message
             {who}
+            name={several ? line.name || undefined : undefined}
             text={textOf(line)}
             aside={line.out_of_character ? { readers: reads(line.out_of_character.reader) } : undefined}
             mark={markText(line.mark)}
-            event={line.hidden ? "Hidden. No AI is sent this." : undefined}
+            hidden={line.hidden}
             writing={line.id === playing.writing?.id}
             active={line.id === (active ?? lines.at(-1)?.id)}
             onpick={() => (active = line.id)}
@@ -406,6 +510,7 @@
                 newest={line.id === story.branch.at(-1)?.id}
                 ondelete={() => (deleting = line)}
               />
+              {#if line.id === story.branch.at(-1)?.id}{@render nudge()}{/if}
             {/snippet}
           </Message>
         {/snippet}
@@ -442,7 +547,7 @@
           onmodel={who && (() => (choosing = voiceOf(who.id)))}
           oncopy={copy}
           after={at === beats.length - 1 ? after : undefined}
-          tools={who && beat.id !== playing.writing?.id ? again : undefined}
+          tools={again}
         />
       {:else}
         <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
@@ -495,8 +600,36 @@
 />
 <DeleteMessage {playing} bind:message={deleting} />
 <Dialog title="Turns and settings" side bind:open={settings}>
-  {#if saved}<StorySettings {story} {saved} {cast} models={models.choices} />{/if}
+  {#if saved}
+    <StorySettings
+      {playing}
+      {saved}
+      {cast}
+      models={[...models.choices, ...models.deciders, ...models.painters]}
+      deciders={models.deciders}
+    />
+    <div class="look">
+      <Button
+        icon="show"
+        onclick={() => {
+          settings = false;
+          looking = true;
+        }}>What will be sent</Button
+      >
+    </div>
+  {/if}
 </Dialog>
+<Dialog title="What will be sent" wide bind:open={looking}>
+  {#if looking}<NextRequest {playing} voices={voices()} />{/if}
+</Dialog>
+<Personas
+  {data}
+  {story}
+  bind:open={casting}
+  face={(id) => shown({ persona: id })}
+  modelOf={(id) => modelOf({ character: id })?.name}
+/>
+<Nudges {playing} bind:open={nudging} />
 <Dialog title="Ledger" wide bind:open={keeping} onclose={() => ledger.looked()}>
   {#if keeping}
     {#if ledger.asking}
@@ -518,6 +651,24 @@
         toast(`${line.name} is removed`, () => void ledger.restore(who, line.name));
       }}
       onallow={(who, name) => ledger.restore(who, name)}
+    />
+  {/if}
+</Dialog>
+<Dialog title="What is remembered" wide bind:open={remembering}>
+  {#if remembering && saved}
+    <MemoryScreen
+      {memory}
+      {story}
+      {saved}
+      people={saved.cast.map(({ piece }) => shown({ character: piece }))}
+      models={models.choices}
+      onopen={(message) => {
+        remembering = false;
+        active = message;
+        // On stage, unless it is not part of what is played.
+        where = message;
+        reading = story.find(message)?.hidden ?? false;
+      }}
     />
   {/if}
 </Dialog>
@@ -545,6 +696,9 @@
 </Dialog>
 
 <style>
+  .look {
+    margin-top: 18px;
+  }
   .quiet {
     display: grid;
     gap: 16px;

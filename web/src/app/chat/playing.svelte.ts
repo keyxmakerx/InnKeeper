@@ -8,31 +8,37 @@ import {
   promptWindow,
   readReply,
   readWhoIsNext,
-  roomForModel,
+  settingsFor,
   saysItAgain,
   tidyReply,
   typedOutOfCharacter,
 } from "../../engine";
 import type { Aim } from "../../engine/types/Aim";
 import type { Left } from "../../engine/types/Left";
+import type { NewLength } from "../../engine/types/NewLength";
 import type { Over } from "../../engine/types/Over";
+import type { Prompt } from "../../engine/types/Prompt";
 import type { Roleplay } from "../../engine/types/Roleplay";
 import type { StopReason } from "../../engine/types/StopReason";
+import type { TurnSettings } from "../../engine/types/TurnSettings";
 import type { Audience } from "../../protocol/Audience";
 import type { MessageReader } from "../../protocol/MessageReader";
 import type { ModelRef } from "../../protocol/ModelRef";
+import type { Nudge } from "../../protocol/Nudge";
 import type { Present } from "../../protocol/Present";
 import type { ReplyEnd } from "../../protocol/ReplyEnd";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { Stamp } from "../../protocol/Stamp";
 import type { Turns } from "../../protocol/Turns";
-import { AiError, explain, type Problem, stream } from "../ai";
+import { AiError, decide, explain, type Problem, stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import type { Data } from "../data";
+import { StoryMemory } from "../memory/memory.svelte";
+import { type Look, StoryDirector } from "./director.svelte";
 import { StoryLedger } from "./ledger.svelte";
 import { mayRead, modelFor, SMALL_CONTEXT, withModel } from "./models";
-import { type Length, type Moment, newSeed, NoPersona, sceneOf, withLength } from "./scene";
+import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
 import { seam } from "./seam";
 import { isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
 
@@ -51,8 +57,14 @@ export interface PlayingOptions {
   models: () => readonly Choice[];
   /** The model the user set for everything. */
   fallback: () => ModelRef | null;
+  /** The models that may direct a scene. */
+  deciders?: () => readonly Choice[];
   stream?: typeof stream;
+  decide?: typeof decide;
 }
+
+/** A push for one reply: one of ours, or one in the user's own words. */
+export type Push = { nudge: Nudge } | { own: string };
 
 /** A reply that is being written. Not stored until it ends. */
 export interface Writing {
@@ -79,7 +91,10 @@ interface Task {
   left: Left | null;
   /** The reply that this one is another version of. */
   again?: SavedMessage;
-  length?: Length;
+  length?: NewLength;
+  /** What the user pressed for it, or else what the scene director gave. */
+  push?: Push;
+  directed?: Nudge;
   /** The reply that this one finishes. */
   finishes?: string;
 }
@@ -99,11 +114,20 @@ export interface Failure {
   problem: Problem | keyof typeof UNWRITTEN;
 }
 
+/** What a reply would be made from, for the user to look at. */
+export interface Preview {
+  moment: Moment;
+  model: Choice;
+  prompt: Prompt;
+  room: number;
+}
+
 /** What one request for a reply is made from. */
 interface Ask {
   moment: Moment;
   scene: Roleplay;
-  turn: { speaker: Audience; aim: Aim; room: ReturnType<typeof roomForModel> };
+  turn: { speaker: Audience; aim: Aim; room: TurnSettings["room"] };
+  params: TurnSettings["params"];
   signal: AbortSignal;
   writing: Writing;
   /** What is there already, when a reply is being finished. */
@@ -131,6 +155,10 @@ class Stretch {
   isNew = false;
   /** Whether the reply before the newest one was over, by the model's word. */
   waited: Over | null = null;
+  /** What the scene director has for the next reply. */
+  nudge: Nudge | undefined;
+  /** What it gave the newest one. */
+  nudged: Nudge | null = null;
   /** The turns that brought no words since the last reply that had some. */
   failed: readonly Task[] = [];
   /** What wrote the last reply. */
@@ -159,12 +187,14 @@ export interface Ended {
 
 /**
  * Plays one story: sends what the user writes, has it answered, and lets the
- * characters answer each other until something ends it. Nothing is ever asked of
- * an AI service while `held` is true.
+ * characters answer each other until something ends it. No reply is ever asked for
+ * while `held` is true.
  */
 export class Playing {
   readonly story: Story;
   readonly ledger: StoryLedger;
+  readonly memory: StoryMemory;
+  readonly director: StoryDirector;
   /** The message box. Kept here so that closing takes it off the screen too. */
   draft = $state("");
   writing = $state<Writing>();
@@ -172,6 +202,8 @@ export class Playing {
   soon = $state.raw<Audience>();
   /** Whom the user picked to speak next, once. */
   chosen = $state.raw<Audience>();
+  /** What the user pressed for the next reply, once. */
+  push = $state.raw<Push>();
   stretch = $state.raw<Stretch>();
   /** Held by the button, until the user goes on. */
   paused = $state(false);
@@ -202,7 +234,16 @@ export class Playing {
     this.stream = options.stream ?? stream;
     this.story = new Story(options.data, options.id, () => this.letGo());
     const { models, fallback } = options;
-    this.ledger = new StoryLedger({ story: this.story, models, fallback, stream: this.stream });
+    const background = { story: this.story, models, fallback, stream: this.stream };
+    this.ledger = new StoryLedger(background);
+    this.memory = new StoryMemory({ ...background, data: options.data });
+    const deciders = options.deciders ?? (() => []);
+    this.director = new StoryDirector({ story: this.story, deciders, decide: options.decide ?? decide });
+  }
+
+  async open(): Promise<void> {
+    await this.story.open();
+    await this.memory.open();
   }
 
   close(): void {
@@ -213,8 +254,10 @@ export class Playing {
     this.stretch?.stopping.abort();
     this.stretch = undefined;
     this.ledger.close();
+    this.memory.close();
+    this.director.close();
     this.clear();
-    this.writing = this.soon = this.chosen = undefined;
+    this.writing = this.soon = this.chosen = this.push = undefined;
     this.draft = "";
   }
 
@@ -288,6 +331,7 @@ export class Playing {
     if (!saved) return;
     // Words added while it was being saved stay.
     this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
+    this.look(new Stretch(null, null), newSeed());
     this.answer();
   }
 
@@ -354,7 +398,7 @@ export class Playing {
   }
 
   /** Has a reply written again, as another version of it. */
-  async rewrite(message: SavedMessage, length?: Length): Promise<void> {
+  async rewrite(message: SavedMessage, length?: NewLength): Promise<void> {
     const { from, after, out_of_character } = message;
     if (isPerson(from)) return;
     await this.leave();
@@ -463,8 +507,15 @@ export class Playing {
       .finally(() => {
         this.running = this.reply = this.stretch = this.soon = undefined;
         // The next message does not wait for it.
-        if (stretch.ids.length > 0) void this.ledger.read();
+        if (stretch.ids.length > 0) void this.read();
       });
+  }
+
+  /** What is done beside the story, one after another: a local AI has only so
+   * much time. */
+  private async read(talking = false): Promise<void> {
+    await this.ledger.read(talking);
+    await this.memory.read();
   }
 
   private async halt(): Promise<void> {
@@ -479,7 +530,7 @@ export class Playing {
       this.reply = { task, stopping: new AbortController() };
       const written = await this.write(stretch, this.reply);
       if (written === "stop" || task.speaker === "outside") return;
-      if (written === "saved") void this.ledger.read(true);
+      if (written === "saved") void this.read(true);
       this.reply = task = undefined;
     }
   }
@@ -490,12 +541,18 @@ export class Playing {
     const { ids, talk } = stretch;
     // Only the first answer to the user's own message comes at once.
     const pauses = ids.length > 0 || talk !== null;
-    const began = Date.now();
-    if (talk !== null && talk > 1 && stretch.isNew && !this.chosen) {
-      await this.until(stretch, 0, () => false);
-      await this.askWhoIsNext(stretch, seed);
+    let spent = 0;
+    if (stretch.isNew) {
+      const look = this.look(stretch, seed);
+      if (look && !this.chosen) spent = await this.beDirected(stretch, look, seed);
+      const began = Date.now();
+      if (talk !== null && talk > 1 && stretch.isNew && !this.chosen) {
+        await this.until(stretch, 0, () => false);
+        await this.askWhoIsNext(stretch, seed);
+      }
+      spent += Date.now() - began;
+      stretch.isNew = false;
     }
-    let spent = Date.now() - began;
     for (;;) {
       const turn = this.whoIsNext(stretch, seed);
       if ("stop" in turn) {
@@ -503,23 +560,30 @@ export class Playing {
         if (turn.stop === "no_words") throw new Unwritten("empty", stretch.failed[0]);
         return this.finish(stretch, turn.stop);
       }
-      const { speaker, more, left } = turn.speak;
+      const { speaker, more, left: nearing } = turn.speak;
       if (pauses) {
         const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
+        // Whoever has been on the screen for the whole pause need not wait again.
+        const isKnown = this.soon && speakerId(this.soon) === speakerId(speaker as Audience);
         this.soon = speaker as Audience;
         const decided = this.choices();
         // They have been waited for already.
         const again = stretch.failed.length === 1 && !this.chosen;
-        const wait = again ? 0 : Math.max(pause - spent, Math.min(pause, 1000));
+        const wait = again ? 0 : Math.max(pause - spent, isKnown ? 0 : Math.min(pause, 1000));
         spent = 0;
         // Whoever was just picked goes first instead.
-        if (!(await this.until(stretch, wait, () => this.choices() !== decided))) continue;
+        const left = await this.until(stretch, wait, () => this.choices() !== decided);
+        if (left !== undefined) continue;
         this.soon = undefined;
       }
       const { chosen } = this;
       if (chosen) stretch.failed = [];
       this.chosen = undefined;
-      return this.task({ speaker: speaker as Audience, aim: "reply", seed, chosen, more, left });
+      const { push } = this;
+      this.push = undefined;
+      const what = { speaker: speaker as Audience, aim: "reply" as const, seed, chosen, more };
+      const before = stretch.failed.at(-1)?.push;
+      return this.task({ ...what, left: nearing, push: push ?? before, directed: stretch.nudge });
     }
   }
 
@@ -529,13 +593,17 @@ export class Playing {
     return JSON.stringify([this.chosen, turns, cast]);
   }
 
-  /** Waits for so long, not counting the time in which it is held. False if
-   * something changed first. */
-  private async until(stretch: Stretch, ms: number, changed: () => boolean): Promise<boolean> {
+  /** Waits for so long, not counting the time in which it is held. If something
+   * changed first, gives how much of it was left. */
+  private async until(
+    stretch: Stretch,
+    ms: number,
+    changed: () => boolean,
+  ): Promise<number | undefined> {
     for (let left = ms; ; ) {
       stretch.signal.throwIfAborted();
-      if (changed()) return false;
-      if (!this.held && left <= 0) return true;
+      if (changed()) return Math.max(left, 0);
+      if (!this.held && left <= 0) return undefined;
       const began = Date.now();
       await new Promise((done) => setTimeout(done, TICK_MS));
       if (!this.held) left -= Date.now() - began;
@@ -562,8 +630,47 @@ export class Playing {
     return afterEmpty(as, turns, this.count(stretch), said, speakers);
   }
 
-  private count({ ids, talk, waited }: Stretch) {
-    return { replies: ids.length, talk, waited };
+  private count({ ids, talk, waited, nudged }: Stretch) {
+    return { replies: ids.length, talk, waited, nudged };
+  }
+
+  /** Shows the newest message to the scene director, if there is one. */
+  private look(stretch: Stretch, seed: number): Look | undefined {
+    try {
+      const moment = this.moment(this.newest);
+      const message = moment.branch.at(-1);
+      if (!message || message.hidden) return undefined;
+      const turns = this.turns(stretch, moment.roleplay.turns);
+      const { said } = stretch;
+      return this.director.look(moment, message, turns, this.count(stretch), said, seed);
+    } catch {
+      // The story goes on without it, and says what is wrong if that matters.
+      return undefined;
+    }
+  }
+
+  /**
+   * Gives the scene director the pause to say who is next, and goes on without
+   * it if that was not enough. Gives how much of the pause that took.
+   */
+  private async beDirected(stretch: Stretch, look: Look, seed: number): Promise<number> {
+    const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
+    const turn = this.whoIsNext(stretch, seed);
+    // The likeliest, so that the user can cut in as early as without a director.
+    if ("speak" in turn) this.soon = turn.speak.speaker as Audience;
+    const decided = this.choices();
+    const isOver = () => look.found !== undefined || this.choices() !== decided;
+    const left = await this.until(stretch, pause, isOver);
+    const { found } = look;
+    if (found) {
+      stretch.nudge = found.nudge ?? undefined;
+      if (found.said !== null) {
+        stretch.said = found.said;
+        // That settles it, so the model that wrote the reply is not asked as well.
+        stretch.isNew = false;
+      }
+    }
+    return pause - (left ?? 0);
   }
 
   /**
@@ -607,8 +714,8 @@ export class Playing {
   private finish(stretch: Stretch, why: Ended["why"]): undefined {
     const { ids, talk, from } = stretch;
     // Nothing to explain about a single answer, which is the usual case.
-    if (ids.length < 2 && talk === 1) return;
-    if (ids.length < 2 && talk === null && why !== "no_speaker" && why !== "stopped") return;
+    const isUsual = typeof why === "string" && why !== "no_speaker" && why !== "stopped";
+    if (ids.length < 2 && (talk === 1 ? typeof why === "string" : talk === null && isUsual)) return;
     this.ended = { why, talk: talk !== null, ids, from };
   }
 
@@ -635,12 +742,41 @@ export class Playing {
     return moment;
   }
 
+  /** What the engine makes the request for this reply from. */
+  private ready(task: Task, moment: Moment, model: Choice): Pick<Ask, "scene" | "turn" | "params"> {
+    const { speaker, aim, seed, chosen, more, left, again, length, push, directed } = task;
+    const context = model.context_tokens ?? SMALL_CONTEXT;
+    const { params, room } = settingsFor(moment.roleplay, speaker, null, context);
+    const rewrite = again && length ? { text: again.text, length } : undefined;
+    const told = sceneOf(moment, speaker, seed);
+    const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;
+    const own_nudge = push && "own" in push ? push.own : undefined;
+    const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };
+    const turn = { speaker, aim, room };
+    const window = promptWindow(scene, turn);
+    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment.branch);
+    this.memory.fill(scene, speaker, window, moment);
+    return { scene, turn, params };
+  }
+
+  /** What would be sent if `speaker` wrote the next reply. Sends nothing. */
+  preview(speaker: Audience): Preview | "no_model" {
+    const moment = this.moment(this.newest);
+    const { models, fallback } = this.options;
+    const found = modelFor(moment.roleplay, speaker, models(), fallback());
+    if (!found) return "no_model";
+    const { model } = found;
+    const task = this.task({ speaker, aim: speaker === "outside" ? "answer" : "reply", push: this.push });
+    const { scene, turn } = this.ready(task, moment, model);
+    return { moment, model, prompt: this.prompt(scene, turn), room: turn.room.context };
+  }
+
   /** Writes and saves one reply. "stop" if the stretch has to wait or is over. */
   private async write(
     stretch: Stretch,
     { task, stopping }: Reply,
   ): Promise<"saved" | "empty" | "stop"> {
-    const { speaker, after, aim, seed, again, finishes } = task;
+    const { speaker, after, again, finishes } = task;
     // Another version of the last reply is for whoever is here now, and one of
     // an earlier reply for those who were there.
     const isLast = again?.id === this.newest;
@@ -661,22 +797,14 @@ export class Playing {
     this.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
     const signal = AbortSignal.any([stretch.signal, stopping.signal]);
 
-    const room = roomForModel(model.context_tokens ?? SMALL_CONTEXT);
-    const { chosen, more, left } = task;
-    const told = sceneOf(moment, speaker, seed);
-    const scene = { ...withLength(told, task.length), chosen, more_to_come: more, left };
-    const turn = { speaker, aim, room };
-    if (scene.ledger) {
-      const { ledger } = promptWindow(scene, turn);
-      scene.ledger = this.ledger.tell(speaker, ledger, moment.branch);
-    }
+    const { scene, turn, params } = this.ready(task, moment, model);
     // Whoever comes in while it is being written has not heard how it began.
     const present = then ?? this.story.present;
     const id = finishes ?? crypto.randomUUID();
     const begun = (finishes && this.story.find(finishes)?.text) || "";
     const what = { id, from: speaker, model, text: begun, aside: null, slow: false };
     this.writing = { ...what, after: finishes ? (this.story.find(finishes)?.after ?? null) : after };
-    const ask = { moment, scene, turn, signal, writing: this.writing, begun };
+    const ask = { moment, scene, turn, params, signal, writing: this.writing, begun };
     try {
       let got = await this.attempt(ask);
       const { talk } = stretch;
@@ -726,6 +854,8 @@ export class Playing {
       // Before `said` changes: this is about the reply before.
       stretch.waited = cameOut(scene, stretch.said);
       stretch.said = next;
+      stretch.nudged = (!task.push && task.directed) || null;
+      stretch.nudge = undefined;
       stretch.isNew = true;
       stretch.failed = [];
       stretch.wrote = model;
@@ -753,15 +883,18 @@ export class Playing {
   }
 
   /** One request, and what came of it. The words are on screen as they come. */
-  private async attempt({ moment, scene, turn, signal, writing, begun }: Ask): Promise<Got> {
-    const { speaker, room } = turn;
+  private async attempt({ moment, scene, turn, params, signal, writing, begun }: Ask): Promise<Got> {
+    const { speaker } = turn;
     const prompt = this.prompt(scene, turn);
     if ((prompt.first_line ?? 0) > 0) this.overflows = true;
+    this.memory.sent(prompt.first_line);
     const reader = readReply(scene, speaker);
     const aside = prompt.out_of_character;
     writing.aside = aside;
-    const { messages, repeats, stop } = prompt;
-    const chat = { messages, repeats, params: { max_tokens: room.reply, stop } };
+    const { messages, repeats } = prompt;
+    // The user's own come first, because a service may take only a few.
+    const stop = [...(params.stop ?? []), ...prompt.stop];
+    const chat = { messages, repeats, params: { ...params, stop } };
 
     // The words of a try before this one stay until there are new ones.
     let all = "";
