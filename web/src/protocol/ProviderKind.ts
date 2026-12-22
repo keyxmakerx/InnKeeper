@@ -3,4 +3,4 @@
 /**
  * The request formats InnKeeper can speak.
  */
-export type ProviderKind = "openai_compatible" | "anthropic" | "gemini";
+export type ProviderKind = "openai_compatible" | "anthropic" | "gemini" | "automatic1111" | "comfyui";

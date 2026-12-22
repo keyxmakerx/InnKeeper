@@ -105,19 +105,25 @@ pub struct Upload {
 impl FromRequest<AppState> for Upload {
     type Rejection = ApiError;
 
-    async fn from_request(request: Request, state: &AppState) -> Result<Self, ApiError> {
-        Self::read(request, state, &state.uploads.everyone).await
+    async fn from_request(mut request: Request, state: &AppState) -> Result<Self, ApiError> {
+        let user: CurrentUser = request.extract_parts().await?;
+        Self::of(user.id, request, state).await
     }
 }
 
 impl Upload {
+    /// For a route that has to do something between the sign-in and the body.
+    pub async fn of(user: Uuid, request: Request, state: &AppState) -> Result<Self, ApiError> {
+        Self::read(user, request, state, &state.uploads.everyone).await
+    }
+
     async fn read(
-        mut request: Request,
+        user: Uuid,
+        request: Request,
         state: &AppState,
         everyone: &Arc<Semaphore>,
     ) -> Result<Self, ApiError> {
-        let user: CurrentUser = request.extract_parts().await?;
-        let place = state.uploads.place(user.id, everyone).await?;
+        let place = state.uploads.place(user, everyone).await?;
         let body = timeout(READ, Bytes::from_request(request, state))
             .await
             .map_err(|_| ApiError(ErrorCode::BadRequest))?
@@ -141,8 +147,9 @@ pub struct JsonUpload<T> {
 impl<T: DeserializeOwned> FromRequest<AppState> for JsonUpload<T> {
     type Rejection = ApiError;
 
-    async fn from_request(request: Request, state: &AppState) -> Result<Self, ApiError> {
-        let upload = Upload::read(request, state, &state.uploads.json).await?;
+    async fn from_request(mut request: Request, state: &AppState) -> Result<Self, ApiError> {
+        let user: CurrentUser = request.extract_parts().await?;
+        let upload = Upload::read(user.id, request, state, &state.uploads.json).await?;
         // The errors of the parser quote the input, so they end here.
         let value =
             serde_json::from_slice(&upload.body).map_err(|_| ApiError(ErrorCode::BadRequest))?;

@@ -136,6 +136,24 @@ test("nothing is left once the store has closed", async () => {
   expect(models.default).toBeNull();
 });
 
+test("a model that only directs scenes is not offered for writing", async () => {
+  const mine = service(S1, "Attic", ["tiny", "small"]);
+  mine.models[0]!.purpose = "decisions";
+  const models = new Models(memory().records);
+  await settled();
+  models.put(mine);
+  expect(models.choices.map(({ ref }) => ref.model)).toEqual(["small"]);
+  expect(models.default?.model).toBe("small");
+  const [tiny] = models.deciders;
+  expect(tiny && models.find(tiny.ref)?.name).toBe("tiny");
+  // The model of all replies, until its purpose was changed.
+  models.setDefault(models.choices[0]!.ref);
+  models.put({ ...mine, models: mine.models.map((m) => ({ ...m, purpose: "decisions" })) });
+  flushSync();
+  expect(models.default).toBeNull();
+  models.close();
+});
+
 test("two devices that each chose a default end up with the same one", async () => {
   const choice = (model: string) => ({ about: "ai", default_model: { service: { own: S1 }, model } });
   const { records, all } = memory(

@@ -8,9 +8,9 @@
   import TextField from "../../ui/TextField.svelte";
   import { type MyService, ownTarget } from "./mine.svelte";
   import { listOwnModels, type ModelInfo } from "./own";
-  import { AiError, explain } from "./problem";
+  import { AiError, explain, LOCAL_HELP } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
-  import { isLocal, isOurs, originOf, PRESETS, tidyAddress } from "./service";
+  import { GOOGLE_READS, isLocal, isOurs, originOf, PRESETS, tidyAddress } from "./service";
 
   type Props = {
     /** The service to change. Leave out to add one. */
@@ -34,6 +34,8 @@
     { value: "openai_compatible", label: "OpenAI. Most programs and services do" },
     { value: "anthropic", label: "Anthropic" },
     { value: "gemini", label: "Google Gemini" },
+    { value: "automatic1111", label: "AUTOMATIC1111, for pictures" },
+    { value: "comfyui", label: "ComfyUI, for pictures" },
   ];
 
   // The form starts from the service and then keeps its own copy.
@@ -54,6 +56,7 @@
   onDestroy(() => stop.abort());
 
   const typed = $derived(preset && !preset.local ? preset.base_url : address);
+  const speaks = $derived(preset?.kind ?? kind);
   const url = $derived(tidyAddress(typed) ?? "");
   const origin = $derived(originOf(url));
   const local = $derived(isLocal(url));
@@ -84,9 +87,10 @@
     return {
       id: before && !moved ? before.id : crypto.randomUUID(),
       name: name.trim() || preset?.name || URL.parse(url)?.host || url,
-      kind: preset?.kind ?? kind,
+      kind: speaks,
       base_url: url,
-      key: key.trim() || (keeps ? before!.key : null),
+      // A browser cannot send one to a socket.
+      key: speaks === "comfyui" ? null : key.trim() || (keeps ? before!.key : null),
       no_retention: noRetention,
       models: before?.models ?? [],
     };
@@ -135,24 +139,36 @@
       spellcheck={false}
     />
   {/if}
-  <!-- With "off", browsers fill in the password saved for this site. -->
-  <TextField
-    label="Key"
-    type="password"
-    bind:value={key}
-    error={missing.key}
-    hint={keeps
-      ? "One is saved. Type another to replace it."
-      : local
-        ? "Leave this empty unless you set one in the program."
-        : "From your account there. Saved so only you can open it."}
-    autocomplete="new-password"
-    spellcheck={false}
-  />
+  {#if speaks !== "comfyui"}
+    <!-- With "off", browsers fill in the password saved for this site. -->
+    <TextField
+      label="Key"
+      type="password"
+      bind:value={key}
+      error={missing.key}
+      hint={keeps
+        ? "One is saved. Type another to replace it."
+        : local
+          ? "Leave this empty unless you set one in the program."
+          : "From your account there. Saved so only you can open it."}
+      autocomplete="new-password"
+      spellcheck={false}
+    />
+  {/if}
   {#if local && URL.parse(url)?.port === "11434"}
     <Notice>
       On a Mac, Ollama can keep your chats on its disk for a day. To stop that, set
       OLLAMA_KV_CACHE_DISK_SIZE to 0 and restart Ollama.
+    </Notice>
+  {/if}
+  {#if speaks === "gemini"}
+    <Notice>{GOOGLE_READS}</Notice>
+  {:else if speaks === "automatic1111"}
+    <Notice>{LOCAL_HELP.AUTOMATIC1111!(location.origin)}</Notice>
+  {:else if speaks === "comfyui"}
+    <Notice>
+      {LOCAL_HELP.ComfyUI!(location.origin)} ComfyUI has no password, so let only this computer reach
+      it.
     </Notice>
   {/if}
   {#if origin === "https://openrouter.ai"}

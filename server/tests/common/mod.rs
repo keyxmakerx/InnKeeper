@@ -2,6 +2,7 @@
 
 #![allow(clippy::disallowed_methods)]
 
+pub mod comfy;
 pub mod entries;
 pub mod leaks;
 pub mod passkey;
