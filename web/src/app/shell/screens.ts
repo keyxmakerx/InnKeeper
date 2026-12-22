@@ -8,6 +8,7 @@ import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Change from "../characters/collection/Change.svelte";
 import Collection from "../characters/collection/Collection.svelte";
+import Map from "../map/Map.svelte";
 import Library from "../library/Library.svelte";
 import Followed from "../share/Followed.svelte";
 import Send from "../share/Send.svelte";
@@ -37,7 +38,9 @@ interface Screens {
   /** Playing a story. Fills the window and has its own way back. */
   play?: Component<Inside & { story: string }>;
   /** The page where a story is written. */
-  write?: Component<Inside & { story: string }>;
+  write?: Component<Inside & { story: string; piece?: string }>;
+  /** Where the places of a story lie. Fills the window and has its own way back. */
+  map?: Component<Inside & { story: string }>;
   /** Every character, lorebook and scene of the person's own. */
   collection?: Component<Inside>;
   /** Changes a character, a persona or a lorebook outside of any story. */
@@ -62,6 +65,7 @@ export const screens: Screens = {
   collection: Collection,
   followed: Followed,
   library: Library,
+  map: Map,
   services: Services,
   share: Send,
 };

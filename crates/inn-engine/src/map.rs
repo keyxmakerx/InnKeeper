@@ -46,7 +46,9 @@ mod room;
 mod steps;
 mod words;
 
-pub use ground::{Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw};
+pub use ground::{
+    Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,
+};
 pub use steps::{
     Changed, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep, MapWhere, change,
 };
@@ -202,8 +204,10 @@ pub struct ShownPlace {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../engine/types/")]
 pub enum MapKnown {
-    /// Only because the user chose to see everybody.
+    /// Only because the user chose to see everybody, or hidden places.
     Shown,
+    /// The user put it on the map. The persona has not heard of it in the story.
+    Own,
     /// A piece that is no secret, and that the persona has not met yet. The host
     /// of a shared story does not send it.
     Open,
@@ -313,6 +317,21 @@ struct Found<'a> {
     last_there: Option<MapMoment>,
 }
 
+/// The places that the user put on a map by hand, and what they are called.
+fn thought_of(maps: &[StoryMap]) -> Vec<(&MapPlace, &str)> {
+    let called = |place: &MapPlace| {
+        let mut called = maps.iter().flat_map(|map| &map.called);
+        let called = called.find(|one| one.place == *place);
+        called.map(|one| one.name.expose().as_str())
+    };
+    let places = maps.iter().flat_map(|map| &map.thought_of);
+    let named = places.filter_map(|place| match place {
+        MapPlace::Loose(name) => Some((place, called(place).unwrap_or(name.expose()))),
+        MapPlace::Piece(_) => None,
+    });
+    named.collect()
+}
+
 /// The places that one reader knows.
 struct Gazetteer<'a> {
     /// By id. Without spoilers that the reader has not heard of there is still
@@ -326,6 +345,9 @@ struct Gazetteer<'a> {
     fits: HashMap<(String, Uuid), Option<usize>>,
     /// For each map that is stored, the places on it.
     maps: Nested,
+    /// Those that the user put on a map, by their words. The stored id has the
+    /// article too, and the story may leave it out.
+    own: HashMap<String, MapPlace>,
     /// Where the reader is now.
     scene: Option<MapPlace>,
     macros: Macros,
@@ -348,6 +370,10 @@ impl<'a> Gazetteer<'a> {
             found: Vec::new(),
             fits: HashMap::new(),
             maps: Nested::new(sources.story, sources.maps),
+            own: thought_of(sources.maps)
+                .into_iter()
+                .map(|(id, name)| (bare(main_part(name)), id.clone()))
+                .collect(),
             scene: None,
             macros: Macros {
                 char: String::new(),
@@ -439,9 +465,30 @@ impl<'a> Gazetteer<'a> {
         fit
     }
 
-    fn loose(place: &str) -> Option<MapPlace> {
+    fn loose(&self, place: &str) -> Option<MapPlace> {
         let small = bare(main_part(place));
+        if let Some(own) = self.own.get(&small) {
+            return Some(own.clone());
+        }
         (!small.is_empty()).then(|| MapPlace::loose(&small))
+    }
+
+    /// Those that the user thought of. They are no secret, whoever goes there.
+    fn add_own(&mut self, maps: &'a [StoryMap]) {
+        for (id, name) in thought_of(maps) {
+            if self.position(id).is_none() {
+                self.found.push(Found {
+                    id: id.clone(),
+                    name: name.to_owned(),
+                    piece: None,
+                    known: MapKnown::Own,
+                    stamped: false,
+                    words: name.to_owned(),
+                    near: None,
+                    last_there: None,
+                });
+            }
+        }
     }
 
     /// The place that these words stand for. It is on the map from now on.
@@ -450,7 +497,7 @@ impl<'a> Gazetteer<'a> {
             return Some(self.add_piece(piece, known));
         }
         Some(self.add(Found {
-            id: Self::loose(place)?,
+            id: self.loose(place)?,
             name: main_part(place).to_owned(),
             piece: None,
             known,
@@ -493,7 +540,7 @@ impl<'a> Gazetteer<'a> {
     fn look(&mut self, stamp: &str) -> Option<usize> {
         match self.fit(stamp) {
             Some(piece) => self.position(&MapPlace::Piece(self.pieces[piece].id)),
-            None => self.position(&Self::loose(stamp)?),
+            None => self.position(&self.loose(stamp)?),
         }
     }
 
@@ -1104,6 +1151,7 @@ impl MapQuestion {
         let ledger = self.open_ledger();
         let sources = self.sources();
         let mut chart = Chart::new(&ledger, &sources, LedgerReader::Character(self.persona));
+        chart.places.add_own(&self.maps);
         let real = match &self.told {
             _ if !self.settings.everyone => Vec::new(),
             Some(told) => read_told(&chart, told, ledger.messages()),
@@ -1151,6 +1199,12 @@ impl MapQuestion {
             // After all others, so that these stay where they are.
             for at in 0..chart.places.pieces.len() {
                 chart.places.add_piece(at, MapKnown::Shown);
+            }
+            for found in &Chart::new(&ledger, &sources, LedgerReader::Narrator)
+                .places
+                .found
+            {
+                chart.places.true_place(found);
             }
             chart.places.knows_all = true;
             chart.ways.extend(chart.places.links());

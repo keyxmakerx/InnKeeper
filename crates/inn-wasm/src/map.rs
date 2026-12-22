@@ -1,7 +1,7 @@
 //! The maps of a story. Values cross as JSON text, and `web/src/engine/map.ts`
 //! gives them types.
 
-use inn_engine::map::{KnownPlace, MapQuestion, MapSent, MapStep, change, draw};
+use inn_engine::map::{KnownPlace, MapQuestion, MapSent, MapStep, change, draw, draw_to_change};
 use inn_protocol::{MapPlace, MapSettings, StoryMap, first_map};
 use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -26,9 +26,10 @@ pub fn whereabouts(question: &str, sent: &str) -> Answer {
 
 /// `known` are the [`KnownPlace`]s and the ways between them, as a pair.
 #[wasm_bindgen(js_name = drawMaps)]
-pub fn draw_maps(story: &str, seed: u32, maps: &str, known: &str) -> Answer {
+pub fn draw_maps(story: &str, seed: u32, maps: &str, known: &str, changing: bool) -> Answer {
     let maps: Vec<StoryMap> = read(maps)?;
     let (places, ways): (Vec<KnownPlace>, Vec<[MapPlace; 2]>) = read(known)?;
+    let draw = if changing { draw_to_change } else { draw };
     write(&draw(read(story)?, seed, &maps, &places, &ways))
 }
 
@@ -47,7 +48,7 @@ pub fn change_maps(
     let maps: Vec<StoryMap> = read(maps)?;
     let (places, ways): (Vec<KnownPlace>, Vec<[MapPlace; 2]>) = read(known)?;
     let steps: Vec<MapStep> = read(steps)?;
-    let seen = draw(story, settings.seed, &maps, &places, &ways);
+    let seen = draw_to_change(story, settings.seed, &maps, &places, &ways);
     write(&change(story, &settings, &maps, &seen, map, &steps))
 }
 
@@ -72,7 +73,7 @@ mod tests {
         assert_eq!(changed["refused"], serde_json::json!([[2, "unknown"]]));
 
         let bad = Err("\"bad_input\"".to_owned());
-        assert_eq!(draw_maps(STORY, 1, "[]", "MARKER"), bad);
+        assert_eq!(draw_maps(STORY, 1, "[]", "MARKER", false), bad);
         let step = r#"[{"MARKER":{}}]"#;
         assert_eq!(change_maps(STORY, "{}", "[]", known, &map, step), bad);
     }

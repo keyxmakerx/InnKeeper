@@ -3,4 +3,4 @@
 /**
  * How a place came onto the map.
  */
-export type MapKnown = "shown" | "open" | "named" | "visited";
+export type MapKnown = "shown" | "own" | "open" | "named" | "visited";

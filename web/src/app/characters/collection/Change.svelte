@@ -172,6 +172,7 @@
     return {
       title: `A picture for ${piece?.name || "this"}`,
       shape: person ? "arch" : "wide",
+      now: pictures.get(piece?.picture ?? null),
       describe: (signal) => assistant.describe(of, signal),
     };
   }

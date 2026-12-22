@@ -9,9 +9,9 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
 use inn_protocol::{
-    MAP_LIMITS, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing, MapPlace,
-    MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind, MapWithin,
-    Private, StoryMap, first_map,
+    MAP_LIMITS, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing,
+    MapPlace, MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind,
+    MapWithin, Private, StoryMap, first_map,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -45,6 +45,12 @@ pub struct Atlas {
     pub maps: Vec<Ground>,
     /// Those of the user's own kinds of things that show on one of them.
     pub own: Vec<MapOwnThing>,
+    /// How the user writes the places that have no piece.
+    pub called: Vec<MapCalled>,
+    /// Every place that it was drawn for, also one that was taken off, and whether
+    /// the persona was there. Only for whoever changes the maps.
+    #[serde(skip)]
+    pub(super) known: HashMap<MapPlace, bool>,
 }
 
 /// What may be drawn of one map.
@@ -168,6 +174,31 @@ pub fn draw(
     places: &[KnownPlace],
     ways: &[[MapPlace; 2]],
 ) -> Atlas {
+    drawn(story, seed, maps, places, ways, false)
+}
+
+/// The same for whoever changes the maps, who must see what they just did: a new
+/// floor or a new map with nothing on it yet, and ground where the persona never
+/// was. Nothing that belongs to an unknown place shows here either. A floor on which
+/// there is only such a thing is left out, because its name could tell of it.
+pub fn draw_to_change(
+    story: Uuid,
+    seed: u32,
+    maps: &[StoryMap],
+    places: &[KnownPlace],
+    ways: &[[MapPlace; 2]],
+) -> Atlas {
+    drawn(story, seed, maps, places, ways, true)
+}
+
+fn drawn(
+    story: Uuid,
+    seed: u32,
+    maps: &[StoryMap],
+    places: &[KnownPlace],
+    ways: &[[MapPlace; 2]],
+    changing: bool,
+) -> Atlas {
     let first = first_map(story);
     let mut all: BTreeMap<Uuid, &StoryMap> = maps.iter().map(|map| (map.id, map)).collect();
     let unstored = StoryMap::new(first, String::new().into());
@@ -180,6 +211,12 @@ pub fn draw(
         .filter(|one| !off.contains(&one.place) && seen.insert(&one.place))
         .collect();
     let knows: HashSet<&MapPlace> = known.iter().map(|one| &one.place).collect();
+    let hidden = |place: &MapPlace| !knows.contains(place);
+    let mended: BTreeMap<Uuid, StoryMap> = all
+        .iter()
+        .filter_map(|(id, map)| Some((*id, map.opened(hidden)?)))
+        .collect();
+    all.extend(mended.iter().map(|(id, map)| (*id, map)));
     let mut sheet = Sheet::new(first, &all, &knows);
     for one in &known {
         sheet.add(seed, one);
@@ -209,6 +246,23 @@ pub fn draw(
         }
     }
 
+    if changing {
+        // Unstored too: there is always one to begin on.
+        shown.extend(all.values().filter_map(|map| {
+            let shows = match &map.inside {
+                Some(place) => !hidden(place),
+                None => map.id == first || map.floors_with(hidden).is_empty(),
+            };
+            shows.then_some(map.id)
+        }));
+    } else {
+        // It has no secret behind it, and a drawing that vanishes is no fun.
+        let first = &all[&first];
+        let drew = !first.shapes.is_empty() || !first.things.is_empty() || !first.sown.is_empty();
+        if first.floors.len() < 2 && drew {
+            shown.insert(first.id);
+        }
+    }
     let mut shown: Vec<Uuid> = shown.into_iter().collect();
     shown.sort_by_key(|id| (*id != first, *id));
     let maps: Vec<Ground> = shown
@@ -218,11 +272,18 @@ pub fn draw(
             let been = been.contains(&id);
             let shows = |belongs: &Option<MapPlace>| match belongs {
                 Some(place) => knows.contains(place),
-                None => been,
+                None => been || changing,
             };
             let mut floors = map.floors_with(|place| knows.contains(place));
+            let secret = map.secret_floors(hidden);
             let spots = sheet.spots_on(id, &known);
             floors.extend(spots.iter().map(|spot| spot.floor));
+            if map.floors.len() < 2 {
+                floors.insert(map.floor(Uuid::nil()));
+            } else if changing {
+                let open = map.floors.iter().map(|floor| floor.id);
+                floors.extend(open.filter(|floor| !secret.contains(floor)));
+            }
             let has = |floor| floors.contains(&map.floor(floor));
             let inner = map.inside.as_ref();
             let somewhere = inner.is_some_and(|place| !knows.contains(place));
@@ -235,7 +296,7 @@ pub fn draw(
                 distance: map.distance,
                 look: map.look,
                 theme: map.theme.clone(),
-                floors: known_floors(map, &floors, been),
+                floors: known_floors(map, &floors, &secret, been),
                 stairs: known_stairs(map, &floors, shows),
                 within: sheet.within_on(id, &known),
                 ways: sheet.joined(map, ways),
@@ -269,6 +330,7 @@ pub fn draw(
             ground.clear_the_way();
             ground
         })
+        .filter(|ground: &Ground| changing || !ground.is_blank())
         .collect();
     let used: HashSet<Uuid> = maps
         .iter()
@@ -287,9 +349,15 @@ pub fn draw(
         })
         .collect();
     let own = all[&first].own.iter();
+    let called = all[&first].called.iter();
     Atlas {
         own: own.filter(|own| used.contains(&own.id)).cloned().collect(),
+        called: called.filter(|one| !hidden(&one.place)).cloned().collect(),
         maps,
+        known: places
+            .iter()
+            .map(|one| (one.place.clone(), one.been))
+            .collect(),
     }
 }
 
@@ -314,15 +382,26 @@ fn ready(shape: &MapShape, floor: Uuid) -> GroundShape {
     }
 }
 
-fn known_floors(map: &StoryMap, known: &HashSet<Uuid>, been: bool) -> Vec<MapFloor> {
+fn known_floors(
+    map: &StoryMap,
+    known: &HashSet<Uuid>,
+    secret: &HashSet<Uuid>,
+    been: bool,
+) -> Vec<MapFloor> {
     if map.floors.is_empty() {
         return vec![MapFloor::default()];
     }
     let floors = map.floors.iter().filter(|floor| known.contains(&floor.id));
     floors
         .map(|floor| MapFloor {
+            id: floor.id,
+            // The only floor shows also if everything on it is hidden.
+            name: if secret.contains(&floor.id) {
+                Private::default()
+            } else {
+                floor.name.clone()
+            },
             picture: floor.picture.filter(|_| been),
-            ..floor.clone()
         })
         .collect()
 }
@@ -455,8 +534,9 @@ impl<'a> Sheet<'a> {
     fn new(first: Uuid, all: &BTreeMap<Uuid, &'a StoryMap>, knows: &HashSet<&MapPlace>) -> Self {
         let mut sheet = Self {
             first,
-            // The one that it began with, if it is still there.
-            lowest: all[&first].floor(Uuid::nil()),
+            lowest: all[&first]
+                .landing(|place| !knows.contains(place))
+                .unwrap_or_else(|| all[&first].floor(Uuid::nil())),
             spots: HashMap::new(),
             within: HashMap::new(),
         };
@@ -699,6 +779,11 @@ impl Atlas {
 }
 
 impl Ground {
+    fn is_blank(&self) -> bool {
+        let things = self.things.is_empty() && self.sown.is_empty() && self.markers.is_empty();
+        self.spots.is_empty() && self.shapes.is_empty() && things
+    }
+
     /// Takes away the laid things that stand where something is that is shown, so
     /// that no tree grows out of a roof.
     fn clear_the_way(&mut self) {
@@ -1110,6 +1195,50 @@ mod tests {
     }
 
     #[test]
+    fn whoever_changes_a_map_sees_what_is_new_and_nothing_that_is_hidden() {
+        let floor = |id: u128, name: &str| MapFloor {
+            id: Uuid::from_u128(id),
+            name: name.to_owned().into(),
+            picture: None,
+        };
+        let spot = |name: &str, floor: u128| MapSpot {
+            floor: Uuid::from_u128(floor),
+            ..map(HOUSE, None, &[(name, 5, 5)]).spots.remove(0)
+        };
+        let mut inn = map(HOUSE, Some("inn"), &[]);
+        inn.floors = vec![floor(1, "crypt"), floor(2, "ground"), floor(3, "attic")];
+        inn.spots = vec![spot("cave", 1), spot("kitchen", 2)];
+        inn.shapes = vec![MapShape {
+            floor: Uuid::from_u128(3),
+            ..shape(MapGround::Room, None)
+        }];
+        let world = map(WORLD, None, &[("cave", 9, 9)]);
+        let maps = [town(), inn, world];
+        let see = |draw: fn(_, _, &[_], &[_], &[_]) -> Atlas, places: &[&str]| {
+            draw(STORY, 7, &maps, &all(places), &[])
+        };
+        assert_eq!(see(draw, &["inn"]).maps.len(), 1);
+        let seen = see(draw_to_change, &["inn"]);
+        // The world holds only something hidden, and so does the crypt.
+        assert_eq!(seen.maps.len(), 2);
+        let ids = |ground: &Ground| ground.floors.iter().map(|one| one.id.as_u128()).collect();
+        let floors: Vec<u128> = ids(&seen.maps[1]);
+        assert_eq!((floors, seen.maps[1].shapes.len()), (vec![3], 1));
+        let text = serde_json::to_string(&seen).unwrap();
+        assert!(!text.contains("cave") && !text.contains("crypt"));
+        assert_eq!(see(draw_to_change, &["inn", "cave"]).maps.len(), 3);
+
+        // There is always one to begin on, and what is drawn on it stays.
+        assert!(draw(STORY, 7, &[], &[], &[]).maps.is_empty());
+        assert_eq!(draw_to_change(STORY, 7, &[], &[], &[]).maps.len(), 1);
+        let mut first = map(first_map(STORY), None, &[]);
+        first.shapes = vec![shape(MapGround::Water, None)];
+        assert_eq!(draw(STORY, 7, &[first.clone()], &[], &[]).maps.len(), 1);
+        first.shapes = vec![shape(MapGround::Water, Some("cave"))];
+        assert!(draw(STORY, 7, &[first], &[], &[]).maps.is_empty());
+    }
+
+    #[test]
     fn a_map_shows_once_something_on_it_is_known_and_its_ground_once_they_were_there() {
         let mut house = house();
         house.shapes = vec![shape(MapGround::Wall, None)];
@@ -1401,6 +1530,52 @@ mod tests {
         let out = atlas.route(&place("bed"), &place("inn")).unwrap();
         assert_eq!((out.legs.len(), out.messages), (2, 2));
         assert_eq!(out.legs[1].points.last(), Some(&MapPoint(1000, 4000)));
+    }
+
+    /// The names of the floors that show, and the floor that a place is on.
+    fn floors_and(atlas: &Atlas, name: &str) -> (Vec<String>, Uuid) {
+        let floors = atlas.maps[0].floors.iter();
+        let floors = floors.map(|floor| floor.name.expose().clone()).collect();
+        (floors, atlas.stands(&place(name)).unwrap().1.floor)
+    }
+
+    #[test]
+    fn what_has_no_floor_never_lands_on_a_hidden_one() {
+        // The floor that it began with is gone, and so is the one of the bed.
+        let mut map = tall();
+        map.floors
+            .retain(|floor| ![Uuid::nil(), UP].contains(&floor.id));
+        map.spots.retain(|spot| spot.place != place("hall"));
+        map.stairs.clear();
+        let attic = Uuid::from_u128(77);
+        map.floors.push(MapFloor {
+            id: attic,
+            name: "attic".to_owned().into(),
+            picture: None,
+        });
+        let maps = std::slice::from_ref(&map);
+        // A crypt below and a nest above, both hidden, and an attic without a secret.
+        for changing in [false, true] {
+            let see = |names: &[&str]| {
+                let draw = if changing { draw_to_change } else { draw };
+                draw(STORY, 7, maps, &all(names), &[])
+            };
+            for name in ["bed", "new"] {
+                let seen = see(&[name]);
+                assert_eq!(floors_and(&seen, name), (vec!["attic".to_owned()], attic));
+                let seen = see(&[name, "nest"]);
+                assert_eq!(floors_and(&seen, name).1, ROOF);
+                let seen = see(&[name, "crypt"]);
+                assert_eq!(floors_and(&seen, name).1, CELLAR);
+            }
+        }
+        // With a secret on every floor there is one more, and it is always the same.
+        map.floors.pop();
+        let seen = atlas(&[map], &all(&["bed", "new"]), &[]);
+        let (names, floor) = floors_and(&seen, "new");
+        assert_eq!(names, [""]);
+        assert!(![CELLAR, ROOF].contains(&floor));
+        assert_eq!(floors_and(&seen, "bed"), (names, floor));
     }
 
     #[test]

@@ -655,6 +655,9 @@
       {#if screens.write}
         <Button icon="edit" href={address.write(story.id)}>Change the story and its people</Button>
       {/if}
+      {#if screens.map && saved.map.on}
+        <Button icon="place" href={address.map(story.id)}>Map</Button>
+      {/if}
       <Button
         icon="show"
         onclick={() => {

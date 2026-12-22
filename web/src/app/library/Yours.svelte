@@ -4,6 +4,7 @@
   import type { Creator } from "../../protocol/Creator";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import Empty from "../../ui/Empty.svelte";
   import { levelNames } from "../../ui/library";
   import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
@@ -157,7 +158,11 @@
           </li>
         {/each}
       </ul>
-    {:else}<p>Nothing yet. What you publish stands here.</p>{/if}
+    {:else}
+      <Empty icon="library" title="Nothing yet." line="What you publish stands here.">
+        <Button icon="browse" href={address.library}>See what others made</Button>
+      </Empty>
+    {/if}
 
     <section aria-labelledby="names">
       <h2 id="names">Pen names</h2>

@@ -982,25 +982,36 @@ the user's own choices are private to a roleplay started from it. The page is
 made of headings, text, dividers and the scene's own pictures, with accent
 colours from a fixed set. It is never HTML.
 
-### Second version: a map of the story
+### The map of a story
 
-The owner asked for it on 2026-12-22. It shows where people are, as far as the
-user's persona knows.
+The owner asked for it on 2026-12-22. It shows the places of a story as far as
+the user's persona knows them. A story has as many maps as it needs: the inside
+of a place is a map of its own, with rooms and floors.
 
-- **Places** are the pieces of the kind "place" and the stamps of the story. A
-  stamp belongs to a place if it holds its name or one of its trigger words. One
-  that fits none can be made into a place with a tap.
-- **The picture.** The map starts as a simple sketch that the page draws itself
-  from the places and their links, without an AI. The user can put their own or
-  an AI's picture under it, and move the pins.
-- **Where someone stands** is worked out again each time from what is stored
-  with the messages, so rewinding undoes it. It is the place of the last message
-  at which both they and the persona were present, with "last seen" once the
-  story has moved on. A memory that the persona knows, such as "Mara left for
-  the harbour", may move them too, and is shown as "said to be".
-- **Never a secret.** Where someone is that only the narrator or other
-  characters know is not shown, and neither is that something is hidden. A place
-  marked as a spoiler appears once the persona has been there or heard of it.
+- **Places** are the pieces of the kind "place" and the names in the stamps of
+  the story. A name that belongs to no piece is a loose place. It becomes a
+  piece only when the user says so.
+- **Stored** are the maps in records of the kind `map` below their story: only
+  what somebody chose or drew. Where everything else lies is worked out from
+  the story's seed each time (`inn-engine`, `map/`), so a map needs no AI, no
+  wait, and looks the same on every device.
+- **Who knows a place** comes from the messages, so rewinding undoes it. Only the
+  places that the user thought of themselves have a list of their own on the
+  first map (`thought_of`), because no message names them.
+- **Changes** are steps, such as "put a room beside this one". Hands and the
+  assistant use the same steps, and they are checked in one place. A step can
+  name only what its user can see. All steps of one change are one Undo.
+- **Never a secret, and never a hint of one.** What the persona does not know is
+  left out before anything is drawn, and leaves no gap. That goes for rooms and
+  things that belong to such a place too. "Show hidden places" is the user's own
+  choice, and is off again when they leave the page.
+- **Signs** that the user puts on a map are for themselves. No AI is told.
+- **On the screen** the map draws itself from words: a theme, forms and colours
+  (`web/src/ui`). The page is `web/src/app/map`. Everything can be done from a
+  list as well, without pointing at a drawing.
+- Where people are, and how they walk from place to place, comes from the
+  messages, so rewinding undoes it. It is not built yet, and neither are the map
+  in three dimensions and a picture under it.
 
 ### Second version: several people in one chat
 

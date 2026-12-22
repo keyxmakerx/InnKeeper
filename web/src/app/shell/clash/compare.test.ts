@@ -236,6 +236,14 @@ test("what is on a map is told apart by what it is about", () => {
   const painted = compare(mask(0, "B"), mask(5, "B"), mask(0, "C"));
   expect(painted.clashes).toHaveLength(1);
   expect(painted.joined).toEqual(mask(5, "B"));
+  // The same for things that a brush laid, and the mix that they name by number.
+  const sown = (kinds: string[], laid: string) => ({
+    sown: [{ id: "1", mix: kinds.map((thing) => ({ thing })), laid }],
+  });
+  const fir = sown(["leafy_tree"], "A");
+  const sowed = compare(fir, sown(["rock", "leafy_tree"], "B"), sown(["leafy_tree"], "C"));
+  expect(sowed.clashes).toHaveLength(1);
+  expect(sowed.joined).toEqual(sown(["rock", "leafy_tree"], "B"));
 });
 
 test("somebody has decided about every field that could say who reads", () => {

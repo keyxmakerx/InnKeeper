@@ -1,7 +1,7 @@
 use inn_protocol::MapHome;
 
 use super::*;
-use crate::map::{KnownPlace, draw};
+use crate::map::{KnownPlace, draw_to_change};
 
 const STORY: Uuid = Uuid::from_u128(1);
 
@@ -41,7 +41,7 @@ impl Page {
     }
 
     fn seen(&self) -> Atlas {
-        draw(STORY, 7, &self.maps, &self.known, &[])
+        draw_to_change(STORY, 7, &self.maps, &self.known, &[])
     }
 
     fn change(&mut self, steps: &[MapStep]) -> Vec<(u32, MapRefusal)> {
@@ -527,8 +527,8 @@ fn floors_can_be_added_copied_and_taken_off() {
         (on(&page, Uuid::nil()), on(&page, id(52))),
         ((1, 1), (1, 1))
     );
-    // Only the floors on which something is known are seen.
-    assert_eq!(page.seen().maps[0].floors.len(), 2);
+    // Also those with nothing on them yet.
+    assert_eq!(page.seen().maps[0].floors.len(), 4);
 
     page.done(&[MapStep::TakeOffFloor { floor: id(50) }]);
     assert_eq!(page.seen().stands(&place("attic")).unwrap().1.floor, id(52));
@@ -536,6 +536,110 @@ fn floors_can_be_added_copied_and_taken_off() {
     let mut flat = Page::new(&["hall"]);
     let only = MapStep::TakeOffFloor { floor: Uuid::nil() };
     assert_eq!(flat.change(&[only]), [(0, MapRefusal::Impossible)]);
+}
+
+#[test]
+fn taking_a_floor_off_brings_up_no_hidden_one() {
+    let floor = |number: u128, above| MapStep::Floor {
+        id: id(number),
+        name: format!("floor {number}"),
+        beside: Uuid::nil(),
+        above,
+    };
+    let on = |name: &str, number: u128| MapStep::Place {
+        place: place(name),
+        at: MapWhere::Anywhere,
+        floor: id(number),
+    };
+    let mut page = Page::new(&["hall", "crypt", "nest"]);
+    page.done(&[
+        put("hall", MapWhere::Anywhere),
+        floor(50, false),
+        floor(60, true),
+        on("crypt", 50),
+        on("nest", 60),
+    ]);
+    let off = |floor| [MapStep::TakeOffFloor { floor }];
+    let whole = page.maps.clone();
+
+    // One hidden below and one above: this is the only floor that anybody sees.
+    page.known = known(&["hall"]);
+    let refused = page.change(&off(Uuid::nil()));
+    assert_eq!(refused, [(0, MapRefusal::Impossible)]);
+
+    // Only the one below is hidden, so the hall goes up.
+    page.known = known(&["hall", "nest"]);
+    page.done(&off(Uuid::nil()));
+    let seen = page.seen();
+    assert_eq!(seen.stands(&place("hall")).unwrap().1.floor, id(60));
+    assert_eq!(seen.maps[0].floors.len(), 1);
+    // What is new does not go down there either, and stays once the crypt shows.
+    page.knows("mill");
+    assert_eq!(page.seen().maps[0].floors.len(), 1);
+    page.done(&[MapStep::NameFloor {
+        floor: id(60),
+        name: "loft".to_owned(),
+    }]);
+    page.knows("crypt");
+    assert_eq!(page.seen().stands(&place("mill")).unwrap().1.floor, id(60));
+
+    // Only the one above is hidden, so the hall goes down.
+    page.maps = whole.clone();
+    page.known = known(&["hall", "crypt"]);
+    page.done(&off(Uuid::nil()));
+    let seen = page.seen();
+    assert_eq!(seen.stands(&place("hall")).unwrap().1.floor, id(50));
+    assert_eq!(seen.maps[0].floors.len(), 1);
+
+    // Another device took off the floor that the hall is on.
+    page.maps = whole;
+    page.maps[0].floors.retain(|floor| !floor.id.is_nil());
+    page.known = known(&["hall", "nest"]);
+    assert_eq!(page.seen().maps[0].floors.len(), 1);
+    page.done(&[MapStep::NameFloor {
+        floor: id(60),
+        name: "loft".to_owned(),
+    }]);
+    let hall = page.stored().spots.iter();
+    let hall = hall.clone().find(|spot| spot.place == place("hall"));
+    assert_eq!(hall.unwrap().floor, id(60));
+}
+
+#[test]
+fn ground_reaches_no_further_than_its_box() {
+    let mut page = Page::new(&["hall"]);
+    page.done(&[paint(
+        1,
+        Some(MapGround::Growth),
+        "",
+        &[(900, 900), (1700, 1300)],
+    )]);
+    let painted = page.stored().shapes[0].clone();
+    let line = |width, points: &[(u16, u16)]| MapShape {
+        line: true,
+        width,
+        mask: None,
+        points: points.iter().map(|(x, y)| MapPoint(*x, *y)).collect(),
+        ..painted.clone()
+    };
+    let area = MapShape {
+        line: false,
+        ..line(0, &[(1000, 1000), (2010, 1007), (1500, 1999)])
+    };
+    let across = [(700, 700), (1900, 1010)];
+    let all = [
+        painted.clone(),
+        line(0, &across),
+        line(1, &across),
+        line(400, &across),
+        area,
+    ];
+    for shape in all {
+        let cells = Cells::of(&shape).area().unwrap();
+        let most = ground_box(&shape);
+        assert!(most.left <= cells.left && most.right >= cells.right);
+        assert!(most.top <= cells.top && most.bottom >= cells.bottom);
+    }
 }
 
 #[test]
@@ -662,4 +766,184 @@ fn a_full_map_says_so_and_still_finds_a_spot() {
     page.maps = vec![full];
     let refused = page.change(&many[800..801]);
     assert_eq!(refused, [(0, MapRefusal::Full)]);
+}
+
+#[test]
+fn a_place_is_called_as_the_user_writes_it() {
+    let mut page = Page::new(&["inn"]);
+    let call = |place: MapPlace, name: &str| MapStep::Look {
+        item: MapItem::Place(place),
+        looks: MapLooks {
+            name: Some(name.to_owned()),
+            ..MapLooks::default()
+        },
+    };
+    let mill = place("mckay's mill");
+    page.done(&[put("mill", MapWhere::Anywhere)]);
+    page.knows("mill");
+    page.known[1].been = false;
+    page.done(&[call(place("mill"), "McKay's Mill")]);
+    // Only the map names it now.
+    page.known = known(&["inn", "mckay's mill"]);
+    let seen = page.seen();
+    assert!(seen.called[0].place == mill);
+    assert_eq!(seen.called[0].name.expose(), "McKay's Mill");
+    assert!(seen.stands(&place("mill")).is_none());
+
+    // One name for each place at most, also when another map is open.
+    let many: Vec<MapCalled> = (0..MAP_LIMITS.within)
+        .map(|number| MapCalled {
+            place: place(&format!("place {number}")),
+            name: format!("Place {number}").into(),
+        })
+        .collect();
+    let mut full = Page::new(&["inn", "mill"]);
+    full.done(&[MapStep::MapOf {
+        place: place("inn"),
+        id: id(60),
+        name: "inn".to_owned(),
+    }]);
+    // What a message named keeps its name, or it would come back beside it.
+    let other = full.change(&[call(place("mill"), "Old Mill")]);
+    assert_eq!(other, [(0, MapRefusal::Impossible)]);
+    let first = full.maps.iter_mut();
+    let first = first.max_by_key(|map| map.id == first_map(STORY));
+    first.unwrap().called = many;
+    full.map = id(60);
+    let refused = full.change(&[call(place("mill"), "Mill")]);
+    assert_eq!(refused, [(0, MapRefusal::Full)]);
+
+    // Two places cannot have one name, and a piece has its own.
+    let two = page.change(&[call(place("inn"), "mckay's  mill")]);
+    assert_eq!(two, [(0, MapRefusal::Impossible)]);
+    let piece = MapPlace::Piece(id(9));
+    page.done(&[MapStep::Become {
+        place: mill,
+        now: piece.clone(),
+    }]);
+    assert!(page.stored().called.is_empty());
+    page.known[1].place = piece.clone();
+    assert_eq!(page.change(&[call(piece, "Mill")]).len(), 1);
+}
+
+#[test]
+fn only_what_the_user_thought_of_counts_as_their_own() {
+    let mut page = Page::new(&["inn", "crypt"]);
+    let own = |page: &Page| {
+        let mut maps = page.maps.iter();
+        let first = maps.find(|map| map.id == first_map(STORY));
+        first.unwrap().thought_of.clone()
+    };
+    // The first change puts both on the stored map, and they stay the story's.
+    page.done(&[
+        room(1, "crypt", MapWhere::Anywhere),
+        put("inn", MapWhere::Anywhere),
+        MapStep::TakeOff { item: at("inn") },
+    ]);
+    page.done(&[put("inn", MapWhere::Anywhere)]);
+    assert_eq!(page.stored().spots.len(), 2);
+    assert_eq!(own(&page), []);
+
+    page.done(&[
+        put("mill", MapWhere::Anywhere),
+        room(2, "barn", MapWhere::Anywhere),
+        MapStep::Around {
+            place: place("land"),
+            id: id(60),
+            name: String::new(),
+        },
+    ]);
+    assert_eq!(own(&page), [place("mill"), place("barn"), place("land")]);
+    // Taken off, it can be put back.
+    for name in ["mill", "barn"] {
+        page.knows(name);
+        page.known.last_mut().unwrap().been = false;
+    }
+    page.done(&[MapStep::TakeOff { item: at("mill") }]);
+    assert!(own(&page).contains(&place("mill")));
+    // A piece says by itself who knows it.
+    page.done(&[MapStep::Become {
+        place: place("barn"),
+        now: MapPlace::Piece(id(9)),
+    }]);
+    assert_eq!(own(&page), [place("mill"), place("land")]);
+}
+
+#[test]
+fn a_map_with_only_secret_floors_has_one_to_begin_on() {
+    let mut page = Page::new(&["inn", "crypt", "vault"]);
+    page.done(&[MapStep::MapOf {
+        place: place("inn"),
+        id: id(60),
+        name: String::new(),
+    }]);
+    page.map = id(60);
+    let floor = |number| MapStep::Floor {
+        id: id(number),
+        name: "HUSHED".to_owned(),
+        beside: Uuid::nil(),
+        above: true,
+    };
+    let on = |name: &str, floor| MapStep::Place {
+        place: place(name),
+        at: MapWhere::Anywhere,
+        floor,
+    };
+    page.done(&[floor(50), on("crypt", id(50)), on("vault", Uuid::nil())]);
+    page.known = known(&["inn"]);
+    let ground = |page: &Page| {
+        let mut maps = page.seen().maps.into_iter();
+        maps.find(|ground| ground.map == id(60)).unwrap()
+    };
+    let seen = ground(&page);
+    assert_eq!((seen.floors.len(), seen.spots.len()), (1, 0));
+    assert_eq!(seen.floors[0].name.expose(), "");
+    let new = seen.floors[0].id;
+    page.done(&[on("den", new)]);
+    page.knows("den");
+    let seen = ground(&page);
+    assert_eq!((seen.floors.len(), seen.spots.len()), (1, 1));
+    assert_eq!(seen.floors[0].id, new);
+    page.knows("crypt");
+    assert_eq!(ground(&page).floors.len(), 2);
+}
+
+#[test]
+fn a_new_map_leaves_no_gap_for_a_hidden_place() {
+    let inside = |name: &str| MapStep::Inside {
+        place: place(name),
+        inside: place("inn"),
+    };
+    let new = |names: &[&str]| {
+        let mut page = Page::new(&["inn", "crypt", "bar"]);
+        page.done(&names.iter().map(|name| inside(name)).collect::<Vec<_>>());
+        page.known = known(&["inn", "bar"]);
+        page.done(&[MapStep::MapOf {
+            place: place("inn"),
+            id: id(60),
+            name: String::new(),
+        }]);
+        page.at("bar")
+    };
+    assert_eq!(new(&["crypt", "bar"]), new(&["bar"]));
+}
+
+#[test]
+fn a_platform_is_as_square_as_the_room_it_stands_in() {
+    let mut page = Page::new(&[]);
+    let ground = |number: u128, ground: MapGround, at: MapWhere| MapStep::Ground {
+        id: id(number),
+        ground,
+        size: MapSize::Small,
+        place: None,
+        at,
+        floor: Uuid::nil(),
+    };
+    let room = MapItem::Shape(id(1));
+    page.done(&[
+        ground(1, MapGround::Room, MapWhere::Anywhere),
+        ground(2, MapGround::Ground, MapWhere::In(room)),
+    ]);
+    let shapes = &page.stored().shapes;
+    assert_eq!((shapes[1].id, shapes[1].points.len()), (id(2), 4));
 }

@@ -910,11 +910,11 @@ fn hidden_places_are_added_for_the_editor_and_move_nothing() {
     let all = question.view();
     let ids: Vec<_> = all.places.iter().map(|place| place.id.clone()).collect();
     assert_eq!(ids[..4], question_ids(&plain));
-    assert_eq!(ids[4..], [on(DEN)]);
+    assert_eq!(ids[4..], [on(DEN), loose("mill pond")]);
     assert!(all.people == plain.people);
     let spots = |view: &MapView| view.atlas.maps[0].spots.clone();
     assert_eq!(spots(&all)[..4], spots(&plain));
-    assert_eq!(spots(&all).len(), 5);
+    assert_eq!(spots(&all).len(), 6);
 }
 
 fn question_ids(view: &MapView) -> Vec<MapPlace> {
@@ -1010,4 +1010,46 @@ fn ground_of_a_map_shows_only_to_those_who_were_there() {
     assert_eq!(below(&question), Some(0));
     question.say("The Grey Den", &[TOM], "Tom goes down.");
     assert_eq!(below(&question), Some(1));
+}
+
+#[test]
+fn a_place_that_the_user_put_on_the_map_is_there_and_tells_nothing() {
+    let mut question = question();
+    question.say("The Inn", &[TOM, MARA], "Evening.");
+    let own = MapPlace::loose("The Mill");
+    let mut map = StoryMap::new(first_map(question.story), String::new().into());
+    map.thought_of = vec![own.clone()];
+    question.maps = vec![map];
+    let mill = |question: &MapQuestion| {
+        let all = question.view().places;
+        let found: Vec<_> = all.into_iter().filter(|one| one.id == own).collect();
+        assert_eq!(found.len(), 1);
+        found[0].known
+    };
+    assert_eq!(mill(&question), MapKnown::Own);
+    // Somebody goes there without the persona: nothing changes, and no way appears.
+    let ways = question.view().ways;
+    question.say("Mill", &[MARA], "Mara hides.");
+    assert_eq!(mill(&question), MapKnown::Own);
+    assert!(question.view().ways == ways);
+    assert_eq!(question.person(MARA).unwrap().at, Some(on(INN)));
+    // The other players get it only once a persona has heard of it.
+    assert!(record(&question, &[TOM])[1].at.is_none());
+    question.say("the mill", &[TOM], "Tom looks for her.");
+    assert_eq!(mill(&question), MapKnown::Visited);
+    assert_eq!(record(&question, &[TOM])[1].at, Some(own.clone()));
+    assert_eq!(question.places().len(), question.view().known.len());
+    // Without the user's hand, a spot on a stored map is no sign that it is known.
+    question.messages.truncate(2);
+    question.maps[0].spots = question.view().atlas.maps[0]
+        .spots
+        .iter()
+        .map(|spot| MapSpot {
+            place: spot.place.clone(),
+            at: spot.at,
+            floor: spot.floor,
+        })
+        .collect();
+    question.maps[0].thought_of.clear();
+    assert!(!question.places().contains(&own));
 }
