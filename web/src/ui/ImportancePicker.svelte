@@ -85,6 +85,16 @@
   .on::before {
     background: var(--acc);
   }
+  /* It ends at the chosen mark. */
+  label:has(:checked)::before {
+    background: linear-gradient(to right, var(--acc) 50%, var(--edge) 50%);
+  }
+  label:first-child:has(:checked)::before {
+    background: var(--edge);
+  }
+  label:last-child:has(:checked)::before {
+    background: var(--acc);
+  }
   .mark {
     position: absolute;
     top: 7px;

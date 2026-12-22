@@ -159,10 +159,14 @@ test("a change the server has not got says so after a moment", async ({ page }) 
   await page.clock.install();
   await open(page, "/#stories");
   const note = page.locator(".note");
+  await expect(note).toHaveText("Saved");
+  await page.getByRole("button", { name: "Start fresh" }).click();
+  await expect(note).toHaveText("Saving…");
+  await expect(note.getByRole("status")).toBeEmpty();
+  await page.clock.runFor(5000);
+  await expect(note.getByRole("status")).toHaveText("Kept on this device until the server answers");
   await page.getByRole("button", { name: "Start fresh" }).click();
   await expect(note).toHaveText("Saved");
-  await page.clock.runFor(5000);
-  await expect(note).toHaveText("Kept on this device until the server answers");
 });
 
 test("pictures are asked for as rows come near, and once each", async ({ page }) => {

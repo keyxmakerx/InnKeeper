@@ -10,6 +10,8 @@ part on one page at http://localhost:5176.
 - Give the part of a page that belongs to a scene a tint class (`tintClass`), and
   anything about one character a voice class (`voiceClass`). Then use `--acc` and
   `--voice`.
+- What stands on a picture stays dark in the light theme: give it the class
+  `darkroom`, not only `color-scheme`.
 - Below 640px wide is a phone.
 - Characters are shown in arches and scenes in rectangles. A character's model is
   always visible beside its name.
@@ -84,6 +86,8 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `TurnOrder` | Who speaks after whom, and the order for turn by turn. Give it to `Stage` as `order` and its name to `Compose` as `turns` |
 | `TalkSettings` | How many replies follow a message, the pause between them, and the limit when they talk by themselves |
 | `Rewrite` | On a reply: write it again, shorter or longer, as another version |
+| `Ledger` | What everyone is doing, wearing and feeling, in a wide `Dialog`. Give it `LedgerPage`s from `ledger.ts`, those who are here first. Whoever has `seen` is away. Every line can be corrected, locked, removed and allowed again. Clear `fresh` when it closes |
+| `LedgerNews` | After a round: what the Ledger took from it. Opens it |
 | `MarkPicker` | On a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
 | `Ideas` | What the person could do next |
