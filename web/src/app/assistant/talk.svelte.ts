@@ -81,7 +81,6 @@ export class Talk {
   /** Why the last answer did not come, in words. */
   problem = $state("");
 
-  private picked: ModelRef | null = $state.raw(null);
   /** The model that turned out to take no tools. */
   private withoutTools = $state.raw<ModelRef | null>(null);
 
@@ -97,8 +96,9 @@ export class Talk {
   private readonly unsubscribe: () => void;
 
   readonly choice: Choice | undefined = $derived.by(() => {
-    const ref = this.picked ?? this.options.models.default;
-    return ref ? this.options.models.find(ref) : undefined;
+    const { models } = this.options;
+    const ref = models.keeper ?? models.default;
+    return ref ? models.find(ref) : undefined;
   });
   /** This model can only talk. */
   readonly plain: boolean = $derived(
@@ -211,8 +211,9 @@ export class Talk {
     this.reply(false);
   }
 
+  /** From now on, also after the page was closed. */
   use(ref: ModelRef): void {
-    if (!this.busy) this.picked = ref;
+    if (!this.busy) this.options.models.setKeeper(ref);
   }
 
   /** The person's answer to `question`. Nothing else may call it with true. */
