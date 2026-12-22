@@ -3,6 +3,9 @@
   import { outside, type Speaker } from "../../src/ui/cast";
   import Compose from "../../src/ui/Compose.svelte";
   import Dialog from "../../src/ui/Dialog.svelte";
+  import type { LedgerLine } from "../../src/ui/ledger";
+  import Ledger from "../../src/ui/Ledger.svelte";
+  import LedgerNews from "../../src/ui/LedgerNews.svelte";
   import IconButton from "../../src/ui/IconButton.svelte";
   import Ideas from "../../src/ui/Ideas.svelte";
   import MarkPicker from "../../src/ui/MarkPicker.svelte";
@@ -23,6 +26,7 @@
   import inn from "./art/inn.webp";
   import ivo from "./art/ivo.webp";
   import { art } from "./faces";
+  import { pages as pagesOf, rounds } from "./pages";
   import wren from "./art/wren.webp";
 
   type Line = {
@@ -123,6 +127,61 @@
   let soon = $state<string>();
   let ended = $state<{ why: string; ids: string[]; on?: boolean; retry?: boolean }>();
 
+  /** Whether the Ledger is kept, whose page is open, and what it took from the last round. */
+  let keeping = $state(true);
+  let ledger = $state(false);
+  const held = $derived(menu || everybody || ledger);
+  let whose = $state<string>();
+  let news = $state<string[]>([]);
+  /** Whom the first of the news is about. */
+  let toldOf: string | undefined;
+  const away: Speaker = { id: "pell", name: "Pell", accent: "green" };
+  let pages = $state.raw(untrack(() => pagesOf(everyone, size < 5 ? [away, cast[5]!] : [away], stamp.place)));
+  let before = untrack(() => pages);
+  let round = 0;
+  /** What is marked is new since the person last looked. */
+  const looked = () => {
+    pages = pages.map((page) => ({
+      ...page,
+      lines: page.lines.map((line) => ({ ...line, fresh: undefined, was: undefined, ...("pieces" in line ? { pieces: line.pieces.map((one) => ({ ...one, fresh: undefined })) } : {}) })),
+    }));
+  };
+  /** Where the engine would ask for what changed. Locked and removed lines stay as they are. */
+  function record() {
+    if (!keeping || long) return;
+    const said: string[] = [];
+    for (const { who, line: id, piece, set, name, news: words } of rounds[round++] ?? []) {
+      const page = pages.find((one) => one.who.id === who && !one.seen);
+      const line = page?.lines.find((one) => one.id === id);
+      if (!page || line?.locked || (!line && (!name || page.removed?.includes(name)))) continue;
+      let changed: LedgerLine;
+      if (!line) changed = { id, name: name!, text: String(set), fresh: "new" };
+      else if ("pieces" in line) changed = { ...line, pieces: line.pieces.map((one) => (one.name === piece ? { ...one, state: String(set), fresh: "changed" } : one)) };
+      else if ("now" in line) changed = { ...line, now: Number(set), fresh: "changed", was: String(line.now) };
+      else changed = { ...line, text: String(set), fresh: "changed", was: line.text };
+      correct(who, changed);
+      if (!said.length) toldOf = who;
+      said.push(words);
+    }
+    news = said;
+  }
+  function correct(who: string, line: LedgerLine) {
+    pages = pages.map((page) =>
+      page.who.id !== who ? page : { ...page, lines: page.lines.some(({ id }) => id === line.id) ? page.lines.map((one) => (one.id === line.id ? line : one)) : [...page.lines, line] },
+    );
+  }
+  function drop(who: string, line: LedgerLine) {
+    const was = pages;
+    pages = pages.map((page) => (page.who.id !== who ? page : { ...page, lines: page.lines.filter(({ id }) => id !== line.id), removed: [...(page.removed ?? []), line.name] }));
+    toast(`${line.name} is removed`, () => (pages = was));
+  }
+  const allow = (who: string, name: string) =>
+    (pages = pages.map((page) => (page.who.id !== who ? page : { ...page, removed: page.removed?.filter((one) => one !== name) })));
+  function openLedger(at?: string) {
+    whose = at;
+    ledger = true;
+  }
+
   const reasons = [
     { value: "promise", label: "A promise" },
     { value: "secret", label: "A secret came out" },
@@ -149,7 +208,7 @@
   // One tells a story, one nods. The scene has to suit both.
   const script = [
     { by: "wren", text: "Wren turns the ledger around so that you can read it. “One room. It has been *asking* for you.”" },
-    { by: "ivo", text: "“She says that to everyone,” says Ivo, who has not looked at the ledger. “It is only true on Thursdays.”" },
+    { by: "ivo", text: "“She says that to everyone,” says Ivo, and opens his collar to the heat of the fire. “It is only true on Thursdays.”" },
     { by: "maren", text: "By the door, Maren stops playing. “Let the poor thing sit down first.”" },
     { by: "tam", text: "Tam nods." },
     {
@@ -198,12 +257,16 @@
   }
   function finish(why?: string, on = true) {
     halt();
+    if (run?.ids.length) record();
     if (why) ended = { why, ids: run?.ids ?? [], on };
     run = due = undefined;
     paused = mine = false;
   }
   function begin(of: number, asked: boolean) {
+    run = undefined;
     finish();
+    news = [];
+    before = pages;
     stopped = false;
     ended = undefined;
     where = undefined;
@@ -214,7 +277,7 @@
     soon = by;
     let left = pause * 10;
     timer = setInterval(() => {
-      if (!text && !paused && !menu && !everybody && --left < 0) reply(by);
+      if (!text && !paused && !held && --left < 0) reply(by);
     }, 100);
   }
   function follow() {
@@ -321,6 +384,9 @@
     const gone = ended!.ids;
     lines = lines.filter((line) => !gone.includes(line.id));
     where = ended = undefined;
+    if (news.length) round -= 1;
+    pages = before;
+    news = [];
   }
   $effect(() => () => clearInterval(timer));
   const copy = () => toast("Copied");
@@ -328,11 +394,13 @@
 
 {#snippet place()}<Stamp {...stamp} onchange={(changed) => (stamp = changed)} />{/snippet}
 {#snippet more()}
+  {#if keeping}<IconButton icon="book" label="Ledger" aria-haspopup="dialog" onclick={() => openLedger()} />{/if}
   <IconButton icon="more" label="Cast, memory and scene" aria-haspopup="dialog" onclick={() => (menu = true)} />
 {/snippet}
 {#snippet again()}<Rewrite onwrite={(length) => rewrite(beat, length)} />{/snippet}
 {#snippet after()}
-  {#if soon}<NextUp who={speaker(soon)!} seconds={pause} held={!!text} paused={paused || menu || everybody} yours={mine && paused} onundo={next === soon ? () => call(next!) : undefined} />
+  {#if news.length && !run}<LedgerNews {news} onopen={() => openLedger(toldOf)} />{/if}
+  {#if soon}<NextUp who={speaker(soon)!} seconds={pause} held={!!text} paused={paused || held} yours={mine && paused} onundo={next === soon ? () => call(next!) : undefined} />
   {:else if slow}
     <StoryNote
       text="{speaker(lines.find((line) => line.id === busy)?.by)?.name}’s AI is still reading."
@@ -475,7 +543,7 @@
       onread={() => (reading = true)}
       onmodel={() => toast("The model picker opens here")}
       oncopy={copy}
-      after={at === beats.length - 1 && (soon || slow || stopped || ended) ? after : undefined}
+      after={at === beats.length - 1 && (soon || slow || stopped || ended || news.length) ? after : undefined}
       tools={beat.by ? again : undefined}
     />
   </Stage>
@@ -492,6 +560,7 @@
     onorder={(ids) => (order = ids)}
   />
   <TalkSettings bind:replies bind:pause bind:most />
+  <Switch label="Keep a Ledger" hint="What everyone is doing and wearing. One more AI request after each of your messages." bind:checked={keeping} />
   <Switch label="Show time and place" bind:checked={stamped} />
   <Switch
     label="Hide out-of-character messages"
@@ -510,4 +579,8 @@
       everybody = false;
     }}
   />
+</Dialog>
+
+<Dialog title="Ledger" wide bind:open={ledger} onclose={looked}>
+  <Ledger {pages} bind:open={whose} onchange={correct} onremove={drop} onallow={allow} />
 </Dialog>

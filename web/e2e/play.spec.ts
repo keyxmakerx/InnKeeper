@@ -5,6 +5,7 @@ test.use({ baseURL: "http://localhost:8091" });
 
 const log = (page: Page) => page.getByRole("region", { name: "The story", exact: true });
 const box = (page: Page) => page.getByRole("textbox", { name: /^Your message/ });
+const ledger = (page: Page) => page.getByRole("dialog", { name: "Ledger" });
 const readBack = (page: Page) => page.getByRole("button", { name: "Read back" }).click();
 
 for (const [size, viewport] of Object.entries(sizes)) {
@@ -25,6 +26,13 @@ for (const [size, viewport] of Object.entries(sizes)) {
         await page.getByRole("button", { name: "Cast, memory and scene" }).click();
         await expect(page.getByRole("dialog", { name: "This story" })).toBeVisible();
         await expectAccessible(page);
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Ledger", exact: true }).click();
+        await expectAccessible(page);
+        await ledger(page).getByRole("button", { name: /^Tam/ }).click();
+        await ledger(page).getByRole("button", { name: /^Brown cloak/ }).click();
+        await expectAccessible(page);
+        expect(await ledger(page).evaluate((part) => part.scrollWidth - part.clientWidth)).toBe(0);
         expect(problems).toEqual([]);
       });
     });
@@ -493,4 +501,87 @@ test("the replies to a message can be taken back together", async ({ page }) => 
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByRole("button", { name: "Take back all 3" }).click({ timeout: 15_000 });
   await expect(page.getByRole("article", { name: "You, 5 of 5" })).toBeVisible();
+});
+
+/** Opens the Ledger at someone's page. */
+async function look(page: Page, name: string) {
+  await page.getByRole("button", { name: "Ledger", exact: true }).click();
+  await ledger(page).getByRole("button", { name: new RegExp(`^${name}`) }).click();
+}
+async function round(page: Page) {
+  await set(page, "Pause before each reply", "0");
+  await box(page).fill("Good evening.");
+  await page.getByRole("button", { name: "Send" }).click();
+}
+
+test("the Ledger takes in what a round changed, and marks it until it was seen", async ({ page }) => {
+  await open(page, "/#play");
+  await round(page);
+  await page.getByRole("button", { name: "Ledger: Ivo’s shirt is open at the collar" }).click({ timeout: 15_000 });
+  await expect(ledger(page).getByRole("button", { name: "White shirt open at the collar Changed" })).toBeVisible();
+  await ledger(page).getByRole("button", { name: /^Wren/ }).click();
+  await expect(ledger(page).getByRole("button", { name: "Carries The key to the one room left New" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await look(page, "Wren");
+  await expect(ledger(page).getByText("New", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Take back all 3" }).click();
+  await look(page, "Wren");
+  await expect(ledger(page).getByRole("button", { name: /^Carries/ })).toHaveCount(0);
+});
+
+test("a line can be corrected and locked, and then stays as it is", async ({ page }) => {
+  await open(page, "/#play");
+  await look(page, "Wren");
+  const doing = ledger(page).getByRole("button", { name: /^Doing/ });
+  await doing.press("Enter");
+  await ledger(page).getByRole("textbox", { name: "Doing" }).fill("Hiding the good bottle");
+  await ledger(page).getByRole("switch", { name: "Lock" }).click();
+  await expect(doing).toHaveText(/Hiding the good bottle.*Locked/);
+  await page.keyboard.press("Escape");
+  await round(page);
+  await expect(page.getByRole("button", { name: /^Ledger: / })).toBeVisible({ timeout: 15_000 });
+  await look(page, "Wren");
+  await expect(doing).toHaveText(/Hiding the good bottle/);
+});
+
+test("clothing can be taken off, described and added to", async ({ page }) => {
+  await open(page, "/#play");
+  await look(page, "Ivo");
+  const shirt = ledger(page).getByRole("button", { name: /^White shirt/ });
+  await shirt.click();
+  await ledger(page).getByRole("radio", { name: "Off" }).check();
+  await expect(shirt).toHaveAccessibleName("White shirt off");
+  await expect(ledger(page).getByRole("button", { name: /^Clothing/ })).toHaveText(/4 pieces, 2 off/);
+  await ledger(page).getByRole("textbox", { name: "Or in your own words" }).fill("half buttoned");
+  await page.keyboard.press("Enter");
+  await expect(shirt).toHaveAccessibleName("White shirt half buttoned");
+  await ledger(page).getByRole("button", { name: "Add a piece" }).click();
+  await expect(ledger(page).getByRole("button", { name: "New piece worn" })).toBeVisible();
+});
+
+test("a removed line stays away until it is allowed again", async ({ page }) => {
+  await open(page, "/#play");
+  await look(page, "Tam");
+  await ledger(page).getByRole("button", { name: /^Left hand/ }).click();
+  await ledger(page).getByRole("button", { name: "Remove left hand" }).click();
+  await expect(ledger(page).getByRole("button", { name: /^Left hand/ })).toHaveCount(0);
+  await ledger(page).getByRole("button", { name: "Allow left hand again" }).click();
+  await expect(ledger(page).getByText("Removed, and not written again:")).toHaveCount(0);
+  await ledger(page).getByRole("textbox", { name: "Add a line" }).fill("Owes");
+  await page.keyboard.press("Enter");
+  await expect(ledger(page).getByRole("textbox", { name: "Owes" })).toBeFocused();
+});
+
+test("on a phone the Ledger goes from everyone to one page and back", async ({ page }) => {
+  await page.setViewportSize(sizes.phone);
+  await open(page, "/#play-12");
+  await page.getByRole("button", { name: "Ledger", exact: true }).click();
+  const pell = ledger(page).getByRole("button", { name: "Pell Last seen 14 messages ago" });
+  await pell.press("Enter");
+  await expect(ledger(page).getByText("The stable, last seen 14 messages ago")).toBeVisible();
+  const back = ledger(page).getByRole("button", { name: "Everyone" });
+  await expect(back).toBeFocused();
+  await back.press("Enter");
+  await expect(pell).toBeFocused();
 });
