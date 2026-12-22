@@ -88,12 +88,12 @@ const OPENING: &str = "[The roleplay begins.]";
 const STAMP_CUE: &str = "[Begin with one line in exactly this form, then write the reply below it:
 [Now: time | place]
 Give the time and place of your reply: those stated last, changed if the story has moved on. A few words each. Everyone present can read that line, so it must not give away a secret.]";
-const NEXT_CUE: &str = "[End with one last line in exactly this form, to say who should speak after you:
+const NEXT_CUE: &str = "[First write the reply. Then end with one last line in exactly this form, to say who should speak after you:
 [Next: name]
 Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
 const NEXT_NARRATOR: &str =
     "\n[Next: narrator] is right when something happens next that is up to none of them.";
-const NEXT_CUE_NARRATOR: &str = "[End with one last line in exactly this form, to say how it goes on:
+const NEXT_CUE_NARRATOR: &str = "[First write the reply. Then end with one last line in exactly this form, to say how it goes on:
 [Next: narrator]
 Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
 const LISTENING: &str = "[{{user}} is only listening for now and wants the others to talk. Speak to them, not to {{user}}.]";
@@ -101,17 +101,19 @@ const LISTENING_NARRATOR: &str =
     "[{{user}} is only watching for now. Let the others talk and act among themselves.]";
 const NEAR_THE_END: &str = "[This conversation ends soon. Bring it towards a natural close: settle what is open or let it rest, and begin nothing new.]";
 const THE_END: &str = "[This is the last reply of this conversation. Bring it to a natural close now. Begin nothing new, and leave no question open.]";
+const AGAIN: &str = "[Do not say again what an earlier reply has said. Write something new that takes the scene further.]";
 /// How our own mark for messages outside the story begins.
 const OUTSIDE_MARK: &str = "[Out of character";
 /// These stand near the end, because models copy the length of what came before.
 /// The first must not ask for a length unlike the last reply's: that makes
 /// replies alternate, which reads just as unnaturally.
-const FITTING: &str = "Let the length fit the moment. A single line or gesture can be a whole reply. Most replies are one to three short paragraphs. Write more only for arriving somewhere new, a turning point or a story being told. In quick talk, stay quick. Do not copy the length of earlier replies out of habit.";
+const FITTING: &str =
+    "Let the length fit the moment. A single line or gesture can be a whole reply.";
+const FITTING_MORE: &str = "Write more only for arriving somewhere new, a turning point or a story being told. In quick talk, stay quick. Do not copy the length of earlier replies out of habit.";
 const SHORT: &str = "Keep this reply short: one to three sentences.";
 const MEDIUM: &str = "Keep this reply to one or two paragraphs.";
 const LONG: &str = "Make this reply long: three to five paragraphs.";
-const OTHER_LENGTH: &str =
-    "If the instructions or a character's description ask for another length, follow those.";
+const OTHER_LENGTH: &str = "If the instructions, a note above or a character's description ask for another length, follow those.";
 const ANSWER_CUE: &str = "[Answer the last message out of character, as yourself and not in a role. Be brief, and write none of the story.]";
 const BACKGROUND: &str = "[Background for the next reply, not part of the story.";
 
@@ -317,8 +319,10 @@ pub fn build_prompt(
         + estimate_tokens(&build.next_cue())
         + estimate_tokens(NEAR_THE_END).max(estimate_tokens(THE_END))
         + estimate_tokens(&build.listening())
+        + estimate_tokens(&build.length_cue())
         + build.quiet_room()
-        + 4
+        + estimate_tokens(AGAIN)
+        + 6
         + notes.iter().map(note_cost).sum::<usize>()
         // The system message, the closing one, the opening line, and the
         // background, which can also split a message in two.
@@ -495,6 +499,13 @@ pub fn build_prompt(
     }
     if aim == Aim::Reply && scene.more_to_come {
         messages.add(ChatRole::User, &build.quiet());
+    }
+    if aim == Aim::Reply && scene.again {
+        messages.add(ChatRole::User, AGAIN);
+    }
+    // Small models keep to it only here.
+    if aim == Aim::Reply {
+        messages.add(ChatRole::User, &build.length_cue());
     }
     if aim == Aim::Reply && scene.more_to_come {
         messages.add(ChatRole::User, &build.next_cue());
@@ -825,9 +836,9 @@ impl Build<'_> {
         // A character's own model is told beside the length of the reply.
         if self.scene.one_voice() && self.length() == ReplyLength::FitsTheMoment {
             text.push_str(match member.wordiness {
-                Wordiness::FewWords => "\nUses few words.",
+                Wordiness::FewWords => "\nUsually says one or two sentences at a time.",
                 Wordiness::Usual => "",
-                Wordiness::Talkative => "\nLikes to talk.",
+                Wordiness::Talkative => "\nLikes to talk, often six sentences or more at a time.",
             });
         }
         text
@@ -1241,28 +1252,25 @@ impl Build<'_> {
     }
 
     fn length_cue(&self) -> String {
-        let length = match self.length() {
-            ReplyLength::FitsTheMoment => FITTING,
-            ReplyLength::Short => SHORT,
-            ReplyLength::Medium => MEDIUM,
-            ReplyLength::Long => LONG,
-        };
-        let lean = match self.speaker {
-            Some(speaker) if self.length() == ReplyLength::FitsTheMoment => {
-                let name = speaker.name();
-                match speaker.wordiness {
-                    Wordiness::FewWords => {
-                        format!(" {name} uses few words, so lean towards the shorter.")
-                    }
-                    Wordiness::Usual => String::new(),
-                    Wordiness::Talkative => {
-                        format!(" {name} likes to talk, so lean towards the longer.")
-                    }
-                }
+        let length = match (self.length(), self.speaker) {
+            (ReplyLength::Short, _) => SHORT.to_owned(),
+            (ReplyLength::Medium, _) => MEDIUM.to_owned(),
+            (ReplyLength::Long, _) => LONG.to_owned(),
+            (ReplyLength::FitsTheMoment, None) => {
+                format!("{FITTING} Most replies are one to three short paragraphs. {FITTING_MORE}")
             }
-            _ => String::new(),
+            // Counted, because small models make little of "uses few words".
+            (ReplyLength::FitsTheMoment, Some(speaker)) => {
+                let usual = match speaker.wordiness {
+                    Wordiness::FewWords => "one or two",
+                    Wordiness::Usual => "two to six",
+                    Wordiness::Talkative => "six to twelve",
+                };
+                let name = speaker.name();
+                format!("{FITTING} Most of {name}'s replies are {usual} sentences. {FITTING_MORE}")
+            }
         };
-        format!("[{length}{lean} {OTHER_LENGTH}]")
+        format!("[{length} {OTHER_LENGTH}]")
     }
 
     fn closing(&self, aim: Aim, last: Option<Speaker>, chosen: Option<&Member>) -> String {
@@ -1299,12 +1307,7 @@ impl Build<'_> {
             (Aim::Reply, _) if last == Some(Speaker::User) => String::new(),
             (Aim::Reply, _) => "[Go on with the scene.]".to_owned(),
         };
-        // Before the user's own last word, which may ask for another length.
-        let length = match aim {
-            Aim::Reply => self.length_cue(),
-            Aim::Continue | Aim::Answer => String::new(),
-        };
-        let parts = [length, text, cue];
+        let parts = [text, cue];
         parts
             .into_iter()
             .filter(|part| !part.is_empty())
@@ -1412,9 +1415,10 @@ fn first_line(text: &str) -> &str {
 }
 
 /// Cleans up a finished reply of one voice among several. Some models put their own name in
-/// front, or go on to write someone else's reply.
+/// front, set all of it in brackets like our notes, or go on to write someone else's
+/// reply.
 pub fn tidy_reply(reply: &str, speaker: &str, others: &[String]) -> String {
-    let reply = reply.trim();
+    let reply = unwrapped(reply.trim());
     let own = without_label(reply, speaker).unwrap_or(reply);
     let begins = |line: &str| {
         others
@@ -1426,6 +1430,31 @@ pub fn tidy_reply(reply: &str, speaker: &str, others: &[String]) -> String {
         .find(|(at, _)| begins(&own[at + 1..]))
         .map_or(own.len(), |(at, _)| at);
     own[..end].trim().to_owned()
+}
+
+/// Without one pair of square brackets around all of it. Words out of character
+/// keep theirs, because without them they would pass for story.
+fn unwrapped(reply: &str) -> &str {
+    let inside = reply
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'));
+    let Some(inside) = inside else {
+        return reply;
+    };
+    let mut open = 0_i32;
+    let one_pair = inside.chars().all(|c| {
+        open += i32::from(c == '[') - i32::from(c == ']');
+        open >= 0
+    });
+    let begins = inside.trim_start().to_lowercase();
+    let aside = ["ooc", "out of character"]
+        .iter()
+        .any(|mark| begins.starts_with(mark));
+    if one_pair && open == 0 && !aside {
+        inside.trim()
+    } else {
+        reply
+    }
 }
 
 /// What follows `Name:` at the very beginning, also in bold or italics. None if
@@ -1503,10 +1532,9 @@ mod tests {
 
     /// Without the usual words on length, which have tests of their own.
     fn text(prompt: &Prompt, at: usize) -> String {
-        let length = format!("[{FITTING} {OTHER_LENGTH}]");
         let parts = prompt.messages[at].content.expose().split("\n\n");
         parts
-            .filter(|part| *part != length)
+            .filter(|part| !part.starts_with(&format!("[{FITTING}")))
             .collect::<Vec<_>>()
             .join("\n\n")
     }
@@ -2070,11 +2098,39 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_loses_brackets_around_all_of_it() {
+        for (reply, tidy) in [
+            ("[Tam nods.]", "Tam nods."),
+            ("[Tam: He nods [once].]", "He nods [once]."),
+            (
+                "[He nods.] And leaves [fast]",
+                "[He nods.] And leaves [fast]",
+            ),
+            ("[He nods.] [He leaves.]", "[He nods.] [He leaves.]"),
+            ("[OOC: Shall we stop?]", "[OOC: Shall we stop?]"),
+            ("[]", ""),
+        ] {
+            assert_eq!(tidy_reply(reply, "Tam", &[]), tidy);
+        }
+    }
+
+    #[test]
+    fn a_second_try_is_asked_for_something_new() {
+        let mut scene = scene(&["Wren", "Teo"]);
+        scene.branch = vec![line(Speaker::User, "Hello?")];
+        let once = build(&scene, 1, ROOMY);
+        scene.again = true;
+        let again = build(&scene, 1, ROOMY);
+        assert!(!all(&once).contains(AGAIN) && all(&again).contains(AGAIN));
+        assert_eq!(once.window, again.window);
+    }
+
+    #[test]
     fn the_closest_length_wins() {
         use ReplyLength::{FitsTheMoment, Long, Medium, Short};
         use Wordiness::{FewWords, Talkative, Usual};
-        const FEW: &str = "Character 1 uses few words";
-        const MANY: &str = "Character 1 likes to talk";
+        const FEW: &str = "Most of Character 1's replies are one or two sentences.";
+        const MANY: &str = "Most of Character 1's replies are six to twelve sentences.";
         let texts = [FITTING, SHORT, MEDIUM, LONG, FEW, MANY];
         for (roleplay, member, wordiness, expected) in [
             (FitsTheMoment, None, Usual, vec![FITTING]),
@@ -2098,10 +2154,18 @@ mod tests {
             for text in texts {
                 assert_eq!(sent.contains(text), expected.contains(&text), "{text}");
             }
-            // After the newest message, and the user's own words come later.
+            // Last of all, but for the line about who is next.
             let at = |text| sent.rfind(text).unwrap();
-            assert!(at("The bell rings.") < at(expected[0]));
-            assert!(at(OTHER_LENGTH) < at("CLOSING"));
+            assert!(at("CLOSING") < at(expected[0]) && sent.ends_with(&format!("{OTHER_LENGTH}]")));
+            scene.stamps = Stamps::Shown;
+            scene.more_to_come = true;
+            scene.left = Some(Left {
+                after: 1,
+                limit: 30,
+            });
+            let sent = all(&build(&scene, 1, ROOMY));
+            let next = format!("{OTHER_LENGTH}]\n\n{}", NEXT_CUE.replace("{{user}}", "Sam"));
+            assert!(sent.ends_with(&next), "{sent}");
         }
     }
 
@@ -2118,10 +2182,15 @@ mod tests {
         };
         let fitting = sent(&scene);
         assert!(fitting.contains(FITTING) && !fitting.contains(LONG));
-        assert_eq!(fitting.matches("Uses few words.").count(), 1);
+        assert_eq!(
+            fitting
+                .matches("Usually says one or two sentences at a time.")
+                .count(),
+            1
+        );
         scene.length = ReplyLength::Short;
         let short = sent(&scene);
-        assert!(short.contains(SHORT) && !short.contains("Uses few words."));
+        assert!(short.contains(SHORT) && !short.contains("Usually says"));
     }
 
     #[test]
@@ -2666,7 +2735,7 @@ mod tests {
         let prompt = build(&scene, 1, ROOMY);
         assert!(!text(&prompt, 0).contains("bakery"));
         assert!(text(&prompt, 3).contains("LORE]\n\n[Now: Day 3 | The bakery]\n\nAnd now?"));
-        assert!(all(&prompt).ends_with(STAMP_CUE));
+        assert!(text(&prompt, 3).ends_with(STAMP_CUE));
         scene.stamps = Stamps::Off;
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(!sent.contains("[Now:") && !sent.contains("LORE"));

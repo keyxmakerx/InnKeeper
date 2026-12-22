@@ -36,8 +36,15 @@ test("a card becomes a prompt in the browser build", () => {
     engine.nextTurn(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }),
   ).toEqual({ speak: { speaker: { character: id }, more: true, left: null } });
   expect(
-    engine.askWhoIsNext(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }),
+    engine.askWhoIsNext(scene, { order: "natural", most: 3, repeat: false }, { replies: 0 }, null),
   ).toBeNull();
+  const turns = { order: "natural", most: 3, repeat: false } as const;
+  const failed = [{ character: id }, { character: id }];
+  expect(engine.afterEmpty(scene, turns, { replies: 0 }, null, failed)).toEqual({ stop: "no_words" });
+  expect([engine.hasWords("Hm."), engine.hasWords(" **\n")]).toEqual([true, false]);
+  expect(engine.cameOut(scene, "Sam")).toBe("user");
+  expect(engine.cameOut(scene, card.name)).toBeNull();
+  expect(engine.saysItAgain(scene, "The tide turns at noon.")).toBe(false);
   const turn: engine.Turn = {
     speaker: { character: id },
     aim: "reply",

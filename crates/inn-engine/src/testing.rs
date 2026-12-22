@@ -62,6 +62,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
         length: ReplyLength::FitsTheMoment,
         chosen: None,
         more_to_come: false,
+        again: false,
         left: None,
     }
 }

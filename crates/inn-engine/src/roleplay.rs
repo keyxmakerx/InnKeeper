@@ -107,6 +107,11 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub more_to_come: bool,
+    /// For this turn: whether the reply that this one replaces said an earlier line
+    /// again, see [`crate::says_it_again`].
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub again: bool,
     /// For this turn: how close "Let them talk" is to its limit. Near the end,
     /// the model is asked to bring the scene to a close.
     #[serde(default)]

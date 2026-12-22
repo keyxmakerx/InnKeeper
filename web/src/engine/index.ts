@@ -24,6 +24,7 @@ import type { Speaker } from "./types/Speaker";
 import type { NextQuestion } from "./types/NextQuestion";
 import type { NextTurn } from "./types/NextTurn";
 import type { ReplyEnd } from "./types/ReplyEnd";
+import type { Over } from "./types/Over";
 import type { Stretch } from "./types/Stretch";
 import type { Window } from "./types/Window";
 import type { Story } from "./types/Story";
@@ -101,13 +102,59 @@ export const nextTurn = (
 ) => answer<NextTurn>(() => core.nextTurn(json(scene), json(turns), json(stretch), said));
 
 /**
- * A small question for the AI service that wrote the last reply, for when
- * `readReply` found no `next` in "Let them talk". Null if there is nothing to
- * ask.
+ * Whether the last reply was over, by what `nextTurn` got as `said`: the user is
+ * next, or nobody. Keep it, and give it as `waited` in the stretch once one more
+ * reply has come. Null if it goes on.
  */
-export const askWhoIsNext = (scene: Roleplay, turns: Turns, stretch: Stretch) =>
+export const cameOut = (scene: Roleplay, said: string | null) =>
+  said === null ? null : answer<Over | null>(() => core.cameOut(json(scene), said));
+
+/**
+ * Whether a new reply, after `tidyReply`, repeats one just before it. `scene` is
+ * the one it was written for. In "Let them talk", set `again` in the scene and ask
+ * the same speaker once more. What comes then takes its place, unless it has no
+ * words. Do this once: a second repeat stands, and `nextTurn` stops.
+ */
+export const saysItAgain = (scene: Roleplay, reply: string) =>
+  run(() => core.saysItAgain(json(scene), reply));
+
+/**
+ * Whether a reply has anything to show, once our own lines are out. One without
+ * words is never stored, shown or counted: go on with `afterEmpty`.
+ */
+export const hasWords = (reply: string) => core.hasWords(reply);
+
+/**
+ * Who tries now, after replies without words. `failed` holds who wrote them since
+ * the last reply that had some, the oldest first. The rest is as it was for
+ * `nextTurn`. Stops with "no_words" after three at most. Not for a refusal, which
+ * is never tried again.
+ */
+export const afterEmpty = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null,
+  failed: Speaker[],
+) =>
+  answer<NextTurn>(() =>
+    core.afterEmpty(json(scene), json(turns), json(stretch), said, json(failed)),
+  );
+
+/**
+ * A small question for the AI service that wrote the last reply, for "Let them
+ * talk". Call it after every reply that stands, with the `next` that `readReply` found as
+ * `said`. Null if there is nothing to ask, and then `nextTurn` takes `said` as it
+ * is. Otherwise it takes what `readWhoIsNext` found, also when that is null.
+ */
+export const askWhoIsNext = (
+  scene: Roleplay,
+  turns: Turns,
+  stretch: Stretch,
+  said: string | null,
+) =>
   answer<NextQuestion | null>(() =>
-    core.askWhoIsNext(json(scene), json(turns), json(stretch)),
+    core.askWhoIsNext(json(scene), json(turns), json(stretch), said),
   );
 
 /** What `nextTurn` takes as `said`. Null if the answer makes no sense. */

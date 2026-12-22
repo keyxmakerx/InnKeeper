@@ -84,12 +84,46 @@ pub fn next_turn(scene: &str, turns: &str, stretch: &str, said: Option<String>) 
 
 /// Null if there is nothing to ask.
 #[wasm_bindgen(js_name = askWhoIsNext)]
-pub fn ask_who_is_next(scene: &str, turns: &str, stretch: &str) -> Answer {
+pub fn ask_who_is_next(scene: &str, turns: &str, stretch: &str, said: Option<String>) -> Answer {
     write(&inn_engine::ask_who_is_next(
         &read::<Roleplay>(scene)?,
         read::<Turns>(turns)?,
         read::<Stretch>(stretch)?,
+        said.as_deref(),
     ))
+}
+
+#[wasm_bindgen(js_name = afterEmpty)]
+pub fn after_empty(
+    scene: &str,
+    turns: &str,
+    stretch: &str,
+    said: Option<String>,
+    failed: &str,
+) -> Answer {
+    write(&inn_engine::after_empty(
+        &read::<Roleplay>(scene)?,
+        read::<Turns>(turns)?,
+        read::<Stretch>(stretch)?,
+        said.as_deref(),
+        &read::<Vec<Speaker>>(failed)?,
+    ))
+}
+
+/// Null if it goes on.
+#[wasm_bindgen(js_name = cameOut)]
+pub fn came_out(scene: &str, said: &str) -> Answer {
+    write(&inn_engine::came_out(&read::<Roleplay>(scene)?, said))
+}
+
+#[wasm_bindgen(js_name = saysItAgain)]
+pub fn says_it_again(scene: &str, reply: &str) -> Result<bool, String> {
+    Ok(inn_engine::says_it_again(&read::<Roleplay>(scene)?, reply))
+}
+
+#[wasm_bindgen(js_name = hasWords)]
+pub fn has_words(reply: &str) -> bool {
+    inn_engine::has_words(reply)
 }
 
 #[wasm_bindgen(js_name = readWhoIsNext)]

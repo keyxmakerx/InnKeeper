@@ -150,6 +150,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         event_waits: event_waits(story, &states),
         chosen: None,
         more_to_come: false,
+        again: false,
         left: None,
     };
     let mut cast = std::mem::take(&mut scene.cast);
