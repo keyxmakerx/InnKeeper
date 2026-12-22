@@ -56,6 +56,7 @@ export const section = (title: string, text: string, reader: Reader = "everyone"
   reader,
   locked: false,
   place: null,
+  shows: null,
 });
 
 export const person = (name: string, part: Partial<Piece> = {}): Piece => ({
