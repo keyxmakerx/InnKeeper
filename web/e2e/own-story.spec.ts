@@ -87,6 +87,8 @@ test("a story of one's own begins with nobody in it, and is written and played",
   await button(page, "Allow for this story").click();
   await expect(page.getByText("Tobias ties the rope.")).toBeVisible();
   expect(JSON.stringify(service.asked[0]!.messages)).toContain("without its captain");
+  // Only a reply that has ended is kept.
+  await expect(button(page, "Stop")).toHaveCount(0);
   await page.reload();
   await expect(page.getByText("Tobias ties the rope.")).toBeVisible();
 });
