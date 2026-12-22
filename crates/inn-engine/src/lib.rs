@@ -18,6 +18,7 @@ mod macros;
 pub mod memory;
 mod model;
 mod picture;
+mod players;
 mod png;
 mod prompt;
 mod random;

@@ -1,0 +1,561 @@
+use super::super::testing::{id, piece, section};
+use super::*;
+
+const WREN: u128 = 1;
+/// Has not appeared yet.
+const GUEST: u128 = 2;
+const HOST: u128 = 3;
+const TOM: u128 = 4;
+/// What is added to an id for the shared story.
+const NEW: u128 = 5_000;
+
+fn private(text: &str) -> Private<String> {
+    text.to_owned().into()
+}
+
+/// SECRET stands in all that must stay with whoever wrote it.
+fn person(n: u128, name: &str) -> Piece {
+    let own = |reader, at| section(n * 100 + at, "SECRET", "SECRET", reader);
+    Piece {
+        kind: KindRef::BuiltIn(BuiltInKind::Person),
+        age: Some(30),
+        summary: private(&format!("{name} in a line")),
+        picture: Some(id(n + 70)),
+        creator: private("SECRET"),
+        tags: vec![private("SECRET")],
+        kept: serde_json::from_value(serde_json::json!({ "SECRET": "SECRET" })).unwrap(),
+        links: vec![id(906)],
+        voice: Some(Voice {
+            examples: private("SECRET"),
+            called: private("SECRET"),
+            ..Voice::default()
+        }),
+        sections: vec![
+            section(
+                n * 100,
+                "Looks",
+                &format!("{name} is tall."),
+                Reader::Everyone,
+            ),
+            own(Reader::Character, 1),
+            own(Reader::Narrator, 2),
+            own(Reader::Nobody, 3),
+        ],
+        ..piece(n, name)
+    }
+}
+
+fn model() -> Option<ModelRef> {
+    Some(ModelRef {
+        service: ServiceRef::Own(id(900)),
+        model: private("SECRET"),
+    })
+}
+
+fn aside(reader: MessageReader) -> Option<OutOfCharacter> {
+    let standing = false;
+    Some(OutOfCharacter { reader, standing })
+}
+
+const ALONE: MessageReader = MessageReader::Only(Audience::Outside);
+
+fn message(n: u128, from: Speaker, text: &str) -> SavedMessage {
+    SavedMessage {
+        id: id(n),
+        after: Some(id(907)),
+        written: 1_234_567,
+        from,
+        name: private("Name"),
+        text: private(text),
+        revision: 7,
+        hidden: false,
+        present: Present::Known(vec![id(HOST), id(WREN), id(TOM)]),
+        stamp: Some(MessageStamp {
+            stamp: Stamp {
+                time: private("Dusk"),
+                place: private("The quay"),
+            },
+            by_hand: true,
+        }),
+        out_of_character: None,
+        events: vec![EventChange {
+            event: id(904),
+            change: EventStep::Started,
+        }],
+        ledger: serde_json::from_value(serde_json::json!({ "read": 7, "changes": [
+            { "whose": id(TOM), "line": { "other": "SECRET" }, "now": "SECRET", "secret": true },
+        ]}))
+        .unwrap(),
+        mark: Some(MemoryMark::Hurt),
+        model: model(),
+        ended: ReplyEnd::Broken,
+        opening: Some(id(901)),
+        begins_stretch: true,
+        picture: Some(MessagePicture {
+            picture: id(75),
+            description: private("SECRET"),
+        }),
+    }
+}
+
+fn story() -> SavedRoleplay {
+    let member = |n, place| RoleplayMember {
+        piece: id(n),
+        place,
+        muted: n == TOM,
+        group: None,
+        voice: VoiceSettings {
+            model: model(),
+            ..VoiceSettings::default()
+        },
+    };
+    let mut story: SavedRoleplay = serde_json::from_value(serde_json::json!({
+        "id": id(50), "name": "The ferry", "playing": id(HOST), "seed": 7,
+        "personas": [
+            { "id": id(HOST), "kind": "persona" }, { "id": id(TOM), "kind": "player" },
+        ],
+        "summary": "A crossing", "scene": id(902), "picture": id(70),
+        "instructions": "SECRET", "closing": "SECRET", "nudges": ["SECRET"],
+        "note": { "text": "SECRET", "below": 2 }, "books": [id(903)],
+        "ledger": { "starts": [
+            { "whose": id(WREN), "line": "feeling", "now": "SECRET", "secret": true },
+        ]},
+    }))
+    .unwrap();
+    story.cast = vec![
+        member(WREN, Presence::Stage),
+        member(GUEST, Presence::Away),
+        member(TOM, Presence::Stage),
+    ];
+    story.narrator = Narrator {
+        style: NarratorStyle::VoicesEveryone,
+        instructions: private("SECRET"),
+    };
+    story.background_model = model();
+    story.readers = vec![ServiceRef::Own(id(900))];
+    story.sections = vec![
+        section(51, "Now", "It rains.", Reader::Everyone),
+        section(52, "SECRET", "SECRET", Reader::Narrator),
+        section(53, "SECRET", "SECRET", Reader::Character),
+        section(54, "SECRET", "SECRET", Reader::Nobody),
+    ];
+    story.openings = vec![SceneOpening {
+        id: id(908),
+        title: private("SECRET"),
+        text: private("SECRET"),
+        speaker: None,
+        stage: Vec::new(),
+        stamp: None,
+    }];
+    story
+}
+
+fn messages() -> Vec<SavedMessage> {
+    let (host, tom) = (Speaker::Persona(id(HOST)), Speaker::Persona(id(TOM)));
+    let ooc = |message: SavedMessage, reader| SavedMessage {
+        out_of_character: aside(reader),
+        ..message
+    };
+    let narrator = MessageReader::Only(Audience::Narrator);
+    vec![
+        message(60, host, "Hello."),
+        message(61, tom, "I am Tom."),
+        SavedMessage {
+            hidden: true,
+            ..message(62, Speaker::Narrator, "SECRET")
+        },
+        // Without anybody there, somebody whom nobody has met.
+        SavedMessage {
+            present: Present::Known(vec![id(GUEST), id(WREN)]),
+            ..message(63, Speaker::Character(id(GUEST)), "Soon.")
+        },
+        ooc(message(64, host, "SECRET"), ALONE),
+        ooc(message(65, Speaker::Outside, "SECRET"), ALONE),
+        ooc(message(66, host, "Slower, please."), narrator),
+        ooc(message(67, Speaker::Outside, "SECRET"), narrator),
+        ooc(
+            message(68, tom, "What is a ferry?"),
+            MessageReader::Everyone,
+        ),
+        ooc(message(69, Speaker::Outside, "A boat."), narrator),
+        message(70, Speaker::Narrator, "Rain."),
+    ]
+}
+
+fn ids(all: impl IntoIterator<Item = u128>) -> Ids {
+    Ids(all.into_iter().map(|n| (id(n), id(n + NEW))).collect())
+}
+
+/// Everything but the guest, whom nobody has met.
+fn known() -> Ids {
+    ids([WREN, HOST, TOM, 50].into_iter().chain(60..80))
+}
+
+fn opened() -> Opened {
+    Opened {
+        explicit: true,
+        so_far: private("They met.\u{200b}"),
+    }
+}
+
+fn nothing_behind() -> Behind {
+    Behind::default()
+}
+
+/// Neither a secret nor an id of the host's records.
+fn leaves(sent: &impl Serialize) -> String {
+    let text = serde_json::to_string(sent).unwrap();
+    assert!(!text.contains("SECRET"), "{text}");
+    let left = (1..NEW).find(|n| text.contains(&id(*n).to_string()));
+    assert_eq!(left, None, "{text}");
+    text
+}
+
+#[test]
+fn nothing_of_the_hosts_leaves_with_the_story() {
+    let story = story();
+    let shared = shared_story(&story, &messages(), &opened(), &nothing_behind(), &known()).unwrap();
+    shared.check().unwrap();
+    let text = leaves(&shared);
+    assert!(text.contains("It rains.") && text.contains("They met.\""));
+    assert_eq!(shared.stage, [WREN, TOM, HOST].map(|n| id(n + NEW)));
+
+    for (n, name, is_person) in [(WREN, "Wren", false), (TOM, "Tom", true)] {
+        let cast = cast_of(&person(n, name), &story, &known()).unwrap();
+        cast.check(true).unwrap();
+        assert!(leaves(&cast).contains("is tall."));
+        assert_eq!(cast.person, is_person);
+        assert_eq!(cast.sections.len(), 1);
+    }
+    let guest = cast_of(&person(GUEST, "Ilse"), &story, &known());
+    assert_eq!(guest, Err(TogetherError::NoId));
+}
+
+#[test]
+fn messages_leave_by_a_list() {
+    let story = story();
+    let shared = shared_messages(&story, &messages(), &nothing_behind(), &[], &known()).unwrap();
+    let sent: Vec<_> = shared
+        .iter()
+        .map(|one| (&one.message, &one.notes))
+        .collect();
+    leaves(&sent);
+    let of: Vec<u128> = shared.iter().map(|one| one.of.as_u128()).collect();
+    // 63 not even as a place that is covered.
+    assert_eq!(of, [60, 61, 66, 68, 69, 70]);
+    for one in &shared {
+        one.notes.check().unwrap();
+        // The players' own came from their browsers.
+        let by_tom = [61, 68].contains(&one.of.as_u128());
+        assert_eq!(one.message.is_none(), by_tom);
+    }
+    use TogetherAuthor::*;
+    let mut raw = messages();
+    raw[6].model = None;
+    raw[10].revision = 0;
+    raw.push(SavedMessage {
+        model: None,
+        ..message(71, Speaker::Character(id(WREN)), "An opening.")
+    });
+    let shared = shared_messages(&story, &raw, &nothing_behind(), &[], &known()).unwrap();
+    let by = |at: usize| shared[at].message.as_ref().unwrap().written_by;
+    // An AI can have written for the host's persona too.
+    assert_eq!(
+        [by(0), by(2), by(5), by(6)],
+        [AiChanged, Person, Ai, Person]
+    );
+
+    // The host may share an answer.
+    let messages = messages();
+    let more = shared_messages(
+        &story,
+        &messages,
+        &nothing_behind(),
+        &[id(65), id(62)],
+        &known(),
+    )
+    .unwrap();
+    assert!(more.iter().any(|one| one.of == id(65)));
+    assert!(more.iter().all(|one| one.of != id(62)), "still hidden");
+
+    let mut story = story;
+    story.stamps = Stamps::Background;
+    let shared = shared_messages(&story, &messages, &nothing_behind(), &[], &known()).unwrap();
+    assert!(shared.iter().all(|one| one.notes.stamp.is_none()));
+    // What has no new id stays behind.
+    let few = shared_messages(&story, &messages, &nothing_behind(), &[], &ids([HOST, 60])).unwrap();
+    assert_eq!(few.len(), 1);
+    assert_eq!(few[0].notes.present, Some(vec![id(HOST + NEW)]));
+}
+
+#[test]
+fn an_id_of_the_hosts_never_stands_for_itself() {
+    let same = |a, b| Ids(HashMap::from([(id(1), id(a)), (id(2), id(b))]));
+    let bad = Err(TogetherError::BadIds);
+    for ids in [same(1, 9), same(2, 9), same(9, 9)] {
+        let shared = shared_messages(&story(), &messages(), &nothing_behind(), &[], &ids);
+        assert_eq!(shared.map(|_| ()), bad);
+        let shared = shared_story(&story(), &messages(), &opened(), &nothing_behind(), &ids);
+        assert_eq!(shared.map(|_| ()), bad);
+        let shared = cast_of(&person(WREN, "Wren"), &story(), &ids);
+        assert_eq!(shared.map(|_| ()), bad);
+    }
+}
+
+#[test]
+fn somebody_is_met_once_a_persona_is_there_too() {
+    let (mut story, mut messages) = (story(), messages());
+    assert_eq!(
+        met_in(&story, &messages, &nothing_behind()),
+        [WREN, TOM].map(id)
+    );
+    story.cast[0].place = Presence::Away;
+    assert_eq!(met_in(&story, &[], &nothing_behind()), [id(TOM)]);
+    messages[0].present = Present::Known(vec![id(GUEST), id(HOST)]);
+    let mut met = met_in(&story, &messages, &nothing_behind());
+    met.sort();
+    assert_eq!(met, [WREN, GUEST, TOM].map(id));
+    messages[0].hidden = true;
+    assert_eq!(
+        met_in(&story, &messages, &nothing_behind()),
+        [TOM, WREN].map(id)
+    );
+}
+
+#[test]
+fn a_persona_leaves_without_its_notes_for_no_ai() {
+    let tom = person(TOM, "Tom");
+    let sent = persona_to_send(&tom, Some(id(74 + NEW)));
+    sent.check(true).unwrap();
+    let text = serde_json::to_string(&sent).unwrap();
+    assert_eq!(text.matches("SECRET").count(), 4, "two sections of three");
+    let taken = take_persona(&sent, id(TOM), true).unwrap();
+    assert!(taken.voice.is_none() && !taken.creator.expose().is_empty());
+    let readers: Vec<Reader> = taken.sections.iter().map(|one| one.reader).collect();
+    let kept = [Reader::Everyone, Reader::Character, Reader::Narrator];
+    assert_eq!(readers, kept);
+    assert_eq!(take_persona(&sent, id(TOM), true), Ok(taken));
+
+    for (age, problem) in [
+        (Some(17), StoryProblem::Underage),
+        (None, StoryProblem::AgeNeeded),
+    ] {
+        let young = PlayerPersona {
+            age,
+            ..sent.clone()
+        };
+        assert_eq!(take_persona(&young, id(TOM), true), Err(problem));
+        assert!(take_persona(&young, id(TOM), false).is_ok());
+    }
+}
+
+#[test]
+fn a_player_decides_nothing_but_their_words() {
+    let arrived = Arrived {
+        id: id(61),
+        after: Some(id(60)),
+        written: 5,
+    };
+    let given = serde_json::json!({
+        "text": "I am Tom.", "out_of_character": "narrator", "picture": null,
+    });
+    let take = |given: &serde_json::Value| {
+        let given: PlayerMessage = serde_json::from_value(given.clone()).ok()?;
+        let present = Present::Known(vec![id(TOM)]);
+        take_message(&given, id(TOM), &private("Tom"), arrived, present).ok()
+    };
+    let message = take(&given).unwrap();
+    assert_eq!(message.from, Speaker::Persona(id(TOM)));
+    assert_eq!(message.name, private("Tom"));
+    let mark = message.out_of_character.unwrap();
+    assert!(!mark.standing);
+    assert_eq!(mark.reader, MessageReader::Only(Audience::Narrator));
+
+    let with = |field: &str, value: serde_json::Value| {
+        let mut given = given.clone();
+        given[field] = value;
+        take(&given)
+    };
+    for field in [
+        "from", "name", "present", "stamp", "ledger", "events", "mark",
+    ] {
+        assert_eq!(with(field, serde_json::Value::Null), None, "{field}");
+    }
+    assert_eq!(with("text", " ".into()), None);
+    assert_eq!(with("text", "a\u{200b}b".into()), None);
+    let most = STORY_LIMITS.text as usize;
+    assert!(with("text", "a".repeat(most).into()).is_some());
+    assert_eq!(with("text", "a".repeat(most + 1).into()), None);
+}
+
+#[test]
+fn a_player_plays_from_what_they_got() {
+    let new = |n| id(n + NEW);
+    let (story, known) = (story(), known());
+    let views = Views {
+        id: id(9_000),
+        story: shared_story(&story, &messages(), &opened(), &nothing_behind(), &known).unwrap(),
+        cast: [(WREN, "Wren"), (HOST, "Sam"), (TOM, "Tom")]
+            .map(|(n, name)| cast_of(&person(n, name), &story, &known).unwrap())
+            .into(),
+        playing: new(TOM),
+        persona: persona_to_send(&person(TOM, "Tom"), None),
+        newest: Some(new(70)),
+    };
+    let ViewedStory { roleplay, pieces } = view_story(&views).unwrap();
+    assert!(roleplay.readers.is_empty() && roleplay.voice.model.is_none());
+    assert_eq!(roleplay.playing, new(TOM));
+    let kinds: Vec<_> = roleplay.personas.iter().map(|p| (p.id, p.kind)).collect();
+    let (own, player) = (PersonaKind::Persona, PersonaKind::Player);
+    assert_eq!(kinds, [(new(TOM), own), (new(HOST), player)]);
+    let voices: Vec<bool> = pieces.iter().map(|one| one.voice.is_some()).collect();
+    assert_eq!(voices, [true, false, false]);
+    assert_eq!(pieces[2].sections.len(), 3, "their own secrets too");
+    assert_eq!(roleplay.sections[1].text, private("They met."));
+
+    let shared = shared_messages(&story, &messages(), &nothing_behind(), &[], &known).unwrap();
+    let arrived = Arrived {
+        id: new(66),
+        after: None,
+        written: 1,
+    };
+    let sent = shared[2].message.as_ref().unwrap();
+    let covered = view_message(sent, arrived).unwrap();
+    assert_eq!(covered.present, Present::Known(Vec::new()));
+    let seen = with_notes(&covered, &shared[2].notes, &[]).unwrap();
+    assert_eq!(
+        seen.present,
+        Present::Known([HOST, WREN, TOM].map(new).into())
+    );
+    assert_eq!(seen.stamp.unwrap().stamp.time, private("Dusk"));
+
+    // Whoever sent it.
+    let mut notes = shared[2].notes.clone();
+    notes.ledger = serde_json::from_value(serde_json::json!([
+        { "whose": id(1), "line": "doing", "now": "Hides", "secret": true },
+    ]))
+    .unwrap();
+    assert!(with_notes(&covered, &notes, &[]).is_err());
+}
+
+fn left(story: &SavedRoleplay, messages: &[SavedMessage], behind: &Behind) -> Vec<u128> {
+    let shared = shared_messages(story, messages, behind, &[], &known()).unwrap();
+    shared.iter().map(|one| one.of.as_u128()).collect()
+}
+
+#[test]
+fn an_answer_to_the_host_stays_whatever_became_of_the_question() {
+    let story = story();
+    let ooc = |n, from, reader| SavedMessage {
+        out_of_character: aside(reader),
+        ..message(n, from, "Hm.")
+    };
+    let everyone = MessageReader::Everyone;
+    let all = [
+        ooc(60, Speaker::Persona(id(TOM)), everyone),
+        ooc(61, Speaker::Outside, ALONE),
+        ooc(62, Speaker::Persona(id(HOST)), ALONE),
+        ooc(63, Speaker::Outside, ALONE),
+    ];
+    let open = |all: &[SavedMessage]| left(&story, all, &nothing_behind());
+    assert_eq!(open(&all), [60, 61]);
+    let mut hidden = all.clone();
+    hidden[2].hidden = true;
+    assert_eq!(open(&hidden), [60, 61]);
+    hidden[2].empty();
+    assert_eq!(open(&hidden), [60, 61]);
+    // Not even without a trace of it.
+    let [first, second, _, last] = all.clone();
+    assert_eq!(open(&[first, second, last.clone()]), [60, 61]);
+    assert!(open(&[last]).is_empty());
+
+    // What the host tells one character's AI, or that of whoever is unmet.
+    let wren = MessageReader::Only(Audience::Character(id(WREN)));
+    assert!(open(&[ooc(60, Speaker::Persona(id(HOST)), wren)]).is_empty());
+    assert!(open(&[ooc(60, Speaker::Character(id(GUEST)), everyone)]).is_empty());
+}
+
+#[test]
+fn what_was_said_out_of_character_before_stays_there() {
+    let (story, messages) = (story(), messages());
+    let after = |n| Behind {
+        after: Some(id(n)),
+        past: true,
+        unseen: Vec::new(),
+    };
+    assert_eq!(left(&story, &messages, &after(66)), [60, 61, 68, 69, 70]);
+    // If nobody knows where it began, all of it.
+    assert_eq!(left(&story, &messages, &after(999)), [60, 61, 70]);
+}
+
+#[test]
+fn whoever_is_not_shown_yet_is_nowhere() {
+    let mut story = story();
+    story.cast[1].place = Presence::Stage;
+    let guest = Speaker::Character(id(GUEST));
+    let there = |ids: &[u128]| Present::Known(ids.iter().map(|n| id(*n)).collect());
+    let mut messages = vec![SavedMessage {
+        present: there(&[HOST, TOM, GUEST]),
+        ..message(60, Speaker::Narrator, "The curtain moves.")
+    }];
+    let unseen = Behind {
+        after: None,
+        past: false,
+        unseen: vec![id(GUEST)],
+    };
+    let met = |messages: &[SavedMessage], behind: &Behind| met_in(&story, messages, behind);
+    assert!(met(&messages, &nothing_behind()).contains(&id(GUEST)));
+    assert_eq!(met(&messages, &unseen), [WREN, TOM].map(id));
+
+    // Also once they had a new id, because they were met long ago.
+    let mut all = known();
+    all.0.insert(id(GUEST), id(GUEST + NEW));
+    let new = |n: u128| id(n + NEW);
+    let story_now = shared_story(&story, &messages, &opened(), &unseen, &all).unwrap();
+    assert!(!story_now.stage.contains(&new(GUEST)));
+    let send =
+        |messages: &[SavedMessage]| shared_messages(&story, messages, &unseen, &[], &all).unwrap();
+    let shared = send(&messages);
+    assert_eq!(shared[0].notes.present, Some([HOST, TOM].map(new).into()));
+    // Without a persona, nobody learns that there was a scene.
+    messages[0].present = there(&[WREN, GUEST]);
+    assert!(send(&messages).is_empty());
+
+    // Then they speak.
+    messages.push(SavedMessage {
+        present: there(&[HOST, GUEST]),
+        ..message(61, guest, "Good evening.")
+    });
+    assert!(met(&messages, &unseen).contains(&id(GUEST)));
+    let shared = send(&messages);
+    assert_eq!(shared.len(), 1);
+    let spoken = shared[0].message.as_ref().unwrap();
+    assert_eq!(spoken.from, TogetherSpeaker::Character(new(GUEST)));
+    assert_eq!(shared[0].notes.present, Some([HOST, GUEST].map(new).into()));
+    let none = shared_messages(&story, &messages, &unseen, &[], &known());
+    assert_eq!(none.map(|_| ()), Err(TogetherError::NoId));
+
+    // What is said out of character shows nobody.
+    messages[1].out_of_character = aside(MessageReader::Everyone);
+    assert!(!met(&messages, &unseen).contains(&id(GUEST)));
+}
+
+#[test]
+fn the_past_goes_along_without_what_was_said_beside_it() {
+    let mut story = story();
+    story.cast[0].place = Presence::Away;
+    let mut messages = messages();
+    messages[0].present = Present::Known([HOST, WREN].map(id).into());
+    messages.truncate(7);
+    let with = |past| Behind {
+        after: Some(id(66)),
+        past,
+        unseen: Vec::new(),
+    };
+    assert!(!met_in(&story, &messages, &with(false)).contains(&id(WREN)));
+    // Or a message of hers from then could not be sent.
+    assert!(met_in(&story, &messages, &with(true)).contains(&id(WREN)));
+    assert_eq!(left(&story, &messages, &with(true)), [60, 61]);
+    // Without the past nothing old is sent, whatever has an id.
+    assert!(left(&story, &messages, &with(false)).is_empty());
+}
