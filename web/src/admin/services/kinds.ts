@@ -75,10 +75,12 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   unreachable:
     "Nothing answered at this address. Check it, and that the program accepts connections from other computers.",
   timed_out: "It took too long to answer.",
+  silent: "It stopped in the middle of its answer.",
   bad_credentials: "It did not accept the key.",
   rate_limited: "It is too busy, or your account there is out of credit.",
   context_too_long: "It answered with an error.",
   refused: "It answered with an error.",
+  no_tools: "It answered with an error.",
   service_failed: "It answered with something else than a list of models. Check the address.",
 };
 
