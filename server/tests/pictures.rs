@@ -21,7 +21,9 @@ use common::{
 };
 use futures_util::StreamExt;
 use http_body_util::BodyExt;
-use inn_protocol::{ModelPurpose, OfferedModel, PictureFailed, ProviderKind, RelayErrorCode};
+use inn_protocol::{
+    ErrorCode, ModelPurpose, OfferedModel, PictureFailed, ProviderKind, RelayErrorCode,
+};
 use innkeeper_server::relay::usage;
 use serde_json::{Value, json};
 use tokio::{
@@ -308,8 +310,9 @@ async fn an_allowance_counts_pictures_and_other_requests_are_refused() {
     let user = &user(&inn).await;
     let writer = offer(&inn, &fake, "sk-test").await;
     assert_eq!(send(&inn, user, &writer).await.status(), 404);
-    let claude = offer_pictures(&inn, ProviderKind::Anthropic, &fake.address).await;
-    assert_eq!(send(&inn, user, &claude).await.status(), 400);
+    let kind = ProviderKind::Anthropic;
+    let claude = service::add_for(&inn, ModelPurpose::Pictures, kind, &fake.address).await;
+    assert_eq!(claude.unwrap_err().0, ErrorCode::BadRequest);
     let empty = request_to("/api/relay/picture", user, picture_body(&model, " "));
     let response = inn.app.clone().oneshot(empty).await.unwrap();
     assert_eq!(response.status(), 400);
