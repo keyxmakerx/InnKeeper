@@ -79,7 +79,7 @@ async fn change_password(
 ) -> Result<StatusCode, ApiError> {
     admin::check_new_password(&input.password)?;
     let salt = token::random()?;
-    let verifier = admin::stretch(&state.auth, input.password, salt).await?;
+    let verifier = admin::stretch(&state.auth, true, input.password, salt).await?;
     let mut db = admin.write(&state.db).await?;
     sqlx::query("UPDATE admins SET salt = ?, verifier = ? WHERE id = ?")
         .bind(&salt[..])

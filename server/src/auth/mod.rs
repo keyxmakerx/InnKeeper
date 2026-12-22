@@ -10,6 +10,7 @@ mod address;
 pub mod admin;
 mod admin_care;
 mod admin_passkeys;
+mod browser;
 mod caller;
 pub(crate) mod email;
 mod familiar;
@@ -117,8 +118,11 @@ struct AuthInner {
     seal: Seal,
     /// How many admin passwords may be stretched at once.
     stretching: Arc<Semaphore>,
-    /// How many may wait their turn, besides those being stretched.
+    /// How many may be at it or wait their turn.
     stretch_queue: Semaphore,
+    /// More places, only for browsers that an admin has signed in with before, so
+    /// that a flood of strangers does not keep the admins out.
+    known_stretch_queue: Semaphore,
 }
 
 /// For adding something that may exist only once, such as an email.
@@ -161,7 +165,8 @@ impl Auth {
             admin_code_limits: limits::CodeLimits::default(),
             seal: admin::seal(secret),
             stretching: Arc::new(Semaphore::new(2)),
-            stretch_queue: Semaphore::new(16),
+            stretch_queue: Semaphore::new(12),
+            known_stretch_queue: Semaphore::new(4),
         }))
     }
 

@@ -1552,6 +1552,7 @@ dependencies = [
  "hmac",
  "http-body",
  "http-body-util",
+ "httpdate",
  "inn-picture",
  "inn-protocol",
  "inn-providers",

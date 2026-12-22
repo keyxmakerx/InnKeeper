@@ -411,7 +411,7 @@ impl NewAdmin {
             id,
             email,
             salt,
-            verifier: stretch(&state.auth, password, salt).await?,
+            verifier: stretch(&state.auth, false, password, salt).await?,
             totp: state.auth.0.seal.lock(id.as_bytes(), secret)?,
             totp_step,
         })
@@ -596,7 +596,9 @@ async fn check(
         .as_ref()
         .and_then(|row| row.1.as_slice().try_into().ok())
         .unwrap_or([0; 16]);
-    let found = stretch(&state.auth, password, salt).await?;
+    // The mark of somebody who is no admin any more counts for nothing.
+    let known = who.familiar && row.is_some();
+    let found = stretch(&state.auth, known, password, salt).await?;
 
     if let Some((id, _, verifier, sealed)) = row {
         // Hashing both sides under a key makes the comparison constant-time.
@@ -652,9 +654,10 @@ async fn check(
 
 /// Argon2id with 64 MiB, 3 passes and 1 lane, keyed with the server secret. A
 /// few run at a time and few may wait, so that a flood of sign-ins cannot use up
-/// the memory.
+/// the memory. Some places are kept for a browser that is `known`.
 pub(super) async fn stretch(
     auth: &Auth,
+    known: bool,
     password: Private<String>,
     salt: [u8; 16],
 ) -> Result<[u8; 32], ApiError> {
@@ -663,6 +666,10 @@ pub(super) async fn stretch(
         .0
         .stretch_queue
         .try_acquire()
+        .or_else(|full| match known {
+            true => auth.0.known_stretch_queue.try_acquire(),
+            false => Err(full),
+        })
         .map_err(|_| ApiError(ErrorCode::RateLimited))?;
     let permit = auth
         .0
