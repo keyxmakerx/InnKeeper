@@ -3,4 +3,4 @@
 /**
  * Whom a model writes as.
  */
-export type Audience = { "character": string } | "narrator";
+export type Audience = { "character": string } | "narrator" | "outside";

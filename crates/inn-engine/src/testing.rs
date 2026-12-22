@@ -1,9 +1,10 @@
 //! Made-up roleplays for tests.
 
+use inn_protocol::{Narrator, NarratorStyle, Private};
 use uuid::Uuid;
 
 use crate::{
-    Card, Line, Member, Persona, Presence, Present, ReplyLength, Roleplay, Speaker, Stamps, Style,
+    Card, Line, Member, Persona, Presence, Present, ReplyLength, Roleplay, Speaker, Stamps,
     Wordiness,
 };
 
@@ -26,7 +27,11 @@ pub fn member(id: u128, name: &str) -> Member {
 /// Members are numbered from 1.
 pub fn scene(names: &[&str]) -> Roleplay {
     Roleplay {
-        style: Style::Cast,
+        narrator: Narrator {
+            style: NarratorStyle::None,
+            instructions: Private::default(),
+        },
+        narrator_length: None,
         cast: (1..)
             .zip(names)
             .map(|(id, name)| member(id, name))
@@ -62,7 +67,7 @@ pub fn line(from: Speaker, text: &str) -> Line {
         name: match from {
             Speaker::User => "Sam".into(),
             Speaker::Character(id) => format!("Character {}", id.as_u128()),
-            Speaker::Narrator => String::new(),
+            Speaker::Narrator | Speaker::Outside => String::new(),
         },
         text: text.to_owned(),
         hidden: false,

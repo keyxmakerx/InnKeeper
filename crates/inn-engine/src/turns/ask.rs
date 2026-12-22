@@ -8,7 +8,7 @@ use ts_rs::TS;
 
 use super::{Choice, NextTurn, REST_COUNTS_FROM, Stretch, next_turn};
 use crate::story::Audience;
-use crate::{Line, Roleplay, Speaker, Style, private_debug};
+use crate::{Line, Roleplay, Speaker, private_debug};
 
 const INSTRUCTIONS: &str = "You help run an interactive story. You get the newest part of it and a numbered list of what can come next.
 Pick the entry that follows most naturally.
@@ -56,7 +56,7 @@ pub fn ask_who_is_next(scene: &Roleplay, turns: Turns, stretch: Stretch) -> Opti
     let audience = match last.from {
         Speaker::Character(id) => Audience::Character(id),
         Speaker::Narrator => Audience::Narrator,
-        Speaker::User => return None,
+        Speaker::User | Speaker::Outside => return None,
     };
 
     let mut choices = Vec::new();
@@ -65,18 +65,23 @@ pub fn ask_who_is_next(scene: &Roleplay, turns: Turns, stretch: Stretch) -> Opti
         choices.push(said);
         list += &format!("\n{}. {text}", choices.len());
     };
-    if scene.style == Style::Narrator {
+    if scene.one_voice() {
         add("narrator".to_owned(), "The story goes on.");
     } else if choice.strict {
         // The order is set, so the only question is whether to go on.
-        let Speaker::Character(id) = speaker else {
-            return None;
+        let next = match speaker {
+            Speaker::Character(id) => id.to_string(),
+            _ => "narrator".to_owned(),
         };
-        add(id.to_string(), "The conversation goes on.");
+        add(next, "The conversation goes on.");
     } else {
         for member in choice.may_speak().into_iter().take(MOST_NAMES) {
             let text = format!("{} speaks.", one_line(member.name()));
             add(member.id.to_string(), &text);
+        }
+        if choice.may_call_narrator() {
+            let text = "The narrator describes something that happens.";
+            add("narrator".to_owned(), text);
         }
     }
     let user = one_line(&scene.persona.name);
@@ -94,7 +99,7 @@ pub fn ask_who_is_next(scene: &Roleplay, turns: Turns, stretch: Stretch) -> Opti
     let mut lines: Vec<String> = scene
         .messages_for(audience)
         .rev()
-        .filter(|(_, line)| line.out_of_character.is_none())
+        .filter(|(_, line)| line.aside().is_none())
         .take(MOST_LINES)
         .map(|(_, line)| shown(line))
         .collect();
@@ -105,7 +110,7 @@ pub fn ask_who_is_next(scene: &Roleplay, turns: Turns, stretch: Stretch) -> Opti
         ""
     };
     let mut quiet = String::new();
-    if !choice.strict && scene.style == Style::Cast {
+    if !choice.strict && !scene.one_voice() {
         let names = scene.left_out().into_iter().take(MOST_QUIET);
         quiet = quiet_for_a_while(&names.map(|m| one_line(m.name())).collect::<Vec<_>>());
     }
@@ -168,6 +173,8 @@ fn one_line(text: &str) -> String {
 mod tests {
     use inn_protocol::TurnOrder;
     use uuid::Uuid;
+
+    use inn_protocol::{NarratorStyle, NarratorTurn};
 
     use super::*;
     use crate::testing::{line, scene};
@@ -345,7 +352,13 @@ mod tests {
         let stop = NextTurn::Stop(StopReason::Rest);
         assert_eq!(next_turn(&scene, list, at(3), said), stop);
 
-        scene.style = Style::Narrator;
+        scene.narrator.style = NarratorStyle::BesideCast {
+            speaks: NarratorTurn::WhenNeeded,
+        };
+        let asked = ask_who_is_next(&scene, natural(), at(3)).unwrap();
+        assert_eq!(asked.choices[2..], ["narrator", "user", "nobody"]);
+
+        scene.narrator.style = NarratorStyle::VoicesEveryone;
         scene.branch[2] = line(Speaker::Narrator, "The rain stops.");
         let asked = ask_who_is_next(&scene, natural(), at(3)).unwrap();
         assert_eq!(asked.choices, ["narrator", "user", "nobody"]);

@@ -11,6 +11,7 @@ import type { ImportError } from "./types/ImportError";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { Lorebook } from "./types/Lorebook";
+import type { MessageReader } from "./types/MessageReader";
 import type { ModelChoice } from "./types/ModelChoice";
 import type { ModelRef } from "./types/ModelRef";
 import type { ModelSettings } from "./types/ModelSettings";
@@ -137,9 +138,13 @@ export const messagesFor = (scene: Roleplay, audience: Audience) =>
 export const storyMessages = (scene: Roleplay) =>
   answer<number[]>(() => core.messagesFor(json(scene)));
 
-/** Whose model answers a message outside the story, unless the user picks. */
-export const answersOutOfCharacter = (scene: Roleplay) =>
-  answer<Speaker | null>(() => core.answersOutOfCharacter(json(scene)));
+/**
+ * Who reads what the user says out of character, unless they choose. The voice
+ * "outside" reads it in any case, and answers. How to store that answer is in
+ * the prompt's `out_of_character`.
+ */
+export const messageReader = (scene: Roleplay) =>
+  answer<MessageReader>(() => core.messageReader(json(scene)));
 
 /**
  * The words, if the user typed `OOC:` or `((...))`. Only for the message box, at

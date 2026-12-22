@@ -36,7 +36,7 @@ passages: number,
  */
 window: Window, 
 /**
- * How to store the reply. Only the voice that wrote it can read it, because
- * it may know secrets, until the user opens it to everyone.
+ * How to store the reply, until the user opens it to others. It may hold
+ * secrets.
  */
 out_of_character: OutOfCharacter | null, };

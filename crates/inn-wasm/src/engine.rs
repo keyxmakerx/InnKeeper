@@ -167,9 +167,10 @@ pub fn messages_for(scene: &str, audience: Option<String>) -> Answer {
     write(&messages)
 }
 
-#[wasm_bindgen(js_name = answersOutOfCharacter)]
-pub fn answers_out_of_character(scene: &str) -> Answer {
-    write(&read::<Roleplay>(scene)?.answers_out_of_character())
+/// Who reads what the user says out of character, unless they choose.
+#[wasm_bindgen(js_name = messageReader)]
+pub fn message_reader(scene: &str) -> Answer {
+    write(&read::<Roleplay>(scene)?.message_reader())
 }
 
 #[wasm_bindgen(js_name = typedOutOfCharacter)]
@@ -216,7 +217,7 @@ mod tests {
     fn a_minimal_scene_from_the_page_is_enough() {
         let id = "00000000-0000-0000-0000-000000000001";
         let scene = format!(
-            r#"{{"style":"cast","persona":{{"id":"{id}","name":"Sam"}},"chat_seed":1,"turn_seed":2,
+            r#"{{"narrator":{{"style":"none"}},"persona":{{"id":"{id}","name":"Sam"}},"chat_seed":1,"turn_seed":2,
                 "cast":[{{"id":"{id}","card":{{"name":"Ilse"}},"place":"stage"}}],
                 "branch":[{{"id":"{id}","from":"user","name":"Sam","present":"unknown","text":"Hello."}},
                     {{"id":"{id}","from":{{"character":"{id}"}},"name":"Ilse","present":{{"known":["{id}"]}},"text":"Hm."}}]}}"#

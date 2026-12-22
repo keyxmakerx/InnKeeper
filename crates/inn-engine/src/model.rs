@@ -13,8 +13,9 @@ pub struct ModelRef {
     pub model: String,
 }
 
-/// Everywhere a model can be set for one turn. Leave out what does not apply:
-/// a narrator has only the roleplay's and the user's.
+/// Everywhere a model can be set for one turn. Leave out what does not apply: a
+/// narrator has only its own, the roleplay's and the user's, and the voice
+/// outside the story has those too, after its own.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export, export_to = "../engine/types/")]
@@ -25,6 +26,12 @@ pub struct ModelSettings {
     /// The character's group in this roleplay.
     #[ts(optional = nullable)]
     pub group: Option<ModelRef>,
+    /// The voice outside the story, in this roleplay.
+    #[ts(optional = nullable)]
+    pub outside: Option<ModelRef>,
+    /// The narrator in this roleplay.
+    #[ts(optional = nullable)]
+    pub narrator: Option<ModelRef>,
     #[ts(optional = nullable)]
     pub roleplay: Option<ModelRef>,
     /// The character's own default, in any roleplay.
@@ -41,6 +48,8 @@ pub struct ModelSettings {
 pub enum ModelSource {
     Member,
     Group,
+    Outside,
+    Narrator,
     Roleplay,
     Character,
     User,
@@ -63,6 +72,8 @@ pub fn choose_model(settings: ModelSettings, available: &[ModelRef]) -> Option<M
     for (model, source) in [
         (settings.member, ModelSource::Member),
         (settings.group, ModelSource::Group),
+        (settings.outside, ModelSource::Outside),
+        (settings.narrator, ModelSource::Narrator),
         (settings.roleplay, ModelSource::Roleplay),
         (settings.character, ModelSource::Character),
         (settings.user, ModelSource::User),
@@ -122,19 +133,23 @@ mod tests {
         let all = ModelSettings {
             member: Some(model(0)),
             group: Some(model(1)),
-            roleplay: Some(model(2)),
-            character: Some(model(3)),
-            user: Some(model(4)),
+            outside: Some(model(2)),
+            narrator: Some(model(3)),
+            roleplay: Some(model(4)),
+            character: Some(model(5)),
+            user: Some(model(6)),
         };
         let order = [
             ModelSource::Member,
             ModelSource::Group,
+            ModelSource::Outside,
+            ModelSource::Narrator,
             ModelSource::Roleplay,
             ModelSource::Character,
             ModelSource::User,
         ];
-        let models: Vec<ModelRef> = (0..5).map(model).collect();
-        for gone in 0..5 {
+        let models: Vec<ModelRef> = (0..7).map(model).collect();
+        for gone in 0..7 {
             let choice = choose_model(all.clone(), &models[gone..]).unwrap();
             assert_eq!(choice.model, models[gone]);
             assert_eq!(choice.source, order[gone]);

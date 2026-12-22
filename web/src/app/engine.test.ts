@@ -23,7 +23,7 @@ test("a card becomes a prompt in the browser build", () => {
 
   const id = "00000000-0000-0000-0000-000000000001";
   const scene: Roleplay = {
-    style: "cast",
+    narrator: { style: "none", instructions: "" },
     cast: [{ id, card, place: "stage" }],
     persona: { id, name: "Sam" },
     branch: [{ id, from: "user", name: "Sam", present: { known: [id] }, text: "When does the tide turn?" }],
@@ -51,7 +51,7 @@ test("a card becomes a prompt in the browser build", () => {
 test("our own lines come out of a streamed reply", () => {
   const id = "00000000-0000-0000-0000-000000000001";
   const scene: Roleplay = {
-    style: "narrator",
+    narrator: { style: "voices_everyone", instructions: "" },
     cast: [],
     persona: { id, name: "Sam" },
     branch: [],

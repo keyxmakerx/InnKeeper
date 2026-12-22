@@ -2,8 +2,9 @@
 import type { ModelRef } from "./ModelRef";
 
 /**
- * Everywhere a model can be set for one turn. Leave out what does not apply:
- * a narrator has only the roleplay's and the user's.
+ * Everywhere a model can be set for one turn. Leave out what does not apply: a
+ * narrator has only its own, the roleplay's and the user's, and the voice
+ * outside the story has those too, after its own.
  */
 export type ModelSettings = { 
 /**
@@ -13,7 +14,15 @@ member?: ModelRef | null,
 /**
  * The character's group in this roleplay.
  */
-group?: ModelRef | null, roleplay?: ModelRef | null, 
+group?: ModelRef | null, 
+/**
+ * The voice outside the story, in this roleplay.
+ */
+outside?: ModelRef | null, 
+/**
+ * The narrator in this roleplay.
+ */
+narrator?: ModelRef | null, roleplay?: ModelRef | null, 
 /**
  * The character's own default, in any roleplay.
  */
