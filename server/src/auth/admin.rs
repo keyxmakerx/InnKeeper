@@ -30,7 +30,7 @@ use super::{
     sessions::{build_cookie, cookie, in_background},
     token, totp,
 };
-use crate::{AppState, error::ApiError, input::Input};
+use crate::{AppState, error::ApiError, input::Input, seal::Seal, secret::ServerSecret};
 
 const HOUR: i64 = 60 * 60;
 
@@ -153,6 +153,24 @@ pub async fn any_exist(db: &SqlitePool) -> Result<bool, ApiError> {
     Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM admins)")
         .fetch_one(db)
         .await?)
+}
+
+pub(super) fn seal(secret: &ServerSecret) -> Seal {
+    Seal::new(secret, "innkeeper/v1/authenticator-secret")
+}
+
+/// False if there are admins and the server secret opens nothing of theirs: it
+/// is then the secret of another database.
+pub async fn secret_fits(
+    db: &mut SqliteConnection,
+    secret: &ServerSecret,
+) -> Result<bool, sqlx::Error> {
+    let admins: Vec<(Uuid, Vec<u8>)> = sqlx::query_as("SELECT id, totp FROM admins")
+        .fetch_all(db)
+        .await?;
+    let seal = seal(secret);
+    let opens = |(id, totp): &(Uuid, Vec<u8>)| seal.open(id.as_bytes(), totp).is_ok();
+    Ok(admins.is_empty() || admins.iter().any(opens))
 }
 
 /// Called at each start. Until there is an admin, it logs a link for setting

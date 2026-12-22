@@ -22,16 +22,21 @@ impl ServerSecret {
         match fs::read(path) {
             Ok(bytes) => {
                 files::warn_if_open_to_others(path);
-                Ok(Self(Arc::new(bytes.try_into().map_err(|_| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "the server secret file is damaged: restore it from a backup",
-                    )
-                })?)))
+                Self::from_bytes(&bytes)
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Self::create(path),
             Err(error) => Err(error),
         }
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+        let bytes = bytes.try_into().map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the server secret file is damaged: restore it from a backup",
+            )
+        })?;
+        Ok(Self(Arc::new(bytes)))
     }
 
     fn create(path: &Path) -> io::Result<Self> {
