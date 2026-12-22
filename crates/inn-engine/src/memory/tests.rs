@@ -2785,3 +2785,61 @@ fn a_player_with_the_name_of_another_is_told_apart() {
         Knowers::Only(vec!["mara".into(), "teo".into()])
     );
 }
+
+#[test]
+fn what_two_memories_say_word_for_word_is_told_once() {
+    let long = "Mara gave the harbour master a silver ring for the crossing.";
+    let more = format!("{long} He bit it and laughed.");
+    let chat = talk("a", 30);
+    // One in each of three rounds, so that none is merged with another.
+    let told_of = |facts: [Value; 3], change: &dyn Fn(&mut Book)| {
+        let mut book = Book::default();
+        for (n, fact) in facts.into_iter().enumerate() {
+            let chat = &chat[..10 * (n + 1)];
+            read(
+                &mut book,
+                &format!("r{n}"),
+                chat,
+                10 * n,
+                &answer(vec![fact]),
+            );
+        }
+        change(&mut book);
+        let all = told(&book, &chat, "narrator");
+        let all = all
+            .into_iter()
+            .filter(|line| !line.starts_with("Story part"));
+        all.collect::<Vec<_>>()
+    };
+    let nothing = |_: &mut Book| {};
+    let other = fact("Weather", "It snows.");
+    // The later one says all of the first and more.
+    let facts = || [fact("Ring", long), fact("Crossing", &more), other.clone()];
+    let all = told_of(facts(), &nothing);
+    assert_eq!(all.iter().filter(|line| line.contains(long)).count(), 1);
+    assert!(all.iter().any(|line| line.contains("laughed")), "{all:?}");
+
+    // Each of these is told whole: pinned, about somebody else, known to others, short
+    // under another title, inside another sentence, and newer than the longer one.
+    let count = |facts, change: &dyn Fn(&mut Book)| told_of(facts, change).len();
+    assert_eq!(count(facts(), &|book| drop(book.pin("r0-2", true))), 3);
+    let mut else_about = fact("Crossing", &more);
+    else_about["about"] = json!(["Robin"]);
+    assert_eq!(
+        count([fact("Ring", long), else_about, other.clone()], &nothing),
+        3
+    );
+    let hush = |book: &mut Book| drop(book.set_knows("r1-2", None, "teo", false));
+    assert_eq!(count(facts(), &hush), 3);
+    let short = [
+        fact("Ring", "It broke."),
+        fact("Lantern", "It broke."),
+        other.clone(),
+    ];
+    assert_eq!(count(short, &nothing), 3);
+    let doubt = format!("Nobody believes that {long}");
+    let inside = [fact("Ring", long), fact("Crossing", &doubt), other.clone()];
+    assert_eq!(count(inside, &nothing), 3);
+    let newer = [fact("Crossing", &more), fact("Ring", long), other];
+    assert_eq!(count(newer, &nothing), 3);
+}
