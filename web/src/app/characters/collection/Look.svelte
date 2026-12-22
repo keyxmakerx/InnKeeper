@@ -11,6 +11,7 @@
   import Switch from "../../../ui/Switch.svelte";
   import type { Data } from "../../data";
   import { address } from "../../shell/address";
+  import { screens } from "../../shell/screens";
   import { asPng } from "../pictures.svelte";
   import Drafted from "../Drafted.svelte";
   import { type Marked, marked } from "../drafted";
@@ -27,11 +28,13 @@
     moreBooks?: boolean;
     /** Lore is saved and deleted with its lorebook. */
     lore?: boolean;
+    /** The user plays them. A file or a share is for characters. */
+    persona?: boolean;
     src?: string;
     uses: () => Promise<number>;
     onclose: () => void;
   };
-  let { data, piece, book, moreBooks, lore, src, uses, onclose }: Props = $props();
+  let { data, piece, book, moreBooks, lore, persona, src, uses, onclose }: Props = $props();
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
@@ -206,6 +209,9 @@
   {:else}
     <p role="status">
       {#if used === undefined}Looking for stories that use it…
+      {:else if used && persona}
+        {used === 1 ? "You play them in one story" : `You play them in ${used} stories`}. What was said
+        there stays, and you choose somebody else to play before you go on.
       {:else if used}
         {used === 1 ? "One story uses" : `${used} stories use`} it and will go on without it.
       {:else}No story uses it.{/if}
@@ -221,9 +227,12 @@
     {#if doing === "look"}
       {#if !lore}
         <Button icon="remove" onclick={askToDelete}>Delete</Button>
-        <Button onclick={() => (doing = "export")}>Save as a file</Button>
-        <Button href={address.share(piece ? "character" : "lorebook", id)}>Share privately</Button>
+        {#if !persona}
+          <Button onclick={() => (doing = "export")}>Save as a file</Button>
+          <Button href={address.share(piece ? "character" : "lorebook", id)}>Share privately</Button>
+        {/if}
       {/if}
+      {#if screens.change}<Button icon="edit" href={address.change(id)}>Change</Button>{/if}
       <Button look="main" onclick={close}>Done</Button>
     {:else}
       <Button onclick={() => ((doing = "look"), (failed = ""))}>Back</Button>

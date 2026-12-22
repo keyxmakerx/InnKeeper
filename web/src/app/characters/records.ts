@@ -1,5 +1,6 @@
 import { EngineError } from "../../engine";
 import type { Copied } from "../../engine/types/Copied";
+import type { Book } from "../../protocol/Book";
 import type { Collection } from "../../protocol/Collection";
 import type { Item } from "../data";
 
@@ -43,3 +44,16 @@ export function readable<T>(items: readonly Item[], open: (saved: unknown) => T)
     }
   });
 }
+
+/** A lorebook with nothing in it yet. */
+export const emptyBook = (): Book => ({
+  id: crypto.randomUUID(),
+  name: "",
+  summary: "",
+  picture: null,
+  tags: [],
+  creator: "",
+  look_back: null,
+  kept: {},
+  drafted_from_private: false,
+});
