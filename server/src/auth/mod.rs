@@ -14,6 +14,7 @@ mod familiar;
 pub mod invites;
 mod keys;
 mod limits;
+mod passkeys;
 mod password;
 mod second;
 pub mod sessions;
@@ -37,6 +38,7 @@ use inn_protocol::{Account, ErrorCode, SessionKey};
 use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
+use webauthn_rs::prelude::Webauthn;
 
 use crate::{
     AppState,
@@ -91,6 +93,7 @@ struct AuthInner {
     backup_code_key: [u8; 32],
     tickets: Seal,
     used_tickets: ticket::Used,
+    webauthn: Option<Webauthn>,
     /// Counted apart, so that guessing at one side does not slow the other.
     admin_limits: limits::Limits,
     /// Wrong codes after a right password, counted by admin.
@@ -127,6 +130,7 @@ impl Auth {
             backup_code_key: secret.derive("innkeeper/v1/backup-code"),
             tickets: Seal::new(secret, "innkeeper/v1/ticket"),
             used_tickets: ticket::Used::default(),
+            webauthn: passkeys::build(&config.origin),
             admin_limits: limits::Limits::default(),
             admin_code_limits: limits::CodeLimits::default(),
             seal: Seal::new(secret, "innkeeper/v1/authenticator-secret"),
@@ -161,6 +165,15 @@ pub fn api() -> Router<AppState> {
         .route("/authenticator/start", post(second::start))
         .route("/authenticator/finish", post(second::finish))
         .route("/authenticator/stop", post(second::stop))
+        .route("/passkey/sign-in/start", post(passkeys::sign_in_start))
+        .route("/passkey/sign-in", post(passkeys::sign_in))
+        .route("/passkeys", get(passkeys::list))
+        .route("/passkeys/add/start", post(passkeys::add_start))
+        .route("/passkeys/add/finish", post(passkeys::add_finish))
+        .route("/passkeys/key", post(passkeys::set_key))
+        .route("/passkeys/remove", post(passkeys::remove))
+        .route("/confirm/passkey/start", post(passkeys::confirm_start))
+        .route("/confirm/passkey", post(passkeys::confirm))
         .route("/password/change", post(password::change))
         .route("/confirm/password", post(password::confirm))
         .route("/recovery/change", post(keys::change_recovery))

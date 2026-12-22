@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::{
     Auth, Side,
     caller::Caller,
+    keys::Proof,
     limits, now, password,
     sessions::ConfirmedSession,
     ticket::{Purpose, Ticket},
@@ -63,7 +64,14 @@ pub(super) async fn sign_in(
     match check(&state, &caller, note.user, &input.code).await? {
         Checked::Right => {
             state.auth.spend(&ticket)?;
-            password::finish(&state, &caller, note.user, note.trust_device, note.password).await
+            password::finish(
+                &state,
+                &caller,
+                note.user,
+                note.trust_device,
+                Proof::Password(note.password),
+            )
+            .await
         }
         Checked::Wrong => Err(ApiError(ErrorCode::Unauthorized)),
         Checked::TooSoon(answer) => Ok(answer),

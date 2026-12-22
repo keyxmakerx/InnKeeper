@@ -196,14 +196,20 @@ pub(super) async fn start(
     Ok(NewSession { id, token })
 }
 
-/// Notes that the person has just proved again who they are.
+/// Notes that the person has just proved again who they are. Fails if the session
+/// has ended since, as it does when the password changes.
 pub(super) async fn confirm(db: &SqlitePool, session: Uuid) -> Result<(), ApiError> {
-    sqlx::query("UPDATE sessions SET confirmed_at = ? WHERE id = ?")
+    let confirmed = sqlx::query("UPDATE sessions SET confirmed_at = ? WHERE id = ?")
         .bind(now())
         .bind(session)
         .execute(db)
-        .await?;
-    Ok(())
+        .await?
+        .rows_affected();
+    if confirmed == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::Unauthorized))
+    }
 }
 
 /// Ends every session of a user apart from one.

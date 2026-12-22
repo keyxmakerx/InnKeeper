@@ -21,7 +21,9 @@ use uuid::Uuid;
 use super::{
     Auth, Side, account,
     caller::Caller,
-    email, invites, keys, limits, now,
+    email, invites,
+    keys::{self, Proof},
+    limits, now,
     second::{self, PasswordWasRight},
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
     ticket::Purpose,
@@ -99,14 +101,23 @@ pub async fn sign_up(
         return Err(ApiError(ErrorCode::Conflict));
     }
     attempt.commit().await?;
-    store(&state.auth, &mut db, user, &input.password).await?;
+    let password = store(&state.auth, &mut db, user, &input.password).await?;
     for key in &input.keys {
         keys::add(&mut db, user, key).await?;
     }
     let session = sessions::start(&mut db, user, input.trust_device).await?;
     db.commit().await?;
     tracing::info!("account created");
-    signed_in(&state, &caller, &email, user, session, input.trust_device).await
+    signed_in(
+        &state,
+        &caller,
+        &email,
+        user,
+        session,
+        input.trust_device,
+        Proof::Password(password),
+    )
+    .await
 }
 
 pub async fn sign_in(
@@ -134,7 +145,8 @@ pub async fn sign_in(
         )?;
         return Ok(Json(SignInAnswer::CodeNeeded { ticket }).into_response());
     }
-    finish(&state, &caller, user, input.trust_device, password).await
+    let proof = Proof::Password(password);
+    finish(&state, &caller, user, input.trust_device, proof).await
 }
 
 /// Signs in someone who has proved who they are in every way they need to.
@@ -143,7 +155,7 @@ pub(super) async fn finish(
     caller: &Caller,
     user: Uuid,
     trust_device: bool,
-    password: token::Hash,
+    proof: Proof,
 ) -> Result<Response, ApiError> {
     let (email, disabled): (String, bool) =
         sqlx::query_as("SELECT email, disabled FROM users WHERE id = ?")
@@ -156,14 +168,25 @@ pub(super) async fn finish(
         return Err(ApiError(ErrorCode::Forbidden));
     }
     let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    // The password may have changed since it was checked, which ended all
-    // sessions there were.
-    if fingerprint(&mut *db, user).await? != Some(password) {
+    // The password may have changed or the passkey gone since it was checked,
+    // which ended all other sessions there were.
+    if !holds(&mut db, user, proof).await? {
         return Err(ApiError(ErrorCode::Unauthorized));
     }
     let session = sessions::start(&mut db, user, trust_device).await?;
     db.commit().await?;
-    signed_in(state, caller, &email, user, session, trust_device).await
+    signed_in(state, caller, &email, user, session, trust_device, proof).await
+}
+
+/// Whether what proved who someone is still would.
+async fn holds(db: &mut SqliteConnection, user: Uuid, proof: Proof) -> Result<bool, ApiError> {
+    let passkey = match proof {
+        Proof::Password(which) => return Ok(fingerprint(db, user).await? == Some(which)),
+        Proof::Passkey { id, .. } => id,
+    };
+    let sql = "SELECT EXISTS (SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?)";
+    let holds = sqlx::query_scalar(sql).bind(passkey).bind(user);
+    Ok(holds.fetch_one(db).await?)
 }
 
 pub async fn confirm(
@@ -175,7 +198,7 @@ pub async fn confirm(
     let proof = fixed_bytes(input.proof.expose())?;
     let email = email_of(&state.db, session.user).await?;
     match check(&state, &caller, &email, &proof).await? {
-        Checked::Right(user, _) if user == session.user => {
+        Checked::Right(user, password) if user == session.user => {
             // This hands out keys and allows changes, so it takes as much proof
             // as signing in.
             if second::is_on(&state.db, user).await? {
@@ -187,7 +210,7 @@ pub async fn confirm(
                 }
             }
             sessions::confirm(&state.db, session.id).await?;
-            let keys = keys::list(&state.db, user).await?;
+            let keys = keys::list(&state.db, user, Proof::Password(password)).await?;
             Ok(Json(UnlockKeys { keys }).into_response())
         }
         // Not 401, which would tell the browser that the session has ended.
@@ -230,13 +253,13 @@ pub(super) async fn fingerprint(
     Ok(verifier.map(|verifier| Sha256::digest(verifier).into()))
 }
 
-/// Sets or replaces a user's password.
+/// Sets or replaces a user's password. Returns its `fingerprint`.
 async fn store(
     auth: &Auth,
     db: &mut SqliteConnection,
     user: Uuid,
     password: &NewPassword,
-) -> Result<(), ApiError> {
+) -> Result<token::Hash, ApiError> {
     if password.kdf != KDF {
         return Err(ApiError(ErrorCode::BadRequest));
     }
@@ -256,7 +279,7 @@ async fn store(
     .bind(&verifier[..])
     .execute(db)
     .await?;
-    Ok(())
+    Ok(Sha256::digest(verifier).into())
 }
 
 enum Checked {
@@ -308,6 +331,7 @@ async fn signed_in(
     user: Uuid,
     session: NewSession,
     trusted: bool,
+    proof: Proof,
 ) -> Result<Response, ApiError> {
     // A browser that signs in again leaves no old session behind.
     if let Some(old) = cookie(&caller.headers, state.auth.session_cookie()).and_then(token::hash) {
@@ -329,7 +353,7 @@ async fn signed_in(
             state.auth.familiar_cookie(Side::App, email)?,
         ),
     ]);
-    let keys = keys::list(&state.db, user).await?;
+    let keys = keys::list(&state.db, user, proof).await?;
     Ok((
         cookies,
         Json(SignInAnswer::SignedIn(SignedIn { account, keys })),

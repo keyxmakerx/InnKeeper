@@ -1,6 +1,7 @@
 //! A whole server on a temporary folder.
 
 pub mod leaks;
+pub mod passkey;
 pub mod routes;
 pub mod service;
 

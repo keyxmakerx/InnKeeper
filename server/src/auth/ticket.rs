@@ -26,6 +26,9 @@ const MAX: usize = 12 * 1024;
 pub enum Purpose {
     SecondFactor,
     NewAuthenticator,
+    NewPasskey,
+    PasskeySignIn,
+    ConfirmPasskey,
 }
 
 impl Purpose {
@@ -33,6 +36,9 @@ impl Purpose {
         match self {
             Self::SecondFactor => b"second-factor",
             Self::NewAuthenticator => b"new-authenticator",
+            Self::NewPasskey => b"new-passkey",
+            Self::PasskeySignIn => b"passkey-sign-in",
+            Self::ConfirmPasskey => b"confirm-passkey",
         }
     }
 }

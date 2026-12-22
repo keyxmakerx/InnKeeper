@@ -19,7 +19,8 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, blob, inn, key, service, set_up_admin, sign_up_body, totp, user,
+    Browser, Inn, ORIGIN, blob, inn, key, passkey::SoftPasskey, service, set_up_admin,
+    sign_up_body, totp, user,
 };
 use http_body_util::BodyExt;
 use inn_protocol::SEALED_OVERHEAD;
@@ -312,7 +313,7 @@ fn from_afar(mut browser: Browser) -> Browser {
 /// Every accounts route that reads a body, with the mark in each field.
 async fn refused_account_calls(browser: &mut Browser) {
     let marked = json!({
-        "ticket": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
+        "ticket": MARK, "credential": { "id": MARK }, "passkey": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
         "trust_device": MARK, "keys": MARK,
         "key": { "id": MARK, "vault": MARK, "kind": MARK, "blob": MARK },
         "password": { "kdf": MARK, "salt": MARK, "proof": MARK },
@@ -328,6 +329,11 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/sessions/end",
         "/api/auth/second-factor",
         "/api/auth/authenticator/finish",
+        "/api/auth/passkey/sign-in",
+        "/api/auth/passkeys/add/finish",
+        "/api/auth/passkeys/key",
+        "/api/auth/passkeys/remove",
+        "/api/auth/confirm/passkey",
     ] {
         let status = browser.post(path, marked.clone()).await.0;
         assert!((400..500).contains(&status), "{path}");
@@ -404,6 +410,7 @@ async fn real_account_calls(inn: &Inn) {
     let code = json!({ "ticket": answer["ticket"], "code": backup });
     post(&mut other, "second-factor", code).await;
     post(&mut browser, "authenticator/stop", json!({})).await;
+    use_passkeys(&mut browser, vault).await;
     post(&mut browser, "sign-out", json!({})).await;
 
     // A wrong password and a taken email take other paths through the code.
@@ -573,4 +580,39 @@ async fn use_people(desk: &mut Browser) {
     let (status, users) = desk.get("/admin/api/users").await;
     assert_eq!(status, 200);
     assert!(users.to_string().contains(EMAIL_MARK));
+}
+
+/// Every passkey route used for real, and one answer that still holds the
+/// secret which unlocks the vault.
+async fn use_passkeys(browser: &mut Browser, vault: Uuid) {
+    let mut passkey = SoftPasskey::new(1);
+    let start = passkey_call(browser, "passkeys/add/start", json!({})).await;
+    let credential = passkey.create(&start["options"]);
+    let add = json!({ "ticket": start["ticket"], "credential": credential });
+    let id = passkey_call(browser, "passkeys/add/finish", add).await["id"].clone();
+    let set = json!({ "passkey": id, "key": key("passkey", vault, 6) });
+    passkey_call(browser, "passkeys/key", set).await;
+    assert_eq!(browser.get("/api/auth/passkeys").await.0, 200);
+
+    for route in ["passkey/sign-in", "confirm/passkey"] {
+        let start = passkey_call(browser, &format!("{route}/start"), json!({})).await;
+        let mut answer = json!({
+            "ticket": start["ticket"], "credential": passkey.get(&start["options"]),
+            "trust_device": false,
+        });
+        let safe = answer.clone();
+        answer["credential"]["clientExtensionResults"] =
+            json!({ "prf": { "results": { "first": MARK } } });
+        let refused = browser.post(&format!("/api/auth/{route}"), answer).await;
+        assert_eq!(refused, (400, json!({ "code": "bad_request" })));
+        passkey_call(browser, route, safe).await;
+    }
+    passkey_call(browser, "passkeys/remove", json!({ "id": id })).await;
+}
+
+async fn passkey_call(browser: &mut Browser, path: &str, mut body: Value) -> Value {
+    body["note"] = MARK.into();
+    let (status, answer) = browser.post(&format!("/api/auth/{path}"), body).await;
+    assert!((200..300).contains(&status), "{path} answered {status}");
+    answer
 }
