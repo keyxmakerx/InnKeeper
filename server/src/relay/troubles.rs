@@ -20,7 +20,9 @@ impl Troubles {
     pub(super) fn failed(&self, service: Uuid, code: RelayErrorCode) {
         if !matches!(
             code,
-            RelayErrorCode::OutOfCredit | RelayErrorCode::BadCredentials
+            RelayErrorCode::OutOfCredit
+                | RelayErrorCode::BadCredentials
+                | RelayErrorCode::NotAllowed
         ) {
             return;
         }

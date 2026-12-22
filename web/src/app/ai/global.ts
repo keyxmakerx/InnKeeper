@@ -24,7 +24,7 @@ const PROBLEMS: Partial<Record<ErrorCode, Problem>> = {
 /** With a shared model, only the admin can do something about these. */
 const forUsers = (code: RelayErrorCode): Problem => {
   if (code === "out_of_credit") return "shared_out_of_credit";
-  return code === "bad_credentials" ? "shared_bad_credentials" : code;
+  return code === "bad_credentials" || code === "not_allowed" ? "shared_no_access" : code;
 };
 
 /** The models the admin offers to everyone. */

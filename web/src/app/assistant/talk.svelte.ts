@@ -266,7 +266,7 @@ export class Talk {
       if (stopper.signal.aborted) this.problem = "Stopped.";
       else if (error instanceof NotAnswered) this.problem = error.message;
       else if (error instanceof AiError) {
-        this.problem = explain(error.problem);
+        this.problem = explain(error);
         if (error.problem === "signed_out") this.options.onsignedout();
       } else if (error instanceof LibraryError) {
         // It is thrown this far only if the session ended.

@@ -13,7 +13,7 @@ import type { Window } from "../../engine/types/Window";
 import type { Audience } from "../../protocol/Audience";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
-import type { stream } from "../ai";
+import { askAgain, checkWorks, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "../chat/models";
 import type { Moment } from "../chat/scene";
@@ -235,6 +235,7 @@ export class StoryMemory {
 
   /** Reads everything that is new right now, also while it does not by itself. */
   remember(): Promise<void> {
+    askAgain();
     return this.go(() => ({ on: true, leftOut: this.options.story.branch.length }));
   }
 
@@ -378,6 +379,7 @@ export class StoryMemory {
     if (!send) return { text: "" };
     this.wanted = model;
     if (!mayRead(saved, model.ref)) return "stop";
+    checkWorks(model.target);
     this.reading = true;
     const messages = [
       { role: "system" as const, content: system },

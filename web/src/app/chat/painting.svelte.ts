@@ -201,7 +201,7 @@ export const takesPicture = (message: SavedMessage | undefined): message is Save
 
 /** In plain words. The error itself can quote the story, so it goes no further. */
 function whyNot(error: unknown, what: NonNullable<Painting["busy"]>): string {
-  if (error instanceof AiError) return explain(error.problem);
+  if (error instanceof AiError) return explain(error);
   if (error instanceof NotAPicture) return "This file is not a picture that can be used here.";
   if (error instanceof EngineError) {
     return "Nothing here says what could be seen. Write the description yourself.";

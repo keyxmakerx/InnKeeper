@@ -359,7 +359,7 @@ test("an admin adds an AI service, corrects its key and offers a model", async (
   });
   await page.reload();
   await expect(list).toHaveCount(0);
-  await expect(region).toContainText("Out of credit, or its plan has ended, since 22 December.");
+  await expect(region).toContainText("Since 22 December it wants to be paid first.");
   await region.getByRole("button", { name: `${name} 3,450 replies` }).click();
   // Nobody is asked before that.
   await region.getByRole("button", { name: "Check how much is left" }).click();

@@ -12,9 +12,12 @@ import { isOurs, KEEPS_NOTHING, listens, originOf, PRESETS, purposesAt, SAYS, st
 import {
   AiError,
   accepts,
+  askAgain,
   type Chat,
+  checkWorks,
   choose,
   decide,
+  explain,
   isLocal,
   listGlobalModels,
   listOwnModels,
@@ -751,10 +754,49 @@ test("explains what went wrong with a global model", async () => {
     [
       200,
       'data: {"type":"error","code":"bad_credentials","detail":null}\n\n',
-      ["shared_bad_credentials", null],
+      ["shared_no_access", null],
+    ],
+    [
+      200,
+      'data: {"type":"error","code":"not_allowed","detail":null}\n\n',
+      ["shared_no_access", null],
     ],
   ] as const) {
     answer = [status, body];
     expect(await problem(collect(ask({ global: offered })))).toEqual(expected);
   }
+});
+
+test("a model that wants money is not asked again by itself, and is named", async () => {
+  let status = 402;
+  const address = await serve((_, response) => {
+    if (status !== 200) return void response.writeHead(status).end();
+    response.end('data: {"choices":[{"delta":{"content":"Aye"},"finish_reason":"stop"}]}\n\n');
+  });
+  const target = { own: { ...own(address), model: "a$&b" } };
+  const other = { own: { ...own(address), model: "small" } };
+  const tell = () => collect(stream(target, chat, [readerOf(target)]));
+  const thrown = await tell().catch((error: unknown) => error as AiError);
+  expect(explain(thrown as AiError)).toContain("before “a$&b” can answer");
+  expect(explain("out_of_credit")).toContain("before this model can answer");
+  expect(() => checkWorks(target)).toThrow("out_of_credit");
+  // The plan may hold another model there.
+  expect(() => checkWorks(other)).not.toThrow();
+  askAgain();
+  expect(() => checkWorks(target)).not.toThrow();
+  for (const [next, problem] of [
+    [403, "not_allowed"],
+    [401, "bad_credentials"],
+  ] as const) {
+    status = next;
+    await expect(tell()).rejects.toThrow(problem);
+    expect(() => checkWorks(target)).toThrow(problem);
+  }
+  // Whatever a person asks for is sent, and an answer settles it.
+  status = 200;
+  await tell();
+  expect(() => checkWorks(target)).not.toThrow();
+  status = 500;
+  await expect(tell()).rejects.toThrow("service_failed");
+  expect(() => checkWorks(target)).not.toThrow();
 });

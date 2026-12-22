@@ -234,9 +234,11 @@ pub enum RelayErrorCode {
     /// Nothing came from the service for too long.
     Silent,
     BadCredentials,
-    /// The account at the service has no credit, has reached a limit on money, or
-    /// its plan has ended.
+    /// The service wants money first: the account has no credit, has reached a limit
+    /// on money, or its plan has ended or does not include this model.
     OutOfCredit,
+    /// The key is known, but may not do this. Often the plan leaves the model out.
+    NotAllowed,
     RateLimited,
     ContextTooLong,
     /// The service's content rules do not allow this chat or its reply. Part of

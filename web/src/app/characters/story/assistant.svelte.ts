@@ -139,7 +139,7 @@ export class Assistant {
     } catch (error) {
       if (!(error instanceof AiError)) throw error;
       if (error.problem === "signed_out") void sessionEnded();
-      throw new NotAdjusted(explain(error.problem));
+      throw new NotAdjusted(explain(error));
     }
     return reply;
   }

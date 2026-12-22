@@ -77,7 +77,7 @@ pub struct ServiceInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ServiceTrouble {
-    /// Only `out_of_credit` or `bad_credentials`.
+    /// Only `out_of_credit`, `bad_credentials` or `not_allowed`.
     pub code: RelayErrorCode,
     /// When it began, in days since 1970, UTC.
     pub day: u32,

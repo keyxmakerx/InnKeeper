@@ -14,7 +14,7 @@ import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Speaker } from "../../ui/cast";
 import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } from "../../ui/ledger";
-import { AiError, type stream } from "../ai";
+import { AiError, checkWorks, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
 import type { Story } from "./story.svelte";
@@ -245,6 +245,7 @@ export class StoryLedger {
     user: string,
     readers: Parameters<typeof stream>[2],
   ): Promise<string> {
+    checkWorks(model.target);
     const messages = [
       { role: "system" as const, content: system },
       { role: "user" as const, content: user },

@@ -6,7 +6,7 @@ import type { RelayErrorCode } from "./RelayErrorCode";
  */
 export type ServiceTrouble = { 
 /**
- * Only `out_of_credit` or `bad_credentials`.
+ * Only `out_of_credit`, `bad_credentials` or `not_allowed`.
  */
 code: RelayErrorCode, 
 /**

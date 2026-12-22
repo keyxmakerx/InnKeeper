@@ -174,6 +174,7 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   silent: "It stopped in the middle of its answer.",
   bad_credentials: "It did not accept the key.",
   out_of_credit: "Your account there is out of credit, or its plan has ended.",
+  not_allowed: "It does not let this key do that. Look at your account there.",
   rate_limited: "It is too busy, or your plan there is used up for now.",
   context_too_long: "It answered with an error.",
   refused: "It answered with an error.",
@@ -187,9 +188,12 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
 /** What people cannot get past until the admin does something about it. */
 export function troubleOf({ code, day }: ServiceTrouble): string {
   const since = dayAndMonth(new Date(day * 24 * 60 * 60 * 1000), "UTC");
-  return code === "out_of_credit"
-    ? `Out of credit, or its plan has ended, since ${since}. Look at your account there.`
-    : `It has not accepted the key, or not for this model, since ${since}. Look at your account there, or enter a new key.`;
+  if (code === "out_of_credit") {
+    return `Since ${since} it wants to be paid first. Your account there may be out of credit, or its plan may have ended or not include every model below.`;
+  }
+  return code === "bad_credentials"
+    ? `It has not accepted the key since ${since}. Look at your account there, or enter a new key.`
+    : `Since ${since} it does not let your key use every model below. Your plan there may not include them all.`;
 }
 
 /** Where the helper of `compose.yaml` answers. Only there does the server name Maple as the reader. */

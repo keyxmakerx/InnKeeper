@@ -3,7 +3,7 @@ import type { Direction } from "../../engine/types/Direction";
 import type { Stretch } from "../../engine/types/Stretch";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Turns } from "../../protocol/Turns";
-import { AiError, type decide, explain } from "../ai";
+import { AiError, checkWorks, type decide, explain } from "../ai";
 import { type Choice, sameModel } from "../ai/mine.svelte";
 import { mayRead } from "./models";
 import { type Moment, sceneOf } from "./scene";
@@ -97,6 +97,7 @@ export class StoryDirector {
     signal: AbortSignal,
   ): Promise<Direction | null> {
     try {
+      checkWorks(model.target);
       // Looked up now: the user can take the permission back at any time.
       const readers = this.options.story.saved?.readers ?? [];
       const { state, questions } = question;
@@ -106,7 +107,7 @@ export class StoryDirector {
     } catch (error) {
       // Its own words are never shown or kept. They could quote the story.
       if (error instanceof AiError && !signal.aborted && !this.closed) {
-        this.problem = explain(error.problem);
+        this.problem = explain(error);
       }
       return null;
     }

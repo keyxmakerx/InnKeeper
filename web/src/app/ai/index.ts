@@ -14,12 +14,14 @@ import { decideGlobal, pictureGlobal, streamGlobal } from "./global";
 import { decideOwn, ownAccepts, pictureOwn, streamOwn } from "./own";
 import { AiError } from "./problem";
 import type { OwnService } from "./service";
+import { failed, worked } from "./spent";
 import type { Chat, Readers, ReplyEvent } from "./stream";
 
 export { limitsUsed, listGlobalModels } from "./global";
 export { askUsage, keepsRecord, listOwnModels, type ModelInfo } from "./own";
 export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
 export { isLocal, type OwnService, PRESETS, type Preset, staysHere } from "./service";
+export { askAgain, checkWorks } from "./spent";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
 
 /** A service of the user's own, or a model the admin offers. */
@@ -34,6 +36,7 @@ export function onUse(listener: (target: Target) => void): () => void {
 }
 
 function answered(target: Target): void {
+  worked(target);
   for (const listener of listeners) listener(target);
 }
 
@@ -54,10 +57,14 @@ export async function* stream(
     "own" in target
       ? streamOwn(target.own, chat, readers, signal)
       : streamGlobal(target.global, chat, readers, signal);
-  for await (const event of events) {
-    if (first) answered(target);
-    first = false;
-    yield event;
+  try {
+    for await (const event of events) {
+      if (first) answered(target);
+      first = false;
+      yield event;
+    }
+  } catch (thrown) {
+    throw failed(target, thrown);
   }
 }
 
@@ -75,12 +82,16 @@ export async function decide(
   readers: Readers,
   signal?: AbortSignal,
 ): Promise<(number[] | null)[]> {
-  const decided = await ("own" in target
-    ? decideOwn(target.own, state, questions, readers, signal)
-    : decideGlobal(target.global, state, questions, readers, signal));
-  if (decided.type === "failed") throw new AiError(decided.code);
-  answered(target);
-  return decided.answers;
+  try {
+    const decided = await ("own" in target
+      ? decideOwn(target.own, state, questions, readers, signal)
+      : decideGlobal(target.global, state, questions, readers, signal));
+    if (decided.type === "failed") throw new AiError(decided.code);
+    answered(target);
+    return decided.answers;
+  } catch (thrown) {
+    throw failed(target, thrown);
+  }
 }
 
 /**
@@ -96,9 +107,13 @@ export async function makePicture(
   readers: Readers,
   { anyway = false, signal }: { anyway?: boolean; signal?: AbortSignal } = {},
 ): Promise<Blob> {
-  const file = await ("own" in target
-    ? pictureOwn(target.own, picture, readers, anyway, signal)
-    : pictureGlobal(target.global, picture, readers, signal));
+  const asked =
+    "own" in target
+      ? pictureOwn(target.own, picture, readers, anyway, signal)
+      : pictureGlobal(target.global, picture, readers, signal);
+  const file = await asked.catch((thrown: unknown) => {
+    throw failed(target, thrown);
+  });
   answered(target);
   return new Blob([file as Uint8Array<ArrayBuffer>], { type: TYPES[file[0]!] ?? "" });
 }

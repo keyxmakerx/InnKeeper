@@ -186,7 +186,9 @@ they get the code alone, because the words can name the admin's organisation,
 credit, email address, network or part of the key.
 
 **`out_of_credit`** means that waiting does not help: no credit, a limit on money
-is reached, or the plan has ended. Read on 22 December 2026, never tried for real:
+is reached, or the plan has ended or leaves out this model. **`not_allowed`** is a
+403 without another reason: the key is known, but not for this. Read on
+22 December 2026, never tried for real:
 
 | Service | How it says so |
 |---|---|
@@ -200,9 +202,12 @@ is reached, or the plan has ended. Read on 22 December 2026, never tried for rea
 | Lebrel, RedPill | 402. Lebrel also holds back credit for a moment |
 | xAI, Featherless | Their pages do not say, so the general error can come |
 
-People with a shared model read that they did nothing wrong and can pick another
-one. The admin sees a line at the service, also for a key that is not accepted: which
-of the two, and since which day. The server keeps that in memory only, without the
+The words name the model, and claim nothing about the account for certain. After
+either answer, or a key that is not accepted, the memory, the Ledger, the scene
+director and other work that nobody waits for leave this model alone until somebody
+writes or presses something. People with a shared model read that they did nothing
+wrong and can pick another one. The admin sees a line at the service: which of the
+three, and since which day. The server keeps that in memory only, without the
 time, the person or the model, until an answer works, the service is changed or the
 server restarts.
 

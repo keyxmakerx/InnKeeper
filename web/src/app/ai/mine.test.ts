@@ -1,7 +1,7 @@
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Item } from "../data";
-import { AiError, readerOf, stream } from "./index";
+import { readerOf, stream } from "./index";
 import { Models, type MyService, type Records } from "./mine.svelte";
 
 const service = (id: string, name: string, models = ["small"]): MyService => ({
@@ -192,7 +192,7 @@ test("a roleplay is asked again once a service has another address", async () =>
   // The default follows it, which allows nothing yet.
   const { target } = models.find(models.default!)!;
   const reply = stream(target, { messages: [], params: {} }, agreed);
-  await expect(reply.next()).rejects.toEqual(new AiError("not_agreed"));
+  await expect(reply.next()).rejects.toMatchObject({ problem: "not_agreed" });
   models.close();
 });
 

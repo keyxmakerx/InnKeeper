@@ -116,7 +116,8 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
     };
     match status {
         402 => RelayErrorCode::OutOfCredit,
-        401 | 403 => RelayErrorCode::BadCredentials,
+        401 => RelayErrorCode::BadCredentials,
+        403 => RelayErrorCode::NotAllowed,
         408 | 504 => RelayErrorCode::TimedOut,
         429 => RelayErrorCode::RateLimited,
         _ => RelayErrorCode::ServiceFailed,
@@ -283,7 +284,12 @@ mod tests {
             ),
             (404, r#"{"error":"model 'x' not found"}"#, ServiceFailed),
             (502, "<html>Bad gateway</html>", ServiceFailed),
-            (403, "", BadCredentials),
+            (403, "", NotAllowed),
+            (
+                403,
+                r#"{"error":{"message":"Not in your plan","code":"model_not_allowed"}}"#,
+                NotAllowed,
+            ),
         ] {
             let ChatEvent::Error { code, .. } = failure(status, body.as_bytes()) else {
                 panic!("not an error");

@@ -143,7 +143,8 @@
       await askUsage(ownTarget(wanted, ""), stop.signal);
     } catch (thrown) {
       if (stop.signal.aborted) throw thrown;
-      if (thrown instanceof AiError && thrown.problem === "bad_credentials") throw thrown;
+      const refused = ["bad_credentials", "not_allowed"];
+      if (thrown instanceof AiError && refused.includes(thrown.problem)) throw thrown;
     }
   }
 

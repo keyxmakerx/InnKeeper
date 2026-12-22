@@ -181,6 +181,7 @@ async fn an_admin_sees_what_only_they_can_mend_and_not_whom_it_stopped() {
             (500, "", "out_of_credit"),
             (401, "", "bad_credentials"),
             (429, "", "bad_credentials"),
+            (403, "", "not_allowed"),
         ] {
             ask(status, said).await;
             let trouble = shown(&mut desk).await["trouble"].clone();
