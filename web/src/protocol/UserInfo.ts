@@ -15,4 +15,12 @@ off: boolean,
 /**
  * Signing in with the password also takes a code.
  */
-authenticator: boolean, };
+authenticator: boolean, 
+/**
+ * An admin keeps them from sending private links.
+ */
+stopped_sharing: boolean, 
+/**
+ * An admin keeps them from publishing in the library.
+ */
+stopped_publishing: boolean, };

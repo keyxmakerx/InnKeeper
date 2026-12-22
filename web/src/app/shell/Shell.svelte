@@ -5,10 +5,12 @@
   import type { NavItem } from "../../ui/nav";
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
-  import { AccountNews, nameThisDevice, Security, sessionEnded, signOut } from "../account";
+  import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
   import { Data, type Problem } from "../data";
   import { isFollowed, putAside } from "../share/link.svelte";
   import { address, screenAt } from "./address";
+  import Changed from "./clash/Changed.svelte";
+  import { Conflicts } from "./clash/conflicts.svelte";
   import { type Inside, screens } from "./screens";
   import Settings from "./Settings.svelte";
   import Start from "./Start.svelte";
@@ -16,7 +18,9 @@
 
   let { account, vault }: Omit<Inside, "data"> = $props();
   let data = $state.raw<Data>();
+  let conflicts = $state.raw<Conflicts>();
   let problem = $state.raw<Problem | null>(null);
+  let undeletable = $state(0);
   let failed = $state(false);
   let slow = $state(false);
 
@@ -26,12 +30,22 @@
     Data.open({ user: account.user, vault }).then(
       (opened) => {
         if (gone) return opened.close();
+        // The page can close in between.
+        const count = () =>
+          void opened.undeletable().then(
+            (ids) => (undeletable = ids.length),
+            () => {},
+          );
+        count();
         opened.subscribe(() => {
           problem = opened.problem;
+          count();
           if (problem === "unauthorized") void sessionEnded();
+          if (problem === "conflict") void vaultMoved();
         });
         opened.start();
         data = opened;
+        conflicts = new Conflicts(opened);
         // Only a name in a list, so a failure can wait for the next time.
         nameThisDevice(opened).catch(() => {});
       },
@@ -41,6 +55,7 @@
     return () => {
       gone = true;
       clearTimeout(wait);
+      conflicts?.close();
       data?.close();
     };
   });
@@ -70,6 +85,7 @@
     begin: "Begin a story",
     play: "Story",
     write: "Story",
+    changed: "Changed in two places",
     collection: "Your collection",
     share: "Share with one person",
     services: "AI services",
@@ -84,7 +100,7 @@
   const current = $derived.by(() => {
     if (arrived) return "";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
-    if (playing || writing || screen.name === "begin") return "start";
+    if (playing || writing || screen.name === "begin" || screen.name === "changed") return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
@@ -107,7 +123,12 @@
   <!-- A screen that fills the window says it in its own way. -->
   {#if data && !playing && !writing}
     <div class="notices">
-      <SyncNotice {data} {problem} />
+      <SyncNotice
+        {data}
+        {problem}
+        {undeletable}
+        clashes={screen.name === "changed" ? 0 : (conflicts?.list.length ?? 0)}
+      />
       <AccountNews {account} security={address.security} />
     </div>
   {/if}
@@ -128,8 +149,9 @@
   {:else if arrived && Followed}<Followed {...inside} />
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
+  {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
   {:else if screen.name === "collection" && Collection}<Collection {...inside} />
-  {:else if screen.name === "security"}<Security {account} data={inside.data} back={address.settings} />
+  {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "share" && Share}
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}

@@ -27,6 +27,7 @@ pub mod sessions;
 mod ticket;
 mod token;
 mod totp;
+pub mod vaults;
 
 use std::{
     fmt,
@@ -37,11 +38,12 @@ use std::{
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, FromRequestParts, State},
-    http::request::Parts,
+    http::{StatusCode, header, request::Parts},
+    response::{AppendHeaders, IntoResponse, Response},
     routing::{get, post, put},
 };
 use inn_protocol::{Account, ErrorCode, SessionKey};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 use webauthn_rs::prelude::Webauthn;
@@ -54,7 +56,7 @@ use crate::{
     seal::Seal,
     secret::ServerSecret,
 };
-use sessions::CurrentSession;
+use sessions::{ConfirmedSession, CurrentSession};
 
 /// The signed-in user. Never an admin: admin sessions are a separate type and
 /// have no access to anything that takes a `CurrentUser`.
@@ -99,6 +101,7 @@ struct AuthInner {
     /// Requests for a reset, counted by email.
     reset_limits: limits::Limits,
     backup_code_key: [u8; 32],
+    vault_proof_key: [u8; 32],
     /// With a new key at each start, because the list of used tickets starts
     /// empty then.
     tickets: Seal,
@@ -148,6 +151,7 @@ impl Auth {
             code_limits: limits::CodeLimits::default(),
             reset_limits: limits::Limits::default(),
             backup_code_key: secret.derive("innkeeper/v1/backup-code"),
+            vault_proof_key: secret.derive("innkeeper/v1/vault-proof-check"),
             tickets: Seal::for_this_run(),
             used_tickets: ticket::Used::default(),
             webauthn: passkeys::build(&config.origin),
@@ -208,6 +212,8 @@ pub fn api() -> Router<AppState> {
         .route("/reset/allow", post(reset::allow))
         .route("/start-fresh", post(reset::start_fresh))
         .route("/vault/change", post(new_key::change))
+        .route("/vault/prepare", post(vaults::prepare))
+        .route("/vault/show", post(vaults::show))
         .route("/notices", get(notices::list))
         .route("/notices/read", post(notices::read))
         .route("/confirm/password", post(password::confirm))
@@ -218,6 +224,7 @@ pub fn api() -> Router<AppState> {
         .route("/sessions/end", post(sessions::end_one))
         .route("/sessions/end-others", post(sessions::end_others))
         .route("/sign-out", post(sessions::sign_out))
+        .route("/account/delete", post(delete_account))
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
@@ -226,6 +233,53 @@ async fn session(
     session: CurrentSession,
 ) -> Result<Json<Account>, ApiError> {
     account(&state.db, session.user, session.id).await.map(Json)
+}
+
+/// Takes everything the user has stored and published with it. Reports about them
+/// stay without a name, and copies that others made stay with those people.
+pub(crate) async fn remove_user(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
+    let removed = sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(user)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if removed == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::NotFound))
+    }
+}
+
+/// A person's own account, for good. Only a backup of the server from before
+/// still holds it, locked.
+///
+/// Refused as a conflict for 30 days after an emailed reset or a fresh start, as
+/// long as the copies from before are kept. Otherwise whoever controls the mailbox
+/// could destroy everything. An admin can still remove the account.
+async fn delete_account(
+    State(state): State<AppState>,
+    session: ConfirmedSession,
+) -> Result<Response, ApiError> {
+    let mut db = session.write(&state.db).await?;
+    let too_early: bool = sqlx::query_scalar(
+        "SELECT MAX(COALESCE(reset_at, 0), COALESCE(fresh_at, 0)) > ? FROM users WHERE id = ?",
+    )
+    .bind(now() - keys::KEPT_FOR)
+    .bind(session.user)
+    .fetch_one(&mut *db)
+    .await?;
+    if too_early {
+        return Err(ApiError(ErrorCode::Conflict));
+    }
+    remove_user(&mut db, session.user).await?;
+    db.commit().await?;
+    tracing::info!("a user deleted their account");
+    let clear = state.auth.set_session_cookie("", Some(0));
+    Ok((
+        StatusCode::NO_CONTENT,
+        AppendHeaders([(header::SET_COOKIE, clear)]),
+    )
+        .into_response())
 }
 
 /// Deletes everything that has run out. Runs on a timer.

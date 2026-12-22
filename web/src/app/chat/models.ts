@@ -3,10 +3,18 @@ import type { ModelSource } from "../../engine/types/ModelSource";
 import type { Audience } from "../../protocol/Audience";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Tuning } from "../../protocol/Tuning";
 import { type Choice, sameModel } from "../ai/mine.svelte";
 
 /** Assumed for a model that does not say. Small enough for nearly all of them. */
 export const SMALL_CONTEXT = 8_192;
+
+/** The model with as much to read as the user allows it, if they have set that. */
+export function asTuned(model: Choice, own: Tuning | null): Choice {
+  const set = own?.context_tokens;
+  if (!set) return model;
+  return { ...model, context_tokens: Math.min(set, model.context_tokens ?? set) };
+}
 
 /** One string for a menu. */
 export const modelKey = ({ service, model }: ModelRef) => JSON.stringify([service, model]);

@@ -117,14 +117,18 @@ pub async fn allowances(db: &SqlitePool) -> Result<Allowance, ApiError> {
         sqlx::query_as("SELECT user_id, daily_tokens FROM token_allowances ORDER BY user_id")
             .fetch_all(db)
             .await?;
+    Ok(allowance(&rows))
+}
+
+fn allowance(rows: &[(Option<Uuid>, Option<u32>)]) -> Allowance {
     let everyone = rows.iter().find(|(user, _)| user.is_none());
-    Ok(Allowance {
+    Allowance {
         everyone: everyone.and_then(|(_, daily)| *daily),
         own: rows
             .iter()
             .filter_map(|&(user, daily)| user.map(|user| OwnAllowance { user, daily }))
             .collect(),
-    })
+    }
 }
 
 /// Puts a user back on the allowance for everyone.
@@ -181,26 +185,36 @@ pub(super) async fn record(db: &SqlitePool, user: Uuid, tokens: Tokens) -> Resul
 
 /// Sets how many pictures may be asked for in a day, like [`set_allowance`].
 pub async fn set_picture_allowance(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     user: Option<Uuid>,
     daily_pictures: Option<u32>,
 ) -> Result<(), ApiError> {
-    let mut change = db.begin().await?;
     sqlx::query("DELETE FROM picture_allowances WHERE user_id IS ?")
         .bind(user)
-        .execute(&mut *change)
+        .execute(&mut *db)
         .await?;
     sqlx::query("INSERT INTO picture_allowances (user_id, daily_pictures) VALUES (?, ?)")
         .bind(user)
         .bind(daily_pictures)
-        .execute(&mut *change)
+        .execute(db)
         .await?;
-    change.commit().await?;
     Ok(())
 }
 
+/// The same as [`allowances`], for pictures.
+pub async fn picture_allowances(db: &SqlitePool) -> Result<Allowance, ApiError> {
+    let rows: Vec<(Option<Uuid>, Option<u32>)> =
+        sqlx::query_as("SELECT user_id, daily_pictures FROM picture_allowances ORDER BY user_id")
+            .fetch_all(db)
+            .await?;
+    Ok(allowance(&rows))
+}
+
 /// Puts a user back on the allowance for everyone.
-pub async fn clear_picture_allowance(db: &SqlitePool, user: Uuid) -> Result<(), ApiError> {
+pub async fn clear_picture_allowance(
+    db: &mut SqliteConnection,
+    user: Uuid,
+) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM picture_allowances WHERE user_id = ?")
         .bind(user)
         .execute(db)

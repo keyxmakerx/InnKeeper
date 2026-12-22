@@ -133,6 +133,36 @@ test("when the answer gets lost, the page finds out which lock counts", async ({
   await inside(page);
 });
 
+test("a change that reaches the server after the page gave up counts, and all still opens", async ({
+  page,
+}) => {
+  const { email } = await join(page);
+  await addService(page);
+  await openSecurity(page);
+  await toTheCode(page);
+  await page.getByLabel("I have saved this code").check();
+  let arrives: (() => Promise<unknown>) | undefined;
+  await page.route("**/api/auth/vault/change", async (route) => {
+    const late = route.request();
+    arrives = () => page.request.fetch(late);
+    await route.abort();
+  });
+  await page.route("**/api/records/batch", async (route) => {
+    const change = arrives;
+    arrives = undefined;
+    await change?.();
+    await route.continue();
+  });
+  await button(page, "Change my lock").click();
+  await expect(page.getByText("The lock on your stories was changed")).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+  await signedOut(page);
+  await signIn(page, email, NEW);
+  await inside(page);
+  await openServices(page);
+  await expect(service(page)).toBeVisible();
+});
+
 test("a change that is refused leaves everything as it was", async ({ page }) => {
   const { email } = await join(page);
   await addService(page);
@@ -230,3 +260,61 @@ for (const [name, viewport] of Object.entries(sizes)) {
     await expectAccessible(page);
   });
 }
+
+test("what a fresh start locked away opens with the old code or password", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { code } = await join(page);
+  await addService(page);
+  await openSecurity(page);
+  await press(page, "Start fresh");
+  await expect(page.getByText("Open what is locked")).toHaveCount(0);
+  await button(page, "Start fresh").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Type start fresh to go on").fill("start fresh");
+  await dialog.getByRole("button", { name: "Start fresh" }).click();
+  await now(page).fill(PASSWORD);
+  await page.getByLabel("New password", { exact: true }).fill(NEW);
+  await button(page, "Next: your new recovery code").click();
+  await page.getByLabel("I have saved this code").check();
+  await button(page, "Lock everything and begin again").click();
+  await inside(page);
+  await openServices(page);
+  await expect(service(page)).toHaveCount(0);
+
+  const begin = async () => {
+    await openSecurity(page);
+    await press(page, "Open what is locked");
+    await now(page).fill(NEW);
+    await button(page, "Next").click();
+  };
+  await begin();
+  const old = page.getByLabel("Your recovery code from then");
+  await old.fill("ABCD");
+  await button(page, "Open").click();
+  await expect(page.getByText("This code has a typing mistake or a piece is missing.")).toBeVisible();
+  // The old password does it too, but the one of today does not.
+  await button(page, "Use the password from then").click();
+  const before = page.getByLabel("Your password from then", { exact: true });
+  await before.fill(NEW);
+  await button(page, "Open").click();
+  await expect(page.getByText("That is not the password from then.")).toBeVisible();
+  await before.fill(PASSWORD);
+  await button(page, "Open").click();
+  await expect(page.getByText("It opens.")).toBeVisible();
+  await button(page, "Cancel").click();
+
+  await begin();
+  await old.fill(code);
+  await button(page, "Open").click();
+  await expect(page.getByText("http://127.0.0.1:9/v1")).toBeVisible();
+  for (const viewport of Object.values(sizes)) {
+    await page.setViewportSize(viewport);
+    await expectAccessible(page);
+  }
+  await page.getByLabel("These are all mine, take them along").check();
+  await button(page, "Bring it back").click();
+  await expect(page.getByText("Your old stories are back")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Open what is locked/ })).toHaveCount(0);
+  await openServices(page);
+  await expect(service(page)).toBeVisible();
+});

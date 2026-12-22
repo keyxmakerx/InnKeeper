@@ -7,6 +7,7 @@ const SERVER: Partial<Record<FailureCode, string>> = {
   unauthorized: "That email and password don't match. Check both and try again.",
   forbidden: "This account is switched off. Ask whoever runs this server.",
   confirm_needed: "That took too long. Show again that it is you.",
+  vault_unproven: "Lock your stories, open them again and try once more.",
   bad_request: "The server did not accept that. Check the email address.",
 };
 

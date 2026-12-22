@@ -15,3 +15,11 @@ export const proofWords = (who: Who, codes: boolean) => ({
       : "Your password doesn't open your stories, so it can't do this.",
   not_found: NO_PASSKEYS_HERE,
 });
+
+/** How much a copy in a file holds. */
+export function amount(records: number, pictures: number): string {
+  const count = (n: number, one: string, more: string) => `${n.toLocaleString()} ${n === 1 ? one : more}`;
+  const entries = count(records, "entry", "entries");
+  if (records === 0 && pictures > 0) return count(pictures, "picture", "pictures");
+  return pictures === 0 ? entries : `${entries} and ${count(pictures, "picture", "pictures")}`;
+}

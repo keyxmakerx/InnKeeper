@@ -9,6 +9,8 @@ export type Screen =
   | { name: "begin"; scene: string }
   | { name: "play"; story: string }
   | { name: "write"; story: string }
+  /** What was changed in two places. */
+  | { name: "changed" }
   | { name: "collection" }
   | { name: "share"; what: Shareable; id: string }
   | { name: "services" }
@@ -21,6 +23,7 @@ export const address = {
   begin: (scene: string) => `#/begin/${scene}`,
   play: (story: string) => `#/story/${story}`,
   write: (story: string) => `#/story/${story}/write`,
+  changed: "#/changed",
   collection: "#/collection",
   share: (what: Shareable, id: string) => `#/share/${what}/${id}`,
   services: "#/services",
@@ -36,6 +39,7 @@ const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export function screenAt(hash: string): Screen {
   if (hash === "" || hash === "#" || hash === address.start) return { name: "start" };
+  if (hash === address.changed) return { name: "changed" };
   if (hash === address.collection) return { name: "collection" };
   if (hash === address.services) return { name: "services" };
   if (hash === address.settings) return { name: "settings" };

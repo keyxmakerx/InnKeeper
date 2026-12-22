@@ -4,4 +4,4 @@
  * Fixed codes only. The browser turns them into words, so no message text
  * built from user input can travel through an error or into a log.
  */
-export type ErrorCode = "bad_request" | "unauthorized" | "forbidden" | "confirm_needed" | "not_found" | "conflict" | "too_large" | "storage_full" | "rate_limited" | "allowance_spent" | "internal";
+export type ErrorCode = "bad_request" | "unauthorized" | "forbidden" | "confirm_needed" | "vault_unproven" | "not_found" | "conflict" | "too_large" | "storage_full" | "rate_limited" | "allowance_spent" | "internal";

@@ -8,6 +8,7 @@
   import Row from "../../../ui/Row.svelte";
   import Switch from "../../../ui/Switch.svelte";
   import type { Data } from "../../data";
+  import type { OpenVault } from "../../vault";
   import { accountChanged, orSignedOut } from "../account.svelte";
   import { type Account, allowReset, passkeys, removePassword, sessions, stopAuthenticator } from "../api";
   import { passkeysWork } from "../passkeys";
@@ -19,14 +20,18 @@
   import ChangePassword from "./ChangePassword.svelte";
   import ChangeEmail from "./ChangeEmail.svelte";
   import Codes from "./Codes.svelte";
+  import DeleteAccount from "./DeleteAccount.svelte";
   import Devices from "./Devices.svelte";
   import History from "./History.svelte";
   import { Names } from "./names.svelte";
+  import OpenLocked from "./OpenLocked.svelte";
+  import OwnCopy from "./OwnCopy.svelte";
   import Passkey from "./Passkey.svelte";
   import TakeAway from "./TakeAway.svelte";
   import { when } from "./when";
 
-  let { account, data, back }: { account: Account; data: Data; back: string } = $props();
+  type Props = { account: Account; data: Data; vault: OpenVault; back: string };
+  let { account, data, vault, back }: Props = $props();
 
   const names = new Names(untrack(() => data));
   /** What is unfolded: one thing at a time, so that no half-filled form is left behind. */
@@ -36,6 +41,8 @@
   let places = $state.raw<SessionInfo[]>([]);
   let ready = $state(false);
   let problem = $state<string>();
+  /** What a fresh start locked away, if any of it is still here. */
+  let before = $state.raw<ReadonlySet<string>>(new Set());
 
   const opening = $derived(keys.filter(({ unlocks }) => unlocks).length);
   const untried = $derived(keys.filter(({ id, unlocks }) => !unlocks && !names.of(id)?.only_signs_in));
@@ -75,6 +82,12 @@
       problem = words(error);
     }
     ready = true;
+    await lookBefore();
+  }
+
+  async function lookBefore() {
+    // It closed, and the page goes with it.
+    before = await data.lockedAway().catch(() => before);
   }
 
   async function passwordOff() {
@@ -111,7 +124,7 @@
   onMount(() => {
     void look();
     // Other devices may have named themselves a moment ago.
-    data.sync().catch(() => {});
+    data.sync().then(lookBefore, () => {});
     return names.watch();
   });
 </script>
@@ -297,6 +310,18 @@
     </div>
   </section>
 
+  <section aria-labelledby="copy">
+    <h2 id="copy">Your own copy</h2>
+    <Row
+      icon="box"
+      title="Save everything to a file"
+      line="Or bring one back"
+      bind:open={() => open === "copy", unfold("copy")}
+    >
+      <OwnCopy {account} passkey={form.passkey} {data} {vault} onclose={close} />
+    </Row>
+  </section>
+
   <section aria-labelledby="seldom">
     <h2 id="seldom">Seldom needed</h2>
     <Row
@@ -307,6 +332,16 @@
     >
       <ChangeLock {...form} {data} {keys} {which} />
     </Row>
+    {#if before.size > 0}
+      <Row
+        icon="key"
+        title="Open what is locked"
+        line="Your stories from before you started fresh"
+        bind:open={() => open === "before", unfold("before")}
+      >
+        <OpenLocked {account} passkey={form.passkey} {data} vaults={before} onclose={close} />
+      </Row>
+    {/if}
     <Row
       icon="warning"
       title="Start fresh"
@@ -314,6 +349,20 @@
       bind:open={() => open === "fresh", unfold("fresh")}
     >
       <StartFresh {account} {keys} {which} {ways} />
+    </Row>
+    <Row
+      icon="leave"
+      title="Delete my account"
+      line="Everything goes, for good"
+      bind:open={() => open === "delete", unfold("delete")}
+    >
+      <DeleteAccount
+        {account}
+        passkey={form.passkey}
+        {data}
+        oncopy={() => (open = "copy")}
+        onclose={close}
+      />
     </Row>
   </section>
 </div>

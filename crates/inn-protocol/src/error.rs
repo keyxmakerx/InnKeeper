@@ -20,6 +20,9 @@ pub enum ErrorCode {
     Forbidden,
     /// Signed in, but this change needs the person to confirm who they are.
     ConfirmNeeded,
+    /// This session has not shown that it holds the vault's key. Show it and try
+    /// again.
+    VaultUnproven,
     /// Also returned for things that exist but belong to somebody else.
     NotFound,
     /// The record changed since the browser last read it.

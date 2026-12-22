@@ -2,6 +2,7 @@
   import type { SavedMessage } from "../../protocol/SavedMessage";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import { keptMemories, memoriesStay } from "./kept";
   import type { Playing } from "./playing.svelte";
 
   type Props = { playing: Playing; message?: SavedMessage };
@@ -9,6 +10,7 @@
   const { story } = $derived(playing);
   const versions = $derived(message ? story.versions(message).length : 0);
   const besides = $derived(message ? story.besides(message).length : 0);
+  const kept = $derived(message ? keptMemories(playing, message.id) : 0);
   let busy = $state(false);
 
   async function remove() {
@@ -38,6 +40,7 @@
         {besides === 1 ? "goes" : "go"} too.
       </p>
     {/if}
+    {#if kept > 0}<p>{memoriesStay(kept)}. Look under “What is remembered”.</p>{/if}
     {#if !message.hidden}<p>Hiding it keeps it for you, and no AI is sent it any more.</p>{/if}
   {/if}
   {#snippet actions()}

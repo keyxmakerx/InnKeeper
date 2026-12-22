@@ -7,17 +7,21 @@
   import TalkSettings from "../../ui/TalkSettings.svelte";
   import TurnOrder from "../../ui/TurnOrder.svelte";
   import type { Choice } from "../ai/mine.svelte";
-  import type { Story } from "./story.svelte";
+  import DirectorSettings from "./DirectorSettings.svelte";
+  import type { Playing } from "./playing.svelte";
   import StoryReaders from "./StoryReaders.svelte";
   import { inOrder, orders, turnsOf } from "./turns";
 
   type Props = {
-    story: Story;
+    playing: Playing;
     saved: SavedRoleplay;
     cast: readonly Speaker[];
+    /** Every model, also those that write nothing. */
     models: readonly Choice[];
+    deciders: readonly Choice[];
   };
-  let { story, saved, cast, models }: Props = $props();
+  let { playing, saved, cast, models, deciders }: Props = $props();
+  const { story } = $derived(playing);
 
   let { most } = $state(untrack(() => saved.turns));
   let { limit, pause } = $state(untrack(() => saved.talk));
@@ -52,7 +56,7 @@
 <TalkSettings bind:replies={most} bind:pause bind:most={limit} />
 <Switch
   label="Keep a Ledger"
-  hint="What everyone is doing and wearing. One more AI request after each round, and a small model may keep it badly."
+  hint="What everyone is doing and wearing. One more AI request after each round, and a small model may keep it badly. It may miss that something is secret."
   bind:checked={() => saved.ledger.runs !== "off",
   (on) =>
     void story.trySave([], (now) => ({
@@ -66,4 +70,5 @@
   (shown) =>
     void story.trySave([], (now) => ({ ...now, stamps: shown ? "shown" : "background" }))}
 />
+<DirectorSettings {playing} {deciders} />
 <StoryReaders {story} {models} />
