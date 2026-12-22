@@ -4,6 +4,8 @@ import * as api from "./api";
 type Place =
   | { at: "opening" }
   | { at: "unreachable" }
+  /** A new server, which has no admin yet. */
+  | { at: "setup"; only: string | null }
   | { at: "door"; ended: boolean }
   | { at: "desk"; account: AdminAccount };
 
@@ -16,6 +18,11 @@ class Desk {
   async open(): Promise<void> {
     this.place = { at: "opening" };
     try {
+      const setup = await api.setup();
+      if (!setup.done) {
+        this.place = { at: "setup", only: setup.at };
+        return;
+      }
       this.enter(await api.account());
     } catch (error) {
       const out = error instanceof api.ApiFailure && error.code === "unauthorized";

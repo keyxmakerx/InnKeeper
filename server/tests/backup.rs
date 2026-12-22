@@ -295,6 +295,7 @@ async fn every_table_is_either_kept_or_forgotten() {
         "records",
         "service_models",
         "services",
+        "server_setup",
         "share_receipts",
         "share_reports",
         "share_stopped",

@@ -9,7 +9,6 @@ mod common;
 use std::{
     fs,
     io::{self, Write},
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -23,10 +22,10 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
     Browser, Inn, ORIGIN, blob,
     comfy::{self, Mood},
-    inn, key,
+    inn, key, new_inn,
     passkey::{self, SoftPasskey},
     post::Post,
-    service, set_up_admin, sign_up_body, totp, user,
+    service, set_up_admin, set_up_server, sign_up_body, totp, user,
 };
 use hkdf::Hkdf;
 use http_body_util::BodyExt;
@@ -256,7 +255,9 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     share_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
     real_admin_calls(&inn).await;
-    let tokens = use_email(&inn).await;
+    let mut tokens = use_email(&inn).await;
+    let (new, secrets) = set_up_new_servers().await;
+    tokens.extend(secrets);
 
     // The record store, as a signed-in user. Text that skipped the vault must be
     // turned away, and ids must stay out of the log.
@@ -425,14 +426,20 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     common::routes::assert_all_answered(&logged);
     common::entries::assert_all_known(&logged);
     // The one secret that may be logged, and only once.
-    let links: Vec<_> = logged.lines().filter(|l| l.contains("#setup=")).collect();
-    assert_eq!(links.len(), 1, "only the first start may log a setup link");
-    let code = links[0].split("#setup=").nth(1).unwrap().trim();
-    assert_eq!(code.len(), 43);
+    assert!(
+        !logged.contains("#setup="),
+        "links are only for the terminal"
+    );
+    let codes: Vec<_> = logged
+        .lines()
+        .filter(|l| l.contains("setup code: "))
+        .collect();
+    assert_eq!(codes.len(), 1, "only a code that the server made is logged");
+    let code = codes[0].split("setup code: ").nth(1).unwrap().trim();
     assert_eq!(logged.matches(code).count(), 1);
 
-    let data: PathBuf = inn.dir.path().join("data");
-    for entry in fs::read_dir(data).unwrap() {
+    let data = |inn: &Inn| fs::read_dir(inn.dir.path().join("data")).unwrap();
+    for entry in data(&inn).chain(data(&new)) {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap();
         // An email may be stored. What someone writes may not, and neither may
@@ -443,6 +450,32 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             common::leaks::assert_absent(&path.display().to_string(), &bytes, mark);
         }
     }
+}
+
+/// Sets up a server with a code of the owner's, and starts one that has to make
+/// its own. Returns the first with what must not be found in it or in the log.
+async fn set_up_new_servers() -> (Inn, Vec<String>) {
+    let code = format!("{MARK} seven brass kettles");
+    let new = new_inn(false, |config| {
+        config.setup_code = Some(code.clone().into())
+    })
+    .await;
+    let mut page = from_afar(Browser::new(&new));
+    assert_eq!(page.get("/admin/api/setup").await.0, 200);
+    let begin = "/admin/api/setup/begin";
+    let wrong = page.post(begin, json!({ "code": MARK })).await;
+    assert_eq!(wrong.0, 401);
+    page.setup = Some(MARK.into());
+    for step in ["start", "finish"] {
+        let path = format!("/admin/api/setup/account/{step}");
+        let body = json!({ "email": MARK, "password": MARK, "totp": MARK });
+        assert_eq!(page.post(&path, body).await.0, 404);
+    }
+    let email = format!("{EMAIL_MARK}@desk.example");
+    let (status, _) = set_up_server(&mut page, &code, &email).await;
+    assert_eq!(status, 200);
+    new_inn(false, |config| config.setup_code = None).await;
+    (new, vec![code, page.setup.unwrap()])
 }
 
 /// A browser whose address the proxy reports, so that the server knows it.
@@ -763,10 +796,6 @@ async fn real_admin_calls(inn: &Inn) {
         assert!((200..300).contains(&status), "{path} answered {status}");
         answer
     };
-    // This is the link that may be logged. The next code replaces it.
-    admin::announce_setup(&inn.state, "https://desk.example")
-        .await
-        .unwrap();
     let code = admin::new_setup_code(&inn.state).await.unwrap();
     let mut desk = from_afar(Browser::admin(inn));
     let start = json!({ "code": code.expose() });

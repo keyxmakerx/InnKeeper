@@ -149,12 +149,6 @@ pub fn api() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
-pub async fn any_exist(db: &SqlitePool) -> Result<bool, ApiError> {
-    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM admins)")
-        .fetch_one(db)
-        .await?)
-}
-
 pub(super) fn seal(secret: &ServerSecret) -> Seal {
     Seal::new(secret, "innkeeper/v1/authenticator-secret")
 }
@@ -173,20 +167,9 @@ pub async fn secret_fits(
     Ok(admins.is_empty() || admins.iter().any(opens))
 }
 
-/// Called at each start. Until there is an admin, it logs a link for setting
-/// one up. This is the one secret that is ever logged. It works once, for a
-/// day, and making the first admin uses it up.
-pub async fn announce_setup(state: &AppState, origin: &str) -> Result<(), ApiError> {
-    if !any_exist(&state.db).await? {
-        let link = new_setup_link(state, origin).await?;
-        tracing::warn!(
-            "no admin yet. Open this link to set one up: {}",
-            link.expose()
-        );
-    }
-    Ok(())
-}
-
+/// For whoever runs the server and has lost their way in. This is the one link
+/// that is ever printed. It works once, for a day.
+///
 /// The code goes after `#`, which browsers do not send, so no proxy logs it.
 pub async fn new_setup_link(state: &AppState, origin: &str) -> Result<Private<String>, ApiError> {
     let code = new_setup_code(state).await?;
@@ -365,8 +348,6 @@ async fn setup_finish(
     State(state): State<AppState>,
     Input(input): Input<AdminSetup>,
 ) -> Result<Response, ApiError> {
-    let email = email::parse(input.email.expose())?;
-    check_new_password(&input.password)?;
     let hash = token::hash(input.code.expose()).ok_or(ApiError(ErrorCode::NotFound))?;
     let given: Vec<u8> =
         sqlx::query_scalar("SELECT totp FROM admin_setup WHERE token_hash = ? AND expires_at > ?")
@@ -376,13 +357,7 @@ async fn setup_finish(
             .await?
             .ok_or(ApiError(ErrorCode::NotFound))?;
     let secret = state.auth.0.seal.open(&hash, &given)?;
-    let step =
-        totp::check(&secret, input.totp.expose(), now())?.ok_or(ApiError(ErrorCode::BadRequest))?;
-
-    let id = Uuid::from_bytes(token::random()?);
-    let salt = token::random()?;
-    let verifier = stretch(&state.auth, input.password, salt).await?;
-    let sealed = state.auth.0.seal.lock(id.as_bytes(), &secret)?;
+    let new = NewAdmin::check(&state, &input.email, input.password, &input.totp, &secret).await?;
 
     let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
     // Not if somebody was given another secret in the meantime.
@@ -397,25 +372,73 @@ async fn setup_finish(
     if used != 1 {
         return Err(ApiError(ErrorCode::NotFound));
     }
-    sqlx::query(
-        "INSERT INTO admins (id, created_at, email, salt, verifier, totp, totp_step)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(id)
-    .bind(now())
-    .bind(&email)
-    .bind(&salt[..])
-    .bind(&verifier[..])
-    .bind(sealed)
-    .bind(step)
-    .execute(&mut *db)
-    .await
-    .map_err(conflict_if_taken)?;
-    notify(&mut db, AdminNoticeKind::AdminAdded, id).await?;
-    let token = start(&mut db, id).await?;
+    let token = new.add(&mut db).await?;
     db.commit().await?;
     tracing::warn!("admin account created");
-    signed_in(&state, &email, id, &token).await
+    new.signed_in(&state, &token).await
+}
+
+/// An admin about to be made, whose authenticator was seen to work.
+pub(super) struct NewAdmin {
+    id: Uuid,
+    email: String,
+    salt: [u8; 16],
+    verifier: [u8; 32],
+    totp: Vec<u8>,
+    totp_step: i64,
+}
+
+impl NewAdmin {
+    pub(super) async fn check(
+        state: &AppState,
+        email: &Private<String>,
+        password: Private<String>,
+        code: &Private<String>,
+        secret: &[u8],
+    ) -> Result<Self, ApiError> {
+        let email = email::parse(email.expose())?;
+        check_new_password(&password)?;
+        let totp_step =
+            totp::check(secret, code.expose(), now())?.ok_or(ApiError(ErrorCode::BadRequest))?;
+        let id = Uuid::from_bytes(token::random()?);
+        let salt = token::random()?;
+        Ok(Self {
+            id,
+            email,
+            salt,
+            verifier: stretch(&state.auth, password, salt).await?,
+            totp: state.auth.0.seal.lock(id.as_bytes(), secret)?,
+            totp_step,
+        })
+    }
+
+    /// Makes the account, tells the other admins and starts its first session.
+    pub(super) async fn add(&self, db: &mut SqliteConnection) -> Result<Private<String>, ApiError> {
+        sqlx::query(
+            "INSERT INTO admins (id, created_at, email, salt, verifier, totp, totp_step)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(self.id)
+        .bind(now())
+        .bind(&self.email)
+        .bind(&self.salt[..])
+        .bind(&self.verifier[..])
+        .bind(&self.totp)
+        .bind(self.totp_step)
+        .execute(&mut *db)
+        .await
+        .map_err(conflict_if_taken)?;
+        notify(db, AdminNoticeKind::AdminAdded, self.id).await?;
+        start(db, self.id).await
+    }
+
+    pub(super) async fn signed_in(
+        &self,
+        state: &AppState,
+        token: &Private<String>,
+    ) -> Result<Response, ApiError> {
+        signed_in(state, &self.email, self.id, token).await
+    }
 }
 
 async fn sign_in(

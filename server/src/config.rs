@@ -5,6 +5,7 @@ use std::{
 };
 
 use axum::http::Uri;
+use inn_protocol::Private;
 
 /// Settings, all read from environment variables at start.
 #[derive(Debug, Clone)]
@@ -16,7 +17,13 @@ pub struct Config {
     pub admin_bind: Option<SocketAddr>,
     /// `INNKEEPER_ORIGIN`: the address people type, such as `https://inn.example`.
     pub origin: String,
-    /// `INNKEEPER_ADMIN_ORIGIN`: the same for `/admin`, if it has its own name.
+    /// Whether the settings name the origin. Otherwise it is the address the
+    /// server was set up at, see [`Config::found_at`].
+    pub origin_set: bool,
+    /// `INNKEEPER_SETUP_CODE`: what a new server asks for before it can be set
+    /// up. Not used again afterwards.
+    pub setup_code: Option<Private<String>>,
+    /// `INNKEEPER_ADMIN_ORIGIN`: the only address for `/admin`, if it has its own.
     pub admin_origin: String,
     /// `INNKEEPER_EXTRA_AI_ORIGINS`: addresses, separated by spaces, that
     /// browsers may call as a user's own AI service, on top of the built-in
@@ -44,6 +51,16 @@ impl Config {
         Self::from_lookup(|name| env::var(name).ok())
     }
 
+    /// Takes over the address that the server was set up at, unless the settings
+    /// name one.
+    pub fn found_at(&mut self, origin: &str) {
+        if !self.origin_set {
+            origin.clone_into(&mut self.origin);
+            // One of its own is accepted only together with `INNKEEPER_ORIGIN`.
+            origin.clone_into(&mut self.admin_origin);
+        }
+    }
+
     fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         // An empty value in a compose file means "not set".
         let get = |name: &str| get(name).filter(|value| !value.trim().is_empty());
@@ -60,15 +77,24 @@ impl Config {
         let admin_bind = get("INNKEEPER_ADMIN_BIND")
             .map(|value| address("INNKEEPER_ADMIN_BIND", value))
             .transpose()?;
+        let named = get("INNKEEPER_ORIGIN");
+        let origin_set = named.is_some();
         let origin = origin(
             "INNKEEPER_ORIGIN",
-            &get("INNKEEPER_ORIGIN").unwrap_or_else(|| "http://localhost:8080".into()),
+            &named.unwrap_or_else(|| "http://localhost:8080".into()),
         )?;
         let admin_origin = match get("INNKEEPER_ADMIN_ORIGIN") {
             Some(value) => self::origin("INNKEEPER_ADMIN_ORIGIN", &value)?,
             None => origin.clone(),
         };
 
+        if get("INNKEEPER_ADMIN_ORIGIN").is_some() && !origin_set {
+            return Err(
+                "INNKEEPER_ADMIN_ORIGIN is set, so set INNKEEPER_ORIGIN too: the address \
+                 people use for the app"
+                    .into(),
+            );
+        }
         if admin_origin != origin && admin_bind.is_none() {
             return Err(
                 "INNKEEPER_ADMIN_ORIGIN differs from INNKEEPER_ORIGIN, so set \
@@ -107,6 +133,8 @@ impl Config {
             bind,
             admin_bind,
             origin,
+            origin_set,
+            setup_code: get("INNKEEPER_SETUP_CODE").map(Private::from),
             admin_origin,
             extra_ai_origins,
             trusted_proxy,
@@ -158,7 +186,7 @@ impl Network {
 }
 
 /// Checks an origin and returns it exactly as a browser would send it.
-fn origin(name: &str, value: &str) -> Result<String, String> {
+pub fn origin(name: &str, value: &str) -> Result<String, String> {
     let problem = || {
         format!(
             "{name} must be an https address with no path, such as https://inn.example \
@@ -240,8 +268,22 @@ mod tests {
     #[test]
     fn a_separate_admin_name_needs_a_separate_listener() {
         let name = ("INNKEEPER_ADMIN_ORIGIN", "https://desk.example");
-        assert!(load(&[name]).is_err());
-        assert!(load(&[name, ("INNKEEPER_ADMIN_BIND", "127.0.0.1:8081")]).is_ok());
+        let app = ("INNKEEPER_ORIGIN", "https://inn.example");
+        let listener = ("INNKEEPER_ADMIN_BIND", "127.0.0.1:8081");
+        assert!(load(&[name, app]).is_err());
+        assert!(load(&[name, listener]).is_err(), "where is the app?");
+        assert!(load(&[name, app, listener]).is_ok());
+    }
+
+    #[test]
+    fn an_address_in_the_settings_wins_over_the_one_found() {
+        let mut config = load(&[]).unwrap();
+        config.found_at("https://inn.example");
+        assert_eq!(config.origin, "https://inn.example");
+        assert_eq!(config.admin_origin, "https://inn.example");
+        let mut config = load(&[("INNKEEPER_ORIGIN", "https://other.example")]).unwrap();
+        config.found_at("https://inn.example");
+        assert_eq!(config.origin, "https://other.example");
     }
 
     #[test]

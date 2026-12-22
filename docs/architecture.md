@@ -428,9 +428,19 @@ and users can connect their own, which the browser calls directly.
 - Global API keys are encrypted at rest with the server secret, and are never
   shown again after saving. The secret is a file on its own volume, to be backed
   up apart from the database.
-- The first admin is created with a one-time code printed at first start. It is
-  the only secret ever logged. `innkeeper admin-code`, run on the machine
-  itself, makes another for an admin who is locked out.
+- A new server is set up in the browser, and does nothing else until then: every
+  page leads to the setup, and other routes answer 404. It asks for the setup
+  code from `INNKEEPER_SETUP_CODE`, or for one that the server makes at each
+  start and logs, which is the only secret ever logged. All guesses are counted
+  together. A right code gives a token for an hour, which the page sends in a
+  header and never as a cookie, and which works only at the address where the
+  code was entered.
+- Making the first admin ends the setup for good, with a mark of its own in the
+  same transaction. That address, always https or localhost, becomes the
+  server's own unless `INNKEEPER_ORIGIN` names one. The service then starts anew
+  within the same program (`restart.rs`).
+- `innkeeper admin-code`, run on the machine itself, makes a link for an admin
+  who is locked out. It works only on a server that is set up.
 - Users see a notice for each admin action on their account.
 - A person can delete their own account, with everything stored and published
   under it. It asks who they are first. It is refused for 30 days after an

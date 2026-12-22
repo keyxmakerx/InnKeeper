@@ -15,6 +15,7 @@ import type { CorrectItem } from "../protocol/CorrectItem";
 import type { DirectorTime } from "../protocol/DirectorTime";
 import type { ErrorBody } from "../protocol/ErrorBody";
 import type { ErrorCode } from "../protocol/ErrorCode";
+import type { FirstAdmin } from "../protocol/FirstAdmin";
 import type { InviteInfo } from "../protocol/InviteInfo";
 import type { ItemRead } from "../protocol/ItemRead";
 import type { LibraryDesk } from "../protocol/LibraryDesk";
@@ -30,6 +31,8 @@ import type { SaveMailSettings } from "../protocol/SaveMailSettings";
 import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
 import type { SetAllowance } from "../protocol/SetAllowance";
+import type { SetupBegun } from "../protocol/SetupBegun";
+import type { SetupState } from "../protocol/SetupState";
 import type { StopUser } from "../protocol/StopUser";
 import type { TakeItemDown } from "../protocol/TakeItemDown";
 import type { UserInfo } from "../protocol/UserInfo";
@@ -53,13 +56,18 @@ export class ApiFailure extends Error {
 }
 
 /** Every call goes through here. Bodies only: an address may end up in a log. */
-async function call(method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+async function call(
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`/admin/api/${path}`, {
       method,
       ...(body !== undefined && {
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body),
       }),
     });
@@ -81,6 +89,40 @@ const tell = async (path: string, body: unknown = {}) => void (await call("POST"
 
 /** Authenticator apps show codes as "123 456". */
 const digits = (code: string) => code.replaceAll(/\s/g, "");
+
+/** Whether the server is set up, and if not, where that has to happen. */
+export const setup = () => read<SetupState>("setup");
+
+/** The first admin of a new server, whose person knew the setup code. The token
+    stays in the page's memory. */
+export interface FirstSteps {
+  token: string;
+  started: AdminSetupStart;
+}
+const step = async <Answer>(token: string, path: string, body: unknown) =>
+  (await (await call("POST", path, body, { "x-innkeeper-setup": token })).json()) as Answer;
+export async function beginSetup(code: string): Promise<FirstSteps> {
+  const { token } = await send<SetupBegun>("setup/begin", { code });
+  return { token, started: await step(token, "setup/account/start", {}) };
+}
+export async function makeFirstAdmin(token: string, admin: FirstAdmin): Promise<AdminAccount> {
+  const made = { ...admin, totp: digits(admin.totp) };
+  const account = await step<AdminAccount>(token, "setup/account/finish", made);
+  await hasRestarted();
+  return account;
+}
+
+/** The server starts its service anew once it is set up, which takes a moment. */
+async function hasRestarted(): Promise<void> {
+  for (let tries = 0; tries < 40; tries++) {
+    const done = await setup().then(
+      (state) => state.done,
+      () => false,
+    );
+    if (done) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
 
 export const startSetup = (code: string) => send<AdminSetupStart>("auth/setup/start", { code });
 export const finishSetup = (setup: AdminSetup) =>

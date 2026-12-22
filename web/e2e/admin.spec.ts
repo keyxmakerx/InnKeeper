@@ -39,15 +39,23 @@ function totp(secret: string, later = 0): string {
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
 
+/** The two steps of a new admin account. Returns the authenticator secret. */
+async function fillAccount(page: Page, email: string) {
+  await expect(heading(page, "Make your admin account")).toBeVisible();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(heading(page, "Add a second lock")).toBeFocused();
+  const secret = (await page.locator("form code").innerText()).replaceAll(" ", "");
+  await page.getByLabel("Code", { exact: true }).fill(totp(secret));
+  await page.getByRole("button", { name: "Make the account" }).click();
+  return secret;
+}
+
 async function setUp(page: Page) {
   const email = `keeper-${Date.now()}-${Math.floor(Math.random() * 1e6)}@desk.example`;
   await page.goto(setupLink());
-  await expect(heading(page, "Set up an admin account")).toBeVisible();
-  const secret = (await page.locator("form code").innerText()).replaceAll(" ", "");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("Code", { exact: true }).fill(totp(secret));
-  await page.getByRole("button", { name: "Make the account" }).click();
+  const secret = await fillAccount(page, email);
   await expect(heading(page, "People")).toBeVisible();
   return { email, secret };
 }
@@ -61,6 +69,53 @@ async function signIn(page: Page, email: string, code: string) {
 
 // One after the other: a new setup link replaces the one before.
 test.describe.configure({ mode: "serial" });
+
+test("a new server leads to its setup, once", async ({ page }) => {
+  test.setTimeout(60_000);
+  const inn = "http://localhost:8098";
+  const looks = async (name: string) => {
+    for (const [size, viewport] of Object.entries(sizes)) {
+      await page.setViewportSize(viewport);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expectAccessible(page);
+        const path = `test-results/new-${name}-${size}-${colorScheme}.png`;
+        await page.screenshot({ path, fullPage: true });
+      }
+    }
+  };
+  await page.goto(`${inn}/chats/42`);
+  await expect(page).toHaveURL(`${inn}/admin`);
+  await expect(heading(page, "Welcome. Let's open your inn.")).toBeVisible();
+  await expect(page.getByText(inn)).toBeVisible();
+  await looks("code");
+  const code = page.getByLabel("Setup code");
+  await code.fill("seven brass kettle");
+  await page.getByRole("button", { name: "Begin" }).click();
+  await expect(page.getByText("That is not the code")).toBeVisible();
+  await code.fill("seven brass kettles");
+  await page.getByRole("button", { name: "Begin" }).click();
+  await expect(heading(page, "Make your admin account")).toBeFocused();
+  await looks("account");
+  const email = "keeper@desk.example";
+  const secret = await fillAccount(page, email);
+  await expect(heading(page, "The inn is open")).toBeFocused();
+  await looks("ready");
+
+  // The service has started anew, with the same session and at this address.
+  await page.getByRole("link", { name: "Invite yourself and others" }).click();
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  await page.getByRole("button", { name: "Make a link" }).click();
+  const invite = await page.getByRole("dialog").locator("code").innerText();
+  expect(invite).toContain(`${inn}/join#`);
+  await page.goto(inn);
+  await expect(page).toHaveURL(`${inn}/`);
+  await page.context().clearCookies();
+  await page.goto(`${inn}/admin`);
+  await expect(heading(page, "Admin sign-in")).toBeVisible();
+  await signIn(page, email, totp(secret, 1));
+  await expect(heading(page, "People")).toBeVisible();
+});
 
 test("an owner sets up an admin account, invites someone and signs in again", async ({ page }) => {
   const { email, secret } = await setUp(page);
@@ -706,7 +761,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         }
       };
       await page.goto(setupLink());
-      await look("Set up an admin account", "set-up");
+      await look("Make your admin account", "set-up");
       await setUp(page);
       await look("People", "people");
       await page.getByRole("button", { name: "Invite someone" }).click();
