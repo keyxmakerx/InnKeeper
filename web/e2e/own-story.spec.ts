@@ -27,7 +27,7 @@ async function addPersona(page: Page, name: string) {
   await dialog(page).getByRole("button", { name: "Add a persona" }).click();
   const adding = page.getByRole("dialog", { name: "Add a persona" });
   await adding.getByLabel("Name").fill(name);
-  await button(adding, "Add").click();
+  await adding.getByRole("button", { name: "Add", exact: true }).click();
   await expect(adding).toHaveCount(0);
 }
 
