@@ -242,6 +242,7 @@ fn scene_of(story: &SavedRoleplay) -> Scene {
         playing: _,
         narrator,
         // They name the user's models and AI services.
+        director: _,
         narrator_voice: _,
         outside_voice: _,
         voice: _,
@@ -252,6 +253,7 @@ fn scene_of(story: &SavedRoleplay) -> Scene {
         talk: _,
         ledger: _,
         stamps: _,
+        nudges: _,
         // Only if they are ticked, apart from the scene.
         instructions: _,
         closing: _,
@@ -328,6 +330,8 @@ impl Sharer<'_> {
             ended: _,
             opening: _,
             begins_stretch: _,
+            // Its description may tell what the text does not.
+            picture: _,
         } = message;
         if *hidden || out_of_character.is_some() {
             return None;
@@ -597,6 +601,7 @@ fn copy_play(
                 ended: ReplyEnd::Complete,
                 opening: None,
                 begins_stretch: false,
+                picture: None,
             }
         })
         .collect();
@@ -660,6 +665,8 @@ fn copy_play(
         }),
         seed: receiver.seed,
         newest: messages.last().map(|message| message.id),
+        director: SceneDirector::default(),
+        nudges: Vec::new(),
     };
     CopiedPlay {
         personas,
@@ -704,6 +711,7 @@ mod tests {
             voice: VoiceSettings {
                 model: model(),
                 length: None,
+                settings: Tuning::default(),
             },
         }
     }
@@ -745,6 +753,10 @@ mod tests {
             ended: ReplyEnd::Broken,
             opening: Some(id(901)),
             begins_stretch: true,
+            picture: Some(MessagePicture {
+                picture: id(903),
+                description: private("SECRET"),
+            }),
         }
     }
 
@@ -856,6 +868,7 @@ mod tests {
             narrator_voice: VoiceSettings {
                 model: model(),
                 length: None,
+                settings: Tuning::default(),
             },
             outside_voice: VoiceSettings::default(),
             voice: VoiceSettings::default(),
@@ -873,6 +886,11 @@ mod tests {
             }),
             seed: 77,
             newest: Some(id(66)),
+            director: SceneDirector {
+                model: model(),
+                ..SceneDirector::default()
+            },
+            nudges: vec![private("SECRET")],
         };
         Example {
             story,
