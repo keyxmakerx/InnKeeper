@@ -9,7 +9,8 @@
 //! 3. [`View::ask`] writes the request. The app sends it.
 //! 4. [`Book::read_answer`] stores the result as one new [`Run`], or changes
 //!    nothing and says why.
-//! 5. [`View::choose`] picks what the next speaker is told.
+//! 5. [`View::choose`] picks what the next speaker is told, and
+//!    [`View::recall`] the old messages that they are shown word for word.
 //!
 //! # Secrets
 //!
@@ -41,6 +42,7 @@ mod answer;
 mod book;
 mod choose;
 mod json;
+mod recall;
 mod request;
 mod text;
 mod view;
@@ -53,5 +55,6 @@ pub use book::{
     Book, Change, Edit, Fact, Kind, Knowers, MessageRef, Note, Record, Run, Touched, Wording,
 };
 pub use choose::{Chosen, Moment, Viewer};
+pub use recall::Passage;
 pub use request::{Limits, MAX_TRIES, Message, Pending, PieceRef, Request};
 pub use view::{Branch, Cue, Mark, Remembered, Settings, Version, View};

@@ -45,6 +45,32 @@ pub fn without_asides(line: &str) -> String {
     one_line(&kept, usize::MAX)
 }
 
+/// The sentences of one line, with their closing quotes and asterisks.
+pub fn sentences(line: &str) -> Vec<&str> {
+    let mut sentences = Vec::new();
+    let mut start = 0;
+    let mut ended = false;
+    for (at, c) in line.char_indices() {
+        match c {
+            '.' | '!' | '?' | '…' => ended = true,
+            '。' | '！' | '？' => {
+                sentences.push(&line[start..at + c.len_utf8()]);
+                start = at + c.len_utf8();
+            }
+            '"' | '”' | '’' | '\'' | '*' | ')' => {}
+            ' ' if ended => {
+                sentences.push(&line[start..at]);
+                start = at + 1;
+                ended = false;
+            }
+            _ => ended = false,
+        }
+    }
+    sentences.push(&line[start..]);
+    sentences.retain(|sentence| !sentence.trim().is_empty());
+    sentences
+}
+
 /// Lowercase words with single spaces between them.
 pub fn words(text: &str) -> String {
     text.to_lowercase()
@@ -107,7 +133,7 @@ impl Haystack {
     }
 }
 
-fn is_unspaced(c: char) -> bool {
+pub fn is_unspaced(c: char) -> bool {
     matches!(c, '\u{0E00}'..='\u{0E7F}' | '\u{3040}'..='\u{30FF}'
         | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}')
 }
@@ -153,5 +179,21 @@ mod tests {
         assert!(!text.has("Mar"));
         assert!(text.has("森"));
         assert!(!text.has(""));
+    }
+
+    #[test]
+    fn splits_sentences() {
+        assert_eq!(
+            sentences("\"Wait... no!\" *She turns.* It costs 2.50 now. 雨。森"),
+            [
+                "\"Wait...",
+                "no!\"",
+                "*She turns.*",
+                "It costs 2.50 now.",
+                "雨。",
+                "森"
+            ]
+        );
+        assert!(sentences(" ").is_empty());
     }
 }
