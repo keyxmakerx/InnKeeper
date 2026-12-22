@@ -45,7 +45,7 @@ export const JOBS: readonly Job[] = [
     title: NAME,
     about: "The assistant behind the lamp. It costs something only when you ask it.",
     purposes: ["chat"],
-    without: "The one that writes the story",
+    without: "The same as the story",
   },
   {
     job: "pictures",

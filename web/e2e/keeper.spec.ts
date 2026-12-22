@@ -368,6 +368,6 @@ test("it keeps the model that was picked for it", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: "Writes the story" })).toHaveValue("0");
   await expectAccessible(page);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keepers-model.png`, fullPage: true });
-  await own.selectOption({ label: "The one that writes the story" });
+  await own.selectOption({ label: "The same as the story" });
   await expect(own).toHaveValue("none");
 });

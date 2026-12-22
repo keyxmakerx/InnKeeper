@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AiJob } from "../../protocol/AiJob";
   import type { Option } from "../../ui/Choice.svelte";
+  import Button from "../../ui/Button.svelte";
   import Panel from "../../ui/Panel.svelte";
   import JobLine from "./JobLine.svelte";
   import { JOBS } from "./jobs";
@@ -15,6 +16,9 @@
 
   /** What there is has been read, so an empty list is really empty. */
   const isKnown = $derived(models.ready && (models.isWhole || models.offerProblem !== null));
+
+  /** Not one AI of any kind. Then one button is enough. */
+  const hasNone = $derived(isKnown && JOBS.every(({ job }) => models.suitedTo(job).length === 0));
 
   // Values of the choices that are no model.
   const BEGIN = "begin";
@@ -57,8 +61,9 @@
 
 <Panel
   title="Which AI does what"
-  icon="people"
+  icon="quill"
   line="A story can have others. Whatever you pick, each story asks you before a new service reads it."
+  action={hasNone ? add : undefined}
 >
   <ul>
     {#each JOBS as { job, title, about, without } (job)}
@@ -72,17 +77,23 @@
           ? "The one you picked is not there. Nothing goes to another by itself."
           : value === BEGIN
             ? "Set by whoever runs this InnKeeper. You can change it."
-            : undefined}
+            : hasNone
+              ? "None yet"
+              : undefined}
         warn={isGone}
-        options={optionsOf(job, without, all)}
+        options={hasNone ? [] : optionsOf(job, without, all)}
         {value}
         disabled={!models.ready}
         onpick={(wanted) => pick(job, wanted, all)}
-        onadd={all.length === 0 && isKnown ? onadd : undefined}
+        onadd={all.length === 0 && isKnown && !hasNone ? onadd : undefined}
       />
     {/each}
   </ul>
 </Panel>
+
+{#snippet add()}
+  <Button icon="add" small onclick={onadd}>Add an AI service</Button>
+{/snippet}
 
 <style>
   ul {

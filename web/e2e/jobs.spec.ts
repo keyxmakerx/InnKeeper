@@ -16,7 +16,7 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await join(page);
   await page.getByRole("main").getByRole("link", { name: "AI services" }).click();
   const jobs = page.getByRole("region", { name: "Which AI does what" });
-  for (const job of JOBS) await expect(button(page, `Add your own: ${job}`)).toBeVisible();
+  await expect(jobs.getByRole("listitem").filter({ hasText: "None yet" })).toHaveCount(JOBS.length);
   const look = async (name: string) => {
     for (const [size, viewport] of Object.entries(sizes)) {
       await page.setViewportSize(viewport);
@@ -26,7 +26,7 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
     }
   };
   await look("jobs-none");
-  await button(page, "Add your own: Scribe").click();
+  await button(page, "Add an AI service").click();
   await expect(page.getByLabel("Service", { exact: true })).toBeFocused();
   await page.getByLabel("Service", { exact: true }).selectOption("Ollama");
   await page.getByLabel("Address").fill(`${service.address}/v1`);
@@ -38,7 +38,7 @@ test("with nothing from the admin, each job leads to an AI of one's own", async 
   await expect(line("Writes the story")).toHaveText("small-lantern, Ollama");
   await expect(line("Scene director")).toHaveText("None");
   await expect(line("Scribe")).toHaveText("The same as the story");
-  await expect(line("Keeper")).toHaveText("The one that writes the story");
+  await expect(line("Keeper")).toHaveText("The same as the story");
   await expect(button(page, "Add your own: Makes pictures")).toBeVisible();
   await page.getByLabel("What small-lantern does").selectOption("Only directs scenes");
   await expect(button(page, "Add your own: Writes the story")).toBeVisible();
