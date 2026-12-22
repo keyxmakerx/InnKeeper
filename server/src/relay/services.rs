@@ -2,9 +2,9 @@
 //!
 //! The admin pages call these functions. None of them returns a key.
 
-use inn_protocol::{ErrorCode, OfferedModel, Private, ProviderKind};
+use inn_protocol::{ErrorCode, ModelPurpose, OfferedModel, PictureSetup, Private, ProviderKind};
 use inn_providers::Service;
-use sqlx::{FromRow, SqliteConnection, SqlitePool};
+use sqlx::{FromRow, SqliteConnection, SqlitePool, types::Json};
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -40,7 +40,7 @@ pub enum KeyChange {
     Remove,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+#[derive(Debug, Clone, PartialEq, FromRow)]
 pub struct ModelRow {
     pub id: Uuid,
     pub service_id: Uuid,
@@ -48,18 +48,49 @@ pub struct ModelRow {
     pub settings: ModelSettings,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+#[derive(Debug, Clone, PartialEq, FromRow)]
 pub struct ModelSettings {
     /// The service's own name for it.
     pub model: String,
     /// The name users see.
     pub name: String,
+    #[sqlx(try_from = "String")]
+    pub purpose: Purpose,
     pub context_tokens: Option<u32>,
     pub explicit_allowed: bool,
     /// It can call tools, which the assistant needs.
     pub tools: bool,
     /// Users see and use only models that are switched on.
     pub enabled: bool,
+    #[sqlx(json(nullable))]
+    pub picture_setup: Option<PictureSetup>,
+}
+
+/// As stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Purpose(pub ModelPurpose);
+
+impl Purpose {
+    fn name(self) -> &'static str {
+        match self.0 {
+            ModelPurpose::Chat => "chat",
+            ModelPurpose::Decisions => "decisions",
+            ModelPurpose::Pictures => "pictures",
+        }
+    }
+}
+
+impl TryFrom<String> for Purpose {
+    type Error = ApiError;
+
+    fn try_from(name: String) -> Result<Self, ApiError> {
+        match name.as_str() {
+            "chat" => Ok(Self(ModelPurpose::Chat)),
+            "decisions" => Ok(Self(ModelPurpose::Decisions)),
+            "pictures" => Ok(Self(ModelPurpose::Pictures)),
+            _ => Err(ApiError(ErrorCode::Internal)),
+        }
+    }
 }
 
 #[derive(FromRow)]
@@ -180,8 +211,8 @@ pub async fn remove(db: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError>
 
 pub async fn list_models(db: &SqlitePool) -> Result<Vec<ModelRow>, ApiError> {
     Ok(sqlx::query_as(
-        "SELECT id, service_id, model, name, context_tokens, explicit_allowed, tools, enabled \
-         FROM service_models ORDER BY name",
+        "SELECT id, service_id, model, name, purpose, context_tokens, explicit_allowed, tools, \
+         enabled, picture_setup FROM service_models ORDER BY name",
     )
     .fetch_all(db)
     .await?)
@@ -196,17 +227,19 @@ pub async fn add_model(
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO service_models \
-         (id, service_id, model, name, context_tokens, explicit_allowed, tools, enabled) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         (id, service_id, model, name, purpose, context_tokens, explicit_allowed, tools, enabled, \
+         picture_setup) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(service_id)
     .bind(model.model)
     .bind(model.name)
+    .bind(model.purpose.name())
     .bind(model.context_tokens)
     .bind(model.explicit_allowed)
     .bind(model.tools)
     .bind(model.enabled)
+    .bind(model.picture_setup.map(Json))
     .execute(db)
     .await
     .map_err(refused)?;
@@ -219,15 +252,17 @@ pub async fn update_model(
     model: ModelSettings,
 ) -> Result<(), ApiError> {
     let changed = sqlx::query(
-        "UPDATE service_models SET model = ?, name = ?, context_tokens = ?, \
-         explicit_allowed = ?, tools = ?, enabled = ? WHERE id = ?",
+        "UPDATE service_models SET model = ?, name = ?, purpose = ?, context_tokens = ?, \
+         explicit_allowed = ?, tools = ?, enabled = ?, picture_setup = ? WHERE id = ?",
     )
     .bind(model.model)
     .bind(model.name)
+    .bind(model.purpose.name())
     .bind(model.context_tokens)
     .bind(model.explicit_allowed)
     .bind(model.tools)
     .bind(model.enabled)
+    .bind(model.picture_setup.map(Json))
     .bind(id)
     .execute(db)
     .await
@@ -257,13 +292,15 @@ pub async fn offered(
         id: Uuid,
         model: String,
         name: String,
+        #[sqlx(try_from = "String")]
+        purpose: Purpose,
         context_tokens: Option<u32>,
         explicit_allowed: bool,
         tools: bool,
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT service_id, s.name AS service_name, kind, base_url, \
-         m.id, model, m.name, context_tokens, explicit_allowed, tools \
+         m.id, model, m.name, purpose, context_tokens, explicit_allowed, tools \
          FROM service_models m JOIN services s ON s.id = service_id \
          WHERE enabled = 1 ORDER BY m.name",
     )
@@ -291,6 +328,7 @@ pub async fn offered(
                 service_name: row.service_name,
                 local: is_nearby(&url),
                 name: row.name,
+                purpose: row.purpose.0,
                 context_tokens: row.context_tokens,
                 explicit_allowed: row.explicit_allowed,
                 accepts,
@@ -310,26 +348,84 @@ fn reader(secret: &ServerSecret, id: Uuid, kind: ProviderKind, url: &Url) -> Uui
     uuid::Builder::from_random_bytes(*bytes).into_uuid()
 }
 
+/// Where the scene director's container answers. See `compose.director.yaml`.
+pub const DIRECTOR_ADDRESS: &str = "http://scene-director:8080/v1";
+/// The container has this one model and looks at no name.
+pub const DIRECTOR_MODEL: &str = "d1-2B";
+
+/// Whether a service has this address, written the way [`add`] stores it.
+pub async fn is_offered(db: &mut SqliteConnection, address: &str) -> Result<bool, ApiError> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM services WHERE base_url = ?)")
+            .bind(address)
+            .fetch_one(db)
+            .await?,
+    )
+}
+
+/// What an admin times: a model that directs scenes, switched on or not, or the
+/// container.
+pub(super) async fn director(
+    db: &SqlitePool,
+    secret: &ServerSecret,
+    model: Option<Uuid>,
+) -> Result<Service, ApiError> {
+    let Some(id) = model else {
+        return Ok(Service {
+            kind: ProviderKind::OpenaiCompatible,
+            base_url: DIRECTOR_ADDRESS.to_owned().into(),
+            key: None,
+            model: DIRECTOR_MODEL.to_owned().into(),
+            no_retention: true,
+        });
+    };
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT service_id, model FROM service_models WHERE id = ? AND purpose = 'decisions'",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    let (service, model) = found.ok_or(ApiError(ErrorCode::NotFound))?;
+    load(db, secret, service, model).await
+}
+
+pub(super) struct Chosen {
+    pub service_id: Uuid,
+    pub service: Service,
+    pub picture_setup: Option<PictureSetup>,
+}
+
 /// Everything needed to call the service behind an offered model, if it is
-/// still the one the user agreed to.
+/// still the one the user agreed to and takes this kind of request.
 pub(super) async fn for_model(
     db: &SqlitePool,
     secret: &ServerSecret,
     model: Uuid,
     agreed: Uuid,
-) -> Result<(Uuid, Service), ApiError> {
-    let found: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT service_id, model FROM service_models WHERE id = ? AND enabled = 1")
-            .bind(model)
-            .fetch_optional(db)
-            .await?;
-    let (id, model) = found.ok_or(ApiError(ErrorCode::NotFound))?;
-    let service = load(db, secret, id, model).await?;
+    purpose: ModelPurpose,
+) -> Result<Chosen, ApiError> {
+    let found: Option<(Uuid, String, Option<Json<PictureSetup>>)> = sqlx::query_as(
+        "SELECT service_id, model, picture_setup FROM service_models \
+         WHERE id = ? AND purpose = ? AND enabled = 1",
+    )
+    .bind(model)
+    .bind(Purpose(purpose).name())
+    .fetch_optional(db)
+    .await?;
+    let (service_id, model, setup) = found.ok_or(ApiError(ErrorCode::NotFound))?;
+    let service = load(db, secret, service_id, model).await?;
     let url = stored(service.base_url.expose())?;
-    if reader(secret, id, service.kind, &url) != agreed {
+    if reader(secret, service_id, service.kind, &url) != agreed {
         return Err(ApiError(ErrorCode::Conflict));
     }
-    Ok((id, service))
+    if !service.kind.serves(purpose) {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    Ok(Chosen {
+        service_id,
+        service,
+        picture_setup: setup.map(|setup| setup.0),
+    })
 }
 
 pub(super) async fn load(
@@ -397,6 +493,8 @@ fn kind_name(kind: ProviderKind) -> &'static str {
         ProviderKind::OpenaiCompatible => "openai_compatible",
         ProviderKind::Anthropic => "anthropic",
         ProviderKind::Gemini => "gemini",
+        ProviderKind::Automatic1111 => "automatic1111",
+        ProviderKind::Comfyui => "comfyui",
     }
 }
 
@@ -405,6 +503,8 @@ fn kind_from(name: &str) -> Result<ProviderKind, ApiError> {
         "openai_compatible" => Ok(ProviderKind::OpenaiCompatible),
         "anthropic" => Ok(ProviderKind::Anthropic),
         "gemini" => Ok(ProviderKind::Gemini),
+        "automatic1111" => Ok(ProviderKind::Automatic1111),
+        "comfyui" => Ok(ProviderKind::Comfyui),
         _ => Err(ApiError(ErrorCode::Internal)),
     }
 }
@@ -482,6 +582,7 @@ mod tests {
                 params: &ChatParams::default(),
                 tools: &[],
                 repeats: 0,
+                choices: &[],
             };
             let call = chat_call(&service, &chat, Caller::Server);
             let body: serde_json::Value =

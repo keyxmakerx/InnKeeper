@@ -6,6 +6,8 @@ import Play from "../chat/Play.svelte";
 import Stories from "../chat/Stories.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
+import Collection from "../characters/collection/Collection.svelte";
+import Write from "../characters/story/Write.svelte";
 import Examples from "./Examples.svelte";
 
 /** What every screen gets. It is on the page only while the vault is open. */
@@ -31,6 +33,8 @@ interface Screens {
   play?: Component<Inside & { story: string }>;
   /** The page where a story is written. */
   write?: Component<Inside & { story: string }>;
+  /** Every character, lorebook and scene of the person's own. */
+  collection?: Component<Inside>;
   /** The person's own AI services. */
   services?: Component<Inside>;
 }
@@ -40,5 +44,7 @@ export const screens: Screens = {
   examples: Examples,
   begin: Begin,
   play: Play,
+  write: Write,
+  collection: Collection,
   services: Services,
 };

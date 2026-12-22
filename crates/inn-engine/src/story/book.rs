@@ -95,7 +95,8 @@ pub(super) fn read_book(
     ImportedBook { book, pieces }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ExportedBook {
     pub lorebook: Lorebook,
     /// Sections that only InnKeeper will find in the file. The screen says so.

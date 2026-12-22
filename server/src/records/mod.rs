@@ -19,8 +19,8 @@ use axum::{
     routing::{get, post, put},
 };
 use inn_protocol::{
-    ErrorCode, PictureId, PicturePage, PictureQuery, RecordBatch, RecordPage, RecordQuery,
-    SEALED_FORMAT, SEALED_OVERHEAD,
+    ErrorCode, KeepPictures, PictureId, PicturePage, PictureQuery, RecordBatch, RecordPage,
+    RecordQuery, SEALED_FORMAT, SEALED_OVERHEAD,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -36,6 +36,7 @@ const MAX_PICTURE: usize = SEALED_OVERHEAD + (16 << 20);
 const MAX_BATCH_BODY: usize = 8 << 20;
 const MAX_BATCH_WRITES: usize = 200;
 const MAX_PAGE: u32 = 500;
+const MAX_KEPT: usize = 1000;
 
 /// Names the picture, and the record it belongs to.
 const PICTURE: &str = "x-picture-id";
@@ -57,6 +58,7 @@ pub fn api() -> Router<AppState> {
         .route("/blobs/list", post(list_blobs))
         .route("/blobs/get", post(get_blob))
         .route("/blobs/delete", post(delete_blob))
+        .route("/blobs/keep", post(keep_blobs))
 }
 
 /// Every handler gets its store this way, so none can forget who is asking.
@@ -149,6 +151,17 @@ async fn delete_blob(
     Input(picture): Input<PictureId>,
 ) -> Result<StatusCode, ApiError> {
     store.delete_blob(picture.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn keep_blobs(
+    store: Store,
+    Input(pictures): Input<KeepPictures>,
+) -> Result<StatusCode, ApiError> {
+    if pictures.keep.len() > MAX_KEPT {
+        return Err(ApiError(ErrorCode::TooLarge));
+    }
+    store.keep_blobs(&pictures).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

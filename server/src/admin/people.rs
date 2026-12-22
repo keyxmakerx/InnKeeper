@@ -77,24 +77,28 @@ async fn list_users(
     State(state): State<AppState>,
     _: CurrentAdmin,
 ) -> Result<Json<Vec<UserInfo>>, ApiError> {
-    let rows: Vec<(Uuid, String, i64, bool, bool)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, i64, bool, bool, bool, bool)> = sqlx::query_as(
         "SELECT id, email, created_at, disabled,
-                EXISTS (SELECT 1 FROM authenticators WHERE user_id = users.id)
+                EXISTS (SELECT 1 FROM authenticators WHERE user_id = users.id),
+                EXISTS (SELECT 1 FROM share_stopped WHERE user_id = users.id),
+                EXISTS (SELECT 1 FROM library_stopped WHERE user_id = users.id)
          FROM users ORDER BY created_at DESC, id",
     )
     .fetch_all(&state.db)
     .await?;
-    let users = rows
-        .into_iter()
-        .map(|(id, email, created_at, off, authenticator)| UserInfo {
+    let users = rows.into_iter().map(|row| {
+        let (id, email, created_at, off, authenticator, stopped_sharing, stopped_publishing) = row;
+        UserInfo {
             id,
             email: email.into(),
             created_at,
             off,
             authenticator,
-        })
-        .collect();
-    Ok(Json(users))
+            stopped_sharing,
+            stopped_publishing,
+        }
+    });
+    Ok(Json(users.collect()))
 }
 
 async fn switch_user(
@@ -127,7 +131,8 @@ async fn switch_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes everything the user has stored with it. Nobody can bring it back.
+/// Takes everything the user has stored with it. Only a backup of
+/// the server from before still holds it, locked.
 async fn remove_user(
     State(state): State<AppState>,
     admin: ConfirmedAdmin,

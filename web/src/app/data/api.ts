@@ -1,6 +1,7 @@
 import type { Collection } from "../../protocol/Collection";
 import type { ErrorBody } from "../../protocol/ErrorBody";
 import type { ErrorCode } from "../../protocol/ErrorCode";
+import type { KeepPictures } from "../../protocol/KeepPictures";
 import type { PictureId } from "../../protocol/PictureId";
 import type { PicturePage } from "../../protocol/PicturePage";
 import type { PictureQuery } from "../../protocol/PictureQuery";
@@ -61,6 +62,10 @@ export class RecordApi {
 
   async deletePicture(id: string): Promise<void> {
     await this.call("/api/blobs/delete", post({ id } satisfies PictureId));
+  }
+
+  async keepPictures(pictures: KeepPictures): Promise<void> {
+    await this.call("/api/blobs/keep", post(pictures));
   }
 
   private async call(path: string, init: RequestInit = {}): Promise<Response> {

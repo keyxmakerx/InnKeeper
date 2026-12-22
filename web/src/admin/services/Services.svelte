@@ -11,7 +11,8 @@
   import { Sending } from "../form.svelte";
   import Rows from "../Rows.svelte";
   import { words } from "../words";
-  import { KINDS } from "./kinds";
+  import Director from "./Director.svelte";
+  import { GOOGLE_READS, KINDS } from "./kinds";
   import ModelForm from "./ModelForm.svelte";
   import ServiceForm from "./ServiceForm.svelte";
 
@@ -94,6 +95,7 @@
         <p class="quiet">
           {base_url}<br />{KINDS[kind]}, {service.has_key ? "with a key" : "without a key"}
         </p>
+        {#if kind === "gemini"}<p class="quiet">{GOOGLE_READS}</p>{/if}
       </div>
       <div class="buttons">
         <Button
@@ -141,6 +143,8 @@
     <p>Opening…</p>
   {/if}
 {/each}
+
+{#if services}<Director {services} changed={load} />{/if}
 
 {#if doing?.form === "service"}
   <ServiceForm service={doing.service} onclose={done} saved={savedService} />

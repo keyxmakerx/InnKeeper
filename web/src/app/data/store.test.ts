@@ -509,6 +509,33 @@ test("pictures travel encrypted and go when their record goes", async () => {
   await expect(phone.data.loadPicture(second)).rejects.toMatchObject({ code: "not_found" });
 });
 
+test("pictures left behind can be cleaned up, but not ones on their way", async () => {
+  const draft = { collection: "message" as const, parent: null };
+  const id = await phone.data.save({ ...draft, content: "with a picture" });
+  const picture = (device: Device) => device.data.savePicture(id, new Uint8Array(10));
+  const there = async (picture: string) =>
+    phone.data.loadPicture(picture).then(
+      () => true,
+      () => false,
+    );
+  const [before, after] = [await picture(phone), await picture(phone)];
+  await phone.data.save({ ...draft, id, content: "with another" });
+  await phone.data.sync();
+  await laptop.data.sync();
+  // The laptop has uploaded one, and not yet saved the message with it.
+  const onItsWay = await picture(laptop);
+
+  await phone.data.keepPictures(id, [after]);
+  expect(await Promise.all([before, after, onItsWay].map(there))).toEqual([false, true, true]);
+
+  await laptop.data.save({ ...draft, id, content: "deleted for good" });
+  await laptop.data.keepPictures(id, []);
+  expect(await Promise.all([after, onItsWay].map(there))).toEqual([false, false]);
+
+  await phone.data.save({ ...draft, id, content: "at the same time" });
+  await expect(phone.data.keepPictures(id, [])).rejects.toMatchObject({ code: "conflict" });
+});
+
 test("a picture needs a record that still exists", async () => {
   const unsaved = phone.data.savePicture(crypto.randomUUID(), new Uint8Array(10));
   await expect(unsaved).rejects.toMatchObject({ code: "not_found" });
@@ -623,6 +650,29 @@ test("a record stays where it is unless it is moved", async () => {
   await bothSync();
   expect(await laptop.data.list("message", one)).toEqual([]);
   expect((await laptop.data.list("message", two)).map(content)).toEqual(["c"]);
+});
+
+test("a connection that returns while a try is failing is used at once", async () => {
+  await phone.data.save({ collection: "chat", content: "x" });
+  let fail = () => {};
+  const failing = new Promise<never>((_, reject) => {
+    fail = () => reject(new TypeError("no network"));
+  });
+  let began = () => {};
+  const waiting = new Promise<void>((resolve) => (began = resolve));
+  phone.network = () => {
+    began();
+    return failing;
+  };
+  const first = phone.data.sync();
+  await waiting;
+  // The page asks again when the browser says that it is online.
+  phone.network = (send) => send();
+  const second = phone.data.sync();
+  fail();
+  await Promise.all([first, second]);
+  expect(await phone.data.unsent()).toBe(0);
+  expect(phone.data.problem).toBeNull();
 });
 
 test("waiting offline does not pile up copies of a change", async () => {

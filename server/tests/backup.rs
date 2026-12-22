@@ -290,6 +290,8 @@ async fn every_table_is_either_kept_or_forgotten() {
         "notices",
         "passkeys",
         "passwords",
+        "picture_allowances",
+        "picture_usage",
         "records",
         "service_models",
         "services",

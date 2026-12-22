@@ -12,8 +12,8 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{Inn, ORIGIN, USER_STORAGE, inn};
 use http_body_util::BodyExt;
 use inn_protocol::{
-    Collection, ErrorBody, ErrorCode, PictureId, PictureInfo, PicturePage, PictureQuery,
-    RecordBatch, RecordPage, RecordQuery, RecordWrite, SEALED_OVERHEAD,
+    Collection, ErrorBody, ErrorCode, KeepPictures, PictureId, PictureInfo, PicturePage,
+    PictureQuery, RecordBatch, RecordPage, RecordQuery, RecordWrite, SEALED_OVERHEAD,
 };
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -157,6 +157,7 @@ async fn nothing_works_without_signing_in() {
         ("POST", "/api/blobs/list"),
         ("POST", "/api/blobs/get"),
         ("POST", "/api/blobs/delete"),
+        ("POST", "/api/blobs/keep"),
     ] {
         let response = send(&inn.app, method, path, sealed(1)).await;
         assert_eq!(
@@ -380,6 +381,54 @@ async fn pictures_are_listed_for_their_owner_only() {
     assert_eq!(all.next, None);
     assert_eq!(list(&app, Some(ids[1])).await.pictures, [info(ids[2])]);
     assert_eq!(list(&other, None).await.pictures, []);
+}
+
+#[tokio::test]
+async fn unused_pictures_go_but_not_ones_about_to_be_used() {
+    let (_inn, one, two) = two_users().await;
+    let [record, other, old, kept, elsewhere, new] = [(); 6].map(|()| Uuid::new_v4());
+    let keep = async |app, record, version, keep: Vec<Uuid>| {
+        let body = KeepPictures {
+            record,
+            version,
+            keep,
+        };
+        let body = serde_json::to_vec(&body).unwrap();
+        send(app, "POST", "/api/blobs/keep", body).await.status()
+    };
+    let left = async |app| {
+        let mut left = Vec::new();
+        for id in [old, kept, elsewhere, new] {
+            if picture(app, "GET", id, id, vec![]).await.status() == 200 {
+                left.push(id);
+            }
+        }
+        left
+    };
+    for app in [&one, &two] {
+        let writes = vec![write(record, 0, 1), write(other, 0, 2)];
+        batch(app, writes).await.unwrap();
+        for (id, record) in [(old, record), (kept, record), (elsewhere, other)] {
+            let put = picture(app, "PUT", id, record, sealed(1)).await;
+            assert_eq!(put.status(), 204);
+        }
+    }
+    let all = [old, kept, elsewhere];
+    assert_eq!(keep(&one, record, 1, vec![]).await, 204);
+    assert_eq!(left(&one).await, all, "the record may be about to use them");
+
+    batch(&one, vec![write(record, 1, 2)]).await.unwrap();
+    picture(&one, "PUT", new, record, sealed(1)).await;
+    assert_eq!(keep(&one, record, 1, vec![]).await, 409, "not the newest");
+    assert_eq!(keep(&one, Uuid::new_v4(), 1, vec![]).await, 404);
+    assert_eq!(keep(&one, record, 2, vec![kept; 1001]).await, 413);
+    assert_eq!(left(&one).await, [old, kept, elsewhere, new]);
+
+    for _ in 0..2 {
+        assert_eq!(keep(&one, record, 2, vec![kept]).await, 204);
+        assert_eq!(left(&one).await, [kept, elsewhere, new]);
+    }
+    assert_eq!(left(&two).await, all, "nobody else's");
 }
 
 #[tokio::test]

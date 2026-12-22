@@ -136,6 +136,24 @@ test("nothing is left once the store has closed", async () => {
   expect(models.default).toBeNull();
 });
 
+test("a model that only directs scenes is not offered for writing", async () => {
+  const mine = service(S1, "Attic", ["tiny", "small"]);
+  mine.models[0]!.purpose = "decisions";
+  const models = new Models(memory().records);
+  await settled();
+  models.put(mine);
+  expect(models.choices.map(({ ref }) => ref.model)).toEqual(["small"]);
+  expect(models.default?.model).toBe("small");
+  const [tiny] = models.deciders;
+  expect(tiny && models.find(tiny.ref)?.name).toBe("tiny");
+  // The model of all replies, until its purpose was changed.
+  models.setDefault(models.choices[0]!.ref);
+  models.put({ ...mine, models: mine.models.map((m) => ({ ...m, purpose: "decisions" })) });
+  flushSync();
+  expect(models.default).toBeNull();
+  models.close();
+});
+
 test("two devices that each chose a default end up with the same one", async () => {
   const choice = (model: string) => ({ about: "ai", default_model: { service: { own: S1 }, model } });
   const { records, all } = memory(
@@ -175,5 +193,35 @@ test("a roleplay is asked again once a service has another address", async () =>
   const { target } = models.find(models.default!)!;
   const reply = stream(target, { messages: [], params: {} }, agreed);
   await expect(reply.next()).rejects.toEqual(new AiError("not_agreed"));
+  models.close();
+});
+
+test("what is set for a model follows its service, and goes with it", async () => {
+  const { records, all } = memory();
+  const models = new Models(records);
+  await settled();
+  const ref = (own: string, model = "small") => ({ service: { own }, model });
+  models.put(service(S1, "Attic", ["small", "large"]));
+  models.tune(ref(S1), { temperature: 0.5 });
+  models.tune(ref(S1), { temperature: 0.7, stop: ["\nSam:"] });
+  models.tune(ref(S1, "large"), { top_k: 5 });
+  models.tune(ref(S1, "large"), {});
+  await settled();
+  // As read again from what is saved.
+  const again = new Models(records);
+  await settled();
+  expect(again.tuningOf(ref(S1))).toEqual({ temperature: 0.7, stop: ["\nSam:"] });
+  expect(again.tuningOf(ref(S1, "large"))).toBeNull();
+  expect(again.default).toEqual(ref(S1));
+  again.close();
+
+  models.move(S1, { ...service(S2, "Attic"), base_url: "http://localhost:2/v1" });
+  await settled();
+  expect(models.tuningOf(ref(S1))).toBeNull();
+  expect(models.tuningOf(ref(S2))).toMatchObject({ temperature: 0.7 });
+  models.remove(S2);
+  await settled();
+  const kept = [...all.values()].filter(({ collection }) => collection === "settings");
+  expect(kept).toMatchObject([{ content: { about: "ai", tuned: [] } }]);
   models.close();
 });

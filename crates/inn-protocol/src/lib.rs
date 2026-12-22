@@ -5,13 +5,17 @@
 
 mod accounts;
 mod admin_accounts;
+mod admin_director;
 mod admin_people;
+mod admin_reports;
 mod admin_services;
+mod decide;
 mod email;
 mod error;
 mod ledger;
 mod library;
 mod passkeys;
+mod pictures;
 mod private;
 mod records;
 mod relay;
@@ -25,13 +29,17 @@ mod tuning;
 
 pub use accounts::*;
 pub use admin_accounts::*;
+pub use admin_director::*;
 pub use admin_people::*;
+pub use admin_reports::*;
 pub use admin_services::*;
+pub use decide::*;
 pub use email::*;
 pub use error::*;
 pub use ledger::*;
 pub use library::*;
 pub use passkeys::*;
+pub use pictures::*;
 pub use private::*;
 pub use records::*;
 pub use relay::*;

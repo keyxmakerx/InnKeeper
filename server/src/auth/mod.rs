@@ -245,7 +245,8 @@ pub(crate) async fn remove_user(db: &mut SqliteConnection, user: Uuid) -> Result
     }
 }
 
-/// A person's own account, for good. Nobody can bring it back.
+/// A person's own account, for good. Only a backup of the server from before
+/// still holds it, locked.
 ///
 /// Refused as a conflict for 30 days after an emailed reset, as long as the
 /// copies from before it are kept. Otherwise whoever controls the mailbox could
