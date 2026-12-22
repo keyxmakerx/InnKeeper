@@ -225,7 +225,7 @@ the app. The difference is who calls it:
 
 | AI | Offered by you | Added by a user |
 |---|---|---|
-| OpenAI, Anthropic, Gemini, OpenRouter, xAI | Works everywhere | Works everywhere, also on phones |
+| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli AI, Infermatic | Works everywhere | Works everywhere, also on phones |
 | A program on the server, such as Ollama | Works everywhere, also on phones | See the last row |
 | A program on the user's own computer | No | Works on that computer only, not on their phone |
 | Another machine at home, with plain http | Works everywhere, also on phones | No, browsers refuse it |

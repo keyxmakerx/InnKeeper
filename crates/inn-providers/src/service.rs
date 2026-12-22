@@ -1,6 +1,7 @@
 use base64::{Engine, prelude::BASE64_STANDARD};
 use inn_protocol::{Private, ProviderKind};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 /// Where to send a request, and as whom. An address, a key and even a model
 /// name say something about their owner, so none of them print.
@@ -14,8 +15,8 @@ pub struct Service {
     pub key: Option<Private<String>>,
     pub model: Private<String>,
     /// Use only endpoints that promise to keep nothing, where the service
-    /// offers that choice (OpenRouter). It makes some models unavailable. The
-    /// relay always sets it.
+    /// offers that choice (OpenRouter, RedPill, NanoGPT). It makes some models
+    /// unavailable. The relay always sets it.
     pub no_retention: bool,
 }
 
@@ -81,6 +82,28 @@ impl Service {
             .into_iter()
             .map(|(name, value)| (name, Private::new(value)))
             .collect()
+    }
+
+    /// What a chat says about who may answer it, for the services that pass
+    /// text on to others. A service that has nobody who fits refuses, and nothing
+    /// may ask it again without this.
+    pub(crate) fn routing(&self) -> Option<Value> {
+        let keep_nothing = self.no_retention;
+        if self.is_at("openrouter.ai") {
+            keep_nothing.then(|| json!({ "zdr": true, "data_collection": "deny" }))
+        } else if self.is_at("redpill.ai") {
+            // Its protected hardware says nothing about what is kept, so it takes both.
+            Some(if keep_nothing {
+                json!({ "aci_verified": true, "zdr": true })
+            } else {
+                json!({ "aci_verified": true })
+            })
+        } else if self.is_at("nano-gpt.com") {
+            // Naming companies, or `data_collection` alone, would cost extra or fail.
+            keep_nothing.then(|| json!({ "zdr": true }))
+        } else {
+            None
+        }
     }
 
     /// Whether the address is this host or a name below it.

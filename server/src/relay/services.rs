@@ -558,7 +558,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn openrouter_is_always_told_to_keep_nothing() {
+    async fn global_services_are_always_told_to_keep_nothing() {
         let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
         sqlx::migrate!().run(&db).await.unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -566,9 +566,11 @@ mod tests {
         for base_url in [
             "https://openrouter.ai/api/v1",
             "https://openrouter.ai./api/v1",
+            "https://api.redpill.ai/v1",
+            "https://api.nano-gpt.com/api/v1",
         ] {
             let settings = ServiceSettings {
-                name: "OpenRouter".into(),
+                name: "Router".into(),
                 kind: ProviderKind::OpenaiCompatible,
                 base_url: base_url.into(),
             };
@@ -588,7 +590,12 @@ mod tests {
             let body: serde_json::Value =
                 serde_json::from_str(call.body.unwrap().expose()).unwrap();
             assert_eq!(body["provider"]["zdr"], true, "{base_url}");
-            assert_eq!(body["provider"]["data_collection"], "deny");
+            let (deny, verified) = (
+                base_url.contains("openrouter"),
+                base_url.contains("redpill"),
+            );
+            assert_eq!(body["provider"]["data_collection"] == "deny", deny);
+            assert_eq!(body["provider"]["aci_verified"] == true, verified);
         }
     }
 

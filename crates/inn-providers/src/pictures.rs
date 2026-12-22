@@ -232,6 +232,9 @@ fn openai(service: &Service, setup: &PictureSetup, words: Words) -> Value {
     } else {
         let (width, height) = size(setup.side, words.shape);
         body["size"] = format!("{width}x{height}").into();
+        if let Some(routing) = service.routing() {
+            body["provider"] = routing;
+        }
     }
     if let Some(seed) = words.seed {
         body["seed"] = seed.into();
@@ -522,7 +525,14 @@ mod tests {
             })
         );
 
+        let (_, body) = sent(OpenaiCompatible, "https://api.redpill.ai/v1", &wish);
+        assert_eq!(
+            body["provider"],
+            json!({ "aci_verified": true, "zdr": true })
+        );
+
         let (_, body) = sent(OpenaiCompatible, "http://localhost:1234/v1", &wish);
+        assert_eq!(body.get("provider"), None);
         assert_eq!(
             (&body["size"], &body["seed"]),
             (&json!("832x1216"), &json!(7))

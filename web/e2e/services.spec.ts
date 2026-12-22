@@ -53,6 +53,27 @@ test("an own service is kept, and our server never gets its key or address", asy
   expect(ours.join()).not.toMatch(/walrus|127\.0\.0\.1:9/);
 });
 
+test("a service with a monthly price says what it promises, and is asked to keep nothing", async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  await page.route("https://api.redpill.ai/**", async (route) => {
+    asked.push(route.request().url());
+    const data = [{ id: "a/tale", name: "Tale", output_modalities: ["text"] }];
+    await route.fulfill({ json: { data }, headers: { "access-control-allow-origin": "*" } });
+  });
+  await join(page);
+  await open(page);
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("RedPill");
+  await expect(page.getByText("RedPill says it stores no text")).toBeVisible();
+  await expect(page.getByLabel("Only use companies that do not keep the text")).toBeChecked();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByRole("checkbox", { name: "Tale" })).toBeVisible();
+  expect(asked).toEqual(["https://api.redpill.ai/v1/models?tee=true&zdr=true"]);
+});
+
 test("locking in another tab takes services and a half-typed key away", async ({ page, context }) => {
   await join(page);
   await open(page);

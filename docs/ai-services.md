@@ -14,6 +14,12 @@ documentation and are not recordings.
 | Anthropic | [Streaming](https://platform.claude.com/docs/en/api/messages-streaming), [stop reasons](https://platform.claude.com/docs/en/api/handling-stop-reasons.md) |
 | Gemini | [Generate content](https://ai.google.dev/api/generate-content), [errors](https://aistudio.google.com/docs/api-errors?generate-content=true), [tools](https://ai.google.dev/gemini-api/docs/generate-content/function-calling.md.txt), [signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures) |
 
+| RedPill | [Chat](https://docs.redpill.ai/api-reference/chat/create-a-chat-completion.md), [keeping nothing](https://docs.redpill.ai/guides/zero-data-retention.md), [protected hardware](https://docs.redpill.ai/confidential-ai/trust-boundary) |
+| NanoGPT | [Overview](https://docs.nano-gpt.com/introduction), [choosing companies](https://docs.nano-gpt.com/api-reference/miscellaneous/provider-selection), [models](https://docs.nano-gpt.com/api-reference/endpoint/models) |
+| Featherless | [Overview](https://featherless.ai/docs/api-overview-and-common-options), [models](https://featherless.ai/docs/api-reference-models) |
+| Arli AI | [Overview](https://www.arliai.com/docs/api) |
+| Infermatic | [Overview](https://ui.infermatic.ai/docs) |
+
 ## Choices that are easy to undo by accident
 
 - **Settings are left out for models that do not use them.**
@@ -47,6 +53,36 @@ headers. Checked on 21 December 2026 without an account. At OpenAI, OpenRouter
 and xAI we also checked that the page may read the answer to a wrong key. Local
 programs have to be told the address of this site first, such as with
 `OLLAMA_ORIGINS`.
+
+RedPill, NanoGPT (at `api.nano-gpt.com`), Featherless, Arli AI and Infermatic do the
+same, checked on 22 December 2026 for the chat and the list of models. The page may
+read their answer to a wrong key too. The lists of RedPill and NanoGPT are public,
+so there a wrong key shows only with the first message.
+
+Each address in the page's policy is also a place that injected code could send
+stories to. So only hosts that serve nothing but an API go in. `nano-gpt.com` is a
+whole website, and a browser ignores the path in a policy after a redirect.
+
+## Services with a monthly price
+
+RedPill, NanoGPT, Featherless, Arli AI and Infermatic. Their pages were read on
+22 December 2026, and nobody had a key. What the screens say about storing is what
+each says about itself, and names who says it.
+
+- **RedPill** says that everything at its address runs in protected hardware and that
+  its gateway stores no text ([privacy](https://redpill.ai/privacy)). It gives out signed
+  proof, which we do not check, so no screen may call it proven. Hardware says nothing
+  about what is kept, so `aci_verified` and `zdr` go out together. Without a model that
+  fits, RedPill answers 404 or 503. Nothing asks again without them.
+- **NanoGPT** passes text on to other companies and calls `zdr` "best effort"
+  ([privacy guide](https://nano-gpt.com/privacy-guide)). Any choice of company, such as
+  `only`, is billed beside the monthly plan. `zdr` is not among those, but nobody has seen
+  a bill. The list we ask for has only what the plan covers. Its terms forbid sexual
+  content with Anthropic models.
+- **Featherless** and **Infermatic** sell their personal plans for one person, so `/admin`
+  does not suggest them. Featherless has tens of thousands of models, and we ask only for
+  what the key's plan can use, at most 1,000.
+- **Arli AI** and Infermatic have no switch in the request.
 
 ## A user's own services
 
@@ -259,6 +295,8 @@ over https that opens a socket to a program on the same computer was not tried.
 |---|---|
 | OpenAI, Gemini | `store: false`, always |
 | OpenRouter | `provider.zdr: true` and `data_collection: "deny"`. Always for global services. Users can turn it off for their own, because it hides some models |
+| RedPill | `provider.aci_verified: true`, always. `provider.zdr: true` always for global services, and unless turned off for a person's own |
+| NanoGPT | `provider.zdr: true`, in the same way |
 | Others | No such switch in the request. What they keep is set by the account |
 
 Gemini has a second difference, which no switch covers. With a free key,

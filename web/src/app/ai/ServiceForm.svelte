@@ -10,7 +10,16 @@
   import { listOwnModels, type ModelInfo } from "./own";
   import { AiError, explain, LOCAL_HELP } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
-  import { GOOGLE_READS, isLocal, isOurs, originOf, PRESETS, tidyAddress } from "./service";
+  import {
+    GOOGLE_READS,
+    isLocal,
+    isOurs,
+    KEEPS_NOTHING,
+    originOf,
+    PRESETS,
+    SAYS,
+    tidyAddress,
+  } from "./service";
 
   type Props = {
     /** The service to change. Leave out to add one. */
@@ -171,11 +180,12 @@
       it.
     </Notice>
   {/if}
-  {#if origin === "https://openrouter.ai"}
+  {#if origin && SAYS[origin]}<Notice>{SAYS[origin]}</Notice>{/if}
+  {#if origin && KEEPS_NOTHING[origin]}
     <Switch
       look="box"
       label="Only use companies that do not keep the text"
-      hint="Hides some models. OpenRouter's own account settings count as well."
+      hint={KEEPS_NOTHING[origin]}
       bind:checked={noRetention}
     />
   {/if}

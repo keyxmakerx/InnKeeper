@@ -66,12 +66,9 @@ pub fn decide_call(
             _ => State::Text(state),
         },
         questions: Questions(questions),
-        provider: service.is_at("openrouter.ai").then(|| {
-            if service.no_retention {
-                json!({ "data_collection": "deny", "zdr": true })
-            } else {
-                json!({ "data_collection": "deny" })
-            }
+        provider: service.routing().or_else(|| {
+            let openrouter = service.is_at("openrouter.ai");
+            openrouter.then(|| json!({ "data_collection": "deny" }))
         }),
     };
     let mut headers = service.headers(caller);
@@ -232,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn openrouter_is_asked_to_keep_nothing() {
+    fn services_that_pass_text_on_are_asked_to_keep_nothing() {
         let router = service(
             ProviderKind::OpenaiCompatible,
             "https://openrouter.ai/api/v1",
@@ -243,6 +240,17 @@ mod tests {
         assert_eq!(
             body["provider"],
             json!({ "data_collection": "deny", "zdr": true })
+        );
+        let redpill = service(
+            ProviderKind::OpenaiCompatible,
+            "https://api.redpill.ai/v1",
+            "a/b",
+        );
+        let call = decide_call(&redpill, "Ash waits.", &questions(), Caller::Browser);
+        let body: Value = serde_json::from_str(call.body.unwrap().expose()).unwrap();
+        assert_eq!(
+            body["provider"],
+            json!({ "aci_verified": true, "zdr": true })
         );
     }
 

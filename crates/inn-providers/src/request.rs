@@ -111,8 +111,8 @@ fn openai(service: &Service, chat: &Chat) -> Value {
     if openai {
         body["store"] = json!(false);
     }
-    if openrouter && service.no_retention {
-        body["provider"] = json!({ "zdr": true, "data_collection": "deny" });
+    if let Some(routing) = service.routing() {
+        body["provider"] = routing;
     }
     if let Some(limit) = params.max_tokens {
         // OpenAI's newer models refuse the old name. Most others know only it.
@@ -840,6 +840,28 @@ mod tests {
             Caller::Browser,
         ));
         assert_eq!(sent.get("provider"), None);
+
+        for (url, on, off) in [
+            (
+                "https://api.redpill.ai/v1",
+                json!({ "aci_verified": true, "zdr": true }),
+                json!({ "aci_verified": true }),
+            ),
+            (
+                "https://api.nano-gpt.com/api/v1",
+                json!({ "zdr": true }),
+                Value::Null,
+            ),
+        ] {
+            for caller in [Caller::Server, Caller::Browser] {
+                let mut service = service(ProviderKind::OpenaiCompatible, url, "a/b");
+                let sent = body(&chat_call(&service, &scene(), &params(), &[], caller));
+                assert_eq!(sent["provider"], on, "{url}");
+                service.no_retention = false;
+                let sent = body(&chat_call(&service, &scene(), &params(), &[], caller));
+                assert_eq!(sent["provider"], off, "{url}");
+            }
+        }
 
         let gemini = service(ProviderKind::Gemini, GOOGLE, "gemini-3.8-flash");
         let sent = body(&chat_call(

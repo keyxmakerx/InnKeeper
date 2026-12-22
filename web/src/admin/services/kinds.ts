@@ -38,6 +38,33 @@ export const PRESETS = [
       "InnKeeper asks it to use only companies that keep nothing. Your OpenRouter privacy settings decide too: turn off “Safety Retention” there.",
   },
   {
+    value: "redpill",
+    label: "RedPill",
+    name: "RedPill",
+    kind: "openai_compatible",
+    base_url: "https://api.redpill.ai/v1",
+    about:
+      "RedPill says it stores no text and that its models run in protected hardware. InnKeeper asks for that, and for companies that keep nothing, with every message. It does not check RedPill's proof. The monthly plans are for personal accounts.",
+  },
+  {
+    value: "nanogpt",
+    label: "NanoGPT",
+    name: "NanoGPT",
+    kind: "openai_compatible",
+    base_url: "https://api.nano-gpt.com/api/v1",
+    about:
+      "NanoGPT says it stores no text unless you turn that on there. It passes the text on to other companies. InnKeeper asks it to use only those that say they keep nothing, which NanoGPT cannot check. Its monthly plan is for personal use.",
+  },
+  {
+    value: "arliai",
+    label: "Arli AI",
+    name: "Arli AI",
+    kind: "openai_compatible",
+    base_url: "https://api.arliai.com/v1",
+    about:
+      "Arli AI says it does not log or store what people write. Its smaller plans answer one person at a time.",
+  },
+  {
     value: "anthropic",
     label: "Anthropic (Claude)",
     name: "Anthropic",

@@ -8,7 +8,7 @@ import type { ProviderKind } from "../../protocol/ProviderKind";
 import { initSync } from "../../wasm/inn_wasm";
 import { FakeComfy, WORKFLOW } from "./comfy.fake";
 import { readWorkflow } from "./own";
-import { isOurs } from "./service";
+import { isOurs, KEEPS_NOTHING, originOf, PRESETS, SAYS } from "./service";
 import {
   AiError,
   accepts,
@@ -552,6 +552,34 @@ test.each([
   const [url, options] = sent.mock.calls[0]!;
   expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
   expect(JSON.parse(String(options.body)).provider).toMatchObject({ zdr: true });
+});
+
+test("a service that finds nobody who keeps nothing is not asked again without that", async () => {
+  const refusal = { error: { message: "No providers are available.", type: "not_found_error" } };
+  const sent = vi.fn(
+    async (_url: string, _options: RequestInit) =>
+      new Response(JSON.stringify(refusal), { status: 404 }),
+  );
+  vi.stubGlobal("fetch", sent);
+  const target = { own: own("https://api.redpill.ai/v1") };
+  expect(await problem(collect(ask(target)))).toEqual([
+    "service_failed",
+    "No providers are available.",
+  ]);
+  expect(sent).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(sent.mock.calls[0]![1].body));
+  expect(body.provider).toEqual({ aci_verified: true, zdr: true });
+});
+
+test("the page may contact every service it suggests", () => {
+  const policy = readFileSync("../server/src/security.rs", "utf8").split("#[cfg(test)]")[0]!;
+  for (const { base_url, local } of PRESETS) {
+    if (!local) expect(policy).toContain(originOf(base_url)!);
+  }
+  const suggested = new Set(PRESETS.map(({ base_url }) => originOf(base_url)));
+  for (const origin of Object.keys({ ...SAYS, ...KEEPS_NOTHING })) {
+    expect(suggested).toContain(origin);
+  }
 });
 
 test("InnKeeper's own address is not an AI service", async () => {
