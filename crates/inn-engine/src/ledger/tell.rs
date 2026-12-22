@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::page::{Key, LedgerPage, LedgerReader, PageLine};
 use super::request::line_name;
-use super::{Ledger, LedgerPerson};
+use super::{LONGEST_NAME, Ledger, LedgerPerson};
 use crate::map::whereabouts_told;
 use crate::memory::text::{Haystack, one_line};
 use crate::memory::{Limits, when_and_where};
@@ -15,7 +15,6 @@ use crate::stamp;
 
 /// The newest messages in which somebody who is away counts as spoken of.
 const JUST_NOW: usize = 3;
-const LONGEST_NAME: usize = 80;
 /// Without it, the narrator would tell everyone.
 const SECRET: &str = "nobody else knows";
 
@@ -168,9 +167,7 @@ impl Ledger {
                     let known = view.get(&key);
                     known.is_some_and(|known| known.now.to_string() == line.now)
                 });
-                let known: Vec<String> = known
-                    .map(|(other, _)| plain(&one_line(&other.name, LONGEST_NAME)))
-                    .collect();
+                let known: Vec<String> = known.map(|(other, _)| plain(&other.label())).collect();
                 if known.len() == others.len() {
                     None
                 } else if known.is_empty() {
@@ -190,7 +187,7 @@ impl Ledger {
                     }
                 }
             }
-            let told = page.told(&person.name, is_here(person), limits, notes);
+            let told = page.told(&person.label(), is_here(person), limits, notes);
             if let Some(line) = told {
                 limits.tokens -= (limits.count)(&line);
                 lines.push(line);

@@ -159,7 +159,9 @@ export class StoryLedger {
       const name = story.nameOf({ character: id });
       const adjusted = saved.adjusted.find((one) => one.piece === id)?.importance;
       const other_names = piece.name === name ? [] : [piece.name];
-      return [{ id, name, other_names, importance: adjusted ?? piece.importance }];
+      const by_player = saved.personas.some((one) => one.id === id && one.kind === "player");
+      const importance = adjusted ?? piece.importance;
+      return [{ id, name, other_names, importance, by_player }];
     });
   }
 

@@ -46,8 +46,12 @@ pub use request::{LedgerDue, LedgerRequest};
 
 use crate::map::LedgerMap;
 use crate::memory::text::{one_line, without_asides};
+use crate::players::plain_speaker;
 use crate::{Present, private_debug};
 use request::Pending;
+
+/// In characters, in a request and in a prompt.
+const LONGEST_NAME: usize = 80;
 
 /// A character or the persona, as they may be named to an AI.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -62,6 +66,20 @@ pub struct LedgerPerson {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub importance: Importance,
+    /// Another person plays them. Then what they write, and their name, can pose
+    /// as nobody else in a request.
+    #[serde(default)]
+    pub by_player: bool,
+}
+
+impl LedgerPerson {
+    /// How a request and a prompt call them.
+    pub(crate) fn label(&self) -> String {
+        match self.by_player {
+            true => one_line(&plain_speaker(&self.name), LONGEST_NAME),
+            false => one_line(&self.name, LONGEST_NAME),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

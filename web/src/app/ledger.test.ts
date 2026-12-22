@@ -14,8 +14,8 @@ beforeAll(() => {
 const id = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
 const [sam, ilse] = [id(1), id(2)];
 const people = [
-  { id: sam, name: "Sam" },
-  { id: ilse, name: "Ilse" },
+  { id: sam, name: "Sam", by_player: false },
+  { id: ilse, name: "Ilse", by_player: false },
 ];
 
 const saved = (n: number, more: object) =>

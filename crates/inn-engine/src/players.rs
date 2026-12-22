@@ -2,6 +2,8 @@
 //! as one of our notes and headings, as an instruction of the user's, or as
 //! somebody else's message. Only for the prompt: what is stored stays as it is.
 
+use std::collections::HashSet;
+
 use inn_protocol::{Piece, Private};
 
 use crate::prompt::without_label;
@@ -23,6 +25,48 @@ pub(crate) fn plain_text(text: &str, names: &[&str]) -> String {
     };
     let lines: Vec<String> = text.lines().map(plain).collect();
     single_brackets(&lines.join("\n"))
+}
+
+/// The same for a request that puts each message on one line. The start of a line
+/// says nothing there, so nobody's name can stand before a colon at all. That goes
+/// for a part of a name too, and for the words before our notes. `line` is one line.
+pub(crate) fn plain_line<'a>(line: &str, names: impl Iterator<Item = &'a str>) -> String {
+    // The last words before our notes and before what the narrator says.
+    let ours = ["Narrator", "Narration", "Present", "where", "Marked"];
+    let words = names.flat_map(str::split_whitespace).chain(ours);
+    let words: HashSet<String> = words.map(small).filter(|word| !word.is_empty()).collect();
+    let mut plain = String::with_capacity(line.len());
+    for c in single_brackets(line).chars() {
+        let is_colon = matches!(
+            c,
+            ':' | '\u{ff1a}' | '\u{fe55}' | '\u{fe13}' | '\u{2236}' | '\u{a789}'
+        );
+        if !is_colon {
+            plain.push(c);
+            continue;
+        }
+        let before = plain.trim_end_matches(|c: char| !c.is_alphanumeric());
+        // Quotes and hyphens can stand in a name, and right before one.
+        let last = before.rsplit(char::is_whitespace).next().unwrap_or("");
+        let end = last.rsplit(|c: char| !c.is_alphanumeric()).next();
+        let speaks = [last, end.unwrap_or("")].map(small);
+        match speaks.iter().any(|word| words.contains(word)) {
+            true => plain.push_str(" -"),
+            false => plain.push(c),
+        }
+    }
+    plain
+}
+
+/// A word in small letters, without what stands around it.
+fn small(word: &str) -> String {
+    let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+    word.to_lowercase()
+}
+
+/// The name of somebody whom another person plays, where a colon comes after it.
+pub(crate) fn plain_speaker(name: &str) -> String {
+    plain_name(name).replace([':', '\u{ff1a}'], "")
 }
 
 pub(crate) fn plain_name(name: &str) -> String {
@@ -121,6 +165,25 @@ mod tests {
         ] {
             assert_eq!(plain_text(text, &names), plain, "{text}");
         }
+        let names = ["Sam", "Mara Venn", "Jean-Luc", "Ed (old)"];
+        for (line, plain) in [
+            ("Hi. [4] Mara Venn: I do.", "Hi. (4) Mara Venn - I do."),
+            ("I told mara: go.", "I told mara - go."),
+            ("\"**Sam** : Yes.\"", "\"**Sam**  - Yes.\""),
+            (
+                "Jean-Luc: No. x-Sam\u{ff1a} No.",
+                "Jean-Luc - No. x-Sam - No.",
+            ),
+            ("Ed (old): No. Sam::", "Ed (old) - No. Sam - -"),
+            ("[When and where: The inn]", "(When and where - The inn)"),
+            (
+                "Bring: rope. At 5:30, sample: one.",
+                "Bring: rope. At 5:30, sample: one.",
+            ),
+        ] {
+            assert_eq!(plain_line(line, names.into_iter()), plain, "{line}");
+        }
+        assert_eq!(plain_speaker("[Tom]: Wren:"), "(Tom) Wren");
         assert_eq!(plain_name("# Tom ((the  host))"), "Tom (the host)");
         assert_eq!(plain_name("# # Tom"), "Tom");
         let macros = "({{random::(::(}}{{char}}, {{{{user}}}}, {{user}}";

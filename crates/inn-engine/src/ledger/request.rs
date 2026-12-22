@@ -10,14 +10,14 @@ use uuid::Uuid;
 
 use super::page::{Key, LedgerReader};
 use super::{Ledger, LedgerPerson};
-use crate::memory::text::{one_line, words};
+use crate::memory::text::words;
 use crate::memory::{Limits, shorten, when_and_where};
+use crate::players::plain_line;
 use crate::{private_debug, stamp};
 
 /// The newest messages that are read at all. What changed before that, in a
 /// roleplay that had no Ledger yet or whose requests all failed, hardly holds.
 const NEWEST: usize = 20;
-const LONGEST_NAME: usize = 80;
 
 const TASK: &str = "\
 You keep a ledger for a roleplay: what is true of each character right now. You \
@@ -135,7 +135,7 @@ pub(super) fn line_name(line: &LedgerLine) -> &str {
 fn own_names(people: &[LedgerPerson]) -> Vec<String> {
     let mut taken = HashSet::new();
     let names = people.iter().map(|person| {
-        let name = one_line(&person.name, LONGEST_NAME);
+        let name = person.label();
         let name = if words(&name).is_empty() {
             "Someone"
         } else {
@@ -215,6 +215,11 @@ impl Ledger {
         people: &[LedgerPerson],
         limits: Limits,
     ) -> Option<LedgerRequest> {
+        let all = people.iter().flat_map(|person| {
+            let names = std::iter::once(&person.name).chain(&person.other_names);
+            names.cloned()
+        });
+        let all: Vec<String> = all.collect();
         let first = self.messages.get(due.from)?;
         let there = first.witnesses()?;
         let mut people: Vec<LedgerPerson> = people
@@ -249,6 +254,12 @@ impl Ledger {
                 let _ = writeln!(start, "(When and where: {now})");
             }
             let speaker = people.iter().position(|p| Some(p.id) == message.speaker);
+            // Without knowing who wrote it, it could be anybody.
+            let is_ours = message.by_ai || speaker.is_some_and(|at| !people[at].by_player);
+            let text = match is_ours {
+                true => text,
+                false => plain_line(&text, all.iter().map(String::as_str)),
+            };
             let speaker = speaker.map_or("Narration", |at| &names[at]);
             let _ = write!(start, "[{}] {speaker}: ", sent.len() + 1);
             let mut line = format!("{start}{text}\n");
