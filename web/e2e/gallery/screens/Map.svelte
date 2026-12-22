@@ -4,7 +4,7 @@
   import Dialog from "../../../src/ui/Dialog.svelte";
   import Icon from "../../../src/ui/Icon.svelte";
   import IconButton from "../../../src/ui/IconButton.svelte";
-  import type { Brush, MapPerson, MapPlace, Painted, Room, Scenery, Spot } from "../../../src/ui/map";
+  import type { Brush, MapPerson, MapPlace, Painted, Room, Scenery, Spot, Way } from "../../../src/ui/map";
   import { type OwnTheme, type ThemeId, themeOf, themes } from "../../../src/ui/map-themes";
   import MapActions from "../../../src/ui/MapActions.svelte";
   import MapBar from "../../../src/ui/MapBar.svelte";
@@ -261,7 +261,8 @@
       const [a, b] = [joining!, picked!];
       joining = undefined;
       if (!kept.places.some((one) => one.id === b)) return;
-      const same = (one: readonly [string, string]) => one.includes(a) && one.includes(b);
+      const same = (one: Way) => one.includes(a) && one.includes(b);
+      change({ ways: kept.ways.some(same) ? kept.ways.filter((one) => !same(one)) : [...kept.ways, [a, b]] });
       change({ ways: kept.ways.some(same) ? kept.ways.filter((one) => !same(one)) : [...kept.ways, [a, b]] });
     });
   });

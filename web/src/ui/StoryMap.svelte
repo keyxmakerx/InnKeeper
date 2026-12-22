@@ -6,13 +6,13 @@
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Lift from "./Lift.svelte";
-  import { type Brush, type Floor, heightAt, inside, layOut, type MapPerson, type MapPlace, middleOf, type Painted, type Room, type Scenery, type Spot, type Stairs, type Step, type Way, whereabouts } from "./map";
+  import { type Brush, type Floor, heightAt, inside, layOut, type Kind, type MapPerson, type MapPlace, middleOf, outlines, type Painted, type Pin, reshape, type Room, type Scenery, type Spot, type Stairs, type Step, walled, type Way, whereabouts } from "./map";
   import MapThing from "./MapThing.svelte";
-  import { type MapTheme, paintOf, styleOf, themes } from "./map-themes";
+  import { colourOf, type MapTheme, paintOf, styleOf, themes } from "./map-themes";
   import Portrait from "./Portrait.svelte";
   import Rooms from "./Rooms.svelte";
   import { type Camera, rise, type Solid, solidOn, toGround, toScreen, under } from "./solid";
-  import { bendOf, between, lengthOf, onPath, onTheWay, route } from "./walk";
+  import { bendOf, between, lengthOf, lineOf as wayLine, onPath, onTheWay, route } from "./walk";
 
   type Props = {
     /** Only what the persona knows, in the order they came to know it. */
@@ -21,6 +21,8 @@
     people: readonly MapPerson[];
     /** Trees, hills and water that the person put there. */
     scenery?: readonly Scenery[];
+    /** Signs that the person stuck on it for themselves. */
+    pins?: readonly Pin[];
     /** Ground and colour that somebody painted. */
     painted?: readonly Painted[];
     /** Where the person put a mark themselves. */
@@ -29,7 +31,7 @@
     indoors?: boolean;
     /** From the lowest to the highest, and only those that the persona knows of. */
     floors?: readonly Floor[];
-    /** Of every floor. A part that lies higher comes after the room it is in. */
+    /** Of every floor: rooms, and any other ground with an outline. The first lies lowest. */
     rooms?: readonly Room[];
     stairs?: readonly Stairs[];
     /** The floor that is looked at. Leave out to begin where the persona is. */
@@ -55,6 +57,8 @@
     brush?: Brush;
     /** `begins` with each new stroke, so that one step back takes away all of it. */
     onpaint?: (spot: Spot, begins: boolean) => void;
+    /** The finger is lifted, and a stroke is whole. */
+    onpainted?: () => void;
     onmove?: (id: string, spot: Spot) => void;
     onsize?: (id: string, wide: number, deep: number) => void;
     onfloor?: (where: "above" | "below") => void;
@@ -75,9 +79,9 @@
   };
 
   let {
-    places, ways, people, scenery = [], painted = [], moved = {}, look = "drawn", theme: paint = themes.plain, rich = false, src, list = false, peek = false,
+    places, ways, people, scenery = [], pins = [], painted = [], moved = {}, look = "drawn", theme: paint = themes.plain, rich = false, src, list = false, peek = false,
     indoors = false, floors = [], rooms = [], stairs = [], floor = $bindable(),
-    editing = false, picked = $bindable(), beside, brush, onpaint, onmove, onsize, onfloor, proposed = {}, onopen, onmake,
+    editing = false, picked = $bindable(), beside, brush, onpaint, onpainted, onmove, onsize, onfloor, proposed = {}, onopen, onmake,
     open = $bindable(), ongo, onkeep, onflat,
   }: Props = $props();
 
@@ -116,12 +120,16 @@
     const every = Math.ceil(laid / 260);
     return seen.filter((one, index) => !one.sown || index % every === 0).sort((a, b) => a.y - b.y);
   });
+  /** Those that bring a piece of land with them. A few of a wood are enough for all of it. */
+  const grounded = $derived.by(() => {
+    const every = Math.ceil(visible.filter((one) => one.sown).length / 40);
+    return visible.filter((one, index) => one.kind !== "exit" && (!one.sown || index % every === 0));
+  });
   const self = $derived(people.find((one) => one.self));
   const known = $derived(rooms.map((one): Room => {
     if (!held || (held.id !== one.id && held.id !== one.place)) return one;
-    if (held.corner) return { ...one, wide: Math.max(0.4, held.spot.x - one.x), deep: Math.max(0.3, held.spot.y - one.y) };
-    const [dx, dy] = [held.spot.x - one.x - one.wide / 2, held.spot.y - one.y - one.deep / 2];
-    return { ...one, x: one.x + dx, y: one.y + dy, doors: one.doors?.map(({ x, y }) => ({ x: x + dx, y: y + dy })) };
+    if (held.corner) return reshape(one, { x: one.x, y: one.y, wide: Math.max(0.4, held.spot.x - one.x), deep: Math.max(0.3, held.spot.y - one.y) });
+    return reshape(one, { x: held.spot.x - one.wide / 2, y: held.spot.y - one.deep / 2, wide: one.wide, deep: one.deep });
   }));
   const spots = $derived.by(() => {
     const all = layOut(places.map((one) => one.id), ways, held && !held.corner ? { ...moved, [held.id]: held.spot } : moved);
@@ -156,7 +164,8 @@
     return { x: middle.x, y: Math.min(middle.y, Math.max(room.y, ...under) + 24 / scale) };
   };
   const high = (spot: Spot) => (solid && indoors ? Math.max(0, heightAt(here, spot)) * rise : 0);
-  const things = $derived(held ? scenery.map((one) => (one.id === held!.id ? { ...one, ...held!.spot } : one)) : scenery);
+  const things = $derived((held ? scenery.map((one) => (one.id === held!.id ? { ...one, ...held!.spot } : one)) : scenery).filter(onLevel));
+  const stuck = $derived((held ? pins.map((one) => (one.id === held!.id ? { ...one, ...held!.spot } : one)) : pins).filter(onLevel));
   const shown = $derived(editing ? undefined : places.find((one) => one.id === open));
   const lost = $derived(people.filter((one) => one.somewhere));
   const byId = (place: string) => places.find((one) => one.id === place);
@@ -172,11 +181,15 @@
     return { left: Math.min(0, ...xs), right: Math.max(0, ...xs), top: Math.min(0, ...ys), bottom: Math.max(0, ...ys) };
   });
   // Laid out for looking at it, these stay the same while the map moves.
-  const legs = $derived(indoors ? [] : ways.flatMap(([a, b]) => {
+  const walledIn = (place: string) => here.some((one) => one.place === place);
+  const legs = $derived(ways.flatMap(([a, b]) => {
     const [from, to] = [spots.get(a), spots.get(b)];
-    return from && to ? [{ from, to, bend: bendOf(a, b) }] : [];
+    // A line that the map gives, unless one of its ends is under the finger.
+    const line = held?.id === a || held?.id === b ? undefined : wayLine(a, b, ways);
+    return from && to && !(walledIn(a) && walledIn(b)) && around.some((one) => one.id === a) && around.some((one) => one.id === b) ? [{ from, to, bend: bendOf(a, b), line }] : [];
   }));
-  const roads = $derived(legs.map(({ from, to, bend }) => {
+  const roads = $derived(legs.map(({ from, to, bend, line }) => {
+    if (line) return lineOf(line);
     const [p, q] = [px(from), px(to)];
     return `M${p.x} ${p.y}Q${(p.x + q.x) / 2 + (q.y - p.y) * bend} ${(p.y + q.y) / 2 - (q.x - p.x) * bend} ${q.x} ${q.y}`;
   }));
@@ -220,7 +233,7 @@
         gaits.delete(one.id);
         continue;
       }
-      const long = lengthOf(gait.path ?? route(gait.from, gait.to, ways).flatMap((place) => spots.get(place) ?? [])) || 1;
+      const long = lengthOf(gait.path ?? route(gait.from, gait.to, ways).flatMap((place, index, all) => (index && wayLine(all[index - 1]!, place, ways)) || (spots.get(place) ?? []))) || 1;
       const step = (passed * pace) / long;
       const done = prefersReducedMotion.current || to < gait.done ? to : Math.min(to, gait.done + step);
       if (done >= 1) gaits.delete(one.id);
@@ -284,8 +297,9 @@
     model?.build(
       {
         places: places.map((one) => ({ ...spots.get(one.id)!, id: one.id, building: one.building ?? "open", loose: one.loose })),
-        ways: legs.map(({ from, to, bend }) => {
-          const count = Math.max(2, Math.round(Math.hypot(from.x - to.x, from.y - to.y) / 0.13));
+        ways: legs.map(({ from, to, bend, line }) => {
+          const count = Math.max(2, Math.round((line ? lengthOf(line) : Math.hypot(from.x - to.x, from.y - to.y)) / 0.13));
+          if (line) return Array.from({ length: count - 1 }, (_, index) => onPath(line, (index + 1) / count)!);
           return Array.from({ length: count - 1 }, (_, index) => between(from, to, bend, (index + 1) / count));
         }),
         scenery: things,
@@ -293,7 +307,7 @@
         rich,
         theme: paint,
         proposed,
-        ...(indoors ? { rooms: here, stairs: steps.map((one) => ({ ...one, up: leads(one).up })), below: neighbour(-1) } : {}),
+        ...(indoors ? { rooms: here.filter((one) => !one.ground), stairs: steps.map((one) => ({ ...one, up: leads(one).up })), below: neighbour(-1) } : {}),
       },
       dark,
     );
@@ -407,7 +421,7 @@
     // Only what is picked moves. Everything else moves the map, so nothing shifts by accident.
     if (!grip || (grip.corner ?? grip.mark) !== picked && room?.place !== picked) return;
     if (grip.corner && room) held = { id: room.id, spot: { x: room.x + room.wide, y: room.y + room.deep }, corner: true };
-    else if (grip.mark) held = { id: grip.mark, spot: (room && middleOf(room)) ?? spots.get(grip.mark) ?? [...scenery, ...stairs].find((one) => one.id === grip.mark)! };
+    else if (grip.mark) held = { id: grip.mark, spot: (room && middleOf(room)) ?? spots.get(grip.mark) ?? [...scenery, ...stairs, ...pins].find((one) => one.id === grip.mark)! };
   }
   function colour(spot: Spot) {
     if (!brush || (strewn && Math.hypot(spot.x - strewn.x, spot.y - strewn.y) < Math.min(0.24, brush.wide / 2.4))) return;
@@ -443,7 +457,8 @@
     if (!fingers.delete(event.pointerId)) return;
     if (dragged && event.type === "pointerup") {
       const room = held?.corner && known.find((one) => one.id === held!.id);
-      if (room) onsize?.(room.id, neat(room.wide), neat(room.deep));
+      if (brush) onpainted?.();
+      else if (room) onsize?.(room.id, neat(room.wide), neat(room.deep));
       else if (held) onmove?.(held.id, held.spot);
     }
     held = undefined;
@@ -452,8 +467,12 @@
     if (dragged || !editing || (event.target as Element).closest("button, .still")) return;
     const rect = view!.getBoundingClientRect();
     const spot = ground({ x: event.clientX - rect.left, y: event.clientY - rect.top });
-    if (brush) return colour(spot);
-    const laid = under(things.filter((one) => one.sown), fingerAt(event), (one) => px(one, 0.12));
+    if (brush) {
+      colour(spot);
+      onpainted?.();
+      return;
+    }
+    const laid = under(things.filter((one) => one.sown && !one.fixed), fingerAt(event), (one) => px(one, 0.12));
     if (laid) return void (picked = laid.id);
     const room = here.findLast((one) => inside(one, spot));
     picked = room?.place ?? room?.id;
@@ -497,7 +516,7 @@
   const chosen = $derived.by(() => {
     if (!editing || !picked) return undefined;
     const room = here.find((one) => one.id === picked || one.place === picked);
-    const spot = room ? middleOf(room) : around.some((one) => one.id === picked) ? spots.get(picked) : [...things, ...steps].find((one) => one.id === picked);
+    const spot = room ? middleOf(room) : around.some((one) => one.id === picked) ? spots.get(picked) : [...things, ...steps, ...stuck].find((one) => one.id === picked);
     return spot && { room, spot, id: picked };
   });
   $effect(() => {
@@ -514,7 +533,8 @@
       ...at(place.id).map((one) => `${one.name}${one.self ? ", whom you play," : ""} is ${whereabouts(one)}`),
       ...coming(place.id).map((one) => `${one.name} is on the way here`),
     ].join(". ");
-  const kinds = { trees: "Trees", hill: "Hill", water: "Water", house: "House", fire: "Fire", well: "Well", boat: "Boat", lamp: "Lamp" };
+  const kinds: Record<Kind, string> = { trees: "Trees", hill: "Hill", water: "Water", house: "House", fire: "Fire", well: "Well", boat: "Boat", lamp: "Lamp", rock: "Rock", bush: "Bush", exit: "Way out", other: "Thing" };
+  const partName = (one: Room) => one.name || (one.high !== undefined && !one.ground ? "Raised part" : ({ ground: "Ground", paved: "Paved ground", water: "Water", growth: "Green ground", open: "Bare ground", rise: "Height", building: "Building", wall: "Wall", colour: "Colour" } as const)[one.ground ?? "ground"]);
   const say = (one: MapPerson) => (one.revealed ? "Here. Your character doesn’t know" : one.self ? "You are here" : one.said ? "Said to be here" : one.seen ? `Last seen here, ${one.seen}` : "Here now");
 </script>
 
@@ -603,20 +623,22 @@
         {#if look === "solid" && !flatOnly}<canvas bind:this={canvas} aria-hidden="true"></canvas>
         {:else}
           <svg aria-hidden="true">
-            {#if indoors && !picture}<Rooms rooms={here} below={neighbour(-1)} {px} {scale} {proposed} picked={chosen?.room?.id} />
-            {:else if !picture}
+            {#if !picture}{#if !indoors}
               <!-- What the persona knows is one piece of land. It grows with the story. -->
               {#each ["mist", "shore", "land"] as layer (layer)}
                 <g class={layer} style:--wide="{scale * 0.62}px">
                   {#each painted.filter((one) => one.ground) as one (one.id)}<path d={lineOf(one.line)} style:stroke-width="{(one.wide + 0.16) * scale + (layer === 'land' ? 0 : 26)}px" />{/each}
+                  {#each here.filter((one) => one.ground && one.ground !== "colour") as one (one.id)}<path class={{ whole: one.line === undefined }} d={outlines(one).map((edge) => lineOf(edge) + (one.line === undefined ? "z" : "")).join("")} style:stroke-width="{(one.line ?? 0.1) * scale + (layer === 'land' ? 0 : 26)}px" />{/each}
                   {#each roads as road, index (index)}<path d={road} />{/each}
                   {#each land as { x, y }, index (index)}<ellipse cx={x} cy={y + 6} rx={Math.max(scale * 0.62, 66)} ry={Math.max(scale * 0.5, 56)} />{/each}
-                  {#each things.filter((one) => !one.sown) as one (one.id)}<circle cx={px(one).x} cy={px(one).y} r={scale * 0.42} />{/each}
+                  {#each grounded as one (one.id)}<circle cx={px(one).x} cy={px(one).y} r={scale * 0.42} />{/each}
                 </g>
               {/each}
+              {/if}
+              {#if here.length || indoors}<Rooms rooms={here} below={neighbour(-1)} {px} {scale} {proposed} picked={chosen?.room?.id} />{/if}
               <g class="painted">{#each painted as one (one.id)}<path d={lineOf(one.line)} style:stroke={paintOf(one)} stroke-width={one.wide * scale} />{/each}</g>
               {#each visible as one (one.id)}
-                <g class={["thing", proposed[one.id]]} transform="translate({px(one).x} {px(one).y}) scale({Math.max(0.6, scale / 118) * (one.size ?? 1)})"><MapThing kind={one.kind} tree={paint.tree} house={paint.house} /></g>
+                <g class={["thing", proposed[one.id]]} transform="translate({px(one).x} {px(one).y}) scale({Math.max(0.6, scale / 118) * (one.size ?? 1)})"><MapThing {...one} tree={paint.tree} house={paint.house} /></g>
               {/each}
             {/if}
             <g class="ways">{#each roads as road, index (index)}<path d={road} />{/each}</g>
@@ -628,15 +650,15 @@
         {/if}
       </div>
       {#if editing && !brush}
-        {#each picture || indoors ? [] : things.filter((one) => !one.sown || one.id === picked) as one, index (one.id)}
+        {#each picture ? [] : things.filter((one) => !one.fixed && (!one.sown || one.id === picked)) as one, index (one.id)}
           {const { x, y } = $derived(px(one))}
-          <button type="button" class={["grip", { picked: picked === one.id }]} data-mark={one.id} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="{kinds[one.kind]} {index + 1}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)} onfocus={(event) => reached(event, one)}></button>
+          <button type="button" class={["grip", { picked: picked === one.id }]} data-mark={one.id} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="{one.name ?? kinds[one.kind]} {index + 1}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)} onfocus={(event) => reached(event, one)}></button>
         {/each}
         {#each here.filter((one) => !one.place) as one, index (one.id)}
           {const { x, y } = $derived(px(middleOf(one), high(middleOf(one))))}
-          <button type="button" class={["grip", { picked: picked === one.id }]} data-mark={one.id} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label={one.high === undefined ? `Hall ${index + 1}` : `Raised part ${index + 1}, ${one.high < 0 ? `${-one.high} down` : `${one.high} up`}`} onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, middleOf(one))}></button>
+          <button type="button" class={["grip", { picked: picked === one.id }]} data-mark={one.id} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label={walled(one) ? `Hall ${index + 1}` : `${partName(one)} ${index + 1}${one.high ? `, ${one.high < 0 ? `${-one.high} down` : `${one.high} up`}` : ""}`} onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, middleOf(one))}></button>
         {/each}
-        {#each chosen?.room ? [chosen.room] : [] as room (room.id)}
+        {#each chosen?.room && chosen.room.line === undefined ? [chosen.room] : [] as room (room.id)}
           {const { x, y } = $derived(px({ x: room.x + room.wide, y: room.y + room.deep }))}
           <button type="button" class="corner" data-corner={room.id} style:left="{x}px" style:top="{y}px" aria-label="Corner. The arrow keys make it larger or smaller" onkeydown={(event) => stretch(event, room)}></button>
         {/each}
@@ -654,6 +676,12 @@
           onclick={() => (editing ? pick(one.id) : !dragged && to && (floor = to.id))}
           onkeydown={(event) => nudge(event, one.id, one)}
         ><Icon name="stairs" size={20} /></button>
+      {/each}
+      {#each stuck as one (one.id)}
+        {const { x, y } = $derived(px(one))}
+        {#if editing}
+          <button type="button" class={["pin", { picked: picked === one.id }, proposed[one.id]]} data-mark={one.id} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px" aria-pressed={picked === one.id} aria-label="Your mark{one.note ? `: ${one.note}` : ''}" onclick={() => pick(one.id)} onkeydown={(event) => nudge(event, one.id, one)}><Icon name={one.icon} size={16} /></button>
+        {:else}<span class="pin" role="img" aria-label="Your mark{one.note ? `: ${one.note}` : ''}" title={one.note} style:--pin={colourOf(one.colour)} style:left="{x}px" style:top="{y}px"><Icon name={one.icon} size={16} /></span>{/if}
       {/each}
       {#each around as place (place.id)}
         {const spot = $derived(spots.get(place.id)!)}
@@ -986,6 +1014,25 @@
   }
   .painting :is(.mark, .stairs) {
     pointer-events: none;
+  }
+  .pin {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    color: #fff;
+    background: var(--pin, var(--acc));
+    border: 2px solid #fff;
+    border-radius: 50% 50% 50% 4px;
+    box-shadow: 0 2px 6px #0006;
+    translate: 0 -100%;
+    rotate: -45deg;
+    transform-origin: 0 100%;
+  }
+  .pin > :global(svg) {
+    rotate: 45deg;
   }
   .grip {
     position: absolute;

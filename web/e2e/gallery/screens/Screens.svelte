@@ -23,6 +23,7 @@
   import Publish from "./Publish.svelte";
   import Receive from "./Receive.svelte";
   import Remember from "./Remember.svelte";
+  import Stored from "./Stored.svelte";
   import Shapes from "./Shapes.svelte";
   import Safety from "./Safety.svelte";
   import Sent from "./Sent.svelte";
@@ -90,7 +91,7 @@
   let helping = $state(false);
   const item = $derived(things.find((one) => page === `item-${one.id}` || page === `gate-${one.id}`));
   const at = $derived(all.findIndex((one) => one.id === page || (one.id.startsWith("item") && item)));
-  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page === "map-shapes" || page === "map-floors-change" ? all[0] : undefined));
+  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page === "map-shapes" || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
   const Shown = $derived(simple[page]);
   const full = $derived(page === "personas" || !!now?.full);
   const map = $derived(({
@@ -116,6 +117,7 @@
         {#snippet helper()}{#if page !== "assistant" && !full}<Helper title="Keeper" bind:open={helping}><p>The assistant has a screen of its own in this preview.</p></Helper>{/if}{/snippet}
         {#if item}<Item {item} gate={page.startsWith("gate")} />
         {:else if page.startsWith("creator-")}<Browse by={page.slice(8)} />
+        {:else if page.startsWith("stored")}<Stored theme={page.includes("city") ? "modern city" : "countryside"} inn={page.includes("inn")} look={page.includes("solid") ? "solid" : "drawn"} editing={page.includes("change") || page.includes("paint")} painting={page.includes("paint")} />
         {:else if map}<Map {...map} />
         {:else if together}<Together now={together} />
         {:else if Shown}<Shown />{/if}

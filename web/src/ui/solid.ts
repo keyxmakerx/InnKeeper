@@ -1,4 +1,4 @@
-import { type RecipeId, recipes, sides } from "./map-things";
+import { recipes, sides, type Solid as Part } from "./map-things";
 import { blend, type MapTheme, paintIn, themes } from "./map-themes";
 import { type Painted, type Room, type Scenery, type Spot, type Stairs, walls } from "./map";
 
@@ -218,10 +218,11 @@ export function shape({ places, ways, scenery, rooms, stairs = [], below = [], r
     }
     if (one.building === "open" && !plain) for (let i = 0; i < 7; i++) solid(one.x + 0.36 * Math.cos((i * 2 * Math.PI) / 7 + 0.4), one.y + 0.32 * Math.sin((i * 2 * Math.PI) / 7 + 0.4), 0, 0.09, 0.05, 0.035, 5, paint.stone);
   }
-  for (const { kind, x, y, id } of scenery) {
-    if (made(kind, theme)) continue;
+  for (const one of scenery) {
+    const { kind, x, y, id } = one;
+    if (solidsOf(one, theme) || kind === "exit") continue;
     drafts(id);
-    const luck = [...id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 997, 7) / 997;
+    const luck = luckOf(id);
     if (kind === "trees") {
       for (const [u, v, size] of [[-0.14, -0.06, 1], [0.13, -0.1, 0.8], [0.02, 0.13, 0.9]] as const) {
         const tall = size * (0.85 + luck * 0.3);
@@ -275,43 +276,65 @@ export function shape({ places, ways, scenery, rooms, stairs = [], below = [], r
     } else if (kind === "boat") {
       solid(x, y, 0, 0.09, 0.13, 0.2, 10, paint.trunk, paint.way, 0, 0.5);
       if (!plain) solid(x, y, 0.09, 0.36, 0.09, 0, 3, paint.wall);
-    } else house(x, y, 0.19, luck * 1.2 - 0.6);
+    } else if (kind === "rock") dome(x, y, 0.13, 0.11, paint.stone);
+    else if (kind === "bush") dome(x, y, 0.12, 0.13, paint.leaf);
+    else if (kind === "other") box(x - 0.08, y - 0.08, 0.16, 0.16, 0, 0.14, paint.stone);
+    else house(x, y, 0.19, luck * 1.2 - 0.6);
   }
   return new Float32Array(out);
 }
 
-/** Which recipe a thing is drawn from. The others have a shape of their own above. */
-const made = (kind: Scenery["kind"], theme: MapTheme): RecipeId | undefined =>
-  kind === "lamp" ? "lamp" : kind === "trees" && theme.tree === "leafy" ? "leafy" : kind === "house" && theme.house === "house" ? "house" : undefined;
+/** The solids that a thing is drawn from. The others have a shape of their own above. */
+function solidsOf({ kind, form, made }: Scenery, theme: MapTheme): readonly Part[] | undefined {
+  if (made) return "solids" in made ? made.solids : [];
+  if (kind === "lamp") return recipes.lamp;
+  if (kind === "trees" && (form ?? theme.tree) === "leafy") return recipes.leafy;
+  return kind === "house" && (form ?? theme.house) === "house" ? recipes.house : undefined;
+}
+/** Which colour of a thing changes when it gets another. */
+const main: Partial<Record<Scenery["kind"], string>> = { trees: "leaf", house: "roof", lamp: "lamp" };
+/** Steps for a hundredth of a thing. */
+const small = 0.003;
 
 export type Batch = { mesh: Float32Array<ArrayBuffer>; copies: Float32Array<ArrayBuffer>; count: number };
 /** Equal things once, with a list of where they stand: x, y, how large, turned by, and how much of a draft. */
 export function batches({ scenery, rich = false, proposed = {}, theme = themes.plain }: World, dark: boolean): Batch[] {
-  const paint = coloursOf(theme, dark);
-  const groups = new Map<RecipeId, number[]>();
-  for (const { kind, x, y, id, size = 1 } of scenery) {
-    const recipe = made(kind, theme);
-    if (!recipe) continue;
-    const luck = [...id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 997, 7) / 997;
-    const list = groups.get(recipe) ?? [];
+  const all: Readonly<Record<string, string>> = dark ? theme.night : theme.day;
+  const groups = new Map<readonly Part[], Map<string, number[]>>();
+  for (const one of scenery) {
+    const { kind, x, y, id, size = 1, turn, colour = "", made } = one;
+    const solids = solidsOf(one, theme);
+    if (!solids?.length) continue;
+    const luck = luckOf(id);
+    const kinds = groups.get(solids) ?? groups.set(solids, new Map()).get(solids)!;
+    const word = made ? "" : `${main[kind] ?? ""} ${colour}`;
+    const list = kinds.get(word) ?? kinds.set(word, []).get(word)!;
     const draft = proposed[id] ? 1 : 0;
-    if (recipe === "leafy") {
-      for (const [u, v, large] of [[-0.14, -0.06, 1], [0.13, -0.1, 0.8], [0.02, 0.13, 0.9]] as const) list.push(x + u, y + v, large * size * (0.85 + luck * 0.3), luck * 6, draft);
-    } else list.push(x, y, size * (recipe === "house" ? 0.95 : 1), recipe === "house" ? luck * 1.2 - 0.6 : 0, draft);
-    groups.set(recipe, list);
+    if (kind === "trees" && !made) for (const [u, v, large] of grove) list.push(x + u * size, y + v * size, large * size * (0.85 + luck * 0.3), luck * 6, draft);
+    else list.push(x, y, size, turn ?? (kind === "house" && !made ? luck * 1.2 - 0.6 : 0), draft);
   }
-  return [...groups].map(([id, list]) => {
+  return [...groups].flatMap(([solids, kinds]) => [...kinds].map(([word, list]) => {
+    const [role, colour] = word.split(" ") as [string, string];
+    const tint = (name: string): Rgb => {
+      const shown = name === role && colour ? colour : name;
+      return hex((shown.startsWith("#") || all[shown] ? paintIn(theme, dark, { colour: shown }) : all["wall"]!).slice(1));
+    };
     const out: number[] = [];
-    for (const { corners, role } of sides(recipes[id], rich)) {
-      const [a, b, c] = corners as [P, P, P];
+    for (const { corners, colour: name } of sides(solids, rich)) {
+      const at = corners.map(([right, up, front]): P => [right * small, front * small, up * small]);
+      const [a, b, c] = at as [P, P, P];
       const [u, v] = [b.map((one, index) => one - a[index]!), c.map((one, index) => one - a[index]!)] as [number[], number[]];
       const n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
       const long = Math.hypot(...n) || 1;
-      for (let at = 2; at < corners.length; at++) for (const p of [a, corners[at - 1]!, corners[at]!]) out.push(...p, n[0]! / long, n[1]! / long, n[2]! / long, ...paint[role]);
+      const shown = tint(name);
+      for (let next = 2; next < at.length; next++) for (const p of [a, at[next - 1]!, at[next]!]) out.push(...p, n[0]! / long, n[1]! / long, n[2]! / long, ...shown);
     }
     return { mesh: new Float32Array(out), copies: new Float32Array(list), count: list.length / 5 };
-  });
+  }));
 }
+/** Three trees stand together. */
+const grove = [[-0.14, -0.06, 1], [0.13, -0.1, 0.8], [0.02, 0.13, 0.9]] as const;
+const luckOf = (id: string) => [...id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 997, 7) / 997;
 type P = readonly [number, number, number];
 
 const vertex = `#version 300 es

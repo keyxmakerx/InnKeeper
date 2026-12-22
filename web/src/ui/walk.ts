@@ -32,6 +32,12 @@ export function between(a: Spot, b: Spot, bend: number, part: number): Spot {
   };
 }
 
+/** The points of a way, in the direction in which it is walked. */
+export function lineOf(from: string, to: string, ways: readonly Way[]): readonly Spot[] | undefined {
+  const [start, , line] = ways.find(([a, b, points]) => points && ((a === from && b === to) || (a === to && b === from))) ?? [];
+  return line && (start === from ? line : [...line].reverse());
+}
+
 /**
  * Where somebody is who has done this part of the way, from 0 to 1. Who walks,
  * how far and until when is worked out by the engine from the messages.
@@ -43,10 +49,12 @@ export function onTheWay(from: string, to: string, done: number, spots: Readonly
   if (path.length === 1) return { ...spots.get(to)!, left: false };
   const legs = path.slice(1).map((id, index) => {
     const [a, b] = [spots.get(path[index]!)!, spots.get(id)!];
-    return { a, b, bend: bendOf(path[index]!, id), long: Math.hypot(a.x - b.x, a.y - b.y) };
+    const line = lineOf(path[index]!, id, ways);
+    return { a, b, line, bend: bendOf(path[index]!, id), long: line ? lengthOf(line) : Math.hypot(a.x - b.x, a.y - b.y) };
   });
   let along = Math.max(0, Math.min(1, done)) * legs.reduce((sum, leg) => sum + leg.long, 0);
-  for (const { a, b, bend, long } of legs) {
+  for (const { a, b, line, bend, long } of legs) {
+    if (along <= long && line) return onPath(line, long ? along / long : 1);
     if (along <= long) return { ...between(a, b, bend, long ? along / long : 1), left: b.x < a.x };
     along -= long;
   }

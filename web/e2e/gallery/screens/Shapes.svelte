@@ -32,8 +32,8 @@
   <p>Each is made once, out of a few solid shapes. The map draws it flat, plain or detailed from that.</p>
   <h2>2D, from its shapes</h2>
   <div class="row">
-    {#each [recipes.leafy, recipes.house, recipes.lamp] as recipe (recipe.name)}
-      <figure><svg viewBox="-32 -46 64 56" aria-hidden="true">{#each flat(recipe) as { d, role }, index (index)}<path {d} style:fill="var(--m-{role})" />{/each}</svg><figcaption>{recipe.name}</figcaption></figure>
+    {#each [["Tree", recipes.leafy], ["House", recipes.house], ["Street lamp", recipes.lamp]] as const as [name, recipe] (name)}
+      <figure><svg viewBox="-80 -160 160 180" aria-hidden="true">{#each flat(recipe) as { d, colour }, index (index)}<path {d} style:fill="var(--m-{colour})" />{/each}</svg><figcaption>{name}</figcaption></figure>
     {/each}
   </div>
   <h2>2D, drawn by hand</h2>
@@ -78,7 +78,7 @@
   }
   figure > svg > path {
     stroke: light-dark(#fffc, #0009);
-    stroke-width: 1.4px;
+    stroke-width: 4px;
     stroke-linejoin: round;
     paint-order: stroke;
   }
