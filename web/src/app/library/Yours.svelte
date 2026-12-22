@@ -11,6 +11,7 @@
   import { toast } from "../../ui/toasts.svelte.ts";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
+  import Back from "./Back.svelte";
   import type { Library } from "./library.svelte";
   import { dropLink } from "./notes";
   import PenNames from "./PenNames.svelte";
@@ -88,7 +89,7 @@
 </script>
 
 <div class="page">
-  <div><Button small icon="back" href={address.library}>Library</Button></div>
+  <Back href={address.library}>Library</Back>
   <div class="top">
     <h1>What you published</h1>
     {#if mine && !mine.stopped}

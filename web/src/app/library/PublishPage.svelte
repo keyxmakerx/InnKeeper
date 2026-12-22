@@ -24,6 +24,7 @@
   import Drafted from "../characters/Drafted.svelte";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
+  import Back from "./Back.svelte";
   import { common } from "./catalogue";
   import Differences from "./Differences.svelte";
   import { Own as Owned } from "./holdings.svelte";
@@ -457,9 +458,9 @@
 </script>
 
 <div class={["page", { done: sent }]}>
-  <a class="back" href={sent || !update ? address.library : address.libraryYours}>
-    <Icon name="back" size={18} />{sent || !update ? "Library" : "What you published"}
-  </a>
+  <Back href={sent || !update ? address.library : address.libraryYours}>
+    {sent || !update ? "Library" : "What you published"}
+  </Back>
   <h1 bind:this={top} tabindex="-1">
     {#if sent}It is on the shelf{:else if before}A new version of <Shown text={before.entry.name} />{:else}Publish
       something{/if}
@@ -837,16 +838,6 @@
   }
   .page > div:not(.find) {
     justify-self: start;
-  }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
-    gap: 6px;
-    min-height: 44px;
-    color: var(--ink);
-    font-weight: 600;
-    text-decoration: none;
   }
   h1,
   p {

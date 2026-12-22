@@ -11,6 +11,7 @@
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
+  import Back from "./Back.svelte";
   import { type Copy, copyItem, NotCopied } from "./copy";
   import Differences from "./Differences.svelte";
   import { Own } from "./holdings.svelte";
@@ -159,7 +160,7 @@
 
 {#if !entry}
   <div class="plainly">
-    <div><Button small icon="back" href={address.library}>Library</Button></div>
+    <Back href={address.library}>Library</Back>
     <h1>{gone ? "No longer here" : "Library"}</h1>
     {#if gone}
       <p>Whoever made it has withdrawn it, or it was taken down. Copies that people have stay theirs.</p>
@@ -184,7 +185,7 @@
   </div>
 {:else}
   <article>
-    <header class="darkroom">
+    <header class={["darkroom", { face: entry.kind === "character" && library.picture(entry.picture) }]}>
       <div class="view melts">
         {#if library.picture(entry.picture)}
           <img src={library.picture(entry.picture)} alt="" class={entry.kind} />
@@ -529,6 +530,9 @@
     }
     .over {
       padding: 170px 16px 70px;
+    }
+    .face .over {
+      padding-top: 230px;
     }
     .view::after {
       background: linear-gradient(#1a0a1090, #1a0a1000 18%, #1a0a1000 30%, #1a0a10e8 62%);
