@@ -6,7 +6,7 @@
   import Dialog from "../../ui/Dialog.svelte";
   import Fold from "../../ui/Fold.svelte";
   import Icon from "../../ui/Icon.svelte";
-  import { levelNames } from "../../ui/library";
+  import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
@@ -168,10 +168,10 @@
   </div>
 {:else if gated}
   <div class="gate">
+    <div class="badge"><LevelBadge level={entry.level} large /></div>
     <h1><Shown text={entry.name} /></h1>
     <p>
-      You chose not to see things like this. It is marked <b>{levelNames[entry.level]}</b
-      >{#if entry.themes.length}, with these themes:{/if}
+      You chose not to see things like this{#if entry.themes.length}, with these themes:{:else}.{/if}
     </p>
     <ul class="tags">
       {#each entry.themes as theme (theme)}<li><Shown text={theme} /></li>{/each}
@@ -189,6 +189,7 @@
       {/if}
       <div class="over">
         <a class="back" href={address.library}><Icon name="back" size={18} />Library</a>
+        <div class="badge"><LevelBadge level={entry.level} large /></div>
         <h1><Shown text={entry.name} /></h1>
         {#if entry.summary}<p class="line"><Shown text={entry.summary} /></p>{/if}
         <p class="by">
@@ -288,10 +289,10 @@
       </div>
       <aside>
         <dl>
-          <dt>Level</dt>
-          <dd>
-            <b>{levelNames[entry.level]}</b>{#if entry.themes.length}: <Shown text={entry.themes.join(", ")} />{/if}
-          </dd>
+          {#if entry.themes.length}
+            <dt>Themes</dt>
+            <dd><Shown text={entry.themes.join(", ")} /></dd>
+          {/if}
           {#if entry.tags.length}
             <dt>Tags</dt>
             <dd>
@@ -347,6 +348,9 @@
 {/if}
 
 <style>
+  .badge {
+    margin-bottom: 8px;
+  }
   .plainly {
     display: grid;
     gap: 16px;

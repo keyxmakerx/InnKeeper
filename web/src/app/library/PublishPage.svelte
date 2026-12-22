@@ -7,6 +7,7 @@
   import Button from "../../ui/Button.svelte";
   import CharacterCard from "../../ui/CharacterCard.svelte";
   import Icon from "../../ui/Icon.svelte";
+  import LevelBadge from "../../ui/LevelBadge.svelte";
   import { grown, levelNames, levels } from "../../ui/library";
   import LongList from "../../ui/LongList.svelte";
   import Notice from "../../ui/Notice.svelte";
@@ -457,6 +458,7 @@
 {#snippet card(href?: string)}
   {#if front}
     <div class="card">
+      {#if level}<span class="badge"><LevelBadge {level} /></span>{/if}
       {#if isPerson}
         <div class="arch">
           <CharacterCard name={front.name} line={front.summary} {...src && { src }} {...href && { href }} />
@@ -853,7 +855,14 @@
   h2 {
     margin: 0;
   }
+  .badge {
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    right: 8px;
+  }
   .card {
+    position: relative;
     width: 100%;
     max-width: 300px;
   }

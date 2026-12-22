@@ -271,7 +271,8 @@ test("nobody runs into NSFW or Edge without turning it on", async ({ browser }) 
   await expect(button(page, "Publish")).toBeDisabled();
   await publish(page);
   await seeIt(page);
-  await expect(page.getByText("You chose not to see things like this.")).toBeVisible();
+  await expect(page.getByText("You chose not to see things like this")).toBeVisible();
+  await expect(page.locator(".gate").getByText("Edge", { exact: true })).toBeVisible();
   const address = page.url();
 
   const reader = await person(browser);
@@ -285,7 +286,7 @@ test("nobody runs into NSFW or Edge without turning it on", async ({ browser }) 
   await reader.page.goto(address);
   await expect(h1(reader.page, name)).toBeVisible();
   await expect(reader.page.getByText(theme)).toBeVisible();
-  await expect(reader.page.getByText("You chose not to see things like this.")).toBeVisible();
+  await expect(reader.page.getByText("You chose not to see things like this")).toBeVisible();
   expect(fetched).toEqual([]);
   await button(reader.page, "Open it this once").click();
   await expect(button(reader.page, "Make it mine")).toBeEnabled();

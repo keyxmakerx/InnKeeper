@@ -5,6 +5,7 @@
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import { levelNames } from "../../ui/library";
+  import LevelBadge from "../../ui/LevelBadge.svelte";
   import Notice from "../../ui/Notice.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
   import Shown from "../characters/Shown.svelte";
@@ -124,9 +125,12 @@
           {const tooHigh = $derived(isAbove(entry.level, mine.highest_level))}
           <li>
             <div class="what">
-              <a class="name" href={address.libraryItem(entry.id)}><Shown text={entry.name} /></a>
+              <span class="first">
+                <LevelBadge level={entry.level} />
+                <a class="name" href={address.libraryItem(entry.id)}><Shown text={entry.name} /></a>
+              </span>
               <span class="quiet">
-                {kindNames[entry.kind]}, {levelNames[entry.level]}, version {entry.revision}, by
+                {kindNames[entry.kind]}, version {entry.revision}, by
                 <Shown text={entry.creator.name} />
               </span>
               {#if correction}
@@ -224,6 +228,12 @@
 {/if}
 
 <style>
+  .first {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
   .page,
   section {
     display: grid;
