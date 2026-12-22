@@ -128,10 +128,10 @@ export const cameOut = (scene: Roleplay, said: string | null) =>
   said === null ? null : answer<Over | null>(() => core.cameOut(json(scene), said));
 
 /**
- * Whether a new reply, after `tidyReply`, repeats one just before it. `scene` is
- * the one it was written for. In "Let them talk", set `again` in the scene and ask
- * the same speaker once more. What comes then takes its place, unless it has no
- * words. Do this once: a second repeat stands, and `nextTurn` stops.
+ * Whether a new reply, after `tidyReply`, repeats one just before it or opens with
+ * a long stretch of one. `scene` is the one it was written for. In "Let them talk",
+ * set `again` in the scene and ask the same speaker once more. What comes then takes
+ * its place, unless it has no words. Do this once: a second repeat stands.
  */
 export const saysItAgain = (scene: Roleplay, reply: string) =>
   run(() => core.saysItAgain(json(scene), reply));
