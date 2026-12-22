@@ -296,13 +296,15 @@ test("a story goes from the host to a player and the player's message back", () 
   const more = { ...words, from: "narrator" };
   expect(() => engine.takeMessage(more, id(3), "Tom", arrived, present)).toThrow("bad_input");
 
-  expect(engine.metIn(roleplay, [message])).toEqual([id(3)]);
-  const opened = { explicit: false, so_far: "", after: null };
-  const story = engine.sharedStory(roleplay, [message], opened, ids);
+  const behind = { after: null, unseen: [] };
+  const bad = { [id(3)]: id(3) };
+  expect(engine.metIn(roleplay, [message], behind)).toEqual([id(3)]);
+  const opened = { explicit: false, so_far: "" };
+  const story = engine.sharedStory(roleplay, [message], opened, behind, ids);
   const cast = [tom, persona("Sam", 2)].map((one) => engine.castOf(one, roleplay, false, ids));
-  const [shared] = engine.sharedMessages(roleplay, [message], [], ids);
+  const [shared] = engine.sharedMessages(roleplay, [message], behind, [], ids);
   expect(shared).toMatchObject({ of: id(4), message: null, notes: { present: [id(12), id(13)] } });
-  expect(() => engine.sharedMessages(roleplay, [message], [], { [id(3)]: id(3) })).toThrow("bad_ids");
+  expect(() => engine.sharedMessages(roleplay, [message], behind, [], bad)).toThrow("bad_ids");
 
   // Tom's screen.
   const seen = engine.viewStory({
@@ -315,8 +317,14 @@ test("a story goes from the host to a player and the player's message back", () 
   });
   saveRoleplay(seen.roleplay);
   expect(seen.pieces.map((one) => one.name)).toEqual(["Sam", "Tom"]);
-  const from = { from: { somebody: id(12) }, name: "Sam", text: "Hello.", by_ai: false };
-  const hello = engine.viewMessage({ ...from, out_of_character: null, picture: null }, arrived);
+  const from = { from: { persona: id(12) }, name: "Sam", text: "Hello." };
+  const sentBySam = {
+    ...from,
+    out_of_character: null,
+    picture: null,
+    written_by: "person" as const,
+  };
+  const hello = engine.viewMessage(sentBySam, arrived);
   expect(hello.present).toEqual({ known: [] });
   expect(engine.withNotes(hello, shared!.notes, []).present).toEqual({ known: [id(12), id(13)] });
 });

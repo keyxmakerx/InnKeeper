@@ -69,6 +69,7 @@ import type { TogetherCast } from "../protocol/TogetherCast";
 import type { TogetherMessage } from "../protocol/TogetherMessage";
 import type { TogetherNotes } from "../protocol/TogetherNotes";
 import type { TogetherStory } from "../protocol/TogetherStory";
+import type { Behind } from "./types/Behind";
 import type { Arrived } from "./types/Arrived";
 import type { Ids } from "./types/Ids";
 import type { Opened } from "./types/Opened";
@@ -536,21 +537,26 @@ export const copyShare = (share: Share, persona: Piece, kinds: readonly Kind[]) 
 export const yetToWrite = (scene: Roleplay) => answer<string[]>(() => core.yetToWrite(json(scene)));
 
 /**
- * Whom of the cast a persona has met, by the host's ids. `messages` are only those
- * since the story was opened to others. Keep what was found before.
+ * Whom a persona has met, by the host's ids. `messages` are the whole branch. Whoever
+ * is in `behind.unseen` and is found here has spoken in front of a persona, so take
+ * the mark off. Keep what was found before.
  */
-export const metIn = (roleplay: SavedRoleplay, messages: readonly SavedMessage[]) =>
-  answer<string[]>(() => core.metIn(json(roleplay), json(messages)));
+export const metIn = (
+  roleplay: SavedRoleplay,
+  messages: readonly SavedMessage[],
+  behind: Behind,
+) => answer<string[]>(() => core.metIn(json(roleplay), json(messages), json(behind)));
 
 /** The story without its cast. `messages` are the whole branch, the oldest first. */
 export const sharedStory = (
   roleplay: SavedRoleplay,
   messages: readonly SavedMessage[],
   opened: Opened,
+  behind: Behind,
   ids: Ids,
 ) =>
   answer<TogetherStory>(() =>
-    core.sharedStory(json(roleplay), json(messages), json(opened), json(ids)),
+    core.sharedStory(json(roleplay), json(messages), json(opened), json(behind), json(ids)),
   );
 
 /** One of the cast or a persona, only once met or shown by the host. */
@@ -559,18 +565,19 @@ export const castOf = (piece: Piece, roleplay: SavedRoleplay, explicit: boolean,
 
 /**
  * What the players get of the messages. `messages` are the whole branch, the oldest
- * first. `answers` are the AI's answers to the host that the host shares all the
- * same. When somebody enters the story, older messages can come out differently:
- * send those again.
+ * first. `byHand` are those that the host shares although they would stay: an answer
+ * of the AI's to the host, or a scene without any persona. Send each message once. If
+ * the host edits it, make it again with the `ids` and `behind` of when it left.
  */
 export const sharedMessages = (
   roleplay: SavedRoleplay,
   messages: readonly SavedMessage[],
-  answers: readonly string[],
+  behind: Behind,
+  byHand: readonly string[],
   ids: Ids,
 ) =>
   answer<SharedMessage[]>(() =>
-    core.sharedMessages(json(roleplay), json(messages), json(answers), json(ids)),
+    core.sharedMessages(json(roleplay), json(messages), json(behind), json(byHand), json(ids)),
   );
 
 /** What leaves a player's browser of the persona they bring: no section for no AI. */
@@ -603,7 +610,10 @@ export const takeMessage = (
 /** What a player's screen plays from, and what they keep a copy of. */
 export const viewStory = (views: Views) => answer<ViewedStory>(() => core.viewStory(json(views)));
 
-/** The host's message on a player's screen, covered until `withNotes`. */
+/**
+ * The host's message on a player's screen, covered until `withNotes`. Refuse one from
+ * a persona that is not the host's own.
+ */
 export const viewMessage = (message: TogetherMessage, arrived: Arrived) =>
   answer<SavedMessage>(() => core.viewMessage(json(message), json(arrived)));
 

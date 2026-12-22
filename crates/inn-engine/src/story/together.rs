@@ -94,65 +94,130 @@ impl Ids {
     }
 }
 
-/// The members of the cast whom a persona has met: those on stage now, and those
-/// who were there for a message together with a persona. By the host's ids. Give
-/// it only the messages since the story was opened to others. Somebody who was
-/// met stays known, so keep what was found before.
-pub fn met_in(roleplay: &SavedRoleplay, messages: &[SavedMessage]) -> Vec<Uuid> {
+/// What the host keeps back of a story that others are in.
+#[derive(Clone, Default, PartialEq, Eq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Behind {
+    /// The last message from before the story was opened. None if the whole branch
+    /// goes along. What was said out of character up to there stays in any case.
+    pub after: Option<Uuid>,
+    /// Those of the cast whom the host has marked as not shown yet, by the host's
+    /// ids. It wins over the stage and over who was there for a message.
+    pub unseen: Vec<Uuid>,
+}
+
+crate::private_debug!(Behind);
+
+impl Behind {
+    /// How many messages are from before the story was opened.
+    fn before(&self, messages: &[SavedMessage]) -> usize {
+        self.after.map_or(0, |after| {
+            let at = messages.iter().position(|one| one.id == after);
+            // Without that message nobody knows where to begin, so all stay behind.
+            at.map_or(messages.len(), |at| at + 1)
+        })
+    }
+
+    fn hides(&self, id: Uuid) -> bool {
+        self.unseen.contains(&id)
+    }
+
+    /// Without those who are not shown yet.
+    fn seen(&self, ids: &Ids) -> Ids {
+        let seen = ids.0.iter().filter(|(id, _)| !self.hides(**id));
+        Ids(seen.map(|(id, new)| (*id, *new)).collect())
+    }
+}
+
+/// Whether one of the people was there. False if nobody knows.
+fn persona_was_there(roleplay: &SavedRoleplay, message: &SavedMessage) -> bool {
     let is_persona = |id: &Uuid| roleplay.personas.iter().any(|one| one.id == *id);
-    let mut met: HashSet<Uuid> = roleplay
-        .cast
-        .iter()
-        .filter(|member| member.place == Presence::Stage)
+    let known = matches!(&message.present, Present::Known(ids) if ids.iter().any(is_persona));
+    known || matches!(message.from, Speaker::Persona(_))
+}
+
+/// Those whom a persona has met, by the host's ids: who is on stage now, and who
+/// was there for a message of the story together with a persona. `messages` are the
+/// whole branch. Whoever is not shown yet is among them only after speaking in
+/// front of a persona, and that ends the host's mark. Somebody who was met stays
+/// known, so keep what was found before.
+pub fn met_in(roleplay: &SavedRoleplay, messages: &[SavedMessage], behind: &Behind) -> Vec<Uuid> {
+    let mut met: Vec<Uuid> = Vec::new();
+    let mut add = |id: Uuid| {
+        if !met.contains(&id) {
+            met.push(id);
+        }
+    };
+    let stage = roleplay.cast.iter();
+    let stage = stage.filter(|member| member.place == Presence::Stage);
+    stage
         .map(|member| member.piece)
-        .collect();
-    for message in messages.iter().filter(|one| !one.hidden) {
-        if let Present::Known(ids) = &message.present
-            && ids.iter().any(is_persona)
-        {
-            met.extend(ids);
+        .filter(|id| !behind.hides(*id))
+        .for_each(&mut add);
+    for message in &messages[behind.before(messages)..] {
+        let is_story = !message.hidden && message.out_of_character.is_none();
+        if !is_story || !persona_was_there(roleplay, message) {
+            continue;
+        }
+        if let Speaker::Character(id) = message.from {
+            add(id);
+        }
+        if let Present::Known(ids) = &message.present {
+            let ids = ids.iter().copied();
+            ids.filter(|id| !behind.hides(*id)).for_each(&mut add);
         }
     }
-    let cast = roleplay.cast.iter().map(|member| member.piece);
-    cast.filter(|id| met.contains(id)).collect()
+    let own = |id: &Uuid| {
+        let mut personas = roleplay.personas.iter();
+        personas.any(|one| one.id == *id && one.kind != PersonaKind::Player)
+    };
+    // The user's own need no meeting, unless they are on stage beside the one played.
+    met.retain(|id| !own(id) || roleplay.cast.iter().any(|one| one.piece == *id));
+    met
 }
 
 /// Which messages out of character everybody sees, in the order of the messages:
 /// what people write to everyone or to the narrator, and what the AI answers to
-/// a player. An answer to the host may hold any secret, and so may the question,
-/// if the host asked the AI beside the story alone.
+/// a player. An answer to the host may hold any secret, and so may what the host
+/// tells any other AI alone.
 fn open_asides(roleplay: &SavedRoleplay, messages: &[SavedMessage]) -> Vec<bool> {
     let mut answers_a_player = false;
     let is_open = |message: &SavedMessage| {
-        let reader = message.out_of_character?.reader;
-        if message.hidden {
-            return None;
+        let reader = message.out_of_character.map(|mark| mark.reader);
+        if let Speaker::Persona(id) = message.from {
+            // Of a hidden or deleted question too, or its answer would count as
+            // one to whoever asked before.
+            answers_a_player = is_player(roleplay, id) && reader.is_some();
         }
-        Some(match message.from {
-            Speaker::Persona(id) => {
-                answers_a_player = is_player(roleplay, id);
-                answers_a_player || reader != MessageReader::Only(Audience::Outside)
-            }
-            Speaker::Outside => answers_a_player,
-            Speaker::Character(_) | Speaker::Narrator => reader == MessageReader::Everyone,
-        })
+        // One answer for each question.
+        let answers = message.from == Speaker::Outside && std::mem::take(&mut answers_a_player);
+        let Some(reader) = reader.filter(|_| !message.hidden) else {
+            return false;
+        };
+        let to_all = reader == MessageReader::Everyone;
+        match message.from {
+            Speaker::Persona(id) if is_player(roleplay, id) => true,
+            Speaker::Persona(_) => to_all || reader == MessageReader::Only(Audience::Narrator),
+            Speaker::Outside => answers,
+            Speaker::Character(_) | Speaker::Narrator => to_all,
+        }
     };
-    let open = messages.iter().map(is_open);
-    open.map(Option::unwrap_or_default).collect()
+    messages.iter().map(is_open).collect()
 }
 
-/// What everybody in the story has read, and the newest message, which is a
-/// player's question. A message from before a player came is not among them.
+/// What everybody in the story has read, and the newest message, which is the
+/// question of the player `asker`. A message from before a player came is not
+/// among them.
 pub(super) fn open_messages<'a>(
     roleplay: &SavedRoleplay,
     messages: &'a [SavedMessage],
+    asker: Uuid,
 ) -> Vec<&'a SavedMessage> {
-    let players: Vec<Uuid> = roleplay
-        .cast
-        .iter()
-        .map(|member| member.piece)
-        .filter(|id| is_player(roleplay, *id))
-        .collect();
+    let players = roleplay.cast.iter().map(|member| member.piece);
+    let players = players.filter(|id| is_player(roleplay, *id));
+    // Also once they have left, or nobody would have to have been there.
+    let players: Vec<Uuid> = players.chain([asker]).collect();
     let shown = |one: &&SavedMessage| !one.hidden && !one.text.expose().trim().is_empty();
     let newest = messages.iter().rev().find(shown).map(|one| one.id);
     let asides = open_asides(roleplay, messages);
@@ -198,8 +263,6 @@ pub struct Opened {
     /// See [`TogetherStory::so_far`]. The host has read it over.
     #[ts(as = "String")]
     pub so_far: Private<String>,
-    /// The last message that stays behind. None if the whole branch goes along.
-    pub after: Option<Uuid>,
 }
 
 crate::private_debug!(Opened);
@@ -209,9 +272,11 @@ pub fn shared_story(
     roleplay: &SavedRoleplay,
     messages: &[SavedMessage],
     opened: &Opened,
+    behind: &Behind,
     ids: &Ids,
 ) -> Result<TogetherStory, TogetherError> {
     ids.check()?;
+    let ids = &behind.seen(ids);
     let SavedRoleplay {
         id: _,
         name,
@@ -247,11 +312,7 @@ pub fn shared_story(
         newest: _,
         drafted_from_private: _,
     } = roleplay;
-    let before = opened.after.map_or(0, |after| {
-        let at = messages.iter().position(|one| one.id == after);
-        // Without that message nobody knows where to begin, so all stay behind.
-        at.map_or(messages.len(), |at| at + 1)
-    });
+    let before = behind.before(messages);
     let has_ledger = ledger.runs != LedgerRuns::Off;
     let starts = match has_ledger {
         true => open_starts(&messages[..before], ledger),
@@ -347,18 +408,24 @@ crate::private_debug!(SharedMessage, SecretNotes);
 
 /// What the players get of the messages. `messages` are the whole branch, the
 /// oldest first, because a line of the Ledger can have been a secret long ago.
-/// Those without a new id stay behind, and so do hidden ones and the AI's answers
-/// to the host. `answers` are those of them that the host shares all the same.
+/// Those without a new id stay behind, and so do hidden ones, the AI's answers to
+/// the host, and a scene without any persona if somebody in it has not been met.
+/// `by_hand` are those that the host shares all the same.
 ///
-/// When somebody enters the shared story, what comes back can change for older
-/// messages too: send those that did again.
+/// Whoever speaks in front of a persona needs a new id first, see [`met_in`].
+///
+/// Send each message once. If the host edits it, make it again with the ids and
+/// the `behind` of when it left, or it would tell who was there unseen.
 pub fn shared_messages(
     roleplay: &SavedRoleplay,
     messages: &[SavedMessage],
-    answers: &[Uuid],
+    behind: &Behind,
+    by_hand: &[Uuid],
     ids: &Ids,
 ) -> Result<Vec<SharedMessage>, TogetherError> {
     ids.check()?;
+    let seen_ids = &behind.seen(ids);
+    let before = behind.before(messages);
     let settings = &roleplay.ledger;
     let has_ledger = settings.runs != LedgerRuns::Off;
     let mut open = match has_ledger {
@@ -380,7 +447,7 @@ pub fn shared_messages(
             from,
             name,
             text,
-            revision: _,
+            revision,
             hidden,
             present,
             stamp,
@@ -389,16 +456,27 @@ pub fn shared_messages(
             // Only through the Ledger's own functions.
             ledger: _,
             mark: _,
-            model: _,
+            model,
             ended: _,
             opening: _,
             begins_stretch: _,
             picture,
         } = message;
+        let is_shared = by_hand.contains(id);
+        let has_unmet = || {
+            let met = |id: &Uuid| seen_ids.of(*id).is_some();
+            let speaker_met = !matches!(from, Speaker::Character(id) if !met(id));
+            let all_met = !matches!(present, Present::Known(all) if !all.iter().all(met));
+            !speaker_met || !all_met
+        };
         let stays = match (from, out_of_character) {
-            (_, None) => false,
+            // The others would learn that there is such a scene.
+            (_, None) => !persona_was_there(roleplay, message) && has_unmet() && !is_shared,
+            (_, Some(_)) if at < before => true,
+            // The AI that writes somebody unmet would tell of them.
+            (Speaker::Character(one), Some(_)) => !is_open || seen_ids.of(*one).is_none(),
             // Never one that was not meant to be out of character.
-            (Speaker::Outside, Some(_)) => !is_open && !answers.contains(id),
+            (Speaker::Outside, Some(_)) => !is_open && !is_shared,
             (_, Some(_)) => !is_open,
         };
         // It reads every secret, so that would be a fault elsewhere.
@@ -407,14 +485,17 @@ pub fn shared_messages(
             continue;
         }
         let speaker = match from {
-            Speaker::Persona(id) | Speaker::Character(id) => ids
-                .of(*id)
-                .map_or(TogetherSpeaker::Unmet, TogetherSpeaker::Somebody),
+            Speaker::Persona(id) => {
+                TogetherSpeaker::Persona(ids.of(*id).ok_or(TogetherError::NoId)?)
+            }
+            Speaker::Character(id) => {
+                TogetherSpeaker::Character(ids.of(*id).ok_or(TogetherError::NoId)?)
+            }
             Speaker::Narrator => TogetherSpeaker::Narrator,
             Speaker::Outside => TogetherSpeaker::Outside,
         };
         let by_player = matches!(from, Speaker::Persona(id) if is_player(roleplay, *id));
-        let is_known = matches!(speaker, TogetherSpeaker::Somebody(_));
+        let is_known = matches!(from, Speaker::Persona(_) | Speaker::Character(_));
         let own_message = || TogetherMessage {
             from: speaker,
             name: match is_known {
@@ -425,11 +506,17 @@ pub fn shared_messages(
             out_of_character: out_of_character.map(|mark| match mark.reader {
                 MessageReader::Everyone => TogetherReader::Everyone,
                 MessageReader::Only(Audience::Narrator) => TogetherReader::Narrator,
-                MessageReader::Only(_) => TogetherReader::Outside,
+                MessageReader::Only(Audience::Outside | Audience::Character(_)) => {
+                    TogetherReader::Outside
+                }
             }),
             // Its description may tell what the text does not.
             picture: picture.as_ref().and_then(|one| ids.of(one.picture)),
-            by_ai: !matches!(from, Speaker::Persona(_)),
+            written_by: match (from, model, revision) {
+                (Speaker::Persona(_), None, _) => TogetherAuthor::Person,
+                (_, _, 0) => TogetherAuthor::Ai,
+                _ => TogetherAuthor::AiChanged,
+            },
         };
         shared.push(SharedMessage {
             of: *id,
@@ -437,7 +524,12 @@ pub fn shared_messages(
             notes: TogetherNotes {
                 present: match present {
                     Present::Known(all) => {
-                        Some(all.iter().filter_map(|one| ids.of(*one)).collect())
+                        // Whoever speaks is seen by it.
+                        let there = |one: &Uuid| match *from {
+                            Speaker::Character(id) if id == *one => ids.of(id),
+                            _ => seen_ids.of(*one),
+                        };
+                        Some(all.iter().filter_map(there).collect())
                     }
                     Present::Unknown => None,
                 },
@@ -450,7 +542,7 @@ pub fn shared_messages(
                     }),
                 ledger: open
                     .get_mut(at)
-                    .map(|open| ids.open_changes(std::mem::take(&mut open.changes)))
+                    .map(|open| seen_ids.open_changes(std::mem::take(&mut open.changes)))
                     .unwrap_or_default(),
             },
             secrets: own
@@ -855,8 +947,8 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
 const SO_FAR: &str = "What happened so far";
 
 /// A message of the host's for a player's screen. Its notes come with
-/// [`with_notes`]. `None` for a speaker whom nobody has met: they get the id of the
-/// message as theirs.
+/// [`with_notes`]. A persona as the speaker must be the host's own, which is for
+/// the caller to see to.
 pub fn view_message(
     message: &TogetherMessage,
     arrived: Arrived,
@@ -868,14 +960,14 @@ pub fn view_message(
         text,
         out_of_character,
         picture,
-        by_ai,
+        // For the screen, and for a report.
+        written_by: _,
     } = message;
-    let from = match (from, by_ai) {
-        (TogetherSpeaker::Somebody(id), false) => Speaker::Persona(*id),
-        (TogetherSpeaker::Somebody(id), true) => Speaker::Character(*id),
-        (TogetherSpeaker::Unmet, _) => Speaker::Character(arrived.id),
-        (TogetherSpeaker::Narrator, _) => Speaker::Narrator,
-        (TogetherSpeaker::Outside, _) => Speaker::Outside,
+    let from = match from {
+        TogetherSpeaker::Persona(id) => Speaker::Persona(*id),
+        TogetherSpeaker::Character(id) => Speaker::Character(*id),
+        TogetherSpeaker::Narrator => Speaker::Narrator,
+        TogetherSpeaker::Outside => Speaker::Outside,
     };
     let mut seen = saved(arrived, from, text, *picture);
     seen.name = name.clone();

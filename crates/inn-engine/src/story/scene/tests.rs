@@ -87,6 +87,7 @@ fn story() -> Story {
         ],
         books: Vec::new(),
         fits: Vec::new(),
+        met: Vec::new(),
         turn_seed: 1,
     }
 }
@@ -870,13 +871,18 @@ fn everybody_reads_what_a_player_is_answered() {
     ask(&mut story, inn_protocol::Speaker::Persona(id(4)));
     let text = sent(&story, Audience::Outside);
     lacks(&text, &secrets);
-    let open = [
-        "Wren-Everyone",
-        "Tom-Everyone",
-        "Scene-Everyone",
-        "Lamp-Everyone",
-    ];
-    holds(&text, &open);
+    // Those whom the host has not said to be met are not mentioned.
+    lacks(&text, &["Lamp", "Wren-Everyone", "Teodor"]);
+    story.met = vec![id(1)];
+    let text = sent(&story, Audience::Outside);
+    lacks(&text, &secrets);
+    lacks(&text, &["Lamp", "Teodor"]);
+    holds(&text, &["Wren-Everyone", "Tom-Everyone", "Scene-Everyone"]);
+    let kept = kept_back(&story, Audience::Outside);
+    assert!(
+        kept.iter()
+            .any(|one| one.piece == id(20) && one.section.is_none())
+    );
     holds(
         &text,
         &[
@@ -894,6 +900,17 @@ fn everybody_reads_what_a_player_is_answered() {
     let prompt = build_prompt(&scene, Speaker::Outside, Aim::Answer, ROOM).unwrap();
     let text = serde_json::to_string(&prompt.messages).unwrap();
     lacks(&text, &["Private-Memory", "Private-Line"]);
+    // Whoever has left is told nothing, and nothing old counts as open.
+    let mut without = story.clone();
+    without.roleplay.cast.retain(|member| member.piece != id(4));
+    let gone = scene_for(&without, Audience::Outside).unwrap();
+    assert!(
+        gone.branch
+            .iter()
+            .all(|line| !line.text.contains("Private"))
+    );
+    let prompt = build_prompt(&gone, Speaker::Outside, Aim::Answer, ROOM);
+    assert_eq!(prompt.err(), Some(PromptError::NothingToAnswer));
     // One that was made for the user's own questions.
     scene.asked_by = None;
     let prompt = build_prompt(&scene, Speaker::Outside, Aim::Answer, ROOM);
@@ -911,4 +928,122 @@ fn the_app_can_wait_until_every_person_has_written() {
     let tom = inn_protocol::Speaker::Persona(id(4));
     story.branch.push(message(63, tom, "Yes."));
     assert_eq!(yet(&story), [id(9)]);
+}
+
+fn spot(n: u128, name: &str, links: &[u128]) -> Piece {
+    Piece {
+        kind: KindRef::BuiltIn(BuiltInKind::Place),
+        links: links.iter().map(|n| id(*n)).collect(),
+        voice: None,
+        ..character(n, name)
+    }
+}
+
+/// Four places in one lorebook, and a story whose scene is at `place`.
+fn at(place: &str) -> Story {
+    let mut story = story();
+    let secret = Piece {
+        spoiler: true,
+        ..spot(23, "Cellar", &[])
+    };
+    let places = vec![
+        spot(20, "Harbour", &[]),
+        spot(21, "Old harbour", &[22, 23]),
+        spot(22, "Inn", &[]),
+        secret,
+        spot(24, "Mill", &[21]),
+    ];
+    story.roleplay.books = vec![id(30)];
+    story.books = vec![book(30, places)];
+    story.branch = vec![message(60, inn_protocol::Speaker::Persona(id(9)), "Well?")];
+    story.branch[0].stamp = Some(inn_protocol::MessageStamp {
+        stamp: inn_protocol::Stamp {
+            time: "Dusk".to_owned().into(),
+            place: place.to_owned().into(),
+        },
+        by_hand: false,
+    });
+    story
+}
+
+#[test]
+fn the_place_of_the_scene_is_always_told() {
+    let mut story = at("The old harbour, by the crates");
+    // Whatever its words and its luck say.
+    let old = &mut story.books[0].pieces[1].usage;
+    old.words.any = vec!["pier".to_owned().into()];
+    old.chance = 0;
+    let text = sent(&story, wren());
+    holds(
+        &text,
+        &[
+            "Old harbour-Everyone",
+            "From Old harbour one can go to: Inn, Mill.",
+        ],
+    );
+    lacks(
+        &text,
+        &["Old harbour-Character", "Old harbour-Narrator", "Cellar"],
+    );
+    holds(
+        &sent(&story, Audience::Narrator),
+        &[
+            "Old harbour-Narrator",
+            "Inn, Cellar (a secret so far), Mill.",
+        ],
+    );
+    lacks(&text, &["Inn-Everyone", "Mill-Everyone"]);
+
+    // By its words, if no name fits.
+    story = at("At the pier");
+    lacks(&sent(&story, wren()), &["harbour-Everyone", "one can go"]);
+    story.books[0].pieces[1].usage.words.any = vec!["pier".to_owned().into()];
+    holds(
+        &sent(&story, wren()),
+        &["Old harbour-Everyone", "From Old harbour one can go to"],
+    );
+    story.books[0].pieces[1].usage.enabled = false;
+    lacks(&sent(&story, wren()), &["Old harbour"]);
+}
+
+#[test]
+fn a_place_that_is_always_there_does_not_change_how_the_prompt_begins() {
+    let system = |place| {
+        let mut story = at(place);
+        story.books[0].pieces[1].usage.always = true;
+        let scene = scene_for(&story, wren()).unwrap();
+        let prompt = build_prompt(&scene, Speaker::Character(id(1)), Aim::Reply, ROOM).unwrap();
+        (prompt.messages[0].content.clone(), prompt.window.first_line)
+    };
+    assert_eq!(system("Old harbour"), system("Nowhere"));
+    let there = at("Old harbour");
+    assert!(sent(&there, wren()).contains("one can go"));
+}
+
+#[test]
+fn a_piece_without_words_comes_in_by_its_name() {
+    let mut story = at("Nowhere");
+    let says = |story: &mut Story, text: &str| {
+        story.branch[0].text = text.to_owned().into();
+        sent(story, wren())
+    };
+    holds(&says(&mut story, "To the MILL."), &["Mill-Everyone"]);
+    lacks(&says(&mut story, "Millions."), &["Mill-Everyone"]);
+    let words = &mut story.books[0].pieces[4].usage.words;
+    words.any = vec!["flour".to_owned().into()];
+    lacks(&says(&mut story, "To the mill."), &["Mill-Everyone"]);
+
+    // One from a file never came in without keys, and does not now.
+    let file = br#"{"entries":[
+        {"comment":"Mill","keys":[],"content":"Mill-Everyone"},
+        {"comment":"Inn","keys":["inn"],"content":"Inn-Everyone"}
+    ]}"#;
+    let file = crate::Lorebook::from_json(file).unwrap();
+    let mut next = super::super::testing::counter();
+    let imported =
+        super::super::book_from_lorebook(&file, "File", Reader::Everyone, false, &mut next);
+    story.books[0].pieces = imported.pieces;
+    let text = says(&mut story, "The mill or the inn?");
+    holds(&text, &["Inn-Everyone"]);
+    lacks(&text, &["Mill-Everyone"]);
 }

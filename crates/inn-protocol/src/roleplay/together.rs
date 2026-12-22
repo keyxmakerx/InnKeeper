@@ -81,7 +81,7 @@ pub struct TogetherSection {
 #[ts(export)]
 pub struct TogetherMessage {
     pub from: TogetherSpeaker,
-    /// The name shown on it. Empty unless it is from somebody.
+    /// The name shown on it. Empty for the narrator and the AI beside the story.
     #[ts(as = "String")]
     pub name: Private<String>,
     #[ts(as = "String")]
@@ -90,18 +90,28 @@ pub struct TogetherMessage {
     pub out_of_character: Option<TogetherReader>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub picture: Option<Uuid>,
-    /// An AI wrote it, and not the host.
-    pub by_ai: bool,
+    pub written_by: TogetherAuthor,
+}
+
+/// Who chose the words. A report says it too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TogetherAuthor {
+    /// The host.
+    Person,
+    Ai,
+    /// An AI, and then the host changed it by hand.
+    AiChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum TogetherSpeaker {
-    /// One of the cast.
-    Somebody(Uuid),
-    /// Somebody whom no player's persona has met yet. Nothing says who.
-    Unmet,
+    /// The host's. Never one that another person plays.
+    Persona(Uuid),
+    Character(Uuid),
     Narrator,
     /// The AI that answers out of character.
     Outside,
@@ -240,7 +250,10 @@ impl TogetherMessage {
         if self.from == TogetherSpeaker::Outside && self.out_of_character.is_none() {
             return missing(StoryPart::Message);
         }
-        let named = matches!(self.from, TogetherSpeaker::Somebody(_));
+        let named = matches!(
+            self.from,
+            TogetherSpeaker::Persona(_) | TogetherSpeaker::Character(_)
+        );
         if !named && !self.name.expose().is_empty() {
             let part = StoryPart::Name;
             return Err(StoryProblem::Unused { part });

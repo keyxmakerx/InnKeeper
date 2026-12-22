@@ -302,6 +302,11 @@ pub fn build_prompt(
         if scene.asked_by != line.played.filter(|_| line.by_player) {
             return Err(PromptError::MadeForAnother);
         }
+        // Whoever has left is not answered any more.
+        let is_here = |id| scene.players().any(|member| member.id == id);
+        if scene.asked_by.is_some_and(|id| !is_here(id)) {
+            return Err(PromptError::NothingToAnswer);
+        }
         answer_reader = Some(scene.answer_reader(asked));
     }
     let newest = sent()
@@ -1311,6 +1316,7 @@ impl Build<'_> {
             pieces: &self.scene.lore,
             links: &self.scene.links,
             lines: &lines,
+            place: self.stamp().map_or("", |stamp| stamp.place.expose()),
             budget,
             macros: &self.scene.macros(self.shared_name()),
         };
