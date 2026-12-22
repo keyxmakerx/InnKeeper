@@ -202,6 +202,11 @@ parallel.
   syncing, keeps everything, and offers to send it again.
   This can miss a restore if another device has already written past the old
   number. Nothing is lost locally then, but it is not offered again by itself.
+- A browser notices a version that does not open, and keeps the last good one
+  beside it. It cannot check a deletion, so a dishonest server can remove a
+  record from every device.
+- When the store reports that it is `closed`, every screen takes its content
+  away.
 - Messages and memories belong to a chat, and lore belongs to a lorebook.
   Nothing else has a parent.
 - Writes name the version they replace. A mismatch returns 409 and the browser
@@ -276,7 +281,17 @@ rest, and the screens must explain a refusal in plain words.
 
 Adapters live in `inn-providers`, which both the relay and the browser use:
 OpenAI-compatible (OpenRouter, Ollama, llama.cpp, KoboldCpp, LM Studio, vLLM),
-Anthropic and Gemini.
+Anthropic and Gemini. One more, for the scene director (section 11), only
+chooses from lists: `/v1/systemone`, with up to 16 questions in a request.
+
+**Naming a service.** Wherever a service is stored, it is a `ServiceRef`: either
+one of the user's own or a global one, each with an id that InnKeeper made. The
+page decides which of the two it is from where the service came from, never from
+what the server says, or the server could offer a model under the name of the
+user's own service. A new address, path included, gives a new id.
+
+On a Mac, Ollama can keep chats on disk for 24 hours unless
+`OLLAMA_KV_CACHE_DISK_SIZE=0` is set. The page for connecting one says so.
 
 ### Pictures by AI
 
@@ -417,8 +432,8 @@ rules, and the screen then says that the refusal came from the AI service.
 
 ## 11. Roleplay model
 
-A roleplay has a cast, one persona for the user, lorebooks, and a narrator
-setting:
+A roleplay has a cast, the user's personas, of whom they play one at a time,
+lorebooks, and a narrator setting:
 
 - **Narrator and cast.** Characters take turns, each through its own model. The
   narrator is one more voice with its own model and instructions. It sets
@@ -593,11 +608,15 @@ stop.
   list.
 - **It cannot go past anything above.** The number, the question to the persona
   and every other end still hold. It cannot bring anybody on stage.
-- **It knows the limit**: how many replies there were in this stretch and how
-  many are left. As the limit gets near it is asked to steer the scene to its
-  end, with the nudge "let it end" and by who speaks last. It may do so earlier
-  when the scene is running dry. Near the limit, the engine's closing words are
-  used even if it picks another nudge.
+- **It is not told the limit.** In tests a small model ignored the number or got
+  worse. The engine counts, and gives the closing words to the character's own
+  model as described above. The small one is good at noticing earlier that a
+  scene has come to rest.
+- **What it is asked:** the last messages, about 600 tokens, and a few questions
+  whose answers are added up, with yes-or-no questions for what memory should
+  mark, where only a chance of 0.7 or more counts. They need no labels for who
+  "he" or "she" is. It seldom sees that the narrator should speak, so "when
+  needed" keeps its own rule.
 - **It works during the pause**, so a slow computer is hardly noticed. If it has
   not answered when the pause ends, fails or refuses, the `[Next: ...]` line
   decides, which is still asked for.
@@ -610,14 +629,22 @@ stop.
 
 **Shipped with InnKeeper, switched on by the admin.** `compose.yaml` has a
 second container that is off by default. It runs one small model on the server's
-own processor, and shows up as a service that the admin can offer for this job.
-Tests must first find a model that is good and quick enough. Otherwise the app
-only recommends one.
+own processor or graphics chip, and shows up as a service that the admin can
+offer for this job. The model is `d1-2B` by Liquid AI, which only chooses from
+lists and cannot write, so it never refuses. It chose well in 78 of 82 made-up
+scenes, against 56 for picking whoever was named last. The admin's page names its
+licence and does not call it open source. If the licence is a problem,
+`vllm-d3-lite` takes its place.
+
+- **It is timed first.** It cannot be switched on before the admin's page has
+  tried it on that server and said how long a choice takes. Nobody has yet run it
+  on an ordinary home server. If it is slower than the pause, the `[Next: ...]`
+  line decides.
 
 - It is a container of its own and not part of the server, so that a fault in it
   reaches neither the database nor the server's secret. It gets no volume but
   the model's, runs without root and with a read-only file system, and has
-  limits on memory and processor.
+  limits on memory (3 GB) and processor. It has no swap and writes no core dump.
 - It has no port to the outside, and no way out to the internet. Only the server
   can reach it.
 - The model is not in the image, which would make every download gigabytes
@@ -628,10 +655,12 @@ only recommends one.
   that shows running requests, and saving of its state are off. A test sends
   marked text and looks for it in its output and its files, as `privacy.rs` does
   for the server.
-- **Chats cannot mix.** Every request brings its own few messages and the model
-  remembers nothing between requests. Reuse of earlier text in its memory is
-  off, so nothing of one chat is even kept for the next. A test runs several
-  chats at once and compares each answer with the one it gives alone.
+- **Chats cannot mix.** Every request brings its own few messages. Reuse of
+  earlier text is off, so nothing of one chat is used for another, and the relay
+  never passes on a wish to turn it on. Remains stay in the program's memory
+  until they are overwritten, so no text may claim that it keeps nothing. The
+  words are "never written down, and never used for another chat". A test runs
+  several chats at once and compares each answer with the one it gives alone.
 - It works on a few requests at a time. When it is too busy to answer within the
   pause, the `[Next: ...]` line decides.
 
@@ -745,6 +774,70 @@ background, or off. Shown is the default **[default]**.
   stamp they write themselves is thrown away. The instruction to the model says
   that a stamp must not give away a secret.
 - It is inside the encrypted message, and so are the marks described next.
+
+### The Ledger
+
+The owner asked for it on 2026-12-22. Everyone in the cast and the persona has a
+**page** with what is true of them right now, in lines of a name and a value:
+what they are doing, clothing piece by piece with its state, a feeling, and
+whatever else matters, such as a wound.
+
+- **Lines appear by themselves.** The AI adds one when something begins to
+  matter and ends one that no longer holds. The user can add, correct, lock and
+  remove lines, and one they removed does not come back by itself. A page has 12
+  lines at most, a name 30 characters and a value 120.
+- **Only changes are stored**, with the message where they happened. A page is
+  worked out from the branch, so rewinding and branching undo it, and a page as
+  Tom knows it comes only from messages at which Tom was present. A feeling is
+  always private to the character and the narrator, and any other line can be.
+- **Place is shown but not stored in it.** It is the stamp for those on stage,
+  and for others the last one from when they were there.
+- **How it changes.** After a round, when it is the user's turn again, the model
+  for background work gets one short request with the new messages and the pages
+  of those on stage. While characters talk among themselves it comes after every
+  5 replies and at the end. One request holds only messages that the same people
+  were present at. It answers with changes only, and the engine drops any about
+  somebody who was not there, a locked or removed line, or a message that was
+  not sent. The next reply does not wait for it.
+- **In the prompt** the pages stand just before the newest message, as the
+  speaker knows them, in a tenth of the room that is always kept for them. Those
+  who are away are left out unless somebody just spoke of them.
+- It is AI text that comes back in later prompts, so it is untrusted and cleaned
+  as the stamp is. Out-of-character and hidden messages are never in the request,
+  and its service is a reader like any other.
+- It costs one extra request after each message of the user's, which the setting
+  says. It can be off, or run only on a press.
+- Beside memory: the Ledger says what is so now and is overwritten. Memory says
+  what happened and stays.
+
+Right after the first try: numbers such as health, where the AI says "10 less"
+and the app does the sum, and outfits with a name.
+
+### Playing several characters
+
+The owner asked for it on 2026-12-22. A user can bring several personas into one
+story. The message box shows who they are playing, and a tap switches. A message
+keeps the persona who sent it.
+
+- **The AI never speaks, acts or decides for whoever is being played.** For each
+  of the others the user chooses: they stand by, on stage and silent
+  **[default]**, an AI plays them until the user takes over, or they leave the
+  scene. An AI plays one only when the user chose that.
+- A persona who stays while not played is also a member of the cast, under the
+  same id: muted stands by, not muted is played by an AI, away has left. A
+  persona is a piece, so its sections have readers like any other's.
+- A question to one who stands by ends the round like a question to the one being
+  played. The screen then offers "Answer as Tom".
+- Each knows only what they were present for, with a Ledger page and memories of
+  their own.
+- **What others are told of them**, and of everyone on stage who is not the
+  speaker: always the name, the one line and the first open section, up to 150
+  tokens **[default]**. Their other open sections share up to 300 tokens
+  **[default]** for each person. If they do not fit, those closest to the last
+  messages are sent, found by comparing words.
+
+In the first try the user plays one at a time and can change who. The former one
+leaves the scene.
 
 ### Out of character
 
@@ -901,8 +994,9 @@ and any the user approved. The assistant, automatic memory and "when it fits"
 must check this before sending its text anywhere else, and ask once per
 roleplay. This is enforced in the code that sends requests, not left to the
 model. A service whose address changes counts as a new one, and so does any
-fallback. The screens say that every character's AI reads the persona, the
-scenario, the author's note and the user's own instructions.
+fallback. The screens say that every character's AI reads the scenario, the
+author's note, the user's own instructions, and what is open about the personas
+on stage.
 
 ### Large casts
 
