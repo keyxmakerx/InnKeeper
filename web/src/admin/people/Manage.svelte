@@ -8,10 +8,10 @@
   import { toast } from "../../ui/toasts.svelte";
   import * as api from "../api";
   import { desk } from "../desk.svelte";
-  import { day, inADay, type Shared, words } from "../words";
+  import { day, inADay, size, type Shared, words } from "../words";
 
   const STOPPED: Record<StopFrom, { yes: string; no: string }> = {
-    sharing: { yes: "cannot send private links now.", no: "can send private links again." },
+    sharing: { yes: "cannot share anything privately now.", no: "can share privately again." },
     publishing: { yes: "cannot publish now.", no: "can publish again." },
   };
 
@@ -62,7 +62,13 @@
 <Dialog title={user?.email ?? ""} open={user !== undefined} onclose={() => (user = undefined)}>
   {#if user}
     <div class="inside">
-      <p class="quiet">Joined {day(user.created_at)}.</p>
+      <p class="quiet">
+        Joined {day(user.created_at)}.
+        {#if user.shared_stories}
+          Plays {user.shared_stories === 1 ? "one story" : `${user.shared_stories} stories`} with others,
+          {size(user.shared_bytes)} in all. You cannot see which, or with whom.
+        {/if}
+      </p>
       <section>
         <h3>Shared AI</h3>
         <p>Text: {theirs("tokens")}.<br />Pictures: {theirs("pictures")}.</p>
@@ -74,14 +80,15 @@
       <section>
         <h3>Sharing and publishing</h3>
         <p>
-          {user.stopped_sharing ? "They cannot send private links." : "They can send private links."}
+          {user.stopped_sharing ? "They cannot send private links or invite others to a story."
+            : "They can send private links and invite others to their stories."}
           {user.stopped_publishing
             ? "They cannot publish in the library."
             : "They can publish in the library."}
         </p>
         <div class="both">
           <Button onclick={() => stop("sharing", !user?.stopped_sharing)}
-            >{user.stopped_sharing ? "Allow private links" : "Stop private links"}</Button
+            >{user.stopped_sharing ? "Allow sharing" : "Stop sharing"}</Button
           >
           <Button onclick={() => stop("publishing", !user?.stopped_publishing)}
             >{user.stopped_publishing ? "Allow publishing" : "Stop publishing"}</Button

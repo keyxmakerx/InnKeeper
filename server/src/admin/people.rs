@@ -11,7 +11,7 @@ use inn_protocol::{
     CancelInvite, ErrorCode, InviteInfo, MakeInvite, NewInvite, NoticeKind, SwitchUser, UserId,
     UserInfo,
 };
-use uuid::Uuid;
+use sqlx::Row;
 
 use crate::{
     AppState,
@@ -72,33 +72,39 @@ async fn cancel_invite(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Nothing about what they do here or when, only that they have an account.
+/// Nothing about what they do here or when, or with whom.
 async fn list_users(
     State(state): State<AppState>,
     _: CurrentAdmin,
 ) -> Result<Json<Vec<UserInfo>>, ApiError> {
-    let rows: Vec<(Uuid, String, i64, bool, bool, bool, bool)> = sqlx::query_as(
+    let rows = sqlx::query(
         "SELECT id, email, created_at, disabled,
-                EXISTS (SELECT 1 FROM authenticators WHERE user_id = users.id),
-                EXISTS (SELECT 1 FROM share_stopped WHERE user_id = users.id),
+                EXISTS (SELECT 1 FROM authenticators WHERE user_id = users.id) AS authenticator,
+                EXISTS (SELECT 1 FROM share_stopped WHERE user_id = users.id) AS stopped_sharing,
                 EXISTS (SELECT 1 FROM library_stopped WHERE user_id = users.id)
+                    AS stopped_publishing,
+                (SELECT count(*) FROM together_stories WHERE user_id = users.id)
+                    AS shared_stories,
+                (SELECT coalesce(sum(bytes), 0) FROM together_stories WHERE user_id = users.id)
+                    AS shared_bytes
          FROM users ORDER BY created_at DESC, id",
     )
     .fetch_all(&state.db)
     .await?;
-    let users = rows.into_iter().map(|row| {
-        let (id, email, created_at, off, authenticator, stopped_sharing, stopped_publishing) = row;
-        UserInfo {
-            id,
-            email: email.into(),
-            created_at,
-            off,
-            authenticator,
-            stopped_sharing,
-            stopped_publishing,
-        }
+    let users = rows.iter().map(|row| {
+        Ok(UserInfo {
+            id: row.try_get("id")?,
+            email: row.try_get::<String, _>("email")?.into(),
+            created_at: row.try_get("created_at")?,
+            off: row.try_get("disabled")?,
+            authenticator: row.try_get("authenticator")?,
+            stopped_sharing: row.try_get("stopped_sharing")?,
+            stopped_publishing: row.try_get("stopped_publishing")?,
+            shared_stories: row.try_get("shared_stories")?,
+            shared_bytes: row.try_get("shared_bytes")?,
+        })
     });
-    Ok(Json(users.collect()))
+    Ok(Json(users.collect::<Result<_, sqlx::Error>>()?))
 }
 
 async fn switch_user(

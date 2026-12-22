@@ -17,10 +17,18 @@ off: boolean,
  */
 authenticator: boolean, 
 /**
- * An admin keeps them from sending private links.
+ * An admin keeps them from sending private links and inviting to stories.
  */
 stopped_sharing: boolean, 
 /**
  * An admin keeps them from publishing in the library.
  */
-stopped_publishing: boolean, };
+stopped_publishing: boolean, 
+/**
+ * How many stories they have opened to others. With whom is not told.
+ */
+shared_stories: number, 
+/**
+ * What those take up, in bytes.
+ */
+shared_bytes: number, };
