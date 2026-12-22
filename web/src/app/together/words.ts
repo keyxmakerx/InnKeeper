@@ -1,6 +1,7 @@
 import type { Piece } from "../../protocol/Piece";
 import { ApiError } from "../data";
 import { VaultError } from "../vault";
+import { NotAllTaken } from "./book";
 import type { Trouble } from "./player";
 
 const ADULT = 18;
@@ -25,6 +26,7 @@ export const MISSING: Record<Trouble["what"], string> = {
 /** Why something about a shared story did not work, in a sentence for the person. */
 export function why(error: unknown): string {
   if (error instanceof VaultError) return "What the server sent does not fit this story, so nothing was done.";
+  if (error instanceof NotAllTaken) return "Not everything that the others wrote could be taken in, so the story is still open here. Open it to play, and it tries again.";
   return (error instanceof ApiError && calls[error.code]) || "That did not work. Try again in a moment.";
 }
 

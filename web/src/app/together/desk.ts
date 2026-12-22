@@ -131,6 +131,8 @@ export class Desk {
   async knocks(): Promise<Knock[]> {
     const { me, seat } = this.shared;
     const found: Knock[] = [];
+    // Another window may have made the link.
+    await this.book.read();
     for (const { link: id, player, blob } of await this.server.asks(seat.story)) {
       const link = this.book.now.links.find((one) => one.id === id);
       if (link?.state !== "open" || link.last_day * 1000 + DAY_MS < Date.now()) continue;
@@ -165,7 +167,7 @@ export class Desk {
       const { shared, book } = this;
       const { story } = shared.seat;
       const { player } = member;
-      const { explicit, wants_explicit } = book.now;
+      const { explicit, wants_explicit } = await book.read();
       if ((explicit || wants_explicit) && !agreed.explicit) throw new ApiError("forbidden");
       await shared.pull();
       if (this.isTaken(player)) throw new ApiError("conflict");

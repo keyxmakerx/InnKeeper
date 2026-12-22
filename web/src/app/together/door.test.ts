@@ -287,10 +287,10 @@ test("a player leaves, the others wait for the host, and then go on", async () =
   await leave(tom.server, tom.book, true);
   await una.shared.refresh();
   expect(una.shared.state).toBe("waits_for_host");
-  await expect(write(unas, "Where is Tom?")).rejects.toThrow(ApiError);
+  // It goes out as soon as the host's browser has made the new key.
+  const written = write(unas, "Where is Tom?");
   await inn.desk.mend();
-  await settle(inn, [una]);
-  await write(unas, "Where is Tom?");
+  await written;
   await settle(inn, [una]);
   expect(texts(inn.host).slice(-2)).toEqual(["", "Where is Tom?"]);
   expect(texts(unas)).toEqual(["Where is Tom?"]);

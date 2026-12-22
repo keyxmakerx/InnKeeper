@@ -31,7 +31,8 @@ export function describe(
   const own = services.find(({ id }) => id === ref.own);
   if (!own) return undefined;
   const address = own.base_url ?? "";
-  if (isHomeAddress(address)) return { name: "A program that the host runs", local: true };
+  // Some of these pass everything on to a company, and nobody here can tell which.
+  if (isHomeAddress(address)) return { name: "A program that the host runs", local: false };
   const company = PRESETS.find(({ base_url, local }) => !local && originOf(base_url) === originOf(address));
   return { name: company?.name ?? "A service that the host chose", local: false };
 }

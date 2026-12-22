@@ -97,13 +97,44 @@ const ALONE: readonly TogetherKind[] = ["persona", "yes", "ledger", "notes"];
 const TRIES = 8;
 /** The server keeps the next place for somebody else for a moment. */
 const WAIT_MS = 1500;
+/** How often a message waits so long for a new key. */
+const WAITS = 3;
 
 export const encode = (content: unknown): Bytes => new TextEncoder().encode(JSON.stringify(content));
-const decode = (bytes: Bytes): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+/** Nothing that this app writes comes near. `JSON.parse` takes far more, and whatever
+ * handles it later would then fail for everybody. */
+const DEEPEST = 32;
+function isShallow(bytes: Bytes): boolean {
+  let depth = 0;
+  let isText = false;
+  for (let at = 0; at < bytes.length; at++) {
+    const char = String.fromCharCode(bytes[at]!);
+    if (isText) {
+      if (char === "\\") at++;
+      else if (char === '"') isText = false;
+    } else if (char === '"') isText = true;
+    else if (char === "[" || char === "{") {
+      if (++depth > DEEPEST) return false;
+    } else if (char === "]" || char === "}") depth--;
+  }
+  return true;
+}
+
+/** Whether an error is about what somebody's record says, and not about the way to it.
+ * One odd record must spoil nothing but itself. */
+export const isAboutContent = (error: unknown): boolean =>
+  !(error instanceof ApiError || (error instanceof VaultError && error.code === "locked"));
+
+function decode(bytes: Bytes): unknown {
+  if (!isShallow(bytes)) throw new SyntaxError("Nested too deeply");
+  return parse(bytes);
+}
+const parse = (bytes: Bytes): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 
 /** Undefined if the server could read it in another way, once it is reported. */
 function decodeMessage(bytes: Bytes): object | null | undefined {
-  const content = decode(bytes) as object | null;
+  if (!isShallow(bytes)) return undefined;
+  const content = parse(bytes) as object | null;
   // Its author keeps it from the others.
   if (content === null) return null;
   const said = readMessage(bytes);
@@ -557,7 +588,13 @@ export class Shared {
       if (this.link === "") await this.settle(new Set());
       for (let tries = 1; ; tries++) {
         const isOpen = this.state === "open" || (this.state !== "ended" && writes.every(({ content }) => content === undefined));
-        if (!isOpen || this.isHeldBack) throw new ApiError("story_closed");
+        if (!isOpen || this.isHeldBack) {
+          // Somebody has just left. The host's browser makes a new key within a moment.
+          if (this.state !== "waits_for_host" || this.isHeldBack || this.player === this.host || tries > WAITS) throw new ApiError("story_closed");
+          await sleep(WAIT_MS);
+          await this.renew();
+          continue;
+        }
         const sealed = await this.seal(writes);
         try {
           await this.server.write({ story: this.seat.story, vault: this.vault, seen: this.seen, writes: sealed });

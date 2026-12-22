@@ -2,7 +2,7 @@ import type { Models } from "../ai/mine.svelte";
 import { ApiError, type Data } from "../data";
 import type { OpenVault } from "../vault";
 import { togetherApi } from "./api";
-import { type Bookmark, bookmarks, type HostBook, type PlayerBook } from "./book";
+import { type Bookmark, bookmarks, type HostBook, NotAllTaken, type PlayerBook } from "./book";
 import { Desk } from "./desk";
 import { HostStore } from "./host";
 import { takeBack } from "./keep";
@@ -56,8 +56,8 @@ export async function openAsHost({ data, vault }: Home, book: Bookmark<HostBook>
   return { role: "host", server, book, shared, desk, store, table, close };
 }
 
-/** For a story that has ended somewhere else, such as by a new lock. What the others
- * wrote while the host was away goes along. */
+/** For a story that has ended, here or somewhere else, such as by a new lock. What the
+ * others wrote while the host was away goes along. */
 export async function finish(data: Data, { shared, store, book, close }: HostRoom): Promise<void> {
   try {
     await shared.pull();
@@ -65,8 +65,9 @@ export async function finish(data: Data, { shared, store, book, close }: HostRoo
   } finally {
     close();
   }
-  // The bookmark has the keys to what is left, so it stays until there is a connection.
+  // The bookmark has the keys to what is left, so it stays until all of it is here.
   if (store.behind === "offline") throw new ApiError("offline");
+  if (store.behind) throw new NotAllTaken();
   await takeBack(data, book);
 }
 

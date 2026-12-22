@@ -197,6 +197,7 @@ export class HostTable extends Table {
 
   private async sit(take: boolean): Promise<void> {
     try {
+      if (!this.seated) await this.store.freshen();
       await this.server.play({ story: this.shared.seat.story, tab: this.tab, take });
       this.elsewhere = false;
       if (this.seated) return;

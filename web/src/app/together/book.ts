@@ -102,6 +102,9 @@ export interface PlayerBook extends Seat {
 
 export type Book = HostBook | PlayerBook;
 
+/** Something that the others wrote could not be taken in, so the story is not closed yet. */
+export class NotAllTaken extends Error {}
+
 /** The record of one shared story among a person's own, which holds their keys. */
 export class Bookmark<T extends Book = Book> {
   private queue: Promise<unknown> = Promise.resolve();
@@ -116,6 +119,17 @@ export class Bookmark<T extends Book = Book> {
   static async create<T extends Book>(data: Pick<Data, "get" | "save">, content: T): Promise<Bookmark<T>> {
     const id = await data.save({ collection: "together", parent: null, content });
     return new Bookmark(data, id, content);
+  }
+
+  /** As another window or device may have left it. Once it is gone, it stays as it was. */
+  read(): Promise<T> {
+    const result = this.queue.then(async () => {
+      const item = await this.data.get<T>(this.id);
+      if (item?.state === "open") this.now = item.content;
+      return this.now;
+    });
+    this.queue = result.catch(() => undefined);
+    return result;
   }
 
   /** One change after another, each made from what is saved. */

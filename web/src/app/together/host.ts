@@ -1,4 +1,4 @@
-import { castOf, EngineError, metIn, sharedMessages, sharedStory, takeMessage, takePersona } from "../../engine";
+import { castOf, metIn, sharedMessages, sharedStory, takeMessage, takePersona } from "../../engine";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
 import type { Behind } from "../../engine/types/Behind";
 import type { Ids } from "../../engine/types/Ids";
@@ -17,7 +17,7 @@ import { Album, type Draw, drawAnew, isNoPicture, shownIn, withPictureId } from 
 import type { Bookmark, HostBook, Known, Person } from "./book";
 import { agreedFrom } from "./desk";
 import type { CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, ServiceShown, Shown, StoryRecord, StoryStore } from "./parts";
-import type { Entry, Shared, Write } from "./shared";
+import { type Entry, isAboutContent, type Shared, type Write } from "./shared";
 import { isOldEnough } from "./words";
 
 /** The server takes this many writes at once. */
@@ -123,6 +123,15 @@ export class HostStore implements StoryStore {
   onchange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
+  }
+
+  /** What other devices have changed. Before this window begins to play, so that nobody
+   * is shown whom the host has just put out of sight elsewhere. */
+  async freshen(): Promise<void> {
+    await this.data.sync().catch((error: unknown) => {
+      if (!(error instanceof ApiError)) throw error;
+    });
+    await this.book.read();
   }
 
   // What the playing screen asks of a store
@@ -247,6 +256,8 @@ export class HostStore implements StoryStore {
   /** Those of them that everybody in the story has said yes to. */
   private async agreed(services: readonly ServiceRef[]): Promise<ServiceRef[]> {
     const shown = await Promise.all(services.map((one) => this.show(one)));
+    // Another window may have let somebody in who has agreed to less.
+    await this.book.read();
     return services.filter((_, n) => this.missing(shown[n]!).length === 0);
   }
 
@@ -364,7 +375,7 @@ export class HostStore implements StoryStore {
     let ours = false;
     for (const { id, collection, parent } of changes) {
       if (collection === "message" && parent === chat) this.stale.add(id);
-      ours ||= parent === chat || id === chat || met.includes(id);
+      ours ||= parent === chat || id === chat || id === this.book.id || met.includes(id);
     }
     if (ours) this.kick();
   }
@@ -425,9 +436,11 @@ export class HostStore implements StoryStore {
   }
 
   private async once(): Promise<void> {
+    await this.book.read();
     // After the end nobody plays, and any window may take in what is left.
     if (!this.plays() && this.shared.state !== ("ended" satisfies TogetherState)) return;
     for (let round = 0; round < ROUNDS && !this.closed; round++) {
+      await this.book.read();
       await this.inTurn(async () => {
         await this.takePeople();
         await this.settle();
@@ -463,7 +476,7 @@ export class HostStore implements StoryStore {
           next = { ...next, portrait, persona: { ...persona, picture: portrait?.own ?? null } };
         } catch (error) {
           // Not old enough, or something that is no persona. What was there before stays.
-          if (!(error instanceof EngineError || error instanceof TypeError)) throw error;
+          if (!isAboutContent(error)) throw error;
         }
       }
       const yes = newest("yes");
@@ -471,7 +484,7 @@ export class HostStore implements StoryStore {
         try {
           next = { ...next, agreed: agreedFrom(yes.content) };
         } catch (error) {
-          if (!(error instanceof TypeError)) throw error;
+          if (!isAboutContent(error)) throw error;
         }
       }
       if (next.persona && !isOldEnough(next.persona)) next = { ...next, agreed: { ...next.agreed, explicit: false } };
@@ -550,7 +563,7 @@ export class HostStore implements StoryStore {
       try {
         put(takeMessage(wordsOf(entry.content), person.persona.id, person.persona.name, arrived, present));
       } catch (error) {
-        if (!(error instanceof EngineError)) throw error;
+        if (!isAboutContent(error)) throw error;
         continue;
       }
       if (next) for (const one of moved) put({ ...one, after: id });
@@ -584,7 +597,7 @@ export class HostStore implements StoryStore {
       const { text } = takeMessage(wordsOf(entry.content), person.persona!.id, name, { id, after, written }, present);
       return text === own.text ? undefined : reworded(own, text);
     } catch (error) {
-      if (!(error instanceof EngineError)) throw error;
+      if (!isAboutContent(error)) throw error;
       return undefined;
     }
   }

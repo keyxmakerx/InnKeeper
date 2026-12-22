@@ -14,6 +14,8 @@ export interface Reportable {
   picture: boolean;
 }
 
+const plain = (name: string): string => name.normalize("NFKC").trim().toLowerCase();
+
 /** In the order of the story. One's own are left out: in a report they would stand as if
  * somebody had complained about them. */
 export function reportable(shared: Shared): Reportable[] {
@@ -27,11 +29,15 @@ export function reportable(shared: Shared): Reportable[] {
   );
   return shared.messages().flatMap(({ id, state, signed, author, content }): Reportable[] => {
     if (author === shared.player) return [];
-    const by = names.get(author);
+    const isHosts = author === shared.host;
+    // Nobody knows yet whom somebody plays who has just come in.
+    const by = isHosts ? undefined : (names.get(author) ?? "Someone");
     if (signed) return [{ id, name: by ?? "The host", text: undefined, picture: false }];
     if (state !== "open" || content === null) return [];
     const { name, text, picture } = content as NonNullable<HostMessage> | OthersMessage;
-    return [{ id, name: by ?? (name || "The narrator"), text, picture: !!picture }];
+    // The host can call a character like somebody's persona.
+    const isPosing = isHosts && [...names.values()].some((one) => plain(one) === plain(name));
+    return [{ id, name: by ?? (isPosing ? `${name}, written by the host` : name || "The narrator"), text, picture: !!picture }];
   });
 }
 

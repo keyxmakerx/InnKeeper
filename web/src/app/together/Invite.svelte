@@ -96,9 +96,12 @@
   }
   const look = () => (book = room?.book.now);
 
+  /** It is still shared, and could not be opened or closed. */
+  let isStuck = $state(false);
   const reading = read()
     .then(open)
     .catch((error: unknown) => {
+      isStuck = true;
       if (data.problem !== "closed") problem = why(error);
     });
 
@@ -165,22 +168,28 @@
   let ending = $state(false);
   let endProblem = $state("");
   async function end() {
-    const { desk, store, close, book: mark } = room!;
     busy = true;
     endProblem = "";
     try {
       // What was written a moment ago goes along.
-      await store.meet();
-      await desk.end();
-      close();
+      const ended = room!;
+      await ended.store.meet();
+      await ended.desk.end();
       room = book = undefined;
-      await takeBack(data, mark);
+      isStuck = true;
+      await finish(data, ended);
+      isStuck = false;
       ending = false;
       sexual = "";
       await read();
       toast("Ended. The story is yours alone.");
     } catch (error) {
       endProblem = why(error);
+      // It has ended for the others, and only the rest here is left to do.
+      if (!room) {
+        problem = endProblem;
+        ending = false;
+      }
     } finally {
       busy = false;
     }
@@ -286,7 +295,7 @@
             look={links.length ? "plain" : "main"}
             icon="add"
             {busy}
-            disabled={!isReady || !services?.length || unread.length > 0}
+            disabled={!isReady || isStuck || !services?.length || unread.length > 0}
             onclick={makeLink}
           >
             {links.length ? "A link for somebody else" : "Make a link"}
