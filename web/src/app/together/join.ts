@@ -59,7 +59,7 @@ export async function ask(
   // The keys first. Without them the host would let somebody in who can open nothing.
   const book = await Bookmark.create<PlayerBook>(data, {
     role: "player", story, me: player, secrets, host, seen: null, story_keys: [],
-    name, by, state: "asking", called, link, terms: agreed, agreed, persona, kept: null,
+    name, by, state: "asking", called, link, terms: agreed, agreed, persona, kept: null, unseen: false,
   });
   try {
     const blob = toBase64(await together.sealAsk(me, link, opened, { name: called, about: agreed satisfies Agreed }));

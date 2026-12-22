@@ -1,3 +1,4 @@
+import type { ReportMessage } from "../../protocol/ReportMessage";
 import type { TogetherKind } from "../../protocol/TogetherKind";
 import type { TogetherState } from "../../protocol/TogetherState";
 import { ApiError } from "../data";
@@ -6,6 +7,7 @@ import type { TogetherInfo } from "../../protocol/TogetherInfo";
 import type { TogetherNews } from "../../protocol/TogetherNews";
 import type { TogetherRecord } from "../../protocol/TogetherRecord";
 import type { TogetherWrite } from "../../protocol/TogetherWrite";
+import { isNoPicture, shownIn } from "./album";
 import type { Server, Shown } from "./parts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -664,6 +666,32 @@ export class Shared {
     for (const id of ids) await this.server.removePicture({ story: this.seat.story, id }).catch(isExpected);
   }
 
+  /** Hands over one message with its picture and the keys of these two, which open nothing
+   * else. From then on whoever runs the server can read it. */
+  async toReport(id: string): Promise<Omit<ReportMessage, "report">> {
+    const kept = this.records.get(id);
+    const vault = this.chapters.find(({ key }) => key.vault === kept?.entry.vault)?.vault;
+    if (!vault || kept?.entry.state !== "open" || !kept.wire.blob) throw new ApiError("not_found");
+    const { version, blob } = kept.wire;
+    const key = await together.reportKey(vault, { id, version }, fromBase64(blob));
+    const shown = shownIn(kept.entry.content);
+    let picture: ReportMessage["picture"] = null;
+    try {
+      if (shown) {
+        const locked = await this.server.getPicture({ story: this.seat.story, id: shown.id });
+        picture = { key: await together.reportPictureKey(vault, shown.id, shown.hash, locked), blob: toBase64(locked) };
+      }
+    } catch (error) {
+      // Nobody can see one that does not open, and the words count without it.
+      if (!isNoPicture(error)) throw error;
+    }
+    return { id, version, key, blob, picture };
+  }
+
+  report(message: ReportMessage): Promise<void> {
+    return this.server.report(message);
+  }
+
   // Keys, for the host
 
   /** Without one that was made for a change that did not happen. */
@@ -702,10 +730,10 @@ export class Shared {
    * asks every few seconds. `take` gets what changes all the time, and undefined
    * while nothing comes.
    */
-  async follow(take: (news: TogetherNews | undefined) => void, signal: AbortSignal, tab: string, pause = 4000): Promise<void> {
+  async follow(take: (news: TogetherNews | undefined) => void, signal: AbortSignal, as: { tab: string; unseen: boolean }, pause = 4000): Promise<void> {
     while (!signal.aborted) {
       try {
-        for await (const news of this.server.news({ story: this.seat.story, tab }, signal)) {
+        for await (const news of this.server.news({ story: this.seat.story, ...as }, signal)) {
           const isOther = news.state !== this.state || news.players > this.table.number;
           if (isOther) await this.refresh();
           else if (news.latest > this.since || news.private > this.sinceAlone) await this.pull();
@@ -720,6 +748,7 @@ export class Shared {
           return;
         }
       }
+      if (signal.aborted) return;
       take(undefined);
       await sleep(pause, signal);
       if (!signal.aborted) await this.pull().catch(isExpected);

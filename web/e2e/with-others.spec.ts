@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
-import { button, heading, join, someone } from "./account/people";
+import { button, heading, join, leave, someone } from "./account/people";
 import { PretendService, say } from "./chat/service";
 import { expectAccessible } from "./gallery/checks";
 
@@ -114,6 +114,15 @@ async function knock(page: Page, link: string, name: string, persona: string, ag
     await expect(button(page, "Ask to join")).toBeDisabled();
     await page.getByLabel(`Age of ${persona}`).fill(String(age));
   }
+  await button(page, "Ask to join").click();
+  await expect(page.getByRole("heading", { name: "Waiting for Robin to let you in" })).toBeVisible();
+  return codeOn(page);
+}
+/** The same for somebody who has a persona from before. */
+async function knockAgain(page: Page, link: string, name: string): Promise<string> {
+  await page.goto(link);
+  await page.getByLabel("What the others call you").fill(name);
+  await page.getByLabel(/may read what I write here/).check();
   await button(page, "Ask to join").click();
   await expect(page.getByRole("heading", { name: "Waiting for Robin to let you in" })).toBeVisible();
   return codeOn(page);
@@ -286,4 +295,66 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   await expect(button(tom, "Delete what I wrote")).toHaveCount(0);
   await button(tom, "Take it off my stories").click();
   await expect(heading(tom, "Your stories")).toBeVisible();
+});
+
+test("somebody takes their request back, reports a message, and locks the app", async ({ browser }) => {
+  const [host, tom] = await Promise.all([person(browser), person(browser)]);
+  await begin(host);
+  await toInvites(host);
+  await host.getByLabel("What the others call you").fill("Robin");
+  await host.getByRole("radio", { name: "No", exact: true }).check();
+  await knock(tom, await linkFrom(host, "Tom"), "Tom", "Tam");
+  await expect(host.getByRole("region", { name: "Tom asks to join" })).toBeVisible({ timeout: 15_000 });
+  await button(tom, "Take it back").click();
+  await expect(heading(tom, "Your stories")).toBeVisible();
+  await expect(tom.getByRole("link", { name: /Snowed In at the Lantern/ })).toHaveCount(0);
+  await expect(host.getByRole("region", { name: "Tom asks to join" })).toHaveCount(0, { timeout: 15_000 });
+
+  const code = await knockAgain(tom, await linkFrom(host, "Tom again"), "Tom");
+  await letIn(host, "Tom", code);
+  // Requests for news that are open in Tom's browser now.
+  const open = new Set<unknown>();
+  tom.on("request", (one) => void (one.url().endsWith("/news") && open.add(one)));
+  for (const end of ["requestfinished", "requestfailed"] as const) tom.on(end as "requestfailed", (one) => void open.delete(one));
+  await sit(tom);
+  await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
+  service.answers = [say("“Mind your tongue,” says Marta.\n[Next: Sam]")];
+  await write(host, "Sam says something rude.");
+  await expect(newest(tom)).toContainText("“Mind your tongue,”", { timeout: 20_000 });
+  expect(open.size).toBe(1);
+
+  // Nobody sees any more that Tom is here.
+  await host.getByRole("button", { name: /^Who plays/ }).click();
+  await expect(playedBy(host).filter({ hasText: "Tom" })).toContainText("Here");
+  await tom.getByRole("button", { name: /^Who plays/ }).click();
+  const seen = tom.getByRole("switch", { name: "The others see when I am here" });
+  await seen.uncheck();
+  await expect(playedBy(host).filter({ hasText: "Tom" })).toContainText("Away");
+  await expect.poll(() => open.size).toBe(1);
+
+  await button(tom, "Report messages").click();
+  const report = tom.getByRole("dialog", { name: "Report messages" });
+  await expect(report.getByRole("button", { name: "Report", exact: true })).toBeDisabled();
+  await report.getByRole("checkbox", { name: "Sam" }).check();
+  await picture(tom, "report");
+  await expectAccessible(tom);
+  const answer = tom.waitForResponse("**/api/together/report");
+  await report.getByRole("button", { name: "Report 1" }).click();
+  expect((await answer).ok()).toBe(true);
+  await expect(tom.getByText("Reported. Thank you.")).toBeVisible();
+
+  // Everything of the story goes from the screen at once, and nothing listens any more.
+  await box(tom).fill("Half a thought");
+  await tom.evaluate(() => (location.hash = "#/settings"));
+  await expect.poll(() => open.size).toBe(0);
+  await tom.goBack();
+  await expect(newest(tom)).toContainText("“Mind your tongue,”", { timeout: 15_000 });
+  await expect(box(tom)).toHaveValue("");
+  await box(tom).fill("Half a thought");
+  await leave(tom, "Lock");
+  await expect.poll(() => open.size).toBe(0);
+  expect(await tom.content()).not.toMatch(/Mind your tongue|something rude|Half a thought|Lantern/);
+  await button(host, "Close").click();
+  await leave(host, "Lock");
+  expect(await host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
 });

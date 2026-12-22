@@ -13,6 +13,7 @@ import type { NewJoinLink } from "../../protocol/NewJoinLink";
 import type { NewTogetherKey } from "../../protocol/NewTogetherKey";
 import type { NowDoing } from "../../protocol/NowDoing";
 import type { PlayHere } from "../../protocol/PlayHere";
+import type { ReportMessage } from "../../protocol/ReportMessage";
 import type { PlayerMessage } from "../../protocol/PlayerMessage";
 import type { StartTogether } from "../../protocol/StartTogether";
 import type { StopJoinLink } from "../../protocol/StopJoinLink";
@@ -51,6 +52,7 @@ export interface Server {
   openLink(find: string): Promise<string>;
   ask(ask: AskToJoin): Promise<void>;
   asks(story: string): Promise<JoinAsk[]>;
+  /** Also for whoever asked, to take it back. */
   refuse(who: TogetherPlayer): Promise<void>;
   letIn(what: LetIn): Promise<TogetherInfo>;
   newKey(what: NewTogetherKey): Promise<TogetherInfo>;
@@ -63,6 +65,8 @@ export interface Server {
   putPicture(picture: TogetherPicture, record: string, blob: Uint8Array<ArrayBuffer>): Promise<void>;
   getPicture(picture: TogetherPicture): Promise<Uint8Array>;
   removePicture(picture: TogetherPicture): Promise<void>;
+  /** `not_found`: the server did not take exactly this from anybody, or too long ago. */
+  report(message: ReportMessage): Promise<void>;
 }
 
 // What stands in the records

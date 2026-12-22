@@ -96,6 +96,8 @@ export interface PlayerBook extends Seat {
   persona: Piece;
   /** The story that they kept as a copy of their own. */
   kept: string | null;
+  /** The others do not see when this person is here or writes. */
+  unseen: boolean;
 }
 
 export type Book = HostBook | PlayerBook;

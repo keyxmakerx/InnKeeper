@@ -12,7 +12,7 @@
   import Portrait from "../../ui/Portrait.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import { Pictures } from "../chat/pictures.svelte";
-  import type { Data } from "../data";
+  import { ApiError, type Data } from "../data";
   import { dayText } from "../share/days";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -101,6 +101,20 @@
   let kept = $state<string | null>(null);
   const copy = $derived(kept ?? book?.now.kept ?? null);
 
+  const takeBack = () =>
+    act(async () => {
+      const { story, me } = book!.now;
+      try {
+        await server.refuse({ story, player: me.player });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "not_found") throw error;
+        // Answered in the meantime. The page shows how.
+        return waiting!.look();
+      }
+      await data.remove(place);
+      toast(`You no longer ask to join ${title}`);
+      location.hash = address.start;
+    });
   const forget = () =>
     act(async () => {
       await data.remove(place);
@@ -187,6 +201,7 @@
           </p>
           <Code letters={code.replaceAll("-", "")} />
           <p class="mut">You can close this page. The story stays under Stories, and opens once you are in.</p>
+          <Button {busy} onclick={takeBack}>Take it back</Button>
         </div>
       </div>
     {:else if at?.at === "gone"}

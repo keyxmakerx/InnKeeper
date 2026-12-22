@@ -208,7 +208,7 @@
       <Button small look="main" href={address.joined(place)}>Keep a copy</Button>
     </HereNow>
   {:else}
-    <NowLine {company} />
+    <NowLine {company} owed={told >= 0 && isPerson(lines[told]!.from)} />
     {#if mayWrite || draft.trim()}
       <Compose
         bind:text={draft}
@@ -358,7 +358,7 @@
   <IconButton icon="idea" label="Nudge the next reply" aria-haspopup="dialog" onclick={() => (nudging = true)} />
 {/snippet}
 
-<WhoPlays {data} {company} bind:open={who} />
+<WhoPlays {data} {company} covered={(id) => lines.some((line) => line.id === id && isCovered(line) && !uncovered.has(id))} bind:open={who} />
 <Dialog title="Ledger" bind:open={keeping}>
   {#if keeping}<LedgerSeen {story} face={(id) => (id === saved?.playing ? { ...shown({ persona: id }), name: "You" } : shown({ character: id }))} />{/if}
 </Dialog>

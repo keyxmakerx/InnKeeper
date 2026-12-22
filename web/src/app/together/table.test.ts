@@ -144,3 +144,22 @@ test("the host goes on alone without a connection, and a held back list stops ev
   await vi.waitFor(() => expect(host.alone).toBe(true));
   expect(host.plays).toBe(true);
 });
+
+test("a player can keep to themselves when they are here and when they write", async () => {
+  const { host, table } = await sit();
+  const isHere = (here: boolean) => vi.waitFor(() => expect(host.people).toMatchObject([{ here }]));
+  await isHere(true);
+  table.typing();
+  await vi.waitFor(() => expect(host.people).toMatchObject([{ writing: true }]));
+  await table.show(false);
+  await vi.waitFor(() => expect(host.people).toMatchObject([{ here: false, writing: false }]));
+  table.typing();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(host.people).toMatchObject([{ here: false, writing: false }]);
+  // They still hear of everything.
+  host.goesOn(true);
+  await vi.waitFor(() => expect(table.goesOn).toBe(true));
+  host.goesOn(false);
+  await table.show(true);
+  await isHere(true);
+});

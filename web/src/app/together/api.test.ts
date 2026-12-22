@@ -35,9 +35,9 @@ test("news arrives line by line, however the bytes are cut", async () => {
   });
   const { api, asked } = pretend(new Response(body));
   const heard: number[] = [];
-  for await (const { latest } of api.news({ story, tab: story }, new AbortController().signal)) heard.push(latest);
+  for await (const { latest } of api.news({ story, tab: story, unseen: false }, new AbortController().signal)) heard.push(latest);
   expect(heard).toEqual([1, 2, 3]);
-  expect(asked).toEqual([{ path: "/api/together/news", body: { story, tab: story }, quiet: true }]);
+  expect(asked).toEqual([{ path: "/api/together/news", body: { story, tab: story, unseen: false }, quiet: true }]);
 });
 
 test("a request that breaks counts as no connection, and one that was ended does not", async () => {
@@ -50,7 +50,7 @@ test("a request that breaks counts as no connection, and one that was ended does
       },
     });
     const { api } = pretend(new Response(body));
-    const heard = all(api.news({ story, tab: story }, stop.signal));
+    const heard = all(api.news({ story, tab: story, unseen: true }, stop.signal));
     if (isEnded) await expect(heard).resolves.toEqual([]);
     else await expect(heard).rejects.toMatchObject({ code: "offline" });
   }

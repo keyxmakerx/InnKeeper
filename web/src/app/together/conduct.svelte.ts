@@ -57,6 +57,12 @@ export class Conductor {
     return this.playing.story.branch.findLast(({ hidden, out_of_character }) => !hidden && !out_of_character);
   }
 
+  /** Whether a person had the last word, so that the characters have something to answer. */
+  get owed(): boolean {
+    const { newest } = this;
+    return !!newest && isPerson(newest.from);
+  }
+
   /** Whom the characters wait for, if everybody writes once first. */
   get first(): string[] {
     void this.count;

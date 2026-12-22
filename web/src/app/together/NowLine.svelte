@@ -13,8 +13,10 @@
     company: Company;
     /** For the host: whom the characters wait for, if everybody writes once first. */
     first?: { names: readonly string[]; goOn: () => void };
+    /** Whether a person had the last word. */
+    owed?: boolean;
   };
-  let { company, first }: Props = $props();
+  let { company, first, owed = false }: Props = $props();
 
   const room = $derived(company.room);
   const { table } = $derived(room);
@@ -167,7 +169,7 @@
   <HereNow icon="hourglass" text="Waiting for {listed(first.names)} to write." more="Everyone writes once before the characters answer.">
     <Button small onclick={first.goOn}>Go on without</Button>
   </HereNow>
-{:else if !table.quiet && table.waiting === undefined}
+{:else if owed && !table.quiet && table.waiting === undefined}
   <HereNow icon="hourglass" text="The characters answer once nobody is writing." />
 {:else if room.role === "player" && room.table.goesOn}
   <HereNow icon="stories" text="The story goes on" writing />

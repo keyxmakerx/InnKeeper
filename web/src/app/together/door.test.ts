@@ -362,3 +362,14 @@ test("the host's keys are in the host's own records, and the story ends", async 
   const item = await inn.data.get<HostBook>(inn.book.id);
   expect(item).toMatchObject({ collection: "together", content: { story_keys: expect.arrayContaining([expect.anything()]) } });
 });
+
+test("whoever asks can take it back, and nobody else can do it for them", async () => {
+  const inn = await openLate();
+  const { book, server } = await inn.knock("Tom");
+  const who = { story: inn.story, player: book.now.me.player };
+  await expect(inn.server.as("Una").refuse(who)).rejects.toMatchObject({ code: "not_found" });
+  expect(await inn.desk.knocks()).toHaveLength(1);
+  await server.refuse(who);
+  expect(await inn.desk.knocks()).toEqual([]);
+  expect(await whereAt(server, book)).toBe("gone");
+});

@@ -50,6 +50,7 @@ export function togetherApi(
       return new Uint8Array(bytes);
     },
     removePicture: (picture) => tell("pictures/delete", picture),
+    report: (message) => tell("report", message),
   };
 }
 

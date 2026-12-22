@@ -13,6 +13,7 @@ import { Desk, openTable, type Since } from "../../src/app/together/desk";
 import { HostStore } from "../../src/app/together/host";
 import { ask, codeFor, leave, readInvite, whereAt } from "../../src/app/together/join";
 import { PlayerStore } from "../../src/app/together/player";
+import { reportable, reportThese } from "../../src/app/together/report";
 import { Shared } from "../../src/app/together/shared";
 import { HostTable, PlayerTable } from "../../src/app/together/table.svelte";
 import type { Piece } from "../../src/protocol/Piece";
@@ -132,6 +133,21 @@ const harness = {
   async texts(): Promise<string[]> {
     await story.open();
     return story.branch.map(({ name, text }: SavedMessage) => `${name}: ${text}`);
+  },
+  /** Tells a picture as the host's story, and gets it to the others. */
+  async sayPicture(text: string): Promise<void> {
+    const message = story.message({ from: "narrator", name: "", text });
+    const picture = await data.savePicture(book.now.role === "host" ? book.now.chat : "", await paint("Robin"));
+    await story.save([{ ...message, picture: { picture, description: "" } }], (now) => ({ ...now, newest: message.id }));
+    await host!.meet();
+  },
+  /** Hands all that the others wrote to whoever runs the server, and says what it was. */
+  async report(): Promise<string[]> {
+    const { shared } = table as unknown as { shared: Shared };
+    await shared.pull();
+    const all = reportable(shared);
+    await reportThese(shared, crypto.randomUUID(), new Set(all.map(({ id }) => id)));
+    return all.map(({ text, picture }) => `${text}${picture ? " (picture)" : ""}`);
   },
   /** The size of each portrait of the others, and whether anything of the camera is left. */
   async portraits(): Promise<Record<string, string>> {

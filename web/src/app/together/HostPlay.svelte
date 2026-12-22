@@ -32,7 +32,7 @@
   <IconButton icon="people" label="Who plays, {company.players.length}" aria-haspopup="dialog" onclick={() => (who = true)} />
 {/snippet}
 {#snippet now()}
-  <NowLine {company} first={conductor && { names: conductor.first, goOn: conductor.goOn }} />
+  <NowLine {company} first={conductor && { names: conductor.first, goOn: conductor.goOn }} owed={conductor?.owed} />
 {/snippet}
 
 <!-- The host's own screen, with the others in it. -->

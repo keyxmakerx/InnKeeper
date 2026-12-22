@@ -157,11 +157,13 @@ export class OpenVault {
   }
 
   /**
-   * The random key of one message in a story with several people. With it an admin can
-   * open what a player reports, and nothing else. Never for a record of one's own.
+   * The random key of one message in a story with several people, or of a picture in it.
+   * With it an admin can open what a player reports, and nothing else. Never for a record
+   * of one's own.
    */
   async recordKey(place: Place, blob: Uint8Array): Promise<Bytes> {
-    if (place.collection !== "together/message") throw new Error("Only messages are reported");
+    const isReported = place.collection === "together/message" || place.collection === "together/blob";
+    if (!isReported) throw new Error("Only messages are reported");
     const keys = this.#open();
     const wasm = await core();
     const parts = checked(() => new wasm.RecordParts(blob));

@@ -59,6 +59,12 @@ abstract class Table {
 
   protected news: TogetherNews | undefined;
   protected readonly stop = new AbortController();
+  /** Ends one open request so that the next one begins. */
+  protected anew = new AbortController();
+  /** The others are not told that this person is here, or that they write. */
+  protected get unseen(): boolean {
+    return false;
+  }
   private loud: ReturnType<typeof setTimeout> | undefined;
   private told = 0;
   private silent: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +78,11 @@ abstract class Table {
 
   /** Follows the story until `close`. */
   async follow(): Promise<void> {
-    await this.shared.follow((news) => this.hear(news), this.stop.signal, this.tab);
+    do {
+      this.anew = new AbortController();
+      const until = AbortSignal.any([this.stop.signal, this.anew.signal]);
+      await this.shared.follow((news) => this.hear(news), until, { tab: this.tab, unseen: this.unseen });
+    } while (this.anew.signal.aborted && !this.stop.signal.aborted);
   }
 
   /** Ends the open request. The story itself stays open. */
@@ -115,6 +125,7 @@ abstract class Table {
 
   /** Somebody types here. Call it on every key. */
   typing(): void {
+    if (this.unseen) return;
     clearTimeout(this.silent);
     this.silent = setTimeout(() => this.stopTyping(), NO_LONGER_WRITING_MS);
     if (Date.now() - this.told < STILL_WRITING_MS) return;
@@ -348,6 +359,18 @@ export class PlayerTable extends Table {
     this.waiting = this.waits(shared.state, (player) => here.has(player));
     this.troubles = this.store.troubles;
     this.goesOn = news?.goes_on ?? false;
+  }
+
+  protected override get unseen(): boolean {
+    return this.book.now.unseen;
+  }
+
+  /** Whether the others see when this person is here and when they write. */
+  async show(on: boolean): Promise<void> {
+    if (on === !this.unseen) return;
+    this.stopTyping();
+    await this.book.change((now) => ({ ...now, unseen: !on }));
+    this.anew.abort();
   }
 
   private isSeated(player: string): boolean {

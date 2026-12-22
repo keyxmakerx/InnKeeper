@@ -3,26 +3,50 @@
   import Dialog from "../../ui/Dialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Switch from "../../ui/Switch.svelte";
+  import { toast } from "../../ui/toasts.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
   import type { Company } from "./company.svelte";
   import Everyone from "./Everyone.svelte";
   import { leave } from "./join";
   import { keepOwn } from "./keep";
+  import ReportMessages from "./ReportMessages.svelte";
   import { listed, why } from "./words";
 
-  type Props = { data: Data; company: Company; open: boolean };
-  let { data, company, open = $bindable() }: Props = $props();
+  type Props = {
+    data: Data;
+    company: Company;
+    /** Messages that are covered for this person now. */
+    covered?: (id: string) => boolean;
+    open: boolean;
+  };
+  let { data, company, covered, open = $bindable() }: Props = $props();
 
   const room = $derived(company.room);
   const host = $derived(company.host);
   let first = $derived(room.role === "host" && room.book.now.everyone_first);
+  let seen = $derived(room.role === "player" && !room.book.now.unseen);
   let leaving = $state(false);
+  let reporting = $state(false);
   let copy = $state(true);
   let erase = $state(false);
   let busy = $state(false);
   let problem = $state("");
 
+  function report() {
+    open = false;
+    reporting = true;
+  }
+  async function show(on: boolean) {
+    if (room.role !== "player") return;
+    seen = on;
+    try {
+      await room.table.show(on);
+    } catch (error) {
+      seen = !on;
+      toast(why(error));
+    }
+  }
   async function go() {
     if (room.role !== "player") return;
     busy = true;
@@ -62,15 +86,24 @@
           ? "The story plays in another window of yours."
           : "The story runs in this window. Keep it open while you play, or the characters wait."}
       </Notice>
+      <Button icon="banner" onclick={report}>Report messages</Button>
     {:else}
       <Notice title="{host} is the host">
         {listed(room.store.services.map(({ name }) => name)) || "No AI"} reads the story and answers for the
         characters. {host} keeps their secrets and memories.
       </Notice>
+      <Switch
+        label="The others see when I am here"
+        hint="And when I am writing. {host}’s characters do not wait for you while this is off."
+        bind:checked={() => seen, (on) => void show(on)}
+      />
+      <Button icon="banner" onclick={report}>Report messages</Button>
       <Button icon="leave" onclick={() => ((problem = ""), (leaving = true))}>Leave the story</Button>
     {/if}
   </div>
 </Dialog>
+
+<ReportMessages {room} {covered} bind:open={reporting} />
 
 <Dialog title="Leave the story?" bind:open={leaving}>
   {#if room.role === "player"}

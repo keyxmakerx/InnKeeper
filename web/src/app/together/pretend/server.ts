@@ -7,6 +7,7 @@ import type { TogetherNews } from "../../../protocol/TogetherNews";
 import type { TogetherRecord } from "../../../protocol/TogetherRecord";
 import type { TogetherState } from "../../../protocol/TogetherState";
 import type { TogetherWrite } from "../../../protocol/TogetherWrite";
+import type { ReportMessage } from "../../../protocol/ReportMessage";
 import { ApiError } from "../../data";
 import { fromBase64, toBase64, vaultOf } from "../../vault";
 import type { Server } from "../parts";
@@ -65,6 +66,8 @@ const hashOf = async (base64: string): Promise<string> =>
  */
 export class PretendServer {
   readonly stories = new Map<string, Kept>();
+  /** What whoever runs the server can read of the messages. */
+  readonly reports: ReportMessage[] = [];
   /** Everything that was ever sent, for looking through. */
   readonly sent: { account: string; call: string; what: unknown }[] = [];
   /** Accounts whose connection is down. */
@@ -271,7 +274,7 @@ export class PretendServer {
           }
           this.tell(story);
         }),
-      news: ({ story, tab }, signal) => this.newsFor(() => seat(story), account, signal, tab),
+      news: ({ story, tab, unseen }, signal) => this.newsFor(() => seat(story), account, signal, tab, unseen),
       doing: (what) =>
         call("doing", what, () => {
           const { story, seat: mine, isHost } = seat(what.story);
@@ -280,6 +283,12 @@ export class PretendServer {
           else if (what.on) story.writing.add(mine.player);
           else story.writing.delete(mine.player);
           this.tell(story);
+        }),
+      report: (message) =>
+        call("report", null, () => {
+          const isTaken = [...this.stories.values()].some(({ records }) => records.get(message.id)?.blob === message.blob);
+          if (!isTaken) throw new ApiError("not_found");
+          this.reports.push(message);
         }),
       play: ({ story: id, tab, take }) =>
         call("play", { id, tab, take }, () => {
@@ -318,9 +327,11 @@ export class PretendServer {
       asks: (id) => call("asks", id, () => asHost(id).asks.map(({ link, player, blob }) => ({ link, player, blob }))),
       refuse: ({ story: id, player }) =>
         call("refuse", { id, player }, () => {
-          const story = asHost(id);
-          const asked = story.asks.find((one) => one.player === player);
-          story.links = story.links.filter((one) => one.id !== asked?.link);
+          const story = this.stories.get(id);
+          const asked = story?.asks.find((one) => one.player === player);
+          const isHost = story?.seats.some((one) => one.account === account && one.player === story.host);
+          if (!story || !(isHost || asked?.account === account)) throw new ApiError("not_found");
+          if (isHost) story.links = story.links.filter((one) => one.id !== asked?.link);
           story.asks = story.asks.filter((one) => one !== asked);
           this.tell(story);
         }),
@@ -409,6 +420,7 @@ export class PretendServer {
     account: string,
     signal: AbortSignal,
     tab: string,
+    unseen: boolean,
   ): AsyncGenerator<TogetherNews> {
     if (this.offline.has(account)) throw new ApiError("offline");
     const { story, seat: mine, isHost } = find();
@@ -416,7 +428,7 @@ export class PretendServer {
     const listener = () => wake();
     story.listeners.add(listener);
     signal.addEventListener("abort", listener);
-    story.tabs.set(tab, mine.player);
+    if (!unseen) story.tabs.set(tab, mine.player);
     this.tell(story);
     try {
       let last = "";

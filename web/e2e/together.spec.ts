@@ -148,3 +148,20 @@ test("the others write on while the host is away", async ({ browser }) => {
   await tom.page.evaluate(() => window.table.typing());
   await expect.poll(async () => (await look(host)).people.find(({ name }) => name === "Tom")?.writing).toBe(true);
 });
+
+test("what the others wrote can be reported, also with a picture", async ({ browser }) => {
+  const { host, tom, una } = await sit(browser);
+  await comeIn(host, una, "Una");
+  await say(host, "Mind the step.");
+  await expect.poll(() => lastOf(una)).toEqual(["Sam: Mind the step."]);
+  await say(una, "A rude word.");
+  await expect.poll(() => lastOf(host)).toEqual(["Una: A rude word."]);
+  await say(tom, "Now now.");
+  await host.page.evaluate(() => window.table.sayPicture("Snow falls."));
+  await expect.poll(async () => (await texts(tom)).at(-1)).toContain("Snow falls.");
+  const all = ["Mind the step.", "A rude word.", "Snow falls. (picture)"];
+  const before = tom.sent.length;
+  // The server refuses what it did not take, or cannot read.
+  expect(await tom.page.evaluate(() => window.table.report())).toEqual(all);
+  expect(tom.sent.slice(before).filter((one) => one.endsWith("/api/together/report"))).toHaveLength(3);
+});

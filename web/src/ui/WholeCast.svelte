@@ -28,7 +28,7 @@
         onclick={() => oncall(who.id)}
       >
         <span class="arch"><Doorway {who} /></span>
-        <span class="name">{who.name} <span class="unseen">answers next</span></span>
+        <span class="name">{who.name} <span class="unseen">{who.player ? `is played by ${who.player}` : "answers next"}</span></span>
         {#if who.model}<span class="model">{who.model}</span>{/if}
       </button>
     </li>
