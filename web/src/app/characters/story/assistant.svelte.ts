@@ -1,8 +1,9 @@
 import { type AboutSection, askForWording, readWording } from "../../../engine";
+import type { ModelRef } from "../../../protocol/ModelRef";
 import { type Adjust, NotAdjusted } from "../../../ui/readers";
 import { sessionEnded } from "../../account";
 import { AiError, type Chat, explain, stream } from "../../ai";
-import type { Choice, ModelRef, Models } from "../../ai/mine.svelte";
+import type { Choice, Models } from "../../ai/mine.svelte";
 import type { StoryPage } from "./page.svelte";
 
 /**
