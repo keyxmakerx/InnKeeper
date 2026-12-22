@@ -315,6 +315,27 @@ fn whoever_is_the_same_as_somebody_young_leaves_as_young() {
         let osric = here.characters.iter().find(|one| one.id == id(OSRIC));
         assert_eq!(osric.unwrap().age, Some(15));
     }
+    // People can stand in a lorebook as well.
+    for (quay, other, end) in [
+        (15, 30, HARBOUR),
+        (30, 15, HARBOUR),
+        (15, 30, MARTA),
+        (30, 15, MARTA),
+    ] {
+        let mut story = story();
+        story.giving = true;
+        for one in &mut story.books[0].pieces {
+            one.age = Some(if one.id == id(QUAY) { quay } else { other });
+        }
+        story.characters[1].age = Some(other);
+        story.own = vec![same(20, QUAY, end, OwnKind::Lore, None)];
+        let here = pieces_here(&story);
+        let lore = here.books.iter().flat_map(|book| &book.pieces);
+        let all: Vec<&Piece> = here.characters.iter().chain(lore).collect();
+        assert!(all.iter().all(|one| one.id != id(QUAY)));
+        let left = all.iter().find(|one| one.id == id(end));
+        assert_eq!(left.unwrap().age, Some(15));
+    }
     // The age that somebody had here before counts too.
     let mut story = story();
     story.giving = true;

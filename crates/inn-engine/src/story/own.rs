@@ -253,7 +253,10 @@ pub fn pieces_here(story: &WithOwn) -> PiecesHere {
     let mut here = |id: Uuid, original: Option<&Piece>| {
         let mut piece = ranked.piece(id, original)?;
         if story.giving {
-            let original_of = |id: Uuid| story.characters.iter().find(|one| one.id == id);
+            // Somebody can also stand in a lorebook.
+            let lore = story.books.iter().flat_map(|book| &book.pieces);
+            let originals = story.characters.iter().chain(lore);
+            let original_of = |id: Uuid| originals.clone().find(|one| one.id == id);
             let others = same.iter().filter(|(_, is)| **is == id);
             let others = others.filter_map(|(one, _)| ranked.youth(*one, original_of(*one)));
             let young = others.chain(ranked.youth(id, original)).min();
