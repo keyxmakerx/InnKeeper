@@ -51,6 +51,8 @@ pub fn new_vault(keys: &[WrappedKey], ways: Ways) -> Result<Uuid, ApiError> {
 pub enum Proof {
     /// Which one, as `password::fingerprint` says it.
     Password(token::Hash),
+    /// The same with a code, or without need for one.
+    PasswordAndCode(token::Hash),
     /// `key` is the wrapped key that the passkey opens, if there is one.
     Passkey { id: Uuid, key: Option<Uuid> },
 }
@@ -59,21 +61,28 @@ pub enum Proof {
 const KEPT_FOR: i64 = 30 * 24 * 60 * 60;
 
 /// The wrapped keys that fit the proof, those in use first. After a passkey
-/// those are its own and the recovery code's. A password's copy lets its holder
+/// those are the ones of all passkeys, its own before the others, and the
+/// recovery code's. The browser tries each: someone who got in with an emailed
+/// reset can say that a passkey opens a key which it does not. A password's copy lets its holder
 /// guess the password without limits, so it goes only to someone who has just
 /// given it.
 pub async fn list(db: &SqlitePool, user: Uuid, proof: Proof) -> Result<Vec<WrappedKey>, ApiError> {
+    let own = match proof {
+        Proof::Passkey { key, .. } => key,
+        _ => None,
+    };
     let rows: Vec<(Uuid, Uuid, String, Vec<u8>)> = sqlx::query_as(
         "SELECT id, vault, kind, blob FROM wrapped_keys WHERE user_id = ?
-         ORDER BY replaced_at IS NOT NULL, created_at, id",
+         ORDER BY replaced_at IS NOT NULL, id IS NOT ?, created_at, id",
     )
     .bind(user)
+    .bind(own)
     .fetch_all(db)
     .await?;
     rows.into_iter()
-        .filter(|(id, _, kind, _)| match proof {
-            Proof::Password(_) => true,
-            Proof::Passkey { key, .. } => Some(*id) == key || kind == name(UnlockKind::Recovery),
+        .filter(|(_, _, kind, _)| match proof {
+            Proof::Password(_) | Proof::PasswordAndCode(_) => true,
+            Proof::Passkey { .. } => kind != name(UnlockKind::Password),
         })
         .map(|(id, vault, kind, blob)| {
             let kind = [

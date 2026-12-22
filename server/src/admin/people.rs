@@ -17,7 +17,7 @@ use crate::{
     AppState,
     auth::{
         admin::{ConfirmedAdmin, CurrentAdmin},
-        invites, notices, second, sessions,
+        invites, links, notices, second, sessions,
     },
     error::ApiError,
     input::Input,
@@ -117,6 +117,7 @@ async fn switch_user(
         .await?;
     if input.off {
         sessions::end_all(&mut db, input.id).await?;
+        links::cancel_all(&mut db, input.id).await?;
         // Read once the account is on again.
         notices::add(&mut db, input.id, NoticeKind::SwitchedOffByAdmin).await?;
     }

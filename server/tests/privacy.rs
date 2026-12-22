@@ -349,6 +349,7 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/passkeys/remove",
         "/api/auth/confirm/passkey",
         "/api/auth/email/start",
+        "/api/auth/email/check",
         "/api/auth/email/confirm",
         "/api/auth/reset/request",
         "/api/auth/reset/check",
@@ -780,6 +781,7 @@ async fn use_email(inn: &Inn) -> Vec<String> {
     assert_eq!(browser.post("/api/auth/sign-up", body).await.0, 200);
     account_call(&mut browser, "email/start", json!({ "email": email })).await;
     let confirm = mail.next().await.token();
+    account_call(&mut browser, "email/check", json!({ "token": confirm })).await;
     account_call(&mut browser, "email/confirm", json!({ "token": confirm })).await;
     account_call(&mut browser, "reset/request", json!({ "email": email })).await;
     let reset = mail.next().await.token();
@@ -799,6 +801,7 @@ async fn use_email(inn: &Inn) -> Vec<String> {
     account_call(&mut browser, "start-fresh", fresh).await;
     account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;
+    assert_eq!(browser.get("/api/auth/notices").await.0, 200);
     let removed = desk.post("/admin/api/mail/remove", json!({})).await.0;
     assert_eq!(removed, 204);
     vec![confirm, reset]

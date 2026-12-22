@@ -25,12 +25,17 @@ CREATE TABLE email_links (
     purpose    TEXT    NOT NULL CHECK (purpose IN ('confirm', 'reset')),
     -- Where it was sent.
     email      TEXT    NOT NULL,
+    -- The session that asked, and the only one in which a link that confirms an
+    -- address works. No foreign key: the links of a day are counted, also those
+    -- whose session has ended.
+    session_id BLOB CHECK ((session_id IS NULL) = (purpose = 'reset')),
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX email_links_user ON email_links (user_id, purpose);
 
--- What a user should know about their account, shown until they have read it.
+-- What a user should know about their account. Kept for 90 days, whoever has
+-- read it: a stranger who got in must not be able to clear the traces.
 CREATE TABLE notices (
     id         INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     user_id    BLOB    NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -38,3 +43,5 @@ CREATE TABLE notices (
     created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX notices_user ON notices (user_id);
+-- The last notice that was read in this session. Each new one shows them again.
+ALTER TABLE sessions ADD COLUMN notices_seen INTEGER NOT NULL DEFAULT 0;

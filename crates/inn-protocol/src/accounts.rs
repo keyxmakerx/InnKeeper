@@ -122,7 +122,7 @@ pub struct Account {
     pub password: bool,
     /// Signing in with the password also takes a code.
     pub authenticator: bool,
-    /// Unread ones, oldest first.
+    /// Those of the last 30 days that this session has not read, oldest first.
     pub notices: Vec<Notice>,
     /// This session's own copy, if the browser has saved one.
     pub session_key: Option<SessionKey>,

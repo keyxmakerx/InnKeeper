@@ -16,12 +16,20 @@ pub struct SetEmail {
     pub email: Private<String>,
 }
 
-/// The part of the link after `#`. The account that asked must be signed in.
+/// The part of the link after `#`. It works only in the session that asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ConfirmEmail {
     #[ts(as = "String")]
     pub token: Private<String>,
+}
+
+/// What a link would confirm. The page shows it and asks first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EmailToConfirm {
+    #[ts(as = "String")]
+    pub email: Private<String>,
 }
 
 /// Always answers alike, whether or not the address has an account. `not_found`

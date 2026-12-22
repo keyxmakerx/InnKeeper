@@ -27,7 +27,7 @@ password: boolean,
  */
 authenticator: boolean, 
 /**
- * Unread ones, oldest first.
+ * Those of the last 30 days that this session has not read, oldest first.
  */
 notices: Array<Notice>, 
 /**

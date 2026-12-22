@@ -133,6 +133,31 @@ async fn a_reset_gives_back_the_account_and_keeps_every_key() {
     let read = json!({ "up_to": id });
     assert_eq!(fresh.post("/api/auth/notices/read", read).await.0, 204);
     assert_eq!(notices(&fresh.get(SESSION).await.1), Vec::<&str>::new());
+
+    // It was read in one session. Whoever signs in next sees it too, and nobody
+    // can take it off the list.
+    let ahead = json!({ "up_to": i64::MAX });
+    assert_eq!(old.post("/api/auth/notices/read", ahead).await.0, 204);
+    assert_eq!(notices(&old.get(SESSION).await.1), Vec::<&str>::new());
+    let mut later = Browser::new(&world.inn);
+    let answer = later.post(SIGN_IN, password(WREN, 4)).await.1;
+    assert_eq!(notices(&answer["account"]), ["password_reset"]);
+    let run = async |sql: &'static str| {
+        sqlx::query(sql).execute(&world.inn.db).await.unwrap();
+        innkeeper_server::auth::purge(&world.inn.db).await.unwrap();
+    };
+    run("UPDATE notices SET created_at = created_at - 30 * 86400").await;
+    assert_eq!(notices(&later.get(SESSION).await.1), Vec::<&str>::new());
+    let all = later.get("/api/auth/notices").await.1;
+    assert_eq!(all[0]["kind"], "password_reset");
+    // "Everything so far" does not cover what comes after it.
+    let new = "INSERT INTO notices (user_id, kind, created_at)
+               SELECT id, 'email_changed', unixepoch() FROM users";
+    run(new).await;
+    assert_eq!(notices(&old.get(SESSION).await.1), ["email_changed"]);
+    run("UPDATE notices SET created_at = created_at - 60 * 86400").await;
+    let all = later.get("/api/auth/notices").await.1;
+    assert_eq!(all.as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -264,7 +289,16 @@ async fn only_the_account_that_asked_can_confirm_an_address() {
     let token = json!({ "token": world.post.next().await.token() });
     let mut nobody = Browser::new(&world.inn);
     assert_eq!(nobody.post(CONFIRM, token.clone()).await.0, 401);
-    assert_eq!(ilse.post(CONFIRM, token.clone()).await.0, 404);
+    let look = "/api/auth/email/check";
+    let mut elsewhere = Browser::new(&world.inn);
+    assert_eq!(elsewhere.post(SIGN_IN, password(WREN, 1)).await.0, 200);
+    for path in [look, CONFIRM] {
+        assert_eq!(ilse.post(path, token.clone()).await.0, 404, "{path}");
+        let other = elsewhere.post(path, token.clone()).await.0;
+        assert_eq!(other, 404, "only in the session that asked");
+    }
+    let shown = wren.post(look, token.clone()).await;
+    assert_eq!(shown, (200, json!({ "email": WREN })));
     assert_eq!(wren.post(CONFIRM, token.clone()).await.0, 204);
     assert_eq!(wren.post(CONFIRM, token).await.0, 404);
 
@@ -338,6 +372,149 @@ async fn starting_fresh_adds_a_vault_and_keeps_the_old_keys() {
     let needed = (403, json!({ "code": "confirm_needed" }));
     for path in [FRESH, EMAIL, ALLOW] {
         assert_eq!(wren.post(path, json!({})).await, needed, "{path}");
+    }
+}
+
+/// Somebody with the password asks to move the account to their own address. The
+/// link must not outlive what the owner does about it.
+#[tokio::test]
+async fn a_planted_address_goes_with_the_stranger() {
+    let mut world = world().await;
+    let (mut wren, vault) = world.guest(WREN).await;
+    let mut stranger = Browser::new(&world.inn);
+    let theirs = "stranger@post.example";
+    let plant = async |browser: &mut Browser, post: &mut Post, proof| {
+        assert_eq!(browser.post(SIGN_IN, password(WREN, proof)).await.0, 200);
+        assert_eq!(browser.post(EMAIL, json!({ "email": theirs })).await.0, 204);
+        json!({ "token": post.next().await.token() })
+    };
+
+    let link = plant(&mut stranger, &mut world.post, 1).await;
+    let change = json!({ "password": new_password(5), "key": key("password", vault, 6) });
+    let own = wren
+        .post(EMAIL, json!({ "email": "wren@post.example" }))
+        .await;
+    assert_eq!(own.0, 204);
+    let own = json!({ "token": world.post.next().await.token() });
+    let changed = wren.post("/api/auth/password/change", change).await.0;
+    assert_eq!(changed, 204);
+    for link in [&link, &own] {
+        assert_eq!(wren.post(CONFIRM, link.clone()).await.0, 404);
+    }
+    assert_eq!(stranger.post(CONFIRM, link).await.0, 401);
+
+    let link = plant(&mut stranger, &mut world.post, 5).await;
+    let token = world.reset_token(WREN).await;
+    assert_eq!(wren.post(RESET, reset(&token, 7)).await.0, 200);
+    world.post.next().await;
+    assert_eq!(wren.post(CONFIRM, link.clone()).await.0, 404);
+    assert_eq!(stranger.post(CONFIRM, link).await.0, 401);
+    assert_eq!(wren.get(SESSION).await.1["email"], WREN);
+}
+
+/// What was true when a reset or a sign-in was checked can change before it is
+/// written down.
+#[tokio::test]
+async fn codes_and_switching_off_win_against_a_reset_under_way() {
+    let mut world = world().await;
+    world.guest(WREN).await;
+    let codes = "INSERT INTO authenticators SELECT id, x'00', 0 FROM users";
+    let off = "UPDATE users SET disabled = 1";
+    for (path, sql, answer) in [
+        (RESET, codes, 403),
+        (RESET, off, 404),
+        (SIGN_IN, codes, 401),
+        (SIGN_IN, off, 403),
+    ] {
+        let body = if path == RESET {
+            let undo = "UPDATE email_links SET created_at = created_at - 300";
+            sqlx::query(undo).execute(&world.inn.db).await.unwrap();
+            reset(&world.reset_token(WREN).await, 4)
+        } else {
+            password(WREN, 1)
+        };
+        let mut browser = Browser::new(&world.inn);
+        let mut first = world.inn.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let ((status, _), ()) = tokio::join!(browser.post(path, body), async {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            sqlx::query(sql).execute(&mut *first).await.unwrap();
+            first.commit().await.unwrap();
+        });
+        assert_eq!(status, answer, "{path} {sql}");
+        assert_eq!(browser.get(SESSION).await.0, 401);
+        for undo in [
+            "DELETE FROM authenticators",
+            "UPDATE users SET disabled = 0",
+        ] {
+            sqlx::query(undo).execute(&world.inn.db).await.unwrap();
+        }
+    }
+    // None of them changed the password.
+    let mut wren = Browser::new(&world.inn);
+    assert_eq!(wren.post(SIGN_IN, password(WREN, 1)).await.0, 200);
+}
+
+/// A stranger who got in with a reset can say that the owner's passkey opens
+/// something made up. The passkey must still get its own copy back.
+#[tokio::test]
+async fn a_passkey_finds_its_copy_after_a_stranger() {
+    for start_fresh in [false, true] {
+        let mut world = world().await;
+        let (mut wren, vault) = world.guest(WREN).await;
+        let mut passkey = SoftPasskey::new(1);
+        let start = wren.post("/api/auth/passkeys/add/start", json!({})).await.1;
+        let credential = passkey.create(&start["options"]);
+        let add = json!({ "ticket": start["ticket"], "credential": credential });
+        let id = wren.post("/api/auth/passkeys/add/finish", add).await.1["id"].clone();
+        let set = "/api/auth/passkeys/key";
+        let own = json!({ "passkey": id, "key": key("passkey", vault, 5) });
+        assert_eq!(wren.post(set, own).await.0, 204);
+        sqlx::query("UPDATE wrapped_keys SET created_at = created_at - 10")
+            .execute(&world.inn.db)
+            .await
+            .unwrap();
+
+        let token = world.reset_token(WREN).await;
+        let mut stranger = Browser::new(&world.inn);
+        assert_eq!(stranger.post(RESET, reset(&token, 4)).await.0, 200);
+        let (path, planted) = if start_fresh {
+            let theirs = Uuid::new_v4();
+            let keys = [("password", 21), ("passkey", 22), ("recovery", 23)];
+            let keys = keys.map(|(kind, fill)| key(kind, theirs, fill));
+            (
+                FRESH,
+                json!({ "password": new_password(4), "passkey": id, "keys": keys }),
+            )
+        } else {
+            (
+                set,
+                json!({ "passkey": id, "key": key("passkey", vault, 22) }),
+            )
+        };
+        assert_eq!(stranger.post(path, planted).await.0, 204);
+
+        let mut device = Browser::new(&world.inn);
+        let start = json!({ "email": WREN });
+        let start = device
+            .post("/api/auth/passkey/sign-in/start", start)
+            .await
+            .1;
+        let credential = passkey.get(&start["options"]);
+        let answer = json!({
+            "ticket": start["ticket"], "credential": credential, "trust_device": false,
+        });
+        let (status, answer) = device.post("/api/auth/passkey/sign-in", answer).await;
+        assert_eq!(status, 200);
+        let keys = answer["keys"].as_array().unwrap();
+        let blobs: Vec<_> = keys.iter().map(|k| &k["blob"]).collect();
+        let (made_up, own) = (json!(blob(22, 95)), json!(blob(5, 95)));
+        assert_eq!(
+            blobs[0], &made_up,
+            "the one that is said to fit comes first"
+        );
+        assert!(blobs.contains(&&own));
+        assert!(keys.iter().all(|k| k["kind"] != "password"));
+        assert_eq!(notices(&answer["account"])[0], "password_reset");
     }
 }
 

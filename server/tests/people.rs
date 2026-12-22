@@ -131,6 +131,9 @@ async fn an_admin_switches_an_account_off_and_on() {
     let (mut wren, id) = guest(&inn, &mut desk, "wren@inn.example").await;
     let (mut ilse, _) = guest(&inn, &mut desk, "ilse@inn.example").await;
     let switch = |off| json!({ "id": id, "off": off });
+    let link = "INSERT INTO email_links SELECT randomblob(32), id, 'confirm', email, id, 1, 9
+                FROM users WHERE email = 'wren@inn.example'";
+    sqlx::query(link).execute(&inn.db).await.unwrap();
     for _ in 0..2 {
         assert_eq!(desk.post(SWITCH, switch(true)).await.0, 204);
     }
@@ -143,6 +146,9 @@ async fn an_admin_switches_an_account_off_and_on() {
     assert_eq!(users.iter().filter(|u| u["off"] == true).count(), 1);
 
     assert_eq!(desk.post(SWITCH, switch(false)).await.0, 204);
+    let live = "SELECT count(*) FROM email_links WHERE expires_at > 0";
+    let live: i64 = sqlx::query_scalar(live).fetch_one(&inn.db).await.unwrap();
+    assert_eq!(live, 0, "links that were on their way are void");
     assert_eq!(wren.get(SESSION).await.0, 401, "old sessions stay ended");
     let answer = wren.post(SIGN_IN, password("wren@inn.example")).await.1;
     // Everything is still there, and the person learns of it, once.

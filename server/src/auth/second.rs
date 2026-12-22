@@ -9,7 +9,7 @@ use inn_protocol::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor};
 use uuid::Uuid;
 
 use super::{
@@ -44,7 +44,7 @@ struct NewAuthenticator {
     secret: totp::Bytes,
 }
 
-pub(super) async fn is_on(db: &SqlitePool, user: Uuid) -> Result<bool, ApiError> {
+pub(super) async fn is_on(db: impl SqliteExecutor<'_>, user: Uuid) -> Result<bool, ApiError> {
     let sql = "SELECT EXISTS (SELECT 1 FROM authenticators WHERE user_id = ?)";
     Ok(sqlx::query_scalar(sql).bind(user).fetch_one(db).await?)
 }
@@ -69,7 +69,7 @@ pub(super) async fn sign_in(
                 &caller,
                 note.user,
                 note.trust_device,
-                Proof::Password(note.password),
+                Proof::PasswordAndCode(note.password),
             )
             .await
         }

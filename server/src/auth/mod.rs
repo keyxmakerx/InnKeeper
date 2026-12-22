@@ -16,7 +16,7 @@ mod familiar;
 pub mod invites;
 mod keys;
 mod limits;
-mod links;
+pub(crate) mod links;
 pub mod notices;
 mod passkeys;
 mod password;
@@ -199,12 +199,14 @@ pub fn api() -> Router<AppState> {
         .route("/password/change", post(password::change))
         .route("/password/remove", post(password::remove))
         .route("/email/start", post(address::start))
+        .route("/email/check", post(address::check))
         .route("/email/confirm", post(address::finish))
         .route("/reset/request", post(reset::request))
         .route("/reset/check", post(reset::check))
         .route("/reset/finish", post(reset::finish))
         .route("/reset/allow", post(reset::allow))
         .route("/start-fresh", post(reset::start_fresh))
+        .route("/notices", get(notices::list))
         .route("/notices/read", post(notices::read))
         .route("/confirm/password", post(password::confirm))
         .route("/recovery/change", post(keys::change_recovery))
@@ -229,6 +231,7 @@ pub async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
     sessions::purge(db).await?;
     admin::purge(db).await?;
     links::purge(db).await?;
+    notices::purge(db).await?;
     keys::purge(db).await?;
     invites::purge(db).await
 }
@@ -257,7 +260,7 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
         vault,
         password: password::has_one(db, user).await?,
         authenticator: second::is_on(db, user).await?,
-        notices: notices::list(db, user).await?,
+        notices: notices::unread(db, session).await?,
         session_key: key.zip(key_vault).map(|(blob, vault)| SessionKey {
             vault,
             blob: to_base64(&blob).into(),

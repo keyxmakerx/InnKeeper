@@ -1,15 +1,16 @@
 //! Confirming an email address, and changing it.
 //!
-//! The link works only while the account that asked for it is signed in. So a
-//! stranger who gets the message because of a typing mistake cannot confirm the
-//! address, and could not reset the password later.
+//! The link works only in the session that asked for it. So a stranger who gets
+//! the message because of a typing mistake cannot confirm the address, and could
+//! not reset the password later. And what a stranger asked for in a session of
+//! their own ends with that session.
 
-use axum::{extract::State, http::StatusCode};
-use inn_protocol::{ConfirmEmail, ErrorCode, NoticeKind, SetEmail};
+use axum::{Json, extract::State, http::StatusCode};
+use inn_protocol::{ConfirmEmail, EmailToConfirm, ErrorCode, NoticeKind, SetEmail};
 
 use super::{
     conflict_if_taken, email,
-    links::{self, Purpose},
+    links::{self, Link, Purpose},
     notices, now,
     sessions::{ConfirmedSession, CurrentSession},
 };
@@ -39,7 +40,14 @@ pub(super) async fn start(
     if sent >= MOST_PER_DAY {
         return Err(ApiError(ErrorCode::RateLimited));
     }
-    let token = links::create(&mut *db, Purpose::Confirm, session.user, &email).await?;
+    let token = links::create(
+        &mut *db,
+        Purpose::Confirm,
+        session.user,
+        Some(session.id),
+        &email,
+    )
+    .await?;
     let taken: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = ? AND id <> ?)")
             .bind(&email)
@@ -53,7 +61,7 @@ pub(super) async fn start(
         let letter = Letter {
             subject: "Confirm your email address",
             text: format!(
-                "Open this link in the browser where you use InnKeeper:\n\n{link}\n\n\
+                "Open this link in the browser where you asked for it:\n\n{link}\n\n\
                  It works for a day. If you did not ask for this, do nothing.\n"
             )
             .into(),
@@ -63,15 +71,35 @@ pub(super) async fn start(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A link that this session asked for.
+async fn find(
+    state: &AppState,
+    session: CurrentSession,
+    input: &ConfirmEmail,
+) -> Result<Link, ApiError> {
+    let link = links::find(&state.db, Purpose::Confirm, &input.token).await?;
+    let ours = link.user == session.user && link.session == Some(session.id);
+    ours.then_some(link).ok_or(ApiError(ErrorCode::NotFound))
+}
+
+/// The page shows the address and asks before it confirms it.
+pub(super) async fn check(
+    State(state): State<AppState>,
+    session: CurrentSession,
+    Input(input): Input<ConfirmEmail>,
+) -> Result<Json<EmailToConfirm>, ApiError> {
+    let link = find(&state, session, &input).await?;
+    Ok(Json(EmailToConfirm {
+        email: link.email.into(),
+    }))
+}
+
 pub(super) async fn finish(
     State(state): State<AppState>,
     session: CurrentSession,
     Input(input): Input<ConfirmEmail>,
 ) -> Result<StatusCode, ApiError> {
-    let link = links::find(&state.db, Purpose::Confirm, &input.token).await?;
-    if link.user != session.user {
-        return Err(ApiError(ErrorCode::NotFound));
-    }
+    let link = find(&state, session, &input).await?;
     let mut db = session.write(&state.db).await?;
     links::spend(&mut db, &link).await?;
     let (old, was_confirmed): (String, bool) =

@@ -53,9 +53,9 @@ impl Post {
         wait.await.expect("no email came").unwrap()
     }
 
-    /// Fails if a message comes within a moment.
+    /// Fails if a message comes. A reset's leaves after up to three seconds.
     pub async fn assert_quiet(&mut self) {
-        let wait = tokio::time::timeout(Duration::from_millis(300), self.letters.recv());
+        let wait = tokio::time::timeout(Duration::from_millis(3300), self.letters.recv());
         if let Ok(Some(letter)) = wait.await {
             panic!("an email went to {}", letter.to);
         }
