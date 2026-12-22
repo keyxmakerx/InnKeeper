@@ -37,7 +37,7 @@
     color: var(--mut);
   }
   @media (max-width: 640px) {
-    li > :global(:first-child) {
+    li:has(:global(.when)) > :global(:first-child) {
       flex-basis: 100%;
     }
     li :global(.when) {
