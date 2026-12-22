@@ -72,7 +72,7 @@ test("a lost answer counts, and after an emailed reset it has to wait", async ({
   await press(page, ROW);
   await toTheEnd(page);
   await button(page, "Delete it for good").click();
-  await expect(page.getByText("reset by email less than 30 days ago")).toBeVisible();
+  await expect(page.getByText("less than 30 days ago")).toBeVisible();
 
   reset(null);
   await page.route("**/api/auth/account/delete", async (route) => {

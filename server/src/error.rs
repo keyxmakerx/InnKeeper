@@ -14,7 +14,9 @@ impl IntoResponse for ApiError {
         let status = match self.0 {
             ErrorCode::BadRequest => StatusCode::BAD_REQUEST,
             ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
-            ErrorCode::Forbidden | ErrorCode::ConfirmNeeded => StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden | ErrorCode::ConfirmNeeded | ErrorCode::VaultUnproven => {
+                StatusCode::FORBIDDEN
+            }
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::Conflict => StatusCode::CONFLICT,
             ErrorCode::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,

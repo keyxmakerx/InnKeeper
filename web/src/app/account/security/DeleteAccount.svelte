@@ -29,7 +29,7 @@
   const sending = new Sending(() => ({
     ...proofWords(who, account.authenticator),
     conflict:
-      "Your password was reset by email less than 30 days ago. Until then nobody can delete the account here, in case it was not you who reset it. Whoever runs this server can remove it sooner.",
+      "The password was reset by email or the account was started fresh less than 30 days ago. Until then nobody can delete it here, in case that was not you. Whoever runs this server can remove it sooner.",
   }));
 
   const go = () =>

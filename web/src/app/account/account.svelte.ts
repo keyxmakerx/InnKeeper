@@ -159,7 +159,7 @@ export function join(
     const first = password?.unlocker ?? passkey?.unlocker;
     if (!first) throw new Error("Nothing here can unlock");
     const all = [password?.unlocker, passkey?.unlocker, recovery].filter((one) => one !== undefined);
-    const { vault, copies } = await createVault(all);
+    const { vault, copies, proof } = await createVault(all);
     await lockOthers();
     const { account } = await api.signUp({
       invite,
@@ -167,6 +167,7 @@ export function join(
       ...(password && { password }),
       ...(passkey && { passkey: passkey.proof }),
       copies,
+      vaultProof: proof,
       trusted,
     });
     // The one made here, whatever the server says.
@@ -458,11 +459,19 @@ async function open(
     const vault = await tryCopy(copy, unlocker);
     if (vault?.id !== account.vault) continue;
     await rememberVault(account, vault.id);
-    await stayOpen(copy, unlocker, trusted);
+    // Staying open says that this session has shown the key: after a reload nothing
+    // here could. Asking for the password once more is better.
+    if (await showsKey(vault)) await stayOpen(copy, unlocker, trusted);
     return vault;
   }
   return undefined;
 }
+
+const showsKey = (vault: OpenVault): Promise<boolean> =>
+  api.showKeys([vault]).then(
+    () => true,
+    () => false,
+  );
 
 async function tryCopy(copy: WrappedCopy, unlocker: Unlocker): Promise<OpenVault | undefined> {
   try {
@@ -482,6 +491,12 @@ async function stayOpen(copy: WrappedCopy, unlocker: Unlocker, trusted: boolean)
   } catch (error) {
     if (error instanceof VaultError && error.code === "locked") throw error;
   }
+}
+
+/** Another vault counts by now. This page finds that out, unless it is the one
+ * that is changing it. */
+export async function vaultMoved(): Promise<void> {
+  if (!busy) await lock();
 }
 
 /** Closes the vault in every tab. The person stays signed in. */
@@ -555,7 +570,7 @@ export interface FreshStart {
 export async function freshStart(account: Account, way: FreshWay): Promise<FreshStart> {
   const { code, unlocker: recovery } = await newRecoveryCode();
   const first = "password" in way ? way.password.unlocker : way.passkey.unlocker;
-  const { vault, copies } = await createVault([first, recovery]);
+  const { vault, copies, proof } = await createVault([first, recovery]);
   dropUnlocker(recovery);
   const ways = "password" in way ? { password: way.password } : { passkey: way.passkey.id };
 
@@ -565,7 +580,7 @@ export async function freshStart(account: Account, way: FreshWay): Promise<Fresh
     whileSignedIn(async () => {
       const trusted = await api.sessionTrusted();
       try {
-        await api.startFresh(copies, ways);
+        await api.startFresh(copies, proof, ways);
       } catch (error) {
         // The answer to this or an earlier try may have been lost.
         const now = await api.currentAccount().catch(() => undefined);
@@ -630,26 +645,32 @@ export async function newLock(
   const all = [...main, ...passkeys.map(({ unlocker }) => unlocker)];
   const first = password?.unlocker ?? passkeys[0]?.unlocker;
   if (!first) throw new Error("Nothing here can unlock");
-  const { vault, copies } = await createVault(all);
-  dropUnlocker(recovery);
-  const moved = passkeys.map(({ credential }, n) => ({ credential, copy: copies[main.length + n]! }));
+  type Made = Awaited<ReturnType<typeof createVault>>;
+  /** One for each try, because an earlier one can still turn out to count. */
+  const tried: Made[] = [];
   const drop = () => all.forEach(dropUnlocker);
   let begun = false;
   let unsure = false;
 
-  /** Whether the new lock counts. Throws `UnsureLock` if the server does not say. */
-  async function counts(): Promise<boolean> {
+  /** The new lock, if one of them counts. Throws `UnsureLock` if the server does not say. */
+  async function inUse(): Promise<Made | undefined> {
     const now = await api.currentAccount().catch(() => {
       throw new UnsureLock();
     });
     // Signed out, which happens to every other session at a change.
     if (!now) throw new ApiFailure("unauthorized");
-    return now.vault === vault.id;
+    return tried.find(({ vault }) => vault.id === now.vault);
   }
 
-  /** Something may be written elsewhere in between, so it takes more than one try. */
-  async function change(tries = 3): Promise<void> {
+  /** Something may be written elsewhere in between, so it takes more than one try.
+   * The server takes each new vault once, so every try makes its own. */
+  async function change(tries = 3): Promise<Made> {
+    const made = await createVault(all);
+    tried.push(made);
+    const { vault, copies, proof } = made;
+    const moved = passkeys.map(({ credential }, n) => ({ credential, copy: copies[main.length + n]! }));
     try {
+      await api.prepareVault(vault.id, proof);
       const seq = await data.prepare(vault, key, checked.services);
       const now = await api.currentAccount();
       if (now?.email !== checked.email || now.authenticator !== checked.authenticator) {
@@ -657,21 +678,32 @@ export async function newLock(
       }
       unsure = true;
       await api.changeVault(account.vault, seq, copies.slice(0, main.length), moved, password);
+      return made;
     } catch (error) {
-      if (unsure && (await counts())) return;
+      let changed = unsure && (await inUse());
+      if (changed) return changed;
+      // Once this is done, a request that is still on its way comes too late.
+      const undone = await data.unprepare().then(
+        () => true,
+        () => false,
+      );
+      changed = unsure && (await inUse());
+      if (changed) return changed;
+      if (unsure && !undone) throw new UnsureLock();
       unsure = false;
-      await data.unprepare().catch(() => {});
       const again = error instanceof NotReady ? error.reason === "busy" : isConflict(error);
       if (!again || tries === 1) throw error;
-      await change(tries - 1);
+      return change(tries - 1);
     }
   }
 
   const begin = () =>
     whileSignedIn(async () => {
       const trusted = await api.sessionTrusted();
+      // In case that failed when it was unlocked.
+      if (place.at === "open") await api.showKeys([place.vault]);
       // The answer to an earlier try may have been lost.
-      if (!(unsure && (await counts()))) await change();
+      const { vault, copies } = (unsure && (await inUse())) || (await change());
       await rememberVault(account, vault.id);
       // Locking takes the page away that would drop what opens the new vault.
       begun = true;

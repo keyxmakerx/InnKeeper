@@ -46,6 +46,22 @@ nonce + the outer layer's bound data)`. The answers of AES-GCM itself would tell
 script in the page enough to forge any record later. These tell it nothing about
 any other nonce or place.
 
+### Showing that one holds the key
+
+A third value is `HKDF-SHA-256(vault key, 16-byte vault id,
+"innkeeper/v1/vault-proof")`, 32 bytes, sent as base64. It encrypts nothing and tells
+nothing about the two keys.
+
+- The browser sends it once with every new vault: joining, starting fresh and before
+  changing the lock. The server keeps a keyed hash of it, which nothing can add or change later.
+- After every unlocking the browser shows it (`POST /api/auth/vault/show`), before it
+  gives the session its half of the vault. So a vault that a reload finds open has been
+  shown. It lasts as long as the session.
+- For an older vault it comes from the key in the "old key" record.
+
+Only a session that has shown it may replace or delete what that vault locks. Somebody
+who can sign in but not unlock, as after an emailed reset, cannot.
+
 ## A wrapped copy: 95 bytes
 
 | Bytes | Field |
@@ -110,7 +126,10 @@ what may still be read. They are sealed with the **new** key, before the change:
 1. The person looks through their email address, codes and AI services, proves who
    they are, chooses a new password if they have one, uses each passkey once and
    saves a new recovery code.
-2. `Data.prepare` tries the old key, then sends and fetches everything. It stops if
+2. The browser makes the new vault and says so to the server (`POST
+   /api/auth/vault/prepare`), because records may only name a vault that the account
+   has. Every try takes a new one: the server never takes the same vault twice.
+   `Data.prepare` tries the old key, then sends and fetches everything. It stops if
    there is a conflict, a record from a newer InnKeeper, or an AI service that is not
    as the person saw it. It saves again what this browser still has of records that
    no longer open, and then writes the records above.
@@ -118,7 +137,10 @@ what may still be read. They are sealed with the **new** key, before the change:
    passkey that was not used. It is refused if anything was written after the `seq`
    that `prepare` returned. If it fails,
    `Data.unprepare` deletes the records again. If the page closed in between, the
-   next one does, unless the account did move.
+   next one does, unless the account did move. The request may still be on its way
+   then, so an empty list goes first: after that the server refuses the change. Then
+   the browser asks which vault counts, and only then deletes what opens the old
+   records.
 4. All tabs lock, other sessions end, and the new vault opens.
 5. In the background each listed record gets a new seal, 200 at a time, on
    whichever device is open. When all are done, the lists are deleted. Right before,

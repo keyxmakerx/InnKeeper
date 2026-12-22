@@ -175,6 +175,12 @@ limits.
   next sign-in. The old wrapped copies are kept, and content stays locked until
   a passkey, the old password or the recovery code opens it. "Start fresh" makes
   a new vault key and leaves old records locked, not deleted.
+- The browser gives a value made from the vault key when it makes a vault, and
+  shows it after unlocking. The server keeps only a keyed hash, which nothing can
+  add or change later, and notes for each session which vaults it has shown. That
+  is how it tells somebody who can open a vault from somebody who can only sign
+  in. A vault that goes out of use gets a date, once. Known limit: this belongs
+  to the session, so a stolen cookie of one that has unlocked counts as well.
 
 ## 6. Record store
 
@@ -195,6 +201,19 @@ parallel.
   `updated_at` is rounded to the day.
 - Paging follows the order of creation, so editing an old message does not move
   it.
+- A session may only replace or delete what is locked by a vault whose key it has
+  shown (section 5). That covers everything below a deleted record too, at any
+  depth, and one refusal refuses the whole batch. So somebody who gets into an
+  account by its mailbox can neither read the stories nor destroy them. They can
+  still add records until the account is full. If they add one below a story,
+  the owner cannot delete that story until 30 days after the stranger's vault
+  went out of use. What is locked by a vault that went
+  out of use 30 days ago can be deleted by any session, never replaced, so that
+  nobody is stuck with a full account. Everything stored has to name a vault that
+  the account has had.
+- When the server refuses such a change, the browser shows every key it has and
+  tries once more. What is still refused does not hold up the rest: a deletion is
+  taken back and the person is told why, and a replacement waits as a conflict.
 - Each user has a storage limit, `INNKEEPER_USER_STORAGE_MB`, for records and
   pictures together. Deleting always works.
 - Answers carry the user's highest `seq`. If it is lower than what a browser has

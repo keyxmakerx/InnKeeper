@@ -63,7 +63,10 @@
   let changed = $state(false);
   let key = "";
   const who = new Who(untrack(() => account));
-  const sending = new Sending(() => proofWords(who, account.authenticator));
+  const sending = new Sending(() => ({
+    ...proofWords(who, account.authenticator),
+    too_large: "The lock on your stories was changed too often this month. Try again later.",
+  }));
 
   const done = $derived(new Set(used.map(({ credential }) => which(credential))));
   const left = $derived(used.length >= keys.length ? 0 : keys.length - used.length);

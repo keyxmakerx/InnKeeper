@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, type Route, test } from "@playwright/test";
-import { button, heading, inside, join, leave, openSecurity, PASSWORD, press, shownCode, signIn } from "./account/people";
+import { button, heading, inside, join, leave, openSecurity, password, PASSWORD, press, shownCode, signIn } from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 test.use({ actionTimeout: 10_000, contextOptions: { reducedMotion: "reduce" } });
@@ -262,3 +262,24 @@ for (const [size, viewport] of Object.entries(sizes)) {
     });
   }
 }
+
+test("a reload stays open only after the server has seen that this browser holds the key", async ({
+  page,
+}) => {
+  const { email } = await join(page);
+  await leave(page, "Sign out");
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await page.route("**/api/auth/vault/show", (route) => route.abort());
+  await signIn(page, email);
+  await inside(page);
+  await page.unrouteAll();
+  await page.reload();
+  await expect(password(page)).toBeVisible();
+  const shown = page.waitForResponse("**/api/auth/vault/show");
+  await password(page).fill(PASSWORD);
+  await button(page, "Unlock").click();
+  expect((await shown).status()).toBe(204);
+  await inside(page);
+  await page.reload();
+  await inside(page);
+});

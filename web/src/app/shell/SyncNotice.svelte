@@ -9,8 +9,10 @@
     problem: Problem | null;
     /** How many things were changed in two places and wait for the person. */
     clashes?: number;
+    /** How many things could not be deleted. Kept until the person has read it. */
+    undeletable?: number;
   };
-  let { data, problem, clashes = 0 }: Props = $props();
+  let { data, problem, clashes = 0, undeletable = 0 }: Props = $props();
   let sending = $state(false);
 
   async function resend() {
@@ -33,9 +35,26 @@
   </Notice>
 {:else if problem === "offline"}
   <Notice>No connection. Your changes stay on this device and are sent later.</Notice>
+{:else if problem === "vault_unproven"}
+  <Notice look="warning" title="Lock your stories and open them again">
+    The server needs to see once more that they are yours. Until then, your changes stay on this
+    device.
+  </Notice>
 {:else if problem && problem !== "closed" && problem !== "unauthorized"}
   <Notice look="warning">
     Your changes are not reaching the server. They stay on this device, and InnKeeper keeps trying.
+  </Notice>
+{/if}
+
+{#if undeletable > 0}
+  <Notice
+    look="warning"
+    title={undeletable === 1 ? "This could not be deleted yet" : `${undeletable} things could not be deleted yet`}
+  >
+    <p>
+      Something in {undeletable === 1 ? "it" : "them"} is locked with another key. Try again in a month.
+    </p>
+    <Button small onclick={() => data.forgetUndeletable()}>All right</Button>
   </Notice>
 {/if}
 

@@ -49,6 +49,12 @@ async fn add(browser: &mut Browser, seed: u8, vault: Uuid) -> (SoftPasskey, Valu
     (passkey, added["id"].clone(), credential["id"].clone())
 }
 
+async fn prepare(browser: &mut Browser, vault: Uuid) {
+    let body = json!({ "vault": vault, "proof": blob(10, 32) });
+    let status = browser.post("/api/auth/vault/prepare", body).await.0;
+    assert_eq!(status, 204);
+}
+
 fn change(from: Uuid, to: Uuid) -> Value {
     json!({
         "from": from, "seq": 0,
@@ -83,6 +89,7 @@ async fn the_account_moves_to_the_new_vault_at_once() {
     assert_eq!(elsewhere.post(SIGN_IN, body).await.0, 200);
 
     let new = Uuid::new_v4();
+    prepare(&mut browser, new).await;
     let mut body = change(vault, new);
     body["passkeys"] = json!([{ "credential": credential, "key": key("passkey", new, 8) }]);
     assert_eq!(browser.post(CHANGE, body).await.0, 204);
@@ -125,6 +132,7 @@ async fn a_change_that_does_not_fit_changes_nothing() {
         vault,
     } = wren().await;
     let new = Uuid::new_v4();
+    prepare(&mut browser, new).await;
     let with = |field: &str, value: Value| {
         let mut body = change(vault, new);
         body[field] = value;
@@ -180,6 +188,7 @@ async fn somebody_with_only_passkeys_keeps_one() {
     } = wren().await;
     let (_, _, id) = add(&mut browser, 1, vault).await;
     let new = Uuid::new_v4();
+    prepare(&mut browser, new).await;
     let mut body = change(vault, new);
     body["password"] = Value::Null;
     body["keys"] = json!([key("recovery", new, 7)]);
@@ -204,6 +213,7 @@ async fn it_takes_a_fresh_proof_and_never_deletes_the_old_copies() {
         vault,
     } = wren().await;
     let new = Uuid::new_v4();
+    prepare(&mut browser, new).await;
     let status = browser.post(CHANGE, change(vault, new)).await.0;
     assert_eq!(status, 204);
     let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wrapped_keys WHERE vault = ?")

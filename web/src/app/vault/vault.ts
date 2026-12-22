@@ -9,6 +9,8 @@ import { KIND_BYTE, type UnlockKind, type Unlocker, wrappingKey } from "./unlock
 const AES = "AES-GCM";
 const NONCE_BYTES = 12;
 const SALT_BYTES = 16;
+/** What the vault key itself may be used for, once it is open. */
+const SOURCE: KeyUsage[] = ["deriveKey", "deriveBits"];
 
 /** One wrapped copy of the vault key, as the server stores it. */
 export interface WrappedCopy {
@@ -50,17 +52,20 @@ type Part = (typeof PART)[keyof typeof PART];
 export class OpenVault {
   readonly id: string;
   #keys: VaultKeys | undefined;
+  #proof: string | undefined;
 
   /** `beside`: the vault in use, for an older one that opens and locks with it. */
-  constructor(id: string, keys: VaultKeys, beside?: string) {
+  constructor(id: string, keys: VaultKeys, proof?: string, beside?: string) {
     if (keys.browser.extractable || keys.session.extractable) {
       throw new Error("An open vault must not hold readable keys");
     }
     this.id = id;
     this.#keys = keys;
+    this.#proof = proof;
     const stop = onLock((vaults) => {
       if (vaults && !vaults.includes(beside ?? id)) return;
       this.#keys = undefined;
+      this.#proof = undefined;
       stop();
     });
     if (beside === undefined) announceOpen(id);
@@ -68,6 +73,14 @@ export class OpenVault {
 
   get locked(): boolean {
     return this.#keys === undefined;
+  }
+
+  /**
+   * What shows the server that this session holds the vault key. Undefined after a
+   * reload, which finds the vault open only if the session has shown it.
+   */
+  get proof(): string | undefined {
+    return this.#proof;
   }
 
   #open(): VaultKeys {
@@ -191,29 +204,31 @@ export class OpenVault {
 /** Makes a new vault key and one copy of it for each way to unlock. */
 export async function createVault(
   unlockers: readonly Unlocker[],
-): Promise<{ vault: OpenVault; copies: WrappedCopy[] }> {
+): Promise<{ vault: OpenVault; copies: WrappedCopy[]; proof: string }> {
   if (unlockers.length === 0) throw new Error("A vault needs a way to unlock it");
   const before = lockCount();
   const id = crypto.randomUUID();
   const root = await crypto.subtle.generateKey({ name: AES, length: 256 }, true, ["encrypt"]);
   const copies = await Promise.all(unlockers.map((one) => wrapFor(id, root, one)));
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", root));
-  const source = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
+  const source = await crypto.subtle.importKey("raw", raw, "HKDF", false, SOURCE);
   raw.fill(0);
-  return { vault: openedSince(before, id, await vaultKeys(id, source)), copies };
+  const [keys, proof] = await Promise.all([vaultKeys(id, source), vaultProof(id, source)]);
+  return { vault: openedSince(before, id, keys, proof), copies, proof };
 }
 
 /** Opens the vault. Throws `wrong_unlock` if this is not the right unlocker. */
 export async function openVault(copy: WrappedCopy, using: Unlocker): Promise<OpenVault> {
   const before = lockCount();
   const { vault, source } = await openCopy(copy, using);
-  return openedSince(before, vault, await vaultKeys(vault, source));
+  const [keys, proof] = await Promise.all([vaultKeys(vault, source), vaultProof(vault, source)]);
+  return openedSince(before, vault, keys, proof);
 }
 
 /** A lock that came while the vault was opening counts too. */
-function openedSince(before: number, id: string, keys: VaultKeys): OpenVault {
+function openedSince(before: number, id: string, keys: VaultKeys, proof?: string): OpenVault {
   if (lockCount() !== before) throw new VaultError("locked");
-  return new OpenVault(id, keys);
+  return new OpenVault(id, keys, proof);
 }
 
 /**
@@ -259,11 +274,11 @@ export async function openOldVault(
     throw new VaultError("damaged");
   }
   if (raw.length !== KEY_BYTES || !UUID.test(id)) throw new VaultError("damaged");
-  const source = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
+  const source = await crypto.subtle.importKey("raw", raw, "HKDF", false, SOURCE);
   raw.fill(0);
-  const keys = await vaultKeys(id, source);
+  const [keys, proof] = await Promise.all([vaultKeys(id, source), vaultProof(id, source)]);
   if (beside.locked || lockCount() !== before) throw new VaultError("locked");
-  return new OpenVault(id, keys, beside.id);
+  return new OpenVault(id, keys, proof, beside.id);
 }
 
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
@@ -287,7 +302,7 @@ export async function copySalt(blob: string): Promise<Bytes> {
 /** Opens a copy as a source of keys. The vault key itself stays unreadable. */
 async function openCopy(copy: WrappedCopy, using: Unlocker) {
   const { parts, under } = await fit(copy, using);
-  const source = await unwrapKey(parts, copy.method, under, "HKDF", false, ["deriveKey"]);
+  const source = await unwrapKey(parts, copy.method, under, "HKDF", false, SOURCE);
   return { vault: parts.vault, source };
 }
 
@@ -307,11 +322,8 @@ async function vaultKey(
 ): Promise<CryptoKey> {
   const wasm = await core();
   const label = which === "browser" ? wasm.browserKeyLabel() : wasm.sessionKeyLabel();
-  const salt = Uint8Array.from(vault.replaceAll("-", "").match(/../g) ?? [], (pair) =>
-    Number.parseInt(pair, 16),
-  );
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode(label) },
+    fromVaultKey(vault, label),
     source,
     which === "browser"
       ? { name: "HMAC", hash: "SHA-256", length: 256 }
@@ -319,6 +331,20 @@ async function vaultKey(
     readable,
     which === "browser" ? ["sign"] : ["wrapKey", "unwrapKey"],
   );
+}
+
+/** Shows the server that somebody holds the vault key, and opens nothing. */
+async function vaultProof(vault: string, source: CryptoKey): Promise<string> {
+  const wasm = await core();
+  const how = fromVaultKey(vault, wasm.vaultProofLabel());
+  return toBase64(new Uint8Array(await crypto.subtle.deriveBits(how, source, 256)));
+}
+
+function fromVaultKey(vault: string, label: string): HkdfParams {
+  const salt = Uint8Array.from(vault.replaceAll("-", "").match(/../g) ?? [], (pair) =>
+    Number.parseInt(pair, 16),
+  );
+  return { name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode(label) };
 }
 
 async function wrapFor(vault: string, key: CryptoKey, unlocker: Unlocker): Promise<WrappedCopy> {

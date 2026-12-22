@@ -133,6 +133,36 @@ test("when the answer gets lost, the page finds out which lock counts", async ({
   await inside(page);
 });
 
+test("a change that reaches the server after the page gave up counts, and all still opens", async ({
+  page,
+}) => {
+  const { email } = await join(page);
+  await addService(page);
+  await openSecurity(page);
+  await toTheCode(page);
+  await page.getByLabel("I have saved this code").check();
+  let arrives: (() => Promise<unknown>) | undefined;
+  await page.route("**/api/auth/vault/change", async (route) => {
+    const late = route.request();
+    arrives = () => page.request.fetch(late);
+    await route.abort();
+  });
+  await page.route("**/api/records/batch", async (route) => {
+    const change = arrives;
+    arrives = undefined;
+    await change?.();
+    await route.continue();
+  });
+  await button(page, "Change my lock").click();
+  await expect(page.getByText("The lock on your stories was changed")).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+  await signedOut(page);
+  await signIn(page, email, NEW);
+  await inside(page);
+  await openServices(page);
+  await expect(service(page)).toBeVisible();
+});
+
 test("a change that is refused leaves everything as it was", async ({ page }) => {
   const { email } = await join(page);
   await addService(page);

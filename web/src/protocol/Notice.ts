@@ -12,4 +12,9 @@ id: number, kind: NoticeKind,
 /**
  * Seconds since 1970.
  */
-at: number, };
+at: number, 
+/**
+ * After an emailed reset or a fresh start: until then nobody can delete the
+ * old stories without their key.
+ */
+safe_until: number | null, };

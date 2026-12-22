@@ -3,8 +3,8 @@
 #[allow(dead_code)]
 mod common;
 
-use common::{Browser, Inn, ORIGIN, blob, inn, set_up_admin, sign_up_body, totp};
-use inn_protocol::SEALED_OVERHEAD;
+use base64::{Engine, prelude::BASE64_STANDARD};
+use common::{Browser, Inn, ORIGIN, blob, inn, sealed_in, set_up_admin, sign_up_body, totp};
 use innkeeper_server::auth::invites;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
@@ -174,9 +174,10 @@ async fn an_admin_removes_an_account_with_all_it_holds() {
     set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
     let (mut wren, id) = guest(&inn, &mut desk, "wren@inn.example").await;
     guest(&inn, &mut desk, "ilse@inn.example").await;
+    let vault = wren.get(SESSION).await.1["vault"].as_str().unwrap().parse();
     let write = json!({ "writes": [{
         "id": Uuid::new_v4(), "collection": "chat", "parent": null, "base_version": 0,
-        "blob": blob(0x21, SEALED_OVERHEAD + 256),
+        "blob": BASE64_STANDARD.encode(sealed_in(vault.unwrap(), 256, 1)),
     }]});
     assert_eq!(wren.post("/api/records/batch", write).await.0, 204);
     let gone = json!({ "id": id });

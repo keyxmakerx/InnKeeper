@@ -18,4 +18,9 @@ passkey: string | null,
 /**
  * As in a sign-up, for a vault that is new.
  */
-keys: Array<WrappedKey>, };
+keys: Array<WrappedKey>, 
+/**
+ * What later shows that a session holds the new vault's key: base64 of 32
+ * bytes. It can never be added or changed afterwards.
+ */
+vault_proof: string, };

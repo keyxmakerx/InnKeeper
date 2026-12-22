@@ -41,6 +41,8 @@ export interface Pending {
 export interface Prepared {
   vault: string;
   ids: string[];
+  /** One more, which says nothing. Deleting it first stops a change that is late. */
+  fence?: string;
 }
 
 interface Meta {
@@ -54,6 +56,8 @@ interface Meta {
   learned: string;
   /** Written for a change of the vault key that may not have happened. */
   prepared: Prepared | null;
+  /** What could not be deleted, until the person has read why. */
+  undeletable: string[];
 }
 
 export interface Edits extends Partial<Meta> {
@@ -136,6 +140,11 @@ export class LocalRecords {
     ]);
     const hidden = new Set(changedIds);
     return [...known.filter((record) => !hidden.has(record.id)), ...changed];
+  }
+
+  /** What the server confirmed in one place, whatever was changed here since. */
+  async confirmedIn(collection: Collection, parent: string): Promise<Confirmed[]> {
+    return done(this.read("confirmed").index("place").getAll([collection, parent]));
   }
 
   async confirmedIds(): Promise<string[]> {
