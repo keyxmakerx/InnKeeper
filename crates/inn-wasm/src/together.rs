@@ -16,17 +16,25 @@ pub fn yet_to_write(scene: &str) -> Answer {
 }
 
 #[wasm_bindgen(js_name = metIn)]
-pub fn met_in(roleplay: &str, messages: &str) -> Answer {
+pub fn met_in(roleplay: &str, messages: &str, behind: &str) -> Answer {
     let messages: Vec<SavedMessage> = read(messages)?;
-    write(&story::met_in(&read::<SavedRoleplay>(roleplay)?, &messages))
+    let roleplay: SavedRoleplay = read(roleplay)?;
+    write(&story::met_in(&roleplay, &messages, &read(behind)?))
 }
 
 #[wasm_bindgen(js_name = sharedStory)]
-pub fn shared_story(roleplay: &str, messages: &str, opened: &str, ids: &str) -> Answer {
+pub fn shared_story(
+    roleplay: &str,
+    messages: &str,
+    opened: &str,
+    behind: &str,
+    ids: &str,
+) -> Answer {
     let shared: TogetherStory = story::shared_story(
         &read::<SavedRoleplay>(roleplay)?,
         &read::<Vec<SavedMessage>>(messages)?,
         &read(opened)?,
+        &read(behind)?,
         &read(ids)?,
     )
     .map_err(failed)?;
@@ -44,11 +52,18 @@ pub fn cast_of(piece: &str, roleplay: &str, explicit: bool, ids: &str) -> Answer
 }
 
 #[wasm_bindgen(js_name = sharedMessages)]
-pub fn shared_messages(roleplay: &str, messages: &str, answers: &str, ids: &str) -> Answer {
+pub fn shared_messages(
+    roleplay: &str,
+    messages: &str,
+    behind: &str,
+    by_hand: &str,
+    ids: &str,
+) -> Answer {
     let shared = story::shared_messages(
         &read::<SavedRoleplay>(roleplay)?,
         &read::<Vec<SavedMessage>>(messages)?,
-        &read::<Vec<Uuid>>(answers)?,
+        &read(behind)?,
+        &read::<Vec<Uuid>>(by_hand)?,
         &read(ids)?,
     )
     .map_err(failed)?;

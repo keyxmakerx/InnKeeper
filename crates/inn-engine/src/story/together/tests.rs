@@ -195,8 +195,11 @@ fn opened() -> Opened {
     Opened {
         explicit: true,
         so_far: private("They met.\u{200b}"),
-        after: None,
     }
+}
+
+fn nothing_behind() -> Behind {
+    Behind::default()
 }
 
 /// Neither a secret nor an id of the host's records.
@@ -211,7 +214,7 @@ fn leaves(sent: &impl Serialize) -> String {
 #[test]
 fn nothing_of_the_hosts_leaves_with_the_story() {
     let story = story();
-    let shared = shared_story(&story, &messages(), &opened(), &known()).unwrap();
+    let shared = shared_story(&story, &messages(), &opened(), &nothing_behind(), &known()).unwrap();
     shared.check().unwrap();
     let text = leaves(&shared);
     assert!(text.contains("It rains.") && text.contains("They met.\""));
@@ -231,40 +234,49 @@ fn nothing_of_the_hosts_leaves_with_the_story() {
 #[test]
 fn messages_leave_by_a_list() {
     let story = story();
-    let shared = shared_messages(&story, &messages(), &[], &known()).unwrap();
+    let shared = shared_messages(&story, &messages(), &nothing_behind(), &[], &known()).unwrap();
     let sent: Vec<_> = shared
         .iter()
         .map(|one| (&one.message, &one.notes))
         .collect();
     leaves(&sent);
     let of: Vec<u128> = shared.iter().map(|one| one.of.as_u128()).collect();
-    assert_eq!(of, [60, 61, 63, 66, 68, 69, 70]);
+    // 63 not even as a place that is covered.
+    assert_eq!(of, [60, 61, 66, 68, 69, 70]);
     for one in &shared {
         one.notes.check().unwrap();
         // The players' own came from their browsers.
         let by_tom = [61, 68].contains(&one.of.as_u128());
         assert_eq!(one.message.is_none(), by_tom);
     }
-    let guests = shared[2].message.as_ref().unwrap();
-    guests.check().unwrap();
-    assert_eq!(guests.from, TogetherSpeaker::Unmet);
-    assert_eq!(guests.name, Private::default());
-    assert_eq!(shared[2].notes.present, Some(vec![id(WREN + NEW)]));
-    let by_ai = |at: usize| shared[at].message.as_ref().unwrap().by_ai;
-    assert!(!by_ai(0) && by_ai(2) && !by_ai(3) && by_ai(5));
+    use TogetherAuthor::*;
+    let mut raw = messages();
+    raw[6].model = None;
+    raw[10].revision = 0;
+    let shared = shared_messages(&story, &raw, &nothing_behind(), &[], &known()).unwrap();
+    let by = |at: usize| shared[at].message.as_ref().unwrap().written_by;
+    // An AI can have written for the host's persona too.
+    assert_eq!([by(0), by(2), by(5)], [AiChanged, Person, Ai]);
 
     // The host may share an answer.
     let messages = messages();
-    let more = shared_messages(&story, &messages, &[id(65), id(62)], &known()).unwrap();
+    let more = shared_messages(
+        &story,
+        &messages,
+        &nothing_behind(),
+        &[id(65), id(62)],
+        &known(),
+    )
+    .unwrap();
     assert!(more.iter().any(|one| one.of == id(65)));
     assert!(more.iter().all(|one| one.of != id(62)), "still hidden");
 
     let mut story = story;
     story.stamps = Stamps::Background;
-    let shared = shared_messages(&story, &messages, &[], &known()).unwrap();
+    let shared = shared_messages(&story, &messages, &nothing_behind(), &[], &known()).unwrap();
     assert!(shared.iter().all(|one| one.notes.stamp.is_none()));
     // What has no new id stays behind.
-    let few = shared_messages(&story, &messages, &[], &ids([HOST, 60])).unwrap();
+    let few = shared_messages(&story, &messages, &nothing_behind(), &[], &ids([HOST, 60])).unwrap();
     assert_eq!(few.len(), 1);
     assert_eq!(few[0].notes.present, Some(vec![id(HOST + NEW)]));
 }
@@ -274,9 +286,9 @@ fn an_id_of_the_hosts_never_stands_for_itself() {
     let same = |a, b| Ids(HashMap::from([(id(1), id(a)), (id(2), id(b))]));
     let bad = Err(TogetherError::BadIds);
     for ids in [same(1, 9), same(2, 9), same(9, 9)] {
-        let shared = shared_messages(&story(), &messages(), &[], &ids);
+        let shared = shared_messages(&story(), &messages(), &nothing_behind(), &[], &ids);
         assert_eq!(shared.map(|_| ()), bad);
-        let shared = shared_story(&story(), &messages(), &opened(), &ids);
+        let shared = shared_story(&story(), &messages(), &opened(), &nothing_behind(), &ids);
         assert_eq!(shared.map(|_| ()), bad);
         let shared = cast_of(&person(WREN, "Wren"), &story(), &ids);
         assert_eq!(shared.map(|_| ()), bad);
@@ -286,13 +298,21 @@ fn an_id_of_the_hosts_never_stands_for_itself() {
 #[test]
 fn somebody_is_met_once_a_persona_is_there_too() {
     let (mut story, mut messages) = (story(), messages());
-    assert_eq!(met_in(&story, &messages), [WREN, TOM].map(id));
+    assert_eq!(
+        met_in(&story, &messages, &nothing_behind()),
+        [WREN, TOM].map(id)
+    );
     story.cast[0].place = Presence::Away;
-    assert_eq!(met_in(&story, &[]), [id(TOM)]);
+    assert_eq!(met_in(&story, &[], &nothing_behind()), [id(TOM)]);
     messages[0].present = Present::Known(vec![id(GUEST), id(HOST)]);
-    assert_eq!(met_in(&story, &messages), [WREN, GUEST, TOM].map(id));
+    let mut met = met_in(&story, &messages, &nothing_behind());
+    met.sort();
+    assert_eq!(met, [WREN, GUEST, TOM].map(id));
     messages[0].hidden = true;
-    assert_eq!(met_in(&story, &messages), [WREN, TOM].map(id));
+    assert_eq!(
+        met_in(&story, &messages, &nothing_behind()),
+        [TOM, WREN].map(id)
+    );
 }
 
 #[test]
@@ -367,7 +387,7 @@ fn a_player_plays_from_what_they_got() {
     let (story, known) = (story(), known());
     let views = Views {
         id: id(9_000),
-        story: shared_story(&story, &messages(), &opened(), &known).unwrap(),
+        story: shared_story(&story, &messages(), &opened(), &nothing_behind(), &known).unwrap(),
         cast: [(WREN, "Wren"), (HOST, "Sam"), (TOM, "Tom")]
             .map(|(n, name)| cast_of(&person(n, name), &story, &known).unwrap())
             .into(),
@@ -386,9 +406,9 @@ fn a_player_plays_from_what_they_got() {
     assert_eq!(pieces[2].sections.len(), 3, "their own secrets too");
     assert_eq!(roleplay.sections[1].text, private("They met."));
 
-    let shared = shared_messages(&story, &messages(), &[], &known).unwrap();
+    let shared = shared_messages(&story, &messages(), &nothing_behind(), &[], &known).unwrap();
     let arrived = Arrived {
-        id: new(63),
+        id: new(66),
         after: None,
         written: 1,
     };
@@ -396,7 +416,10 @@ fn a_player_plays_from_what_they_got() {
     let covered = view_message(sent, arrived).unwrap();
     assert_eq!(covered.present, Present::Known(Vec::new()));
     let seen = with_notes(&covered, &shared[2].notes, &[]).unwrap();
-    assert_eq!(seen.present, Present::Known(vec![new(WREN)]));
+    assert_eq!(
+        seen.present,
+        Present::Known([HOST, WREN, TOM].map(new).into())
+    );
     assert_eq!(seen.stamp.unwrap().stamp.time, private("Dusk"));
 
     // Whoever sent it.
@@ -426,7 +449,7 @@ fn only_open_ledger_lines_leave_and_ones_own_secrets() {
         line(TOM, "ring", "worn", false),
     ]}))
     .unwrap();
-    let shared = shared_messages(&story, &messages, &[], &known()).unwrap();
+    let shared = shared_messages(&story, &messages, &nothing_behind(), &[], &known()).unwrap();
     let open: Vec<_> = shared.iter().map(|one| &one.notes).collect();
     let text = leaves(&open);
     assert!(text.contains("the pier"));
@@ -450,11 +473,111 @@ fn only_open_ledger_lines_leave_and_ones_own_secrets() {
         );
     }
     // Opened in the middle, everybody sees what is open then.
-    let opened = Opened {
+    let behind = Behind {
         after: Some(id(61)),
-        ..opened()
+        ..nothing_behind()
     };
-    let shared = shared_story(&story, &messages, &opened, &known()).unwrap();
+    let shared = shared_story(&story, &messages, &opened(), &behind, &known()).unwrap();
     let text = leaves(&shared);
     assert!(text.contains("the pier") && !text.to_lowercase().contains("ring\""));
+}
+
+fn left(story: &SavedRoleplay, messages: &[SavedMessage], behind: &Behind) -> Vec<u128> {
+    let shared = shared_messages(story, messages, behind, &[], &known()).unwrap();
+    shared.iter().map(|one| one.of.as_u128()).collect()
+}
+
+#[test]
+fn an_answer_to_the_host_stays_whatever_became_of_the_question() {
+    let story = story();
+    let ooc = |n, from, reader| SavedMessage {
+        out_of_character: aside(reader),
+        ..message(n, from, "Hm.")
+    };
+    let everyone = MessageReader::Everyone;
+    let all = [
+        ooc(60, Speaker::Persona(id(TOM)), everyone),
+        ooc(61, Speaker::Outside, ALONE),
+        ooc(62, Speaker::Persona(id(HOST)), ALONE),
+        ooc(63, Speaker::Outside, ALONE),
+    ];
+    let open = |all: &[SavedMessage]| left(&story, all, &nothing_behind());
+    assert_eq!(open(&all), [60, 61]);
+    let mut hidden = all.clone();
+    hidden[2].hidden = true;
+    assert_eq!(open(&hidden), [60, 61]);
+    hidden[2].empty();
+    assert_eq!(open(&hidden), [60, 61]);
+    // Not even without a trace of it.
+    let [first, second, _, last] = all.clone();
+    assert_eq!(open(&[first, second, last.clone()]), [60, 61]);
+    assert!(open(&[last]).is_empty());
+
+    // What the host tells one character's AI, or that of whoever is unmet.
+    let wren = MessageReader::Only(Audience::Character(id(WREN)));
+    assert!(open(&[ooc(60, Speaker::Persona(id(HOST)), wren)]).is_empty());
+    assert!(open(&[ooc(60, Speaker::Character(id(GUEST)), everyone)]).is_empty());
+}
+
+#[test]
+fn what_was_said_out_of_character_before_stays_there() {
+    let (story, messages) = (story(), messages());
+    let after = |n| Behind {
+        after: Some(id(n)),
+        unseen: Vec::new(),
+    };
+    assert_eq!(left(&story, &messages, &after(66)), [60, 61, 68, 69, 70]);
+    // If nobody knows where it began, all of it.
+    assert_eq!(left(&story, &messages, &after(999)), [60, 61, 70]);
+}
+
+#[test]
+fn whoever_is_not_shown_yet_is_nowhere() {
+    let mut story = story();
+    story.cast[1].place = Presence::Stage;
+    let guest = Speaker::Character(id(GUEST));
+    let there = |ids: &[u128]| Present::Known(ids.iter().map(|n| id(*n)).collect());
+    let mut messages = vec![SavedMessage {
+        present: there(&[HOST, TOM, GUEST]),
+        ..message(60, Speaker::Narrator, "The curtain moves.")
+    }];
+    let unseen = Behind {
+        after: None,
+        unseen: vec![id(GUEST)],
+    };
+    let met = |messages: &[SavedMessage], behind: &Behind| met_in(&story, messages, behind);
+    assert!(met(&messages, &nothing_behind()).contains(&id(GUEST)));
+    assert_eq!(met(&messages, &unseen), [WREN, TOM].map(id));
+
+    // Also once they had a new id, because they were met long ago.
+    let mut all = known();
+    all.0.insert(id(GUEST), id(GUEST + NEW));
+    let new = |n: u128| id(n + NEW);
+    let story_now = shared_story(&story, &messages, &opened(), &unseen, &all).unwrap();
+    assert!(!story_now.stage.contains(&new(GUEST)));
+    let send =
+        |messages: &[SavedMessage]| shared_messages(&story, messages, &unseen, &[], &all).unwrap();
+    let shared = send(&messages);
+    assert_eq!(shared[0].notes.present, Some([HOST, TOM].map(new).into()));
+    // Without a persona, nobody learns that there was a scene.
+    messages[0].present = there(&[WREN, GUEST]);
+    assert!(send(&messages).is_empty());
+
+    // Then they speak.
+    messages.push(SavedMessage {
+        present: there(&[HOST, GUEST]),
+        ..message(61, guest, "Good evening.")
+    });
+    assert!(met(&messages, &unseen).contains(&id(GUEST)));
+    let shared = send(&messages);
+    assert_eq!(shared.len(), 1);
+    let spoken = shared[0].message.as_ref().unwrap();
+    assert_eq!(spoken.from, TogetherSpeaker::Character(new(GUEST)));
+    assert_eq!(shared[0].notes.present, Some([HOST, GUEST].map(new).into()));
+    let none = shared_messages(&story, &messages, &unseen, &[], &known());
+    assert_eq!(none.map(|_| ()), Err(TogetherError::NoId));
+
+    // What is said out of character shows nobody.
+    messages[1].out_of_character = aside(MessageReader::Everyone);
+    assert!(!met(&messages, &unseen).contains(&id(GUEST)));
 }

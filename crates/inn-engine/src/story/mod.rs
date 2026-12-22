@@ -43,8 +43,8 @@ pub use share::{
     share_story,
 };
 pub use together::{
-    Arrived, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views, cast_of,
-    met_in, persona_to_send, shared_messages, shared_story, take_message, take_persona,
+    Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
+    cast_of, met_in, persona_to_send, shared_messages, shared_story, take_message, take_persona,
     view_message, view_story, with_notes,
 };
 pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
