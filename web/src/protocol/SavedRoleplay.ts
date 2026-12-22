@@ -120,4 +120,9 @@ seed: number,
  * The last message of the branch on screen. The branch is the way from there
  * to the first message. None while there are no messages.
  */
-newest: string | null, };
+newest: string | null, 
+/**
+ * See [`Piece::drafted_from_private`](crate::Piece::drafted_from_private).
+ * For the texts of this record alone. Comes along from a scene.
+ */
+drafted_from_private: boolean, };

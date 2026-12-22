@@ -86,7 +86,8 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `TurnOrder` | Who speaks after whom, and the order for turn by turn. Give it to `Stage` as `order` and its name to `Compose` as `turns` |
 | `TalkSettings` | How many replies follow a message, the pause between them, and the limit when they talk by themselves |
 | `Rewrite` | On a reply: write it again, shorter or longer, as another version |
-| `Ledger` | What everyone is doing, wearing and feeling, in a wide `Dialog`. Give it `LedgerPage`s from `ledger.ts`, those who are here first. Whoever has `seen` is away. Every line can be corrected, locked, removed and allowed again. Clear `fresh` when it closes |
+| `Ledger` | What everyone is doing, wearing and feeling, in a wide `Dialog`. Give it `LedgerPage`s from `ledger.ts`, those who are here first. Whoever has `seen` is away. Every line can be corrected, locked, removed and allowed again. Clear `fresh` when it closes. With `onoutfit` it can put on the `outfits` of a page and save what is worn under a name |
+| `Wardrobe` | On a character's page: their outfits by name. `LedgerSheet` with `begins`, under it, is what they start a new story with |
 | `LedgerNews` | After a round: what the Ledger took from it. Opens it |
 | `MarkPicker` | On a message: worth remembering, and why |
 | `Stamp` | Time and place, which people can correct |
@@ -104,6 +105,7 @@ gallery, or `/?screens#memory` for one of them.
 |---|---|
 | `Row` | One line that unfolds where it stands: a passkey, a memory, part of a prompt |
 | `LibraryWall` | What others published. `library.ts` has the levels, `isSeen` and `grown`, the ages an adult item needs |
+| `LevelBadge` | SFW, NSFW or Edge. `LibraryWall` puts it on every card, `large` stands above the title of an item |
 | `SeenPicker` | Which levels a person comes across, and the themes they never want to see |
 | `AgesField` | How old everyone is, before something sexual is shared |
 | `LinkTicket` | A link that works once: copy it, stop it, when it ends |

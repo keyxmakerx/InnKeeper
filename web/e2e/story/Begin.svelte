@@ -13,6 +13,17 @@
     location.hash = address.write(records.at(-1)!.id);
   }
 
+  /** As if the assistant had written in Marta, the story and the lorebook after reading other things. */
+  async function draft() {
+    const records = await storyRecords();
+    for (const wanted of ["character", "lorebook", "chat"]) {
+      const one = records.find(({ collection }) => collection === wanted)!;
+      one.content = { ...(one.content as object), drafted_from_private: true };
+    }
+    await data.saveAll(records);
+    location.hash = address.write(records.at(-1)!.id);
+  }
+
   let ai = $state("");
 
   /** An AI service of one's own, which the test runs itself. */
@@ -49,6 +60,7 @@
 
 <Button onclick={() => begin()}>Write a story</Button>
 <Button onclick={() => begin(150)}>Write a crowded story</Button>
+<Button onclick={draft}>Write a story with the assistant</Button>
 <Button onclick={fill}>Fill the collection</Button>
 <input aria-label="Address of an AI" bind:value={ai} />
 <Button onclick={addAi}>Add the AI</Button>

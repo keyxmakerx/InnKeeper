@@ -1,0 +1,966 @@
+<script lang="ts">
+  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { checkPublish, EngineError } from "../../engine";
+  import type { LibraryItem } from "../../protocol/LibraryItem";
+  import type { LibraryLevel } from "../../protocol/LibraryLevel";
+  import AgesField from "../../ui/AgesField.svelte";
+  import Button from "../../ui/Button.svelte";
+  import CharacterCard from "../../ui/CharacterCard.svelte";
+  import Icon from "../../ui/Icon.svelte";
+  import LevelBadge from "../../ui/LevelBadge.svelte";
+  import { grown, levelNames, levels } from "../../ui/library";
+  import LongList from "../../ui/LongList.svelte";
+  import Notice from "../../ui/Notice.svelte";
+  import OptionCards from "../../ui/OptionCards.svelte";
+  import Row from "../../ui/Row.svelte";
+  import SceneCard from "../../ui/SceneCard.svelte";
+  import SearchField from "../../ui/SearchField.svelte";
+  import Segments from "../../ui/Segments.svelte";
+  import Select from "../../ui/Select.svelte";
+  import Switch from "../../ui/Switch.svelte";
+  import TextArea from "../../ui/TextArea.svelte";
+  import TextField from "../../ui/TextField.svelte";
+  import WordsField from "../../ui/WordsField.svelte";
+  import Drafted from "../characters/Drafted.svelte";
+  import Shown from "../characters/Shown.svelte";
+  import { address } from "../shell/address";
+  import { common } from "./catalogue";
+  import Differences from "./Differences.svelte";
+  import { Own as Owned } from "./holdings.svelte";
+  import Labels from "./Labels.svelte";
+  import type { Library } from "./library.svelte";
+  import { differences, partsOf, peopleOf } from "./lines";
+  import { type Link, saveLink, type Source } from "./notes";
+  import PenNames from "./PenNames.svelte";
+  import { findPrivate, type Found, keyOf, type Mine, readMine } from "./private";
+  import {
+    asPublish,
+    booksOf,
+    type Draft,
+    draft,
+    find,
+    frontOf,
+    makersOf,
+    type Own,
+    PictureProblem,
+    type Ready,
+    redrawAll,
+    Sender,
+    sourceOf,
+    tidy,
+    beginsWith,
+    unreadIn,
+  } from "./publish";
+  import StoryView from "./StoryView.svelte";
+  import { isAbove, whyNotPublished } from "./words";
+
+  type Props = {
+    library: Library;
+    email: string;
+    /** The item to update. Without it, a new one is published. */
+    update?: string | undefined;
+  };
+  let { library, email, update }: Props = $props();
+
+  // One page for one item and one store.
+  // svelte-ignore state_referenced_locally
+  const owned = new Owned(library.data);
+  // svelte-ignore state_referenced_locally
+  const sender = new Sender(library.api);
+  onDestroy(() => {
+    unsubscribe();
+    owned.close();
+    letGo();
+    void sender.discard();
+  });
+
+  let failed = $state("");
+  let before = $state.raw<LibraryItem>();
+  let link = $state.raw<Link>();
+  let opened = $state(false);
+
+  async function open() {
+    failed = "";
+    try {
+      await Promise.all([owned.open(), library.refreshMine()]);
+      if (update) {
+        before = await library.api.item(update);
+        link = library.notes.links.find(({ item }) => item === update);
+        const its = link && find(link.source, owned.all);
+        if (its) choose(its);
+      }
+      opened = true;
+    } catch (error) {
+      failed = library.say(error);
+    }
+  }
+  onMount(open);
+
+  const mine = $derived(library.mine);
+  const correction = $derived(mine?.corrections.find(({ id }) => id === update));
+
+  // What to publish
+
+  let source = $state.raw<Source>();
+  /** As it is now, also after it was changed elsewhere. */
+  const own = $derived(source && find(source, owned.all));
+  let part = $state<Own["kind"]>("character");
+  let query = $state("");
+  const places = [
+    { value: "character", label: "Characters" },
+    { value: "story", label: "Stories" },
+    { value: "scene", label: "Scenes" },
+    { value: "lorebook", label: "Lorebooks" },
+  ] as const;
+  /** An item stays what it is. A story becomes a scene. */
+  const offered = $derived(
+    places.filter(({ value }) => !before || (value === "story" ? "scene" : value) === before.entry.kind),
+  );
+  const from = $derived(offered.some(({ value }) => value === part) ? part : offered[0]!.value);
+  const nameOf = (one: Own) => (one.kind === "lorebook" ? one.content.book : one.content).name;
+  const aboutOf = (one: Own) => (one.kind === "lorebook" ? one.content.book : one.content).summary;
+  const choices = $derived.by((): Own[] => {
+    const { characters, scenes, stories, books } = owned.all;
+    const all: Own[] =
+      from === "character"
+        ? characters.map((content) => ({ kind: from, content }))
+        : from === "scene"
+          ? scenes.map((content) => ({ kind: from, content }))
+          : from === "story"
+            ? stories.map((content) => ({ kind: from, content }))
+            : books.map((content) => ({ kind: from, content }));
+    const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    return all.filter((one) => {
+      const text = `${nameOf(one)}\n${aboutOf(one)}`.toLocaleLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  });
+
+  // How it stands in the library
+
+  let creator = $state("");
+  /** Nothing is chosen for the creator. */
+  let level = $state<LibraryLevel>();
+  let themes = $state<string[]>([]);
+  let adults = $state(false);
+  let name = $state("");
+  let summary = $state("");
+  let tags = $state<string[]>([]);
+  let books = $state<string[]>([]);
+  let note = $state("");
+  let ages = $state<Record<number, number>>({});
+  /** Names that give way to whoever plays, and finds that may stay. */
+  let without = $state<string[]>([]);
+  let left = $state<string[]>([]);
+  /** The words that the item has without a change here. */
+  let plain = { name: "", summary: "", tags: [] as string[] };
+  let tagsLeftOut = $state<string[]>([]);
+
+  function choose(next: Own) {
+    problem = "";
+    let first: Draft;
+    try {
+      first = draft(next, owned.all, [], {});
+    } catch (error) {
+      if (!(error instanceof EngineError)) throw error;
+      problem = whyNotPublished(error.problem);
+      return;
+    }
+    const front = frontOf(first.story);
+    plain = { name: front.name, summary: front.summary, tags: front.tags };
+    tagsLeftOut = first.tagsLeftOut;
+    const words = link?.words ?? {};
+    name = words.name ?? plain.name;
+    summary = words.summary ?? plain.summary;
+    tags = [...(words.tags ?? plain.tags)];
+    ages = { ...words.ages };
+    without = [...(words.without ?? [])];
+    left = [];
+    made = undefined;
+    sure = false;
+    const offered = booksOf(next, owned.all).map(({ book }) => book.id);
+    books = (link?.books ?? []).filter((id) => offered.includes(id));
+    creator = before?.entry.creator.id ?? (mine?.creators.length === 1 ? mine.creators[0]!.id : "");
+    if (before) {
+      const { entry } = before;
+      level = entry.level;
+      const theirs = entry.themes.filter((theme) => !correction?.themes.includes(theme));
+      // The rule for Edge counts the creator's own.
+      themes = theirs.length ? theirs : [...entry.themes];
+    }
+    source = sourceOf(next);
+  }
+
+  const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
+  const begins = $derived(own !== undefined && beginsWith(own, owned.all));
+  const attached = $derived(own ? booksOf(own, owned.all) : []);
+  const makers = $derived(
+    own
+      ? makersOf(own, owned.all, books).filter((one) => !mine?.creators.some(({ name }) => name === one))
+      : [],
+  );
+  const highest = $derived(mine?.highest_level ?? "edge");
+  const mature = $derived(level === "nsfw" || level === "edge");
+  /** The rule holds for the level that readers will see. */
+  const needAges = $derived(mature || (correction?.level !== undefined && correction.level !== null && correction.level !== "sfw"));
+  /** What others at this level wrote, as far as the reader's own choices show it. */
+  const suggested = $derived(
+    common(library.shown.filter((one) => one.level === level).map((one) => one.themes))
+      .filter((one) => !themes.includes(one))
+      .slice(0, 12),
+  );
+  const changedWords = (): Link["words"] => ({
+    ...(name.trim() !== plain.name && { name: name.trim() }),
+    ...(summary.trim() !== plain.summary && { summary: summary.trim() }),
+    ...(tags.join("\n") !== plain.tags.join("\n") && { tags: [...tags] }),
+    ...(Object.keys(ages).length && { ages: { ...ages } }),
+    ...(without.length && { without: [...without] }),
+  });
+
+  // What goes along, made again after every change
+
+  let made = $state.raw<Draft>();
+  /** What the page shows is what would be sent. */
+  let current = $state(false);
+  let found = $state.raw<Found[]>();
+  let couldNotLook = $state(false);
+  /** Some personas or chats did not open. */
+  let missed = $state(false);
+  let sure = $state(false);
+  let problem = $state("");
+  let drawn = $state.raw<ReadonlyMap<string, Uint8Array<ArrayBuffer>>>(new Map());
+  let urls = $state.raw<ReadonlyMap<string, string>>(new Map());
+  let runs = 0;
+  let mineToFind: Promise<Mine> | undefined;
+  /** Goes up when a persona or a chat changes, because their words are looked for. */
+  let mineChanged = $state(0);
+  // svelte-ignore state_referenced_locally
+  const unsubscribe = library.data.subscribe((changes) => {
+    if (!changes.some(({ collection }) => ["persona", "chat", "message"].includes(collection))) return;
+    mineToFind = undefined;
+    mineChanged += 1;
+  });
+
+  $effect(() => {
+    if (!own) return;
+    // Everything that the readable copy is made from.
+    void [mineChanged, owned.all, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
+    current = false;
+    const run = ++runs;
+    const wait = setTimeout(() => void untrack(() => make(run)), untrack(() => made) ? 350 : 0);
+    return () => clearTimeout(wait);
+  });
+
+  async function make(run: number) {
+    if (!own) return;
+    problem = "";
+    try {
+      const next = draft(own, owned.all, books, changedWords(), link?.numbers);
+      // Whoever said that they looked, saw something else.
+      const seen = (one?: Draft) => JSON.stringify([one?.story, one?.pictures]);
+      if (seen(next) !== seen(made)) sure = false;
+      made = next;
+      found = undefined;
+      couldNotLook = false;
+      const fresh = next.pictures.filter((id) => !drawn.has(id));
+      if (fresh.length) {
+        const more = await redrawAll(library.data, fresh);
+        if (run !== runs || gone) return;
+        drawn = new Map([...drawn, ...more]);
+        urls = new Map([
+          ...urls,
+          ...[...more].map(([id, bytes]) => [id, URL.createObjectURL(new Blob([bytes]))] as const),
+        ]);
+      }
+      current = true;
+      try {
+        mineToFind ??= readMine(library.data);
+        const own = await mineToFind;
+        const all = await findPrivate(own, email, partsOf(next.story));
+        if (run === runs) {
+          found = all;
+          missed = own.missed;
+        }
+      } catch {
+        mineToFind = undefined;
+        if (run === runs) couldNotLook = true;
+      }
+    } catch (error) {
+      if (run !== runs || gone) return;
+      if (error instanceof EngineError) problem = whyNotPublished(error.problem);
+      else if (error instanceof PictureProblem) {
+        problem = {
+          offline: "A picture could not be fetched. Load the page again when you have a connection.",
+          unreadable: "One of the pictures cannot be read. Replace it or take it out.",
+          too_large: "One of the pictures is too large. Use a smaller one.",
+        }[error.code];
+      } else throw error;
+    }
+  }
+
+  const parts = $derived(made ? partsOf(made.story) : []);
+  const people = $derived(
+    made
+      ? peopleOf(made.story).map(({ number, name, picture, accent, age }) => {
+          const src = picture === null ? undefined : urls.get(made!.pictures[picture]!);
+          return {
+            id: String(number),
+            name: name || "Untitled",
+            ...(src && { src }),
+            ...(accent && { accent }),
+            ...(age !== null && { age }),
+          };
+        })
+      : [],
+  );
+  const young = $derived(needAges && !people.every(({ age }) => grown(age)));
+  const undecided = $derived(found?.filter((one) => !left.includes(keyOf(one))) ?? []);
+  const listed = $derived(undecided.slice(0, 20));
+
+  const ready = $derived<Ready | undefined>(
+    made && level && creator
+      ? {
+          creator,
+          level,
+          themes: level === "sfw" ? [] : [...themes],
+          note: note.trim(),
+          draft: made,
+          drawn,
+          known: link?.pictures ?? {},
+          ...(before && { before }),
+        }
+      : undefined,
+  );
+  /** Why the server would refuse it, asked of the same code that it uses. */
+  const refused = $derived.by(() => {
+    if (!ready || young) return "";
+    if (level === "edge" && !themes.length) return "";
+    try {
+      checkPublish(asPublish(ready));
+      return "";
+    } catch (error) {
+      if (error instanceof EngineError) return whyNotPublished(error.problem);
+      throw error;
+    }
+  });
+  /** What still stands in the way, in the order it is on the page. */
+  const missing = $derived(
+    [
+      !creator && "Pick a pen name",
+      !level && "Choose a level",
+      level === "edge" && !themes.length && "Name at least one theme",
+      young && "Give everyone an age of 18 or over",
+      mature && !young && !adults && "Confirm that everyone is an adult",
+      unread.length > 0 && "Read over what the assistant wrote",
+      undecided.length > 0 && "Decide about what was found",
+      !sure && "Say that you have looked through it",
+    ].filter((one) => typeof one === "string"),
+  );
+  const canSend = $derived(
+    ready !== undefined && current && (found !== undefined || couldNotLook) && !missing.length && !refused && !problem,
+  );
+
+  const changes = $derived.by(() => {
+    if (!before || !made) return undefined;
+    const known = link?.pictures ?? {};
+    const now = made.pictures.map((id) => {
+      const old = known[id];
+      return old !== undefined && before!.pictures.includes(old) ? old : id;
+    });
+    return differences(
+      { parts: partsOf(before.story), pictures: before.pictures },
+      { parts, pictures: now },
+    );
+  });
+  const labels = (one: { level: LibraryLevel; themes: string[] }) =>
+    [levelNames[one.level], ...one.themes].join(", ");
+
+  // How it is shown
+
+  const front = $derived(made && frontOf(made.story));
+  const pictureOf = (number: number) => urls.get(made?.pictures[number] ?? "");
+  const src = $derived(typeof front?.picture === "number" ? pictureOf(front.picture) : undefined);
+  const penName = $derived(
+    before?.entry.creator.name ?? mine?.creators.find(({ id }) => id === creator)?.name ?? "",
+  );
+  const shown = $derived(!before || !made ? undefined : before.entry.kind);
+  const isPerson = $derived((shown ?? own?.kind) === "character");
+  const groupOf = (group: string, book?: number) =>
+    parts.filter((one) => one.group === group && (book === undefined || one.book === book));
+  const namesOf = (some: readonly { title: string }[]) => {
+    const names = some.slice(0, 4).map(({ title }) => title).join(", ");
+    return some.length > 4 ? `${names} and ${some.length - 4} more` : names;
+  };
+
+  let gone = false;
+  function letGo() {
+    gone = true;
+    for (const url of urls.values()) URL.revokeObjectURL(url);
+  }
+
+  let busy = $state(false);
+  let failure = $state("");
+  let naming = $state(false);
+  const NEW = "new";
+  let sent = $state<string>();
+  /** What it was made from, until that is saved. */
+  let unsaved = $state.raw<Link>();
+  let top = $state<HTMLElement>();
+
+  /** Kept with the user's encrypted data, and never sent. It is published by now, whatever happens here. */
+  async function remember(note: Link) {
+    try {
+      await saveLink(library.data, note);
+      unsaved = undefined;
+    } catch {
+      unsaved = note;
+    }
+  }
+
+  async function send() {
+    if (!ready || !own || !canSend) return;
+    busy = true;
+    failure = "";
+    const item = ready;
+    // Taken now, because the page stays open to changes while it is sent.
+    const kept = { source: sourceOf(own), books: [...books], words: changedWords() };
+    try {
+      const { id, pictures } = await sender.send(item);
+      // From here on it must not look as if it could be sent again.
+      sent = id;
+      await remember({ item: id, ...kept, numbers: item.draft.numbers, pictures });
+      void library.refresh();
+      await tick();
+      document.querySelector("main")?.scrollTo(0, 0);
+      top?.focus();
+    } catch (error) {
+      failure = library.say(error, {
+        bad_request: "The server did not take it. Look at the level and the themes, and try again.",
+        forbidden: `Whoever runs this server has stopped you from publishing, or takes nothing above ${levelNames[highest]}.`,
+        conflict: "It was updated from somewhere else in the meantime. Load this page again.",
+        too_large: "There is no room for it. You can have 500 things and 512 MB in the library.",
+        rate_limited: "That was a lot for one day. Try again tomorrow.",
+        not_found: before
+          ? "It is no longer in the library, so it cannot be updated."
+          : "The pen name is gone. Pick another.",
+      });
+    } finally {
+      busy = false;
+    }
+  }
+
+  const foundWords = {
+    email: "Your email, or a part of it, stands",
+    persona: "A name you play under stands",
+    chat: "Something from one of your chats stands",
+  };
+</script>
+
+<div class={["page", { done: sent }]}>
+  <a class="back" href={sent || !update ? address.library : address.libraryYours}>
+    <Icon name="back" size={18} />{sent || !update ? "Library" : "What you published"}
+  </a>
+  <h1 bind:this={top} tabindex="-1">
+    {#if sent}It is on the shelf{:else if before}A new version of <Shown text={before.entry.name} />{:else}Publish
+      something{/if}
+  </h1>
+
+{#snippet card(href?: string)}
+  {#if front}
+    <div class="card">
+      {#if level}<span class="badge"><LevelBadge {level} /></span>{/if}
+      {#if isPerson}
+        <div class="arch">
+          <CharacterCard name={front.name} line={front.summary} {...src && { src }} {...href && { href }} />
+        </div>
+      {:else}
+        <SceneCard title={front.name} line="by {penName || "…"}" {...src && { src }} {...href && { href }} />
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+  {#if failed}
+    <Notice look="problem">{failed} <Button small onclick={open}>Try again</Button></Notice>
+  {:else if sent}
+    {#if unsaved}
+      {const note = $derived(unsaved)}
+      <Notice look="warning" title="It is published, but your browser could not note what it was made from">
+        Without that note, an update has to be put together from the start.
+        <Button small onclick={() => remember(note)}>Try again</Button>
+      </Notice>
+    {/if}
+    {@render card(address.libraryItem(sent))}
+    <p>
+      Your own copy stays private, and playing it changes nothing here. When you improve it, come back
+      and publish a new version.
+    </p>
+    <div class="row">
+      <Button look="main" href={address.libraryItem(sent)}>See it in the library</Button>
+      <Button href={address.libraryYours}>What you published</Button>
+    </div>
+  {:else if !opened || !mine}<p role="status">Opening…</p>
+  {:else if mine.stopped}
+    <Notice look="warning" title="You cannot publish">
+      Whoever runs this server has stopped you from publishing.
+    </Notice>
+  {:else if before && isAbove(before.entry.level, highest)}
+    <Notice look="warning" title="This cannot be updated">
+      This server now takes nothing above {levelNames[highest]}, and this is marked
+      {levelNames[before.entry.level]}. It can stay as it is or be withdrawn.
+    </Notice>
+  {:else if !own}
+    <p>
+      {#if before}
+        This browser does not know what it was made from, or that was deleted. Pick what the new
+        version should be made from.
+      {:else}
+        Pick something you made. You see all of it before anything is sent, and everyone with an
+        account here can read it afterwards.
+      {/if}
+    </p>
+    <div class="find">
+      {#if offered.length > 1}
+        <Segments label="What to publish" options={offered} bind:value={() => from, (value) => (part = value)} />
+      {/if}
+      <div class="search"><SearchField label="Search what you have" bind:value={query} /></div>
+    </div>
+    {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+    {#if from === "story"}
+      <p class="quiet">
+        A story is published as a scene for others to begin. What was written while playing it, whom
+        you play and your AI settings stay with you.
+      </p>
+    {/if}
+    {#if choices.length}
+      <LongList label="What you have" items={choices} key={(one) => sourceOf(one).id} rowHeight={68}>
+        {#snippet row(one)}
+          <button class="pick" type="button" onclick={() => choose(one)}>
+            <span class="name">{nameOf(one) || "Untitled"}</span>
+            <span class="line">{aboutOf(one)}</span>
+          </button>
+        {/snippet}
+      </LongList>
+    {:else}<p role="status">Nothing here{query ? " with these words" : ""}.</p>{/if}
+  {:else}
+    <Notice title="This makes a copy that others can read">
+      Everyone on this server can read and copy it, and so can whoever runs it. Your chats and the
+      characters you play never go along. Nothing is sent before you press Publish.
+    </Notice>
+    {#if makers.length}
+      <Notice look="warning" title="Someone else had a hand in it">
+        It says that it was made by <Shown text={makers.join(", ")} />. Publish it only if they agree.
+        Their name is not shown in the library.
+      </Notice>
+    {/if}
+    {#if !(link && before)}
+      <div><Button small onclick={() => (source = undefined)}>Pick something else</Button></div>
+    {/if}
+
+    <section aria-labelledby="front">
+      <h2 id="front">How it will look</h2>
+      <div class="look">
+        {@render card()}
+        <div class="fields">
+          {#if !before}
+            {#if mine.creators.length}
+              <Select
+                label="Published by"
+                hint="Others see only this name. Whoever runs the server can see it is you."
+                options={[
+                  ...(creator || naming ? [] : [{ value: "", label: "Pick a name", disabled: true }]),
+                  ...mine.creators.map(({ id, name }) => ({ value: id, label: name })),
+                  ...(mine.creators.length < 5 ? [{ value: NEW, label: "A new pen name…" }] : []),
+                ]}
+                bind:value={
+                  () => (naming ? NEW : creator),
+                  (value) => {
+                    naming = value === NEW;
+                    creator = naming ? "" : (value ?? "");
+                  }
+                }
+              />
+            {/if}
+            {#if naming || !mine.creators.length}
+              <PenNames
+                {library}
+                ondone={({ id }) => {
+                  creator = id;
+                  naming = false;
+                }}
+              />
+            {/if}
+          {/if}
+          <TextField label="Name" maxlength={100} autocomplete="off" bind:value={name} />
+          <TextField label="In a few words" maxlength={300} autocomplete="off" bind:value={summary} />
+          <WordsField
+            label="Tags"
+            placeholder="Add a tag"
+            words={tags}
+            onchange={(words) => (tags = tidy(words).slice(0, 12))}
+          />
+          {#if tagsLeftOut.length}
+            <p class="mut">
+              The library has no spelling or no room for these tags: <Shown text={tagsLeftOut.join(", ")} />.
+            </p>
+          {/if}
+          <p class="mut">What you change here is for the library only. Your own stays as it is.</p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="level">
+      <h2 id="level">Who should come across it?</h2>
+      {#if correction?.level}
+        <Notice>
+          Whoever runs this server marked it {levelNames[correction.level]}. Readers see at least that
+          level, whatever you pick.
+        </Notice>
+      {/if}
+      <OptionCards
+        label="Level"
+        options={levels.filter(({ value }) => !isAbove(value, highest))}
+        bind:value={level}
+        onchange={() => (adults = false)}
+      />
+      {#if highest !== "edge"}
+        <p class="mut">This server takes nothing above {levelNames[highest]}.</p>
+      {/if}
+      {#if mature || needAges}
+        <div class="more">
+          {#if mature}
+            <WordsField
+              label={level === "edge" ? "Themes, so people can steer clear" : "Themes, if it has any"}
+              placeholder="In your own words"
+              words={themes}
+              onchange={(words) => (themes = tidy(words).slice(0, 12))}
+            />
+            <Labels
+              label="Used by others. The same word lets people hide it:"
+              words={suggested}
+              onpick={(word) => (themes = tidy([...themes, word]).slice(0, 12))}
+            />
+          {/if}
+          {#if people.length}
+            <AgesField
+              label="How old is everyone?"
+              {people}
+              onchange={(id, age) => {
+                const { [Number(id)]: _, ...others } = ages;
+                ages = age === undefined ? others : { ...others, [Number(id)]: age };
+              }}
+            />
+          {/if}
+          {#if mature}
+            <Switch
+              look="box"
+              label="Everyone in it is an adult, also people who are only mentioned"
+              bind:checked={adults}
+            />
+          {/if}
+        </div>
+      {/if}
+    </section>
+
+    <section aria-labelledby="private">
+      <h2 id="private">Look at this first</h2>
+      <Drafted data={library.data} {unread} />
+      {#if couldNotLook}
+        <Notice look="warning">
+          Your chats could not be searched, so look for private things yourself.
+        </Notice>
+      {:else if !found}
+        <p role="status">{problem ? "Not looked at yet." : "Looking for your private things in it…"}</p>
+      {:else if undecided.length}
+        {#each listed as one (keyOf(one))}
+          <div class="found">
+            <p><b>{foundWords[one.what]}</b> in <Shown text={one.at} />:</p>
+            <blockquote>
+              <Shown text={one.around[0]} /><mark><Shown text={one.words} /></mark><Shown text={one.around[1]} />
+            </blockquote>
+            <div class="row">
+              {#if one.canGive}
+                <Button small look="main" onclick={() => (without = [...without, one.words])}>
+                  Name whoever plays instead
+                </Button>
+              {/if}
+              <Button small onclick={() => (left = [...left, keyOf(one)])}>Leave it</Button>
+            </div>
+          </div>
+        {/each}
+        {#if listed.length > 1}
+          <div>
+            <Button small onclick={() => (left = [...left, ...listed.map(keyOf)])}>
+              {listed.length < undecided.length ? "Leave these" : "Leave all"} {listed.length}
+            </Button>
+          </div>
+        {/if}
+        {#if listed.length < undecided.length}
+          <p class="mut">{undecided.length - listed.length} more come after these.</p>
+        {/if}
+        <p class="mut">To change it in another way, change your own first and come back.</p>
+      {:else}
+        <p class="fine">
+          <Icon name="done" size={18} />Nothing {found.length ? "else " : ""}of yours was found{missed
+            ? " in what could be searched."
+            : ": no email, no names you play, nothing copied from your chats."}
+        </p>
+      {/if}
+      {#if found && missed}
+        <Notice look="warning">
+          Some of your personas or chats could not be opened, so they were not searched. Look for
+          private things from them yourself.
+        </Notice>
+      {/if}
+      {#if without.length}
+        <div class="row">
+          <p class="mut">
+            {"{{user}}"} stands for whoever plays, in place of: <Shown text={without.join(", ")} />.
+          </p>
+          <Button small icon="undo" onclick={() => (without = [])}>Put the names back</Button>
+        </div>
+      {/if}
+    </section>
+
+    {#if changes && before}
+      <section aria-labelledby="changes">
+        <h2 id="changes">What changes</h2>
+        {#if level && labels(before.entry) !== labels({ level, themes: level === "sfw" ? [] : themes })}
+          <p>
+            Was marked <Shown text={labels(before.entry)} />. Becomes
+            <Shown text={labels({ level, themes: level === "sfw" ? [] : themes })} />.
+          </p>
+        {/if}
+        {#if changes.length}<Differences all={changes} />
+        {:else}<p>Nothing in the texts, the settings or the pictures.</p>{/if}
+        <TextArea
+          label="What is new"
+          hint="People who took a copy see this. It can stay empty."
+          maxlength={500}
+          rows={3}
+          bind:value={note}
+        />
+      </section>
+    {/if}
+
+    <section aria-labelledby="all">
+      <h2 id="all">Everything that goes along</h2>
+      {#if made}
+        {const first = $derived(groupOf("front"))}
+        {const cast = $derived(groupOf("cast"))}
+        {const kinds = $derived(groupOf("kind"))}
+        {#if first.length}
+          <Row icon={isPerson ? "person" : "place"} title={first[0]!.title} line={first[0]!.what} open>
+            <StoryView parts={first} plain whole picture={pictureOf} />
+          </Row>
+        {/if}
+        {#if cast.length}
+          <Row
+            icon="people"
+            title={cast.length === 1 ? "1 character" : `${cast.length} characters`}
+            line={namesOf(cast)}
+            open
+          >
+            <StoryView parts={cast} whole picture={pictureOf} />
+          </Row>
+        {/if}
+        {#each groupOf("book") as book (book.key)}
+          {const lore = $derived(groupOf("lore", book.book))}
+          <Row
+            icon="book"
+            title="{book.title}, {lore.length === 1 ? '1 entry' : `${lore.length} entries`}"
+            line={namesOf(lore)}
+            open
+          >
+            <StoryView parts={[book, ...lore]} whole picture={pictureOf} />
+          </Row>
+        {/each}
+        {#if kinds.length}
+          <Row icon="tag" title="Kinds of your own" line={namesOf(kinds)} open>
+            <StoryView parts={kinds} whole picture={pictureOf} />
+          </Row>
+        {/if}
+      {/if}
+      {#each attached as { book, pieces } (book.id)}
+        <div class="own">
+          <Switch
+            label="{book.name || 'Untitled'}, {pieces.length === 1 ? '1 entry' : `${pieces.length} entries`}"
+            hint="A lorebook that belongs to it. Goes along only if you say so."
+            bind:checked={
+              () => books.includes(book.id),
+              (on) => (books = on ? [...books, book.id] : books.filter((id) => id !== book.id))
+            }
+          />
+        </div>
+      {/each}
+      {#if made && (made.leftOut.length || begins)}
+        {const kept = $derived([
+          made.leftOut.length === 1 && "1 section for no AI",
+          made.leftOut.length > 1 && `${made.leftOut.length} sections for no AI`,
+          begins && "what characters begin with in the Ledger",
+        ])}
+        <Row icon="lock" title="Stays with you" line={kept.filter(Boolean).join(", ")}>
+          {#if made.leftOut.length}<p>Sections for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
+          {#if begins}
+            <p>What characters begin a new story with in the Ledger, and their outfits.</p>
+          {/if}
+        </Row>
+      {/if}
+    </section>
+
+    <section class="end">
+      <Switch
+        look="box"
+        label="I have looked through it"
+        hint="You can take it out again at any time. Copies that people already made stay theirs."
+        bind:checked={sure}
+      />
+      {#if problem || refused}<Notice look="problem">{problem || refused}</Notice>{/if}
+      {#if failure}<Notice look="problem">{failure}</Notice>{/if}
+      {#if missing.length}<p class="mut" role="status">Still to do: {missing.join(". ")}.</p>{/if}
+      <div class="row">
+        <Button look="main" {busy} disabled={!canSend} onclick={send}>
+          {before ? "Publish the new version" : "Publish"}
+        </Button>
+        <Button href={update ? address.libraryYours : address.library}>Not yet</Button>
+      </div>
+    </section>
+  {/if}
+</div>
+
+<style>
+  .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    max-width: 800px;
+  }
+  .page > div:not(.find) {
+    justify-self: start;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  h1,
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  h1:focus {
+    outline: none;
+  }
+  section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding-top: 20px;
+  }
+  h2 {
+    margin: 0;
+  }
+  .badge {
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    right: 8px;
+  }
+  .card {
+    position: relative;
+    width: 100%;
+    max-width: 300px;
+  }
+  .arch {
+    max-width: 200px;
+  }
+  .look {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 28px;
+  }
+  .fields,
+  .more {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .found {
+    padding: 14px 16px;
+    border-left: 4px solid var(--brass);
+    background: var(--panel);
+    overflow-wrap: anywhere;
+  }
+  blockquote {
+    margin: 8px 0 12px;
+    font-style: italic;
+  }
+  mark {
+    background: var(--mark);
+    color: var(--onmark);
+  }
+  .fine {
+    display: flex;
+    gap: 9px;
+    color: var(--ok);
+  }
+  .fine :global(svg) {
+    flex: none;
+    margin-top: 3px;
+  }
+  .row,
+  .find {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .search {
+    flex: 1 1 240px;
+  }
+  .own {
+    padding: 14px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .mut,
+  .quiet {
+    color: var(--mut);
+    font-size: 15px;
+  }
+  .pick {
+    display: grid;
+    align-content: center;
+    width: 100%;
+    height: 62px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--edge);
+    text-align: left;
+  }
+  .pick:hover {
+    background: var(--soft);
+  }
+  .name {
+    font: 700 18px/1.2 var(--head);
+  }
+  .name,
+  .line {
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .line {
+    color: var(--mut);
+    font-size: 14px;
+  }
+  @media (max-width: 640px) {
+    .look {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

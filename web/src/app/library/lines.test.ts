@@ -1,0 +1,95 @@
+import { expect, test } from "vitest";
+import { differences, partsOf, peopleOf } from "./lines";
+import { full, piece } from "./testing";
+
+/** Every value in it, with a function that puts another in its place. */
+function* values(at: unknown, path: string[] = []): Iterable<{ path: string[]; value: unknown }> {
+  if (typeof at !== "object" || at === null) yield { path, value: at };
+  else for (const [key, inside] of Object.entries(at)) yield* values(inside, [...path, key]);
+}
+
+test("the last look shows every field of an item", () => {
+  const before = JSON.stringify(partsOf(full()));
+  let looked = 0;
+  for (const { path, value } of values(full())) {
+    // A line across the page holds nothing.
+    if (value === null || value === "divider") continue;
+    const story = full();
+    const key = path.at(-1)!;
+    const holder = path.slice(0, -1).reduce<any>((inside, step) => inside[step], story);
+    holder[key] =
+      typeof value === "number" ? value + 1000 : typeof value === "boolean" ? !value : `${value} other`;
+    looked += 1;
+    expect(JSON.stringify(partsOf(story)), path.join(".")).not.toBe(before);
+  }
+  expect(looked).toBeGreaterThan(80);
+});
+
+test("what only the narrator knows is marked as a secret", () => {
+  const parts = partsOf(full());
+  const secrets = parts.flatMap(({ lines }) => lines.filter(({ secret }) => secret).map(({ text }) => text));
+  expect(secrets).toContain("Wren hid the lamp");
+  expect(secrets).toContain("Keep it calm");
+  expect(secrets).not.toContain("Wren wears a green coat");
+  expect(parts.find(({ title }) => title === "The flood")?.secret).toBe(true);
+});
+
+test("what only a character knows is a secret in a scene, not on its own page", () => {
+  const secretOf = (story: ReturnType<typeof full>) =>
+    partsOf(story)
+      .flatMap(({ lines }) => lines)
+      .find(({ text }) => text === "Fears the sea")?.secret;
+  const wren = () => {
+    const one = piece(1, "Wren");
+    Object.assign(one.sections[1]!, { text: "Fears the sea", reader: "character" });
+    return one;
+  };
+  const scene = full();
+  if (scene.body === "lorebook" || !("scene" in scene.body)) throw new Error("no scene");
+  scene.body.scene.cast[0]!.piece = wren();
+  expect(secretOf(scene)).toBe(true);
+  expect(secretOf({ body: { character: wren() }, kinds: [], books: [] })).toBe(false);
+});
+
+test("an update shows what is new, different and gone", () => {
+  const parts = (name: string, change: (one: ReturnType<typeof piece>) => void = () => {}) => {
+    const character = piece(1, name);
+    change(character);
+    return partsOf({ body: { character }, kinds: [], books: [] });
+  };
+  const old = { parts: parts("Wren"), pictures: [] };
+  expect(differences(old, { parts: parts("Wren"), pictures: [] })).toEqual([]);
+
+  const next = parts("Wren", (one) => {
+    one.sections[0]!.text = "A blue coat";
+    one.sections[1]!.title = "Rumour";
+    one.age = null;
+  });
+  const found = differences(old, { parts: next, pictures: [] });
+  expect(found.map(({ label, before, now }) => [label, before, now])).toEqual([
+    ["Looks", "Wren wears a green coat", "A blue coat"],
+    ["Rumour", undefined, "Wren hid the lamp"],
+    ['Where "Rumour" stands', undefined, "End"],
+    ["Age", "40", undefined],
+    ["Secret", "Wren hid the lamp", undefined],
+    ['Where "Secret" stands', "End", undefined],
+  ]);
+});
+
+test("another picture in the same place is a change", () => {
+  const parts = partsOf(full());
+  const found = differences(
+    { parts, pictures: ["a", "b", "c", "d"] },
+    { parts, pictures: ["a", "x", "c", "d"] },
+  );
+  expect(found).toMatchObject([{ part: "Wren", label: "Portrait", picture: true }]);
+});
+
+test("everyone who needs an adult age is asked about", () => {
+  const story = full();
+  const names = () => peopleOf(story).map(({ name }) => name);
+  // Whatever its kind says, one that has an age has to be an adult.
+  expect(names()).toEqual(["Wren", "The flood"]);
+  story.books[0]!.pieces[0]!.age = null;
+  expect(names()).toEqual(["Wren"]);
+});

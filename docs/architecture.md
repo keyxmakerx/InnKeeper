@@ -170,15 +170,17 @@ limits.
   alone. It locks after 12 idle hours unless the device is trusted
   **[default]**. Locking reaches every open tab.
 - An old password with an old backup still opens the vault, so changing a
-  password does not lock out someone who has both. "Change my vault key" does,
-  for everything written after it. The screens must say this correctly.
+  password does not lock out someone who has both. "Change my lock" does, for
+  everything written after it. The screens must say this correctly.
 - Approving a new device passes its public key by QR code, never through the
   server.
 - Emailed reset: single-use token, 30 minutes, stored hashed. It asks for the
   second factor if there is one, ends all sessions, and shows a notice at the
   next sign-in. The old wrapped copies are kept, and content stays locked until
   a passkey, the old password or the recovery code opens it. "Start fresh" makes
-  a new vault key and leaves old records locked, not deleted.
+  a new vault key and leaves old records locked, not deleted. "Open what is
+  locked" brings them back later with a recovery code, a password or a passkey
+  from before (`vault-format.md`).
 - The browser gives a value made from the vault key when it makes a vault, and
   shows it after unlocking. The server keeps only a keyed hash, which nothing can
   add or change later, and notes for each session which vaults it has shown. That
@@ -232,8 +234,15 @@ parallel.
   away.
 - Messages and memories belong to a chat, and lore belongs to a lorebook.
   Nothing else has a parent.
-- Writes name the version they replace. A mismatch returns 409 and the browser
-  merges.
+- Writes name the version they replace. A mismatch returns 409, and the browser
+  joins what was changed in two places by itself, field by field. A person is
+  asked about anything that both sides changed, and about any change that could
+  let somebody read more, such as a section's reader or a line that is no longer
+  secret. What belongs together, such as an AI service's address and its key, is
+  never put together from two sides.
+- "Save everything to a file" gives a person a copy of all they have, locked as
+  it is stored. Bringing it back trusts nothing in it but what its key opens
+  (`vault-format.md`).
 
 | Call | Use |
 |---|---|
@@ -423,6 +432,11 @@ and users can connect their own, which the browser calls directly.
   the only secret ever logged. `innkeeper admin-code`, run on the machine
   itself, makes another for an admin who is locked out.
 - Users see a notice for each admin action on their account.
+- A person can delete their own account, with everything stored and published
+  under it. It asks who they are first. It is refused for 30 days after an
+  emailed reset or a fresh start, or whoever controls the mailbox could destroy
+  everything. An admin can still remove the account. Copies that others made
+  stay with them, and a backup of the server from before still holds it, locked.
 
 ## 9. Logs
 
@@ -865,6 +879,11 @@ whatever else matters, such as a wound.
   says. It can be off, or run only on a press.
 - Beside memory: the Ledger says what is so now and is overwritten. Memory says
   what happened and stays.
+
+A character has room for a page of their own that they bring into a new story,
+with what they wear at its start. It stays with whoever wrote it: shares,
+published items and files of a single character leave it out, and the screens say
+so.
 
 Right after the first try: numbers such as health, where the AI says "10 less"
 and the app does the sum, and outfits with a name.
@@ -1386,6 +1405,7 @@ same assistant with the open card in view.
 | The points marked **[default]** | The owner |
 | Closing the tab mid-reply: the server could finish a global reply in memory and lock it to the user's public key | After the first version |
 | Licence. SillyTavern is AGPL, so its code is not copied | The owner |
+| The first ready-made image, so that nobody has to build it | The owner |
 
 Left out on purpose: replies while the user is away, credits, subscriptions paid
 for with money, and leaderboards.

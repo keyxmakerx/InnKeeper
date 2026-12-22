@@ -143,6 +143,23 @@ test("a program that writes descriptions down is used only if the user says so",
   expect(painting.words).toBe("");
 });
 
+test("people whom the words name are pointed out, and stop nothing", async () => {
+  const { painting, painter, painted, story, store, who } = await easel();
+  expect(painting.named).toEqual([]);
+  painting.words = "Marta Quill hands Sam a bowl. Snow lies on the sill.";
+  expect(painting.named.sort()).toEqual(["Marta Quill", "Sam"]);
+  await story.allow(painter.ref);
+  await painting.paint(painter);
+  expect(painted).toHaveLength(1);
+  // Nobody learns from it that this name is a secret of the story.
+  const marta = story.pieces.get(who.Marta.character)!;
+  await store.save({ id: marta.id, collection: "character", parent: null, content: { ...marta, spoiler: true } });
+  await vi.waitFor(() => expect(painting.named).toContain(null));
+  expect(painting.named).not.toContain("Marta Quill");
+  painting.words = "A broad woman hands a guest a bowl.";
+  expect(painting.named).toEqual([]);
+});
+
 /** What `keep` cleans up by itself is done. */
 const cleaned = () => new Promise((done) => setTimeout(done, 20));
 

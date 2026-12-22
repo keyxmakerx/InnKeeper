@@ -19,7 +19,7 @@ mod names;
 mod publish;
 mod reading;
 mod scene;
-mod share;
+pub(crate) mod share;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
@@ -82,6 +82,7 @@ pub(crate) mod testing {
             voice: None,
             plan: None,
             kept: Private::default(),
+            drafted_from_private: false,
         }
     }
 

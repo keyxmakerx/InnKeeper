@@ -1,0 +1,577 @@
+<script lang="ts">
+  import { onDestroy, tick } from "svelte";
+  import type { Shared } from "../../engine/types/Shared";
+  import type { KeptShare } from "../../protocol/KeptShare";
+  import type { Share } from "../../protocol/Share";
+  import type { ShareInfo } from "../../protocol/ShareInfo";
+  import AgesField from "../../ui/AgesField.svelte";
+  import Button from "../../ui/Button.svelte";
+  import Icon from "../../ui/Icon.svelte";
+  import { grown } from "../../ui/library";
+  import LinkTicket from "../../ui/LinkTicket.svelte";
+  import Notice from "../../ui/Notice.svelte";
+  import Portrait from "../../ui/Portrait.svelte";
+  import Segments from "../../ui/Segments.svelte";
+  import Switch from "../../ui/Switch.svelte";
+  import TextField from "../../ui/TextField.svelte";
+  import { toast } from "../../ui/toasts.svelte.ts";
+  import Drafted from "../characters/Drafted.svelte";
+  import { type Marked, marked } from "../characters/drafted";
+  import { Pictures } from "../characters/pictures.svelte";
+  import Shown from "../characters/Shown.svelte";
+  import { ApiError } from "../data";
+  import { address, type Shareable } from "../shell/address";
+  import type { Inside } from "../shell/screens";
+  import { type SealedShare, shareLink } from "../vault";
+  import { ShareApi } from "./api";
+  import { around, contentsOf, placeAt } from "./contents";
+  import Contents from "./Contents.svelte";
+  import { dayText } from "./days";
+  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain, someoneIsGone } from "./gather";
+  import Made from "./Made.svelte";
+  import { SharePictures } from "./pictures.svelte";
+  import { why } from "./words";
+
+  let { data, what, id }: Inside & { what: Shareable; id: string } = $props();
+
+  const api = new ShareApi();
+  // svelte-ignore state_referenced_locally
+  const faces = new Pictures(data);
+  let step = $state<"choose" | "look" | "link">("choose");
+  let all = $state.raw<Gathered>();
+  let busy = $state(false);
+  let problem = $state("");
+  const back = $derived(what === "story" ? address.write(id) : address.collection);
+
+  // What goes along
+
+  let books = $state<string[]>([]);
+  let messages = $state(false);
+  let withoutName = $state(true);
+  /** The note and the instructions. */
+  let notes = $state(false);
+  let sexual = $state<"no" | "yes" | "">("");
+  const explicit = $derived(sexual === "yes");
+  let adults = $state(false);
+  let unanswered = $state(false);
+  /** Typed here, by the id of the person. */
+  let ages = $state<Record<string, number | undefined>>({});
+
+  const story = $derived(all && typeof all.what === "object" && "story" in all.what ? all.what.story : undefined);
+  const me = $derived(all?.personas.find(({ piece }) => piece.id === story?.playing)?.piece.name);
+  const offered = $derived(all && all.what !== "lorebook" ? all.books : []);
+  const chosen = $derived<Chosen>({
+    books,
+    messages,
+    without_my_name: withoutName,
+    note: notes,
+    instructions: notes,
+    explicit,
+    adults_in_messages: adults,
+  });
+  const people = $derived(
+    (all && explicit ? peopleIn(all, chosen) : []).map((kept) => {
+      const { id, name, accent, age, picture } = kept.piece;
+      return {
+        kept,
+        id,
+        name: name || "No name",
+        src: faces.get(picture),
+        accent: accent ?? undefined,
+        age: id in ages ? ages[id] : (age ?? undefined),
+      };
+    }),
+  );
+  /** The faces that stand for all of it. */
+  const shown = $derived((all?.pieces.length ? all.pieces : (all?.cast ?? [])).map(({ piece }) => piece));
+  $effect(() => {
+    for (const { picture } of shown.slice(0, 4)) faces.want(picture);
+    for (const { kept } of people) faces.want(kept.piece.picture);
+  });
+  const count = (many: number, one: string, more: string) => (many === 1 ? `1 ${one}` : `${many} ${more}`);
+  const names = { story: "The story", character: "The character", lorebook: "The lorebook" };
+  const about = $derived.by(() => {
+    if (!all) return "";
+    if (!story) return all.name || "No name";
+    const lore = all.books.flatMap(({ book, pieces }) => (books.includes(book.id) ? pieces : []));
+    return [
+      count(all.cast.length, "character", "characters"),
+      count(lore.length, "entry of lore", "entries of lore"),
+      count(story.openings.length, "way to begin", "ways to begin"),
+    ].join(", ");
+  });
+
+  async function read() {
+    all = await gather(data, what, id);
+  }
+  read().then(
+    () => (books = all!.books.map(({ book }) => book.id)),
+    (error: unknown) => (problem = why(error)),
+  );
+
+  // What it looks like
+
+  let shared = $state.raw<Shared>();
+  let packed = $state.raw<{ share: Share; sealed: SealedShare }>();
+  let pictures = $state.raw<SharePictures>();
+  let made = $state.raw<ShareInfo>();
+  onDestroy(() => {
+    pictures?.close();
+    faces.close();
+  });
+
+  /** Saves the ages that were typed, with the characters themselves. */
+  async function saveAges() {
+    for (const { kept, age } of people) {
+      const { piece, collection, parent } = kept;
+      if (age === (piece.age ?? undefined)) continue;
+      const item = await data.get<object>(piece.id);
+      if (item?.state !== "open") continue;
+      await data.save({ id: piece.id, collection, parent, content: { ...item.content, age } });
+    }
+  }
+
+  async function go(to: typeof step) {
+    step = to;
+    problem = "";
+    await tick();
+    top?.closest("main")?.scrollTo(0, 0);
+    top?.focus({ preventScroll: true });
+  }
+
+  /** With everything as it is now. */
+  async function packUp() {
+    await read();
+    shared = put(all!, chosen);
+    packed = await pack(data, shared);
+    pictures?.close();
+    pictures = new SharePictures(packed.share);
+  }
+
+  /** What was read over may have changed, so the copy of before must not go. */
+  async function packAgain() {
+    busy = true;
+    try {
+      await packUp();
+    } catch (error) {
+      await go("choose");
+      problem = why(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function lookOver() {
+    problem = "";
+    unanswered = !sexual;
+    if (unanswered || !people.every(({ age }) => grown(age))) {
+      const at = unanswered ? "[data-explicit] input" : "[aria-invalid=true]";
+      form?.querySelector<HTMLElement>(at)?.focus();
+      return;
+    }
+    if (explicit && messages && !adults) {
+      problem = "Say that everyone in the messages is an adult too, or leave the messages out.";
+      return;
+    }
+    if (explicit && someoneIsGone(all!, chosen)) {
+      problem = "Somebody you played in the messages was deleted, so nobody can say their age. Leave out the messages.";
+      return;
+    }
+    busy = true;
+    try {
+      await saveAges();
+      await packUp();
+      await go("look");
+    } catch (error) {
+      problem = why(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** The titles of what stays behind. */
+  const leftOut = $derived.by(() => {
+    if (!all || !shared) return [];
+    const ids = new Set(shared.left_out);
+    const pieces = [...all.pieces, ...all.cast].map(({ piece }) => piece);
+    const lore = all.books.flatMap((one) => one.pieces);
+    return [
+      ...(story?.sections ?? []).map((one) => ({ ...one, of: "" })),
+      ...[...pieces, ...lore].flatMap((one) => one.sections.map((s) => ({ ...s, of: one.name }))),
+    ].flatMap(({ id, title, of }) => (ids.has(id) ? [[title || "Untitled", of].filter(Boolean).join(", ")] : []));
+  });
+  /** Someone in the copy has a starting page in the Ledger, which no copy takes along. */
+  const beginWith = $derived(
+    [...(all?.pieces ?? []), ...(all?.cast ?? [])].some(
+      ({ piece: { voice } }) => voice && (voice.ledger.lines.length || voice.ledger.outfits.length),
+    ),
+  );
+  const places = $derived(
+    packed && shared
+      ? shared.name_left.map((pointer) => {
+          const { where, text } = placeAt(packed!.share, pointer);
+          return { where, text: around(text, shared!.my_names) };
+        })
+      : [],
+  );
+
+  /** Written by the assistant after it read private things, and not read over yet. */
+  const unread = $derived.by(() => {
+    if (!all) return [];
+    const its = [...all.pieces, ...all.cast].map(
+      ({ piece, ...place }): Marked => ({ ...place, content: piece }),
+    );
+    if (story) its.push({ collection: "chat", parent: null, content: story });
+    for (const { book, pieces } of all.books) {
+      if (what !== "lorebook" && !books.includes(book.id)) continue;
+      its.push({ collection: "lorebook", parent: null, content: book });
+      for (const content of pieces) its.push({ collection: "lore", parent: book.id, content });
+    }
+    return marked(its);
+  });
+
+  // The link
+
+  const secret = $derived(packed?.sealed.secret ?? "");
+  const link = $derived(shareLink(location.origin, secret));
+  const cover = $derived(packed && contentsOf(packed.share).groups[0]?.pictures[0]);
+  let copied = $state(false);
+  /** The browser would not copy it. */
+  let byHand = $state(false);
+  let stopped = $state(false);
+
+  async function send() {
+    if (!packed || !all) return;
+    busy = true;
+    problem = "";
+    try {
+      const { findHash, blob } = packed.sealed;
+      made = await api.make(findHash, blob);
+      const { id, last_day } = made;
+      const content: KeptShare = { sent: { id, name: all.name, last_day } };
+      // Only a name for the list of links. The list works without it.
+      await data.save({ collection: "share", parent: null, content }).catch(() => {});
+      await go("link");
+    } catch (error) {
+      problem = why(error);
+      if (error instanceof ApiError && error.code === "conflict") {
+        packed = { ...packed, sealed: await sealAgain(packed.share) };
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+      toast("Link copied");
+    } catch {
+      byHand = true;
+      await tick();
+      field?.querySelector("input")?.focus();
+    }
+  }
+
+  async function stop() {
+    busy = true;
+    problem = "";
+    try {
+      await api.stop(made!.id);
+      stopped = true;
+    } catch (error) {
+      problem =
+        error instanceof ApiError && error.code === "conflict"
+          ? "Somebody opened it in the meantime, so it cannot be stopped any more."
+          : why(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  let form = $state<HTMLElement>();
+  let top = $state<HTMLElement>();
+  let field = $state<HTMLElement>();
+  const change = (id: string, on: boolean) =>
+    (books = on ? [...books, id] : books.filter((one) => one !== id));
+</script>
+
+<div class="page" bind:this={form}>
+  <a class="back" href={back}>
+    <Icon name="back" size={18} />{what === "story" ? all?.name || "The story" : "Your collection"}
+  </a>
+  {#if step === "choose"}
+    <h1 tabindex="-1" bind:this={top}>Share with one person</h1>
+    <p>
+      They get a copy of their own, and need an account on this server. Nothing is published, and
+      what either of you changes later stays separate.
+    </p>
+    {#if all}
+      <section>
+        <h2>What goes along</h2>
+        <div class="always">
+          {#if shown.length}
+            <span class="faces">
+              {#each shown.slice(0, 4) as { id, name, picture, accent } (id)}
+                <Portrait {name} src={faces.get(picture)} accent={accent ?? undefined} size="small" />
+              {/each}
+            </span>
+          {/if}
+          <p><b>{names[what]}</b><br /><span class="mut">{about}</span></p>
+          <Icon name="done" />
+        </div>
+        <div class="ticks">
+          {#each offered as { book, pieces } (book.id)}
+            <Switch
+              label="The lorebook {book.name}"
+              hint={count(pieces.length, "entry of lore", "entries of lore")}
+              bind:checked={() => books.includes(book.id), (on) => change(book.id, on)}
+            />
+          {/each}
+          {#if all.messages.length}
+            <Switch
+              label="What happened so far"
+              hint="{count(all.messages.length, 'message', 'messages')}, as you see them now. Not the ones you hid, and nothing said out of character."
+              bind:checked={messages}
+            />
+          {/if}
+          {#if story && (story.note?.text || story.instructions || story.closing)}
+            <Switch
+              label="My notes to the AI"
+              hint="Your note for this story and your own instructions."
+              bind:checked={notes}
+            />
+          {/if}
+          {#if me}
+            <Switch
+              label="Without the name you play"
+              hint="“{me}” becomes the name of whoever reads it."
+              bind:checked={withoutName}
+            />
+          {/if}
+        </div>
+      </section>
+      <section>
+        <h2>Is anything in it sexual?</h2>
+        <p class="mut">They are told before they see any of it. Nobody else is.</p>
+        <div data-explicit>
+          <Segments
+            label="Is anything in it sexual?"
+            options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes" }]}
+            bind:value={sexual}
+          />
+        </div>
+        <p class="missing" role="status">{unanswered && !sexual ? "Please answer this one." : ""}</p>
+        {#if explicit}
+          <div class="ages">
+            {#if people.length}
+              <AgesField
+                label="Then everyone has to be 18 or over"
+                {people}
+                onchange={(id, age) => (ages[id] = age)}
+              />
+              <p class="mut">What you type is saved with them, so you are asked only once.</p>
+            {/if}
+            {#if messages}
+              <Switch
+                look="box"
+                label="So is everyone who appears only in the messages"
+                bind:checked={adults}
+              />
+            {/if}
+          </div>
+        {/if}
+      </section>
+      <section class="end">
+        <Notice>
+          The link works once and ends after 7 days. The person who gets the copy can report it for
+          90 days. If they do, whoever runs this server can read this one copy, and see that
+          it came from you.
+        </Notice>
+        {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+        <div><Button look="main" {busy} onclick={lookOver}>See what they get</Button></div>
+      </section>
+    {:else if problem}<Notice look="problem">{problem}</Notice>
+    {:else}<p role="status">Putting it together…</p>{/if}
+  {:else if step === "look" && packed && shared}
+    <h1 tabindex="-1" bind:this={top}>This is what they get</h1>
+    <p>
+      Read it over. Everything here goes into the copy, and nothing else does.
+      {#if story}<code>{"{{user}}"}</code> becomes the name of whoever opens it.{/if}
+    </p>
+    <section>
+      <h2>Before you make the link</h2>
+      {#if places.length}
+        <Notice look="warning" title="Your name may still be in it">
+          <p>
+            InnKeeper looks for the name and its parts, not for nicknames. Go back to change a text,
+            or share it as it is.
+          </p>
+          <ul class="dots">
+            {#each places as { where, text }}
+              <li><strong><Shown text={where} /></strong> <Shown {text} /></li>
+            {/each}
+          </ul>
+        </Notice>
+      {:else if story && messages && withoutName && !shared.my_names.length}
+        <Notice look="warning">
+          InnKeeper does not know a name of yours in this story, so it took none out.
+        </Notice>
+      {/if}
+      {#if leftOut.length}
+        <Notice title="These notes of yours stay behind, because no AI reads them">
+          <ul class="dots">{#each leftOut as one}<li><Shown text={one} /></li>{/each}</ul>
+        </Notice>
+      {/if}
+      {#if beginWith}
+        <Notice title="Stays with you">
+          What characters begin a new story with in the Ledger, and their outfits. The copy does not hold it.
+        </Notice>
+      {/if}
+      <Drafted {data} {unread} onread={packAgain} />
+      <p>Whoever uses the link first gets the copy, and can pass on what they got.</p>
+      {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+      <div class="row">
+        <Button look="main" icon="share" {busy} disabled={unread.length > 0} onclick={send}>
+          Make the link
+        </Button>
+        <Button disabled={busy} onclick={() => go("choose")}>Change something</Button>
+      </div>
+    </section>
+    <section>
+      <h2>Everything in it</h2>
+      <Contents share={packed.share} src={(number) => pictures?.get(number)} />
+    </section>
+  {:else if made}
+    <h1 tabindex="-1" bind:this={top}>Pass this on</h1>
+    <LinkTicket
+      title={all?.name || names[what]}
+      src={cover === undefined ? undefined : pictures?.get(cover)}
+      link="{location.host}/#share={secret.slice(0, 4)}…{secret.slice(-4)}"
+      ends="Ends on {dayText(made.last_day)}"
+      {stopped}
+    >
+      <Button look="main" icon={copied ? "done" : "copy"} onclick={copy}>{copied ? "Copied" : "Copy link"}</Button>
+      <Button {busy} onclick={stop}>Stop it</Button>
+    </LinkTicket>
+    {#if byHand && !stopped}
+      <div bind:this={field}>
+        <TextField
+          label="The link"
+          hint="Your browser did not let InnKeeper copy it. Copy it from here."
+          readonly
+          value={link}
+          onfocus={(event) => event.currentTarget.select()}
+        />
+      </div>
+    {/if}
+    {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+    {#if !stopped}
+      <p>
+        Copy it now, because InnKeeper does not show it again. Send it only to the person it is for,
+        in a way you trust. Whoever opens it first gets the copy. Nobody who runs this server can
+        read it, unless the person who gets it reports it.
+      </p>
+    {/if}
+    <section>
+      <h2>What you have shared</h2>
+      {#key stopped}<Made {data} {api} />{/key}
+    </section>
+  {/if}
+</div>
+
+<style>
+  .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    justify-items: start;
+    max-width: 680px;
+  }
+  .page > :global(.ticket),
+  .page > :global(.notice) {
+    width: 100%;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  h1:focus-visible {
+    outline: 0;
+  }
+  section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    width: 100%;
+    padding-top: 22px;
+  }
+  .always {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+    border-radius: var(--r);
+    background: var(--panel);
+  }
+  .always p {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .always > :global(svg) {
+    flex: none;
+    color: var(--ok);
+  }
+  .faces {
+    display: flex;
+    flex: none;
+  }
+  .faces > :global(* + *) {
+    margin-left: -12px;
+  }
+  .ticks {
+    display: grid;
+    gap: 16px;
+    padding: 8px 0;
+  }
+  .ages {
+    display: grid;
+    gap: 10px;
+  }
+  .mut {
+    color: var(--mut);
+    font-size: 15px;
+  }
+  .missing {
+    color: var(--bad);
+    font-weight: 600;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .dots {
+    display: grid;
+    gap: 6px;
+    margin: 6px 0 0;
+    padding-left: 20px;
+    list-style: disc;
+    overflow-wrap: anywhere;
+  }
+  code {
+    font-size: 0.95em;
+  }
+  @media (max-width: 640px) {
+    .always {
+      align-items: flex-start;
+    }
+  }
+</style>

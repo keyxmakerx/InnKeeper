@@ -242,6 +242,7 @@ impl Copier<'_> {
             voice: voice.as_ref().map(|voice| self.voice(voice)),
             plan: plan.as_ref().map(|plan| self.plan(plan, *number)),
             kept: Private::default(),
+            drafted_from_private: false,
         };
         switch_off_requests(&mut piece);
         piece
@@ -356,6 +357,7 @@ impl Copier<'_> {
                 creator: self.creator.clone(),
                 look_back: *look_back,
                 kept: Private::default(),
+                drafted_from_private: false,
             },
             pieces: pieces.iter().map(|piece| self.piece(piece)).collect(),
         }
@@ -448,6 +450,7 @@ impl Copier<'_> {
                 accent: page.accent,
                 blocks,
             },
+            drafted_from_private: false,
         };
         (scene, pieces)
     }

@@ -11,6 +11,7 @@ import type { Book } from "../../protocol/Book";
 import type { MemoryMark } from "../../protocol/MemoryMark";
 import type { MessageReader } from "../../protocol/MessageReader";
 import type { ModelRef } from "../../protocol/ModelRef";
+import type { Outfit } from "../../protocol/Outfit";
 import type { Piece } from "../../protocol/Piece";
 import type { Present } from "../../protocol/Present";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -22,6 +23,7 @@ import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { mayRead } from "./models";
 import type { Moment } from "./scene";
+import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
 
 type State =
@@ -284,7 +286,14 @@ export class Story {
       const item = await data.get<SavedRoleplay>(id);
       if (this.isClosed() || item?.state !== "open") throw new ApiError("closed");
       const before = openRoleplay(JSON.stringify(item.content));
-      const after = change(before);
+      let after = change(before);
+      const known = new Set(peopleOf(before));
+      const joining = peopleOf(after).filter((one) => !known.has(one));
+      if (joining.length > 0) {
+        const pieces = await Promise.all(joining.map((one) => this.read<Piece>(one, [])));
+        if (this.isClosed()) throw new ApiError("closed");
+        after = withStarts(after, pieces.filter((piece) => piece !== undefined));
+      }
       const messages = typeof given === "function" ? given() : given;
       const drafts: Draft[] = messages.map((message) => ({
         id: message.id,
@@ -302,8 +311,7 @@ export class Story {
       if (drafts.length === 0) return;
       await data.saveAll(drafts);
       // Somebody new in the story, whom nothing may be asked for without.
-      const known = new Set(peopleOf(before));
-      if (peopleOf(after).some((one) => !known.has(one))) await this.loadPieces(after);
+      if (joining.length > 0) await this.loadPieces(after);
       if (this.isClosed()) return;
       for (const message of messages) this.tree.put(message);
       this.saved = after;
@@ -319,6 +327,23 @@ export class Story {
       return true;
     } catch (error) {
       if (!this.isClosed()) this.unsaved = saveProblem(error);
+      return false;
+    }
+  }
+
+  /** Saves an outfit with somebody. It is theirs in every story. */
+  async saveOutfit(whose: string, outfit: Outfit): Promise<boolean> {
+    try {
+      await this.inTurn(async () => {
+        const item = await this.data.get<Piece>(whose);
+        if (this.isClosed() || item?.state !== "open") throw new ApiError("closed");
+        const { id, collection, parent, content } = item;
+        await this.data.save({ id, collection, parent, content: withOutfit(content, outfit) });
+      });
+      this.unsaved = undefined;
+      return true;
+    } catch (error) {
+      if (!this.isClosed()) this.unsaved = saveProblem(error, "");
       return false;
     }
   }

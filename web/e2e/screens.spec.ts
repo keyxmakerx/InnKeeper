@@ -3,7 +3,7 @@ import { expectAccessible, open, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8091" });
 
-const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent"];
+const screens = ["library", "item-circus", "gate-manor", "publish", "share", "receive", "assistant", "pictures", "memory", "personas", "security", "conflict", "sent", "ledger", "clothes"];
 const go = (page: Page, screen: string) => open(page, `/?screens#${screen}`);
 
 for (const [size, viewport] of Object.entries(sizes)) {
@@ -40,6 +40,18 @@ for (const [size, viewport] of Object.entries(sizes)) {
 
         await go(page, "conflict");
         await page.getByRole("button", { name: "Take all: On your phone" }).click();
+        await expectAccessible(page);
+
+        await go(page, "ledger");
+        await page.getByRole("button", { name: /^Wren/ }).click();
+        await page.getByRole("button", { name: "Outfits" }).click();
+        await page.getByRole("button", { name: "Put on Midwinter feast" }).click();
+        await page.getByRole("radio", { name: "A number" }).check();
+        await expectAccessible(page);
+
+        await go(page, "clothes");
+        await page.getByRole("button", { name: /^On the road/ }).click();
+        await page.getByRole("button", { name: /^Wool scarf/ }).click();
         await expectAccessible(page);
 
         await go(page, "publish");
@@ -81,6 +93,8 @@ test("hidden themes and levels change what the library shows", async ({ page }) 
   await page.getByRole("switch", { name: "Edge" }).check();
   await page.getByRole("button", { name: "Show 16 things" }).click();
   await expect(page.getByRole("link", { name: /Kaelen Voss/ })).toBeVisible();
+  const card = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: /Kaelen Voss/ }) });
+  await expect(card.getByText(/^(NSFW|Edge)$/)).toBeVisible();
   // Its theme "captivity" is still on the list of hidden ones.
   await expect(page.getByRole("link", { name: /Hollis Manor/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "You see SFW, NSFW, Edge. 1 hidden" })).toBeFocused();
@@ -213,4 +227,68 @@ test("a person writes and deletes a memory", async ({ page }) => {
   // Nothing in the story led to it, so there is no message to hide.
   await page.getByRole("dialog", { name: "Delete this memory?" }).getByRole("button", { name: "Delete it" }).click();
   await expect(cat).toHaveCount(0);
+});
+
+test("an outfit is put on, taken back and saved under a name", async ({ page }) => {
+  await go(page, "ledger");
+  await page.getByRole("button", { name: /^Wren/ }).click();
+  await page.getByRole("button", { name: "Outfits" }).click();
+  await page.getByRole("button", { name: "Put on Midwinter feast" }).press("Enter");
+  await expect(page.getByRole("button", { name: /^Gold belt/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Linen apron/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to what was worn before" }).click();
+  await expect(page.getByRole("button", { name: /^Linen apron/ })).toBeVisible();
+
+  const name = page.getByRole("textbox", { name: "Save what Wren wears now as" });
+  await name.fill("behind the BAR");
+  await expect(page.getByText("This replaces the outfit of that name.")).toBeVisible();
+  await name.fill("Tonight");
+  await name.press("Enter");
+  await expect(page.getByText("Saved as “Tonight”.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Put on Tonight" })).toBeVisible();
+});
+
+test("a line can hold a number", async ({ page }) => {
+  await go(page, "ledger");
+  await page.getByRole("button", { name: /^Ivo/ }).click();
+  await page.getByRole("radio", { name: "A number" }).check();
+  await page.getByRole("textbox", { name: "Add a line" }).fill("Health");
+  await page.getByRole("spinbutton", { name: "The most it can be" }).fill("80");
+  await page.getByRole("spinbutton", { name: "It begins at" }).fill("200");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Health/ })).toHaveText(/80 of 80/);
+  await page.getByRole("button", { name: /^Health/ }).click();
+  const seen = page.getByText("Anyone who is there sees it.", { exact: true });
+  await expect(seen).toBeVisible();
+  await page.getByRole("switch", { name: "Only Ivo and the narrator know" }).click();
+  await expect(seen).toHaveCount(0);
+});
+
+test("a character's outfits are changed on their page", async ({ page }) => {
+  await go(page, "clothes");
+  await page.getByRole("textbox", { name: "Add an outfit" }).fill("Festival");
+  await page.keyboard.press("Enter");
+  const festival = page.locator(".row").filter({ has: page.getByRole("button", { name: /^Festival/ }) });
+  await festival.getByRole("button", { name: "Add a piece" }).click();
+  const piece = festival.getByRole("textbox", { name: "What it is" });
+  await expect(piece).toBeFocused();
+  await piece.fill("Paper crown");
+  await piece.press("Enter");
+  await expect(page.getByRole("button", { name: "Festival Paper crown" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Add an outfit" }).fill("festival");
+  await expect(page.getByText("There is one of that name already.")).toBeVisible();
+  await festival.getByRole("button", { name: "Delete this outfit" }).click();
+  await expect(festival).toHaveCount(0);
+});
+
+test("a hidden piece stays on under an outfit, and out of a saved one", async ({ page }) => {
+  await go(page, "ledger");
+  await page.getByRole("button", { name: /^Ivo/ }).click();
+  await page.getByRole("button", { name: "Outfits" }).click();
+  await page.getByRole("button", { name: "Put on Out in the snow" }).click();
+  await expect(page.getByRole("button", { name: /^Leather gloves/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Thin knife/ })).toBeVisible();
+  await page.getByRole("textbox", { name: "Save what Ivo wears now as" }).fill("Tonight");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Put on Tonight" }) }).last()).toHaveText(/TonightWhite shirt, black waistcoat, long coat, leather gloves\s*Put on/);
 });

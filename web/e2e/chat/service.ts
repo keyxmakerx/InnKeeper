@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 export interface Asked {
   model: string;
   max_tokens?: number;
+  temperature?: number;
   messages: { role: string; content: string }[];
 }
 
@@ -81,6 +82,9 @@ export class PretendService {
       let body = "";
       request.on("data", (part: Buffer) => (body += part.toString()));
       request.on("end", () => {
+        if (request.url === "/v1/models") {
+          return void response.end(JSON.stringify({ data: [{ id: "small-lantern" }] }));
+        }
         if (request.url === "/v1/systemone") return void service.decide(body, response);
         if (request.url === "/v1/images/generations") {
           service.painted.push((JSON.parse(body) as { prompt: string }).prompt);

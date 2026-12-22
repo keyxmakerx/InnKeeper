@@ -1,5 +1,7 @@
+import { EngineError } from "../../engine";
 import type { Copied } from "../../engine/types/Copied";
 import type { Collection } from "../../protocol/Collection";
+import type { Item } from "../data";
 
 /** One record to save, in the shape that `Data.saveAll` takes. */
 export interface NewRecord {
@@ -27,4 +29,17 @@ export function recordsOf({ subject, books, kinds }: Copied): NewRecord[] {
   if ("character" in subject) return [...records, record("character")(subject.character)];
   const [scene, cast] = subject.scene;
   return [...records, ...cast.map(record("character")), record("scene")(scene)];
+}
+
+/** What opens of these. The rest is damaged, or a newer version of the app wrote it. */
+export function readable<T>(items: readonly Item[], open: (saved: unknown) => T): T[] {
+  return items.flatMap((item) => {
+    if (item.state !== "open") return [];
+    try {
+      return [open(item.content)];
+    } catch (error) {
+      if (error instanceof EngineError) return [];
+      throw error;
+    }
+  });
 }

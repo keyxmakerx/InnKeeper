@@ -347,3 +347,35 @@ test("a new device opens a story that it does not have yet", async () => {
   expect(page.cast).toHaveLength(3);
   page.close();
 });
+
+test("people and lorebooks come from the collection and go again", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const other = await begin(data);
+  const page = await openPage(data, id);
+  const all = await data.list<Piece>("character");
+  const have = page.cast.map(({ piece }) => piece.id);
+  const stranger = all.find((one) => !have.includes(one.id))!.id;
+  const book = (await openPage(data, other)).story!.books[0]!;
+  const [people, lore] = [page.cast.length, page.lore.length];
+
+  expect(await page.bringIn("character", [stranger, have[0]!])).toBe(2);
+  expect(page.cast).toHaveLength(people + 1);
+  expect(page.storiesWith(stranger)).toBe(2);
+  await page.bringIn("lorebook", [book]);
+  expect(page.lore).toHaveLength(2 * lore);
+  expect(page.books.map(({ own }) => own)).toEqual([true, true]);
+  page.takeBookOut(book);
+  expect(page.lore).toHaveLength(lore);
+
+  const speaker = page.story!.openings.find(({ stage }) => stage.length)!.stage[0]!;
+  page.takeOut(speaker);
+  expect(JSON.stringify(page.story)).not.toContain(speaker);
+  page.undo();
+  expect(page.cast).toHaveLength(people + 1);
+  page.takeOut(speaker);
+  await page.flush();
+  const again = await openPage(data, id);
+  expect(again.cast.map(({ piece }) => piece.id)).not.toContain(speaker);
+  expect(await stored(data, speaker)).toBeDefined();
+});

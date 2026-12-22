@@ -112,7 +112,7 @@
 <Dialog bind:open={asking} title="Delete this memory?">
   <p><b>{memory.text}</b></p>
   {#if memory.sources?.length}
-    <p class="gap">The message it came from is still in the story, so it can come up again. Hide that message too, and no AI is ever told about it.</p>
+    <p class="gap">{memory.sources.length > 1 ? "The messages it came from are" : "The message it came from is"} still in the story, so it can come up again. {memory.sources.length > 1 ? "Hide those messages" : "Hide that message"} too, and it does not come back from there.</p>
   {:else if memory.from}
     <p class="gap">It came from {memory.from} messages, which are still in the story, so it can come up again. You can hide them there one by one.</p>
   {/if}

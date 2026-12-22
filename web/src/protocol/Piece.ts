@@ -56,6 +56,12 @@ spoiler: boolean,
  */
 voice: Voice | null, 
 /**
+ * The assistant drafted some of it after reading something private, which
+ * may show in the text. Nothing that leaves the user's own records carries
+ * this. Only the user switches it off, after reading all of the text.
+ */
+drafted_from_private: boolean, 
+/**
  * Present on events.
  */
 plan: Plan<string> | null, 
