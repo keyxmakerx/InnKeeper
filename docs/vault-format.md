@@ -139,6 +139,23 @@ What a browser accepts (`web/src/app/data/old.ts`):
 - Pictures are not sealed again, because records name them by id. The "old key"
   record stays for them.
 
+### Opening what a fresh start locked away
+
+A fresh start leaves the old records where they are, sealed for a vault that
+nothing opens. "Open what is locked" on the security page brings them back with a
+recovery code, password or passkey from then:
+
+1. The person proves who they are, which gives the wrapped copies. Only copies count
+   whose vault still has records here and that the vault in use has no key for.
+   What still has the seal of a vault it does know was put there by somebody else.
+2. The old key opens the records. The person sees how much it is, and says whether
+   the AI services among them are theirs. Without that they stay locked.
+3. `Data.bringBack` writes the same two kinds of records as above, for the vault in
+   use, and the browser seals everything again. If the earlier vault had just changed
+   its own key, its lists say what may be read with the key before that.
+
+If it stops halfway, the browser deletes those records at its next start.
+
 ## A private share
 
 Section 13 of `architecture.md` says how sharing works. The link is

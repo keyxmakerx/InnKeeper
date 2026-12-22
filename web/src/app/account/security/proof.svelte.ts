@@ -90,6 +90,28 @@ export async function wrapFor(
 export const keyFrom = (account: Account, proof: Proof): Promise<string> =>
   withCopy(account, proof, takeOutKey);
 
+/**
+ * The key of a vault from before a fresh start. Undefined if none of the copies
+ * for one of these vaults opens with it.
+ */
+export async function keyBefore(
+  copies: readonly WrappedCopy[],
+  unlocker: Unlocker,
+): Promise<{ vault: string; key: string } | undefined> {
+  for (const copy of copies) {
+    if (copy.kind !== unlocker.kind) continue;
+    try {
+      return { vault: copy.vault, key: await takeOutKey(copy, unlocker) };
+    } catch (error) {
+      if (!unfit(error)) throw error;
+    }
+  }
+  return undefined;
+}
+
+const unfit = (error: unknown) =>
+  error instanceof VaultError && ["wrong_unlock", "damaged"].includes(error.code);
+
 /** Tries the copies of the current vault that fit, until one opens. */
 async function withCopy<T>(
   { vault }: Account,
@@ -102,9 +124,7 @@ async function withCopy<T>(
       const made = await use(copy, unlocker);
       if (made !== undefined) return made;
     } catch (error) {
-      if (!(error instanceof VaultError) || !["wrong_unlock", "damaged"].includes(error.code)) {
-        throw error;
-      }
+      if (!unfit(error)) throw error;
     }
   }
   throw new VaultError("wrong_unlock");

@@ -5,6 +5,7 @@ export {
   Data,
   type DataOptions,
   type Draft,
+  type FoundBefore,
   type Item,
   NotReady,
 } from "./store";

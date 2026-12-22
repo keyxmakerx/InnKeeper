@@ -22,6 +22,7 @@
   import Devices from "./Devices.svelte";
   import History from "./History.svelte";
   import { Names } from "./names.svelte";
+  import OpenLocked from "./OpenLocked.svelte";
   import Passkey from "./Passkey.svelte";
   import TakeAway from "./TakeAway.svelte";
   import { when } from "./when";
@@ -36,6 +37,8 @@
   let places = $state.raw<SessionInfo[]>([]);
   let ready = $state(false);
   let problem = $state<string>();
+  /** What a fresh start locked away, if any of it is still here. */
+  let before = $state.raw<ReadonlySet<string>>(new Set());
 
   const opening = $derived(keys.filter(({ unlocks }) => unlocks).length);
   const untried = $derived(keys.filter(({ id, unlocks }) => !unlocks && !names.of(id)?.only_signs_in));
@@ -75,6 +78,12 @@
       problem = words(error);
     }
     ready = true;
+    await lookBefore();
+  }
+
+  async function lookBefore() {
+    // It closed, and the page goes with it.
+    before = await data.lockedAway().catch(() => before);
   }
 
   async function passwordOff() {
@@ -111,7 +120,7 @@
   onMount(() => {
     void look();
     // Other devices may have named themselves a moment ago.
-    data.sync().catch(() => {});
+    data.sync().then(lookBefore, () => {});
     return names.watch();
   });
 </script>
@@ -307,6 +316,16 @@
     >
       <ChangeLock {...form} {data} {keys} {which} />
     </Row>
+    {#if before.size > 0}
+      <Row
+        icon="key"
+        title="Open what is locked"
+        line="Your stories from before you started fresh"
+        bind:open={() => open === "before", unfold("before")}
+      >
+        <OpenLocked {account} passkey={form.passkey} {data} vaults={before} onclose={close} />
+      </Row>
+    {/if}
     <Row
       icon="warning"
       title="Start fresh"

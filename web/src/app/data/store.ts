@@ -1,15 +1,14 @@
 import type { Collection } from "../../protocol/Collection";
 import type { Record as WireRecord } from "../../protocol/Record";
 import type { RecordPage } from "../../protocol/RecordPage";
-import { fromBase64, onLock, openOldVault, type OpenVault, type Place, toBase64, VaultError } from "../vault";
+import { fromBase64, onLock, openOldVault, type OpenVault, type Place, toBase64, VaultError, vaultOf } from "../vault";
 import { ApiError, type Problem, RecordApi } from "./api";
 import { type Confirmed, done, type Found, LocalRecords, type Pending, type Prepared } from "./local";
 import { withLock } from "./lock";
 import {
   claimsOldKeys,
-  hashOf,
   isAboutOldKeys,
-  LISTED_AT_ONCE,
+  Listing,
   type OldKey,
   type OldRecords,
   OldVaults,
@@ -49,6 +48,13 @@ export interface Conflict {
   /** What `mine` belongs to was deleted elsewhere. Lore needs another lorebook:
    * offer to pick one, or to discard the piece. */
   orphaned: boolean;
+}
+
+/** What a key from before a fresh start opens. */
+export interface FoundBefore {
+  counts: Partial<Record<Collection, number>>;
+  /** Somebody else may have added one, so the person says which to take along. */
+  services: { id: string; content: unknown }[];
 }
 
 export interface Draft {
@@ -121,6 +127,8 @@ export class Data {
   private moving: Promise<void> | undefined;
   /** What an earlier page wrote for a change of the vault key, and then ended. */
   private leftover: Prepared | undefined;
+  /** Some came from the server, and may be about older keys. */
+  private newSettings = false;
 
   private constructor(
     private readonly name: string,
@@ -551,7 +559,7 @@ export class Data {
       // person too. A service that was just saved again counts as changed.
       if ((await this.servicesNow()) !== services) throw new NotReady("services");
       const known: OldKey[] = [{ about: "old key", vault: this.vault.id, key }];
-      const lists: OldRecords[] = [];
+      const lists = new Listing();
       for await (const some of this.local.all(RESEND_AT_ONCE)) {
         for (const { confirmed: row } of some) {
           if (!row?.blob) continue;
@@ -564,16 +572,115 @@ export class Data {
             const have = known.some((one) => one.vault === vault && one.key === key);
             if (vault !== this.vault.id && !have) known.push({ about: "old key", vault, key });
           }
-          let list = lists.at(-1);
-          if (!list || list.records.length === LISTED_AT_ONCE) {
-            list = { about: "old key records", vault: this.vault.id, records: [] };
-            lists.push(list);
-          }
-          list.records.push([row.id, await hashOf(row.blob)]);
+          await lists.add(this.vault.id, row.id, row.blob);
         }
       }
-      return this.writeFor(next, [...known, ...lists]);
+      return this.writeFor(next, [...known, ...lists.all()]);
     });
+  }
+
+  // Opening what a fresh start locked away
+
+  /**
+   * The vaults from before a fresh start that records here still belong to, and
+   * that nothing here opens. One that the vault in use has a key for is not
+   * among them: what still has its seal was put there by somebody else.
+   * `collection` looks only there, at what has no parent.
+   */
+  async lockedAway(collection?: Collection): Promise<Set<string>> {
+    const vaults = new Set<string>();
+    const look = async (blob: string | null | undefined) => {
+      const vault = await sealedFor(blob);
+      if (vault && vault !== this.vault.id && !this.old.knows(vault)) vaults.add(vault);
+    };
+    if (collection) {
+      for (const { blob } of await this.local.in(collection, "")) await look(blob);
+      return vaults;
+    }
+    for await (const some of this.local.all(RESEND_AT_ONCE)) {
+      for (const { confirmed } of some) await look(confirmed?.blob);
+    }
+    return vaults;
+  }
+
+  /** What the key of an earlier vault opens, to be looked at before `bringBack`. */
+  lookBefore(vault: string, key: string): Promise<FoundBefore> {
+    return withLock(`${this.name}-sync`, async () => {
+      await this.exchange(this.api);
+      const { counts, services } = await this.openBefore(vault, key);
+      return { counts, services };
+    });
+  }
+
+  /**
+   * Lets the vault in use read what the key of an earlier one opens, and seals it
+   * again in the background, as after "change my vault key". `services` are the
+   * ids of the AI services to take along. The others stay locked.
+   */
+  async bringBack(vault: string, key: string, services: readonly string[]): Promise<void> {
+    await withLock(`${this.name}-sync`, async () => {
+      // From a try that stopped halfway.
+      this.leftover = (await this.local.meta("prepared")) ?? undefined;
+      await this.exchange(this.api);
+      const { known, lists } = await this.openBefore(vault, key, services);
+      const contents = [...known, ...lists.all()];
+      const ids: string[] = contents.map(() => crypto.randomUUID());
+      // For no vault, so that the next start deletes them unless all arrived.
+      this.leftover = { vault: "", ids };
+      await this.local.edit({ prepared: this.leftover });
+      try {
+        await this.writeAll(this.vault, ids, contents);
+        await this.pull(this.api);
+        await this.local.edit({ prepared: null });
+        this.leftover = undefined;
+      } catch (error) {
+        // `exchange` deletes what did arrive.
+        await this.exchange(this.api).catch(() => {});
+        throw error;
+      }
+    });
+    await this.learnHere();
+    await this.announceAll();
+    ignore(this.moveOld());
+  }
+
+  /** Without `services`, all of them count. */
+  private async openBefore(vault: string, key: string, services?: readonly string[]) {
+    const before = new OldVaults(this.vault);
+    const known: OldKey[] = [];
+    const learn = async (id: string, content: OldKey | OldRecords) => {
+      const isNew = await before.learn(id, content);
+      if (isNew && content.about === "old key") {
+        known.push({ about: "old key", vault: content.vault, key: content.key });
+      }
+    };
+    await learn("", { about: "old key", vault, key });
+    // Its own older vaults first: it may have changed its key, and not have
+    // sealed everything again before the fresh start.
+    for (const row of await this.local.in("settings", "")) {
+      if ("base" in row || (await sealedFor(row.blob)) !== vault) continue;
+      const content = await contentIn(before, row, true);
+      const more = isAboutOldKeys(content) && !(content.about === "old key" && content.vault === vault);
+      if (more) await learn(row.id, content);
+    }
+    const lists = new Listing();
+    const found: FoundBefore = { counts: {}, services: [] };
+    for await (const some of this.local.all(RESEND_AT_ONCE)) {
+      for (const { confirmed: row } of some) {
+        const from = await sealedFor(row?.blob);
+        if (!row?.blob || !from || !before.knows(from)) continue;
+        const content = await contentIn(before, row, from === vault);
+        if (content === undefined) continue;
+        if (row.collection === "provider") {
+          if (services && !services.includes(row.id)) continue;
+          found.services.push({ id: row.id, content });
+        }
+        found.counts[row.collection] = (found.counts[row.collection] ?? 0) + 1;
+        await lists.add(from, row.id, row.blob);
+      }
+    }
+    if (this.vault.locked) throw new VaultError("locked");
+    return { ...found, known, lists };
   }
 
   /** Deletes what `prepare` wrote. The next start does it if this fails. */
@@ -627,12 +734,7 @@ export class Data {
     const since = (await this.local.meta("cursor")) ?? 0;
     const ids: string[] = contents.map(() => crypto.randomUUID());
     await this.local.edit({ prepared: { vault: next.id, ids } });
-    for (const [n, content] of contents.entries()) {
-      const id = ids[n]!;
-      const blob = await this.seal("settings", id, "", 1, encode(content), next);
-      const write = { id, collection: "settings" as const, parent: null, base_version: 0, blob };
-      await this.api.write([write]);
-    }
+    await this.writeAll(next, ids, contents);
     let last = since;
     for await (const { records } of this.pages(this.api, since, true)) {
       last = records.at(-1)?.seq ?? last;
@@ -642,6 +744,19 @@ export class Data {
       if (others) throw new NotReady("busy");
     }
     return last;
+  }
+
+  private async writeAll(
+    vault: OpenVault,
+    ids: readonly string[],
+    contents: readonly (OldKey | OldRecords)[],
+  ): Promise<void> {
+    for (const [n, content] of contents.entries()) {
+      const id = ids[n]!;
+      const blob = await this.seal("settings", id, "", 1, encode(content), vault);
+      const write = { id, collection: "settings" as const, parent: null, base_version: 0, blob };
+      await this.api.write([write]);
+    }
   }
 
   /** After a change of the vault key that did not happen. */
@@ -662,7 +777,10 @@ export class Data {
   /** Learns about older keys from what is in this browser. Says if any was new. */
   private async learnHere(): Promise<boolean> {
     let learned = false;
+    // From a try that stopped halfway, and about to be deleted.
+    const { vault, ids: undone = [] } = this.leftover ?? {};
     for (const row of await this.local.in("settings", "")) {
+      if (vault !== this.vault.id && undone.includes(row.id)) continue;
       const content = "base" in row ? undefined : await this.aboutOldKeys(row);
       if (content && (await this.old.learn(row.id, content))) learned = true;
     }
@@ -677,15 +795,19 @@ export class Data {
         for await (const records of this.settings(api)) await this.receive(records);
         await this.local.edit({ learned: this.vault.id });
       }
-      if (!(await this.learnHere())) return;
-      for await (const some of this.local.all(RESEND_AT_ONCE)) {
-        this.announce(some.flatMap(({ confirmed }) => confirmed ?? []));
-      }
+      if (await this.learnHere()) await this.announceAll();
     })().catch((error) => {
       this.learning = undefined;
       throw error;
     });
     return this.learning;
+  }
+
+  /** For screens that show something as locked which now opens. */
+  private async announceAll(): Promise<void> {
+    for await (const some of this.local.all(RESEND_AT_ONCE)) {
+      this.announce(some.flatMap(({ confirmed }) => confirmed ?? []));
+    }
   }
 
   /** After a restored backup, which may be from the middle of sealing records
@@ -834,6 +956,14 @@ export class Data {
     if (await this.local.meta("restored")) throw new ApiError("restored");
     await this.learn(api);
     await this.pull(api);
+    if (this.newSettings) {
+      this.newSettings = false;
+      // Another device may have opened what a fresh start had locked away.
+      if (await this.learnHere()) {
+        await this.announceAll();
+        ignore(this.moveOld());
+      }
+    }
     await this.tidy();
     let sent = false;
     let most = BATCH_WRITES;
@@ -956,6 +1086,7 @@ export class Data {
 
   /** Takes in what the server holds and settles our own changes against it. */
   private async receive(records: Omit<WireRecord, "seq">[], cursor?: number): Promise<void> {
+    if (records.some(({ collection }) => collection === "settings")) this.newSettings = true;
     const news = await this.locally(async () => {
       const found = await this.local.findAll(records.map((record) => record.id));
       const confirmed: Confirmed[] = [];
@@ -1302,6 +1433,26 @@ function asPending({ version, ...record }: Confirmed, order: number): Pending {
 /** To open it also where the list for an older key is gone. Only for comparing. */
 function asOwn(row: Confirmed): Pending {
   return { ...asPending(row, 0), copied: undefined };
+}
+
+/** The vault that a record says it was sealed for. */
+async function sealedFor(blob: string | null | undefined): Promise<string | undefined> {
+  if (!blob) return undefined;
+  try {
+    return await vaultOf(fromBase64(blob));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Undefined if it does not open. `own`: it needs to stand on no list. */
+async function contentIn(vaults: OldVaults, row: Confirmed, own: boolean): Promise<unknown> {
+  try {
+    return decode(await vaults.read(place(row), row.blob!, own));
+  } catch (error) {
+    if (cannotOpen(error)) return undefined;
+    throw error;
+  }
 }
 
 function versions(mine: Pending, theirs: Confirmed | undefined): string {

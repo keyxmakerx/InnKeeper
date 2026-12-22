@@ -248,7 +248,6 @@ test("the app says so on every page, and nothing about it stands in the address"
   await expect(page).toHaveTitle("Changed in two places · InnKeeper");
   await expect(page.getByText("One thing was changed in two places")).toHaveCount(0);
   await expectAccessible(page);
-  await page.screenshot({ path: "test-results/changed-app.png" });
   await choice(page, "Name", "On another device").check();
   await button(page, "Keep these").click();
   await services(page);
