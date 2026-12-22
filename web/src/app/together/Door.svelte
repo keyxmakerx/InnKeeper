@@ -64,7 +64,7 @@
             ? `The others do not have the newest messages yet, and ${who.name} would get them too. Look at the story, and then let them in.`
             : why(error);
     }
-    await done();
+    await done(who);
   }
   async function refuse(who: Knock) {
     busy = true;
@@ -75,10 +75,11 @@
     } catch (error) {
       problem = why(error);
     }
-    await done();
+    await done(who);
   }
-  async function done() {
-    same = undefined;
+  async function done({ member }: Knock) {
+    // The host may have ticked the next one meanwhile.
+    if (same === member.player) same = undefined;
     isFirst = room.book.now.people.length === 0;
     since = "from here on";
     await look();

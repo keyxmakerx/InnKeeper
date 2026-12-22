@@ -387,10 +387,17 @@ test("somebody takes their request back, reports a message, and locks the app", 
 test("the host keeps somebody out of sight, and asks for another AI and for ages", async ({ browser }) => {
   const [host, tom] = await Promise.all([person(browser), person(browser)]);
   await begin(host);
+  // Another window has the story open since before anybody else was in it.
+  const other = await host.context().newPage();
+  await other.goto(host.url());
+  await expect(box(other)).toBeVisible();
+  await expect(button(other, "Play it here")).toHaveCount(0);
   await toInvites(host);
   await host.getByLabel("What the others call you").fill("Robin");
   await host.getByRole("radio", { name: "No", exact: true }).check();
   const code = await knock(tom, await linkFrom(host, "Tom"), "Tom", "Tam");
+  await expect(button(other, "Play it here")).toBeVisible();
+  await other.close();
   await letIn(host, "Tom", code);
   await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
   await sit(tom);
