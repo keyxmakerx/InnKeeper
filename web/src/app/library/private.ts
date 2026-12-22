@@ -10,6 +10,8 @@ export interface Found {
   words: string;
   /** Where, such as "Wren: Personality". */
   at: string;
+  /** What stands around them. */
+  around: [string, string];
 }
 
 /** As many words in a row are no accident. */
@@ -28,12 +30,21 @@ const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 const whole = (text: string, flags: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])${escaped(text)}(?![\\p{L}\\p{N}])`, flags);
 
+/** Up to 60 characters on each side. */
+function around(text: string, from: number, length: number): [string, string] {
+  const [start, end] = [from - 60, from + length + 60];
+  return [
+    (start > 0 ? "…" : "") + text.slice(Math.max(0, start), from),
+    text.slice(from + length, end) + (end < text.length ? "…" : ""),
+  ];
+}
+
 function namesIn(texts: readonly Text[], what: Found["what"], names: Iterable<RegExp>): Found[] {
   const found: Found[] = [];
   for (const name of names) {
     for (const { at, text } of texts) {
-      const words = name.exec(text)?.[0];
-      if (words) found.push({ what, words, at });
+      const match = name.exec(text);
+      if (match) found.push({ what, words: match[0], at, around: around(text, match.index, match[0].length) });
     }
   }
   return found;
@@ -91,46 +102,61 @@ export class Passages {
       let length = PASSAGE;
       while (words[at + length] && words[at + length]!.word === own[place.from + length]?.word) length++;
       const { text, at: where } = this.texts[place.text]!;
-      const quote = text.slice(own[place.from]!.start, own[place.from + length - 1]!.end);
-      found.push({ what: "chat", words: quote, at: where });
+      const from = own[place.from]!.start;
+      const quote = text.slice(from, own[place.from + length - 1]!.end);
+      found.push({ what: "chat", words: quote, at: where, around: around(text, from, quote.length) });
       at += length - 1;
     }
     return found;
   }
 }
 
-/**
- * Looks for the user's email, the names of their personas and passages from
- * their own chats. All of it happens in the browser. `email` is the account's.
- */
-export async function findPrivate(
-  data: Pick<Data, "list">,
-  email: string,
-  parts: readonly Part[],
-): Promise<Found[]> {
-  const texts = textsOf(parts);
-  const personas = await data.list<Piece>("persona");
-  const names = personas.flatMap((one) => (one.state === "open" ? [one.content.name] : []));
-  const local = email.split("@")[0]!;
-  const emails = [whole(email, "iu"), ...(local.length > 4 ? [whole(local, "iu")] : [])];
-  const found = [...namesIn(texts, "email", emails)];
+/** What to look for: who the user plays, and what was said in their chats. */
+export interface Mine {
+  names: ReadonlySet<string>;
+  said: readonly string[];
+}
 
-  const passages = new Passages(texts);
-  const fromChats: Found[] = [];
+export async function readMine(data: Pick<Data, "list">): Promise<Mine> {
+  const personas = await data.list<Piece>("persona");
+  const names = new Set(personas.flatMap((one) => (one.state === "open" ? [one.content.name] : [])));
+  const said: string[] = [];
   for (const { id } of await data.list("chat")) {
     for (const item of await data.list<SavedMessage>("message", id)) {
       if (item.state !== "open") continue;
       const { text, opening, from, name } = item.content;
       // A persona may have had another name when it was written.
-      if (typeof from === "object" && "persona" in from) names.push(name);
+      if (typeof from === "object" && "persona" in from) names.add(name);
       // The first message of a chat is the opening that is being published.
-      if (!opening) fromChats.push(...passages.in(text));
+      if (!opening) said.push(text);
     }
   }
-  found.push(...namesIn(texts, "persona", namesOf(new Set(names))), ...fromChats);
+  return { names, said };
+}
+
+/**
+ * Looks for the user's email, the names of their personas and passages from
+ * their own chats. All of it happens in the browser. `email` is the account's.
+ */
+export async function findPrivate(mine: Mine, email: string, parts: readonly Part[]): Promise<Found[]> {
+  const texts = textsOf(parts);
+  const local = email.split("@")[0]!;
+  const emails = [whole(email, "iu"), ...(local.length > 4 ? [whole(local, "iu")] : [])];
+  const found = [...namesIn(texts, "email", emails), ...namesIn(texts, "persona", namesOf(mine.names))];
+  const passages = new Passages(texts);
+  for (const [at, text] of mine.said.entries()) {
+    found.push(...passages.in(text));
+    // Long chats take a while, and the page has to stay alive.
+    if (at % 200 === 199) await new Promise((resolve) => setTimeout(resolve));
+  }
   const seen = new Set<string>();
-  return found.filter(({ what, words, at }) => {
-    const key = `${what}\n${words}\n${at}`;
+  return found.filter((one) => {
+    const key = keyOf(one);
     return !seen.has(key) && seen.add(key);
   });
 }
+
+export const keyOf = ({ what, words, at }: Found) => `${what}\n${words}\n${at}`;
+
+/** The text with a name gone, and whoever plays in its place. */
+export const withPlayer = (text: string, name: string) => text.replace(whole(name, "giu"), "{{user}}");

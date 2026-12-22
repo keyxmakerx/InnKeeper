@@ -4,7 +4,8 @@
  */
 import type { Numbers } from "../../engine/types/Numbers";
 import type { Data, Item } from "../data";
-import { type Choices, START } from "./catalogue";
+import type { Seen } from "../../ui/library";
+import { START } from "./catalogue";
 
 export type Source = { kind: "character" | "lorebook" | "scene" | "story"; id: string };
 
@@ -18,7 +19,15 @@ export interface Link {
   /** The published picture for each private one. */
   pictures: Record<string, string>;
   /** Words that were changed for the library only. */
-  words: { name?: string; summary?: string; tags?: string[] };
+  words: {
+    name?: string;
+    summary?: string;
+    tags?: string[];
+    /** By the number of the piece. */
+    ages?: Record<number, number>;
+    /** Names that give way to whoever plays. */
+    without?: string[];
+  };
 }
 
 /** A copy that the user took. */
@@ -29,10 +38,12 @@ export interface Taken {
   passed: number;
   /** The character, lorebook or scene in the collection. */
   record: string;
+  /** Matches the copy with the item. */
+  numbers: Numbers;
 }
 
 type Saved =
-  | ({ about: "library_choices" } & Partial<Choices>)
+  | ({ about: "library_choices" } & Partial<Seen>)
   | ({ about: "library_item" } & Link)
   | ({ about: "library_copy" } & Taken)
   | { about?: undefined };
@@ -40,7 +51,7 @@ type Saved =
 type Records = Pick<Data, "list" | "saveAll" | "save" | "remove">;
 
 export interface Notes {
-  choices: Choices;
+  choices: Seen;
   links: Link[];
   /** The newest copy of each item. */
   taken: Taken[];
@@ -54,9 +65,9 @@ const open = async (records: Records) =>
 type Open = Awaited<ReturnType<typeof open>>;
 
 /** Two devices can each have made one. What either hides stays hidden. */
-function choicesIn(items: Open): { ids: string[]; choices: Choices } {
+function choicesIn(items: Open): { ids: string[]; choices: Seen } {
   const ids: string[] = [];
-  const all: Partial<Choices>[] = [];
+  const all: Partial<Seen>[] = [];
   for (const { id, content } of items) {
     if (content.about !== "library_choices") continue;
     ids.push(id);
@@ -87,7 +98,7 @@ export async function readNotes(records: Records): Promise<Notes> {
   return { choices: choicesIn(items).choices, links: [...links.values()], taken: [...taken.values()] };
 }
 
-export async function saveChoices(records: Records, choices: Choices): Promise<void> {
+export async function saveChoices(records: Records, choices: Seen): Promise<void> {
   const [first, ...others] = choicesIn(await open(records)).ids;
   const content: Saved = { about: "library_choices", ...choices };
   await records.save({ ...(first && { id: first }), collection: "settings", content });

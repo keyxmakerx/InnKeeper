@@ -73,7 +73,7 @@ export async function copyItem(
       : "character" in subject
         ? subject.character.id
         : subject.scene[0].id;
-  await saveTaken(data, { item: entry.id, revision: entry.revision, passed: entry.revision, record });
+  await saveTaken(data, { item: entry.id, revision: entry.revision, passed: entry.revision, record, numbers: copied.numbers });
 
   const saved = new Map<string, string | null>(none);
   let missing = 0;

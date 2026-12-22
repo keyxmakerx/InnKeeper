@@ -3,8 +3,9 @@ import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { MyLibrary } from "../../protocol/MyLibrary";
 import { sessionEnded } from "../account";
 import type { Data } from "../data";
+import { isSeen, type Seen } from "../../ui/library";
 import { LibraryApi, LibraryError, type LibraryProblem } from "./api";
-import { type Catalogue, type Choices, EMPTY, follow, type Search, shows, START } from "./catalogue";
+import { type Catalogue, EMPTY, follow, type Search, START } from "./catalogue";
 import { type Notes, readNotes, saveChoices, saveTaken, type Taken } from "./notes";
 import { explain } from "./words";
 
@@ -20,12 +21,14 @@ export class Library {
   mine = $state.raw<MyLibrary>();
 
   /** Kept here, so that coming back from an item finds the same list. */
-  readonly find = $state<Search>({ kind: "character", words: "", tag: "", order: "newest" });
+  readonly find = $state<Search>({ kind: "all", words: "", order: "newest" });
   scrolled = 0;
+  /** How far down the list was drawn. */
+  steps = $state(1);
 
   /** Everything the reader's choices show, the oldest change first. */
   readonly shown: readonly CatalogueEntry[] = $derived(
-    this.ready ? [...this.catalogue.entries.values()].filter((one) => shows(this.notes.choices, one)) : [],
+    this.ready ? [...this.catalogue.entries.values()].filter((one) => isSeen(one, this.notes.choices)) : [],
   );
   readonly hidden = $derived(this.ready ? this.catalogue.entries.size - this.shown.length : 0);
   /** Copies with a newer version in the library, as far as the choices show it. */
@@ -56,12 +59,12 @@ export class Library {
     void this.read();
   }
 
-  /** Any entry, also one that the choices hide. Ask `shows` before showing it. */
+  /** Any entry, also one that the choices hide. Ask `isShown` before showing it. */
   entry(id: string): CatalogueEntry | undefined {
     return this.ready ? this.catalogue.entries.get(id) : undefined;
   }
 
-  isShown = (entry: CatalogueEntry) => shows(this.notes.choices, entry);
+  isShown = (entry: CatalogueEntry) => isSeen(entry, this.notes.choices);
 
   /** Looks for what is new. */
   refresh(): Promise<void> {
@@ -110,7 +113,7 @@ export class Library {
     return this.reading;
   }
 
-  async choose(choices: Choices): Promise<void> {
+  async choose(choices: Seen): Promise<void> {
     this.notes = { ...this.notes, choices };
     await saveChoices(this.data, choices);
   }

@@ -1,158 +1,217 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
+  import Choice from "../../ui/Choice.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SearchField from "../../ui/SearchField.svelte";
   import Segments from "../../ui/Segments.svelte";
-  import Select from "../../ui/Select.svelte";
+  import SeenPicker from "../../ui/SeenPicker.svelte";
+  import { voiceClass } from "../../ui/theme";
+  import { toast } from "../../ui/toasts.svelte.ts";
+  import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
-  import { common, search } from "./catalogue";
-  import ChoicesDialog from "./ChoicesDialog.svelte";
-  import Entries from "./Entries.svelte";
+  import { search } from "./catalogue";
   import type { Library } from "./library.svelte";
+  import { tidy } from "./publish";
+  import Wall from "./Wall.svelte";
 
-  let { library }: { library: Library } = $props();
+  type Props = {
+    library: Library;
+    /** Only what this creator published. */
+    by?: string;
+  };
+  let { library, by }: Props = $props();
 
-  const find = $derived(library.find);
-  const ofKind = $derived(library.shown.filter(({ kind }) => kind === find.kind));
-  const tags = $derived(common(ofKind.map((entry) => entry.tags)));
-  // What was chosen may be gone or hidden since.
-  const tag = $derived(tags.includes(find.tag) ? find.tag : "");
-  const found = $derived(search(library.shown, { ...find, tag }));
-  const names = { character: "characters", scene: "scenes", lorebook: "lorebooks" };
+  const kinds = [
+    { value: "all", label: "All" },
+    { value: "scene", label: "Scenes" },
+    { value: "character", label: "People" },
+    { value: "lorebook", label: "Lore" },
+  ] as const;
+  const orders = [
+    { value: "newest", label: "Newest first" },
+    { value: "name", label: "By name" },
+  ] as const;
 
-  let choosing = $state(false);
+  // A creator's page starts with everything of theirs.
+  // svelte-ignore state_referenced_locally
+  let find = $state(by ? { kind: "all" as const, words: "", order: "newest" as const } : library.find);
+  const here = $derived(by ? library.shown.filter(({ creator }) => creator.id === by) : library.shown);
+  const found = $derived(search(here, find));
+  const name = $derived(here.at(-1)?.creator.name);
+  const opening = $derived(!library.ready || (library.loading && !library.shown.length));
 
   // Back from an item, the list is where it was.
   const main = () => document.querySelector("main");
   onMount(() => {
+    if (by) return;
     const at = library.scrolled;
     if (at) requestAnimationFrame(() => requestAnimationFrame(() => main()?.scrollTo(0, at)));
   });
   onDestroy(() => {
-    library.scrolled = main()?.scrollTop ?? 0;
+    if (!by) library.scrolled = main()?.scrollTop ?? 0;
   });
 </script>
 
-<div class="page">
-  <div class="top">
+{#if by}
+  <div><Button small icon="back" href={address.library}>Library</Button></div>
+  <header class={["pen", voiceClass("gold")]}>
+    {#if name}
+      <span class="seal" aria-hidden="true">{[...name][0]}</span>
+      <div>
+        <h1><Shown text={name} /></h1>
+        <p class="mut">{here.length === 1 ? "One thing" : `${here.length} things`} for you to see.</p>
+      </div>
+    {:else}
+      <div>
+        <h1>{opening ? "Library" : "Nothing to show"}</h1>
+        {#if !opening}
+          <p class="mut">There is nothing by this creator, or what you chose to see hides it.</p>
+        {/if}
+      </div>
+    {/if}
+  </header>
+{:else}
+  <header class="top">
     <h1>Library</h1>
     <div class="buttons">
-      <Button icon="eye" onclick={() => (choosing = true)}>What you see</Button>
-      <Button icon="quill" href={address.libraryYours}>What you published</Button>
-      <Button look="main" icon="share" href={address.libraryPublish()}>Publish</Button>
+      <Button href={address.libraryYours}>What you published</Button>
+      <Button icon="share" href={address.libraryPublish()}>Publish something</Button>
     </div>
-  </div>
-  <p class="quiet">Made by people on this server. Take a copy, and it is yours to play and change.</p>
+  </header>
+{/if}
 
-  {#if library.problem}
+{#if library.problem}
+  <div class="notice">
     <Notice look="problem">
       {library.problem}
       <Button small onclick={() => library.refresh()}>Try again</Button>
     </Notice>
-  {/if}
-  {#if library.updates.length}
+  </div>
+{/if}
+{#if !by && library.updates.length}
+  <div class="notice">
     <Notice title="There is something new">
       <ul>
         {#each library.updates as { entry } (entry.id)}
-          <li><a href={address.libraryItem(entry.id)}>{entry.name}</a>, which you copied, has an update.</li>
+          <li>
+            <a href={address.libraryItem(entry.id)}><Shown text={entry.name} /></a>, which you copied, has
+            a newer version.
+          </li>
         {/each}
       </ul>
     </Notice>
-  {/if}
-
-  <div class="find">
-    <Segments
-      label="What to show"
-      options={[
-        { value: "character", label: "Characters" },
-        { value: "scene", label: "Scenes" },
-        { value: "lorebook", label: "Lorebooks" },
-      ]}
-      bind:value={library.find.kind}
-    />
-    <div class="search"><SearchField label="Search {names[find.kind]}" bind:value={library.find.words} /></div>
   </div>
+{/if}
+
+{#if !by || name}
   <div class="find">
-    {#if tags.length}
-      <Select
-        label="With the tag"
-        options={[{ value: "", label: "Any" }, ...tags.map((one) => ({ value: one, label: one }))]}
-        bind:value={() => tag, (value) => (library.find.tag = value ?? "")}
+    <SearchField label={by ? `Search ${name}` : "Search the library"} bind:value={find.words} />
+    <Segments label="Kind" options={kinds} bind:value={find.kind} />
+  </div>
+  <div class="about">
+    {#if by}<span></span>
+    {:else}
+      <SeenPicker
+        seen={library.notes.choices}
+        left={library.shown.length}
+        away={library.hidden}
+        onchange={(next) =>
+          library
+            .choose({ ...next, hidden: tidy(next.hidden) })
+            .catch(() => toast("Your choice could not be saved. Try again."))}
       />
     {/if}
-    <Select
-      label="Order"
-      options={[
-        { value: "newest", label: "Newest first" },
-        { value: "name", label: "By name" },
-      ]}
-      bind:value={
-        () => find.order, (value) => (library.find.order = value === "name" ? "name" : "newest")
-      }
-    />
+    <Choice aria-label="Order" quiet options={orders} bind:value={find.order} />
   </div>
+{/if}
 
-  <p class="quiet" role="status">
-    {#if !library.ready || (library.loading && !library.shown.length)}Opening the library…
-    {:else if found.length !== ofKind.length}{found.length} of {ofKind.length} found.
-    {:else if ofKind.length}{ofKind.length} in all.{/if}
-    {#if library.hidden}
-      {library.hidden === 1 ? "One more thing is" : `${library.hidden} more things are`} in the library
-      and hidden by what you chose to see.
+{#if opening}<p class="none" role="status">Opening the library…</p>
+{:else if found.length}<Wall {library} entries={found} />
+{:else if !by || name}
+  <p class="none" role="status">
+    {here.length ? "Nothing matches." : library.problem ? "" : "Nothing here yet. Yours could be the first."}
+    {#if library.hidden && !by}
+      {library.hidden === 1 ? "One more thing is" : `${library.hidden} more are`} hidden by what you chose
+      to see.
     {/if}
   </p>
-
-  {#if library.ready && !library.loading && !library.problem && !ofKind.length}
-    <p>No {names[find.kind]} here yet. Yours could be the first.</p>
-  {:else}
-    <Entries
-      {library}
-      kind={find.kind}
-      entries={found}
-      label={{ character: "Characters", scene: "Scenes", lorebook: "Lorebooks" }[find.kind]}
-    />
-  {/if}
-</div>
-
-{#if choosing}<ChoicesDialog {library} onclose={() => (choosing = false)} />{/if}
+{/if}
 
 <style>
-  .page {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    max-width: 1080px;
-  }
   .top,
-  .buttons,
-  .find {
+  .pen,
+  .buttons {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 10px 18px;
   }
   .top {
     justify-content: space-between;
   }
   .buttons {
-    gap: 8px;
+    gap: 10px;
   }
-  .find {
-    align-items: end;
+  .pen {
+    flex-wrap: nowrap;
+    margin-top: 14px;
   }
-  .search {
-    flex: 1 1 240px;
+  h1 {
+    overflow-wrap: anywhere;
   }
-  .quiet {
-    margin: 0;
+  .seal {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 76px;
+    height: 88px;
+    border: 3px solid var(--voice);
+    border-radius: 60px 60px 4px 4px;
+    color: var(--voice);
+    font: 700 44px/1 var(--head);
+  }
+  .mut {
     color: var(--mut);
-    font-size: 14px;
+    font-size: 15px;
+  }
+  .notice {
+    max-width: 760px;
+    margin-top: 16px;
+    overflow-wrap: anywhere;
   }
   ul {
     margin: 0;
     padding: 0;
     list-style: none;
-    overflow-wrap: anywhere;
+  }
+  .find {
+    display: grid;
+    grid-template-columns: minmax(200px, 420px) auto;
+    justify-content: start;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .about {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 6px 0 16px;
+  }
+  .none {
+    padding: 50px 0;
+    color: var(--mut);
+    text-align: center;
+  }
+  @media (max-width: 640px) {
+    .find {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .seal {
+      width: 60px;
+      height: 70px;
+      font-size: 34px;
+    }
   }
 </style>

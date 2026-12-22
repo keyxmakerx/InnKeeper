@@ -12,29 +12,17 @@ export const kindNames: Record<LibraryKind, string> = {
   lorebook: "Lorebook",
 };
 
-export const levelNames: Record<LibraryLevel, string> = { sfw: "SFW", nsfw: "NSFW", edge: "Edge" };
-
-export const levelsAbout: Record<LibraryLevel, string> = {
-  sfw: "Fine for anyone. No sexual content.",
-  nsfw: "For adults, with sexual content or strong language.",
-  edge: "What most readers of NSFW would not want to come across. Needs at least one theme.",
-};
-
-export const levels = ["sfw", "nsfw", "edge"] as const;
-
+const order: readonly LibraryLevel[] = ["sfw", "nsfw", "edge"];
 export const isAbove = (level: LibraryLevel, most: LibraryLevel) =>
-  levels.indexOf(level) > levels.indexOf(most);
+  order.indexOf(level) > order.indexOf(most);
 
 export const reasons: Record<ReportReason, { label: string; about: string }> = {
-  minors: { label: "Someone under 18", about: "Sexual content that involves a minor." },
-  wrong_level: { label: "Marked wrongly", about: "It belongs at a higher level, or a theme is missing." },
-  private_person: {
-    label: "A real person",
-    about: "It shows someone's private details, or what they look like.",
-  },
-  copied: { label: "Somebody else's work", about: "It was published without the maker's leave." },
-  illegal: { label: "Against the law", about: "Anything else that is illegal." },
-  other: { label: "Something else", about: "None of these fits." },
+  minors: { label: "Someone under 18", about: "Sexual content with anyone under 18." },
+  wrong_level: { label: "Marked wrongly", about: "It belongs at a higher level, or a theme is not named." },
+  private_person: { label: "A real person", about: "Their private details, or their likeness." },
+  copied: { label: "Someone else’s work", about: "Published by somebody who did not make it." },
+  illegal: { label: "Against the law", about: "Something else that may not be shared at all." },
+  other: { label: "Something else", about: "None of these." },
 };
 
 const problems: Partial<Record<LibraryProblem, string>> = {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { differences, partsOf, withoutAdultAge } from "./lines";
+import { differences, partsOf, peopleOf } from "./lines";
 import { full, piece } from "./testing";
 
 /** Every value in it, with a function that puts another in its place. */
@@ -32,6 +32,23 @@ test("what only the narrator knows is marked as a secret", () => {
   expect(secrets).toContain("Keep it calm");
   expect(secrets).not.toContain("Wren wears a green coat");
   expect(parts.find(({ title }) => title === "The flood")?.secret).toBe(true);
+});
+
+test("what only a character knows is a secret in a scene, not on its own page", () => {
+  const secretOf = (story: ReturnType<typeof full>) =>
+    partsOf(story)
+      .flatMap(({ lines }) => lines)
+      .find(({ text }) => text === "Fears the sea")?.secret;
+  const wren = () => {
+    const one = piece(1, "Wren");
+    Object.assign(one.sections[1]!, { text: "Fears the sea", reader: "character" });
+    return one;
+  };
+  const scene = full();
+  if (scene.body === "lorebook" || !("scene" in scene.body)) throw new Error("no scene");
+  scene.body.scene.cast[0]!.piece = wren();
+  expect(secretOf(scene)).toBe(true);
+  expect(secretOf({ body: { character: wren() }, kinds: [], books: [] })).toBe(false);
 });
 
 test("an update shows what is new, different and gone", () => {
@@ -68,15 +85,11 @@ test("another picture in the same place is a change", () => {
   expect(found).toMatchObject([{ part: "Wren", label: "Portrait", picture: true }]);
 });
 
-test("everyone without an adult age is named", () => {
+test("everyone who needs an adult age is asked about", () => {
   const story = full();
-  if (typeof story.body === "string" || !("scene" in story.body)) throw new Error("a scene");
-  const [wren] = story.body.scene.cast;
-  expect(withoutAdultAge(story)).toEqual([]);
-  wren!.piece.age = null;
-  story.books[0]!.pieces[0]!.age = 17;
-  expect(withoutAdultAge(story)).toEqual(["Wren", "The flood"]);
-  // A thing that nobody speaks for needs none.
+  const names = () => peopleOf(story).map(({ name }) => name);
+  // Whatever its kind says, one that has an age has to be an adult.
+  expect(names()).toEqual(["Wren", "The flood"]);
   story.books[0]!.pieces[0]!.age = null;
-  expect(withoutAdultAge(story)).toEqual(["Wren"]);
+  expect(names()).toEqual(["Wren"]);
 });

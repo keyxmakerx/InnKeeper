@@ -3,7 +3,6 @@
   import type { LibraryPage } from "../shell/address";
   import type { Inside } from "../shell/screens";
   import Browse from "./Browse.svelte";
-  import CreatorPage from "./CreatorPage.svelte";
   import ItemPage from "./ItemPage.svelte";
   import { Library } from "./library.svelte";
   import PublishPage from "./PublishPage.svelte";
@@ -27,7 +26,8 @@
 {:else if page.at === "yours"}<Yours {library} />
 {:else if page.at === "item"}
   {#key page.id}<ItemPage {library} id={page.id} />{/key}
-{:else if page.at === "creator"}<CreatorPage {library} id={page.id} />
+{:else if page.at === "creator"}
+  {#key page.id}<Browse {library} by={page.id} />{/key}
 {:else}
   {#key page.id}<PublishPage {library} email={account.email} update={page.id} />{/key}
 {/if}

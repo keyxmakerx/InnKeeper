@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Data } from "../data";
 import { partsOf } from "./lines";
-import { findPrivate, Passages } from "./private";
+import { findPrivate, Passages, readMine, withPlayer } from "./private";
 import { piece } from "./testing";
 
 const story = (text: string) => {
@@ -22,7 +22,7 @@ const store = (personas: string[], messages: object[]) =>
   }) as unknown as Pick<Data, "list">;
 
 const look = async (text: string, personas: string[] = [], messages: object[] = []) =>
-  (await findPrivate(store(personas, messages), "sam.fenwick@inn.example", story(text))).map(
+  (await findPrivate(await readMine(store(personas, messages)), "sam.fenwick@inn.example", story(text))).map(
     ({ what, words, at }) => [what, words, at],
   );
 
@@ -66,6 +66,10 @@ test("the opening of a chat is what gets published, and is not pointed out", asy
   const text = "Come in from the cold and sit by the fire with us.";
   expect(await look(text, [], [{ text, opening: "o" }])).toEqual([]);
   expect(await look(text, [], [{ text }])).toHaveLength(1);
+});
+
+test("a name gives way to whoever plays, and other words stay", () => {
+  expect(withPlayer("Robin saw robin's robins.", "Robin")).toBe("{{user}} saw {{user}}'s robins.");
 });
 
 test("a text and a chat that repeat themselves take no time", () => {

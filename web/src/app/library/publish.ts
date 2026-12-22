@@ -16,7 +16,9 @@ import { redraw } from "../characters/pictures.svelte";
 import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
+import { piecesOf } from "./lines";
 import type { Link, Source } from "./notes";
+import { withPlayer } from "./private";
 
 /** Something of the user's own that could be published. */
 export type Own =
@@ -103,6 +105,17 @@ export interface Draft {
 export const frontOf = ({ body, books }: PublicStory) =>
   body === "lorebook" ? books[0]! : "character" in body ? body.character : body.scene;
 
+/** The texts that an AI or a reader gets as prose. Titles and trigger words stay. */
+const PROSE = new Set(["summary", "text", "examples", "instructions", "description", "point", "fact"]);
+
+function replaceNames(at: object, names: readonly string[]): void {
+  for (const [key, value] of Object.entries(at)) {
+    if (typeof value === "string" && PROSE.has(key)) {
+      (at as Record<string, unknown>)[key] = names.reduce(withPlayer, value);
+    } else if (typeof value === "object" && value) replaceNames(value, names);
+  }
+}
+
 /** The readable copy, before anything is sent. Throws an `EngineError`. */
 export function draft(
   own: Own,
@@ -124,7 +137,10 @@ export function draft(
           : { story: [own.content, cast] };
   const made = prepareItem(what, books, all.kinds, all.characters, numbers);
   const { story } = made;
-  Object.assign(frontOf(story), words);
+  const { ages = {}, without = [], ...front } = words;
+  Object.assign(frontOf(story), front);
+  for (const piece of piecesOf(story)) piece.age = ages[piece.number] ?? piece.age;
+  if (without.length) replaceNames(story, without);
   const sections = [
     ...(own.kind === "scene" || own.kind === "story" ? own.content.sections : []),
     ...(own.kind === "character" ? own.content.sections : []),

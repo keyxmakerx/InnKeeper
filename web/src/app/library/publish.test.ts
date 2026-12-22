@@ -147,6 +147,17 @@ test("another try uses the pictures that are there, and giving up takes them bac
   expect(calls.discardPicture).toHaveBeenCalledTimes(1);
 });
 
+test("ages and names are changed in the readable copy only", () => {
+  const piece = { ...wren(), summary: "Waits for Robin.", name: "Robin's friend" };
+  const all = holdings({ characters: [piece] });
+  const { story } = draft({ kind: "character", content: piece }, all, [], {
+    ages: { 1: 34 },
+    without: ["Robin"],
+  });
+  expect(frontOf(story)).toMatchObject({ name: "Robin's friend", summary: "Waits for {{user}}.", age: 34 });
+  expect(piece).toMatchObject({ age: null, summary: "Waits for Robin." });
+});
+
 test("someone else's hand in it is noticed", () => {
   const piece = { ...wren(), creator: "Ada Fen" };
   expect(makersOf({ kind: "character", content: piece }, holdings(), [])).toEqual(["Ada Fen"]);

@@ -9,15 +9,26 @@
     whole?: boolean;
     /** What would spoil the story, for someone who wants to play it. */
     spoilers?: boolean;
+    /** Without its heading, for a single part under a heading of its own. */
+    plain?: boolean;
+    /** Of the headings of the fields. */
+    level?: 2 | 3 | 4;
     picture: (number: number) => string | undefined;
     /** Called for a picture that comes on the page. */
     want?: (number: number) => void;
   };
-  let { parts, whole = false, spoilers = false, picture, want = () => {} }: Props = $props();
+  let {
+    parts,
+    whole = false,
+    spoilers = false,
+    plain = false,
+    level = plain ? 3 : 4,
+    picture,
+    want = () => {},
+  }: Props = $props();
 
-  // What it is about, and one part that someone opened.
   let opened = $state<string[]>([]);
-  const isOpen = (part: Part, at: number) => whole || at === 0 || opened.includes(part.key);
+  const isOpen = (part: Part) => whole || plain || opened.includes(part.key);
   const turn = (key: string) =>
     (opened = opened.includes(key) ? opened.filter((one) => one !== key) : [...opened, key]);
 
@@ -38,7 +49,7 @@
     </figure>
   {:else}
     <div class="line">
-      <h4><Shown text={label} /></h4>
+      <svelte:element this={`h${level}`} class="label"><Shown text={label} /></svelte:element>
       {#if reader}<p class="quiet">{reader}</p>{/if}
       <p class="text"><Shown {text} /></p>
     </div>
@@ -57,20 +68,20 @@
 {/snippet}
 
 {#each shown as part, at (part.key)}
-  <section aria-labelledby="{id}-{at}">
-    <h3 id="{id}-{at}">
-      {#if whole || at === 0}
+  <section class={{ plain }} aria-labelledby={plain ? undefined : `${id}-${at}`}>
+    {#if !plain}<h3 id="{id}-{at}">
+      {#if whole}
         <span class="title"><Shown text={part.title} /></span>
         <span class="what"><Shown text={part.what} /></span>
       {:else}
-        <button type="button" aria-expanded={isOpen(part, at)} onclick={() => turn(part.key)}>
+        <button type="button" aria-expanded={isOpen(part)} onclick={() => turn(part.key)}>
           <span class="title"><Shown text={part.title} /></span>
           <span class="what"><Shown text={part.what} /></span>
-          <Icon name={isOpen(part, at) ? "up" : "down"} />
+          <Icon name={isOpen(part) ? "up" : "down"} />
         </button>
       {/if}
-    </h3>
-    {#if isOpen(part, at)}<div class="in">{@render inside(part)}</div>{/if}
+    </h3>{/if}
+    {#if isOpen(part)}<div class="in">{@render inside(part)}</div>{/if}
   </section>
 {/each}
 
@@ -80,6 +91,9 @@
     /* A big lorebook has a thousand of these. */
     content-visibility: auto;
     contain-intrinsic-size: auto 60px;
+  }
+  .plain {
+    border: none;
   }
   h3 {
     display: flex;
@@ -110,7 +124,8 @@
   .what {
     flex: 1;
     color: var(--mut);
-    font: 500 14px/1.3 var(--body, inherit);
+    font-family: "Hanken Grotesk", sans-serif;
+    font-size: 14px;
   }
   .in {
     display: grid;
@@ -118,9 +133,12 @@
     gap: 16px;
     padding-bottom: 20px;
   }
-  h4 {
+  .label {
     margin: 0;
+    font-family: inherit;
     font-size: 16px;
+    font-weight: 700;
+    line-height: 1.4;
     overflow-wrap: anywhere;
   }
   .quiet,

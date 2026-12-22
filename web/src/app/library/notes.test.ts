@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import type { Data, Draft, Item } from "../data";
 import { dropLink, type Link, readNotes, saveChoices, saveLink, saveTaken } from "./notes";
 
+const NONE = { given: {}, used: 0 };
+
 /** A store that only remembers. */
 function memory(...start: unknown[]) {
   const all = new Map<string, Item>();
@@ -55,8 +57,8 @@ test("one link and one copy are kept for each item", async () => {
   await saveLink(records, link("a"));
   await saveLink(records, { ...link("a"), books: ["book"] });
   await saveLink(records, link("b"));
-  await saveTaken(records, { item: "a", revision: 1, passed: 1, record: "old" });
-  await saveTaken(records, { item: "a", revision: 2, passed: 2, record: "new" });
+  await saveTaken(records, { item: "a", revision: 1, passed: 1, record: "old", numbers: NONE });
+  await saveTaken(records, { item: "a", revision: 2, passed: 2, record: "new", numbers: NONE });
   const notes = await readNotes(records);
   expect(notes.links.map(({ item, books }) => [item, books])).toEqual([
     ["a", ["book"]],

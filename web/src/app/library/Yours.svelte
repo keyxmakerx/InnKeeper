@@ -4,6 +4,7 @@
   import type { Creator } from "../../protocol/Creator";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
+  import { levelNames } from "../../ui/library";
   import Notice from "../../ui/Notice.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
   import Shown from "../characters/Shown.svelte";
@@ -11,7 +12,7 @@
   import type { Library } from "./library.svelte";
   import { dropLink } from "./notes";
   import PenNames from "./PenNames.svelte";
-  import { dayOf, isAbove, kindNames, levelNames, reasons } from "./words";
+  import { dayOf, isAbove, kindNames, reasons } from "./words";
 
   let { library }: { library: Library } = $props();
 

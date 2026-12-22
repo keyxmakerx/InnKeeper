@@ -1,17 +1,10 @@
 import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { LibraryKind } from "../../protocol/LibraryKind";
-import type { LibraryLevel } from "../../protocol/LibraryLevel";
+import type { Seen } from "../../ui/library";
 import type { LibraryApi } from "./api";
 
-/** What the reader wants to see. Everyone starts with neither level turned on. */
-export interface Choices {
-  nsfw: boolean;
-  edge: boolean;
-  /** Themes that also hide items with the same word as a tag. */
-  hidden: string[];
-}
-
-export const START: Choices = { nsfw: false, edge: false, hidden: [] };
+/** Everyone starts with neither level turned on. */
+export const START: Seen = { nsfw: false, edge: false, hidden: [] };
 
 type Known = ReadonlyMap<string, CatalogueEntry>;
 
@@ -44,26 +37,17 @@ export async function follow(api: Pick<LibraryApi, "catalogue">, known: Catalogu
   }
 }
 
-/** Whether the reader's choices show an entry. Ask before anything about it
-    reaches the page, its picture and its words in suggestions included. */
-export function shows({ nsfw, edge, hidden }: Choices, { level, themes, tags }: CatalogueEntry): boolean {
-  const levels: Record<LibraryLevel, boolean> = { sfw: true, nsfw, edge };
-  // A level that this version does not know is not turned on either.
-  return levels[level] === true && !hidden.some((one) => themes.includes(one) || tags.includes(one));
-}
-
 export interface Search {
-  kind: LibraryKind;
+  kind: LibraryKind | "all";
   words: string;
-  tag: string;
   order: "newest" | "name";
 }
 
 /** Searches what is shown already. Newest first, unless by name. */
-export function search(shown: readonly CatalogueEntry[], { kind, words, tag, order }: Search): CatalogueEntry[] {
+export function search(shown: readonly CatalogueEntry[], { kind, words, order }: Search): CatalogueEntry[] {
   const wanted = words.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const found = shown.filter((entry) => {
-    if (entry.kind !== kind || (tag && !entry.tags.includes(tag))) return false;
+    if (kind !== "all" && entry.kind !== kind) return false;
     const { name, summary, tags, themes, creator } = entry;
     const all = [name, summary, creator.name, ...tags, ...themes].join("\n").toLocaleLowerCase();
     return wanted.every((word) => all.includes(word));

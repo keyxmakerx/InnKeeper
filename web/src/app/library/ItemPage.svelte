@@ -2,18 +2,24 @@
   import { tick } from "svelte";
   import type { LibraryItem } from "../../protocol/LibraryItem";
   import Button from "../../ui/Button.svelte";
+  import CharacterCard from "../../ui/CharacterCard.svelte";
+  import Dialog from "../../ui/Dialog.svelte";
+  import Fold from "../../ui/Fold.svelte";
+  import Icon from "../../ui/Icon.svelte";
+  import { levelNames } from "../../ui/library";
   import Notice from "../../ui/Notice.svelte";
-  import Portrait from "../../ui/Portrait.svelte";
-  import Switch from "../../ui/Switch.svelte";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
   import { type Copy, copyItem, NotCopied } from "./copy";
+  import Differences from "./Differences.svelte";
+  import { Own } from "./holdings.svelte";
   import type { Library } from "./library.svelte";
-  import { partsOf } from "./lines";
+  import { type Difference, differences, type Part, partsOf, piecesOf } from "./lines";
+  import { booksOf, draft, find } from "./publish";
   import ReportDialog from "./ReportDialog.svelte";
   import StoryView from "./StoryView.svelte";
-  import { dayOf, kindNames, levelNames } from "./words";
+  import { dayOf, kindNames } from "./words";
 
   let { library, id }: { library: Library; id: string } = $props();
 
@@ -21,7 +27,7 @@
   let failed = $state("");
   /** The reader pressed once more, to see something that their choices hide. */
   let anyway = $state(false);
-  let spoilers = $state(false);
+  let spoiled = $state(false);
   let reporting = $state(false);
 
   const known = $derived(library.entry(id));
@@ -46,17 +52,47 @@
     );
     return () => (left = true);
   });
+  $effect(() => {
+    if (entry && !gated) library.want(entry.picture);
+  });
+
+  // What is in it
 
   const parts = $derived(item && !gated ? partsOf(item.story) : []);
-  const hasSecrets = $derived(parts.some(({ secret, lines }) => secret || lines.some((one) => one.secret)));
-  const isMine = $derived(library.notes.links.some((link) => link.item === id));
+  /** What the top of the page already says. */
+  const SAID = ["In one line", "Tags", "Portrait", "Picture"];
+  const front = $derived(
+    parts
+      .filter(({ group }) => group === "front")
+      .map((part) => ({ ...part, lines: part.lines.filter(({ key }) => !SAID.includes(key)) })),
+  );
+  const cast = $derived(parts.filter(({ group, secret }) => group === "cast" && (spoiled || !secret)));
+  const books = $derived(parts.filter(({ group }) => group === "book"));
+  const loreOf = (book: Part) =>
+    parts.filter((one) => one.group === "lore" && one.book === book.book && (spoiled || !one.secret));
+  const pieces = $derived(new Map(item ? piecesOf(item.story).map((one) => [`piece ${one.number}`, one]) : []));
+  const secrets = $derived(
+    parts.reduce((sum, part) => sum + (part.secret ? 1 : part.lines.filter((one) => one.secret).length), 0),
+  );
+  const picture = (number: number) => library.picture(item?.pictures[number]);
+  const want = (number: number) => library.want(item?.pictures[number]);
+  $effect(() => {
+    for (const { key } of cast) {
+      const portrait = pieces.get(key)?.picture;
+      if (typeof portrait === "number") want(portrait);
+    }
+  });
+  let met = $state.raw<Part>();
+  let meeting = $state(false);
 
   // Copying
 
+  const isMine = $derived(library.notes.links.some((link) => link.item === id));
   const taken = $derived(library.notes.taken.find((one) => one.item === id));
-  const isUpdate = $derived(taken !== undefined && item !== undefined && item.entry.revision > taken.revision);
+  const isOld = $derived(taken !== undefined && item !== undefined && item.entry.revision > taken.revision);
+  const newest = $derived(item?.revisions.at(-1));
   const news = $derived(
-    item?.revisions.filter(({ number, note }) => number > (taken?.revision ?? 0) && note) ?? [],
+    item?.revisions.filter(({ number, note }) => number > (taken?.revision ?? 0) && note).toReversed() ?? [],
   );
   let busy = $state(false);
   let copied = $state.raw<Copy & { update: boolean }>();
@@ -69,9 +105,11 @@
     const update = taken !== undefined;
     try {
       copied = { ...(await copyItem(library.api, library.data, item)), update };
+      asking = false;
       await tick();
       done?.focus();
     } catch (error) {
+      asking = false;
       failed =
         error instanceof NotCopied
           ? "Something in it breaks the rules of this app, so nothing was copied."
@@ -80,191 +118,426 @@
       busy = false;
     }
   }
+
+  let asking = $state(false);
+  /** Undefined while it is being found out, and null if it cannot be. */
+  let changes = $state.raw<Difference[] | null>();
+  let hiddenToo = $state(false);
+  const secretChanges = $derived(changes?.filter(({ secret }) => secret).length ?? 0);
+
+  /** The user's copy as it is now, beside the newest version. */
+  async function whatIsNew() {
+    asking = true;
+    hiddenToo = false;
+    changes = undefined;
+    if (!item || !taken) return;
+    const own = new Own(library.data);
+    try {
+      await own.open();
+      const source = find({ kind: item.entry.kind, id: taken.record }, own.all);
+      if (!source) throw new Error("gone");
+      const ticked = booksOf(source, own.all).map(({ book }) => book.id);
+      const { story } = draft(source, own.all, ticked, {}, taken.numbers);
+      // A copy has pictures with ids of its own, so only their places compare.
+      changes = differences(
+        { parts: partsOf(story), pictures: [] },
+        { parts: partsOf(item.story), pictures: [] },
+      ).filter(({ setting }) => !setting);
+    } catch {
+      changes = null;
+    } finally {
+      own.close();
+    }
+  }
+
+  async function notNow() {
+    asking = false;
+    if (taken && entry) await library.pass(taken, entry.revision);
+  }
 </script>
 
-<div class="page">
-  <div><Button small icon="back" href={address.library}>Library</Button></div>
-
-  {#if !entry}
+{#if !entry}
+  <div class="plainly">
+    <div><Button small icon="back" href={address.library}>Library</Button></div>
     <h1>{gone ? "No longer here" : "Library"}</h1>
     {#if gone}
       <p>Whoever made it has withdrawn it, or it was taken down. Copies that people have stay theirs.</p>
     {:else if library.problem}
       <Notice look="problem">{library.problem}</Notice>
     {:else}<p role="status">Opening…</p>{/if}
-  {:else if gated}
-    <h1>Hidden by what you chose to see</h1>
+  </div>
+{:else if gated}
+  <div class="gate">
+    <h1><Shown text={entry.name} /></h1>
     <p>
-      This is marked {levelNames[entry.level]}{#if entry.themes.length}, with these themes:
-        <strong><Shown text={entry.themes.join(", ")} /></strong>{/if}.
+      You chose not to see things like this. It is marked <b>{levelNames[entry.level]}</b
+      >{#if entry.themes.length}, with these themes:{/if}
     </p>
-    <div class="buttons">
+    <ul class="tags">
+      {#each entry.themes as theme (theme)}<li><Shown text={theme} /></li>{/each}
+    </ul>
+    <div class="row">
       <Button look="main" href={address.library}>Back to the library</Button>
-      <Button onclick={() => (anyway = true)}>Open it anyway</Button>
+      <Button onclick={() => (anyway = true)}>Open it this once</Button>
     </div>
-  {:else}
-    <div class="front" {@attach () => library.want(entry.picture)}>
-      {#if entry.kind === "character"}
-        <Portrait name={entry.name} src={library.picture(entry.picture)} size="large" />
-      {:else if library.picture(entry.picture)}
-        <img src={library.picture(entry.picture)} alt="" />
+  </div>
+{:else}
+  <article>
+    <header class="darkroom">
+      {#if library.picture(entry.picture)}
+        <img src={library.picture(entry.picture)} alt="" class={entry.kind} />
       {/if}
-      <div class="about">
+      <div class="over">
+        <a class="back" href={address.library}><Icon name="back" size={18} />Library</a>
         <h1><Shown text={entry.name} /></h1>
-        <p class="quiet">
+        {#if entry.summary}<p class="line"><Shown text={entry.summary} /></p>{/if}
+        <p class="by">
           {kindNames[entry.kind]} by
           <a href={address.libraryCreator(entry.creator.id)}><Shown text={entry.creator.name} /></a>
         </p>
-        <p><strong class="level">{levelNames[entry.level]}</strong>
-          {#if entry.themes.length}<span>Themes: <Shown text={entry.themes.join(", ")} /></span>{/if}</p>
-        {#if entry.summary}<p><Shown text={entry.summary} /></p>{/if}
-        {#if entry.tags.length}<p class="quiet"><Shown text={entry.tags.join(", ")} /></p>{/if}
-      </div>
-    </div>
-
-    {#if isUpdate && !copied}
-      <Notice title="There is an update of your copy">
-        {#each news as { number, note } (number)}<p class="note"><Shown text={note} /></p>{/each}
-        <p class="note">
-          Taking it makes a second copy. Your first one stays as it is, with your changes and in your
-          stories.
-        </p>
-      </Notice>
-    {/if}
-    {#if copied}
-      <div bind:this={done} tabindex="-1" role="status">
-        <Notice title="It is in your collection">
-          <p class="note">
-            {copied.update
-              ? "The update stands beside your older copy, which you can keep or delete."
-              : "It is yours now, to play and to change."}
-            {#if copied.missing}
-              {copied.missing === 1 ? "One picture" : `${copied.missing} pictures`} could not be brought
-              along.
-            {/if}
-          </p>
-          <div class="buttons">
+        <div class="row">
+          {#if copied}
             {#if entry.kind === "scene" && screens.begin}
               <Button look="main" icon="play" href={address.begin(copied.record)}>Begin a story</Button>
             {/if}
+            <Button look={entry.kind === "scene" && screens.begin ? "plain" : "main"} href={address.collection}>
+              Open your collection
+            </Button>
+          {:else if isOld}
+            <Button look="main" onclick={whatIsNew}>See what is new</Button>
             <Button href={address.collection}>Open your collection</Button>
-          </div>
-        </Notice>
+          {:else if taken}
+            <Button look="main" href={address.collection}>Open your collection</Button>
+            <Button icon="copy" {busy} disabled={!item} onclick={copy}>Copy it once more</Button>
+          {:else}
+            <Button look="main" icon="copy" {busy} disabled={!item} onclick={copy}>Make it mine</Button>
+          {/if}
+          {#if isMine}
+            <Button icon="edit" href={address.libraryPublish(id)}>Publish a new version</Button>
+          {/if}
+        </div>
       </div>
-    {/if}
-    {#if failed}<Notice look="problem">{failed}</Notice>{/if}
+    </header>
 
-    <div class="buttons">
-      {#if !copied && (!taken || isUpdate)}
-        <Button look="main" icon="copy" {busy} disabled={!item} onclick={copy}>
-          {isUpdate ? "Take the update" : "Copy to your collection"}
-        </Button>
-        {#if isUpdate && taken && taken.passed < entry.revision}
-          <Button onclick={() => library.pass(taken, entry.revision)}>Not this one</Button>
+    <div class="cols">
+      <div class="main">
+        {#if copied}
+          <div bind:this={done} tabindex="-1" role="status">
+            <Notice title="It is in your collection">
+              {copied.update
+                ? "The new version stands beside your older copy. Your stories go on with the older one."
+                : "It is yours now, to play and to change."}
+              {#if copied.missing}
+                {copied.missing === 1 ? "One picture" : `${copied.missing} pictures`} could not be brought along.
+              {/if}
+            </Notice>
+          </div>
         {/if}
-      {:else if !copied}
-        <Button icon="copy" {busy} disabled={!item} onclick={copy}>Copy it once more</Button>
-      {/if}
-      {#if isMine}
-        <Button icon="edit" href={address.libraryPublish(id)}>Update it</Button>
-      {:else}
-        <Button icon="warning" onclick={() => (reporting = true)}>Report</Button>
-      {/if}
+        {#if failed}<Notice look="problem">{failed}</Notice>{/if}
+
+        {#if item}
+          <StoryView parts={front} plain level={2} spoilers={spoiled} {picture} {want} />
+          {#if cast.length}
+            <h2>Who you will meet</h2>
+            <ul class="cast">
+              {#each cast as part (part.key)}
+                {const piece = $derived(pieces.get(part.key))}
+                {const src = $derived(typeof piece?.picture === "number" ? picture(piece.picture) : undefined)}
+                <li>
+                  <CharacterCard
+                    name={part.title}
+                    line={piece?.summary ?? ""}
+                    accent={piece?.accent ?? "gray"}
+                    {...src && { src }}
+                    onclick={() => {
+                      met = part;
+                      meeting = true;
+                    }}
+                  />
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if books.length}
+            <h2>What comes with it</h2>
+            {#each books as book (book.key)}
+              {const lore = $derived(loreOf(book))}
+              <Fold title={book.title} count={lore.length}>
+                <StoryView parts={[book]} plain {picture} {want} />
+                <StoryView parts={lore} spoilers={spoiled} {picture} {want} />
+              </Fold>
+            {/each}
+          {/if}
+          {#if secrets}
+            <div class="spoiler">
+              <p>
+                <b>Kept from whoever plays.</b>
+                {secrets === 1 ? "One part" : `${secrets} parts`} that would spoil it for you{spoiled
+                  ? " now show in their places"
+                  : ""}.
+              </p>
+              <Button small icon={spoiled ? "hide" : "show"} onclick={() => (spoiled = !spoiled)}>
+                {spoiled ? "Hide them" : "Show anyway"}
+              </Button>
+            </div>
+          {/if}
+        {:else if !failed}<p role="status">Opening…</p>{/if}
+      </div>
+      <aside>
+        <dl>
+          <dt>Level</dt>
+          <dd>
+            <b>{levelNames[entry.level]}</b>{#if entry.themes.length}: <Shown text={entry.themes.join(", ")} />{/if}
+          </dd>
+          {#if entry.tags.length}
+            <dt>Tags</dt>
+            <dd>
+              <ul class="tags">{#each entry.tags as tag (tag)}<li><Shown text={tag} /></li>{/each}</ul>
+            </dd>
+          {/if}
+          {#if newest}
+            <dt>Newest version</dt>
+            <dd>
+              Version {newest.number}, {dayOf(newest.day)}
+              {#if newest.note}<p class="mut"><Shown text={newest.note} /></p>{/if}
+            </dd>
+          {/if}
+        </dl>
+        {#if !isMine}
+          <button class="report" type="button" onclick={() => (reporting = true)}>
+            <Icon name="banner" size={16} />Report this
+          </button>
+        {/if}
+      </aside>
     </div>
+  </article>
 
-    {#if item}
-      <section aria-labelledby="inside">
-        <h2 id="inside">What is in it</h2>
-        {#if hasSecrets}
-          <Switch
-            label="Show what would spoil it"
-            hint="Some of it is meant for the narrator only, and better left alone if you want to play it."
-            bind:checked={spoilers}
-          />
-        {/if}
-        <StoryView
-          {parts}
-          {spoilers}
-          picture={(number) => library.picture(item!.pictures[number])}
-          want={(number) => library.want(item!.pictures[number])}
-        />
-      </section>
-      <section aria-labelledby="versions">
-        <h2 id="versions">Versions</h2>
-        <ol>
-          {#each item.revisions.toReversed() as { number, note, day } (number)}
-            <li>
-              <span class="quiet">Version {number}, {dayOf(day)}</span>
-              {#if note}<br /><Shown text={note} />{/if}
-            </li>
-          {/each}
-        </ol>
-      </section>
-    {:else if !failed}<p role="status">Opening…</p>{/if}
-  {/if}
-</div>
-
-{#if reporting && entry}<ReportDialog {library} {entry} onclose={() => (reporting = false)} />{/if}
+  <Dialog bind:open={meeting} wide title={met?.title ?? ""}>
+    {#if met}<StoryView parts={[met]} plain spoilers={spoiled} {picture} {want} />{/if}
+    {#snippet actions()}<Button look="main" onclick={() => (meeting = false)}>Done</Button>{/snippet}
+  </Dialog>
+  <Dialog bind:open={asking} wide title="What is new in version {entry.revision}">
+    <p class="mut">
+      You get it as a second copy. The one you have stays as it is, with what you changed and in the
+      stories you are playing.
+    </p>
+    {#each news as { number, note } (number)}
+      <p class="said"><b>Version {number}</b> <Shown text={note} /></p>
+    {/each}
+    {#if changes === undefined}<p role="status">Comparing it with your copy…</p>
+    {:else if changes?.length}
+      <h3>Beside your copy as it is now</h3>
+      <Differences all={changes.filter(({ secret }) => hiddenToo || spoiled || !secret)} />
+      {#if secretChanges && !hiddenToo && !spoiled}
+        <div class="spoiler">
+          <p>{secretChanges === 1 ? "One more change" : `${secretChanges} more changes`} would spoil it.</p>
+          <Button small icon="show" onclick={() => (hiddenToo = true)}>Show anyway</Button>
+        </div>
+      {/if}
+    {:else if changes}<p>The texts are the same as in your copy. Pictures or settings may differ.</p>{/if}
+    {#snippet actions()}
+      <Button onclick={notNow}>Not this one</Button>
+      <Button look="main" icon="copy" {busy} onclick={copy}>Take the new version</Button>
+    {/snippet}
+  </Dialog>
+  {#if reporting}<ReportDialog {library} {entry} onclose={() => (reporting = false)} />{/if}
+{/if}
 
 <style>
-  .page {
+  .plainly {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-    max-width: 860px;
+    gap: 16px;
+    max-width: 760px;
   }
-  h1,
-  p {
-    margin: 0;
+  header {
+    position: relative;
+    display: grid;
+    min-height: 340px;
+    margin: -26px -30px 0;
+    overflow: hidden;
+    background: var(--wine);
+    color: var(--ink);
+  }
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  img.character {
+    inset: 24px 8% 0 auto;
+    width: 300px;
+    height: auto;
+    border-radius: 200px 200px 0 0;
+    object-position: 50% 0;
+  }
+  .over {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+    padding: 60px 30px 24px;
+    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 48%, #1a0a1000 80%);
     overflow-wrap: anywhere;
   }
-  .front {
+  .back {
+    position: absolute;
+    top: 12px;
+    left: 22px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .over h1 {
+    max-width: 620px;
+    font-size: 46px;
+    line-height: 1;
+  }
+  .line {
+    max-width: 480px;
+    font-size: 17px;
+  }
+  .by a {
+    font-weight: 600;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  header .row :global(.plain) {
+    border-color: #ffffff90;
+    background: #1a0a10b0;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 44px;
+    max-width: 1040px;
+    padding-top: 26px;
+  }
+  .main {
+    min-width: 0;
+  }
+  h2 {
+    margin: 32px 0 10px;
+  }
+  .cast {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 18px;
+    padding: 0;
+    list-style: none;
+  }
+  .spoiler {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 22px;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 18px;
+    padding: 12px 14px;
+    border: 1.5px dashed var(--edge);
+    border-radius: var(--r);
   }
-  .front img {
-    max-width: min(100%, 340px);
-    max-height: 240px;
-    border-radius: 6px;
-  }
-  .about {
-    display: grid;
-    flex: 1 1 260px;
-    gap: 8px;
-  }
-  .quiet {
+  dt {
+    margin-top: 18px;
     color: var(--mut);
     font-size: 14px;
   }
-  .level {
-    margin-right: 8px;
-    padding: 1px 9px;
-    border: 1px solid var(--edge);
-    border-radius: 5px;
-    font-size: 14px;
+  dt:first-child {
+    margin-top: 0;
   }
-  .buttons {
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .mut {
+    color: var(--mut);
+  }
+  .said {
+    margin: 10px 0;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+  .tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-  }
-  .note {
-    margin: 0 0 8px;
-  }
-  section {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    margin-top: 10px;
-  }
-  ol {
-    display: grid;
-    gap: 10px;
-    margin: 0;
+    gap: 6px;
+    margin: 4px 0 0;
     padding: 0;
     list-style: none;
+  }
+  .tags li {
+    padding: 5px 11px;
+    border-radius: var(--r);
+    background: var(--soft);
+    font-size: 14px;
+    font-weight: 600;
     overflow-wrap: anywhere;
+  }
+  .report {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    margin-top: 18px;
+    color: var(--mut);
+    font-size: 14px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .gate {
+    max-width: 520px;
+    margin: 10vh auto 0;
+    overflow-wrap: anywhere;
+  }
+  .gate h1 {
+    margin-bottom: 14px;
+  }
+  .gate .tags {
+    margin: 12px 0 20px;
+  }
+  @media (max-width: 640px) {
+    header {
+      min-height: 420px;
+      margin: -18px -16px 0;
+    }
+    .over {
+      padding: 170px 16px 18px;
+      background: linear-gradient(#1a0a1090, #1a0a1000 18%, #1a0a1000 30%, #1a0a10e8 62%);
+    }
+    img.scene,
+    img.lorebook {
+      height: 78%;
+    }
+    img.character {
+      inset: 0;
+      width: 100%;
+      border-radius: 0;
+    }
+    .back {
+      top: 4px;
+      left: 10px;
+    }
+    .over h1 {
+      font-size: 36px;
+    }
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 28px;
+    }
+    .cast {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
   }
 </style>

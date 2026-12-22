@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { showsEverything } from "../../engine";
+  import Differing from "../../ui/Differing.svelte";
   import Shown from "../characters/Shown.svelte";
   import type { Difference } from "./lines";
 
@@ -10,14 +12,16 @@
     <li>
       <h4><Shown text="{part}: {label}" /></h4>
       {#if picture}<p>Another picture.</p>
-      {:else}
-        {#if before !== undefined}
-          <p class="before"><span>{now === undefined ? "Goes" : "Was"}</span> <Shown text={before} /></p>
+      {:else if before !== undefined && now !== undefined}
+        <!-- Anything that nobody can see is named. -->
+        {#if showsEverything(before) && showsEverything(now)}
+          <p><Differing {before} {now} /></p>
+        {:else}
+          <p class="before"><span>Was</span> <Shown text={before} /></p>
+          <p><span>Becomes</span> <Shown text={now} /></p>
         {/if}
-        {#if now !== undefined}
-          <p><span>{before === undefined ? "New" : "Becomes"}</span> <Shown text={now} /></p>
-        {/if}
-      {/if}
+      {:else if now !== undefined}<p><span>New</span> <Shown text={now} /></p>
+      {:else}<p class="before"><span>Gone</span> <Shown text={before ?? ""} /></p>{/if}
     </li>
   {/each}
 </ul>
@@ -45,7 +49,7 @@
   }
   span {
     display: inline-block;
-    min-width: 66px;
+    margin-right: 6px;
     font-weight: 700;
   }
 </style>
