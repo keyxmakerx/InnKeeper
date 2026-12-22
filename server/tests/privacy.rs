@@ -615,7 +615,7 @@ async fn real_admin_calls(inn: &Inn) {
     let mut admins = admins.as_array().unwrap().iter();
     let other = admins.find(|a| a["you"] == false).unwrap();
     post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
-    use_people(&mut desk).await;
+    use_people(inn, &mut desk).await;
     use_services(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
     post(&mut desk, "password/change", change).await;
@@ -680,12 +680,15 @@ async fn use_services(desk: &mut Browser) {
 
 /// Invites and users, with marks in the note and in the user's email. The
 /// link's secret must not reach the log either.
-async fn use_people(desk: &mut Browser) {
+async fn use_people(inn: &Inn, desk: &mut Browser) {
     let long = json!({ "note": MARK.repeat(4) });
     for (path, body) in [
         ("invites", long),
         ("invites", json!({ "note": [MARK] })),
         ("invites/cancel", json!({ "id": MARK })),
+        ("users/switch", json!({ "id": MARK, "off": MARK })),
+        ("users/remove", json!({ "id": MARK })),
+        ("users/remove-codes", json!({ "id": MARK })),
     ] {
         let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
         assert_eq!(status, 400, "{path}");
@@ -698,9 +701,24 @@ async fn use_people(desk: &mut Browser) {
     let cancel = json!({ "id": open[0]["id"], "note": MARK });
     let status = desk.post("/admin/api/invites/cancel", cancel).await.0;
     assert_eq!(status, 204);
+    sqlx::query("INSERT INTO authenticators SELECT id, x'00', 0 FROM users LIMIT 1")
+        .execute(&inn.db)
+        .await
+        .unwrap();
     let (status, users) = desk.get("/admin/api/users").await;
     assert_eq!(status, 200);
     assert!(users.to_string().contains(EMAIL_MARK));
+    let users = users.as_array().unwrap();
+    let id = &users.iter().find(|u| u["authenticator"] == true).unwrap()["id"];
+    for (path, body) in [
+        ("switch", json!({ "id": id, "off": true, "note": MARK })),
+        ("switch", json!({ "id": id, "off": false, "note": MARK })),
+        ("remove-codes", json!({ "id": id, "note": MARK })),
+        ("remove", json!({ "id": id, "note": MARK })),
+    ] {
+        let path = format!("/admin/api/users/{path}");
+        assert_eq!(desk.post(&path, body).await.0, 204, "{path}");
+    }
 }
 
 /// Joining with only a passkey.

@@ -261,13 +261,17 @@ pub(super) async fn stop(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Also what an admin does for someone who lost their authenticator.
-pub async fn turn_off(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
-    for sql in [
-        "DELETE FROM authenticators WHERE user_id = ?",
-        "DELETE FROM backup_codes WHERE user_id = ?",
-    ] {
-        sqlx::query(sql).bind(user).execute(&mut *db).await?;
-    }
-    Ok(())
+/// Also what an admin does for someone who lost their authenticator. Says whether
+/// there was one.
+pub async fn turn_off(db: &mut SqliteConnection, user: Uuid) -> Result<bool, ApiError> {
+    sqlx::query("DELETE FROM backup_codes WHERE user_id = ?")
+        .bind(user)
+        .execute(&mut *db)
+        .await?;
+    let gone = sqlx::query("DELETE FROM authenticators WHERE user_id = ?")
+        .bind(user)
+        .execute(db)
+        .await?
+        .rows_affected();
+    Ok(gone == 1)
 }

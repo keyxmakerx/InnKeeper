@@ -9,12 +9,13 @@ use uuid::Uuid;
 use super::{CurrentUser, now};
 use crate::{AppState, error::ApiError, input::Input};
 
-const KINDS: [NoticeKind; 5] = [
+const KINDS: [NoticeKind; 6] = [
     NoticeKind::PasswordReset,
     NoticeKind::EmailChanged,
     NoticeKind::StartedFresh,
     NoticeKind::AuthenticatorRemovedByAdmin,
     NoticeKind::WrongCodes,
+    NoticeKind::SwitchedOffByAdmin,
 ];
 
 const fn name(kind: NoticeKind) -> &'static str {
@@ -24,6 +25,7 @@ const fn name(kind: NoticeKind) -> &'static str {
         NoticeKind::StartedFresh => "started_fresh",
         NoticeKind::AuthenticatorRemovedByAdmin => "authenticator_removed_by_admin",
         NoticeKind::WrongCodes => "wrong_codes",
+        NoticeKind::SwitchedOffByAdmin => "switched_off_by_admin",
     }
 }
 

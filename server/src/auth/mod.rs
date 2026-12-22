@@ -21,7 +21,7 @@ pub mod notices;
 mod passkeys;
 mod password;
 mod reset;
-mod second;
+pub(crate) mod second;
 pub mod sessions;
 mod ticket;
 mod token;

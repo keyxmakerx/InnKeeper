@@ -109,6 +109,8 @@ pub enum NoticeKind {
     /// Someone had the password or a reset link, and gave wrong codes at least
     /// five times.
     WrongCodes,
+    /// An admin had switched the account off for a while.
+    SwitchedOffByAdmin,
 }
 
 /// The user has read their notices up to and including this one.
