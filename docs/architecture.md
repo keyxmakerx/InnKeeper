@@ -723,14 +723,20 @@ slower pace. The message box has a switch for it, and a message that begins with
 
 - Such a message, and the reply to it, are stored as **out of character**. The
   screen sets them apart and can hide them.
-- The narrator's model answers, as itself and not in a role. Without a narrator,
-  it is the model of whoever spoke last. The user can pick another voice, or ask
-  for no reply.
-- **Who reads it.** By default only the voice that answers, so a plan for a
-  twist stays between the user and the narrator. The user can choose everyone,
-  for something like "shorter replies please". The message box shows who will
-  read it. A reply is read only by the voice that wrote it until the user opens
-  it to others, because the narrator knows every secret.
+- **Its own voice answers**, which is nobody in the story: not a character and
+  not the narrator. The screen calls it "AI, out of character", without a
+  portrait. It never takes a turn and cannot be chosen to speak next. It has a
+  model of its own in the settings, which starts as the narrator's, or as the
+  roleplay's where there is no narrator. The user can also ask for no reply.
+- It is sent the whole story and every section an AI may read, as the narrator
+  is, and all other out-of-character messages.
+- **Who else reads it.** With a narrator, by default only the narrator, so that
+  what the user asks for has an effect and a plan for a twist stays from the
+  characters. Without one, by default everyone who plays, because otherwise
+  nothing would change. The user can choose everyone, one voice, or nobody else.
+  The message box shows who will read it. A reply follows the same default with
+  a narrator. Without one nobody else reads it, because it may hold a secret,
+  until the user opens it to others.
 - Every request that carries messages is built by one function that applies
   these readers: replies, memory, looking up old messages, "when it fits",
   "reached", the small director AI, descriptions of pictures and the assistant.
@@ -761,7 +767,8 @@ colours from a fixed set. It is never HTML.
 The model for a turn is the first one set of: this character in this roleplay,
 its group, the roleplay, the character's own default, the user's default. If it
 is not available, the next is used and the screen says so. The narrator has its
-own place in that order, like a character.
+own place in that order, like a character, and so has the voice that answers out
+of character.
 
 Settings follow the same order, one setting at a time, and then the user's
 settings for that model. They are temperature, top P, top K, min P, repetition,
