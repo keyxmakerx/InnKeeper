@@ -75,7 +75,7 @@ impl Area {
         point((self.left + self.right) / 2, (self.top + self.bottom) / 2)
     }
 
-    fn wider(self, by: i32) -> Self {
+    pub fn wider(self, by: i32) -> Self {
         Self {
             left: self.left - by,
             top: self.top - by,
@@ -89,7 +89,7 @@ impl Area {
         (self.left..=self.right).contains(&x) && (self.top..=self.bottom).contains(&y)
     }
 
-    fn meets(self, other: Self) -> bool {
+    pub fn meets(self, other: Self) -> bool {
         self.left < other.right
             && other.left < self.right
             && self.top < other.bottom

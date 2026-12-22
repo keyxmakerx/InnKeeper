@@ -92,6 +92,7 @@ const FIELDS: Record<string, string> = {
   spots: "Where places lie",
   within: "Places inside of others",
   left_off: "Taken off the map",
+  thought_of: "Places that you thought of",
   ways: "Ways",
   shapes: "Rooms and painted ground",
   things: "Things",
@@ -127,6 +128,8 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 /** What to call a record on the page. Never in the address or the page's title. */
 export function titleOf(collection: Collection, content: unknown): string {
   if (!isFields(content)) return THINGS[collection];
+  // Its name can tell of a place that nobody should know of yet.
+  if (collection === "map" && content.inside) return "A map inside a place";
   if (collection === "message") return `A message${text(content.name) && ` from ${text(content.name)}`}`;
   if (collection === "settings") {
     if (content.about === "ai") return "Your usual AI model";
@@ -164,6 +167,14 @@ export function nameOf({ path }: Clash, whole: unknown, names: Names): string {
   // A section's text goes by its title alone.
   if (parts.length > 1 && path.at(-1) === "text") parts.pop();
   return parts.filter(Boolean).join(": ") || "What it says";
+}
+
+/** What a clash on a map is about. No name and no value, because the user may have
+ * hidden that place from themselves. */
+export function nameOnMap({ path }: Clash): string {
+  const field = path.find((step) => typeof step === "string" && step !== "content");
+  if (field === "called") return "What places are called";
+  return typeof field === "string" ? fieldName(field) : "What is on it";
 }
 
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;

@@ -22,7 +22,7 @@ import type { MapWithin } from "./MapWithin";
  * Two devices can each make something that does not go together. That is never an
  * error: the engine takes a place that is on two maps to be on the one with the
  * lower id, a map that lies in itself to lie in nothing, and what is on a floor
- * that is gone to be on the first one.
+ * that is gone to be on another one that shows.
  */
 export type StoryMap = { 
 /**
@@ -83,4 +83,10 @@ brushes: Array<MapBrush>,
 /**
  * Only on the first map too, for the places of all of them.
  */
-called: Array<MapCalled>, };
+called: Array<MapCalled>, 
+/**
+ * Places without a piece that the user thought of and no message named then.
+ * Everything else on a map comes from the story, and goes when the story takes it
+ * back. Only on the first map too.
+ */
+thought_of: Array<MapPlace>, };

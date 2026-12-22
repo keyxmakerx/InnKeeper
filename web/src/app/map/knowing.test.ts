@@ -66,20 +66,28 @@ test("a place where only somebody else was stays hidden, also once it lies on a 
       id: crypto.randomUUID(),
       name: "",
       spots: [{ place: "loose:the crypt", at: [5, 5] }, { place: "loose:my tower", at: [9, 9] }],
+      thought_of: ["loose:my tower"],
     }),
   );
   const { known, all, here } = placesOf({ persona, branch, lore: [] });
   // The tower is the user's own idea.
-  const shown = withOwn(known, all, [map]);
+  const shown = withOwn(known, [map]);
   expect(names(shown)).toEqual(["loose:the inn", "loose:my tower"]);
   expect(JSON.stringify(shown)).not.toMatch(/crypt|cave/);
   expect(here).toBe("loose:the inn");
-  expect(names(withOwn(all, all, [map]))).toEqual([
+  expect(names(withOwn(all, [map]))).toEqual([
     "loose:the inn",
     "loose:the crypt",
     "loose:the cave",
     "loose:my tower",
   ]);
+  // It stays once somebody else goes there, and what was taken back goes, though both
+  // still lie on the map.
+  branch.push(message("Marta climbs.", "My tower", alone));
+  const later = placesOf({ persona, branch, lore: [] }).known;
+  expect(names(withOwn(later, [map]))).toEqual(["loose:the inn", "loose:my tower"]);
+  const rewound = placesOf({ persona, branch: branch.slice(0, 1), lore: [] });
+  expect(names(withOwn(rewound.all, [map]))).toEqual(["loose:the inn", "loose:my tower"]);
 });
 
 test("a hidden piece shows once somebody names it to the persona, and no sooner", () => {

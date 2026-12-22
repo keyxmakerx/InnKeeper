@@ -995,6 +995,9 @@ of a place is a map of its own, with rooms and floors.
   what somebody chose or drew. Where everything else lies is worked out from
   the story's seed each time (`inn-engine`, `map/`), so a map needs no AI, no
   wait, and looks the same on every device.
+- **Who knows a place** comes from the messages, so rewinding undoes it. Only the
+  places that the user thought of themselves have a list of their own on the
+  first map (`thought_of`), because no message names them.
 - **Changes** are steps, such as "put a room beside this one". Hands and the
   assistant use the same steps, and they are checked in one place. A step can
   name only what its user can see. All steps of one change are one Undo.

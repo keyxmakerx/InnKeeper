@@ -7,7 +7,7 @@
 //! A step can only name what the person who changes the map sees. Something hidden
 //! is not in the way of anything new either, because a gap would tell of it.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use inn_protocol::{
     MAP_LIMITS, MapBrush, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapMix,
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::ground::{Atlas, door_between};
+use super::ground::{Atlas, Ground, door_between};
 use super::paint::Cells;
 use super::room::{Aim, Area, Floor, New, built, exact, is_inside, point, walls_of};
 use crate::private_debug;
@@ -376,6 +376,8 @@ struct Desk {
     /// What can be seen, by place and by id.
     places: HashSet<MapPlace>,
     shown: HashSet<Uuid>,
+    /// What the story and the maps knew before, and whether the persona was there.
+    known: HashMap<MapPlace, bool>,
     /// Doors that came by themselves, with the two rooms.
     doors: Vec<(Uuid, MapPlace, MapPlace)>,
     /// Ways on this map as they were drawn.
@@ -398,6 +400,7 @@ impl Desk {
             map,
             places: HashSet::new(),
             shown: HashSet::new(),
+            known: seen.known.clone(),
             doors: Vec::new(),
             ways: Vec::new(),
         };
@@ -441,6 +444,7 @@ impl Desk {
             .map(|way| (way.from.clone(), way.to.clone(), way.points.clone()))
             .collect();
         if let (Some(ground), Some(map)) = (drawn, desk.maps.get_mut(&map)) {
+            settle_floors(map, ground);
             let new = ground.spots.iter();
             map.spots
                 .extend(new.filter(|spot| !settled.contains(&spot.place)).cloned());
@@ -875,6 +879,7 @@ impl Desk {
             map.within.retain(|one| one.place != *place);
             map.spots.retain(|one| one.place != *place);
         }
+        self.think_of(place)?;
         self.places.insert(place.clone());
         let spot = MapSpot {
             place: place.clone(),
@@ -883,6 +888,21 @@ impl Desk {
         };
         self.here()?.spots.push(spot);
         Ok(())
+    }
+
+    /// Remembers a new place as the user's own. Without this, whoever draws the map
+    /// could not tell it from one that a message named and that is hidden or gone now.
+    fn think_of(&mut self, place: &MapPlace) -> Done {
+        if matches!(place, MapPlace::Piece(_)) || self.known.contains_key(place) {
+            return Ok(());
+        }
+        let first = self.first;
+        let blank = || blank(first, "");
+        let map = self.maps.entry(first).or_insert_with(blank);
+        if !map.thought_of.contains(place) {
+            map.thought_of.push(place.clone());
+        }
+        checked(map)
     }
 
     /// The map on which a place lies, or the outer one of the places that it is in.
@@ -951,6 +971,13 @@ impl Desk {
             map.inside.iter_mut().for_each(swap);
             map.spots.iter_mut().for_each(|one| swap(&mut one.place));
             map.called.retain(|one| one.place != *place);
+            // A piece says by itself who knows it.
+            match now {
+                MapPlace::Loose(_) if !map.thought_of.contains(now) => {
+                    map.thought_of.iter_mut().for_each(swap);
+                }
+                _ => map.thought_of.retain(|one| one != place),
+            }
             for one in &mut map.within {
                 swap(&mut one.place);
                 swap(&mut one.inside);
@@ -1114,9 +1141,13 @@ impl Desk {
         let shown = self.shown.clone();
         let map = self.here()?;
         let floor_of = |shape: &MapShape| map.floor(shape.floor) == map.floor(floor);
+        let reach = stroke.area();
         // A stroke becomes a part of the topmost ground that it touches.
         let touched = map.shapes.iter().enumerate().rev().find_map(|(at, shape)| {
-            let ground = shown.contains(&shape.id) && floor_of(shape) && !built(shape.ground);
+            let ground = shown.contains(&shape.id)
+                && floor_of(shape)
+                && !built(shape.ground)
+                && reach.is_some_and(|reach| ground_box(shape).meets(reach));
             let cells = ground.then(|| Cells::of(shape))?;
             cells.touches(&stroke).then_some((at, cells))
         });
@@ -1166,9 +1197,14 @@ impl Desk {
             .map(|shape| map.floor(shape.floor) == floor)
             .collect();
         let mut on = on.into_iter();
+        let reach = stroke.area();
         map.shapes.retain_mut(|shape| {
             let kind = !built(shape.ground) && (paint.ground.is_some() || shape.ground.is_none());
             if !on.next().unwrap_or(false) || !kind || !shown.contains(&shape.id) {
+                return true;
+            }
+            // Far quicker than comparing every cell of the map.
+            if !reach.is_some_and(|reach| ground_box(shape).meets(reach)) {
                 return true;
             }
             let mut cells = Cells::of(shape);
@@ -1465,15 +1501,22 @@ impl Desk {
         Ok(())
     }
 
-    /// Gives a place without a piece another name.
+    /// Gives a place without a piece another name. One that the story named goes on
+    /// with that name, or it would come back as a second place.
     fn call(&mut self, place: &MapPlace, name: &str) -> Done {
         let now = MapPlace::loose(name);
         // The name of a piece is not the map's to change.
         if matches!(place, MapPlace::Piece(_)) || (now != *place && self.places.contains(&now)) {
             return Err(MapRefusal::Impossible);
         }
-        self.become_one(place, &now)?;
         let first = self.first;
+        let own = self.maps.get(&first);
+        let own = own.is_some_and(|map| map.thought_of.contains(place));
+        let been = self.known.get(place).is_some_and(|been| *been);
+        if now != *place && (!own || been) {
+            return Err(MapRefusal::Impossible);
+        }
+        self.become_one(place, &now)?;
         let blank = || blank(first, "");
         let called = &mut self.maps.entry(first).or_insert_with(blank).called;
         called.retain(|one| one.place != now);
@@ -1481,7 +1524,8 @@ impl Desk {
             place: now,
             name: name.to_owned().into(),
         });
-        Ok(())
+        // Only the map that is being changed is checked otherwise.
+        checked(&self.maps[&first])
     }
 
     fn look(&mut self, item: &MapItem, looks: &MapLooks) -> Done {
@@ -1628,11 +1672,14 @@ impl Desk {
 
     fn take_off_floor(&mut self, floor: Uuid) -> Done {
         let at = self.index(floor)?;
+        let shown = self.shown.clone();
         let map = self.here()?;
-        if map.floors.len() < 2 {
-            return Err(MapRefusal::Impossible);
-        }
-        let next = map.floors[if at == 0 { 1 } else { at - 1 }].id;
+        // Never onto one that does not show, or it would show from then on. Whoever
+        // changes the map sees "the only floor" then.
+        let shows = |floor: &&MapFloor| shown.contains(&floor.id);
+        let below = map.floors[..at].iter().rev().find(shows);
+        let next = below.or_else(|| map.floors[at + 1..].iter().find(shows));
+        let next = next.ok_or(MapRefusal::Impossible)?.id;
         let first = map.floors[0].id;
         let known: HashSet<Uuid> = map.floors.iter().map(|floor| floor.id).collect();
         let on = |id: Uuid| (if known.contains(&id) { id } else { first }) == floor;
@@ -1682,25 +1729,27 @@ impl Desk {
             theme,
             ..blank(id, name)
         };
+        let mut moved = Vec::new();
         for map in self.maps.values_mut() {
-            let (moved, stay) = map
-                .within
-                .drain(..)
-                .partition::<Vec<_>, _>(|one| one.inside == *place);
+            let within = map.within.drain(..);
+            let (inside, stay) = within.partition::<Vec<_>, _>(|one| one.inside == *place);
             map.within = stay;
-            for one in moved {
-                let floor = Floor {
-                    map: &inner,
-                    id: Uuid::nil(),
-                    without: &[],
-                };
-                let at = floor.find(New::Place, 460, 320, Aim::Anywhere);
-                inner.spots.push(MapSpot {
-                    place: one.place,
-                    at,
-                    floor: Uuid::nil(),
-                });
-            }
+            moved.extend(inside);
+        }
+        // A gap would tell of the hidden ones, so they come after all others.
+        moved.sort_by_key(|one| !self.places.contains(&one.place));
+        for one in moved {
+            let floor = Floor {
+                map: &inner,
+                id: Uuid::nil(),
+                without: &[],
+            };
+            let at = floor.find(New::Place, 460, 320, Aim::Anywhere);
+            inner.spots.push(MapSpot {
+                place: one.place,
+                at,
+                floor: Uuid::nil(),
+            });
         }
         checked(&inner)?;
         self.maps.insert(id, inner);
@@ -1720,6 +1769,7 @@ impl Desk {
             map.within.retain(|one| one.place != *place);
             map.left_off.retain(|one| one != place);
         }
+        self.think_of(place)?;
         self.places.insert(place.clone());
         let here = self.here()?;
         here.inside = Some(place.clone());
@@ -1746,6 +1796,40 @@ impl Desk {
     }
 }
 
+/// What shows on another floor than the one it names, because that one is gone, lies
+/// there from the next change on. That floor can be new.
+fn settle_floors(map: &mut StoryMap, seen: &Ground) {
+    if !map.floors.is_empty() {
+        let there: HashSet<Uuid> = map.floors.iter().map(|floor| floor.id).collect();
+        let new = seen.floors.iter();
+        map.floors
+            .extend(new.filter(|floor| !there.contains(&floor.id)).cloned());
+    }
+    let spots = seen.spots.iter();
+    let spots: HashMap<&MapPlace, Uuid> = spots.map(|one| (&one.place, one.floor)).collect();
+    for one in &mut map.spots {
+        one.floor = spots.get(&one.place).copied().unwrap_or(one.floor);
+    }
+    let shapes = seen.shapes.iter().map(|one| (one.id, one.floor));
+    let things = seen.things.iter().map(|one| (one.id, one.floor));
+    let sown = seen.sown.iter().map(|one| (one.id, one.floor));
+    let markers = seen.markers.iter().map(|one| (one.id, one.floor));
+    let floors: HashMap<Uuid, Uuid> = shapes.chain(things).chain(sown).chain(markers).collect();
+    let settle = |id: Uuid, floor: &mut Uuid| *floor = floors.get(&id).copied().unwrap_or(*floor);
+    map.shapes
+        .iter_mut()
+        .for_each(|one| settle(one.id, &mut one.floor));
+    map.things
+        .iter_mut()
+        .for_each(|one| settle(one.id, &mut one.floor));
+    map.sown
+        .iter_mut()
+        .for_each(|one| settle(one.id, &mut one.floor));
+    map.markers
+        .iter_mut()
+        .for_each(|one| settle(one.id, &mut one.floor));
+}
+
 fn blank(id: Uuid, name: &str) -> StoryMap {
     StoryMap::new(id, name.to_owned().into())
 }
@@ -1755,6 +1839,18 @@ fn checked(map: &StoryMap) -> Done {
         StoryProblem::TooMany { .. } | StoryProblem::TooBig { .. } => MapRefusal::Full,
         _ => MapRefusal::Impossible,
     })
+}
+
+/// What a piece of ground can reach at most, with a cell to spare.
+fn ground_box(shape: &MapShape) -> Area {
+    match &shape.mask {
+        Some(mask) => Area::of_mask(mask).wider(64),
+        None if shape.line => {
+            let width = shape.width.max(super::paint::USUAL);
+            Area::of(&shape.points).wider(i32::from(width) / 2 + 64)
+        }
+        None => Area::of(&shape.points).wider(64),
+    }
 }
 
 /// Gives a piece of ground these cells. False if nothing is left of it.

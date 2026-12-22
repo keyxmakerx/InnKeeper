@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use inn_protocol::{MAP_LIMITS, MapMask, MapPoint, MapShape};
 
-use super::room::is_inside;
+use super::room::{Area, is_inside};
 
 type Corner = (i32, i32);
 
@@ -132,7 +132,7 @@ fn straight(points: &[Corner]) -> Vec<Corner> {
 }
 
 /// The width of a line that has none of its own.
-const USUAL: u16 = 120;
+pub const USUAL: u16 = 120;
 
 /// The cells of the whole map, while something is painted on them.
 pub(super) struct Cells {
@@ -233,6 +233,11 @@ impl Cells {
             wider.stroke(&[at], (by * 2) as u16);
         }
         wider
+    }
+
+    /// Around all that is covered.
+    pub fn area(&self) -> Option<Area> {
+        self.mask().map(|mask| Area::of_mask(&mask))
     }
 
     pub fn add(&mut self, other: &Self) {

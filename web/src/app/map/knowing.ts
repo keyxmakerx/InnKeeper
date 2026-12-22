@@ -35,13 +35,6 @@ export const loose = (name: string): MapPlace => `loose:${plain(name)}`;
 
 export const isPlace = ({ kind }: Piece) => "built_in" in kind && kind.built_in === "place";
 
-/** Everything that a map names as a place. */
-const placesOn = (map: StoryMap): MapPlace[] => [
-  ...(map.inside ? [map.inside] : []),
-  ...map.spots.map(({ place }) => place),
-  ...map.within.flatMap(({ place, inside }) => [place, inside]),
-];
-
 /** Whether somebody who reads this hears of a place. */
 function names(text: string, name: string): boolean {
   const [words, wanted] = [plain(text), plain(name)];
@@ -139,13 +132,14 @@ export function placesOf({ persona, branch, lore }: Told): Places {
 }
 
 /**
- * With the loose places that somebody put on a map and no message ever named. They
- * are the user's own idea, and no secret. `all` says which ones messages name.
+ * With the places that the user thought of. They are no secret, also once somebody
+ * else goes there without the persona. Anything else on a map comes from the story, and
+ * only the story says who knows it.
  */
-export function withOwn(knowing: Knowing, all: Knowing, maps: readonly StoryMap[]): Knowing {
-  const named = new Set(all.places.map(({ place }) => place));
-  const own = new Set(maps.flatMap(placesOn).filter((place) => place.startsWith("loose:")));
-  const more = [...own].filter((place) => !named.has(place));
+export function withOwn(knowing: Knowing, maps: readonly StoryMap[]): Knowing {
+  const known = new Set(knowing.places.map(({ place }) => place));
+  const own = new Set(maps.flatMap(({ thought_of }) => thought_of));
+  const more = [...own].filter((place) => !known.has(place));
   if (!more.length) return knowing;
   return {
     places: [...knowing.places, ...more.map((place) => ({ place, been: false, near: null }))],
