@@ -5,7 +5,14 @@
   import { isFields } from "./compare";
 
   /** Everything that was written here below one story that is gone. */
-  let { data, lost, ondone }: { data: Data; lost: readonly Conflict[]; ondone: () => void } = $props();
+  type Props = {
+    data: Data;
+    lost: readonly Conflict[];
+    /** The story's own record, if it was changed here too. */
+    story?: Conflict | undefined;
+    ondone: () => void;
+  };
+  let { data, lost, story, ondone }: Props = $props();
 
   let busy = $state(false);
   let failed = $state(false);
@@ -23,7 +30,8 @@
     busy = true;
     failed = false;
     try {
-      for (const { id } of lost) await data.pick(id, "theirs", undefined, false);
+      // The story last: without it, what is left would still show what it was.
+      for (const { id } of story ? [...lost, story] : lost) await data.pick(id, "theirs", undefined, false);
       ondone();
     } catch {
       failed = true;

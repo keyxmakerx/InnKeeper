@@ -61,15 +61,24 @@
 
   /** What was written into a story that is gone. It goes together, however many
    * messages it was. */
-  type Group = { id: string; first: Conflict; below: readonly Conflict[] };
+  type Group = { id: string; first: Conflict; below: readonly Conflict[]; story?: Conflict };
+  const storyOf = ({ mine, orphaned }: Conflict) =>
+    orphaned && mine?.parent && mine.collection !== "lore" ? mine.parent : undefined;
   const rows = $derived.by(() => {
     const all = new Map<string, Group & { below: Conflict[] }>();
+    // Writing in a story changes its own record too, which then waits as well.
+    const gone = new Set(list.map(storyOf));
+    const stories = new Map(list.flatMap((one) => (gone.has(one.id) ? [[one.id, one] as const] : [])));
     for (const conflict of list) {
-      const { id, mine, orphaned } = conflict;
-      const lost = orphaned && mine?.parent && mine.collection !== "lore" ? mine.parent : undefined;
+      const { id } = conflict;
+      if (stories.has(id)) continue;
+      const lost = storyOf(conflict);
       const row = lost && all.get(lost);
       if (row) row.below.push(conflict);
-      else all.set(lost ?? id, { id: lost ?? id, first: conflict, below: lost ? [conflict] : [] });
+      else if (lost) {
+        const story = stories.get(lost);
+        all.set(lost, { id: lost, first: conflict, below: [conflict], ...(story && { story }) });
+      } else all.set(id, { id, first: conflict, below: [] });
     }
     return [...all.values()] as Group[];
   });
@@ -78,9 +87,9 @@
     below.length > 1 ? `${below.length} entries of a deleted story` : title(first);
 </script>
 
-{#snippet choose({ first, below }: Group)}
+{#snippet choose({ first, below, story }: Group)}
   {#if below.length > 0}
-    <Lost {data} lost={below} ondone={finish} />
+    <Lost {data} lost={below} {story} ondone={finish} />
   {:else}
     <One {data} conflict={first} title={title(first)} names={nameById} {books} ondone={finish} />
   {/if}

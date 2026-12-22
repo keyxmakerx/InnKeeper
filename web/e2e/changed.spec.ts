@@ -205,6 +205,36 @@ test("what was written in a story that is gone goes in one step", async ({ brows
   expect(await here.evaluate(() => window.data.unsent())).toBe(0);
 });
 
+for (const first of ["the message", "the story"]) {
+  test(`the story's own record goes along, with ${first} changed first`, async ({ browser }) => {
+    const { here, there } = await two(browser);
+    const story = await save(here, { collection: "chat", content: { name: "The ferry" } });
+    const other = await save(here, { collection: "character", content: wren });
+    await sync(here);
+    await sync(there);
+    for (const id of [story, other]) await remove(there, id);
+    await sync(there);
+    const write = [
+      () => save(here, { collection: "message", parent: story, content: { name: "Wren", text: "Good evening" } }),
+      () => save(here, { id: story, collection: "chat", content: { name: "The ferry", newest: 2 } }),
+    ];
+    if (first === "the story") write.reverse();
+    for (const one of write) await one();
+    await save(here, { id: other, collection: "character", content: { ...wren, age: 40 } });
+    await sync(here);
+    await show(here);
+    await expect(heading(here, "2 things were changed in two places")).toBeVisible();
+    await here.getByRole("button", { name: /^(?!Wren)/ }).first().click();
+    await expect(here.getByRole("region", { name: "What you wrote" })).toContainText("Good evening");
+    await button(here, "Let it go too").click();
+    await expect(heading(here, "Wren was changed in two places")).toBeVisible();
+    await button(here, "Delete it").click();
+    await expect(heading(here, "That is settled")).toBeVisible();
+    expect(await here.evaluate(() => window.data.unsent())).toBe(0);
+    expect(await read(here, story)).toBeUndefined();
+  });
+}
+
 test("the app says so on every page, and nothing about it stands in the address", async ({
   browser,
 }) => {

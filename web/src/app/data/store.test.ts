@@ -252,6 +252,36 @@ test("lore edited while its book was deleted waits, and can move to another book
   expect(moved.map(content).sort()).toEqual(["new", "the harbour bell"]);
 });
 
+test("lore that the other device moved before deleting its book goes along", async () => {
+  const [book, other] = await phone.data.saveAll([
+    { collection: "lorebook", content: "old book" },
+    { collection: "lorebook", content: "new book" },
+  ]);
+  const ids = await phone.data.saveAll(
+    ["a", "b"].map((content) => ({ collection: "lore" as const, parent: book!, content })),
+  );
+  await bothSync();
+  for (const id of ids) {
+    await laptop.data.save({ id, collection: "lore", parent: other!, content: "theirs" });
+  }
+  await laptop.data.sync();
+  await laptop.data.remove(book!);
+  await laptop.data.sync();
+  for (const id of ids) await phone.data.save({ id, collection: "lore", content: "ours" });
+  await phone.data.sync();
+
+  const conflicts = await phone.data.conflicts();
+  expect(conflicts).toHaveLength(2);
+  for (const { orphaned, mine, theirs, common } of conflicts) {
+    expect([orphaned, mine?.parent, theirs?.parent, common?.parent]).toEqual([false, other, other, book]);
+  }
+  expect(await phone.data.join(conflicts[0]!, "both", other)).toBe(true);
+  await phone.data.pick(conflicts[1]!.id, "mine", undefined, false);
+  await bothSync();
+  expect((await laptop.data.list("lore", other!)).map(content).sort()).toEqual(["both", "ours"]);
+  expect(await phone.data.unsent()).toBe(0);
+});
+
 test("many changes go out in several batches", async () => {
   const chat = await phone.data.save({ collection: "chat", content: "long" });
   const drafts = Array.from({ length: 430 }, (_, content) => ({ content, parent: chat }));

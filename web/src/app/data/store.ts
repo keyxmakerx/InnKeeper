@@ -46,8 +46,9 @@ export interface Conflict {
   common: Item | undefined;
   /** Stands for exactly these two versions. See `Data.join`. */
   versions: string;
-  /** What `mine` belongs to was deleted elsewhere. Lore needs another lorebook:
-   * offer to pick one, or to discard the piece. */
+  /** What `mine` belongs to was deleted elsewhere, and `theirs` has no other place
+   * for it. Lore needs another lorebook: offer to pick one, or to discard the
+   * piece. If the other device moved it first, `mine` has moved along. */
   orphaned: boolean;
 }
 
@@ -293,16 +294,19 @@ export class Data {
     const pending = await this.local.conflicts();
     const ids = pending.flatMap(({ id, parent }) => (parent ? [id, parent] : [id]));
     const found = await this.local.findAll(ids);
+    const others = [...found.values()].flatMap(({ confirmed }) => confirmed?.parent || []);
+    const places = await this.local.findAll(others);
     return Promise.all(
       pending.map(async (change) => {
         const theirs = found.get(change.id)?.confirmed;
+        const parent = placeOf(change, theirs, new Map([...places, ...found]));
         return {
           id: change.id,
-          mine: await this.item(change),
+          mine: await this.item(change).then((mine) => mine && { ...mine, parent: parent || null }),
           theirs: theirs && (await this.item(theirs)),
           common: change.common && (await this.item(asOwn(change.common))),
           versions: versions(change, theirs),
-          orphaned: isDeleted(found.get(change.parent)),
+          orphaned: parent === change.parent && isDeleted(found.get(parent)),
         };
       }),
     );
@@ -362,8 +366,9 @@ export class Data {
       const { pending: mine, confirmed: theirs } = await this.local.find(id);
       if (!mine?.conflict) return { rows: [] };
       const { collection } = mine;
-      const above = parent ?? mine.parent;
-      const found = await this.local.findAll([mine.parent, above]);
+      const places = [mine.parent, theirs?.parent ?? "", parent ?? ""];
+      const found = await this.local.findAll(places);
+      const above = parent ?? placeOf(mine, theirs, found);
       if (parent !== undefined) checkParent({ collection, parent }, found);
       const home = isDeleted(found.get(above)) ? "" : above;
       const homeless = home === "" && collection === "lore";
@@ -1125,8 +1130,12 @@ export class Data {
           this.old.forgetList(record.id);
           // What was written below a deleted record needs a decision.
           for (const orphan of await this.local.pendingBelow(record.id)) {
+            if (settled.includes(orphan.id)) continue;
             if (orphan.moved) settled.push(orphan.id);
-            else if (orphan.blob !== null) pending.set(orphan.id, { ...orphan, conflict: 1 });
+            else if (orphan.blob !== null) {
+              // Its own record may have come just before.
+              pending.set(orphan.id, { ...(pending.get(orphan.id) ?? orphan), conflict: 1 });
+            }
           }
         }
         if (!change || record.version <= change.base) continue;
@@ -1395,6 +1404,17 @@ function checkParent(
 
 function isDeleted(found: Found | undefined): boolean {
   return found?.confirmed?.blob === null;
+}
+
+/** Where a change of ours belongs. If its place was deleted, and the other device
+ * had moved it to one that is still there, it goes along. */
+function placeOf(mine: Pending, theirs: Confirmed | undefined, found: Map<string, Found>): string {
+  const alive = (id: string) => {
+    const place = found.get(id);
+    return place?.confirmed !== undefined && !isDeleted(place) && place.pending?.blob !== null;
+  };
+  const other = theirs && theirs.blob !== null ? theirs.parent : "";
+  return isDeleted(found.get(mine.parent)) && alive(other) ? other : mine.parent;
 }
 
 const STATES = { other_vault: "locked", damaged: "damaged", unsupported: "newer" } as const;
