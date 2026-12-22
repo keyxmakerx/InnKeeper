@@ -333,6 +333,21 @@ test("resets can be switched off, and then no link comes", async ({ page }) => {
   await expect(post.link(email, "reset")).rejects.toThrow("No letter came");
 });
 
+test("the switch for resets says when no reset can arrive", async ({ page }) => {
+  await join(page, undefined, DATA);
+  await openSecurity(page);
+  await expect(page.getByText("Your address is not confirmed yet")).toBeVisible();
+  const session = (await (await page.request.get("/api/auth/session")).json()) as object;
+  await page.route("**/api/auth/session", (route) =>
+    route.fulfill({ json: { ...session, sends_email: false } }),
+  );
+  await page.reload();
+  await expect(page.getByLabel("Let me reset my password by email")).toBeChecked();
+  await expect(page.getByText("This server cannot send email")).toBeVisible();
+  const section = page.getByRole("region", { name: "If you cannot get in" });
+  if (process.env.PICTURES) await section.screenshot({ path: `${process.env.PICTURES}/no-email.png` });
+});
+
 test("a dead link and a server without email are explained", async ({ page }) => {
   await page.goto("/reset#nothing");
   await expect(heading(page, "This link no longer works")).toBeVisible();

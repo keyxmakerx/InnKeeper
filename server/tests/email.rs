@@ -760,6 +760,16 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
 }
 
 #[tokio::test]
+async fn an_account_says_whether_this_server_sends_email() {
+    let without = inn(true).await;
+    let (mut wren, _) = sign_up(&without, WREN).await;
+    assert_eq!(wren.get(SESSION).await.1["sends_email"], false);
+    let mut world = world().await;
+    let (mut wren, _) = world.guest(WREN).await;
+    assert_eq!(wren.get(SESSION).await.1["sends_email"], true);
+}
+
+#[tokio::test]
 async fn a_user_can_switch_resets_off() {
     let mut world = world().await;
     let (mut wren, _) = world.guest(WREN).await;
