@@ -6,7 +6,7 @@
   import LedgerSheet from "../../ui/LedgerSheet.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Wardrobe from "../../ui/Wardrobe.svelte";
-  import { shownLines, shownOutfits, storedLines, storedOutfits, withSecrecy } from "./starting";
+  import { asBefore, shownLines, shownOutfits, storedLines, storedOutfits, withSecrecy } from "./starting";
   import { same } from "./story/merge";
 
   type Props = {
@@ -22,14 +22,17 @@
   // changed by something else, such as Undo.
   let typedLines = $state.raw<readonly LedgerLine[]>([]);
   let typedOutfits = $state.raw<readonly Outfit[]>([]);
-  const lines = $derived(
-    typedLines.length && same(storedLines(typedLines).fits, start.lines) ? typedLines : shownLines(start),
-  );
-  const outfits = $derived(
-    typedOutfits.length && same(storedOutfits(typedOutfits).fits, start.outfits)
-      ? typedOutfits
-      : shownOutfits(start),
-  );
+  // As they were last on the screen.
+  let lastLines: readonly LedgerLine[] = [];
+  let lastOutfits: readonly Outfit[] = [];
+  const lines = $derived.by(() => {
+    const typed = typedLines.length > 0 && same(storedLines(typedLines).fits, start.lines);
+    return (lastLines = typed ? typedLines : asBefore(lastLines, shownLines(start)));
+  });
+  const outfits = $derived.by(() => {
+    const typed = typedOutfits.length > 0 && same(storedOutfits(typedOutfits).fits, start.outfits);
+    return (lastOutfits = typed ? typedOutfits : asBefore(lastOutfits, shownOutfits(start)));
+  });
   const left = $derived({ lines: storedLines(lines).left, outfits: storedOutfits(outfits).left });
 
   function put<T extends { id: string }>(all: readonly T[], one: T): T[] {

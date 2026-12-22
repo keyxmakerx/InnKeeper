@@ -5,6 +5,7 @@ import type { StartLine } from "../../protocol/StartLine";
 import type { Worn } from "../../protocol/Worn";
 import { type LedgerLine as ShownLine, mostLines, type Outfit as ShownOutfit } from "../../ui/ledger";
 import { lineName } from "./drafted";
+import { same } from "./story/merge";
 
 /** `LEDGER_LIMITS.pieces` and `LEDGER_LIMITS.outfits` in inn-protocol. */
 export const MOST_PIECES = 12;
@@ -45,6 +46,20 @@ export function shownLines({ lines }: LedgerStart): ShownLine[] {
 
 export const shownOutfits = ({ outfits }: LedgerStart): ShownOutfit[] =>
   outfits.map((one) => ({ ...one, pieces: one.pieces.map((worn) => ({ ...worn, id: worn.name })) }));
+
+/**
+ * What is shown now, with the entries themselves from before where they still say
+ * the same. A field that is given a new one forgets what is being typed in it.
+ */
+export function asBefore<T extends { id: string }>(before: readonly T[], now: readonly T[]): T[] {
+  return now.map((one) => {
+    const old = before.find(({ id }) => id === one.id);
+    if (!old) return one;
+    if (same(old, one)) return old;
+    const [had, has] = [old, one] as { pieces?: { id: string }[] }[];
+    return had!.pieces && has!.pieces ? { ...one, pieces: asBefore(had!.pieces, has!.pieces) } : one;
+  });
+}
 
 /** What can be stored of the page, and why the rest cannot be. */
 export interface Fitting<T> {

@@ -1,3 +1,4 @@
+import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, expect, test } from "vitest";
@@ -6,9 +7,10 @@ import type { LedgerStart } from "../../protocol/LedgerStart";
 import type { LedgerLine } from "../../ui/ledger";
 import { initSync } from "../../wasm/inn_wasm";
 import {
-  MOST_OUTFITS, MOST_PIECES, shownLines, shownOutfits, storedLines, storedOutfits, withSecrecy,
+  asBefore, MOST_OUTFITS, MOST_PIECES, shownLines, shownOutfits, storedLines, storedOutfits, withSecrecy,
 } from "./starting";
 import { merge } from "./story/merge";
+import Starting from "./Starting.svelte";
 
 beforeAll(() => {
   const module = readFileSync(join(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm"));
@@ -42,6 +44,45 @@ test("what is shown is stored as it was", () => {
   isAccepted(start);
   expect(storedLines(shownLines(start))).toEqual({ fits: start.lines, left: [] });
   expect(storedOutfits(shownOutfits(start))).toEqual({ fits: start.outfits, left: [] });
+});
+
+test("what says the same stays the same thing, so that half-typed words stay", () => {
+  const before = shownLines(start);
+  const [dress, ...rest] = start.lines;
+  const now = asBefore(before, shownLines({ ...start, lines: [{ ...dress!, now: "torn" }, ...rest] }));
+  expect(now.slice(1).every((line, at) => line === before[at + 1])).toBe(true);
+  const [old, clothes] = [before[0], now[0]] as { pieces: { state: string }[] }[];
+  expect(clothes!.pieces[0]!.state).toBe("torn");
+  expect(clothes!.pieces[1]).toBe(old!.pieces[1]);
+  const outfits = shownOutfits(start);
+  expect(asBefore(outfits, shownOutfits(start))[0]).toBe(outfits[0]);
+});
+
+test("a name that is half typed stays when the page changes elsewhere", () => {
+  const props = $state({
+    who: { id: "wren", name: "Wren" },
+    start,
+    onchange: () => {},
+    undo: createRawSnippet(() => ({ render: () => "<i></i>" })),
+  });
+  const screen = mount(Starting, { target: document.body, props: props as never });
+  flushSync();
+  const row = (name: string) =>
+    [...document.querySelectorAll("button")].find((one) => one.textContent?.includes(name))!;
+  const field = (name: string) =>
+    [...document.querySelectorAll("input")].find((one) => one.labels?.[0]?.textContent?.trim() === name)!;
+  // Clothing, a line of words, and an outfit's name.
+  for (const [name, label] of [["Knife", "What it is"], ["Doing", "Doing"], ["Festival", "Name of this outfit"]] as const) {
+    row(name).click();
+    flushSync();
+    field(label).value = "Half";
+    field(label).dispatchEvent(new Event("input", { bubbles: true }));
+    // It says the same, as after reading it from the store.
+    props.start = structuredClone(start);
+    flushSync();
+    expect(field(label).value, name).toBe("Half");
+  }
+  unmount(screen);
 });
 
 test("what is not filled in yet waits without a word", () => {
