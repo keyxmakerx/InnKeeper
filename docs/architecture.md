@@ -446,9 +446,11 @@ Characters answer each other without the user, and always stop by themselves.
   number of speakers, 30 at most. When a scene came from somebody else and a
   round has more than 10 replies, the app says how many and asks once before the
   first one, because the user pays for them.
-- **"Let them talk"** starts a longer stretch without a message from the user,
-  10 replies **[default]** and at most 30. The user picks the number at the
-  button. It is never part of a shared or copied scene.
+- **"Let them talk"** starts a stretch without a message from the user, which
+  goes on until the scene comes to a natural end. It asks for no number. A
+  safety limit of 30 replies **[default]** stays, because each one is paid for.
+  The user can set it from 5 to 100 for each roleplay. It is never part of a
+  shared or copied scene.
 - The next speaker is chosen again after every reply, from what was just said.
   The narrator's replies count too. Where the narrator voices everyone, a
   stretch is several replies by the narrator.
@@ -483,7 +485,8 @@ the prompt says whom the reply is about.
 
 **What ends it**, whichever comes first:
 
-1. the number is reached;
+1. the number is reached: the setting after a message, or the safety limit of
+   "Let them talk";
 2. someone speaks to the user's persona or waits for them;
 3. the scene has come to rest;
 4. the user sends a message or presses Stop, at once;
@@ -493,21 +496,43 @@ the prompt says whom the reply is about.
    asks, and does not go on alone;
 7. a reply says almost the same as one just before it.
 
-Turn by turn, 2 and 3 do not end a round, because the user's turn comes anyway,
-and the line described next is not asked for.
+Turn by turn, 2 and 3 never cut a round short. After a message the user's turn
+comes anyway, so the line described next is not asked for. With "Let them talk"
+it is asked for, and 2 and 3 take effect when the round is complete.
 
-**No extra AI request is needed for 2 and 3.** While more replies may follow,
+**How 2 and 3 are noticed.** While more replies may follow,
 the prompt asks the model to end with one line, `[Next: name]`, `[Next: user]`
 or `[Next: nobody]`. The engine takes that line out while the reply streams, as
 it does with the stamp, and it is never shown or stored as text. It may only
 name someone on stage who can speak, and otherwise counts as missing. If it is
 missing, the usual turn order decides. The engine then also ends the stretch
-when the last paragraph names the persona and closes with a question. It cannot
-tell without the line that a scene has come to rest, so then the number ends it.
-Small local models forget such lines more often.
+when the last paragraph names the persona and closes with a question.
 
-While it runs, the screen shows "4 of 10" beside Pause and Stop. Afterwards it
-says why it ended. One press takes back the whole stretch, and "Keep going"
+The prompt says what "come to rest" means: what they were talking about is
+settled, they part or fall asleep, or nobody has anything new to say. A lull in
+the middle of something is not an end.
+
+**"Let them talk" does not depend on that line,** because small models often
+forget it.
+
+- If the line is missing or unreadable, the model that just wrote is asked one
+  short question: who speaks next, the user, or nobody. It answers with a number
+  from a list, as the small director AI below does. It is sent the last few
+  messages that this speaker may read, and nothing else, so it learns nothing
+  new. This runs during the pause, and the next reply waits 5 seconds at most
+  for it. Without a usable answer the turn order decides. If the director AI is
+  on, it is asked instead.
+- "Nobody" counts from the third reply on, so that a model cannot end the scene
+  as soon as it starts.
+- For the last 4 replies before the safety limit, the prompt asks them to bring
+  the scene to a close. So even a model that never says it is done rarely stops
+  in the middle of something.
+- These short questions are never asked after an ordinary message, where the
+  number is small. The setting says that they cost a little.
+
+While it runs, the screen shows "2 of 3" after a message and "Reply 4" while they
+talk, beside Pause and Stop. Afterwards it says why it ended, and names the
+safety limit if that was the reason. One press takes back the whole stretch, and "Keep going"
 starts another. Each reply is a request of its own that somebody pays for, and
 memory may add its own. The server cannot tell a stretch from single replies, so
 for global services the admin's limit is the user's token allowance.
