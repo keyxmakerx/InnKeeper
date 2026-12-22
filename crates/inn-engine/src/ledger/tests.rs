@@ -1332,3 +1332,28 @@ fn an_outfit_takes_the_place_of_what_they_wear() {
     assert!(ledger.wear(MARA, &[]).unwrap().len() == 1);
     assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Doing: resting"]);
 }
+
+#[test]
+fn a_piece_of_another_line_is_part_of_its_value() {
+    let mut ledger = Ledger::default();
+    let with = |line: &str, piece: &str, now: &str| json!({"message": 1, "who": "Robin", "line": line, "piece": piece, "now": now});
+    let mut hidden = with("Carries", "silver key", "hidden in sleeve");
+    hidden["secret"] = json!(true);
+    let changes = vec![
+        hidden,
+        with("Holds", "lamp", "a lit lamp"),
+        with("Wound", "arm", "cut"),
+    ];
+    round(&mut ledger, &ALL, 1, changes);
+    let known = |ledger: &Ledger, reader| {
+        let mut now = shown(ledger, ROBIN, reader);
+        now.sort();
+        now
+    };
+    let key = "Carries: silver key, hidden in sleeve";
+    let others = ["Holds: a lit lamp", "Wound: arm, cut"];
+    assert_eq!(known(&ledger, NARRATOR), [&[key], &others[..]].concat());
+    assert_eq!(known(&ledger, eyes(MARA)), others);
+    round(&mut ledger, &ALL, 1, vec![with("Wound", "arm", "healed")]);
+    assert_eq!(known(&ledger, eyes(MARA)), others[..1]);
+}

@@ -257,6 +257,10 @@ impl Ledger {
 
 /// Whether it says that something such as a wound is no more.
 fn is_over(now: Option<&LedgerValue>) -> bool {
+    matches!(now, Some(LedgerValue::Words(now)) if says_over(now.expose()))
+}
+
+fn says_over(now: &str) -> bool {
     const OVER: [&str; 5] = [
         "healed",
         "fully healed",
@@ -264,7 +268,7 @@ fn is_over(now: Option<&LedgerValue>) -> bool {
         "fully recovered",
         "as good as new",
     ];
-    matches!(now, Some(LedgerValue::Words(now)) if OVER.contains(&words(now.expose()).as_str()))
+    OVER.contains(&words(now).as_str())
 }
 
 /// Turns what was said about numbers into steps, and leaves out what cannot be one.
@@ -401,6 +405,20 @@ fn read(item: &Map<String, Value>, pending: &Pending) -> Option<Vec<LedgerChange
         return None;
     }
     let most = LEDGER_LIMITS.value as usize;
+    let is_clothing = matches!(words(&name).as_str(), "clothing" | "clothes" | "wearing");
+    let now = match (&piece, now) {
+        // "Carries", the piece "silver key" and "hidden in sleeve".
+        (Some(piece), Some(now)) if !is_clothing && !says_over(&now) => {
+            let is_named = words(&now).contains(&words(piece));
+            let both = one_line(&format!("{piece}, {now}"), usize::MAX);
+            Some(if is_named || !is_line(&both, 1, most) {
+                now
+            } else {
+                both
+            })
+        }
+        (_, now) => now,
+    };
     if now.as_ref().is_some_and(|now| !is_line(now, 1, most)) {
         return None;
     }
