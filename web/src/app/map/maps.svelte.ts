@@ -316,6 +316,7 @@ const blank = (map: string): Ground => ({
   name: "",
   inside: null,
   somewhere: false,
+  cut: false,
   distance: "some_way",
   look: "drawn",
   theme: { from: "", name: "", colours: [], forms: [] },

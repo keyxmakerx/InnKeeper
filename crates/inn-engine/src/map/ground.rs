@@ -9,9 +9,9 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
 use inn_protocol::{
-    MAP_LIMITS, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapOwnThing,
-    MapPlace, MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing, MapThingKind,
-    MapWithin, Private, StoryMap, first_map,
+    MAP_LIMITS, MapCalled, MapDistance, MapFloor, MapGround, MapLook, MapMarker, MapMask,
+    MapOwnThing, MapPlace, MapPoint, MapShape, MapSown, MapSpot, MapStairs, MapTheme, MapThing,
+    MapThingKind, MapWithin, Private, StoryMap, first_map,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -88,6 +88,9 @@ pub struct Ground {
     pub sown: Vec<MapSown>,
     /// The user's own. Nothing of them may get to an AI.
     pub markers: Vec<MapMarker>,
+    /// More would be on it than can be drawn: something painted is only a box, or a
+    /// door between two rooms is missing. Nothing stored is lost.
+    pub cut: bool,
 }
 
 /// A [`MapShape`] that is ready to be drawn.
@@ -274,6 +277,7 @@ fn drawn(
     }
     let mut shown: Vec<Uuid> = shown.into_iter().collect();
     shown.sort_by_key(|id| (*id != first, *id));
+    let mut left = Left::all();
     let maps: Vec<Ground> = shown
         .into_iter()
         .map(|id| {
@@ -314,7 +318,7 @@ fn drawn(
                     .shapes
                     .iter()
                     .filter(|one| shows(&one.belongs) && has(one.floor))
-                    .map(|one| ready(one, map.floor(one.floor)))
+                    .map(|one| ready(one, map.floor(one.floor), &mut left))
                     .collect(),
                 sown: map
                     .sown
@@ -325,7 +329,7 @@ fn drawn(
                         ..one.clone()
                     })
                     .collect(),
-                things: known_things(map, &shows, &has),
+                things: known_things(map, &shows, &has, &mut left),
                 markers: map
                     .markers
                     .iter()
@@ -335,7 +339,9 @@ fn drawn(
                         ..one.clone()
                     })
                     .collect(),
+                cut: false,
             };
+            ground.cut = std::mem::take(&mut left.cut);
             ground.clear_the_way();
             ground
         })
@@ -370,13 +376,47 @@ fn drawn(
     }
 }
 
-fn ready(shape: &MapShape, floor: Uuid) -> GroundShape {
+/// What may still be worked out for this drawing, over all of its maps. Only what is
+/// shown counts, so that nothing missing tells of something hidden.
+struct Left {
+    walls: usize,
+    corners: usize,
+    /// Something was too much since this was last asked.
+    cut: bool,
+}
+
+impl Left {
+    const fn all() -> Self {
+        Self {
+            walls: MAP_LIMITS.shared_walls as usize,
+            corners: MAP_LIMITS.corners as usize,
+            cut: false,
+        }
+    }
+
+    /// The outlines of a mask. From the one on that is too much, only a box.
+    fn edges(&mut self, mask: &MapMask) -> Vec<Vec<MapPoint>> {
+        let sides = paint::sides(mask);
+        if sides <= self.corners {
+            let edges = paint::edges(mask);
+            let corners = edges.iter().map(Vec::len).sum::<usize>().max(sides);
+            if corners <= self.corners {
+                self.corners -= corners;
+                return edges;
+            }
+        }
+        (self.corners, self.cut) = (0, true);
+        vec![Area::of_mask(mask).corners().to_vec()]
+    }
+}
+
+fn ready(shape: &MapShape, floor: Uuid, left: &mut Left) -> GroundShape {
     let text = |text: &Private<String>| text.expose().clone();
     GroundShape {
         id: shape.id,
         ground: shape.ground,
         edges: match &shape.mask {
-            Some(mask) => paint::edges(mask),
+            Some(mask) => left.edges(mask),
             None => vec![shape.points.clone()],
         },
         line: shape.line,
@@ -443,6 +483,7 @@ fn known_things(
     map: &StoryMap,
     shows: &impl Fn(&Option<MapPlace>) -> bool,
     has: &impl Fn(Uuid) -> bool,
+    left: &mut Left,
 ) -> Vec<MapThing> {
     let on = |one: Uuid, other: Uuid| map.floor(one) == map.floor(other);
     let rooms = map
@@ -469,12 +510,17 @@ fn known_things(
         .map(|room| (room, Area::of(&room.points)))
         .collect();
     let mut doors = Vec::new();
-    for (at, (one, area)) in shown.iter().enumerate() {
+    'rooms: for (at, (one, area)) in shown.iter().enumerate() {
         for (other, beside) in &shown[at + 1..] {
             let Some(at) = shared_wall(*area, *beside).filter(|_| on(one.floor, other.floor))
             else {
                 continue;
             };
+            if left.walls == 0 {
+                left.cut = true;
+                break 'rooms;
+            }
+            left.walls -= 1;
             let both = one.belongs.as_ref().zip(other.belongs.as_ref());
             let gone = both.is_some_and(|(one, other)| {
                 map.ways.iter().any(|way| {
@@ -1140,6 +1186,85 @@ mod tests {
 
     fn apart(one: MapPoint, other: MapPoint) -> i64 {
         squared(one, other).isqrt()
+    }
+
+    /// Two columns of rooms that all share one wall.
+    fn columns(id: Uuid, rooms: u128) -> StoryMap {
+        let room = |n: u128| {
+            let left = 1_000 + 1_000 * (n % 2) as u16;
+            let points = [(0, 0), (1_000, 0), (1_000, 1_000), (0, 1_000)];
+            MapShape {
+                id: Uuid::from_u128(1_000 + n * n),
+                points: points.map(|(x, y)| MapPoint(left + x, 1_000 + y)).into(),
+                ..shape(MapGround::Room, None)
+            }
+        };
+        StoryMap {
+            shapes: (0..rooms).map(room).collect(),
+            ..map(id, None, &[])
+        }
+    }
+
+    /// Everything painted on it covers every second cell.
+    fn chessboards(id: Uuid, shapes: u128, cells: u16) -> StoryMap {
+        let mask = MapMask::of(cells, |x, y| (x + y) % 2 == 0);
+        let shape = |n| MapShape {
+            id: Uuid::from_u128(1_000 + n),
+            points: Vec::new(),
+            mask: mask.clone(),
+            ..shape(MapGround::Water, None)
+        };
+        StoryMap {
+            shapes: (0..shapes).map(shape).collect(),
+            ..map(id, None, &[])
+        }
+    }
+
+    #[test]
+    fn a_small_map_never_becomes_a_huge_drawing() {
+        let one = first_map(STORY);
+        let doors = |atlas: &Atlas| -> usize {
+            let things = atlas.maps.iter().map(|map| map.things.len());
+            things.sum()
+        };
+        let corners = |map: &Ground| -> usize {
+            let edges = map.shapes.iter().flat_map(|shape| &shape.edges);
+            edges.map(Vec::len).sum()
+        };
+        let small = |atlas: &Atlas| serde_json::to_string(atlas).unwrap().len() < 5_000_000;
+
+        let full = [columns(one, MAP_LIMITS.shapes.into())];
+        full[0].check().unwrap();
+        let full = draw_to_change(STORY, 7, &full, &[], &[]);
+        assert_eq!((full.maps[0].shapes.len(), doors(&full)), (800, 800));
+        assert!(small(&full) && full.maps[0].cut);
+        // The limit is for all maps together.
+        let many: Vec<StoryMap> = (0..30)
+            .map(|n| columns(if n == 0 { one } else { Uuid::from_u128(n) }, 40))
+            .collect();
+        let many = draw_to_change(STORY, 7, &many, &[], &[]);
+        assert_eq!(doors(&many), 800);
+        assert!(!many.maps[0].cut && many.maps[29].cut);
+        // An ordinary house is far below it.
+        let house = [columns(one, 20)];
+        let house = draw_to_change(STORY, 7, &house, &[], &[]);
+        assert_eq!((doors(&house), house.maps[0].cut), (100, false));
+
+        for cells in [16, 90, 128] {
+            let full = [chessboards(one, MAP_LIMITS.masks.into(), cells)];
+            full[0].check().unwrap();
+            let full = draw_to_change(STORY, 7, &full, &[], &[]);
+            let [map] = full.maps.as_slice() else {
+                panic!("not one map")
+            };
+            assert_eq!(map.shapes.len(), 200);
+            assert!(corners(map) <= 100_000 + 200 * 4);
+            assert!(small(&full) && map.cut);
+            // What is too much is still there, as a box.
+            assert_eq!(map.shapes[199].edges.len(), 1);
+            assert_eq!(map.shapes[199].edges[0].len(), 4);
+            assert_eq!(map.shapes[0].edges.len() == 1, cells == 128);
+        }
     }
 
     #[test]

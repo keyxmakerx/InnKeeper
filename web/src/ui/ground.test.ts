@@ -42,6 +42,14 @@ test("a door leaves a gap in both rooms that touch", () => {
   for (const room of rooms) expect(walls(room)).toHaveLength(5);
 });
 
+test("a room has only the doors in its own walls, and never hundreds", () => {
+  const box = (x: number): [number, number][][] => [[[x, 1000], [x + 500, 1000], [x + 500, 1500], [x, 1500]]];
+  const door = { thing: "door", form: "", colour: "", size: 100, turn: 0, floor: zero } as const;
+  const doors = Array.from({ length: 500 }, (_, n) => ({ ...door, id: `d${n}`, at: [1000, 1000 + n] as [number, number] }));
+  const { rooms } = drawnFrom({ ...empty, shapes: [1000, 1500, 3000].map((x) => ({ ...shape, id: `${x}`, ground: "room", edges: box(x) })), things: [{ ...door, id: "d", at: [1500, 1250] }, ...doors] }, [], []);
+  expect(rooms.map((room) => room.doors!.length)).toEqual([60, 1, 0]);
+});
+
 test("somebody walks along the way that is drawn", () => {
   const { ways, moved } = drawnFrom({ ...empty, spots: [{ place: "piece:inn", at: [1000, 1000], floor: zero }, { place: "piece:mill", at: [2000, 2000], floor: zero }], ways: [{ from: "piece:inn", to: "piece:mill", points: [[1000, 1000], [2000, 1000], [2000, 2000]] }] }, known, []);
   const spots = new Map(Object.entries(moved));

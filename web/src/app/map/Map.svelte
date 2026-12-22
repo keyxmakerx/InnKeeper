@@ -334,6 +334,12 @@
           You can look at the others. Nothing can be changed, so that nothing more is lost.
         </Notice>
       {/if}
+      {#if ground.cut}
+        <Notice title="There is more on this map than can be drawn">
+          Some of what is painted shows only as a box, or some doors are missing. Nothing is
+          lost{maps.canChange ? ", and you can still change everything" : ""}.
+        </Notice>
+      {/if}
     </div>
 
     {#if !maps.settings.on}

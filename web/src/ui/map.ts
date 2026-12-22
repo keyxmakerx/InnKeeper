@@ -134,7 +134,7 @@ function crosses(a: Spot, b: Spot, c: Spot, d: Spot): boolean {
 }
 
 /** How near a way comes to a place that it does not lead to. */
-function passes(place: Spot, a: Spot, b: Spot): number {
+export function passes(place: Spot, a: Spot, b: Spot): number {
   const long = far(a, b) ** 2;
   const at = long ? Math.max(0, Math.min(1, ((place.x - a.x) * (b.x - a.x) + (place.y - a.y) * (b.y - a.y)) / long)) : 0;
   return far(place, { x: a.x + at * (b.x - a.x), y: a.y + at * (b.y - a.y) });
@@ -212,6 +212,8 @@ export const middleOf = (room: Room): Spot => ({ x: room.x + room.wide / 2, y: r
 /** A room with walls. Everything else is ground or a part of a floor. */
 export const walled = ({ ground, high }: Room) => !ground && high === undefined;
 
+/** How close to a wall a door is still in it. */
+export const DOOR = 0.06;
 /** The walls of a room without the gaps for its doors. */
 export function walls(room: Room): [Spot, Spot][] {
   const gap = 0.13;
@@ -221,7 +223,7 @@ export function walls(room: Room): [Spot, Spot][] {
     const long = far(a, b);
     if (!long) continue;
     const at = (along: number): Spot => ({ x: a.x + ((b.x - a.x) * along) / long, y: a.y + ((b.y - a.y) * along) / long });
-    const gaps = (room.doors ?? []).filter((door) => passes(door, a, b) < 0.06).map((door) => ((door.x - a.x) * (b.x - a.x) + (door.y - a.y) * (b.y - a.y)) / long);
+    const gaps = (room.doors ?? []).filter((door) => passes(door, a, b) < DOOR).map((door) => ((door.x - a.x) * (b.x - a.x) + (door.y - a.y) * (b.y - a.y)) / long);
     let from = 0;
     for (const door of gaps.sort((one, other) => one - other)) {
       if (door - gap > from) out.push([at(from), at(door - gap)]);
