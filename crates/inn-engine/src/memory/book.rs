@@ -109,6 +109,10 @@ pub struct Change {
     /// before its messages were read again. They are not in the wording either.
     #[serde(default)]
     pub forgotten: Vec<String>,
+    /// The memories of earlier readings that `forgotten` was taken from. This one
+    /// speaks for them from then on, so that a later yes of the user holds.
+    #[serde(default)]
+    pub follows: Vec<String>,
     /// When and where it begins, and where it ends if that differs. This is how
     /// the messages were stamped when they were read.
     #[serde(default)]
@@ -434,6 +438,7 @@ impl Book {
                 replaces: None,
                 claimed: Vec::new(),
                 forgotten: Vec::new(),
+                follows: Vec::new(),
                 stamps: Vec::new(),
             });
         }

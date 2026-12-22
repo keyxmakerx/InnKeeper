@@ -202,12 +202,13 @@ impl Book {
                 return Err(AnswerError::NotUsable);
             }
             for change in run.changes.iter_mut().chain(&mut run.held) {
-                let forgotten = self.wishes(pending, change);
+                let (follows, forgotten) = self.wishes(pending, change);
                 if let Knowers::Only(ids) = &mut change.wording.known_by {
                     ids.retain(|id| !forgotten.contains(id));
                 }
                 change.claimed.retain(|id| !forgotten.contains(id));
                 change.forgotten = forgotten;
+                change.follows = follows;
             }
             let claims = run.changes.iter().chain(&run.held);
             outcome.claimed = claims.map(|change| change.claimed.len()).sum();
@@ -219,7 +220,10 @@ impl Book {
     /// Those whom the user took off this memory in an earlier reading of the same
     /// messages. The memory has a new id then. It is the one with the same title,
     /// or else any that came from one of its messages: rather too many than one.
-    fn wishes(&self, pending: &Pending, change: &Change) -> Vec<String> {
+    ///
+    /// First are the ids of these memories. One that another of them follows
+    /// already has no say any more.
+    fn wishes(&self, pending: &Pending, change: &Change) -> (Vec<String>, Vec<String>) {
         let ids: HashSet<&str> = pending.messages.iter().map(|m| m.id.as_str()).collect();
         let sources = change
             .sources
@@ -246,12 +250,17 @@ impl Book {
             }
         }
         let before = if titled.is_empty() { near } else { titled };
-        let wishes = before.into_iter().flat_map(|old| {
+        let past: HashSet<&String> = before.iter().flat_map(|old| &old.follows).collect();
+        let newest = before.iter().filter(|old| !past.contains(&old.memory));
+        let wishes = newest.flat_map(|old| {
             let noted = self.note(&old.memory).map(|note| &note.forgotten);
             old.forgotten.iter().chain(noted.into_iter().flatten())
         });
         let wishes: BTreeSet<&String> = wishes.collect();
-        wishes.into_iter().cloned().collect()
+        let follows = before.iter().map(|old| &old.memory);
+        let follows: BTreeSet<&String> = follows.filter(|id| **id != change.memory).collect();
+        let owned = |ids: BTreeSet<&String>| ids.into_iter().cloned().collect();
+        (owned(follows), owned(wishes))
     }
 
     /// Lets a batch go that no model would read, so that the ones after it are
@@ -349,6 +358,7 @@ fn summary(
         replaces: None,
         claimed: Vec::new(),
         forgotten: Vec::new(),
+        follows: Vec::new(),
         stamps,
     }
 }
@@ -627,6 +637,7 @@ impl Reader<'_> {
             replaces: None,
             claimed,
             forgotten: Vec::new(),
+            follows: Vec::new(),
             stamps,
         };
         self.store(target, change, new_id)

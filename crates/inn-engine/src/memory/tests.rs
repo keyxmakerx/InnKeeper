@@ -2533,6 +2533,21 @@ fn a_wish_holds_after_the_messages_are_read_again() {
     read(&mut book, "r3", &chat, 0, &first());
     check(&book, &chat);
 
+    // A later yes holds as well, and so does a no after it.
+    let lantern = |run: &str| format!("{run}-2");
+    let mut agreed = book.clone();
+    for (run, next, knows_it) in [("r3", "r4", true), ("r4", "r5", false)] {
+        agreed.set_knows(&lantern(run), Some(run), "teo", knows_it);
+        assert_eq!(knows(&agreed, &chat, "teo", "Lantern"), knows_it);
+        agreed.read_again(run);
+        // The order in which records are loaded does not matter.
+        let ids = ["r5", "r4", "r3", "r2", "r1"].map(|run| [run.to_owned(), lantern(run)]);
+        let records = ids.as_flattened().iter().filter_map(|id| agreed.record(id));
+        agreed = Book::from_records(records);
+        read(&mut agreed, next, &chat, 0, &first());
+        assert_eq!(knows(&agreed, &chat, "teo", "Lantern"), knows_it);
+    }
+
     // Under a new title it is found by its message.
     book.read_again("r3");
     let renamed = answer(vec![item("Lamp", 3), item("Boat", 3), item("Fire", 5)]);
