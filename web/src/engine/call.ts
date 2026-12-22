@@ -1,0 +1,31 @@
+/** Calls into the WebAssembly core and turns what it throws into errors. */
+import type { StoryProblem } from "../protocol/StoryProblem";
+import type { ImportError } from "./types/ImportError";
+import type { LedgerError } from "./types/LedgerError";
+import type { PromptError } from "./types/PromptError";
+
+export type EngineProblem =
+  | ImportError
+  | PromptError
+  | LedgerError
+  | StoryProblem
+  | "bad_input"
+  | "bad_output";
+
+export class EngineError extends Error {
+  constructor(readonly problem: EngineProblem) {
+    super(typeof problem === "string" ? problem : Object.keys(problem)[0]);
+  }
+}
+
+export function run<T>(call: () => T): T {
+  try {
+    return call();
+  } catch (error) {
+    // The core throws a code as JSON text. Anything else is a real fault.
+    if (typeof error !== "string") throw error;
+    throw new EngineError(JSON.parse(error) as EngineProblem);
+  }
+}
+
+export const answer = <T>(call: () => string): T => JSON.parse(run(call)) as T;

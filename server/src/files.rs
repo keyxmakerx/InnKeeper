@@ -28,6 +28,8 @@ pub fn warn_if_open_to_others(path: &Path) {
 }
 
 /// Writes a file that does not exist yet. It appears complete or not at all.
+/// Beside the database, nothing else in the server writes a file.
+#[allow(clippy::disallowed_methods)]
 pub fn write_new_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = match path.parent() {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
@@ -55,6 +57,7 @@ pub fn write_new_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(all(test, unix))]
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

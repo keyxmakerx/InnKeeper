@@ -291,6 +291,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         common::leaks::assert_absent("the log", logged.as_bytes(), mark);
     }
     common::routes::assert_all_answered(&logged);
+    common::entries::assert_all_known(&logged);
     // The one secret that may be logged, and only once.
     let links: Vec<_> = logged.lines().filter(|l| l.contains("#setup=")).collect();
     assert_eq!(links.len(), 1, "only the first start may log a setup link");
