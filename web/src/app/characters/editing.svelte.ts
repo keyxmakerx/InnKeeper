@@ -409,12 +409,6 @@ export abstract class Editing {
     await this.inTurn(() => this.refresh([id]));
   }
 
-  async settle(conflict: Conflict, side: "mine" | "theirs"): Promise<void> {
-    await this.flush();
-    await this.data.pick(conflict.id, side);
-    await this.inTurn(() => this.refresh([conflict.id]));
-  }
-
   // Saving
 
   /** One after another, so that none works with old content. */

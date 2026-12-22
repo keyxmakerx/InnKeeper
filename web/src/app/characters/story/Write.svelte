@@ -22,7 +22,6 @@
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WaysIn from "../../../ui/WaysIn.svelte";
   import { Models } from "../../ai/mine.svelte";
-  import type { Conflict } from "../../data";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
@@ -253,9 +252,6 @@
     const style = name === "beside_cast" ? { beside_cast: { speaks } } : name;
     page.edit("narrator", { narrator: { ...story!.narrator, style } });
   }
-
-  const nameOf = ({ id: one }: Conflict) =>
-    one === id ? "The story itself" : page.piece(one)?.name || "A lorebook";
 </script>
 
 <svelte:document onvisibilitychange={hidden} />
@@ -313,7 +309,7 @@
       {/if}
     {/snippet}
 
-    <PageNotices {data} {page} {problem} {id} what="story" {nameOf} />
+    <PageNotices {data} {page} {problem} {id} what="story" />
 
     <StoryFront
       title={story.name}

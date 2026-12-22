@@ -16,7 +16,6 @@
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
-  import type { Conflict } from "../../data";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
@@ -180,9 +179,6 @@
     await page.savePicture(of, picture);
     pictures.want(page.piece(of)?.picture ?? null);
   }
-
-  const nameOf = ({ id }: Conflict) =>
-    page.piece(id)?.name || (id === book?.id && book.name) || "Something here";
 </script>
 
 <svelte:document onvisibilitychange={hidden} />
@@ -268,7 +264,7 @@
       <h1>{(person ?? book)?.name || "No name"}</h1>
       {#if book}<SavedNote waiting={page.waiting()} />{/if}
     </div>
-    <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} {nameOf} />
+    <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} />
 
     {#if person}
       <h2 class="unseen">About them</h2>
