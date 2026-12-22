@@ -21,7 +21,10 @@
     ),
   );
   /** Offered already, as this container or at its address. */
-  const added = $derived(services.some(({ settings }) => settings.base_url === CONTAINER));
+  const containerName = $derived(
+    services.find(({ settings }) => settings.base_url === CONTAINER)?.settings.name,
+  );
+  const added = $derived(containerName !== undefined);
   let runs = $state("processor");
   const lines = $derived(
     [
@@ -75,7 +78,12 @@
       {/snippet}
     </Rows>
   {/if}
-  {#if !added}
+  {#if added}
+    <p class="quiet">
+      If you switch its container off, remove the service “{containerName}” above too. Otherwise
+      InnKeeper goes on sending scenes to that address.
+    </p>
+  {:else}
     <h3>Run one on this server</h3>
     <Select
       label="What should it run on?"

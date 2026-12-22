@@ -1,10 +1,12 @@
 import { type Line, linesOf } from "./everything";
-import { drawable, pictureFromBase64 } from "./picture";
+import { drawable, NoPicture, pictureFromBase64 } from "./picture";
 import type { Reading } from "./Reading.svelte";
 
 const TITLE = "A private share";
 const WHOLE = "What was sent";
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+const mayBePicture = (one: unknown): one is string => typeof one === "string" && BASE64.test(one);
 
 /** Whoever made the copy decided what is in it, so it may be anything. */
 export function readingOf(content: Uint8Array): Reading {
@@ -18,17 +20,26 @@ export function readingOf(content: Uint8Array): Reading {
 }
 
 function sorted(share: unknown): { lines: Line[]; pictures: Reading["pictures"] } {
-  let pictures: string[] = [];
+  let pictures: unknown[] = [];
+  const others: Record<string, unknown> = {};
   if (typeof share === "object" && share !== null && "pictures" in share) {
     const { pictures: some, ...rest } = share;
-    // Pictures stand below the text. Anything else under that name is text.
-    if (Array.isArray(some) && some.every((one) => typeof one === "string" && BASE64.test(one))) {
+    // Pictures stand below the text, under the numbers that the text uses. What
+    // cannot be one is text. Each by itself, as for the person who got the copy:
+    // one odd entry must not keep the others from the admin.
+    if (Array.isArray(some)) {
       pictures = some;
       share = rest;
+      some.forEach((one, number) => {
+        if (!mayBePicture(one)) others[`Number ${number}`] = one;
+      });
     }
   }
   return {
-    lines: linesOf(share, WHOLE),
-    pictures: pictures.map((one) => async () => drawable(pictureFromBase64(one))),
+    lines: linesOf(share, WHOLE).concat(linesOf(others, "Among the pictures, but not one")),
+    pictures: pictures.map((one) => async () => {
+      if (!mayBePicture(one)) throw new NoPicture();
+      return drawable(pictureFromBase64(one));
+    }),
   };
 }

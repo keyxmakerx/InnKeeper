@@ -54,9 +54,12 @@ test("words among the pictures are text", () => {
   const reading = (pictures: unknown) =>
     readingOf(new TextEncoder().encode(JSON.stringify({ pictures })));
   expect(reading([PNG]).pictures).toHaveLength(1);
-  const odd = reading([PNG, "words, not a picture"]);
-  expect(odd.pictures).toHaveLength(0);
-  expect(odd.lines.at(-1)?.text).toBe("words, not a picture");
+  // The others keep their numbers and can still be opened.
+  const odd = reading([PNG, "words, not a picture", PNG, { deeper: "more words" }]);
+  expect(odd.pictures).toHaveLength(4);
+  expect(odd.lines.flatMap(({ text }) => text ?? [])).toEqual(["words, not a picture", "more words"]);
+  expect(odd.lines.map(({ label }) => label)).toContain("Number 1");
+  expect(reading("only words").lines.at(-1)?.text).toBe("only words");
 });
 
 test("characters that nobody can see are named", () => {
