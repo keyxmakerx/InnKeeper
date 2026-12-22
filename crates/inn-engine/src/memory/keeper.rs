@@ -13,8 +13,9 @@ use super::answer::{AnswerError, Outcome};
 use super::book::{Book, Fact, Kind, Knowers, MessageRef, Record, Touched, Wording};
 use super::choose::{Chosen, Moment, Viewer};
 use super::recall::newest;
-use super::request::{Limits, Message, Pending, PieceRef, Request};
+use super::request::{Limits, Message, Pending, PieceRef, Request, told_apart};
 use super::view::{Branch, Settings, Version, View};
+use crate::map::MapMemory;
 use crate::{Passage, estimate_tokens, private_debug};
 
 /// Who a prompt is for.
@@ -383,7 +384,7 @@ impl Keeper {
     pub fn choose(&self, wanted: &Remembering, tokens: usize) -> Vec<Chosen> {
         let viewer = wanted.reader.viewer();
         let moment = Moment {
-            pieces: &wanted.pieces,
+            pieces: &told_apart(&wanted.pieces),
             stage: &wanted.stage,
             recent: &newest(&self.chat, viewer),
             history_from: Some(wanted.history_from),
@@ -450,6 +451,22 @@ impl Keeper {
                     held: held(memory.id),
                 })
                 .collect()
+        })
+    }
+
+    /// What somebody knows by heart, in the wording that they know, for the map
+    /// of the story. Summaries tell of too much at once, so they are not among it.
+    pub fn known_to(&self, who: &str) -> Vec<MapMemory> {
+        self.look(|view| {
+            let known = view.memories.iter().filter_map(|memory| {
+                let version = memory.known_to(who)?;
+                (version.kind != Kind::Summary).then(|| MapMemory {
+                    id: memory.id.to_owned(),
+                    text: version.wording.text.clone(),
+                    messages: version.sources().map(str::to_owned).collect(),
+                })
+            });
+            known.collect()
         })
     }
 
@@ -759,5 +776,20 @@ mod tests {
         let keeper = keeper();
         let shown = format!("{keeper:?} {:?}", keeper.shown());
         assert!(!shown.contains("lost") && !shown.contains("Key"), "{shown}");
+    }
+
+    #[test]
+    fn the_map_gets_only_what_somebody_knows() {
+        let mut keeper = keeper();
+        let texts = |keeper: &Keeper, who: &str| -> Vec<String> {
+            let known = keeper.known_to(who).into_iter();
+            known.map(|memory| memory.text).collect()
+        };
+        assert_eq!(texts(&keeper, "mara"), ["It is lost."]);
+        // The AI says that she knows, and the user has not agreed.
+        assert!(texts(&keeper, "ilse").is_empty());
+        assert_eq!(keeper.known_to("mara")[0].messages, ["a1"]);
+        act(&mut keeper, json!({"type": "delete", "memory": "r1-2"}));
+        assert!(texts(&keeper, "mara").is_empty());
     }
 }

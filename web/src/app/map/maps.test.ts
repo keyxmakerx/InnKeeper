@@ -17,8 +17,8 @@ const story = crypto.randomUUID();
 const settings: MapSettings = { on: true, seed: 7, everyone: false, homes: [] };
 const knowing: Knowing = {
   places: [
-    { place: "loose:the bakery", near: null, been: true },
-    { place: "loose:the harbour", near: "loose:the bakery", been: true },
+    { place: "loose:the bakery", near: null, been: true, open: true },
+    { place: "loose:the harbour", near: "loose:the bakery", been: true, open: true },
   ],
   ways: [["loose:the bakery", "loose:the harbour"]],
 };
