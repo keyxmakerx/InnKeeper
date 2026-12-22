@@ -837,6 +837,11 @@ background work, and the screen says which one.
   and recency. Matching by meaning comes after the first version, as something
   the user switches on, and only with a small model inside the browser. A
   service for it would have to read the whole chat.
+- Beside the memories, the prompt gets the old messages that fit the moment best,
+  word for word. They bring back small details that no summary kept. They are
+  found by comparing words, in the browser and without an AI. A character is only
+  shown messages they were present for, and nobody is shown hidden or out of
+  character ones.
 - Deleting a memory does not make a character forget. The message it came from
   can still be found and shown to them word for word. The screen says so and
   offers to hide those messages.
