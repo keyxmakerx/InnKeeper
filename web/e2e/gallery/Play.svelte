@@ -14,6 +14,7 @@
   import ReadBack from "../../src/ui/ReadBack.svelte";
   import Rewrite, { type Length } from "../../src/ui/Rewrite.svelte";
   import Said from "../../src/ui/Said.svelte";
+  import Select from "../../src/ui/Select.svelte";
   import Stage from "../../src/ui/Stage.svelte";
   import Stamp from "../../src/ui/Stamp.svelte";
   import StoryLog from "../../src/ui/StoryLog.svelte";
@@ -565,6 +566,7 @@
   />
   <TalkSettings bind:replies bind:pause bind:most />
   <Switch label="Keep a Ledger" hint="What everyone is doing and wearing. One more AI request after each of your messages." bind:checked={keeping} />
+  {#if keeping}<Select label="Kept by" value="same" options={[{ value: "same", label: "The same AI as the story" }, { value: "small", label: "Lantern 12B" }]} hint="A small model may miss that something is secret." />{/if}
   <Switch label="Show time and place" bind:checked={stamped} />
   <Switch
     label="Hide out-of-character messages"

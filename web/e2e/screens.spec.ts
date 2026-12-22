@@ -255,6 +255,11 @@ test("a line can hold a number", async ({ page }) => {
   await page.getByRole("spinbutton", { name: "It begins at" }).fill("200");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Health/ })).toHaveText(/80 of 80/);
+  await page.getByRole("button", { name: /^Health/ }).click();
+  const seen = page.getByText("Anyone who is there sees it.", { exact: true });
+  await expect(seen).toBeVisible();
+  await page.getByRole("switch", { name: "Only Ivo and the narrator know" }).click();
+  await expect(seen).toHaveCount(0);
 });
 
 test("a character's outfits are changed on their page", async ({ page }) => {

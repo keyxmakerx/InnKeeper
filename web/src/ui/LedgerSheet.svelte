@@ -118,6 +118,7 @@
             Now <NumberField label="{line.name} now" min={0} max={line.most} value={line.now} onchange={(now) => onchange({ ...line, now, fresh: undefined, was: undefined })} />
             of <NumberField label="Most {line.name.toLowerCase()}" max={highestNumber} value={line.most} onchange={(most) => onchange({ ...line, most, now: Math.min(line.now, most) })} />
           </p>
+          {#if !line.secret}<p>Anyone who is there sees it.</p>{/if}
         {/if}
         {@render care(line)}
       </LedgerRow>
@@ -144,7 +145,7 @@
           Begins at <NumberField label="It begins at" min={0} max={most} value={now} onchange={(next) => (now = next)} />
           of <NumberField label="The most it can be" max={highestNumber} value={most} onchange={(next) => { if (now === most || now > next) now = next; most = next; }} />
         </p>
-        <p class="begin">The AI says how much is lost or gained, and InnKeeper does the sum.</p>
+        <p class="begin">The AI says how much is lost or gained, and InnKeeper does the sum. Anyone who is there sees it, unless you make it secret.</p>
       {/if}
     </form>
   {:else}<p>This page is full. Remove a line to add another.</p>{/if}
