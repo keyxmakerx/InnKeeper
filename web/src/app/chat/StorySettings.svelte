@@ -1,0 +1,61 @@
+<script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+  import type { TurnOrder as Order } from "../../protocol/TurnOrder";
+  import type { Speaker } from "../../ui/cast";
+  import Switch from "../../ui/Switch.svelte";
+  import TalkSettings from "../../ui/TalkSettings.svelte";
+  import TurnOrder from "../../ui/TurnOrder.svelte";
+  import type { Story } from "./story.svelte";
+  import { inOrder, orders, turnsOf } from "./turns";
+
+  type Props = { story: Story; saved: SavedRoleplay; cast: readonly Speaker[] };
+  let { story, saved, cast }: Props = $props();
+
+  let { most } = $state(untrack(() => saved.turns));
+  let { limit, pause } = $state(untrack(() => saved.talk));
+
+  // A slider passes many numbers on its way.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function save() {
+    clearTimeout(timer);
+    timer = undefined;
+    const talk = { limit, pause };
+    void story.trySave([], (now) => ({ ...now, turns: { ...now.turns, most }, talk }));
+  }
+  $effect(() => {
+    if (most === saved.turns.most && limit === saved.talk.limit && pause === saved.talk.pause) return;
+    clearTimeout(timer);
+    timer = setTimeout(save, 400);
+  });
+  onDestroy(() => {
+    if (timer !== undefined) save();
+  });
+
+  const setOrder = (order: Order) =>
+    story.trySave([], (now) => ({ ...now, turns: { ...now.turns, order } }));
+</script>
+
+<TurnOrder
+  turns={turnsOf(saved.turns.order)}
+  onturns={(turns) => setOrder(orders[turns])}
+  order={cast}
+  onorder={(ids) => story.trySave([], (now) => ({ ...now, cast: inOrder(now.cast, ids) }))}
+/>
+<TalkSettings bind:replies={most} bind:pause bind:most={limit} />
+<Switch
+  label="Keep a Ledger"
+  hint="What everyone is doing and wearing. One more AI request after each round, and a small model may keep it badly."
+  bind:checked={() => saved.ledger.runs !== "off",
+  (on) =>
+    void story.trySave([], (now) => ({
+      ...now,
+      ledger: { ...now.ledger, runs: on ? "by_itself" : "off" },
+    }))}
+/>
+<Switch
+  label="Show time and place"
+  bind:checked={() => saved.stamps === "shown",
+  (shown) =>
+    void story.trySave([], (now) => ({ ...now, stamps: shown ? "shown" : "background" }))}
+/>

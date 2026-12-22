@@ -1,6 +1,9 @@
 import type { Component } from "svelte";
 import type { Account } from "../account";
 import Services from "../ai/Services.svelte";
+import Begin from "../chat/Begin.svelte";
+import Play from "../chat/Play.svelte";
+import Stories from "../chat/Stories.svelte";
 import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 import Examples from "./Examples.svelte";
@@ -32,4 +35,10 @@ interface Screens {
   services?: Component<Inside>;
 }
 
-export const screens: Screens = { examples: Examples, services: Services };
+export const screens: Screens = {
+  stories: Stories,
+  examples: Examples,
+  begin: Begin,
+  play: Play,
+  services: Services,
+};
