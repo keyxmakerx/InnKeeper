@@ -777,13 +777,14 @@ async fn real_admin_calls(inn: &Inn) {
     let mut admins = admins.as_array().unwrap().iter();
     let other = admins.find(|a| a["you"] == false).unwrap();
     post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
+    // Before the next call, which removes someone.
+    decide_reports(&mut desk).await;
     use_people(inn, &mut desk).await;
     use_services(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
     post(&mut desk, "password/change", change).await;
     post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
-    decide_reports(&mut desk).await;
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
 }
@@ -924,6 +925,11 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
         ("users/remove-codes", json!({ "id": MARK })),
         ("allowances/tokens", json!({ "user": MARK, "daily": MARK })),
         ("allowances/tokens/clear", json!({ "id": MARK })),
+        (
+            "allowances/pictures",
+            json!({ "user": MARK, "daily": MARK }),
+        ),
+        ("allowances/pictures/clear", json!({ "id": MARK })),
     ] {
         let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
         assert_eq!(status, 400, "{path}");
@@ -946,7 +952,12 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
     let users = users.as_array().unwrap();
     let id = &users.iter().find(|u| u["authenticator"] == true).unwrap()["id"];
     let own = json!({ "user": id, "daily": 5, "note": MARK });
-    for (path, body) in [("tokens", own), ("tokens/clear", json!({ "id": id }))] {
+    for (path, body) in [
+        ("tokens", own.clone()),
+        ("tokens/clear", json!({ "id": id })),
+        ("pictures", own),
+        ("pictures/clear", json!({ "id": id })),
+    ] {
         let path = format!("/admin/api/allowances/{path}");
         assert_eq!(desk.post(&path, body).await.0, 204, "{path}");
     }

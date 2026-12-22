@@ -392,15 +392,23 @@ test("an admin switches someone off and on, and removes them", async ({ page }) 
   expect(await wren.signIn()).toBe(200);
 
   await manage.click();
-  await expect(dialog.getByText("Like everyone: no limit.")).toBeVisible();
-  await dialog.getByRole("button", { name: "Change the limit" }).click();
-  const limit = page.getByRole("dialog", { name: "Daily limit for shared AI" });
+  await expect(dialog.getByText("Text: no limit, like everyone.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Change the text limit" }).click();
+  const limit = page.getByRole("dialog", { name: "Daily limit for text" });
   await limit.getByLabel("How much?").selectOption("some");
   await limit.getByLabel("Tokens in a day").fill("90000");
   await limit.getByRole("button", { name: "Save" }).click();
   await expect(limit).toBeHidden();
   await manage.click();
-  await expect(dialog.getByText("A limit of their own: 90,000 tokens a day.")).toBeVisible();
+  await expect(dialog.getByText("90,000 tokens a day, set for them alone.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Change the picture limit" }).click();
+  const pictures = page.getByRole("dialog", { name: "Daily limit for pictures" });
+  await pictures.getByLabel("How much?").selectOption("some");
+  await pictures.getByLabel("Pictures in a day").fill("1");
+  await pictures.getByRole("button", { name: "Save" }).click();
+  await expect(pictures).toBeHidden();
+  await manage.click();
+  await expect(dialog.getByText("Pictures: 1 picture a day, set for them alone.")).toBeVisible();
 
   await dialog.getByRole("button", { name: "Remove" }).click();
   const question = page.getByRole("dialog", { name: "Remove this account?" });

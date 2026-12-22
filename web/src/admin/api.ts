@@ -113,8 +113,10 @@ export const switchUser = (id: string, off: boolean) => tell("users/switch", { i
 export const removeCodes = (id: string) => tell("users/remove-codes", { id });
 export const removeUser = (id: string) => tell("users/remove", { id });
 export const allowances = () => read<Allowances>("allowances");
-export const setAllowance = (set: SetAllowance) => tell("allowances/tokens", set);
-export const clearAllowance = (id: string) => tell("allowances/tokens/clear", { id });
+export const setAllowance = (of: keyof Allowances, set: SetAllowance) =>
+  tell(`allowances/${of}`, set);
+export const clearAllowance = (of: keyof Allowances, id: string) =>
+  tell(`allowances/${of}/clear`, { id });
 export const stopUser = (stop: StopUser) => tell("users/stop", stop);
 
 export const library = () => read<LibraryDesk>("library");

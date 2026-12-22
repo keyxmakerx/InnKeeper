@@ -250,8 +250,6 @@ async fn changes_to_accounts_need_a_fresh_proof() {
 #[tokio::test]
 async fn an_admin_sets_how_much_people_may_use() {
     const LIST: &str = "/admin/api/allowances";
-    const SET: &str = "/admin/api/allowances/tokens";
-    const CLEAR: &str = "/admin/api/allowances/tokens/clear";
     let inn = inn(true).await;
     let mut desk = Browser::admin(&inn);
     set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
@@ -259,27 +257,30 @@ async fn an_admin_sets_how_much_people_may_use() {
     let body = sign_up_body(&token, "wren@inn.example");
     assert_eq!(Browser::new(&inn).post(SIGN_UP, body).await.0, 200);
     let wren = desk.get(USERS).await.1[0]["id"].clone();
-    let shown = |everyone: Value, own: Value| {
-        (
-            200,
-            json!({ "tokens": { "everyone": everyone, "own": own } }),
-        )
-    };
-    assert_eq!(desk.get(LIST).await, shown(Value::Null, json!([])));
-
-    for body in [
-        json!({ "user": null, "daily": 5000 }),
-        json!({ "user": wren, "daily": 900 }),
-        json!({ "user": wren, "daily": null }),
-    ] {
-        assert_eq!(desk.post(SET, body).await.0, 204);
+    let none = json!({ "everyone": null, "own": [] });
+    for (kind, other) in [("tokens", "pictures"), ("pictures", "tokens")] {
+        let (set, clear) = (&format!("{LIST}/{kind}"), &format!("{LIST}/{kind}/clear"));
+        let shown = |everyone: Value, own: Value| {
+            let changed = json!({ "everyone": everyone, "own": own });
+            (200, json!({ kind: changed, other: none }))
+        };
+        assert_eq!(desk.get(LIST).await, shown(Value::Null, json!([])));
+        for body in [
+            json!({ "user": null, "daily": 5000 }),
+            json!({ "user": wren, "daily": 900 }),
+            json!({ "user": wren, "daily": null }),
+        ] {
+            assert_eq!(desk.post(set, body).await.0, 204);
+        }
+        let own = json!([{ "user": wren, "daily": null }]);
+        assert_eq!(desk.get(LIST).await, shown(json!(5000), own));
+        let nobody = json!({ "user": Uuid::new_v4(), "daily": 1 });
+        assert_eq!(desk.post(set, nobody).await.0, 404);
+        let below = json!({ "user": wren, "daily": -1 });
+        assert_eq!(desk.post(set, below).await.0, 400);
+        assert_eq!(desk.post(clear, json!({ "id": wren })).await.0, 204);
+        assert_eq!(desk.get(LIST).await, shown(json!(5000), json!([])));
+        let lifted = json!({ "user": null, "daily": null });
+        assert_eq!(desk.post(set, lifted).await.0, 204);
     }
-    let own = json!([{ "user": wren, "daily": null }]);
-    assert_eq!(desk.get(LIST).await, shown(json!(5000), own));
-    let nobody = json!({ "user": Uuid::new_v4(), "daily": 1 });
-    assert_eq!(desk.post(SET, nobody).await.0, 404);
-    let below = json!({ "user": wren, "daily": -1 });
-    assert_eq!(desk.post(SET, below).await.0, 400);
-    assert_eq!(desk.post(CLEAR, json!({ "id": wren })).await.0, 204);
-    assert_eq!(desk.get(LIST).await, shown(json!(5000), json!([])));
 }

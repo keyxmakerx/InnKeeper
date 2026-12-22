@@ -82,6 +82,7 @@ pub struct UserId {
 #[ts(export)]
 pub struct Allowances {
     pub tokens: Allowance,
+    pub pictures: Allowance,
 }
 
 /// How much of one thing people may use in a day.

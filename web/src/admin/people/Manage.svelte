@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Allowance } from "../../protocol/Allowance";
+  import type { Allowances } from "../../protocol/Allowances";
   import type { StopFrom } from "../../protocol/StopFrom";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
@@ -8,7 +8,7 @@
   import { toast } from "../../ui/toasts.svelte";
   import * as api from "../api";
   import { desk } from "../desk.svelte";
-  import { day, inADay, words } from "../words";
+  import { day, inADay, type Shared, words } from "../words";
 
   const STOPPED: Record<StopFrom, { yes: string; no: string }> = {
     sharing: { yes: "cannot send private links now.", no: "can send private links again." },
@@ -18,17 +18,24 @@
   type Props = {
     /** Whose account is open. */
     user?: UserInfo;
-    tokens: Allowance;
+    limits: Allowances;
     /** Opens the form for this user's limit. */
-    limit: () => void;
+    limit: (of: Shared) => void;
     changed: () => void;
   };
 
-  let { user = $bindable(), tokens, limit, changed }: Props = $props();
+  let { user = $bindable(), limits, limit, changed }: Props = $props();
   const id = $props.id();
   let removing = $state.raw<UserInfo>();
   let typed = $state("");
-  const own = $derived(tokens.own.find((one) => one.user === user?.id));
+
+  function theirs(of: Shared) {
+    const { own, everyone } = limits[of];
+    const set = own.find((one) => one.user === user?.id);
+    return set
+      ? `${inADay(set.daily, of)}, set for them alone`
+      : `${inADay(everyone, of)}, like everyone`;
+  }
 
   /** Closed first, because the question for proof is a dialog too. */
   async function run(work: (id: string) => Promise<void>, said: string) {
@@ -58,10 +65,11 @@
       <p class="quiet">Joined {day(user.created_at)}.</p>
       <section>
         <h3>Shared AI</h3>
-        <p>
-          {own ? "A limit of their own" : "Like everyone"}: {inADay(own ? own.daily : tokens.everyone)}.
-        </p>
-        <div><Button onclick={limit}>Change the limit</Button></div>
+        <p>Text: {theirs("tokens")}.<br />Pictures: {theirs("pictures")}.</p>
+        <div class="both">
+          <Button onclick={() => limit("tokens")}>Change the text limit</Button>
+          <Button onclick={() => limit("pictures")}>Change the picture limit</Button>
+        </div>
       </section>
       <section>
         <h3>Sharing and publishing</h3>

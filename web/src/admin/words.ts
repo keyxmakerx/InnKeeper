@@ -1,3 +1,4 @@
+import type { Allowances } from "../protocol/Allowances";
 import type { AdminNoticeKind } from "../protocol/AdminNoticeKind";
 import type { LibraryLevel } from "../protocol/LibraryLevel";
 import type { ReportReason } from "../protocol/ReportReason";
@@ -65,9 +66,15 @@ export const REASONS: Record<ReportReason, string> = {
   other: "Something else",
 };
 
+/** What people can have a daily limit for. */
+export type Shared = keyof Allowances;
+
 /** What an allowance says. None is no limit. */
-export const inADay = (daily: number | null): string =>
-  daily === null ? "no limit" : `${daily.toLocaleString("en")} tokens a day`;
+export function inADay(daily: number | null, of: Shared): string {
+  if (daily === null) return "no limit";
+  const thing = daily === 1 ? of.slice(0, -1) : of;
+  return `${daily.toLocaleString("en")} ${thing} a day`;
+}
 
 export function day(seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString("en", {

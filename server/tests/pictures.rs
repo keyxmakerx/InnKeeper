@@ -287,10 +287,10 @@ async fn an_allowance_counts_pictures_and_other_requests_are_refused() {
     let (ada, ben) = (&user(&inn).await, &user(&inn).await);
     let fake = service::start(200, answer(PNG)).await;
     let model = offer_pictures(&inn, OPENAI, &fake.address).await;
-    usage::set_picture_allowance(db, None, Some(1))
+    usage::set_picture_allowance(&mut db.acquire().await.unwrap(), None, Some(1))
         .await
         .unwrap();
-    usage::set_picture_allowance(db, Some(ben.id), Some(2))
+    usage::set_picture_allowance(&mut db.acquire().await.unwrap(), Some(ben.id), Some(2))
         .await
         .unwrap();
     for (user, expected) in [(ada, 200), (ada, 429), (ben, 200), (ben, 200), (ben, 429)] {
@@ -300,7 +300,9 @@ async fn an_allowance_counts_pictures_and_other_requests_are_refused() {
         // Its place is free a moment after the last byte.
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    usage::clear_picture_allowance(db, ben.id).await.unwrap();
+    usage::clear_picture_allowance(&mut db.acquire().await.unwrap(), ben.id)
+        .await
+        .unwrap();
     assert_eq!(send(&inn, ben, &model).await.status(), 429);
 
     let user = &user(&inn).await;
