@@ -74,6 +74,8 @@
     ongo?: (place: MapPlace) => void;
     /** Makes a loose place a piece of the story. */
     onkeep?: (place: MapPlace) => void;
+    /** Opens what is written about a place. */
+    onwrite?: (place: MapPlace) => void;
     /** Three dimensions were asked for, and this browser has none. The drawn map shows instead. */
     onflat?: () => void;
   };
@@ -82,7 +84,7 @@
     places, ways, people, scenery = [], pins = [], painted = [], moved = {}, look = "drawn", theme: paint = themes.plain, rich = false, src, list = false, peek = false,
     indoors = false, floors = [], rooms = [], stairs = [], floor = $bindable(),
     editing = false, picked = $bindable(), beside, brush, onpaint, onpainted, onmove, onsize, onfloor, proposed = {}, onopen, onmake,
-    open = $bindable(), ongo, onkeep, onflat,
+    open = $bindable(), ongo, onkeep, onwrite, onflat,
   }: Props = $props();
 
   /** Pixels for one step. Marks keep their size, only the room between them grows. */
@@ -535,6 +537,13 @@
     ].join(". ");
   const kinds: Record<Kind, string> = { trees: "Trees", hill: "Hill", water: "Water", house: "House", fire: "Fire", well: "Well", boat: "Boat", lamp: "Lamp", rock: "Rock", bush: "Bush", exit: "Way out", other: "Thing" };
   const partName = (one: Room) => one.name || (one.high !== undefined && !one.ground ? "Raised part" : ({ ground: "Ground", paved: "Paved ground", water: "Water", growth: "Green ground", open: "Bare ground", rise: "Height", building: "Building", wall: "Wall", colour: "Colour" } as const)[one.ground ?? "ground"]);
+  /** All that is no place, for the list. What a brush laid is too much for one. */
+  const others = $derived([
+    ...rooms.filter((one) => !one.place).map((one) => ({ id: one.id, floor: one.floor, name: walled(one) ? "Room" : partName(one) })),
+    ...scenery.filter((one) => !one.sown).map((one) => ({ id: one.id, floor: one.floor, name: one.name ?? kinds[one.kind] })),
+    ...stairs.map((one) => ({ id: one.id, floor: undefined, name: "Stairs" })),
+    ...pins.map((one) => ({ id: one.id, floor: one.floor, name: one.note ? `Your mark: ${one.note}` : "Your mark" })),
+  ]);
   const say = (one: MapPerson) => (one.revealed ? "Here. Your character doesn’t know" : one.self ? "You are here" : one.said ? "Said to be here" : one.seen ? `Last seen here, ${one.seen}` : "Here now");
 </script>
 
@@ -557,14 +566,17 @@
   {#if place.src}<img src={place.src} alt="" />{/if}
   {#if floors.length > 1}<p class="mut">{floors.find((one) => one.id === floorOf(place.id))?.name}</p>{/if}
   {#if place.text}<p>{place.text}</p>{/if}
-  {#if place.loose}<p class="mut">It was named in the story. Nothing is written about it yet.</p>{/if}
+  {#if place.loose}<p class="mut">Nothing is written about it yet.</p>
+  {:else if !place.text}<p class="mut">You know no more about it yet.</p>{/if}
+  {#if place.holds?.length}<p class="mut">In it: {place.holds.join(", ")}</p>{/if}
   {#if at(place.id).length || coming(place.id).length}<ul class="who">{@render who(place)}</ul>{/if}
-  {#if place.id !== self?.place}<p class="mut">{place.been ? `You were last here on ${place.been}.` : "You have only heard of it."}</p>{/if}
+  {#if place.id !== self?.place}<p class="mut">{place.been === undefined ? "You have only heard of it." : place.been ? `You were last here on ${place.been}.` : "You were here before."}</p>{/if}
   <div class="do">
     {#if ongo && place.id !== self?.place}<Button look="main" small icon="door" onclick={() => ongo(place)}>Go there</Button>{/if}
     {#if place.map && onopen}<Button small icon="map" onclick={() => onopen(place)}>Open its map</Button>
     {:else if onmake && !place.loose}<Button small icon="map" onclick={() => onmake(place)}>Make a map of it</Button>{/if}
-    {#if place.loose && onkeep}<Button small icon="add" onclick={() => onkeep(place)}>Write about it</Button>{/if}
+    {#if place.loose && onkeep}<Button small icon="add" onclick={() => onkeep(place)}>Make it a place of this story</Button>
+    {:else if !place.loose && onwrite}<Button small icon="quill" onclick={() => onwrite(place)}>{place.text ? "Change the text" : "Write about it"}</Button>{/if}
   </div>
 {/snippet}
 
@@ -584,8 +596,19 @@
     {#each places as place (place.id)}
       <li class={{ now: place.id === self?.place }}>
         <h2>{place.name}</h2>
-        {@render about(place)}
+        {#if editing}
+          {#if floors.length > 1}<p class="mut">{floors.find((one) => one.id === floorOf(place.id))?.name}</p>{/if}
+          {@render beside?.(place.id)}
+        {:else}{@render about(place)}{/if}
         {#if next(place.id).length}<p class="mut">From here to {next(place.id).map((one) => one.name).join(", ")}</p>{/if}
+      </li>
+    {/each}
+    <!-- What else can be changed. -->
+    {#each editing ? others : [] as one (one.id)}
+      <li>
+        <h2>{one.name}</h2>
+        {#if floors.length > 1 && one.floor}<p class="mut">{floors.find((each) => each.id === one.floor)?.name}</p>{/if}
+        {@render beside?.(one.id)}
       </li>
     {/each}
   </ul>
@@ -692,7 +715,7 @@
           type="button"
           id="{id}-{place.id}"
           data-mark={place.id}
-          class={["mark", { now: place.id === self?.place, loose: place.loose, heard: !place.been, held: held?.id === place.id, picked: picked === place.id, within: indoors }, proposed[place.id]]}
+          class={["mark", { now: place.id === self?.place, loose: place.loose, heard: place.been === undefined, held: held?.id === place.id, picked: picked === place.id, within: indoors }, proposed[place.id]]}
           style:--room="{indoors ? Math.max(64, (room?.wide ?? 1.4) * scale - 10) : 136}px"
           style:left="{low.x}px"
           style:top="{low.y}px"
@@ -785,6 +808,10 @@
   }
   .view:active {
     cursor: grabbing;
+  }
+  /* The note stands in that corner. */
+  .view:has(+ .note) {
+    --free-right: 0px;
   }
   /* The map has no frame. It fades out where the page begins. */
   .earth {
@@ -1135,12 +1162,12 @@
   .lost {
     position: absolute;
     bottom: 12px;
-    left: 12px;
+    left: calc(12px + var(--free-left, 0px));
     z-index: 3000;
     display: flex;
     align-items: center;
     gap: 9px;
-    max-width: calc(100% - 90px);
+    max-width: calc(100% - 90px - var(--free-right, 0px) - var(--free-left, 0px));
     margin: 0;
     padding: 5px 13px 5px 7px;
     border-radius: 14px;
@@ -1227,9 +1254,10 @@
     outline-offset: 1px;
     filter: grayscale(0.85) brightness(0.85);
   }
+  /* A page that has something of its own in a corner says how much room it takes. */
   .zoom {
     position: absolute;
-    right: 12px;
+    right: calc(12px + var(--free-right, 0px));
     bottom: 12px;
     display: grid;
     z-index: 3000;
@@ -1241,7 +1269,7 @@
   .note {
     flex: none;
     width: 340px;
-    margin: 8px 12px 12px 0;
+    margin: 8px 12px calc(12px + var(--free-below, 0px)) 0;
     padding: 14px 18px 22px;
     overflow-y: auto;
     border-radius: 14px;
@@ -1339,7 +1367,7 @@
     align-items: start;
     gap: 14px;
     height: 100%;
-    padding: 18px;
+    padding: 18px 18px calc(18px + var(--free-below, 0px));
     overflow-y: auto;
     align-content: start;
   }
@@ -1378,7 +1406,7 @@
       min-height: 44px;
     }
     .list {
-      padding: 12px;
+      padding: 12px 12px calc(12px + var(--free-below, 0px));
     }
   }
 </style>

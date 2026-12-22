@@ -48,7 +48,7 @@
 <!-- The whole story as a page to read, with the scene kept small beside it. -->
 <div class="read">
   <section class="room darkroom" aria-label="The scene">
-    {#if src}<img {src} alt="" />{/if}
+    <div class="view">{#if src}<img {src} alt="" />{/if}</div>
     <div class="shade">
       <StoryTop {title} {back} {stamp} {menu} />
       <ul aria-label="In the scene">
@@ -61,7 +61,7 @@
               title={asks(who)}
               onclick={() => oncall(who.id)}
             >
-              <span class="arch"><Doorway {who} /></span><span class="name">{who.name}</span>
+              <span class="arch framed"><Doorway {who} /></span><span class="name">{who.name}</span>
             </button>
             {#if who.model}
               <span class="tag">
@@ -103,9 +103,20 @@
   .room {
     position: relative;
     min-height: 0;
-    overflow: hidden;
-    background: var(--wine);
     color: #fff;
+  }
+  /* The scene fades into the page that is read. */
+  .view {
+    position: absolute;
+    inset: 0 -26px 0 0;
+    background: var(--wine);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 52px), #0000);
+  }
+  .view::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(#1a0a10d9, #1a0a1059 40%, #1a0a10e6);
   }
   img {
     position: absolute;
@@ -120,7 +131,6 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: linear-gradient(#1a0a10d9, #1a0a1059 40%, #1a0a10e6);
   }
   ul {
     display: grid;
@@ -142,13 +152,13 @@
     width: 100%;
   }
   .arch {
+    --rim: var(--voice-lit);
     display: block;
     overflow: hidden;
     width: 76px;
     height: 86px;
     margin: 0 auto;
-    border-bottom: 4px solid var(--voice);
-    border-radius: 60px 60px 0 0;
+    border-radius: 50% 50% 10px 10px / 44% 44% 10px 10px;
     font-size: 17px;
   }
   .add {
@@ -200,9 +210,9 @@
     gap: 7px;
     min-height: 42px;
     padding: 0 15px 0 10px;
-    border-radius: var(--r);
+    border-radius: 99px;
     background: var(--ink);
-    box-shadow: 0 4px 14px #0006;
+    box-shadow: var(--low);
     color: var(--bg);
     font-size: 15px;
     font-weight: 600;
@@ -217,6 +227,10 @@
     .read {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
+    }
+    .view {
+      inset: 0 0 -18px;
+      mask-image: linear-gradient(#000 calc(100% - 26px), #0000);
     }
     .shade :global(.stamp),
     .tag,
@@ -248,7 +262,6 @@
     .arch {
       width: 36px;
       height: 38px;
-      border-bottom-width: 3px;
       font-size: 10px;
     }
     .scene {

@@ -50,8 +50,10 @@
     gap: 8px;
     min-height: 52px;
     padding: 3px 12px 3px 5px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
+    border: 1.5px solid transparent;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--knob) 70%, #0000);
+    box-shadow: var(--low);
     font-weight: 600;
   }
   button:hover {

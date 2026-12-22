@@ -65,7 +65,7 @@
     height: 20px;
     margin-top: 3px;
     border: 1.5px solid var(--edge);
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--field);
   }
   .box input::after {
@@ -75,7 +75,7 @@
     background: var(--onacc);
     clip-path: polygon(0 52%, 14% 36%, 38% 62%, 86% 4%, 100% 20%, 38% 96%);
     scale: 0;
-    transition: scale 0.12s;
+    transition: scale var(--quick) var(--ease);
   }
   .switch input {
     position: relative;
@@ -96,7 +96,10 @@
     height: 15px;
     border-radius: 50%;
     background: var(--edge);
-    transition: translate 0.15s;
+    transition:
+      translate 0.24s var(--ease),
+      width 0.24s var(--ease),
+      background-color var(--quick);
   }
   .row:hover input:not(:disabled) {
     border-color: var(--ink);
@@ -112,6 +115,13 @@
   .switch input:checked::after {
     background: var(--onacc);
     translate: 16px 0;
+  }
+  /* The knob gives a little under a finger. */
+  .switch input:active:not(:disabled)::after {
+    width: 18px;
+  }
+  .switch input:checked:active:not(:disabled)::after {
+    translate: 13px 0;
   }
   .bare {
     position: relative;

@@ -15,6 +15,7 @@ pub mod library;
 mod lore;
 mod lorebook;
 mod macros;
+pub mod map;
 pub mod memory;
 mod model;
 mod picture;

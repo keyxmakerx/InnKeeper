@@ -685,6 +685,9 @@
       {#if screens.write}
         <Button icon="edit" href={address.write(story.id)}>Change the story and its people</Button>
       {/if}
+      {#if screens.map && saved.map.on}
+        <Button icon="place" href={address.map(story.id)}>Map</Button>
+      {/if}
       {#if screens.together}
         <Button icon="people" href={address.together(story.id)}>Play it with others</Button>
       {/if}

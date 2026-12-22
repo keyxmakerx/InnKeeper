@@ -55,8 +55,23 @@ for (const half of ["app", "admin"]) {
   const file = join(web, "dist", half, ".vite/licences.json");
   for (const { name, version, identifier, text } of JSON.parse(read(file))) {
     const from = `https://www.npmjs.com/package/${name}/v/${version}`;
-    add(`${name} ${version}`, identifier, from, text ? [text.trim()] : []);
+    // The word lists have sources of their own.
+    const notice = join(web, "node_modules", name, "NOTICE.md");
+    const texts = existsSync(notice) ? [read(notice)] : [];
+    if (text) texts.push(text.trim());
+    add(`${name} ${version}`, identifier, from, texts);
   }
+}
+
+// Some leave their licence out of the package. Nothing may go out without the
+// notice it asks for, so `licences/` has those texts as they stand in the source.
+const kept = (file) => read(join(import.meta.dirname, "licences", file));
+for (const { name, licence, texts } of parts.values()) {
+  if (name.startsWith("@zxcvbn-ts/")) texts.push(kept("zxcvbn-ts.txt"));
+  else if (texts.length > 0) continue;
+  else if (name.startsWith("ts-rs")) texts.push(kept("ts-rs.txt"));
+  else if (licence.includes("Apache-2.0")) texts.push(read(join(rust, "Apache-2.0.txt")));
+  else if (licence !== "MPL-2.0") throw new Error(`${name} has no text of its licence`);
 }
 
 const fonts = join(web, "src/ui/fonts");
@@ -91,7 +106,7 @@ const texts = [...numbers].map(([text, number]) => `${line}\nText ${number}\n${l
 process.stdout.write(`What others made and InnKeeper ships
 ====================================
 
-InnKeeper itself is not in this list. The operating system files of the image
+InnKeeper itself is not in this list: its licence is in LICENSE beside it. The operating system files of the image
 have their notices in /usr/share/doc.
 
 Where a licence asks for the source code, such as the MPL-2.0, "Source" leads to

@@ -61,6 +61,8 @@ docker exec "$name" innkeeper backup - > "$saved/backup.db"
 docker cp -q "$name:/secret/server.secret" "$saved/server.secret"
 docker cp -q "$name:/usr/share/doc/innkeeper/licences.txt" "$saved/licences.txt"
 grep -q '^axum ' "$saved/licences.txt"
+docker cp -q "$name:/usr/share/doc/innkeeper/LICENSE" "$saved/LICENSE"
+cmp LICENSE "$saved/LICENSE"
 docker rm -f "$name" >/dev/null
 docker volume rm "$name" "$name-secret" >/dev/null
 docker run --rm -i "${options[@]}" "$image" restore-secret - < "$saved/server.secret"

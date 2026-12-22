@@ -30,7 +30,8 @@
 <style>
   section {
     padding: 14px 18px;
-    border-radius: 8px;
+    border-radius: var(--r-big);
+    box-shadow: var(--low);
     background: var(--panel);
   }
   header {
@@ -54,6 +55,7 @@
     gap: 12px;
     padding: 8px 0;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   li > b {
     color: var(--mut);

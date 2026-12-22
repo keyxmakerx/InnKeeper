@@ -15,6 +15,14 @@ pub fn sources(folder: &Path, all: &mut String) {
     }
 }
 
+/// The code of the server.
+pub fn code() -> String {
+    let mut code = String::new();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    sources(&folder, &mut code);
+    code
+}
+
 /// The text up to the bracket that closes a call.
 pub fn arguments(call: &str) -> &str {
     let mut depth = 1;
@@ -88,6 +96,20 @@ fn is_nested(prefix: &str, nests: &[String]) -> bool {
         })
 }
 
+/// Every method and full address below `prefix` that may exist. Some do not, because
+/// it is not clear from the code which address is nested where.
+pub fn below(prefix: &str, code: &str) -> Vec<(String, String)> {
+    let (routes, nests) = declared(code);
+    let mut prefixes = vec![prefix.to_owned()];
+    prefixes.extend(nests.iter().map(|nest| format!("{prefix}{nest}")));
+    let full = |(method, path): &(String, String)| {
+        let method = method.clone();
+        let at = prefixes.iter().map(|prefix| format!("{prefix}{path}"));
+        at.map(|at| (method.clone(), at)).collect::<Vec<_>>()
+    };
+    routes.iter().flat_map(full).collect()
+}
+
 /// Every address the server can log.
 pub struct Addresses {
     pub paths: Vec<String>,
@@ -131,12 +153,7 @@ fn answered(log: &str) -> HashSet<(String, String)> {
 /// Fails unless each declared route has answered with success at least once. A
 /// refused call proves little, because the handler may never have run.
 pub fn assert_all_answered(log: &str) {
-    let mut code = String::new();
-    sources(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut code,
-    );
-    let missing = missing(&code, log);
+    let missing = missing(&code(), log);
     assert!(
         missing.is_empty(),
         "make a successful call in tests/privacy.rs to {missing:?}"

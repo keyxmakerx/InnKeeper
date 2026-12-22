@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type Camera, shape, toGround, toScreen } from "./solid";
+import type { Made, Scenery } from "./map";
+import { batches, type Camera, shape, toGround, toScreen } from "./solid";
 
 const camera: Camera = { middle: { x: 2, y: -1 }, scale: 120, turn: 0.7, width: 411, height: 620 };
 
@@ -25,4 +26,15 @@ test("a hundred places stay a small drawing", () => {
   expect(all.length % 27).toBe(0);
   expect(all.length / 27).toBeLessThan(20_000);
   expect(all.every(Number.isFinite)).toBe(true);
+});
+
+test("a colour that nobody knows is the one of a wall", () => {
+  const drawn = (colour: string) => {
+    const made: Made = { solids: [{ solid: "block", at: [0, 0, 0], size: [100, 100, 100], turn: [0, 0, 0], colour, main: true }] };
+    const scenery: Scenery[] = [{ id: "own", kind: "well", x: 1, y: 1, made }];
+    return batches({ places: [], ways: [], scenery }, true).map(({ mesh }) => [...mesh]);
+  };
+  expect(drawn("wall")).toHaveLength(1);
+  for (const colour of ["constructor", "#ff", "plaid"]) expect(drawn(colour)).toEqual(drawn("wall"));
+  expect(drawn("#8a5cd1")).not.toEqual(drawn("wall"));
 });

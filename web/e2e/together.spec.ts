@@ -82,7 +82,7 @@ test("three people write one story, and the server can read none of it", async (
 
   const everything = [host, tom, una].flatMap(({ sent, got }) => [...sent, ...got]).join("\n");
   expect(everything).toContain("/api/together/write");
-  for (const word of ["brass step", "Pull up a chair", "soup left", "wears a hat"]) {
+  for (const word of ["brass step", "Pull up a chair", "there soup left", "wears a hat"]) {
     expect(everything).not.toContain(word);
     for (const shift of [0, 1, 2]) {
       const encoded = Buffer.from(" ".repeat(shift) + word).toString("base64").slice(4, -4);

@@ -2,8 +2,8 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::{
-    EventStep, Kept, KeptLine, LedgerChange, LedgerLine, LedgerRuns, NarratorStyle, NarratorTurn,
-    Reader,
+    EventStep, Kept, KeptLine, LedgerChange, LedgerLine, LedgerRuns, MapHome, MapPlace,
+    MapSettings, NarratorStyle, NarratorTurn, Reader,
 };
 
 fn text(value: &str) -> Private<String> {
@@ -128,6 +128,13 @@ fn roleplay() -> SavedRoleplay {
             every: 20,
             seen: Some(id(1)),
             skips_imported: true,
+        },
+        map: MapSettings {
+            homes: vec![MapHome {
+                who: id(10),
+                place: MapPlace::loose("MARKER"),
+            }],
+            ..MapSettings::default()
         },
         stamps: Stamps::Background,
         instructions: text("MARKER"),

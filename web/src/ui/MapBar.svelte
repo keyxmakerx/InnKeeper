@@ -4,14 +4,15 @@
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import type { IconName } from "./icons";
-  import type { Scenery } from "./map";
 
-  type New = "place" | "room" | "part" | "stairs" | "floor" | Scenery["kind"];
+  type New = "place" | "room" | "part" | "stairs" | "floor";
   type Props = {
-    /** A building. It has rooms and floors where land has ground and things. */
-    indoors?: boolean;
+    /** What fits this map: ground outdoors, floors in a building. In this order. */
+    offers: readonly (New | "paint" | "thing")[];
     /** Begins to paint: things, ground or colour. */
     onpaint: () => void;
+    /** Opens the choice of things and signs. */
+    onthing: () => void;
     /** Puts it there at once, where it fits. `count` for several rooms. */
     onadd: (what: New, count: number) => void;
     onundo?: () => void;
@@ -25,8 +26,8 @@
     /** Begins with the line to write in. */
     saying?: boolean;
   };
-  let { indoors = false, onpaint, onadd, onundo, ondone, onsay, asking = false, ideas = [], saying = false }: Props = $props();
-  let part = $state<"add" | "thing" | "room" | "say" | undefined>(untrack(() => (saying ? "say" : undefined)));
+  let { offers, onpaint, onthing, onadd, onundo, ondone, onsay, asking = false, ideas = [], saying = false }: Props = $props();
+  let part = $state<"add" | "room" | "say" | undefined>(untrack(() => (saying ? "say" : undefined)));
   let words = $state("");
   let field = $state<HTMLInputElement>();
 
@@ -35,29 +36,22 @@
     part = undefined;
     onadd(what, count);
   };
-  const entries = $derived<Entry[]>(
-    indoors
-      ? [
-          { icon: "grid", label: "Room", go: () => (part = "room") },
-          { icon: "box", label: "Platform", go: () => put("part") },
-          { icon: "stairs", label: "Stairs", go: () => put("stairs") },
-          { icon: "up", label: "Floor", go: () => put("floor") },
-        ]
-      : [
-          { icon: "place", label: "Place", go: () => put("place") },
-          { icon: "picture", label: "Paint", go: onpaint },
-          { icon: "house", label: "Thing", go: () => (part = "thing") },
-        ],
-  );
-  const things: { icon: IconName; label: string; kind: Scenery["kind"] }[] = [
-    { icon: "house", label: "House", kind: "house" },
-    { icon: "leaf", label: "Trees", kind: "trees" },
-    { icon: "hill", label: "Hill", kind: "hill" },
-    { icon: "flame", label: "Fire", kind: "fire" },
-    { icon: "hourglass", label: "Well", kind: "well" },
-    { icon: "water", label: "Boat", kind: "boat" },
-    { icon: "idea", label: "Lamp", kind: "lamp" },
-  ];
+  const all: Record<New | "paint" | "thing", Entry> = {
+    place: { icon: "place", label: "Place", go: () => put("place") },
+    paint: { icon: "picture", label: "Paint", go: () => onpaint() },
+    thing: {
+      icon: "house",
+      label: "Thing",
+      go: () => {
+        part = undefined;
+        onthing();
+      },
+    },
+    room: { icon: "grid", label: "Room", go: () => (part = "room") },
+    part: { icon: "box", label: "Platform", go: () => put("part") },
+    stairs: { icon: "stairs", label: "Stairs", go: () => put("stairs") },
+    floor: { icon: "up", label: "Floor", go: () => put("floor") },
+  };
   function shut() {
     part = undefined;
   }
@@ -87,10 +81,8 @@
       <div class="row">
         {#if part === "room"}
           {#each [1, 2, 3, 4, 6] as count (count)}<button type="button" class="big count" aria-label="{count} {count === 1 ? 'room' : 'rooms'}" onclick={() => put("room", count)}>{count}</button>{/each}
-        {:else if part === "thing"}
-          {#each things as { icon, label, kind } (kind)}<button type="button" class="big" onclick={() => put(kind)}><Icon name={icon} size={24} />{label}</button>{/each}
         {:else}
-          {#each entries as { icon, label, go } (label)}<button type="button" class="big" onclick={go}><Icon name={icon} size={24} />{label}</button>{/each}
+          {#each offers.map((one) => all[one]) as { icon, label, go } (label)}<button type="button" class="big" onclick={go}><Icon name={icon} size={24} />{label}</button>{/each}
         {/if}
       </div>
     {:else if onsay}
