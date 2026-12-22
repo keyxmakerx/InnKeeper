@@ -2,6 +2,7 @@
 
 mod engine;
 mod providers;
+mod saved;
 mod vault;
 
 use wasm_bindgen::prelude::wasm_bindgen;
