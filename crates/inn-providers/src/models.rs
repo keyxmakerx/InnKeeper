@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use inn_protocol::ProviderKind;
 use serde::Serialize;
 use serde_json::Value;
@@ -33,7 +35,8 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
 }
 
 /// Reads the answer to [`models_call`]. `None` means it was not a model list,
-/// which usually points to a wrong address.
+/// which usually points to a wrong address. A model that is listed twice comes
+/// back once, because the id names it everywhere.
 pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
     let body: Value = serde_json::from_slice(body).ok()?;
     let (list, name, context) = match kind {
@@ -42,6 +45,7 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
         ProviderKind::Gemini => ("models", "displayName", "inputTokenLimit"),
     };
     let models = body.get(list)?.as_array()?;
+    let mut seen = HashSet::new();
     Some(
         models
             .iter()
@@ -51,7 +55,7 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
                     ProviderKind::Gemini => model["name"].as_str()?.strip_prefix("models/")?,
                     _ => model["id"].as_str()?,
                 };
-                Some(ModelInfo {
+                seen.insert(id).then(|| ModelInfo {
                     id: id.to_owned(),
                     name: model[name].as_str().unwrap_or(id).to_owned(),
                     context_tokens: model[context].as_u64().and_then(|n| n.try_into().ok()),
@@ -108,6 +112,15 @@ mod tests {
                 "Gemini 3.8 Flash",
                 Some(1_048_576)
             )]
+        );
+    }
+
+    #[test]
+    fn a_model_listed_twice_comes_back_once() {
+        let twice = br#"{"data":[{"id":"small","name":"Small"},{"id":"large"},{"id":"small"}]}"#;
+        assert_eq!(
+            parse_models(ProviderKind::OpenaiCompatible, twice).unwrap(),
+            [info("small", "Small", None), info("large", "large", None)]
         );
     }
 
