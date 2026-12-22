@@ -1,8 +1,16 @@
 /**
  * Which vault each account had when this browser last opened it. A server could
  * hand out an old copy or another vault, and only the browser can notice.
+ *
+ * Kept under the account's id and also under the email address, because the
+ * server chooses the id and could give another one with the other vault.
  */
 const NAME = "innkeeper-vaults";
+
+export interface Whose {
+  user: string;
+  email: string;
+}
 
 function all(): Record<string, string> {
   try {
@@ -13,12 +21,25 @@ function all(): Record<string, string> {
   }
 }
 
-/** Undefined on a browser that has not seen this account. */
-export const knownVault = (user: string): string | undefined => all()[user];
+/** So that nobody finds a list of addresses in the browser's storage. */
+async function hashed(email: string): Promise<string> {
+  const text = new TextEncoder().encode(`innkeeper ${email.trim().toLowerCase()}`);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", text));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
-export function rememberVault(user: string, vault: string): void {
+/** False on a browser that has not seen this account. */
+export async function knowsOther({ user, email }: Whose, vault: string): Promise<boolean> {
+  const known = all();
+  return [known[user], known[await hashed(email)]].some(
+    (one) => one !== undefined && one !== vault,
+  );
+}
+
+export async function rememberVault({ user, email }: Whose, vault: string): Promise<void> {
+  const address = await hashed(email);
   try {
-    localStorage.setItem(NAME, JSON.stringify({ ...all(), [user]: vault }));
+    localStorage.setItem(NAME, JSON.stringify({ ...all(), [user]: vault, [address]: vault }));
   } catch {
     // Storage is blocked, so there is nothing to compare with next time either.
   }

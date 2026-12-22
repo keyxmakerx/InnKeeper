@@ -4,7 +4,7 @@
   import Button from "../../../ui/Button.svelte";
   import Notice from "../../../ui/Notice.svelte";
   import { toast } from "../../../ui/toasts.svelte.ts";
-  import { accountChanged, orSignedOut } from "../account.svelte";
+  import { accountChanged, orSignedOut, passwordOpens } from "../account.svelte";
   import { Sending } from "../form.svelte";
   import NewPassword from "../NewPassword.svelte";
   import { changePassword, Unsure } from "./change";
@@ -31,6 +31,7 @@
         if (unsure) return;
         throw error;
       }
+      passwordOpens();
       toast(first ? "Your password is set" : "Your password is changed");
       if (first) await accountChanged().catch(() => {});
       onclose();

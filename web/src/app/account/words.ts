@@ -1,4 +1,5 @@
 import { VaultError, type VaultErrorCode } from "../vault";
+import { ApiError, NotReady } from "../data";
 import { ApiFailure, type FailureCode } from "./api";
 
 const SERVER: Partial<Record<FailureCode, string>> = {
@@ -16,6 +17,13 @@ const VAULT: Partial<Record<VaultErrorCode, string>> = {
   locked: "Your stories were locked in the meantime. Try again.",
   unsupported: "This page is out of date. Reload it and try again.",
   worker: "Your browser stopped halfway. Close some tabs and try again.",
+};
+
+const READY: Record<NotReady["reason"], string> = {
+  conflicts: "Something was changed in two places. Choose what stays first, and then come back.",
+  newer: "This page is out of date. Reload it and try again.",
+  services: "Your AI services have changed since you looked at them. Look at them again.",
+  busy: "Something is still being saved. Wait a moment and try again.",
 };
 
 /** What the browser says when a passkey was not used. */
@@ -43,15 +51,19 @@ export function words(
     const said = own[error.code] ?? VAULT[error.code];
     if (said) return said;
   }
+  if (error instanceof NotReady) return READY[error.reason];
+  if (error instanceof ApiError) {
+    if (error.code === "offline") return SERVER.offline!;
+    if (error.code === "storage_full") {
+      return "There is no room left for this. Delete something you no longer need and try again.";
+    }
+  }
   if (error instanceof DOMException) {
     const said = BROWSER[error.name];
     if (said) return said;
   }
   return "Something went wrong. Try again in a moment.";
 }
-
-export const FORGOT =
-  "Forgot your password? It cannot be reset yet. Keep your recovery code, because you will need it to open your stories after a reset.";
 
 export const NO_PASSKEYS_HERE =
   "Passkeys don't work at this address. They need a name such as inn.example, not a number.";

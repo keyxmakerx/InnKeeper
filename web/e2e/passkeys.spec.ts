@@ -184,7 +184,7 @@ test("a passkey that was not tried can be tried later", async ({ page }) => {
   await button(page, "Later").click();
   await expect(page.getByText("One more has not been tried yet.")).toBeVisible();
   await page.reload();
-  await press(page, "Not tried yet");
+  await press(page, /Not tried yet/);
   await now(page).fill(PASSWORD);
   await button(page, "Try the passkey").click();
   await expect(page.getByText("Your passkey is ready")).toBeVisible();
@@ -267,7 +267,7 @@ test("someone joins with only a passkey, sets a password and removes it", async 
     await route.fulfill({ response, json: body });
   });
   await button(page, "Use a passkey").click();
-  await expect(heading(page, "Use your recovery code")).toBeVisible();
+  await expect(heading(page, "Open your stories")).toBeVisible();
   await page.getByLabel("Recovery code").fill(code);
   await button(page, "Unlock").click();
   await inside(page);

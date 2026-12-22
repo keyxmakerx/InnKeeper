@@ -5,7 +5,17 @@ import type { OpenVault } from "../vault";
 import Shell from "./Shell.svelte";
 
 const open = () => {
-  const account = { user: "u", email: "sam@inn.example", vault: "v", password: true, authenticator: false, sessionKey: null };
+  const account = {
+    user: "u",
+    email: "sam@inn.example",
+    emailConfirmed: true,
+    emailReset: true,
+    notices: [],
+    vault: "v",
+    password: true,
+    authenticator: false,
+    sessionKey: null,
+  };
   const shell = mount(Shell, { target: document.body, props: { account, vault: {} as OpenVault } });
   flushSync();
   return shell;

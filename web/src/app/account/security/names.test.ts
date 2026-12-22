@@ -30,10 +30,15 @@ test("names are kept one by one and leave other settings alone", async () => {
   await names.set("key", { name: "Old blue key" });
   expect(names.of("key")).toMatchObject({ name: "Old blue key", credential: "abc" });
   expect(items.size).toBe(3);
-  await names.keepOnly(["phone"]);
+  await names.keepOnly(async () => {
+    // Another device names itself while the lists are on their way.
+    await names.set("laptop", { name: "Firefox on Linux" });
+    return ["phone"];
+  });
   await names.read();
   expect(names.of("key")).toBeUndefined();
   expect(names.of("phone")?.name).toBe("Safari on an iPhone");
+  expect(names.of("laptop")?.name).toBe("Firefox on Linux");
   expect(items.has("ai")).toBe(true);
 });
 

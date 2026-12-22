@@ -88,7 +88,7 @@ test("a new recovery code counts only once it is saved", async ({ context, page 
     await leave(page, "Sign out");
     await expect(heading(page, "Sign in")).toBeVisible();
     await signIn(page, email);
-    await expect(heading(page, "Use your recovery code")).toBeVisible();
+    await expect(heading(page, "Open your stories")).toBeVisible();
   };
   await withoutPasswordCopy(context);
   await signInWithCode();
@@ -126,66 +126,75 @@ test("a proof that ran out asks again and shows another code", async ({ page }) 
   await expect(page.getByLabel("Your password now", { exact: true })).toBeVisible();
 });
 
-/** The server does what was asked, but its answer gets lost. */
-const loseAnswer = (page: Page, address: string) =>
+/** The server does what was asked, but its answer gets lost on the way. */
+const LOST: Record<string, (route: Route) => Promise<void>> = {
+  "gets lost": (route) => route.abort(),
+  "becomes a proxy's own error": (route) =>
+    route.fulfill({ status: 502, json: { error: "bad gateway" } }),
+};
+const loseAnswer = (page: Page, address: string, how: (route: Route) => Promise<void>) =>
   page.route(address, async (route) => {
     await route.fetch();
-    await route.abort();
+    await how(route);
   });
 
-test("when the answer to a new code gets lost, neither code is given up", async ({
-  context,
-  page,
-}) => {
-  const { email } = await join(page);
-  await openSecurity(page);
-  await press(page, "Recovery code");
-  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
-  await button(page, "Show me a new code").click();
-  await page.getByLabel("I have saved this code").check();
-  const code = await shownCode(page);
-  await loseAnswer(page, "**/recovery/change");
-  await button(page, "Use the new code").click();
-  await expect(page.getByText("Keep both codes for now")).toBeVisible();
-  await expect(button(page, "Keep the old one")).toBeHidden();
-  await expect(page.getByText("Your old one works")).toBeHidden();
+for (const [what, how] of Object.entries(LOST)) {
+  test(`when the answer to a new code ${what}, neither code is given up`, async ({
+    context,
+    page,
+  }) => {
+    const { email } = await join(page);
+    await openSecurity(page);
+    await press(page, "Recovery code");
+    await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+    await button(page, "Show me a new code").click();
+    await page.getByLabel("I have saved this code").check();
+    const code = await shownCode(page);
+    await loseAnswer(page, "**/recovery/change", how);
+    await button(page, "Use the new code").click();
+    await expect(page.getByText("Keep both codes for now")).toBeVisible();
+    await expect(button(page, "Keep the old one")).toBeHidden();
+    await expect(page.getByText("Your old one works")).toBeHidden();
 
-  // Time runs out before the next try. Even then the same code is sent again.
-  await page.unroute("**/recovery/change");
-  await page.route("**/recovery/change", (route: Route) =>
-    route.fulfill({ status: 403, json: { code: "confirm_needed" } }),
-  );
-  await button(page, "Try again").click();
-  await expect(page.getByText("Show again that it is you.")).toBeVisible();
-  await expect(button(page, "Keep the old one")).toBeHidden();
-  await page.unroute("**/recovery/change");
-  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
-  await button(page, "Try again").click();
-  await expect(page.getByText("The new recovery code works from now on")).toBeVisible();
+    // Time runs out before the next try. Even then the same code is sent again.
+    await page.unroute("**/recovery/change");
+    await page.route("**/recovery/change", (route: Route) =>
+      route.fulfill({ status: 403, json: { code: "confirm_needed" } }),
+    );
+    await button(page, "Try again").click();
+    await expect(page.getByText("Show again that it is you.")).toBeVisible();
+    await expect(button(page, "Keep the old one")).toBeHidden();
+    await page.unroute("**/recovery/change");
+    await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+    await button(page, "Try again").click();
+    await expect(page.getByText("The new recovery code works from now on")).toBeVisible();
 
-  await withoutPasswordCopy(context);
-  await leave(page, "Sign out");
-  await expect(heading(page, "Sign in")).toBeVisible();
-  await signIn(page, email);
-  await page.getByLabel("Recovery code").fill(code);
-  await button(page, "Unlock").click();
-  await inside(page);
-});
+    await withoutPasswordCopy(context);
+    await leave(page, "Sign out");
+    await expect(heading(page, "Sign in")).toBeVisible();
+    await signIn(page, email);
+    await page.getByLabel("Recovery code").fill(code);
+    await button(page, "Unlock").click();
+    await inside(page);
+  });
+}
 
-test("when the answer to a new password gets lost, the page says so", async ({ page }) => {
-  const { email } = await join(page);
-  await openSecurity(page);
-  await press(page, "Password");
-  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("New password", { exact: true }).fill(NEW);
-  await loseAnswer(page, "**/password/change");
-  await button(page, "Change password").click();
-  await expect(page.getByText("Your password may already be changed")).toBeVisible();
-  await leave(page, "Sign out");
-  await expect(heading(page, "Sign in")).toBeVisible();
-  await signIn(page, email, NEW);
-  await inside(page);
-});
+for (const [what, how] of Object.entries(LOST)) {
+  test(`when the answer to a new password ${what}, the page says so`, async ({ page }) => {
+    const { email } = await join(page);
+    await openSecurity(page);
+    await press(page, "Password");
+    await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+    await page.getByLabel("New password", { exact: true }).fill(NEW);
+    await loseAnswer(page, "**/password/change", how);
+    await button(page, "Change password").click();
+    await expect(page.getByText("Your password may already be changed")).toBeVisible();
+    await leave(page, "Sign out");
+    await expect(heading(page, "Sign in")).toBeVisible();
+    await signIn(page, email, NEW);
+    await inside(page);
+  });
+}
 
 test("other devices are listed and can be signed out", async ({ browser }) => {
   const page = await browser.newPage();

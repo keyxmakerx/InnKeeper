@@ -9,14 +9,18 @@
   import Switch from "../../../ui/Switch.svelte";
   import type { Data } from "../../data";
   import { accountChanged, orSignedOut } from "../account.svelte";
-  import { type Account, passkeys, removePassword, sessions, stopAuthenticator } from "../api";
+  import { type Account, allowReset, passkeys, removePassword, sessions, stopAuthenticator } from "../api";
   import { passkeysWork } from "../passkeys";
+  import StartFresh from "../StartFresh.svelte";
   import { words } from "../words";
   import AddPasskey from "./AddPasskey.svelte";
   import ChangeCode from "./ChangeCode.svelte";
+  import ChangeLock from "./ChangeLock.svelte";
   import ChangePassword from "./ChangePassword.svelte";
+  import ChangeEmail from "./ChangeEmail.svelte";
   import Codes from "./Codes.svelte";
   import Devices from "./Devices.svelte";
+  import History from "./History.svelte";
   import { Names } from "./names.svelte";
   import Passkey from "./Passkey.svelte";
   import TakeAway from "./TakeAway.svelte";
@@ -59,10 +63,12 @@
   async function look() {
     try {
       await orSignedOut(async () => {
-        [keys, places] = await Promise.all([passkeys(), sessions()]);
+        await names.keepOnly(async () => {
+          [keys, places] = await Promise.all([passkeys(), sessions()]);
+          return [...keys, ...places].map(({ id }) => id);
+        });
         // A change whose answer got lost shows up here.
         await accountChanged();
-        void names.keepOnly([...keys, ...places].map(({ id }) => id)).catch(() => {});
       });
       problem = undefined;
     } catch (error) {
@@ -80,6 +86,15 @@
     await stopAuthenticator();
     await accountChanged().catch(() => {});
   }
+
+  async function switchReset() {
+    await allowReset(!account.emailReset);
+    await accountChanged().catch(() => {});
+  }
+
+  /** Someone who joined with a passkey has one that nobody named yet. */
+  const which = (credential: string) =>
+    names.byCredential(credential) ?? (keys.length === 1 ? keys[0]?.id : undefined);
 
   function line({ id, unlocks, created_at, last_used_at }: PasskeyInfo): string {
     if (!unlocks) {
@@ -234,6 +249,71 @@
       bind:open={() => open === "devices", unfold("devices")}
     >
       <Devices list={places} {names} onchange={look} />
+    </Row>
+    <Row
+      icon="bell"
+      title="What happened to your account"
+      line="Resets, new addresses and other big changes of the last 90 days"
+      bind:open={() => open === "news", unfold("news")}
+    >
+      <History />
+    </Row>
+  </section>
+
+  <section aria-labelledby="cannot">
+    <h2 id="cannot">If you cannot get in</h2>
+    <Row
+      icon="mail"
+      title="Email"
+      line="{account.email}, {account.emailConfirmed ? 'confirmed' : 'not confirmed yet'}"
+      warn={!account.emailConfirmed}
+      bind:open={() => open === "email", unfold("email")}
+    >
+      <ChangeEmail {...form} />
+    </Row>
+    <div class="codes">
+      <Switch
+        label="Let me reset my password by email"
+        hint={account.emailReset
+          ? "This brings back your account. Your stories stay locked until your old password, a passkey or the recovery code opens them."
+          : "Off. If you forget your password and have no passkey, nobody can let you back in."}
+        bind:checked={
+          () => account.emailReset !== (open === "reset"),
+          (on) => (on === account.emailReset ? close() : (open = "reset"))
+        }
+      />
+      {#if open === "reset"}
+        <TakeAway
+          {...form}
+          about={account.emailReset
+            ? "Nobody who gets into your mailbox can take over your account then, or try to guess your old password from there. But if you forget your password and have no passkey, nobody can let you back in either."
+            : "Whoever can read your mail can then choose a new password for you. It does not open your stories, but they can go on guessing your old one, which does."}
+          button={account.emailReset ? "Turn resets off" : "Turn resets on"}
+          look="main"
+          done={account.emailReset ? "Resets by email are off" : "Resets by email are on"}
+          work={switchReset}
+        />
+      {/if}
+    </div>
+  </section>
+
+  <section aria-labelledby="seldom">
+    <h2 id="seldom">Seldom needed</h2>
+    <Row
+      icon="lock"
+      title="Change your lock"
+      line="If somebody may know your password or recovery code"
+      bind:open={() => open === "lock", unfold("lock")}
+    >
+      <ChangeLock {...form} {data} {keys} {which} />
+    </Row>
+    <Row
+      icon="warning"
+      title="Start fresh"
+      line="If you lost every way in"
+      bind:open={() => open === "fresh", unfold("fresh")}
+    >
+      <StartFresh {account} {keys} {which} {ways} />
     </Row>
   </section>
 </div>

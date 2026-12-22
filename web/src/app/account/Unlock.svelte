@@ -7,10 +7,10 @@
   import { type Account, passkeys } from "./api";
   import CodeField from "./CodeField.svelte";
   import Doorstep from "./Doorstep.svelte";
+  import ForgotPassword from "./ForgotPassword.svelte";
   import { Sending } from "./form.svelte";
   import { passkeysWork } from "./passkeys";
   import SignOutFailed from "./SignOutFailed.svelte";
-  import { FORGOT } from "./words";
 
   type Props = {
     account: Account;
@@ -20,6 +20,7 @@
   };
 
   let { account, unopened = false, signOutFailed = false }: Props = $props();
+  let forgot = $state(false);
   let password = $state("");
   let code = $state("");
   /** Shown once it is known that they have one. */
@@ -58,6 +59,9 @@
   }
 </script>
 
+{#if forgot}
+<ForgotPassword email={account.email} onback={() => (forgot = false)} />
+{:else}
 <Doorstep title="Welcome back">
   <p>
     {unopened
@@ -109,8 +113,11 @@
     </div>
     <p class="quiet">If you sign out here, the locked copy of your stories stays on this device.</p>
   </form>
-  {#if account.password}<p class="quiet">{FORGOT}</p>{/if}
+  {#if account.password}
+    <div><Button small onclick={() => (forgot = true)}>I forgot my password</Button></div>
+  {/if}
 </Doorstep>
+{/if}
 
 <style>
   .quiet {

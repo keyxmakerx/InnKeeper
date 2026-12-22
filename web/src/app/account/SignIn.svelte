@@ -8,10 +8,15 @@
   import { ApiFailure } from "./api";
   import CodeField from "./CodeField.svelte";
   import Doorstep from "./Doorstep.svelte";
+  import ForgotPassword from "./ForgotPassword.svelte";
   import { Sending } from "./form.svelte";
   import { passkeysWork } from "./passkeys";
-  import { FORGOT, NO_PASSKEYS_HERE, STAY_HINT, STAY_LABEL } from "./words";
+  import { NO_PASSKEYS_HERE, STAY_HINT, STAY_LABEL } from "./words";
 
+  /** Why they have to sign in first. */
+  let { reason }: { reason?: string } = $props();
+
+  let forgot = $state(false);
   let email = $state("");
   let password = $state("");
   let trusted = $state(false);
@@ -73,8 +78,11 @@
       </div>
     </form>
   </Doorstep>
+{:else if forgot}
+  <ForgotPassword {email} onback={() => (forgot = false)} />
 {:else}
   <Doorstep title="Sign in">
+    {#if reason}<Notice>{reason}</Notice>{/if}
     <form onsubmit={(event) => sending.run(event, withPassword)}>
       {#if late}<Notice look="problem">That took too long. Enter your password again.</Notice>{/if}
       {#if problem}<Notice look="problem">{problem}</Notice>{/if}
@@ -103,7 +111,7 @@
         {/if}
       </div>
     </form>
-    <p>{FORGOT}</p>
+    <div><Button small onclick={() => (forgot = true)}>I forgot my password</Button></div>
     <p>New here? You need an invite from whoever runs this server. Open its link to begin.</p>
   </Doorstep>
 {/if}

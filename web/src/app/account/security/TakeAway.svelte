@@ -14,12 +14,13 @@
     /** What happens, in a sentence or two. */
     about: string;
     button: string;
+    look?: "main" | "danger";
     done: string;
     work: () => Promise<unknown>;
   };
 
-  /** Turns codes off or removes a passkey. */
-  let { account, passkey, onclose, about, button, done, work }: Props = $props();
+  /** For one step that only needs to know who is there, such as removing a passkey. */
+  let { account, passkey, onclose, about, button, look = "danger", done, work }: Props = $props();
 
   const who = new Who(untrack(() => account));
   const sending = new Sending(() => ({
@@ -28,9 +29,11 @@
   }));
 
   async function go() {
+    // The work can change what these words are made from.
+    const said = done;
     await orSignedOut(async () => {
       await proving(account, who, work);
-      toast(done);
+      toast(said);
       onclose();
     });
   }
@@ -41,7 +44,7 @@
   <p>{about}</p>
   <WhoFields {account} {who} {passkey} />
   <div class="actions">
-    <Button look="danger" type="submit" busy={sending.busy}>{button}</Button>
+    <Button {look} type="submit" busy={sending.busy}>{button}</Button>
     <Button disabled={sending.busy} onclick={onclose}>Cancel</Button>
   </div>
 </form>

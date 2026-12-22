@@ -2,6 +2,7 @@ import {
   addUnlocker,
   dropUnlocker,
   enterPassword,
+  takeOutKey,
   type Unlocker,
   VaultError,
   type WrappedCopy,
@@ -36,12 +37,14 @@ export interface Proof {
   copies: WrappedCopy[];
   /** Drop it when the work is done. A passkey may give none. */
   unlocker: Unlocker | undefined;
+  /** The browser's id of the passkey, if it was one. */
+  credential?: string;
 }
 
 export async function prove({ email }: Account, who: Who): Promise<Proof> {
   if (who.by === "passkey") {
-    const { proof, unlocker } = await usePasskey(await api.startPasskeyConfirm());
-    return { copies: await api.confirmPasskey(proof), unlocker };
+    const { id, proof, unlocker } = await usePasskey(await api.startPasskeyConfirm());
+    return { copies: await api.confirmPasskey(proof), unlocker, credential: id };
   }
   const keys = await enterPassword(who.password, await api.passwordHint(email));
   try {
@@ -72,16 +75,32 @@ export async function proving<T>(
 
 /** The current vault's key, wrapped for one more way to unlock. */
 export async function wrapFor(
-  { vault }: Account,
-  { copies, unlocker }: Proof,
+  account: Account,
+  proof: Proof,
   added: Unlocker,
 ): Promise<WrappedCopy> {
+  return withCopy(account, proof, async (copy, unlocker) => {
+    const made = await addUnlocker(copy, unlocker, added);
+    // Bound inside the copy, whatever the server said about it.
+    return made.vault === account.vault ? made : undefined;
+  });
+}
+
+/** For "Change my lock": the key itself. */
+export const keyFrom = (account: Account, proof: Proof): Promise<string> =>
+  withCopy(account, proof, takeOutKey);
+
+/** Tries the copies of the current vault that fit, until one opens. */
+async function withCopy<T>(
+  { vault }: Account,
+  { copies, unlocker }: Proof,
+  use: (copy: WrappedCopy, unlocker: Unlocker) => Promise<T | undefined>,
+): Promise<T> {
   for (const copy of copies) {
     if (!unlocker || copy.kind !== unlocker.kind || copy.vault !== vault) continue;
     try {
-      const made = await addUnlocker(copy, unlocker, added);
-      // Bound inside the copy, whatever the server said about it.
-      if (made.vault === vault) return made;
+      const made = await use(copy, unlocker);
+      if (made !== undefined) return made;
     } catch (error) {
       if (!(error instanceof VaultError) || !["wrong_unlock", "damaged"].includes(error.code)) {
         throw error;

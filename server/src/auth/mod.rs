@@ -17,6 +17,7 @@ pub mod invites;
 mod keys;
 mod limits;
 pub(crate) mod links;
+mod new_key;
 pub mod notices;
 mod passkeys;
 mod password;
@@ -206,6 +207,7 @@ pub fn api() -> Router<AppState> {
         .route("/reset/finish", post(reset::finish))
         .route("/reset/allow", post(reset::allow))
         .route("/start-fresh", post(reset::start_fresh))
+        .route("/vault/change", post(new_key::change))
         .route("/notices", get(notices::list))
         .route("/notices/read", post(notices::read))
         .route("/confirm/password", post(password::confirm))

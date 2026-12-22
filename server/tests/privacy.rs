@@ -356,6 +356,7 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/reset/finish",
         "/api/auth/reset/allow",
         "/api/auth/start-fresh",
+        "/api/auth/vault/change",
         "/api/auth/notices/read",
     ] {
         let status = browser.post(path, marked.clone()).await.0;
@@ -807,6 +808,13 @@ async fn use_email(inn: &Inn) -> Vec<String> {
         "password": password, "keys": [key("password", vault, 2), key("recovery", vault, 3)],
     });
     account_call(&mut browser, "start-fresh", fresh).await;
+    let new = Uuid::new_v4();
+    let latest = browser.get("/api/records/changes").await.1["latest"].clone();
+    let change = json!({
+        "from": vault, "seq": latest, "password": password, "passkeys": [],
+        "keys": [key("password", new, 2), key("recovery", new, 3)],
+    });
+    account_call(&mut browser, "vault/change", change).await;
     account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;
     assert_eq!(browser.get("/api/auth/notices").await.0, 200);

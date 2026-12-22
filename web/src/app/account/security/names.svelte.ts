@@ -57,6 +57,11 @@ export class Names {
     return this.#known.find(({ content }) => content.of === id)?.content;
   }
 
+  /** The passkey that the browser calls so. */
+  byCredential(credential: string): string | undefined {
+    return this.#known.find(({ content }) => content.credential === credential)?.content.of;
+  }
+
   async set(of: string, change: Partial<About>): Promise<void> {
     const before = this.#known.find(({ content }) => content.of === of);
     const content = { name: "", ...before?.content, ...change, about: "name", of };
@@ -64,11 +69,18 @@ export class Names {
     await this.read();
   }
 
-  /** Forgets the names of everything else, such as devices that were signed out. */
-  async keepOnly(there: readonly string[]): Promise<void> {
+  /**
+   * Forgets the names of everything that `look` no longer finds, such as devices
+   * that were signed out. Something named after `look` began is not in its
+   * answer, so only names from before count.
+   */
+  async keepOnly(look: () => Promise<readonly string[]>): Promise<void> {
     await this.read();
-    const gone = this.#known.filter(({ content }) => !there.includes(content.of));
-    for (const { id } of gone) await this.#store.remove(id);
+    const before = this.#known;
+    const there = await look();
+    const gone = before.filter(({ content }) => !there.includes(content.of));
+    // One that stays is only an entry that nobody sees.
+    for (const { id } of gone) await this.#store.remove(id).catch(() => {});
   }
 }
 

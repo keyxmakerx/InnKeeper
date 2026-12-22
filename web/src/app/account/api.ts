@@ -1,4 +1,9 @@
 import type { Account as AccountBody } from "../../protocol/Account";
+import type { Notice } from "../../protocol/Notice";
+import type { ResetInfo } from "../../protocol/ResetInfo";
+import type { EmailToConfirm } from "../../protocol/EmailToConfirm";
+import type { ChangeVault } from "../../protocol/ChangeVault";
+import type { StartFresh } from "../../protocol/StartFresh";
 import type { ChangePassword } from "../../protocol/ChangePassword";
 import type { ChangeRecovery } from "../../protocol/ChangeRecovery";
 import type { AuthenticatorStart } from "../../protocol/AuthenticatorStart";
@@ -46,6 +51,12 @@ export const mayHaveWorked = (error: unknown): boolean =>
 export interface Account {
   user: string;
   email: string;
+  /** Its owner has opened a link that was sent there. */
+  emailConfirmed: boolean;
+  /** They allow resets by email. */
+  emailReset: boolean;
+  /** What happened to the account and was not read yet, oldest first. */
+  notices: Notice[];
   /** The vault that new records use. */
   vault: string;
   /** Without one, a passkey is the way in. */
@@ -59,6 +70,29 @@ export interface Account {
 export interface SignedIn {
   account: Account;
   copies: WrappedCopy[];
+}
+
+const CODES: Record<ErrorCode, true> = {
+  bad_request: true,
+  unauthorized: true,
+  forbidden: true,
+  confirm_needed: true,
+  not_found: true,
+  conflict: true,
+  too_large: true,
+  storage_full: true,
+  rate_limited: true,
+  allowance_spent: true,
+  internal: true,
+};
+
+/** An answer that breaks off counts as none: the server has done the work. */
+async function read<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiFailure("offline");
+  }
 }
 
 async function call(method: string, path: string, body?: unknown): Promise<Response> {
@@ -75,25 +109,22 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
     throw new ApiFailure("offline");
   }
   if (response.ok) return response;
-  // A proxy in between may answer with a page of its own.
-  const { code } = (await response.json().catch(() => ({ code: "internal" }))) as ErrorBody;
+  // A proxy in between may answer with a page or an error of its own.
+  const said = (await response.json().catch(() => null)) as Partial<ErrorBody> | null;
+  const code = said?.code && Object.hasOwn(CODES, said.code) ? said.code : "internal";
   throw new ApiFailure(code, Number(response.headers.get("retry-after")) || undefined);
 }
 
-const account = ({
-  user,
-  email,
-  vault,
-  password,
-  authenticator,
-  session_key,
-}: AccountBody): Account => ({
-  user,
-  email,
-  vault,
-  password,
-  authenticator,
-  sessionKey: session_key,
+const account = (body: AccountBody): Account => ({
+  user: body.user,
+  email: body.email,
+  emailConfirmed: body.email_confirmed,
+  emailReset: body.email_reset,
+  notices: body.notices,
+  vault: body.vault,
+  password: body.password,
+  authenticator: body.authenticator,
+  sessionKey: body.session_key,
 });
 
 const copies = (keys: readonly WrappedKey[]): WrappedCopy[] =>
@@ -107,7 +138,7 @@ async function signedIn(response: Response): Promise<SignedIn> {
 }
 
 async function signInAnswer(response: Response): Promise<SignedIn | { ticket: string }> {
-  const body = (await response.json()) as SignInAnswer;
+  const body = await read<SignInAnswer>(response);
   if (body.status === "code_needed") return { ticket: body.ticket };
   return { account: account(body.account), copies: copies(body.keys) };
 }
@@ -149,7 +180,7 @@ export async function signUp(details: {
 }
 
 export async function passwordHint(email: string): Promise<PasswordHint> {
-  return (await call("POST", "password/hint", { email })).json();
+  return read(await call("POST", "password/hint", { email }));
 }
 
 /** A ticket means that the password was right and a code is needed too. */
@@ -178,9 +209,9 @@ export async function confirmPassword(
 }
 
 const unlockKeys = async (response: Response) =>
-  copies(((await response.json()) as UnlockKeys).keys);
+  copies((await read<UnlockKeys>(response)).keys);
 
-const started = async (response: Response) => (await response.json()) as PasskeyStart;
+const started = async (response: Response) => read<PasskeyStart>(response);
 
 /** What the browser's passkey said, without the secret that unlocks. */
 export interface PasskeyProof {
@@ -209,13 +240,13 @@ export const madeJoinPasskey = async (proof: PasskeyProof) =>
   started(await call("POST", "passkey/join/made", proof));
 
 export async function passkeys(): Promise<PasskeyInfo[]> {
-  return (await call("GET", "passkeys")).json();
+  return read(await call("GET", "passkeys"));
 }
 
 /** The account of this session, or undefined if nobody is signed in here. */
 export async function currentAccount(): Promise<Account | undefined> {
   try {
-    return account(await (await call("GET", "session")).json());
+    return account(await read(await call("GET", "session")));
   } catch (error) {
     if (error instanceof ApiFailure && error.code === "unauthorized") return undefined;
     throw error;
@@ -224,7 +255,7 @@ export async function currentAccount(): Promise<Account | undefined> {
 
 /** Everywhere the person is signed in, the last used first. */
 export async function sessions(): Promise<SessionInfo[]> {
-  return (await call("GET", "sessions")).json();
+  return read(await call("GET", "sessions"));
 }
 
 /** Whether the person keeps this device signed in for longer. */
@@ -239,11 +270,48 @@ export const endOtherSessions = () => call("POST", "sessions/end-others");
 
 export const signOut = () => call("POST", "sign-out");
 
+export const readNotices = (upTo: number) => call("POST", "notices/read", { up_to: upTo });
+
+/** The last 90 days, newest first. Nobody can clear them. */
+export const allNotices = async () => read<Notice[]>(await call("GET", "notices"));
+
+/** The address that a link is for. Works only in the session that asked for it. */
+export const linkedEmail = async (token: string) =>
+  (await read<EmailToConfirm>(await call("POST", "email/check", { token }))).email;
+
+/** Only after the person has seen the address and said yes. */
+export const confirmEmail = (token: string) => call("POST", "email/confirm", { token });
+
+/** Tells nobody whether the address has an account. `not_found`: no email from here. */
+export const requestReset = (email: string) => call("POST", "reset/request", { email });
+
+/** Whether resetting takes a code from the authenticator app too. */
+export async function resetNeedsCode(token: string): Promise<boolean> {
+  return (await read<ResetInfo>(await call("POST", "reset/check", { token }))).code_needed;
+}
+
+/** Signs in with the new password, which opens nothing yet. */
+export async function finishReset(details: {
+  token: string;
+  password: PasswordKeys;
+  code: string;
+  trusted: boolean;
+}): Promise<SignedIn> {
+  return signedIn(
+    await call("POST", "reset/finish", {
+      token: details.token,
+      password: passwordBody(details.password),
+      code: details.code || null,
+      trust_device: details.trusted,
+    }),
+  );
+}
+
 /** The rest of this file needs a proof of who is asking just before. */
 export const startNewPasskey = async () => started(await call("POST", "passkeys/add/start"));
 
 export async function addPasskey(proof: PasskeyProof): Promise<string> {
-  return ((await (await call("POST", "passkeys/add/finish", proof)).json()) as PasskeyAdded).id;
+  return (await read<PasskeyAdded>(await call("POST", "passkeys/add/finish", proof))).id;
 }
 
 /** Only once the passkey has opened this copy in a test. */
@@ -254,13 +322,13 @@ export const savePasskeyCopy = (passkey: string, copy: WrappedCopy) =>
 export const removePasskey = (id: string) => call("POST", "passkeys/remove", { id });
 
 export async function startAuthenticator(): Promise<AuthenticatorStart> {
-  return (await call("POST", "authenticator/start")).json();
+  return read(await call("POST", "authenticator/start"));
 }
 
 /** Turns codes on and gives the backup codes. */
 export async function finishAuthenticator(ticket: string, code: string): Promise<string[]> {
   const response = await call("POST", "authenticator/finish", { ticket, code });
-  return ((await response.json()) as AuthenticatorTurnedOn).backup_codes;
+  return (await read<AuthenticatorTurnedOn>(response)).backup_codes;
 }
 
 /** Ends all other sessions too, and turns codes off. */
@@ -272,6 +340,42 @@ export const stopAuthenticator = () => call("POST", "authenticator/stop");
 export async function changePassword(password: PasswordKeys, copy: WrappedCopy): Promise<void> {
   const body: ChangePassword = { password: passwordBody(password), key: copyBody(copy) };
   await call("POST", "password/change", body);
+}
+
+/** Sends a link to an address, the one in use or a new one. */
+export const sendEmailLink = (email: string) => call("POST", "email/start", { email });
+
+export const allowReset = (allowed: boolean) => call("POST", "reset/allow", { allowed });
+
+/** The account uses a new vault from then on. Ends all other sessions too. */
+export async function startFresh(
+  copies: readonly WrappedCopy[],
+  { password, passkey }: { password?: PasswordKeys | undefined; passkey?: string | undefined },
+): Promise<void> {
+  const body: StartFresh = {
+    password: password ? passwordBody(password) : null,
+    passkey: passkey ?? null,
+    keys: copies.map(copyBody),
+  };
+  await call("POST", "start-fresh", body);
+}
+
+/** Every copy is for the new vault. Passkeys that are not in the list are removed. */
+export async function changeVault(
+  from: string,
+  seq: number,
+  copies: readonly WrappedCopy[],
+  passkeys: readonly { credential: string; copy: WrappedCopy }[],
+  password?: PasswordKeys,
+): Promise<void> {
+  const body: ChangeVault = {
+    from,
+    seq,
+    password: password ? passwordBody(password) : null,
+    keys: copies.map(copyBody),
+    passkeys: passkeys.map(({ credential, copy }) => ({ credential, key: copyBody(copy) })),
+  };
+  await call("POST", "vault/change", body);
 }
 
 export async function changeRecovery(copy: WrappedCopy): Promise<void> {

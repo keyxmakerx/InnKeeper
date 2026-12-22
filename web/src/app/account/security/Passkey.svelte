@@ -29,9 +29,9 @@
   const who = new Who(untrack(() => form.account));
   const sending = new Sending(() => proofWords(who, account.authenticator));
 
-  function rename(event: Event) {
-    event.preventDefault();
-    void names.set(one.id, { name: name.trim() });
+  const naming = new Sending();
+  async function rename() {
+    await names.set(one.id, { name: name.trim() });
     toast("The name is saved");
   }
 
@@ -74,10 +74,11 @@
     </p>
   {/if}
 {/if}
-<form onsubmit={rename}>
+<form onsubmit={(event) => naming.run(event, rename)}>
+  {#if naming.problem}<Notice look="problem">{naming.problem}</Notice>{/if}
   <TextField label="Name" maxlength={80} autocomplete="off" bind:value={name} />
   <div class="actions">
-    <Button type="submit">Save name</Button>
+    <Button type="submit" busy={naming.busy}>Save name</Button>
     {#if !removing}
       <Button icon="remove" onclick={() => (removing = true)}>Remove this passkey</Button>
     {/if}

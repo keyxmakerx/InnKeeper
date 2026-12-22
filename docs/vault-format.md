@@ -94,6 +94,51 @@ Bound data, for both layers and for the content:
 Pictures use the collection name `blob`, no parent and version 1. A changed
 picture gets a new id.
 
+## Changing the vault key
+
+The screen calls it "Change my lock". The account moves to a new vault with a new
+key. What was written before is sealed again piece by piece, and until then the
+browser has to read it with the old key. By now somebody else may have that key,
+so a record that it opens could be theirs. Two kinds of `settings` records say
+what may still be read. They are sealed with the **new** key, before the change:
+
+| Content (JSON) | For |
+|---|---|
+| `{about: "old key", vault, key}` | The old vault's id and its key, base64. One for every earlier vault |
+| `{about: "old key records", vault, records: [[id, hash], ...]}` | What was there at the change: up to 8000 record ids, each with the SHA-256 of the record's base64 text, itself in base64 |
+
+1. The person looks through their email address, codes and AI services, proves who
+   they are, chooses a new password if they have one, uses each passkey once and
+   saves a new recovery code.
+2. `Data.prepare` tries the old key, then sends and fetches everything. It stops if
+   there is a conflict, a record from a newer InnKeeper, or an AI service that is not
+   as the person saw it. It saves again what this browser still has of records that
+   no longer open, and then writes the records above.
+3. `POST /api/auth/vault/change` moves the account in one step and removes every
+   passkey that was not used. It is refused if anything was written after the `seq`
+   that `prepare` returned. If it fails,
+   `Data.unprepare` deletes the records again. If the page closed in between, the
+   next one does, unless the account did move.
+4. All tabs lock, other sessions end, and the new vault opens.
+5. In the background each listed record gets a new seal, 200 at a time, on
+   whichever device is open. When all are done, the lists are deleted. Right before,
+   the browser looks at its own copy once more, because a restored backup can bring
+   old seals back.
+
+What a browser accepts (`web/src/app/data/old.ts`):
+
+- It learns old keys and lists only from records that the vault in use opens. Such a
+  record under an old key is deleted and not sealed again, because it may have been
+  put there before the change. One with another shape, or about the vault in use, is
+  ignored. If two keys claim to be of the same old vault, both are tried.
+- A record from the server with an old seal opens only if a list has its id and its
+  exact hash. Any other counts as `other_vault`. Once the lists are gone, none opens.
+- A change that this browser made before and has not sent is its own. It is sealed
+  again before it is sent.
+- A new seal alone never becomes a conflict. If another device was faster, it counts.
+- Pictures are not sealed again, because records name them by id. The "old key"
+  record stays for them.
+
 ## A private share
 
 Section 13 of `architecture.md` says how sharing works. The link is
@@ -179,7 +224,8 @@ Everything comes from `web/src/app/vault`.
 - **Content.** `vault.seal(place, bytes)` and `vault.open(place, blob)`.
 
 Failures are a `VaultError` with a fixed code. `other_vault` means the record is
-from before a "start fresh": show it as locked, not broken.
+from before a "start fresh", or that somebody sealed with a key from before a
+change of the vault key: show it as locked, not broken.
 
 ## What it does not protect against
 
@@ -193,8 +239,10 @@ from before a "start fresh": show it as locked, not broken.
   removing a passkey or replacing a recovery code does not change the vault key.
   Someone with the old password and an old copy, such as one from a backup, can
   open everything, including what was written later. Screens must not say that a
-  new password locks an intruder out. A "change my vault key" function is
-  planned for the first version.
+  new password locks an intruder out. Changing the vault key helps from then on.
+- **Pictures after a change of the vault key.** Those from before keep their old seal,
+  so the old key still opens pictures. Someone who has it and the database can swap
+  any picture for one of their own.
 - **Injected script while the vault is open.** It can read everything the person
   has at that moment, and take away the keys of every record that exists. It
   cannot take away the browser key, so records written after it is gone stay

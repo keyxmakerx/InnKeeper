@@ -1,4 +1,5 @@
 import {
+  acceptEntered,
   createVault,
   dropUnlocker,
   enterPassword,
@@ -7,6 +8,7 @@ import {
   lockVault,
   newPassword,
   newRecoveryCode,
+  oldPasswordUnlocker,
   onLock,
   type OpenVault,
   openVault,
@@ -18,10 +20,12 @@ import {
   VaultError,
   type WrappedCopy,
 } from "../vault";
+import { type Data, NotReady } from "../data";
 import * as api from "./api";
 import { type Account, ApiFailure } from "./api";
-import { knownVault, rememberVault } from "./known";
+import { knowsOther, rememberVault } from "./known";
 import { makePasskey, type UsedPasskey, usePasskey } from "./passkeys";
+import { wrapFor } from "./security/proof.svelte";
 
 /** They asked to sign out, but the server did not answer. */
 type StillHere = { signOutFailed?: boolean };
@@ -35,11 +39,20 @@ export type Place =
   /** Signed in, but the vault is closed. */
   /** `copies` came with a passkey that could not open any of them. */
   | ({ at: "locked"; account: Account; copies?: WrappedCopy[] } & StillHere)
-  /** Only the recovery code is left to open the vault. */
-  | ({ at: "recovery"; account: Account; copies: WrappedCopy[] } & StillHere)
+  /**
+   * What signed them in opens nothing, such as a password from an emailed reset.
+   * `password` is that password, which gets a copy once something else opens.
+   */
+  | ({
+      at: "recovery";
+      account: Account;
+      copies: WrappedCopy[];
+      password?: PasswordKeys;
+    } & StillHere)
   /** The server names another vault than the one this browser knew. */
   | ({ at: "changed"; account: Account } & StillHere)
-  | { at: "open"; account: Account; vault: OpenVault };
+  /** `passwordOpensNothing`: it could not get its copy after a reset. */
+  | { at: "open"; account: Account; vault: OpenVault; passwordOpensNothing?: boolean };
 
 let place = $state.raw<Place>({ at: "starting" });
 
@@ -74,7 +87,7 @@ export async function start(): Promise<void> {
 async function look(): Promise<Place> {
   const account = await api.currentAccount();
   if (!account) return { at: "out" };
-  if (changed(account)) return { at: "changed", account };
+  if (await changed(account)) return { at: "changed", account };
   const { sessionKey } = account;
   if (sessionKey?.vault === account.vault) {
     // Storage may be blocked. Then nothing was kept, and the password is needed.
@@ -89,15 +102,14 @@ function inside(account: Account, vault: OpenVault): Place {
   return vault.locked ? { at: "locked", account } : { at: "open", account, vault };
 }
 
-function changed({ user, vault }: Account): boolean {
-  const known = knownVault(user);
-  return known !== undefined && known !== vault;
-}
+/** `email`: what they typed, if they did. */
+const changed = (account: Account, email = account.email): Promise<boolean> =>
+  knowsOther({ user: account.user, email }, account.vault);
 
 /** The person says that they started fresh, so the other vault is right. */
 export async function acceptVault(): Promise<void> {
   if (place.at !== "changed") return;
-  rememberVault(place.account.user, place.account.vault);
+  await rememberVault(place.account, place.account.vault);
   await start();
 }
 
@@ -146,7 +158,7 @@ export function join(
     const first = password?.unlocker ?? passkey?.unlocker;
     if (!first) throw new Error("Nothing here can unlock");
     const all = [password?.unlocker, passkey?.unlocker, recovery].filter((one) => one !== undefined);
-    const { copies } = await createVault(all);
+    const { vault, copies } = await createVault(all);
     await lockOthers();
     const { account } = await api.signUp({
       invite,
@@ -156,8 +168,12 @@ export function join(
       copies,
       trusted,
     });
+    // The one made here, whatever the server says.
+    await rememberVault({ user: account.user, email }, vault.id);
     place = await enter(account, copies, first, trusted);
     all.forEach(dropUnlocker);
+    // Many servers can't send email, and it can be done later in the settings.
+    void api.sendEmailLink(email).catch(() => {});
   });
 }
 
@@ -179,21 +195,34 @@ export function signIn(
     const answer = await api.signIn(email, keys, trusted);
     if ("ticket" in answer) {
       return {
-        finish: (code) => finishSignIn(answer.ticket, code, keys.unlocker, trusted),
+        finish: (code) =>
+          alone(async () => {
+            await lockOthers();
+            const { account, copies } = await api.signInWithCode(answer.ticket, code);
+            place = await enterBy(account, copies, { keys, password, email }, trusted);
+          }),
         drop: () => dropUnlocker(keys.unlocker),
       };
     }
-    place = await enter(answer.account, answer.copies, keys.unlocker, trusted);
+    place = await enterBy(answer.account, answer.copies, { keys, password, email }, trusted);
     return undefined;
   });
 }
 
-const finishSignIn = (ticket: string, code: string, unlocker: Unlocker, trusted: boolean) =>
-  alone(async () => {
+/** With the token from an emailed link. Nothing opens yet with the new password. */
+export function resetPassword(
+  token: string,
+  password: string,
+  code: string,
+  trusted: boolean,
+): Promise<void> {
+  return alone(async () => {
+    const keys = await newPassword(password);
     await lockOthers();
-    const { account, copies } = await api.signInWithCode(ticket, code);
-    place = await enter(account, copies, unlocker, trusted);
+    const { account, copies } = await api.finishReset({ token, password: keys, code, trusted });
+    place = await enterBy(account, copies, { keys, password, email: account.email }, trusted);
   });
+}
 
 export function signInWithPasskey(trusted: boolean): Promise<void> {
   return alone(async () => {
@@ -201,6 +230,7 @@ export function signInWithPasskey(trusted: boolean): Promise<void> {
     try {
       await lockOthers();
       const { account, copies } = await api.signInWithPasskey(proof, trusted);
+      if (await changed(account)) return void (place = { at: "changed", account });
       const next = unlocker && (await enter(account, copies, unlocker, trusted));
       const unopened = !next || next.at === "recovery";
       // The password comes first then. The recovery code is the other way.
@@ -255,7 +285,8 @@ export function unlock(account: Account, password: string, code?: string): Promi
       api.sessionTrusted(),
     ]);
     check();
-    const next = await enter(account, copies, keys.unlocker, trusted);
+    const typed = { keys, password, email: account.email };
+    const next = await enterBy(account, copies, typed, trusted);
     check();
     place = next;
   });
@@ -271,9 +302,9 @@ export function unlockWithPasskey(account: Account): Promise<void> {
         api.sessionTrusted(),
       ]);
       check();
-      const vault = unlocker && (await open(account, copies, unlocker, trusted));
+      const next = unlocker && (await openWith(account, copies, unlocker, trusted));
       check();
-      if (vault) place = inside(account, vault);
+      if (next) place = next;
       else if (account.password) throw new VaultError("wrong_unlock");
       else place = { at: "recovery", account, copies };
     } finally {
@@ -290,24 +321,96 @@ export function chooseRecovery(): void {
 /** Asks the server again, after a change to how the person signs in. */
 export async function accountChanged(): Promise<void> {
   const account = await api.currentAccount();
-  if (!account || place.at !== "open") return;
+  if (!account || !("account" in place)) return;
   const same = account.user === place.account.user && account.vault === place.account.vault;
   if (same) place = { ...place, account };
 }
 
+/** After a change of password, which always brings its copy along. */
+export function passwordOpens(): void {
+  if (place.at === "open") place = { at: "open", account: place.account, vault: place.vault };
+}
+
 export function unlockWithCode(code: string): Promise<void> {
   return whileSignedIn(async () => {
+    await unlockWithOne([await recoveryUnlocker(code)]);
+  });
+}
+
+/** After a reset, with the password from before it. */
+export function unlockWithOldPassword(password: string): Promise<void> {
+  return whileSignedIn(async () => {
+    if (place.at !== "recovery") return;
+    const old = oldPasswordCopies(place);
+    await unlockWithOne(await Promise.all(old.map(({ blob }) => oldPasswordUnlocker(password, blob))));
+  });
+}
+
+/** Copies that an earlier password may open. */
+export const oldPasswordCopies = ({ account, copies }: { account: Account; copies: WrappedCopy[] }) =>
+  copies.filter(({ kind, vault }) => kind === "password" && vault === account.vault);
+
+/** From the page that asks for another way. */
+async function unlockWithOne(unlockers: readonly Unlocker[]): Promise<void> {
+  try {
     if (place.at !== "recovery") return;
     const { account, copies } = place;
     const check = unlessLocked();
-    const unlocker = await recoveryUnlocker(code);
     const trusted = await api.sessionTrusted();
     check();
-    const vault = await open(account, copies, unlocker, trusted);
-    check();
-    if (!vault) throw new VaultError("wrong_unlock");
-    place = inside(account, vault);
-  });
+    for (const unlocker of unlockers) {
+      const next = await openWith(account, copies, unlocker, trusted);
+      check();
+      if (next) {
+        place = next;
+        return;
+      }
+    }
+    throw new VaultError("wrong_unlock");
+  } finally {
+    unlockers.forEach(dropUnlocker);
+  }
+}
+
+/** Opens the vault, and lets the password that signed them in open it from now on. */
+async function openWith(
+  account: Account,
+  copies: WrappedCopy[],
+  unlocker: Unlocker,
+  trusted: boolean,
+): Promise<Place | undefined> {
+  const password = place.at === "recovery" ? place.password : undefined;
+  const vault = await open(account, copies, unlocker, trusted);
+  if (!vault) return undefined;
+  const done = !password || (await giveCopy(account, copies, unlocker, password));
+  const next = inside(account, vault);
+  return next.at === "open" && !done ? { ...next, passwordOpensNothing: true } : next;
+}
+
+async function giveCopy(
+  account: Account,
+  copies: WrappedCopy[],
+  using: Unlocker,
+  password: PasswordKeys,
+): Promise<boolean> {
+  try {
+    const copy = await wrapFor(account, { copies, unlocker: using }, password.unlocker);
+    const save = () => api.changePassword(password, copy);
+    try {
+      await save();
+    } catch (error) {
+      // They took their time to find the code.
+      const late = error instanceof ApiFailure && error.code === "confirm_needed";
+      if (!late || account.authenticator) throw error;
+      await api.confirmPassword(password);
+      await save();
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    dropUnlocker(password.unlocker);
+  }
 }
 
 /** Someone just proved who they are. Opens their vault, or says what is missing. */
@@ -316,13 +419,30 @@ async function enter(
   copies: WrappedCopy[],
   unlocker: Unlocker,
   trusted: boolean,
+  email?: string,
 ): Promise<Place> {
-  if (changed(account)) {
-    dropUnlocker(unlocker);
-    return { at: "changed", account };
-  }
+  if (await changed(account, email)) return { at: "changed", account };
   const vault = await open(account, copies, unlocker, trusted);
   return vault ? inside(account, vault) : { at: "recovery", account, copies };
+}
+
+/** The same with a password, which is kept if it opens nothing yet. */
+async function enterBy(
+  account: Account,
+  copies: WrappedCopy[],
+  typed: { keys: PasswordKeys; password: string; email: string },
+  trusted: boolean,
+): Promise<Place> {
+  const { keys, password, email } = typed;
+  let keep = false;
+  try {
+    const next = await enter(account, copies, keys.unlocker, trusted, email);
+    if (next.at !== "recovery" || !(await acceptEntered(keys, password, [email]))) return next;
+    keep = true;
+    return { ...next, password: keys };
+  } finally {
+    if (!keep) dropUnlocker(keys.unlocker);
+  }
 }
 
 /** Undefined if none of the copies opens with this. */
@@ -332,19 +452,15 @@ async function open(
   unlocker: Unlocker,
   trusted: boolean,
 ): Promise<OpenVault | undefined> {
-  try {
-    for (const copy of copies) {
-      if (copy.kind !== unlocker.kind || copy.vault !== account.vault) continue;
-      const vault = await tryCopy(copy, unlocker);
-      if (vault?.id !== account.vault) continue;
-      rememberVault(account.user, vault.id);
-      await stayOpen(copy, unlocker, trusted);
-      return vault;
-    }
-    return undefined;
-  } finally {
-    dropUnlocker(unlocker);
+  for (const copy of copies) {
+    if (copy.kind !== unlocker.kind || copy.vault !== account.vault) continue;
+    const vault = await tryCopy(copy, unlocker);
+    if (vault?.id !== account.vault) continue;
+    await rememberVault(account, vault.id);
+    await stayOpen(copy, unlocker, trusted);
+    return vault;
   }
+  return undefined;
 }
 
 async function tryCopy(copy: WrappedCopy, unlocker: Unlocker): Promise<OpenVault | undefined> {
@@ -392,6 +508,7 @@ export function signOut(): Promise<void> {
 
 /** Call this when any request comes back `unauthorized`. */
 export async function sessionEnded(): Promise<void> {
+  if (place.at === "recovery" && place.password) dropUnlocker(place.password.unlocker);
   await lock();
   place = { at: "out" };
 }
@@ -403,6 +520,157 @@ onLock((vaults) => {
   // Another tab may have signed out.
   if (!busy) void lookAgain();
 });
+
+/** What opens the new, empty vault beside the recovery code. One of the two. */
+export type FreshWay =
+  | { password: PasswordKeys }
+  /** `id` is the server's id for it. */
+  | { passkey: { id: string; unlocker: Unlocker } };
+
+export interface FreshStart {
+  code: string;
+  /** Can be called again if it failed. */
+  begin: () => Promise<void>;
+  drop: () => void;
+}
+
+/** Everything a fresh start needs. The server hears of it only at `begin`. */
+export async function freshStart(account: Account, way: FreshWay): Promise<FreshStart> {
+  const { code, unlocker: recovery } = await newRecoveryCode();
+  const first = "password" in way ? way.password.unlocker : way.passkey.unlocker;
+  const { vault, copies } = await createVault([first, recovery]);
+  dropUnlocker(recovery);
+  const ways = "password" in way ? { password: way.password } : { passkey: way.passkey.id };
+
+  let begun = false;
+
+  const begin = () =>
+    whileSignedIn(async () => {
+      const trusted = await api.sessionTrusted();
+      try {
+        await api.startFresh(copies, ways);
+      } catch (error) {
+        // The answer to this or an earlier try may have been lost.
+        const now = await api.currentAccount().catch(() => undefined);
+        if (now?.vault !== vault.id) throw error;
+      }
+      await rememberVault(account, vault.id);
+      // Locking takes the page away that would drop what opens the new vault.
+      begun = true;
+      await lock();
+      try {
+        const fresh = await api.currentAccount();
+        if (!fresh) return await sessionEnded();
+        place = await enter(fresh, copies, first, trusted);
+      } finally {
+        dropUnlocker(first);
+      }
+    });
+  return { code, begin, drop: () => (begun ? undefined : dropUnlocker(first)) };
+}
+
+/** What opens the new lock beside the recovery code. */
+export interface LockWays {
+  password?: PasswordKeys | undefined;
+  /** By the browser's own id. The others are removed. */
+  passkeys: readonly { credential: string; unlocker: Unlocker }[];
+}
+
+export interface NewLock {
+  code: string;
+  /** Can be called again if it failed. */
+  begin: () => Promise<void>;
+  drop: () => void;
+}
+
+/** What the person looked at and said is theirs. */
+export interface Checked {
+  email: string;
+  authenticator: boolean;
+  /** From `Data.servicesNow`. */
+  services: string;
+}
+
+/** Somebody has changed how one gets into the account in the meantime. */
+export class NotTheSame extends Error {}
+
+/** No answer came, so either lock may count now. */
+export class UnsureLock extends Error {}
+
+/**
+ * Everything a new vault key needs. `key` is the old one. The server hears of it
+ * only at `begin`, so that the person has the new recovery code before.
+ */
+export async function newLock(
+  account: Account,
+  data: Data,
+  key: string,
+  { password, passkeys }: LockWays,
+  checked: Checked,
+): Promise<NewLock> {
+  const { code, unlocker: recovery } = await newRecoveryCode();
+  const main = password ? [password.unlocker, recovery] : [recovery];
+  const all = [...main, ...passkeys.map(({ unlocker }) => unlocker)];
+  const first = password?.unlocker ?? passkeys[0]?.unlocker;
+  if (!first) throw new Error("Nothing here can unlock");
+  const { vault, copies } = await createVault(all);
+  dropUnlocker(recovery);
+  const moved = passkeys.map(({ credential }, n) => ({ credential, copy: copies[main.length + n]! }));
+  const drop = () => all.forEach(dropUnlocker);
+  let begun = false;
+  let unsure = false;
+
+  /** Whether the new lock counts. Throws `UnsureLock` if the server does not say. */
+  async function counts(): Promise<boolean> {
+    const now = await api.currentAccount().catch(() => {
+      throw new UnsureLock();
+    });
+    // Signed out, which happens to every other session at a change.
+    if (!now) throw new ApiFailure("unauthorized");
+    return now.vault === vault.id;
+  }
+
+  /** Something may be written elsewhere in between, so it takes more than one try. */
+  async function change(tries = 3): Promise<void> {
+    try {
+      const seq = await data.prepare(vault, key, checked.services);
+      const now = await api.currentAccount();
+      if (now?.email !== checked.email || now.authenticator !== checked.authenticator) {
+        throw new NotTheSame();
+      }
+      unsure = true;
+      await api.changeVault(account.vault, seq, copies.slice(0, main.length), moved, password);
+    } catch (error) {
+      if (unsure && (await counts())) return;
+      unsure = false;
+      await data.unprepare().catch(() => {});
+      const again = error instanceof NotReady ? error.reason === "busy" : isConflict(error);
+      if (!again || tries === 1) throw error;
+      await change(tries - 1);
+    }
+  }
+
+  const begin = () =>
+    whileSignedIn(async () => {
+      const trusted = await api.sessionTrusted();
+      // The answer to an earlier try may have been lost.
+      if (!(unsure && (await counts()))) await change();
+      await rememberVault(account, vault.id);
+      // Locking takes the page away that would drop what opens the new vault.
+      begun = true;
+      await lock();
+      try {
+        const now = await api.currentAccount();
+        if (!now) return await sessionEnded();
+        place = await enter(now, copies, first, trusted);
+      } finally {
+        drop();
+      }
+    });
+  return { code, begin, drop: () => (begun ? undefined : drop()) };
+}
+
+const isConflict = (error: unknown) => error instanceof ApiFailure && error.code === "conflict";
 
 /** For a locked tab: another one may have unlocked or signed out since. */
 export async function lookAgain(): Promise<void> {

@@ -1,0 +1,400 @@
+import { expect, type Page, test } from "@playwright/test";
+import {
+  button,
+  heading,
+  inside,
+  join,
+  leave,
+  openSecurity,
+  PASSWORD,
+  password,
+  pretendDevice,
+  press,
+  shownCode,
+  signIn,
+  someone,
+  totp,
+} from "./account/people";
+import { Post } from "./account/post";
+import { expectAccessible, sizes } from "./gallery/checks";
+
+// A server of its own, because an inn has only one mail server.
+const DATA = "e2e-email-data";
+test.use({
+  baseURL: "http://localhost:8094",
+  actionTimeout: 10_000,
+  contextOptions: { reducedMotion: "reduce" },
+});
+
+const NEW = "eleven copper kettles behind the orchard";
+
+/** Playwright runs one file in order, so the tests can share it. */
+let post: Post;
+test.beforeAll(async () => {
+  post = await Post.open(DATA);
+});
+test.afterAll(() => post.close());
+
+/** The page shows the address and changes nothing before they agree. */
+async function agree(page: Page, email: string) {
+  await expect(heading(page, "Is this your email address?")).toBeVisible();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await button(page, "Yes, it is mine").click();
+  await expect(heading(page, "Your email address is confirmed")).toBeVisible();
+}
+
+/** Joins, and opens the link that comes on its own. */
+async function joinConfirmed(page: Page) {
+  const person = await join(page, undefined, DATA);
+  await page.goto(await post.link(person.email, "confirm-email"));
+  await agree(page, person.email);
+  expect(new URL(page.url()).hash).toBe("");
+  await button(page, "Go on").click();
+  await inside(page);
+  return person;
+}
+
+/** From the sign-in page to a new password. */
+async function reset(page: Page, email: string) {
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await button(page, "I forgot my password").click();
+  await page.getByLabel("Email").fill(email);
+  await button(page, "Send me a link").click();
+  await expect(heading(page, "Look in your mailbox")).toBeVisible();
+  await page.goto(await post.link(email, "reset"));
+  await expect(heading(page, "Choose a new password")).toBeVisible();
+  await page.getByLabel("New password", { exact: true }).fill(NEW);
+}
+
+const codeField = (page: Page) => page.getByLabel("Code", { exact: true });
+const setPassword = (page: Page) => button(page, "Set password").click();
+const locked = (page: Page) => expect(heading(page, "Open your stories")).toBeVisible();
+const told = (page: Page) => page.getByText("Your password was reset with a link");
+
+test("after a reset, the recovery code opens the stories and the new password does from then on", async ({
+  page,
+}) => {
+  const { email, code } = await joinConfirmed(page);
+  await leave(page, "Sign out");
+  await reset(page, email);
+  const sent: string[] = [];
+  page.on("request", (request) => sent.push(request.postData() ?? ""));
+  await setPassword(page);
+  await locked(page);
+  await page.getByLabel("Recovery code").fill(code);
+  await button(page, "Unlock").click();
+  await inside(page);
+  for (const body of sent) {
+    expect(body).not.toContain(NEW);
+    expect(body).not.toContain(code);
+  }
+  await expect(told(page)).toBeVisible();
+  await button(page, "I have read this").click();
+  await expect(told(page)).toBeHidden();
+
+  await leave(page, "Sign out");
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await signIn(page, email, NEW);
+  await inside(page);
+  // Whoever did the reset may have read it first, so each sign-in shows it again.
+  await expect(told(page)).toBeVisible();
+});
+
+test("after a reset, the password from before opens the stories, also after a reload", async ({
+  page,
+}) => {
+  const { email } = await joinConfirmed(page);
+  await leave(page, "Sign out");
+  await reset(page, email);
+  await setPassword(page);
+  await locked(page);
+  await page.reload();
+  await expect(heading(page, "Welcome back")).toBeVisible();
+  await password(page).fill(NEW);
+  await button(page, "Unlock").click();
+  await locked(page);
+  await press(page, "The password from before");
+  await page.getByLabel("Password from before", { exact: true }).fill("seven lanterns over the willow bridge");
+  await button(page, "Unlock").click();
+  await expect(page.getByText("That is not the password")).toBeVisible();
+  await page.getByLabel("Password from before", { exact: true }).fill(PASSWORD);
+  await button(page, "Unlock").click();
+  await inside(page);
+  await leave(page, "Lock");
+  await password(page).fill(NEW);
+  await button(page, "Unlock").click();
+  await inside(page);
+});
+
+test("after a reset, a passkey opens the stories", async ({ page }) => {
+  await pretendDevice(page);
+  const { email } = await joinConfirmed(page);
+  await openSecurity(page);
+  await button(page, "Add a passkey").click();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await button(page, "Make a passkey").click();
+  await button(page, "Try the passkey").click();
+  await expect(page.getByText("Three ways open your stories.")).toBeVisible();
+  await leave(page, "Sign out");
+  await reset(page, email);
+  await setPassword(page);
+  await locked(page);
+  await button(page, "Use a passkey").click();
+  await inside(page);
+  await leave(page, "Lock");
+  await password(page).fill(NEW);
+  await button(page, "Unlock").click();
+  await inside(page);
+});
+
+test("someone who lost everything starts fresh, and other devices ask about it", async ({
+  browser,
+}) => {
+  const page = await browser.newPage();
+  const { email } = await joinConfirmed(page);
+  const other = await browser.newPage();
+  await signIn(other, email);
+  await inside(other);
+  await leave(other, "Sign out");
+  await expect(heading(other, "Sign in")).toBeVisible();
+
+  await leave(page, "Sign out");
+  await reset(page, email);
+  await setPassword(page);
+  await locked(page);
+  await press(page, "I have none of these");
+  await button(page, "Start fresh").click();
+  const dialog = page.getByRole("dialog");
+  await expect(button(page, "Start fresh").last()).toBeDisabled();
+  await dialog.getByLabel("Type start fresh to go on").fill("Start fresh");
+  await dialog.getByRole("button", { name: "Start fresh" }).click();
+  await page.getByLabel("I have saved this code").check();
+  await button(page, "Lock everything and begin again").click();
+  await inside(page);
+  await expect(page.getByText("Your account was started fresh")).toBeVisible();
+  await page.reload();
+  await inside(page);
+
+  await signIn(other, email, NEW);
+  await expect(heading(other, "Your account has changed")).toBeVisible();
+  await button(other, "I did that").click();
+  await expect(heading(other, "Welcome back")).toBeVisible();
+  await password(other).fill(NEW);
+  await button(other, "Unlock").click();
+  await inside(other);
+});
+
+test("starting fresh survives an answer that gets lost", async ({ page }) => {
+  await join(page, undefined, DATA);
+  await openSecurity(page);
+  await press(page, "Start fresh");
+  await button(page, "Start fresh").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("You still have 2 ways in")).toBeVisible();
+  await dialog.getByLabel("Type start fresh to go on").fill("start fresh");
+  await dialog.getByRole("button", { name: "Start fresh" }).click();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("New password", { exact: true }).fill(NEW);
+  await button(page, "Next: your new recovery code").click();
+  await page.getByLabel("I have saved this code").check();
+  const code = await shownCode(page);
+  expect(code).toMatch(/^\w{4}(-\w+)+$/);
+
+  // Time runs out first.
+  await page.route("**/start-fresh", (route) =>
+    route.fulfill({ status: 403, json: { code: "confirm_needed" } }),
+  );
+  await button(page, "Lock everything and begin again").click();
+  await expect(page.getByText("Show again that it is you.")).toBeVisible();
+  await page.unroute("**/start-fresh");
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await page.route("**/start-fresh", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await button(page, "Lock everything and begin again").click();
+  await expect(page.getByText("Your account was started fresh")).toBeVisible();
+  await page.reload();
+  await inside(page);
+});
+
+test("a passkey alone can start fresh", async ({ page }) => {
+  await pretendDevice(page);
+  await join(page, undefined, DATA);
+  await openSecurity(page);
+  await button(page, "Add a passkey").click();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await button(page, "Make a passkey").click();
+  await button(page, "Try the passkey").click();
+  await expect(page.getByText("Three ways open your stories.")).toBeVisible();
+  await press(page, "Password");
+  await button(page, "Go on without a password").click();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await button(page, "Remove password").click();
+  await expect(page.getByText("Your password is removed")).toBeVisible();
+
+  await press(page, "Start fresh");
+  await button(page, "Start fresh").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Type start fresh to go on").fill("start fresh");
+  await dialog.getByRole("button", { name: "Start fresh" }).click();
+  await expect(page.getByLabel("New password", { exact: true })).toBeHidden();
+  await button(page, "Next: your new recovery code").click();
+  await page.getByLabel("I have saved this code").check();
+  await button(page, "Lock everything and begin again").click();
+  await expect(page.getByText("Your account was started fresh")).toBeVisible();
+  await leave(page, "Lock");
+  await button(page, "Use a passkey").click();
+  await inside(page);
+});
+
+test("a reset asks for the code of someone who uses codes", async ({ page }) => {
+  const { email, code } = await joinConfirmed(page);
+  await openSecurity(page);
+  await page.getByLabel("Ask for a code from my phone too").check();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await button(page, "Next: scan a code").click();
+  const secret = await page.locator("form code").innerText();
+  await codeField(page).fill(totp(secret));
+  await button(page, "Turn codes on").click();
+  await page.getByLabel("I have saved these codes").check();
+  await button(page, "Done").click();
+  await leave(page, "Sign out");
+  await reset(page, email);
+  await codeField(page).fill("123456");
+  await setPassword(page);
+  await expect(page.getByText("That code isn't right")).toBeVisible();
+  await codeField(page).fill(totp(secret, 1));
+  await setPassword(page);
+  await locked(page);
+  await page.getByLabel("Recovery code").fill(code);
+  await button(page, "Unlock").click();
+  await inside(page);
+});
+
+test("a new address counts once its link is opened, and by its owner only", async ({ browser }) => {
+  const page = await browser.newPage();
+  const { email } = await joinConfirmed(page);
+  const next = someone();
+  await openSecurity(page);
+  await press(page, "Email");
+  await page.getByLabel("New address").fill(next);
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await button(page, "Send a link to confirm it").click();
+  await expect(page.getByText(`A link is on its way to ${next}`)).toBeVisible();
+  const link = await post.link(next, "confirm-email");
+
+  const stranger = await (await browser.newContext()).newPage();
+  await stranger.goto(link);
+  await expect(stranger.getByText("only in the browser where you asked for it")).toBeVisible();
+  const { email: other } = await join(
+    await (await browser.newContext()).newPage(),
+    undefined,
+    DATA,
+  );
+  await stranger.getByLabel("Email").fill(other);
+  await password(stranger).fill(PASSWORD);
+  await button(stranger, "Sign in").click();
+  await expect(heading(stranger, "This link did not work")).toBeVisible();
+
+  await page.goto(link);
+  await agree(page, next);
+  await button(page, "Go on").click();
+  await expect(page.getByText("Your account uses another email address now")).toBeVisible();
+  await button(page, "I have read this").click();
+  await expect(page.getByText("Your account uses another email address now")).toBeHidden();
+  await openSecurity(page);
+  await press(page, "What happened to your account");
+  await expect(page.getByText("Your account uses another email address now")).toBeVisible();
+  await leave(page, "Sign out");
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await signIn(page, email);
+  await expect(page.getByText("That email and password don't match")).toBeVisible();
+  await signIn(page, next);
+  await inside(page);
+});
+
+test("resets can be switched off, and then no link comes", async ({ page }) => {
+  const { email } = await joinConfirmed(page);
+  await openSecurity(page);
+  const allowed = page.getByLabel("Let me reset my password by email");
+  await expect(allowed).toBeChecked();
+  await allowed.uncheck();
+  await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
+  await button(page, "Turn resets off").click();
+  await expect(page.getByText("Resets by email are off")).toBeVisible();
+  await expect(allowed).not.toBeChecked();
+  await leave(page, "Sign out");
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await button(page, "I forgot my password").click();
+  await page.getByLabel("Email").fill(email);
+  await button(page, "Send me a link").click();
+  await expect(heading(page, "Look in your mailbox")).toBeVisible();
+  await expect(post.link(email, "reset")).rejects.toThrow("No letter came");
+});
+
+test("a dead link and a server without email are explained", async ({ page }) => {
+  await page.goto("/reset#nothing");
+  await expect(heading(page, "This link no longer works")).toBeVisible();
+  await button(page, "Go on").click();
+  await button(page, "I forgot my password").click();
+  await page.route("**/reset/request", (route) =>
+    route.fulfill({ status: 404, json: { code: "not_found" } }),
+  );
+  await page.getByLabel("Email").fill("sam@inn.example");
+  await button(page, "Send me a link").click();
+  await expect(page.getByText("This server can't send email")).toBeVisible();
+});
+
+test("a reset link warns someone whose stories are open right here", async ({ page }) => {
+  const { email } = await joinConfirmed(page);
+  const other = await (page.context().browser()!).newPage();
+  await other.goto("/");
+  await button(other, "I forgot my password").click();
+  await other.getByLabel("Email").fill(email);
+  await button(other, "Send me a link").click();
+  await page.goto(await post.link(email, "reset"));
+  await expect(page.getByText("Your stories are open in this browser")).toBeVisible();
+  await button(page, "Cancel").click();
+  await inside(page);
+});
+
+for (const [size, viewport] of Object.entries(sizes)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`resets are easy to use: ${size}, ${colorScheme}`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport, colorScheme });
+      const page = await context.newPage();
+      const check = async (name: string) => {
+        await expectAccessible(page);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        expect(wide).toBeLessThanOrEqual(0);
+        if (process.env.PICTURES) {
+          const path = `${process.env.PICTURES}/${name}-${size}-${colorScheme}.png`;
+          await page.screenshot({ path, fullPage: true });
+        }
+      };
+      const { email } = await joinConfirmed(page);
+      await openSecurity(page);
+      await press(page, "Email");
+      await check("email");
+      await leave(page, "Sign out");
+      await reset(page, email);
+      await check("reset");
+      await setPassword(page);
+      await locked(page);
+      await check("other-ways");
+      await press(page, "I have none of these");
+      await button(page, "Start fresh").click();
+      await page.getByRole("dialog").getByLabel("Type start fresh to go on").fill("start fresh");
+      await check("start-fresh");
+      await page.getByRole("dialog").getByRole("button", { name: "Start fresh" }).click();
+      await expect(page.getByLabel("I have saved this code")).toBeVisible();
+      await check("fresh-code");
+      await page.getByLabel("I have saved this code").check();
+      await button(page, "Lock everything and begin again").click();
+      await expect(page.getByText("Your account was started fresh")).toBeVisible();
+      await check("news");
+      await context.close();
+    });
+  }
+}

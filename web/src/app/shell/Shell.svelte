@@ -5,7 +5,7 @@
   import type { NavItem } from "../../ui/nav";
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
-  import { nameThisDevice, Security, sessionEnded, signOut } from "../account";
+  import { AccountNews, nameThisDevice, Security, sessionEnded, signOut } from "../account";
   import { Data, type Problem } from "../data";
   import { address, screenAt } from "./address";
   import { type Inside, screens } from "./screens";
@@ -94,7 +94,10 @@
 <Frame {items} {current} slim={playing || writing} bare={playing || writing} alone={playing}>
   <!-- A screen that fills the window says it in its own way. -->
   {#if data && !playing && !writing}
-    <div class={{ notice: problem }}><SyncNotice {data} {problem} /></div>
+    <div class="notices">
+      <SyncNotice {data} {problem} />
+      <AccountNews {account} security={address.security} />
+    </div>
   {/if}
   {#if failed}
     <div class="missing">
@@ -131,8 +134,10 @@
 <Toasts />
 
 <style>
-  .notice {
+  .notices {
     max-width: 1080px;
+  }
+  .notices > :global(*) {
     margin-bottom: 22px;
   }
   .missing {
