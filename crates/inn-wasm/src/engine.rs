@@ -3,10 +3,10 @@
 
 use inn_engine::story::Audience;
 use inn_engine::{
-    Aim, Card, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room, Speaker, Story,
-    Stretch, Turns,
+    Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room,
+    Speaker, Story, Stretch, Turns,
 };
-use inn_protocol::{ModelRef, SavedRoleplay, ServiceRef};
+use inn_protocol::{ModelRef, SavedRoleplay, SceneDirector, ServiceRef, Tuning};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -62,6 +62,12 @@ pub fn scene_for(story: &str, voice: &str) -> Answer {
     write(&inn_engine::scene_for(&read::<Story>(story)?, read(voice)?))
 }
 
+/// For "What will be sent", beside the prompt's `parts`.
+#[wasm_bindgen(js_name = keptBack)]
+pub fn kept_back(story: &str, voice: &str) -> Answer {
+    write(&inn_engine::kept_back(&read::<Story>(story)?, read(voice)?))
+}
+
 /// `user` is the user's default, or null.
 #[wasm_bindgen(js_name = modelsFor)]
 pub fn models_for(roleplay: &str, voice: &str, user: &str) -> Answer {
@@ -70,6 +76,36 @@ pub fn models_for(roleplay: &str, voice: &str, user: &str) -> Answer {
         read(voice)?,
         read(user)?,
     ))
+}
+
+#[wasm_bindgen(js_name = pictureOfTheMoment)]
+pub fn picture_of_the_moment(story: &str, intimate: bool) -> Answer {
+    let question = inn_engine::picture_of_the_moment(&read(story)?, intimate);
+    write(&question.map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = pictureOfThePlace)]
+pub fn picture_of_the_place(story: &str) -> Answer {
+    write(&inn_engine::picture_of_the_place(&read(story)?).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = pictureOfAPiece)]
+pub fn picture_of_a_piece(piece: &str, intimate: bool) -> Answer {
+    let question = inn_engine::picture_of_a_piece(&read(piece)?, intimate);
+    write(&question.map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = readDescription)]
+pub fn read_description(answer: &str) -> Option<String> {
+    inn_engine::read_description(answer)
+}
+
+#[wasm_bindgen(js_name = settingsFor)]
+pub fn settings_for(roleplay: &str, voice: &str, own: &str, context: Option<u32>) -> Answer {
+    let own: Option<Tuning> = read(own)?;
+    let roleplay = read::<SavedRoleplay>(roleplay)?;
+    let settings = inn_engine::settings_for(&roleplay, read(voice)?, own.as_ref(), context);
+    write(&settings)
 }
 
 #[wasm_bindgen(js_name = nextTurn)]
@@ -90,6 +126,32 @@ pub fn ask_who_is_next(scene: &str, turns: &str, stretch: &str, said: Option<Str
         read::<Turns>(turns)?,
         read::<Stretch>(stretch)?,
         said.as_deref(),
+    ))
+}
+
+/// Null if there is nothing to ask. `director` holds a roleplay's settings for it.
+#[wasm_bindgen(js_name = askTheDirector)]
+pub fn ask_the_director(
+    scene: &str,
+    turns: &str,
+    stretch: &str,
+    said: Option<String>,
+    director: &str,
+) -> Answer {
+    write(&inn_engine::ask_the_director(
+        &read::<Roleplay>(scene)?,
+        read::<Turns>(turns)?,
+        read::<Stretch>(stretch)?,
+        said.as_deref(),
+        &read::<SceneDirector>(director)?,
+    ))
+}
+
+#[wasm_bindgen(js_name = readTheDirector)]
+pub fn read_the_director(question: &str, answers: &str) -> Answer {
+    write(&inn_engine::read_the_director(
+        &read::<DirectorQuestion>(question)?,
+        &read::<Vec<Option<Vec<f32>>>>(answers)?,
     ))
 }
 
@@ -135,6 +197,11 @@ pub fn read_who_is_next(question: &str, answer: &str) -> Result<Option<String>, 
 #[wasm_bindgen]
 pub fn arrivals(scene: &str) -> Answer {
     write(&inn_engine::arrivals(&read::<Roleplay>(scene)?))
+}
+
+#[wasm_bindgen(js_name = arrivalsIn)]
+pub fn arrivals_in(story: &str) -> Answer {
+    write(&inn_engine::arrivals_in(&read::<Story>(story)?))
 }
 
 /// `available` lists the models that can be used now.

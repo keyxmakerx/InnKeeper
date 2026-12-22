@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use inn_protocol::{BuiltInKind, KindRef, Piece, PromptPlace, Reader, Section, Start};
+use inn_protocol::{BuiltInKind, KindRef, LedgerStart, Piece, PromptPlace, Reader, Section, Start};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -221,6 +221,8 @@ fn bare(piece: &Piece) -> Piece {
     }
     if let Some(voice) = &mut piece.voice {
         voice.books.clear();
+        // The export dialog does not show it, and some of it can be secret.
+        voice.ledger = LedgerStart::default();
     }
     piece
 }

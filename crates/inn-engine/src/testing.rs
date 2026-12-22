@@ -17,8 +17,10 @@ pub fn member(id: u128, name: &str) -> Member {
             ..Card::default()
         },
         brief: Some(format!("BRIEF-{name} wears a grey coat.\nCarries a lamp.")),
+        more: None,
         place: Presence::Stage,
         muted: false,
+        persona: false,
         length: None,
         wordiness: Wordiness::Usual,
         importance: Importance::Standard,
@@ -42,6 +44,7 @@ pub fn scene(names: &[&str]) -> Roleplay {
             id: Uuid::from_u128(1000),
             name: "Sam".into(),
             description: "{{user}} is new in town.".into(),
+            more: None,
         },
         scenario: None,
         lorebooks: Vec::new(),
@@ -63,6 +66,9 @@ pub fn scene(names: &[&str]) -> Roleplay {
         chosen: None,
         more_to_come: false,
         again: false,
+        rewrite: None,
+        nudge: None,
+        own_nudge: None,
         left: None,
     }
 }
@@ -71,6 +77,7 @@ pub fn line(from: Speaker, text: &str) -> Line {
     Line {
         id: Uuid::nil(),
         from,
+        played: None,
         name: match from {
             Speaker::User => "Sam".into(),
             Speaker::Character(id) => format!("Character {}", id.as_u128()),

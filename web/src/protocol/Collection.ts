@@ -4,4 +4,4 @@
  * The kinds of encrypted record. The server sees the kind and nothing else
  * about what a record holds.
  */
-export type Collection = "character" | "chat" | "message" | "persona" | "lorebook" | "lore" | "preset" | "provider" | "settings" | "memory" | "scene" | "kind";
+export type Collection = "character" | "chat" | "message" | "persona" | "lorebook" | "lore" | "preset" | "provider" | "settings" | "memory" | "scene" | "kind" | "share";

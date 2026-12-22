@@ -12,6 +12,9 @@
 //! 5. [`View::choose`] picks what the next speaker is told, and
 //!    [`View::recall`] the old messages that they are shown word for word.
 //!
+//! The app uses a [`Keeper`], which holds one roleplay's memory and messages and
+//! does each of these steps.
+//!
 //! # Secrets
 //!
 //! A request lists only memories that everyone in its messages already knows, so
@@ -34,7 +37,8 @@
 //!   changed. The newest wording from a run on the current branch counts, so
 //!   rewinding or switching branch brings the older one back.
 //! - **Nothing is marked as read until an answer was usable.** A bad answer
-//!   leaves the messages waiting.
+//!   leaves the messages waiting. If no model will read them, the app can go
+//!   past them with [`Keeper::skip`], and they stay marked as not read.
 //! - **The user's word wins.** Editing locks a memory. Changes to a locked one
 //!   are held back for the user to accept, not applied.
 
@@ -42,7 +46,8 @@ mod answer;
 mod book;
 mod choose;
 pub(crate) mod json;
-mod recall;
+mod keeper;
+pub(crate) mod recall;
 mod request;
 pub(crate) mod text;
 mod view;
@@ -55,6 +60,10 @@ pub use book::{
     Book, Change, Edit, Fact, Kind, Knowers, MessageRef, Note, Record, Run, Touched, Wording,
 };
 pub use choose::{Chosen, Moment, Viewer};
+pub use keeper::{
+    Action, Asked, HeldChange, Keeper, MemoryReader, Remembering, ShownMemory, ShownVersion,
+    SkippedRound,
+};
 pub use request::{Limits, MAX_TRIES, Message, Pending, PieceRef, Request};
 pub(crate) use request::{shorten, when_and_where};
-pub use view::{Branch, Cue, Mark, Remembered, Settings, Version, View};
+pub use view::{Branch, Cue, Remembered, Settings, Version, View};

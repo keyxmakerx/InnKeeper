@@ -35,6 +35,7 @@ const LARGEST: usize = 1 << 18;
 pub struct Work {
     patterns_left: Cell<u64>,
     text_left: Cell<u64>,
+    gave_up: Cell<bool>,
     /// The same pattern is often on many entries. None if it is not usable.
     known: RefCell<HashMap<Written, Option<Rc<Pattern>>>>,
 }
@@ -52,6 +53,7 @@ impl Work {
         Self {
             patterns_left: Cell::new(PATTERN_WORK),
             text_left: Cell::new(TEXT_WORK),
+            gave_up: Cell::new(false),
             known: RefCell::default(),
         }
     }
@@ -70,7 +72,7 @@ impl Work {
 
     fn compile(&self, pattern: &str, flags: &str) -> Option<Pattern> {
         let classes = pattern.matches(['\\', '[']).count() as u64;
-        if !spend(&self.patterns_left, (classes + 1).saturating_mul(PER_CLASS)) {
+        if !self.spend(&self.patterns_left, (classes + 1).saturating_mul(PER_CLASS)) {
             return None;
         }
         let on = |flag| flags.contains(flag);
@@ -102,12 +104,26 @@ impl Work {
     /// work.
     pub fn matches(&self, pattern: &Pattern, text: &str) -> bool {
         let steps = pattern.places.saturating_mul(text.len() as u64);
-        spend(&self.patterns_left, steps.saturating_mul(PER_STEP)) && pattern.regex.is_match(text)
+        self.spend(&self.patterns_left, steps.saturating_mul(PER_STEP))
+            && pattern.regex.is_match(text)
+    }
+
+    /// Whether something was not looked for because it was too much work.
+    pub fn gave_up(&self) -> bool {
+        self.gave_up.get()
+    }
+
+    fn spend(&self, left: &Cell<u64>, cost: u64) -> bool {
+        let spent = spend(left, cost);
+        if !spent {
+            self.gave_up.set(true);
+        }
+        spent
     }
 
     /// Whether there is room for one more search for a plain key.
     pub fn may_search(&self, text: &str) -> bool {
-        spend(&self.text_left, text.len() as u64)
+        self.spend(&self.text_left, text.len() as u64)
     }
 }
 
@@ -207,6 +223,7 @@ mod tests {
             work.patterns_left.get() < before
         });
         assert!(tried.count() < 30);
+        assert!(work.gave_up());
         assert!(work.may_search(&text), "plain keys have room of their own");
     }
 

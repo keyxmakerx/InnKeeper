@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::story::{Meter, count, turns, unique, within};
 use crate::{
     EventChange, Importance, LedgerNotes, LedgerSettings, Narrator, Private, STORY_LIMITS,
-    SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Turns, Usage,
+    SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Tuning, Turns, Usage,
 };
 
 /// What fits in a roleplay, beside [`STORY_LIMITS`].
@@ -27,12 +27,18 @@ pub struct RoleplayLimits {
     pub most_talk: u32,
     /// The longest pause before a character answers another, in seconds.
     pub pause: u32,
+    /// Messages that memory reads at once.
+    pub least_read: u32,
+    pub most_read: u32,
     /// Pieces whose settings differ in this roleplay.
     pub adjusted: u32,
     /// AI services allowed to read it.
     pub readers: u32,
     /// Changes to events at one message.
     pub events: u32,
+    /// The user's own nudges, and the letters in one.
+    pub nudges: u32,
+    pub nudge: u32,
     /// Everything in one record, in bytes of JSON. A little less than the server
     /// takes.
     pub record_bytes: u32,
@@ -43,9 +49,13 @@ pub const ROLEPLAY_LIMITS: RoleplayLimits = RoleplayLimits {
     least_talk: 5,
     most_talk: 100,
     pause: 15,
+    least_read: 10,
+    most_read: 100,
     adjusted: 2_000,
     readers: 100,
     events: 500,
+    nudges: 30,
+    nudge: 200,
     record_bytes: 1_000_000,
 };
 
@@ -123,7 +133,15 @@ pub struct SavedRoleplay {
     #[serde(default)]
     pub talk: Talk,
     #[serde(default)]
+    pub director: SceneDirector,
+    /// The user's own, for pressing by hand.
+    #[serde(default)]
+    #[ts(as = "Vec<String>")]
+    pub nudges: Vec<Private<String>>,
+    #[serde(default)]
     pub ledger: LedgerSettings,
+    #[serde(default)]
+    pub memory: MemoryUse,
     #[serde(default)]
     pub stamps: Stamps,
     /// The user's own main instructions, in place of the app's. Empty means the
@@ -232,6 +250,9 @@ pub enum PersonaKind {
 pub struct VoiceSettings {
     pub model: Option<ModelRef>,
     pub length: Option<ReplyLength>,
+    /// Temperature and the like. Each one by itself, and after the roleplay's come
+    /// the user's own for the model that writes.
+    pub settings: Tuning,
 }
 
 /// A model the user has chosen in InnKeeper. Never taken from an imported card
@@ -282,6 +303,42 @@ impl Default for Talk {
     }
 }
 
+/// The small AI that may watch over a scene. It only picks from lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct SceneDirector {
+    /// None means that there is none. One more service that reads the roleplay.
+    pub model: Option<ModelRef>,
+    /// Whether it may add one of the [`Nudge`]s to a reply.
+    pub nudges: bool,
+    /// Whether it marks what is worth remembering.
+    pub marks: bool,
+}
+
+impl Default for SceneDirector {
+    fn default() -> Self {
+        Self {
+            model: None,
+            nudges: true,
+            marks: true,
+        }
+    }
+}
+
+/// A push for one reply, in words of ours. The user can press one too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Nudge {
+    RaiseTension,
+    SlowDown,
+    KeepItShort,
+    TakeYourTime,
+    SurprisingTurn,
+    LetItEnd,
+}
+
 /// Whether the story keeps track of its time and place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -303,6 +360,20 @@ pub struct AuthorNote {
     pub text: Private<String>,
     /// How many messages stand below it.
     pub below: u32,
+}
+
+/// A picture that goes with a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MessagePicture {
+    /// An encrypted picture that belongs to this record.
+    pub picture: Uuid,
+    /// What it shows, for the user and for reading it aloud. It may tell more than
+    /// some characters know, so it never goes into a prompt.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub description: Private<String>,
 }
 
 /// One message. A record of the kind `message` below its roleplay.
@@ -373,6 +444,8 @@ pub struct SavedMessage {
     /// of replies begins here or after a person's message, whichever is newer.
     #[serde(default)]
     pub begins_stretch: bool,
+    #[serde(default)]
+    pub picture: Option<MessagePicture>,
 }
 
 /// Who wrote a message.
@@ -447,6 +520,31 @@ pub enum Audience {
     Outside,
 }
 
+/// How automatic memory reads a roleplay. What is remembered is in records of
+/// its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct MemoryUse {
+    /// Off, nothing more is read. What is remembered already is still told.
+    pub on: bool,
+    /// How many messages are read at once. Each time costs a request.
+    pub every: u32,
+    /// How far memory had read when the user last looked at it: the id of a
+    /// message. What came from later ones is marked. None marks nothing.
+    pub seen: Option<Uuid>,
+}
+
+impl Default for MemoryUse {
+    fn default() -> Self {
+        Self {
+            on: true,
+            every: 30,
+            seen: None,
+        }
+    }
+}
+
 /// Why a message is worth remembering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -458,6 +556,10 @@ pub enum MemoryMark {
     Hurt,
     Feelings,
     Item,
+    /// Someone came or left for good.
+    Parting,
+    /// Something lasting about who somebody is, such as their past or family.
+    Past,
     /// The scene has come to rest.
     Rest,
     /// The user gave no reason.
@@ -522,6 +624,13 @@ impl SavedRoleplay {
             return Err(StoryProblem::Missing { part });
         }
 
+        let voices = [&self.voice, &self.narrator_voice, &self.outside_voice];
+        let groups = self.groups.iter().map(|group| &group.voice);
+        let cast = self.cast.iter().map(|member| &member.voice);
+        for voice in voices.into_iter().chain(groups).chain(cast) {
+            voice.settings.check()?;
+        }
+
         let readers = self.readers.len();
         count(StoryPart::Readers, readers, ROLEPLAY_LIMITS.readers)?;
         turns(self.turns)?;
@@ -535,7 +644,19 @@ impl SavedRoleplay {
         )?;
         within(StoryPart::Turns, talk.pause, 0, limits.pause)?;
 
+        let nudges = self.nudges.len();
+        count(StoryPart::Nudges, nudges, ROLEPLAY_LIMITS.nudges)?;
+        for nudge in &self.nudges {
+            meter.text(StoryPart::Nudges, nudge, ROLEPLAY_LIMITS.nudge)?;
+        }
+
         self.ledger.check()?;
+        within(
+            StoryPart::Memory,
+            self.memory.every,
+            limits.least_read,
+            limits.most_read,
+        )?;
         let narrator = &self.narrator.instructions;
         meter.text(StoryPart::Narrator, narrator, STORY_LIMITS.text)?;
         let part = StoryPart::Instructions;
@@ -570,6 +691,7 @@ impl SavedMessage {
         self.model = None;
         self.ended = ReplyEnd::Complete;
         self.opening = None;
+        self.picture = None;
     }
 
     /// Call before saving.
@@ -582,6 +704,9 @@ impl SavedMessage {
         let mut meter = Meter::new(STORY_LIMITS.record_bytes);
         meter.text(StoryPart::Name, &self.name, STORY_LIMITS.name)?;
         meter.text(StoryPart::Message, &self.text, STORY_LIMITS.text)?;
+        if let Some(picture) = &self.picture {
+            meter.text(StoryPart::Pictures, &picture.description, STORY_LIMITS.text)?;
+        }
         meter.stamp(self.stamp.as_ref().map(|s| &s.stamp))?;
         if let Present::Known(ids) = &self.present {
             let most = STORY_LIMITS.cast + ROLEPLAY_LIMITS.personas;

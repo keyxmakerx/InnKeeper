@@ -13,6 +13,10 @@ least_talk: number, most_talk: number,
  */
 pause: number, 
 /**
+ * Messages that memory reads at once.
+ */
+least_read: number, most_read: number, 
+/**
  * Pieces whose settings differ in this roleplay.
  */
 adjusted: number, 
@@ -24,6 +28,10 @@ readers: number,
  * Changes to events at one message.
  */
 events: number, 
+/**
+ * The user's own nudges, and the letters in one.
+ */
+nudges: number, nudge: number, 
 /**
  * Everything in one record, in bytes of JSON. A little less than the server
  * takes.

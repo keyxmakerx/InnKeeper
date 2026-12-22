@@ -1,8 +1,8 @@
 //! Characters, to and from character cards.
 
 use inn_protocol::{
-    Book, BuiltInKind, Importance, KindRef, Opening, Piece, Private, PromptPlace, Reader,
-    STORY_LIMITS, Section, Usage, Voice, Wordiness,
+    Book, BuiltInKind, Importance, KindRef, LedgerStart, Opening, Piece, Private, PromptPlace,
+    Reader, STORY_LIMITS, Section, Usage, Voice, Wordiness,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -216,6 +216,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
             wordiness: Wordiness::default(),
             playable: false,
             books: Vec::new(),
+            ledger: LedgerStart::default(),
         }),
         plan: None,
         kept: Private::default(),
@@ -547,6 +548,19 @@ mod tests {
         assert_eq!(exported.left_out, [id(15)]);
         assert_eq!(has(&exported), 1);
         assert_eq!(exported.only_here, [id(12), id(22)]);
+    }
+
+    #[test]
+    fn a_starting_page_and_outfits_stay_out() {
+        let mut character = made_here();
+        let before = export(&character).card.to_json();
+        let ledger = json!({
+            "lines": [{"line": {"other": "PRIVATE"}, "now": "PRIVATE", "secret": true}],
+            "outfits": [{"id": id(30), "name": "PRIVATE", "pieces": []}],
+        });
+        character.piece.voice.as_mut().unwrap().ledger = serde_json::from_value(ledger).unwrap();
+        character.piece.check().unwrap();
+        assert!(export(&character).card.to_json() == before);
     }
 
     #[test]

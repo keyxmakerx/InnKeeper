@@ -23,6 +23,8 @@ pub enum Collection {
     Scene,
     /// A kind of piece that the user made.
     Kind,
+    /// A private share the user made or received.
+    Share,
 }
 
 impl Collection {

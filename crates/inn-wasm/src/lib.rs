@@ -2,6 +2,7 @@
 
 mod engine;
 mod ledger;
+mod memory;
 mod picture;
 mod providers;
 mod saved;

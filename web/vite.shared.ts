@@ -17,6 +17,8 @@ export function bundle(name: "app" | "admin", base: string, port: number): UserC
       // The content policy forbids data: scripts and inline code.
       assetsInlineLimit: 0,
       modulePreload: { polyfill: false },
+      // Read by scripts/licences.js. The server does not hand it out.
+      license: { fileName: ".vite/licences.json" },
     },
     server: {
       port,
