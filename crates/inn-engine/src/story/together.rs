@@ -327,6 +327,8 @@ pub fn shared_story(
         note: _,
         seed: _,
         newest: _,
+        // The shared story gets maps of its own.
+        map: _,
         drafted_from_private: _,
     } = roleplay;
     let before = behind.kept(messages);
@@ -1045,6 +1047,7 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         // Only has to be the same each time.
         seed: id.as_fields().0,
         newest: *newest,
+        map: MapSettings::default(),
         drafted_from_private: false,
     };
     roleplay.check()?;

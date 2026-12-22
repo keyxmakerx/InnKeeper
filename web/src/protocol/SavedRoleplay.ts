@@ -3,6 +3,7 @@ import type { AdjustedPiece } from "./AdjustedPiece";
 import type { AuthorNote } from "./AuthorNote";
 import type { Elsewhere } from "./Elsewhere";
 import type { LedgerSettings } from "./LedgerSettings";
+import type { MapSettings } from "./MapSettings";
 import type { MemoryUse } from "./MemoryUse";
 import type { ModelRef } from "./ModelRef";
 import type { Narrator } from "./Narrator";
@@ -107,7 +108,11 @@ readers: Array<ServiceRef>, turns: Turns, talk: Talk, director: SceneDirector,
 /**
  * The user's own, for pressing by hand.
  */
-nudges: Array<string>, ledger: LedgerSettings, memory: MemoryUse, stamps: Stamps, 
+nudges: Array<string>, ledger: LedgerSettings, memory: MemoryUse, 
+/**
+ * The maps are in records of their own.
+ */
+map: MapSettings, stamps: Stamps, 
 /**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.

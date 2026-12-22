@@ -263,6 +263,8 @@ pub(crate) fn scene_of(story: &SavedRoleplay) -> Scene {
         memory: _,
         stamps: _,
         nudges: _,
+        // It can show places that the receiver does not get.
+        map: _,
         // Only if they are ticked, apart from the scene.
         instructions: _,
         closing: _,
@@ -688,6 +690,10 @@ fn copy_play(
         director: SceneDirector::default(),
         nudges: Vec::new(),
         memory: MemoryUse::default(),
+        map: MapSettings {
+            seed: receiver.seed,
+            ..MapSettings::default()
+        },
         drafted_from_private: false,
     };
     CopiedPlay {
@@ -923,6 +929,7 @@ mod tests {
             },
             nudges: vec![private("SECRET")],
             memory: MemoryUse::default(),
+            map: MapSettings::default(),
             drafted_from_private: false,
         };
         Example {

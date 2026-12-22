@@ -105,7 +105,7 @@
     overflow: hidden;
     width: 84px;
     height: 84px;
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--soft);
     color: var(--voice);
   }

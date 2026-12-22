@@ -3,6 +3,7 @@
   import Dialog from "../../ui/Dialog.svelte";
   import Panel from "../../ui/Panel.svelte";
   import Segments from "../../ui/Segments.svelte";
+  import SourceLink from "../../ui/SourceLink.svelte";
   import { here, lock, signOut } from "../account";
   import { address } from "./address";
   import { type Inside, screens } from "./screens";
@@ -84,6 +85,8 @@
       <div><Button icon="shield" href={address.security}>Security settings</Button></div>
     </Panel>
   </div>
+
+  <SourceLink />
 </div>
 
 <Dialog

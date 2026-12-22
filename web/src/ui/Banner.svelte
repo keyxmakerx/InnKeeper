@@ -18,9 +18,9 @@
 </script>
 
 <!-- The top of a page about one story or scene: its picture, with its name on it. -->
-<header class="banner darkroom unlit">
-  {#if src}<img {src} alt="" />{/if}
-  <div class={["over", { shaded: src }]}>
+<header class="banner darkroom comes">
+  <div class={["view", "melts", { unlit: !src, shaded: src }]}>{#if src}<img {src} alt="" />{/if}</div>
+  <div class="over">
     {#if kind}<p class="kind">{kind}</p>{/if}
     <svelte:element this={level} class="title" tabindex="-1">{title}</svelte:element>
     {#if line}<p class="line">{line}</p>{/if}
@@ -33,14 +33,22 @@
     position: relative;
     display: grid;
     width: 100%;
-    min-height: 250px;
-    overflow: hidden;
-    border-radius: 12px;
+    min-height: 290px;
     color: #fff;
   }
-  img {
+  /* Wider than the words, and fading out on every side but the top. */
+  .view {
+    --melt: 72px;
     position: absolute;
-    inset: 0;
+    inset: 0 -14px;
+    overflow: hidden;
+    border-radius: var(--r-big) var(--r-big) 0 0;
+    mask-image:
+      linear-gradient(#000 calc(100% - var(--melt)), #0000),
+      linear-gradient(90deg, #0000, #000 22px calc(100% - 22px), #0000);
+    mask-composite: intersect;
+  }
+  img {
     width: 100%;
     height: 100%;
   }
@@ -50,9 +58,12 @@
     align-content: end;
     justify-items: start;
     gap: 6px;
-    padding: 26px 28px;
+    padding: 26px 28px 64px;
   }
-  .shaded {
+  .shaded::after {
+    content: "";
+    position: absolute;
+    inset: 0;
     background: linear-gradient(180deg, #1a0a1000 10%, #1a0a10a8 55%, #1a0a10eb);
   }
   .kind {
@@ -81,10 +92,16 @@
   }
   @media (max-width: 640px) {
     .banner {
-      min-height: 210px;
+      min-height: 260px;
+    }
+    .view {
+      --melt: 60px;
+      inset: -18px -16px 0;
+      border-radius: 0;
+      mask-image: linear-gradient(#000 calc(100% - var(--melt)), #0000);
     }
     .over {
-      padding: 18px 18px 20px;
+      padding: 18px 6px 54px;
     }
   }
 </style>

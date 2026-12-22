@@ -195,12 +195,13 @@
   }
   .still {
     padding: 8px 12px;
-    border-left: 3px solid var(--edge);
+    border-radius: var(--r);
     background: var(--soft);
     color: var(--ink);
   }
   ul {
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .count {
     color: var(--mut);
@@ -214,14 +215,15 @@
     margin: 5px 0 3px;
     overflow: hidden;
     border: 1px solid var(--edge);
-    border-radius: 4px;
+    border-radius: 99px;
     background: var(--field);
   }
   .bar span {
     display: block;
     height: 100%;
     background: var(--voice);
-    transition: width 0.4s;
+    border-radius: 99px;
+    transition: width 0.7s var(--ease);
   }
   .set {
     color: var(--ink);

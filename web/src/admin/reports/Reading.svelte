@@ -4,6 +4,9 @@
     title: string;
     /** Of an item in the library. Its creator can publish a newer one. */
     revision?: number;
+    /** What there is to judge, if `lines` also has much that is not. */
+    texts?: Line[];
+    /** Everything. */
     lines: Line[];
     /** In the order of their numbers. Each gives an address for `<img>`. */
     pictures: (() => Promise<string>)[];
@@ -13,17 +16,14 @@
 <script lang="ts">
   import { SvelteMap } from "svelte/reactivity";
   import Button from "../../ui/Button.svelte";
-  import { type Line, nextStep } from "./everything";
+  import type { Line } from "./everything";
+  import Lines from "./Lines.svelte";
 
   let { reading }: { reading: Reading } = $props();
 
   /** A share can hold far too much to draw at once, on purpose or not. */
   const PICTURES = 24;
-  // The page is made anew for each thing that is read.
-  // svelte-ignore state_referenced_locally
-  let shown = $state(nextStep(reading.lines, 0));
   let offered = $state(PICTURES);
-  const left = $derived(reading.lines.length - shown);
   /** The address of each picture that was asked for, or null if it is none. */
   const opened = new SvelteMap<number, string | null>();
 
@@ -39,19 +39,10 @@
 
 <!-- Whoever wrote this may want to harm the person reading it. So it is text and
      nothing else, and a picture only comes after a press. -->
-<ul class="lines" aria-label="Everything in it">
-  {#each reading.lines.slice(0, shown) as { depth, label, text }, at (at)}
-    <li class={{ name: text === undefined }} style:--depth={Math.min(depth, 6)}>
-      <span class="label">{label}</span>
-      {#if text !== undefined}<span class="text" dir="auto">{text}</span>{/if}
-    </li>
-  {/each}
-</ul>
-{#if left > 0}
-  <div class="more">
-    <Button onclick={() => (shown = nextStep(reading.lines, shown))}>Show more</Button>
-    <span>{left.toLocaleString("en")} more lines</span>
-  </div>
+{#if reading.texts}
+  <Lines label="What it says" lines={reading.texts} />
+{:else}
+  <Lines label="Everything in it" lines={reading.lines} />
 {/if}
 
 {#if reading.pictures.length}
@@ -79,32 +70,25 @@
   {/if}
 {/if}
 
+{#if reading.texts}
+  <details>
+    <summary>Every field, with the settings ({reading.lines.length.toLocaleString("en")})</summary>
+    <Lines label="Everything in it" lines={reading.lines} />
+  </details>
+{/if}
+
 <style>
-  .lines li {
-    display: grid;
-    gap: 2px;
-    padding: 8px 0 8px calc(var(--depth) * 12px);
-    border-top: 1px solid var(--line);
-  }
-  .label {
-    color: var(--mut);
-    font-size: 0.875rem;
-    overflow-wrap: anywhere;
-  }
-  .name .label {
-    color: inherit;
-    font-weight: 600;
-  }
-  .text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
   .more {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 14px;
     color: var(--mut);
+  }
+  summary {
+    padding: 12px 0;
+    font-weight: 600;
+    cursor: pointer;
   }
   .pictures {
     display: flex;

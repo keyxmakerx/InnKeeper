@@ -17,7 +17,7 @@
 </script>
 
 <!-- Where a list will be, while it has nothing: what is missing, and the way to fill it. -->
-<div class="empty">
+<div class="empty comes">
   <span class="icon"><Icon name={icon} size={22} /></span>
   <p><b>{title}</b> {line}</p>
   {#if children}<div class="do">{@render children()}</div>{/if}
@@ -29,8 +29,8 @@
     justify-items: center;
     gap: 12px;
     padding: 30px 22px 32px;
-    border: 1px dashed var(--edge);
-    border-radius: 10px;
+    border-radius: var(--r-big);
+    background: radial-gradient(75% 100% at 50% 0, var(--panel), #0000);
     text-align: center;
   }
   .icon {

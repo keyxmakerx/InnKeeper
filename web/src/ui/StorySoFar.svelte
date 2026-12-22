@@ -34,6 +34,7 @@
   ol {
     margin: 10px 0 0 5px;
     border-left: 2px solid var(--brass);
+    border-image: linear-gradient(#0000, var(--brass) 16% 84%, #0000) 1;
   }
   li {
     position: relative;

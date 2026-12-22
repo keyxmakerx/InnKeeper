@@ -143,7 +143,7 @@ const offered = {
   purpose: "chat",
   context_tokens: null,
   explicit_allowed: true,
-  accepts: { settings: [], tools: true, tools_note: null },
+  accepts: { settings: [], tools: true, tools_note: null, low_saves: false },
 };
 
 async function openPage(page: Page, models: object[] = []) {

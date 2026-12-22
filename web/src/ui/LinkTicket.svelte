@@ -47,9 +47,10 @@
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr);
     overflow: hidden;
-    border: 1.5px solid var(--edge);
-    border-radius: 8px;
+    border-radius: var(--r-big);
     background: var(--panel);
+    box-shadow: var(--low);
+    animation: come var(--calm) var(--ease) backwards;
   }
   .view {
     display: grid;
@@ -85,7 +86,7 @@
   }
   code {
     padding: 8px 10px;
-    border-radius: 4px;
+    border-radius: var(--r-tag);
     background: var(--soft);
     font-size: 15px;
   }

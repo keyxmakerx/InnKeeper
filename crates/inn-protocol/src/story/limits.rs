@@ -125,6 +125,7 @@ pub enum StoryPart {
     Nudges,
     /// The groups of a roleplay that are in other places.
     Elsewhere,
+    Map,
 }
 
 /// Why a story cannot be saved or published. Never quotes it.

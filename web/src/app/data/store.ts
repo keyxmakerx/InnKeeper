@@ -1715,6 +1715,7 @@ function ignore(sync: Promise<void>): void {
 const PARENTS: Partial<Record<Collection, Collection>> = {
   message: "chat",
   memory: "chat",
+  map: "chat",
   lore: "lorebook",
 };
 
@@ -1725,7 +1726,7 @@ function checkParent(
 ): void {
   const wanted = PARENTS[collection];
   if (!parent) {
-    if (collection === "lore") throw new TypeError("Lore needs a lorebook");
+    if (collection === "lore" || collection === "map") throw new TypeError(`A ${collection} needs a parent`);
     return;
   }
   const { pending, confirmed } = found.get(parent)!;

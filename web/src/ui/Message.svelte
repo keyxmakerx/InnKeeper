@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import ModelTag from "./ModelTag.svelte";
+  import PlayedBy from "./PlayedBy.svelte";
   import Portrait from "./Portrait.svelte";
   import Speech from "./Speech.svelte";
   import { voiceClass } from "./theme";
@@ -103,6 +104,7 @@
     <h2 id="{id}-name">{called}</h2>
     {#if aside}<span class="note">{who ? "" : "Out of character, "}{aside.readers}</span>{/if}
     {#if who?.model}<ModelTag model={who.model} who={called} onclick={onmodel} />{/if}
+    {#if who?.player}<PlayedBy player={who.player} />{/if}
   </div>
 
   {#if draft !== undefined}
@@ -122,7 +124,7 @@
       <Button small look="main" onclick={save}>Save</Button>
     </div>
   {:else}
-    <Speech {text} {oncopy} />
+    <Speech {text} {oncopy} arriving={writing} />
     {#if picture?.onopen}
       <button type="button" class="picture" aria-label="Picture: {picture.alt}" onclick={picture.onopen}><img src={picture.src} alt="" loading="lazy" decoding="async" /></button>
     {:else if picture}<img class="picture" src={picture.src} alt={picture.alt} loading="lazy" decoding="async" />{/if}
@@ -208,7 +210,7 @@
     max-width: min(100%, 420px);
     margin: 10px 0 4px;
     overflow: hidden;
-    border-radius: 6px;
+    border-radius: 16px;
   }
   .tools {
     display: flex;
@@ -270,6 +272,7 @@
     margin-left: 60px;
     padding-right: 16px;
     border-right: 3px solid var(--brass);
+    border-image: linear-gradient(#0000, var(--brass) 20% 80%, #0000) 1;
   }
   .you .tools {
     justify-content: flex-end;
@@ -281,7 +284,7 @@
     margin: 0;
     padding: 9px 14px;
     border: 1.5px dashed var(--edge);
-    border-radius: var(--r);
+    border-radius: 16px;
     background: var(--panel);
     font-size: 16px;
     line-height: 1.5;
