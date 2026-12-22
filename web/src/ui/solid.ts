@@ -1,6 +1,6 @@
 import { recipes, sides, type Solid as Part } from "./map-things";
-import { blend, type MapTheme, paintIn, themes } from "./map-themes";
-import { type Painted, type Room, type Scenery, type Spot, type Stairs, walls } from "./map";
+import { blend, colourOf, type MapTheme, paintIn, themes } from "./map-themes";
+import { inside, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
 
 /**
  * The map in three dimensions, drawn by a few hundred lines of our own: no
@@ -71,7 +71,7 @@ export type World = {
   theme?: MapTheme;
   /** The assistant's draft shows in the colour of the lamp. */
   proposed?: Readonly<Record<string, string>>;
-  /** Inside a building: the floor that is looked at, and faint outlines of the one below it. */
+  /** Rooms and any other ground of the floor that is looked at, and faint outlines of the rooms below it. */
   rooms?: readonly Room[];
   /** `up` where they lead to a floor above this one. */
   stairs?: readonly (Stairs & { up: boolean })[];
@@ -81,7 +81,7 @@ export type World = {
 export const rise = 0.05;
 
 /** Everything as triangles: place, direction and colour, nine numbers for each corner. */
-export function shape({ places, ways, scenery, rooms, stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean): Float32Array<ArrayBuffer> {
+export function shape({ places, ways, scenery, rooms = [], stairs = [], below = [], rich = false, proposed = {}, painted = [], theme = themes.plain }: World, dark: boolean): Float32Array<ArrayBuffer> {
   const paint = coloursOf(theme, dark);
   const out: number[] = [];
   /** Mixed into every colour while something of a draft is drawn. */
@@ -119,28 +119,48 @@ export function shape({ places, ways, scenery, rooms, stairs = [], below = [], r
     for (let i = 0; i < 4; i++) face([under[i]!, under[(i + 1) % 4]!, over[(i + 1) % 4]!, over[i]!], colour);
     face(over, cap);
   };
-  const line = (a: Spot, b: Spot, thick: number, low: number, high: number, colour: Rgb, cap = colour) =>
-    box(Math.min(a.x, b.x) - thick / 2, Math.min(a.y, b.y) - thick / 2, Math.abs(a.x - b.x) + thick, Math.abs(a.y - b.y) + thick, low, high, colour, cap);
-
-  if (rooms) {
-    const faint = paint.back.map((part, index) => part * 0.72 + paint.side[index]! * 0.28) as unknown as Rgb;
-    for (const one of below) if (one.high === undefined) for (const [a, b] of walls({ ...one, doors: [] })) line(a, b, 0.025, -0.624, -0.62, faint);
-    for (const one of rooms) {
-      drafts(one.id);
-      if (one.high === undefined) {
-        box(one.x, one.y, one.wide, one.deep, -0.12, 0, paint.side, one.place ? paint.room : paint.shade);
-        for (const [a, b] of walls(one)) line(a, b, 0.05, 0, 0.17, paint.wall, paint.side);
-      } else if (one.high > 0) box(one.x + 0.03, one.y + 0.03, one.wide - 0.06, one.deep - 0.06, 0, one.high * rise, paint.trunk, paint.way);
-      // A hole would need a floor with a gap, so what is sunk is dark with a low rim.
-      else if (one.high < 0) box(one.x + 0.03, one.y + 0.03, one.wide - 0.06, one.deep - 0.06, 0, 0.004, paint.side, paint.side);
-    }
-    for (const { id, x, y, up } of stairs) {
-      drafts(id);
-      if (up) for (let i = 0; i < 5; i++) box(x - 0.2 + i * 0.08, y - 0.13, 0.08, 0.26, 0, 0.05 + i * 0.05, paint.stone);
-      else for (let i = 0; i < 5; i++) box(x - 0.2 + i * 0.08, y - 0.13, 0.07, 0.26, 0, 0.005, i % 2 ? paint.side : paint.trunk);
-    }
-    return new Float32Array(out);
+  /** A wall from one point to another, whichever way it runs. */
+  const line = (a: Spot, b: Spot, thick: number, low: number, high: number, colour: Rgb, cap = colour) => {
+    const long = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const [u, v] = [(((b.x - a.x) / long) * thick) / 2, (((b.y - a.y) / long) * thick) / 2];
+    upright([{ x: a.x - u + v, y: a.y - v - u }, { x: b.x + u + v, y: b.y + v - u }, { x: b.x + u - v, y: b.y + v + u }, { x: a.x - u - v, y: a.y - v + u }], low, high, colour, cap);
+  };
+  /** Anything with an outline, as high as it is said to be. */
+  function upright(outline: readonly Spot[], low: number, high: number, colour: Rgb, cap = colour) {
+    const ring = area(outline) < 0 ? [...outline].reverse() : outline;
+    ring.forEach((a, index) => {
+      const b = ring[(index + 1) % ring.length]!;
+      face([[a.x, a.y, low], [b.x, b.y, low], [b.x, b.y, high], [a.x, a.y, high]], colour);
+    });
+    for (const corners of ears(ring)) face(corners.map(({ x, y }): P => [x, y, high]), cap);
   }
+
+  const indoors = rooms.some(walled);
+  const faint = paint.back.map((part, index) => part * 0.72 + paint.side[index]! * 0.28) as unknown as Rgb;
+  if (indoors) for (const one of below.filter(walled)) for (const [a, b] of walls({ ...one, doors: [] })) line(a, b, 0.025, -0.624, -0.62, faint);
+  for (const one of rooms) {
+    drafts(one.id);
+    const own = one.colour && colourOf(one.colour) ? hex(paintIn(theme, dark, { colour: one.colour }).slice(1)) : undefined;
+    const [edge] = outlines(one);
+    if (!edge?.length) continue;
+    const high = one.high ?? 0;
+    if (walled(one)) {
+      upright(edge, -0.12, 0, paint.side, own ?? (one.place ? paint.room : paint.shade));
+      for (const [a, b] of walls(one)) line(a, b, 0.05, 0, 0.17, paint.wall, paint.side);
+    } else if (one.ground === "wall" || (one.ground === "building" && one.line !== undefined)) {
+      edge.slice(1).forEach((b, index) => line(edge[index]!, b, one.line ?? 0.06, 0, 0.14 + Math.max(0, high) * rise, own ?? paint.stone));
+    } else if (one.line !== undefined) continue;
+    else if (one.ground === "building") upright(edge, 0, 0.3 + Math.max(0, high) * rise, paint.wall, own ?? paint.roof);
+    else if (one.ground === "rise" || high > 0) upright(edge, 0, Math.max(high, one.ground === "rise" ? 2 : 0) * rise, one.ground ? (own ?? paint.hill) : paint.trunk, own ?? (one.ground ? paint.hill : paint.way));
+    // A hole would need a floor with a gap, so what is sunk is dark with a low rim.
+    else if (high < 0) upright(edge, 0, 0.004, paint.side);
+  }
+  for (const { id, x, y, up } of stairs) {
+    drafts(id);
+    if (up) for (let i = 0; i < 5; i++) box(x - 0.2 + i * 0.08, y - 0.13, 0.08, 0.26, 0, 0.05 + i * 0.05, paint.stone);
+    else for (let i = 0; i < 5; i++) box(x - 0.2 + i * 0.08, y - 0.13, 0.07, 0.26, 0, 0.005, i % 2 ? paint.side : paint.trunk);
+  }
+  soft = undefined;
   /** A dome, out of rings. */
   const dome = (x: number, y: number, wide: number, high: number, colour: Rgb) => {
     const rings = large ? 2 : 4;
@@ -189,26 +209,22 @@ export function shape({ places, ways, scenery, rooms, stairs = [], below = [], r
     solid(x, y, -0.2, -0.006, wide * 1.08, wide * 1.002, sides, paint.side, paint.land);
     face(Array.from({ length: sides }, (_, i): P => [x + wide * Math.cos((i * 2 * Math.PI) / sides), y + wide * Math.sin((i * 2 * Math.PI) / sides), 0]), paint.land);
   };
-  for (const { x, y } of places) disc(x, y, 0.56, large ? 10 : 24);
-  for (const { x, y } of scenery.filter((one) => !one.sown)) disc(x, y, 0.4, large ? 7 : 16);
+  if (!indoors) {
+    for (const { x, y } of places) disc(x, y, 0.56, large ? 10 : 24);
+    for (const { x, y } of scenery.filter((one) => !one.sown)) disc(x, y, 0.4, large ? 7 : 16);
+  }
   for (const way of ways) {
     way.forEach((spot, index) => {
       if (index % (large ? 4 : 2) === 1) disc(spot.x, spot.y, 0.33, large ? 6 : 14);
       if (!large || index % 2) solid(spot.x, spot.y, 0, 0.012, 0.035, 0.035, large ? 4 : 6, paint.way);
     });
   }
-  // Flat, each a hair above the one before it.
-  painted.forEach((one, layer) => {
-    const colour = hex(paintIn(theme, dark, one).slice(1));
-    const high = 0.003 + layer * 0.0006;
-    for (const { x, y } of one.line) {
-      if (one.ground) disc(x, y, one.wide / 2 + 0.08, 10);
-      face(Array.from({ length: 12 }, (_, i): P => [x + (one.wide / 2) * Math.cos((i * Math.PI) / 6), y + (one.wide / 2) * Math.sin((i * Math.PI) / 6), high]), colour);
-    }
-  });
+  // Land under all other ground. What it is made of is painted on it, see `sheetOf`.
+  for (const one of rooms) if (one.ground && one.ground !== "colour") for (const [spot, wide] of cover(one)) disc(spot.x, spot.y, wide, 9);
+  for (const one of painted) if (one.ground) for (const { x, y } of spaced(one.line, one.wide * 0.7)) disc(x, y, one.wide / 2 + 0.08, 9);
   for (const one of places) {
     drafts(one.id);
-    if (one.loose) continue;
+    if (one.loose || indoors) continue;
     // Behind its sign, so that people stand before it.
     if (one.building === "house") house(one.x, one.y - 0.12, 0.34, 0, true);
     if (one.building === "tower") {
@@ -284,6 +300,95 @@ export function shape({ places, ways, scenery, rooms, stairs = [], below = [], r
   return new Float32Array(out);
 }
 
+/** Twice how much an outline covers, less than nothing if it runs the other way round. */
+const area = (ring: readonly Spot[]) => ring.reduce((sum, a, index) => { const b = ring[(index + 1) % ring.length]!; return sum + a.x * b.y - b.x * a.y; }, 0);
+const cross = (a: Spot, b: Spot, c: Spot) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+/** An outline cut into triangles. One that crosses itself still gives as many as it has corners at most. */
+export function ears(outline: readonly Spot[]): [Spot, Spot, Spot][] {
+  const ring = [...outline];
+  const out: [Spot, Spot, Spot][] = [];
+  while (ring.length > 3) {
+    const at = ring.findIndex((b, index) => {
+      const [a, c] = [ring.at(index - 1)!, ring[(index + 1) % ring.length]!];
+      return cross(a, b, c) > 0 && !ring.some((p) => p !== a && p !== b && p !== c && cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0);
+    });
+    const index = Math.max(0, at);
+    if (at >= 0) out.push([ring.at(index - 1)!, ring[index]!, ring[(index + 1) % ring.length]!]);
+    ring.splice(index, 1);
+  }
+  if (ring.length === 3) out.push(ring as [Spot, Spot, Spot]);
+  return out;
+}
+/** Points along a line that are no further apart than this. */
+function spaced(line: readonly Spot[], apart: number): Spot[] {
+  const out = line.slice(0, 1);
+  for (const [index, b] of line.slice(1).entries()) {
+    const a = line[index]!;
+    const count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / Math.max(0.05, apart)));
+    for (let i = 1; i <= count; i++) out.push({ x: a.x + ((b.x - a.x) * i) / count, y: a.y + ((b.y - a.y) * i) / count });
+  }
+  return out;
+}
+/** Circles that cover some ground, about as many for a large piece as for a small one. */
+function cover(room: Room): [Spot, number][] {
+  if (room.line !== undefined) return outlines(room).flatMap((edge) => spaced(edge, 0.3).map((spot): [Spot, number] => [spot, room.line! / 2 + 0.16]));
+  const step = Math.max(0.26, Math.sqrt((room.wide * room.deep) / 60));
+  const spots: Spot[] = outlines(room).flatMap((edge) => (edge.length ? spaced([...edge, edge[0]!], step * 0.9) : []));
+  for (let x = room.x + step / 2; x < room.x + room.wide; x += step) for (let y = room.y + step / 2; y < room.y + room.deep; y += step) if (inside(room, { x, y })) spots.push({ x, y });
+  return spots.map((spot) => [spot, step * 0.78]);
+}
+
+export type Sheet = { image: HTMLCanvasElement; x: number; y: number; wide: number; deep: number };
+/** Everything that lies flat on the ground as one picture, however much of it there is. */
+function sheetOf({ rooms = [], painted = [], theme = themes.plain }: World, dark: boolean): Sheet | undefined {
+  const lies = (one: Room) => !!one.ground && !one.high && !["rise", "building", "wall"].includes(one.ground) && (one.ground !== "ground" || !!one.colour);
+  if (!rooms.some(lies) && !painted.length) return undefined;
+  const reach = [
+    ...rooms.filter(lies).map((one): [number, number, number, number] => { const by = (one.line ?? 0) / 2; return [one.x - by, one.y - by, one.x + one.wide + by, one.y + one.deep + by]; }),
+    ...painted.flatMap((one) => one.line.map(({ x, y }): [number, number, number, number] => [x - one.wide / 2, y - one.wide / 2, x + one.wide / 2, y + one.wide / 2])),
+  ];
+  const [x, y, right, bottom] = reach.reduce(([a, b, c, d], [e, f, g, h]) => [Math.min(a, e), Math.min(b, f), Math.max(c, g), Math.max(d, h)], [Infinity, Infinity, -Infinity, -Infinity]).map((one, index) => one + (index < 2 ? -0.1 : 0.1)) as [number, number, number, number];
+  const [wide, deep] = [right - x, bottom - y];
+  const fine = Math.min(170, 2048 / Math.max(wide, deep));
+  const image = document.createElement("canvas");
+  [image.width, image.height] = [Math.max(1, Math.round(wide * fine)), Math.max(1, Math.round(deep * fine))];
+  const pen = image.getContext("2d");
+  if (!pen) return undefined;
+  pen.lineCap = pen.lineJoin = "round";
+  const trace = (edges: readonly (readonly Spot[])[], shut: boolean) => {
+    pen.beginPath();
+    for (const edge of edges) {
+      edge.forEach((spot, index) => pen[index ? "lineTo" : "moveTo"]((spot.x - x) * fine, (spot.y - y) * fine));
+      if (edge.length === 1) pen.lineTo((edge[0]!.x - x) * fine + 0.1, (edge[0]!.y - y) * fine);
+      if (shut) pen.closePath();
+    }
+  };
+  const first = rooms.findIndex(walled);
+  rooms.forEach((one, index) => {
+    // The floors of rooms lie on what is under them.
+    if (index === first) for (const room of rooms.filter(walled)) {
+      trace(outlines(room), true);
+      pen.globalCompositeOperation = "destination-out";
+      pen.fill("evenodd");
+      pen.globalCompositeOperation = "source-over";
+    }
+    if (!lies(one)) return;
+    const colour = one.colour && colourOf(one.colour) ? paintIn(theme, dark, { colour: one.colour }) : paintIn(theme, dark, { ground: one.ground as "water" });
+    trace(outlines(one), one.line === undefined);
+    pen.fillStyle = pen.strokeStyle = colour;
+    pen.lineWidth = (one.line ?? 0) * fine;
+    if (one.line === undefined) pen.fill("evenodd");
+    else pen.stroke();
+  });
+  for (const one of painted) {
+    trace([one.line], false);
+    pen.strokeStyle = paintIn(theme, dark, one);
+    pen.lineWidth = one.wide * fine;
+    pen.stroke();
+  }
+  return { image, x, y, wide, deep };
+}
+
 /** The solids that a thing is drawn from. The others have a shape of their own above. */
 function solidsOf({ kind, form, made }: Scenery, theme: MapTheme): readonly Part[] | undefined {
   if (made) return "solids" in made ? made.solids : [];
@@ -340,7 +445,7 @@ type P = readonly [number, number, number];
 const vertex = `#version 300 es
 in vec3 place; in vec3 side; in vec3 colour; in vec4 copy; in float draft;
 uniform vec4 turned; uniform vec4 seen; uniform vec2 middle; uniform vec3 lamp;
-out vec3 paint; out float fog;
+out vec3 paint; out vec3 light; out float fog; out vec3 ground;
 void main() {
   float c = cos(copy.w); float s = sin(copy.w);
   vec3 at = vec3(copy.xy + copy.z * vec2(place.x * c - place.y * s, place.x * s + place.y * c), copy.z * place.z);
@@ -355,13 +460,24 @@ void main() {
   gl_Position = vec4(2.0 * seen.x * across / seen.z, 2.0 * seen.x * up / seen.w, (depth * (f + n) - 2.0 * f * n) / (f - n), depth);
   float sun = 0.72 + 0.34 * max(0.0, dot(out_, normalize(vec3(-0.5, 0.35, 0.8))));
   float glow = lamp.z * exp(-dot(at.xy - lamp.xy, at.xy - lamp.xy) * 1.6);
-  paint = tint * sun + tint * vec3(1.0, 0.78, 0.45) * glow;
+  light = vec3(sun) + vec3(1.0, 0.78, 0.45) * glow;
+  paint = tint * light;
+  ground = vec3(at.xy, step(0.9, out_.z) * step(abs(at.z + 0.004), 0.005));
   fog = smoothstep(seen.y * 1.12, seen.y * 1.75, depth);
 }`;
 const fragment = `#version 300 es
 precision mediump float;
-in vec3 paint; in float fog; uniform vec3 sky; out vec4 colour;
-void main() { colour = vec4(mix(paint, sky, fog), 1.0); }`;
+in vec3 paint; in vec3 light; in float fog; in highp vec3 ground;
+uniform vec3 sky; uniform highp vec4 lies; uniform sampler2D sheet; out vec4 colour;
+void main() {
+  vec3 shown = paint;
+  highp vec2 at = (ground.xy - lies.xy) / lies.zw;
+  if (ground.z > 0.5 && lies.z > 0.0 && at == clamp(at, 0.0, 1.0)) {
+    vec4 over = texture(sheet, at);
+    shown = shown * (1.0 - over.a) + over.rgb * light;
+  }
+  colour = vec4(mix(shown, sky, fog), 1.0);
+}`;
 
 export type Solid = { build: (world: World, dark: boolean) => void; draw: (camera: Camera, lamp?: Spot) => void; free: () => void; triangles: () => number };
 
@@ -372,8 +488,9 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
   const gl = context;
   type Drawn = { array: WebGLVertexArrayObject; buffers: WebGLBuffer[]; corners: number; count: number };
   let program: WebGLProgram | undefined;
-  let uniforms: Record<"turned" | "seen" | "middle" | "lamp" | "sky", WebGLUniformLocation | null>;
+  let uniforms: Record<"turned" | "seen" | "middle" | "lamp" | "sky" | "lies", WebGLUniformLocation | null>;
   let drawn: Drawn[] = [];
+  let sheet: { texture: WebGLTexture; lies: Omit<Sheet, "image"> } | undefined;
   let world: World | undefined;
   let isDark = false;
   let sky: Rgb = [0, 0, 0];
@@ -392,7 +509,7 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
     gl.useProgram(fresh);
     gl.enable(gl.DEPTH_TEST);
     const at = (name: string) => gl.getUniformLocation(fresh, name);
-    uniforms = { turned: at("turned"), seen: at("seen"), middle: at("middle"), lamp: at("lamp"), sky: at("sky") };
+    uniforms = { turned: at("turned"), seen: at("seen"), middle: at("middle"), lamp: at("lamp"), sky: at("sky"), lies: at("lies") };
     program = fresh;
     return true;
   }
@@ -421,6 +538,19 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
       gl.deleteVertexArray(array);
       for (const one of buffers) gl.deleteBuffer(one);
     }
+    if (sheet) gl.deleteTexture(sheet.texture);
+    sheet = undefined;
+    const ground = sheetOf(next, dark);
+    if (ground) {
+      sheet = { texture: gl.createTexture(), lies: ground };
+      gl.bindTexture(gl.TEXTURE_2D, sheet.texture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ground.image);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
     drawn = [{ mesh: shape(next, dark), copies: new Float32Array([0, 0, 1, 0, 0]), count: 1 }, ...batches(next, dark)].map(load);
   }
   if (!begin()) return undefined;
@@ -428,6 +558,7 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
   const lost = (event: Event) => {
     event.preventDefault();
     program = undefined;
+    sheet = undefined;
     drawn = [];
   };
   const back = () => {
@@ -454,6 +585,7 @@ export function solidOn(canvas: HTMLCanvasElement, onback: () => void): Solid | 
       gl.uniform2f(uniforms.middle, camera.middle.x, camera.middle.y);
       gl.uniform3f(uniforms.lamp, lamp?.x ?? 0, lamp?.y ?? 0, lamp ? (isDark ? 0.6 : 0.14) : 0);
       gl.uniform3f(uniforms.sky, ...(sky as [number, number, number]));
+      gl.uniform4f(uniforms.lies, sheet?.lies.x ?? 0, sheet?.lies.y ?? 0, sheet?.lies.wide ?? 0, sheet?.lies.deep ?? 0);
       for (const { array, corners, count } of drawn) {
         gl.bindVertexArray(array);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, corners, count);

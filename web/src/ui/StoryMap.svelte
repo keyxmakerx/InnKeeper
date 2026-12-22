@@ -307,7 +307,9 @@
         rich,
         theme: paint,
         proposed,
-        ...(indoors ? { rooms: here.filter((one) => !one.ground), stairs: steps.map((one) => ({ ...one, up: leads(one).up })), below: neighbour(-1) } : {}),
+        rooms: here,
+        stairs: steps.map((one) => ({ ...one, up: leads(one).up })),
+        below: neighbour(-1),
       },
       dark,
     );
