@@ -713,6 +713,8 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
         "password": new_password(4), "keys": [key("password", theirs, 23), key("recovery", theirs, 24)],
     });
     assert_eq!(stranger.post(FRESH, fresh).await.0, 204);
+    let delete = "/api/auth/account/delete";
+    assert_eq!(stranger.post(delete, json!({})).await.0, 409);
     innkeeper_server::auth::purge(&world.inn.db).await.unwrap();
 
     // The owner takes the account back. Every copy they had is still there.
@@ -740,6 +742,9 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
     innkeeper_server::auth::purge(&world.inn.db).await.unwrap();
     let answer = device.post(SIGN_IN, password(WREN, 6)).await.1;
     assert_eq!(blobs(&answer).len(), 4);
+    assert_eq!(device.post(delete, json!({})).await.0, 409);
+    run("UPDATE users SET reset_at = reset_at - 2592000").await;
+    assert_eq!(device.post(delete, json!({})).await.0, 204);
 }
 
 #[tokio::test]
