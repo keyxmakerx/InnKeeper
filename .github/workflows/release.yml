@@ -1,8 +1,9 @@
 name: Release
 
-# Publishes the ready image. Runs only when somebody who may write to this
-# repository pushes a version tag such as `v0.1.0`, so code from outside never
-# gets here before it was merged. Before the first tag: `docs/releasing.md`.
+# Publishes the ready images, InnKeeper's and the voice helper's. Runs only when
+# somebody who may write to this repository pushes a version tag such as `v0.1.0`,
+# so code from outside never gets here before it was merged. Before the first tag:
+# `docs/releasing.md`.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -14,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/keyxmakerx/innkeeper
+  IMAGES: ghcr.io/keyxmakerx
 
 jobs:
   check:
@@ -51,21 +52,32 @@ jobs:
 
   # Each kind of processor on a machine of its own: imitating one takes hours.
   build:
-    name: Build (${{ matrix.arch }})
+    name: Build ${{ matrix.image }} (${{ matrix.arch }})
     needs: check
     strategy:
       matrix:
+        image: [innkeeper, innkeeper-voice]
+        arch: [amd64, arm64]
         include:
           - { arch: amd64, runner: ubuntu-latest }
           - { arch: arm64, runner: ubuntu-24.04-arm }
+          - image: innkeeper
+            context: .
+            args: INNKEEPER_SOURCE=https://github.com/keyxmakerx/InnKeeper/tree/${{ github.sha }}
+            try: scripts/smoke-image.sh ghcr.io/keyxmakerx/innkeeper:smoke
+          - image: innkeeper-voice
+            context: voice
+            try: scripts/smoke-voices.py
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
       packages: write
     outputs:
-      amd64: ${{ steps.digest.outputs.amd64 }}
-      arm64: ${{ steps.digest.outputs.arm64 }}
+      innkeeper-amd64: ${{ steps.digest.outputs.innkeeper-amd64 }}
+      innkeeper-arm64: ${{ steps.digest.outputs.innkeeper-arm64 }}
+      innkeeper-voice-amd64: ${{ steps.digest.outputs.innkeeper-voice-amd64 }}
+      innkeeper-voice-arm64: ${{ steps.digest.outputs.innkeeper-voice-arm64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -73,11 +85,11 @@ jobs:
       # No stored cache: a release is built from nothing but this commit.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          build-args: INNKEEPER_SOURCE=https://github.com/keyxmakerx/InnKeeper/tree/${{ github.sha }}
+          context: ${{ matrix.context }}
+          build-args: ${{ matrix.args }}
           load: true
-          tags: innkeeper:release
-      - run: scripts/smoke-image.sh innkeeper:release
+          tags: ${{ env.IMAGES }}/${{ matrix.image }}:smoke
+      - run: ${{ matrix.try }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -88,20 +100,27 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: push
         with:
-          context: .
-          build-args: INNKEEPER_SOURCE=https://github.com/keyxmakerx/InnKeeper/tree/${{ github.sha }}
+          context: ${{ matrix.context }}
+          build-args: ${{ matrix.args }}
           sbom: true
           provenance: mode=max
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ env.IMAGES }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
       - id: digest
         env:
-          ARCH: ${{ matrix.arch }}
+          NAME: ${{ matrix.image }}-${{ matrix.arch }}
           DIGEST: ${{ steps.push.outputs.digest }}
-        run: echo "$ARCH=$DIGEST" >> "$GITHUB_OUTPUT"
+        run: echo "$NAME=$DIGEST" >> "$GITHUB_OUTPUT"
 
   publish:
-    name: Publish and sign
+    name: Publish and sign ${{ matrix.image }}
     needs: [check, build]
+    strategy:
+      # The helper first: InnKeeper's compose file names it.
+      max-parallel: 1
+      matrix:
+        image: [innkeeper-voice, innkeeper]
+    env:
+      IMAGE: ghcr.io/keyxmakerx/${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -119,8 +138,8 @@ jobs:
       - id: join
         env:
           VERSION: ${{ needs.check.outputs.version }}
-          AMD64: ${{ needs.build.outputs.amd64 }}
-          ARM64: ${{ needs.build.outputs.arm64 }}
+          AMD64: ${{ needs.build.outputs[format('{0}-amd64', matrix.image)] }}
+          ARM64: ${{ needs.build.outputs[format('{0}-arm64', matrix.image)] }}
         run: |
           docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
