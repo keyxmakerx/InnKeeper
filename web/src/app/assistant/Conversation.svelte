@@ -27,7 +27,7 @@
   // A question comes into view as it is asked. Otherwise the answer is read from
   // its beginning, so what the person wrote last stays at the top.
   $effect(() => {
-    const asked = talk.question !== null;
+    const asked = talk.question !== null || talk.taken !== null;
     void [talk.said.length, talk.busy];
     void tick().then(() => {
       if (asked) page?.querySelector("[data-asking]")?.scrollIntoView({ block: "nearest" });
@@ -91,7 +91,7 @@
   {/each}
   <Asking {talk} />
   <p class="state" role="status">
-    {#if talk.busy && !talk.question}{NAME} is thinking…{:else}{talk.problem}{/if}
+    {#if talk.busy && !talk.question && talk.taken === null}{NAME} is thinking…{:else}{talk.problem}{/if}
   </p>
 </div>
 
