@@ -691,9 +691,29 @@ export class HostStore implements StoryStore {
    */
   async sendWaiting(): Promise<void> {
     // Until the first of them comes nothing goes out at all, see `startHere`.
-    if (this.book.now.people.length === 0) return;
-    await this.meet();
-    if (await this.inTurn(() => this.isWaiting())) throw new StillWaits();
+    if (this.book.now.people.length > 0) {
+      await this.meet();
+      if (await this.inTurn(() => this.isWaiting())) throw new StillWaits();
+    }
+    await this.inTurn(() => this.keepVersions());
+  }
+
+  /** Whoever comes in now gets nothing from before, also if the host later goes back to
+   * another version that nobody has. So those stay, unless the host shares them by hand. */
+  private async keepVersions(): Promise<void> {
+    const story = await this.story();
+    if (!story) return;
+    await this.load();
+    const seen = new Set(this.tree.branch(story.newest).messages.map(({ id }) => id));
+    const others: string[] = [];
+    for (const message of this.tree.messages()) {
+      if (seen.has(message.id) || this.shared.get(await this.nameOf(message)) !== undefined) continue;
+      others.push(message.id);
+    }
+    await this.book.change((now) => {
+      const fresh = others.filter((id) => !now.stays.includes(id));
+      return fresh.length > 0 ? { ...now, stays: [...now.stays, ...fresh], by_hand: now.by_hand.filter((id) => !fresh.includes(id)) } : now;
+    });
   }
 
   /** Whether the others lack a message since the start, or who was there in one. */

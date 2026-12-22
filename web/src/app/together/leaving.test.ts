@@ -285,3 +285,58 @@ test("until the first of them comes nothing goes out, so they never read an olde
   expect(inn.server.sent.filter(({ call }) => call === "write").length).toBeGreaterThan(0);
   expect(read).not.toContain("The cook did it.");
 });
+
+test("another version from before somebody came never reaches them", async () => {
+  const table = await sit();
+  const { host, store, say, settle, opened, texts, book } = table;
+  const { comeIn } = await una(table);
+  const start = host.saved!.newest!;
+  await say("The first version.");
+  await host.rewind(start);
+  await settle();
+  Object.assign(store, { plays: () => false });
+  const unseen = host.message({ from: { persona: host.saved!.playing }, name: "Sam", text: "One that never left." });
+  await host.save([unseen], (now) => ({ ...now, newest: unseen.id }));
+  await store.meet();
+  await host.rewind(start);
+  await store.meet();
+  Object.assign(store, { plays: () => true });
+  await say("The version that counts.");
+  const guest = await comeIn();
+  const first = [...(await table.data.list<SavedMessage>("message", host.id))].flatMap((one) => (one.state === "open" && one.content.text === "The first version." ? [one.content.id] : []))[0]!;
+  for (const id of [first, unseen.id]) {
+    await host.save([], (now) => ({ ...now, newest: id }));
+    await settle(guest);
+    await settle();
+    expect(opened(guest)).not.toMatch(/The first version|One that never left/);
+    // What was taken back under the old key cannot come back under it, for Tom either.
+    expect((await texts()).at(-1)).toBe("Evening.");
+  }
+  // The host can still share it, and then everybody has it.
+  expect(store.alone.map(({ id }) => id)).toEqual([unseen.id]);
+  await store.shareAlone();
+  await settle(guest);
+  await settle();
+  expect(opened(guest)).toContain("One that never left.");
+  expect(await texts()).toContain("One that never left.");
+  expect(book.now.stays).toEqual([]);
+});
+
+test("going back to a version from before the opening shares nothing of it", async () => {
+  let old = "";
+  const inn = await openInn([], async (own) => {
+    const { newest } = own.saved!;
+    const message = own.message({ from: { persona: own.saved!.playing }, name: "Sam", text: "What only I know." });
+    await own.save([message], (now) => ({ ...now, newest: message.id }));
+    old = message.id;
+    await own.save([], (now) => ({ ...now, newest }));
+    return { from: newest };
+  });
+  const tom = await inn.join("Tom", "from here on");
+  await inn.own.save([], (now) => ({ ...now, newest: old }));
+  for (let round = 0; round < 2; round++) {
+    await inn.store.meet();
+    await tom.shared.pull();
+  }
+  expect(JSON.stringify(tom.shared.all("message"))).not.toContain("What only I know.");
+});
