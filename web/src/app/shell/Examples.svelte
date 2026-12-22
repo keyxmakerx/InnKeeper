@@ -27,7 +27,8 @@
   async function takeCover(scene: string, cover: string | undefined, given: AbortSignal) {
     if (!cover) return;
     try {
-      // All of them, like the stories: a proxy's log must not tell which one was opened.
+      // All of them are fetched, like the stories, so that the requests in a proxy's log do not
+      // tell which one was opened. What is saved afterwards differs in size, as the copy does.
       const all = await Promise.all(
         Object.values(pictures).map(async (one) => [one, await (await fetch(one)).arrayBuffer()] as const),
       );
