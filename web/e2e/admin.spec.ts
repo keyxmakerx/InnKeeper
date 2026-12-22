@@ -611,6 +611,24 @@ test("an admin makes a backup, and a new server brings it back", async ({ page }
   await copies.first().getByRole("button", { name: "Delete" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(copies).toHaveCount(before);
+
+  // On a slow connection, the second change comes while the first is being saved.
+  const settings = "**/admin/api/backups/settings";
+  await page.route(settings, async (route) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await route.continue();
+  });
+  const hour = page.getByLabel("At", { exact: true });
+  const other = (await hour.inputValue()) === "5" ? "6" : "5";
+  await hour.selectOption(other);
+  await days.fill("31");
+  await days.press("Tab");
+  await expect(hour).toBeDisabled();
+  await expect(hour).toBeEnabled();
+  await page.unrouteAll({ behavior: "wait" });
+  await page.reload();
+  await expect(days).toHaveValue("31");
+  await expect(hour).toHaveValue(other);
   await page.getByLabel("Make a copy every night").uncheck();
   await expect(page.getByLabel("Days to keep a copy")).toBeHidden();
 
