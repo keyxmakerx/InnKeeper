@@ -4,6 +4,7 @@ mod engine;
 mod ledger;
 mod providers;
 mod saved;
+mod story;
 mod vault;
 
 use wasm_bindgen::prelude::wasm_bindgen;
