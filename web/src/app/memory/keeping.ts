@@ -12,6 +12,9 @@ export interface Keeping {
   act(action: MemoryAction): Promise<boolean>;
   /** Reads what is not read yet, without waiting for more messages. */
   remember(): Promise<void>;
+  /** What it would take to read a chat that was brought in from a file, where memory
+   * begins after it. */
+  oldPart(): { messages: number; requests: number; tokens: number } | undefined;
   readonly reading: boolean;
   /** An AI service that would have to be allowed first. Nothing was sent to it. */
   readonly asking: Choice | undefined;

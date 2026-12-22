@@ -7,6 +7,8 @@
 export type Screen =
   | { name: "start" }
   | { name: "begin"; scene: string }
+  /** A chat from another program becomes a story. */
+  | { name: "bring" }
   | { name: "play"; story: string }
   | { name: "write"; story: string }
   /** What was changed in two places. */
@@ -33,6 +35,7 @@ export type LibraryPage =
 export const address = {
   start: "#/",
   begin: (scene: string) => `#/begin/${scene}`,
+  bring: "#/bring",
   play: (story: string) => `#/story/${story}`,
   write: (story: string) => `#/story/${story}/write`,
   changed: "#/changed",
@@ -57,6 +60,7 @@ const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 export function screenAt(hash: string): Screen {
   if (hash === "" || hash === "#" || hash === address.start) return { name: "start" };
+  if (hash === address.bring) return { name: "bring" };
   if (hash === address.changed) return { name: "changed" };
   if (hash === address.collection) return { name: "collection" };
   if (hash === address.services) return { name: "services" };
