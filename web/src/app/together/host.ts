@@ -9,6 +9,7 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { TogetherState } from "../../protocol/TogetherState";
 import { sameService } from "../ai/stream";
 import { withMeanwhile } from "../chat/personas";
+import { type Marked, marked } from "../characters/drafted";
 import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
@@ -42,6 +43,15 @@ export interface HostOptions {
   draw?: Draw;
 }
 
+/** What has to be done before the others get anything new. */
+class NotYet extends Error {
+  constructor(readonly reason: /** Somebody has no stated age of 18 or over. */ "age" | /** See `unread`. */ "private") {
+    super(reason);
+  }
+}
+
+type Opened<T> = Extract<Item<T>, { state: "open" }>;
+
 /**
  * The host plays from their own records, as always. This stands between the
  * playing screen and those records: what may leave goes on to the shared story,
@@ -52,7 +62,7 @@ export interface HostOptions {
  */
 export class HostStore implements StoryStore {
   /** Why the others do not see the newest yet. */
-  behind: "offline" | "failed" | "age" | undefined;
+  behind: "offline" | "failed" | NotYet["reason"] | undefined;
 
   private readonly data: Data;
   private readonly book: Bookmark<HostBook>;
@@ -281,12 +291,26 @@ export class HostStore implements StoryStore {
   /** Names of the host's own personas and characters that are part of the story and are
    * not stated to be 18 or older. In a story with sexual content nobody gets them. */
   async withoutAge(): Promise<string[]> {
+    const pieces = (await this.ownPieces()).map(({ content }) => content);
+    return pieces.filter((piece) => !isOldEnough(piece)).map(({ name }) => name);
+  }
+
+  /** The host's own among those whom the others get. Each of the others answers for whom
+   * they brought. */
+  private async ownPieces(): Promise<(Opened<Piece>)[]> {
     const story = await this.story();
-    const own = story?.personas.map(({ id }) => id).filter((id) => !this.personOf(id)) ?? [];
-    // Each of the others says that of their own.
-    const met = this.known.filter((id) => !this.personOf(id));
-    const pieces = await Promise.all([...new Set([...own, ...met])].map((id) => this.get<Piece>(id)));
-    return pieces.flatMap((item) => (item?.state === "open" && !isOldEnough(item.content) ? [item.content.name] : []));
+    const ids = [...(story?.personas.map(({ id }) => id) ?? []), ...this.known];
+    const own = [...new Set(ids)].filter((id) => !this.personOf(id));
+    const items = await Promise.all(own.map((id) => this.get<Piece>(id)));
+    return items.flatMap((item) => (item?.state === "open" ? [item] : []));
+  }
+
+  /** What the assistant wrote after it had read something private, and the host has not
+   * read over. Nobody gets any of it before that. */
+  async unread(): Promise<Marked[]> {
+    const story = await this.story();
+    if (!story) return [];
+    return marked([{ collection: "chat", parent: null, content: story }, ...(await this.ownPieces())]);
   }
 
   /** Leaves everything until now with the host, for whoever comes in first. Once
@@ -385,8 +409,8 @@ export class HostStore implements StoryStore {
             if (this.closed) return;
             // What was made then may never have arrived.
             this.compared.clear();
-            const code = error instanceof ApiError ? error.code : undefined;
-            this.behind = code === "offline" ? "offline" : code === "forbidden" ? "age" : "failed";
+            const isOffline = error instanceof ApiError && error.code === "offline";
+            this.behind = error instanceof NotYet ? error.reason : isOffline ? "offline" : "failed";
           }
         }
       } finally {
@@ -652,7 +676,8 @@ export class HostStore implements StoryStore {
     // Without all of it nobody can say what does not belong there.
     if (!whole) return [];
     await this.meetPeople(story, messages);
-    if (this.book.now.explicit && (await this.withoutAge()).length > 0) throw new ApiError("forbidden");
+    if (this.book.now.explicit && (await this.withoutAge()).length > 0) throw new NotYet("age");
+    if ((await this.unread()).length > 0) throw new NotYet("private");
 
     const branch = messages.filter((one) => this.isAfterStart(one));
     const writes: Write[] = [];

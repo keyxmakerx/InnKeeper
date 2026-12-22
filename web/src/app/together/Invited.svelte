@@ -10,6 +10,8 @@
   import Panel from "../../ui/Panel.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import Drafted from "../characters/Drafted.svelte";
+  import { marked } from "../characters/drafted";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import { ApiError } from "../data";
   import { address } from "../shell/address";
@@ -19,7 +21,7 @@
   import { bookmarks, type Bookmark, type PlayerBook } from "./book";
   import { ask, type Invite, readInvite, whyNot } from "./join";
   import { invited, putInviteAside } from "./link.svelte";
-  import { ADMIN, isOldEnough, LONGEST_NAME, why } from "./words";
+  import { ADMIN, isOldEnough, listed, LONGEST_NAME, why } from "./words";
 
   let { data, vault }: Inside = $props();
 
@@ -36,15 +38,20 @@
   const chosen = $derived(personas.find((one) => one.id === who));
   const host = $derived(invite?.says.host || "The host");
   const services = $derived(invite?.says.services ?? []);
-  const names = $derived(services.map((one) => one.name).join(" and "));
+  const names = $derived(listed([...new Set(services.map((one) => one.name))]));
+  /** The host gets this persona, so what the assistant wrote about them is read over first. */
+  const unread = $derived(marked(chosen ? [{ collection: "persona", parent: null, content: chosen }] : []));
   const isAdult = $derived(!!chosen && isOldEnough(chosen));
 
   async function open() {
     if (!link) return;
     invite = await readInvite(server, link);
+    await readPersonas();
+    if (personas.length === 1) who = personas[0]!.id;
+  }
+  async function readPersonas() {
     const own = await data.list<Piece>("persona");
     personas = own.flatMap((one) => (one.state === "open" ? [one.content] : [])).sort((a, b) => a.name.localeCompare(b.name));
-    if (personas.length === 1) who = personas[0]!.id;
   }
   /** Why the link leads nowhere, in words of its own. */
   function whyBroken(error: unknown): string {
@@ -173,6 +180,7 @@
             </li>
           </ul>
           <Notice>{ADMIN}</Notice>
+          <Drafted {data} {unread} onread={readPersonas} />
           <div class="ticks">
             {#if services.length}
               <Switch look="box" label="{names} may read what I write here" bind:checked={reads} />
@@ -186,7 +194,7 @@
             <Button
               look="main"
               {busy}
-              disabled={!chosen || !name.trim() || (services.length > 0 && !reads) || (invite.says.explicit && !(grown && isAdult))}
+              disabled={!chosen || unread.length > 0 || !name.trim() || (services.length > 0 && !reads) || (invite.says.explicit && !(grown && isAdult))}
               onclick={join}
             >
               Ask to join

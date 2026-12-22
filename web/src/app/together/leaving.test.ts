@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import { initSync } from "../../wasm/inn_wasm";
+import { takeMarkOff } from "../characters/drafted";
 import { Story } from "../chat/story.svelte";
 import type { Data } from "../data";
 import { type Guest, openInn } from "./testing";
@@ -170,4 +171,28 @@ test("the host can share a scene that stayed, as long as nothing came after it",
   expect(store.alone).toEqual([]);
   expect(book.now.stays).toHaveLength(1);
   expect(await texts()).not.toContain("Hidden for now.");
+});
+
+test("what the assistant wrote after reading something private waits until the host has read it over", async () => {
+  const { data, host, who, say, texts, cast, store, settle, opened } = await sit();
+  const { Osric } = who;
+  await store.reveal(Osric.character, false);
+  await settle();
+  const osric = host.pieces.get(Osric.character)!;
+  await data.save({ id: osric.id, collection: "character", content: { ...osric, summary: "Knows about the letter.", drafted_from_private: true } });
+  // As long as nobody knows of him, he holds up nothing.
+  await say("Good night.");
+  expect((await texts()).at(-1)).toBe("Good night.");
+  await store.reveal(Osric.character, true);
+  await say("Who is that?");
+  expect(store.behind).toBe("private");
+  expect(await texts()).not.toContain("Who is that?");
+  expect(opened()).not.toContain("letter");
+  const [marked] = await store.unread();
+  expect(await takeMarkOff(data, marked!)).toBe(true);
+  await settle();
+  expect(store.behind).toBeUndefined();
+  expect((await texts()).at(-1)).toBe("Who is that?");
+  expect(cast()).toContain(osric.name);
+  expect(opened()).not.toContain("drafted_from_private");
 });

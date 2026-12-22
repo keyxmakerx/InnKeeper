@@ -144,6 +144,14 @@
       text="The others don’t see the newest yet."
       more="Somebody in it has no stated age of 18 or over. Write it down on the page “Play it with others”."
     />
+  {:else if behind === "private"}
+    <HereNow
+      icon="eye"
+      text="The others don’t see the newest yet."
+      more="The assistant wrote some of it after reading something private of yours. Read it over first."
+    >
+      <Button small look="main" href={address.together(room.role === "host" ? room.book.now.chat : "")}>Read it over</Button>
+    </HereNow>
   {:else if behind && !table.alone}
     <HereNow icon="warning" text="The others don’t see the newest yet.">
       <Button small onclick={() => store.kick()}>Try again</Button>

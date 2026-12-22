@@ -14,6 +14,8 @@
   import TextField from "../../ui/TextField.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import { Models } from "../ai/mine.svelte";
+  import Drafted from "../characters/Drafted.svelte";
+  import { marked } from "../characters/drafted";
   import Shown from "../characters/Shown.svelte";
   import { Pictures } from "../chat/pictures.svelte";
   import { Tree } from "../chat/tree";
@@ -109,6 +111,14 @@
   let soFar = $state("");
   let label = $state("");
   let adults = $state<Adults>();
+  /** What the assistant wrote after it had read something private. Nobody gets it before
+   * the host has read it over. */
+  const unread = $derived(
+    marked([
+      ...(story ? [{ collection: "chat" as const, parent: null, content: story }] : []),
+      ...people.map(({ collection, piece }) => ({ collection, parent: null, content: piece })),
+    ]),
+  );
   const isReady = $derived((called.trim() !== "" && adults?.isReady()) || room !== undefined);
 
   /** What would read what the others write, as they are told. */
@@ -264,6 +274,7 @@
             {/if}
           </div>
         {/if}
+        <Drafted {data} {unread} onread={read} />
         <div class="make">
           <TextField
             label="Who is it for?"
@@ -276,7 +287,7 @@
             look={links.length ? "plain" : "main"}
             icon="add"
             {busy}
-            disabled={!isReady || !services?.length}
+            disabled={!isReady || !services?.length || unread.length > 0}
             onclick={makeLink}
           >
             {links.length ? "A link for somebody else" : "Make a link"}
@@ -304,7 +315,7 @@
         {#if services?.length}
           <p class="reads">
             What they write is read by
-            {#each services as one, at (at)}{at ? ", " : ""}<ModelTag model={one.name} who="The story" />{/each}
+            {#each [...new Set(services.map(({ name }) => name))] as name, at (name)}{at ? ", " : ""}<ModelTag model={name} who="The story" />{/each}.
             They agree to it first.
           </p>
         {/if}
