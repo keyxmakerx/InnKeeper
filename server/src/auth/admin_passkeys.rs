@@ -9,8 +9,8 @@ use axum::{
     routing::{get, post},
 };
 use inn_protocol::{
-    AddPasskey, AdminPasskeyInfo, ConfirmPasskey, ErrorCode, PasskeyAdded, PasskeyStart,
-    RemovePasskey,
+    AddPasskey, AdminNoticeKind, AdminPasskeyInfo, ConfirmPasskey, ErrorCode, PasskeyAdded,
+    PasskeyStart, RemovePasskey,
 };
 use uuid::Uuid;
 
@@ -76,6 +76,8 @@ async fn add_finish(
     .execute(&mut *db)
     .await
     .map_err(conflict_if_taken)?;
+    // For the case that it was somebody else at their desk.
+    admin::tell(&mut db, admin.id, AdminNoticeKind::PasskeyAdded).await?;
     db.commit().await?;
     tracing::warn!("admin passkey added");
     Ok(Json(PasskeyAdded { id }))

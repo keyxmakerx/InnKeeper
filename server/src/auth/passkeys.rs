@@ -223,7 +223,8 @@ async fn store(
 }
 
 /// Stores the copy of the vault key that a passkey opens. The page does this
-/// once a test sign-in has shown that it really opens.
+/// once a test sign-in has shown that it really opens. A copy for an older vault
+/// stays, because it may be the only way back to old records.
 pub(super) async fn set_key(
     State(state): State<AppState>,
     session: ConfirmedSession,
@@ -239,15 +240,35 @@ pub(super) async fn set_key(
     }
     let old = key_of(&mut db, session.user, input.passkey).await?;
     keys::add(&mut db, session.user, &input.key).await?;
-    sqlx::query("UPDATE passkeys SET key_id = ? WHERE id = ? AND user_id = ?")
-        .bind(input.key.id)
-        .bind(input.passkey)
-        .bind(session.user)
-        .execute(&mut *db)
-        .await?;
-    drop_key(&mut db, session.user, old).await?;
+    use_key(&mut db, session.user, input.passkey, input.key.id).await?;
+    if let Some(old) = old
+        && keys::vault_of(&mut db, session.user, old).await? == vault
+    {
+        keys::retire(&mut db, session.user, old).await?;
+    }
     db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Notes which wrapped key one of the user's own passkeys opens.
+pub(super) async fn use_key(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    passkey: Uuid,
+    key: Uuid,
+) -> Result<(), ApiError> {
+    let known = sqlx::query("UPDATE passkeys SET key_id = ? WHERE id = ? AND user_id = ?")
+        .bind(key)
+        .bind(passkey)
+        .bind(user)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if known == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::NotFound))
+    }
 }
 
 /// The wrapped key of one of the user's own passkeys.
@@ -262,19 +283,6 @@ async fn key_of(
         .fetch_optional(db)
         .await?
         .ok_or(ApiError(ErrorCode::NotFound))
-}
-
-async fn drop_key(
-    db: &mut SqliteConnection,
-    user: Uuid,
-    key: Option<Uuid>,
-) -> Result<(), ApiError> {
-    sqlx::query("DELETE FROM wrapped_keys WHERE user_id = ? AND id = ?")
-        .bind(user)
-        .bind(key)
-        .execute(db)
-        .await?;
-    Ok(())
 }
 
 pub(super) async fn list(
@@ -312,7 +320,9 @@ pub(super) async fn remove(
         .bind(session.user)
         .execute(&mut *db)
         .await?;
-    drop_key(&mut db, session.user, key).await?;
+    if let Some(key) = key {
+        keys::retire(&mut db, session.user, key).await?;
+    }
     // Undone if this fails, because the transaction is not committed.
     keys::require_way_in(&mut db, session.user).await?;
     // It may be gone because the device was stolen.

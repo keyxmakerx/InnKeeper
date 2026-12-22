@@ -93,7 +93,7 @@
       label="New password"
       type="password"
       autocomplete="new-password"
-      hint="At least 14 characters. Four or five unrelated words work well."
+      hint="At least 14 characters. Four or five unrelated words work well. Your passkeys above keep working, so remove any that is not yours."
       minlength={14}
       required
       bind:value={password}

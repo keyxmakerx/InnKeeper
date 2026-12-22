@@ -1,11 +1,15 @@
 import type { Component } from "svelte";
 import type { Account } from "../account";
+import Services from "../ai/Services.svelte";
+import type { Data } from "../data";
 import type { OpenVault } from "../vault";
 
 /** What every screen gets. It is on the page only while the vault is open. */
 export interface Inside {
   account: Account;
   vault: OpenVault;
+  /** The one open store. The shell starts and closes it. */
+  data: Data;
 }
 
 /**
@@ -27,4 +31,4 @@ interface Screens {
   services?: Component<Inside>;
 }
 
-export const screens: Screens = {};
+export const screens: Screens = { services: Services };

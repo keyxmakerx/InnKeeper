@@ -38,6 +38,7 @@
       </Button>
       <Button onclick={signOut}>Sign out</Button>
     </div>
+    <p class="quiet">If you sign out here, the locked copy of your stories stays on this device.</p>
   </form>
   <p class="quiet">{FORGOT}</p>
 </Doorstep>

@@ -6,18 +6,22 @@
 //! Nothing here can open what a user writes. Wrapped keys pass through as
 //! bytes, and the half of the password that unlocks them never arrives.
 
+mod address;
 pub mod admin;
 mod admin_care;
 mod admin_passkeys;
 mod caller;
-mod email;
+pub(crate) mod email;
 mod familiar;
 pub mod invites;
 mod keys;
 mod limits;
+pub(crate) mod links;
+pub mod notices;
 mod passkeys;
 mod password;
-mod second;
+mod reset;
+pub(crate) mod second;
 pub mod sessions;
 mod ticket;
 mod token;
@@ -91,6 +95,8 @@ struct AuthInner {
     limits: limits::Limits,
     /// Codes from an authenticator, counted by account.
     code_limits: limits::CodeLimits,
+    /// Requests for a reset, counted by email.
+    reset_limits: limits::Limits,
     backup_code_key: [u8; 32],
     /// With a new key at each start, because the list of used tickets starts
     /// empty then.
@@ -139,6 +145,7 @@ impl Auth {
             admin_password_key: secret.derive("innkeeper/v1/admin-password"),
             limits: limits::Limits::default(),
             code_limits: limits::CodeLimits::default(),
+            reset_limits: limits::Limits::default(),
             backup_code_key: secret.derive("innkeeper/v1/backup-code"),
             tickets: Seal::for_this_run(),
             used_tickets: ticket::Used::default(),
@@ -191,6 +198,16 @@ pub fn api() -> Router<AppState> {
         .route("/passkey/join/made", post(passkeys::join_made))
         .route("/password/change", post(password::change))
         .route("/password/remove", post(password::remove))
+        .route("/email/start", post(address::start))
+        .route("/email/check", post(address::check))
+        .route("/email/confirm", post(address::finish))
+        .route("/reset/request", post(reset::request))
+        .route("/reset/check", post(reset::check))
+        .route("/reset/finish", post(reset::finish))
+        .route("/reset/allow", post(reset::allow))
+        .route("/start-fresh", post(reset::start_fresh))
+        .route("/notices", get(notices::list))
+        .route("/notices/read", post(notices::read))
         .route("/confirm/password", post(password::confirm))
         .route("/recovery/change", post(keys::change_recovery))
         .route("/session", get(session))
@@ -213,6 +230,9 @@ async fn session(
 pub async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
     sessions::purge(db).await?;
     admin::purge(db).await?;
+    links::purge(db).await?;
+    notices::purge(db).await?;
+    keys::purge(db).await?;
     invites::purge(db).await
 }
 
@@ -220,23 +240,27 @@ pub async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
 /// are given only to someone who has just proved who they are, because the
 /// password's copy lets its holder guess the password without limits.
 async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, ApiError> {
-    let (email, vault, key, key_vault): (String, Uuid, Option<Vec<u8>>, Option<Uuid>) =
-        sqlx::query_as(
-            "SELECT users.email, users.vault, session_key, session_key_vault
+    type Row = (String, bool, bool, Uuid, Option<Vec<u8>>, Option<Uuid>);
+    let (email, email_confirmed, email_reset, vault, key, key_vault): Row = sqlx::query_as(
+        "SELECT users.email, email_confirmed_at IS NOT NULL, email_reset, users.vault,
+                session_key, session_key_vault
          FROM users JOIN sessions ON sessions.user_id = users.id
          WHERE users.id = ? AND sessions.id = ?",
-        )
-        .bind(user)
-        .bind(session)
-        .fetch_optional(db)
-        .await?
-        .ok_or(ApiError(ErrorCode::Unauthorized))?;
+    )
+    .bind(user)
+    .bind(session)
+    .fetch_optional(db)
+    .await?
+    .ok_or(ApiError(ErrorCode::Unauthorized))?;
     Ok(Account {
         user,
         email: email.into(),
+        email_confirmed,
+        email_reset,
         vault,
         password: password::has_one(db, user).await?,
         authenticator: second::is_on(db, user).await?,
+        notices: notices::unread(db, session).await?,
         session_key: key.zip(key_vault).map(|(blob, vault)| SessionKey {
             vault,
             blob: to_base64(&blob).into(),

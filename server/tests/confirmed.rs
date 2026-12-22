@@ -91,8 +91,9 @@ async fn an_admin_s_change_does_not_outlive_the_session() {
 /// any other way than the one that looks at the session again.
 #[test]
 fn every_confirmed_change_looks_again() {
-    // These only ask a question. The change comes with the answer to it.
-    const ONLY_ASK: [&str; 3] = ["add_start", "start", "confirm_start"];
+    // These change nothing: a question whose answer brings the change, and a
+    // test message to the admin who asks.
+    const ONLY_ASK: [&str; 3] = ["add_start", "test", "start"];
     let mut code = String::new();
     common::routes::sources(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
@@ -112,8 +113,10 @@ fn every_confirmed_change_looks_again() {
         let Some(session) = session else { continue };
         seen += 1;
         let body = body.split("\n}\n").next().unwrap();
+        // The one that asks for an authenticator's code, not the one for an email.
+        let asks = ONLY_ASK.contains(&name) && !header.contains("SetEmail");
         let writes = body.contains(&format!("{session}.write(&state.db)"));
-        assert_eq!(writes, !ONLY_ASK.contains(&name), "{name}");
+        assert_eq!(writes, !asks, "{name}");
         for other in [
             "db.begin",
             "db.acquire",

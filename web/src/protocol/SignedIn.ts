@@ -3,6 +3,8 @@ import type { Account } from "./Account";
 import type { WrappedKey } from "./WrappedKey";
 
 /**
- * The account and its wrapped keys.
+ * The account and its wrapped keys, those in use first. After an emailed reset
+ * there can be several of one kind, because replaced ones stay for a while. Try
+ * each. Compare `account.vault` with the vault this browser knew.
  */
 export type SignedIn = { account: Account, keys: Array<WrappedKey>, };
