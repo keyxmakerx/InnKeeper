@@ -13,7 +13,7 @@
 //! - A spoiler is known once a message that the persona was there for says its
 //!   name, in the text or in the stamp. Its trigger words never count: that the
 //!   "old mill" is the smugglers' den would be the secret itself. Until the
-//!   persona has been there it has a name and nothing else.
+//!   persona has been there it has a name and a spot, and nothing else.
 //! - A stamp that fits no piece makes a loose place.
 //! - Somebody stands where the persona last shared a message with them. Whoever
 //!   they never met is absent.
@@ -567,6 +567,7 @@ impl<'a> Gazetteer<'a> {
                 place: found.id.clone(),
                 near: found.near.clone().filter(|near| *near != found.id),
                 been: self.knows_all || found.known == MapKnown::Visited,
+                open: self.knows_all || Self::is_open(found),
             })
             .collect()
     }
@@ -1314,9 +1315,11 @@ impl MapQuestion {
         let mut charts: Vec<Chart> = readers
             .map(|reader| Chart::new(&open, &sources, reader))
             .collect();
-        let shared = |place: &MapPlace| match place {
+        // A place without a piece is called by the words of the story. Its stored id
+        // can hold more of what the host typed.
+        let shared = |found: &Found| match &found.id {
             MapPlace::Piece(id) => self.shared_ids.get(id).copied().map(MapPlace::Piece),
-            MapPlace::Loose(_) => Some(place.clone()),
+            MapPlace::Loose(_) => Some(MapPlace::loose(&bare(main_part(&found.words)))),
         };
         // A spoiler can stand on their maps under the words of the stamp.
         let stamped: HashMap<Uuid, MapPlace> = truth
@@ -1327,9 +1330,9 @@ impl MapQuestion {
                 let place = charts.iter_mut().find_map(|chart| {
                     let at = chart.places.look(stamp)?;
                     let found = &chart.places.found[at];
-                    (found.known >= MapKnown::Named).then(|| found.id.clone())
+                    (found.known >= MapKnown::Named).then(|| shared(found))
                 });
-                Some((*who, shared(&place?)?))
+                Some((*who, place??))
             })
             .collect();
         let place = |at: usize| {
@@ -1338,7 +1341,7 @@ impl MapQuestion {
                 let known = chart.places.position(&found.id);
                 known.is_some_and(|at| chart.places.found[at].known >= MapKnown::Named)
             });
-            is_known.then(|| shared(&found.id)).flatten()
+            is_known.then(|| shared(found)).flatten()
         };
         let clock = Clock::new(ledger.messages());
         let newest = ledger.messages().iter().rposition(|one| is_sent(&one.id));
