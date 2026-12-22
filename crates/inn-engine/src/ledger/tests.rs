@@ -817,3 +817,21 @@ fn the_narrator_is_told_who_knows() {
         ["Mara Venn. Doing: resting; Clothing: ring; Wound: a bite."]
     );
 }
+
+#[test]
+fn the_users_secret_also_takes_back_what_others_saw_before() {
+    let mut ledger = Ledger::default();
+    let open = vec![said(1, "p1", "Carries", json!("a ring"))];
+    round(&mut ledger, &ALL, 1, open);
+    let hidden =
+        json!({"message": 1, "who": "p1", "line": "Carries", "now": "two rings", "secret": true});
+    round(&mut ledger, &ALL, 1, vec![hidden]);
+    round(&mut ledger, &ALL, 1, Vec::new());
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Carries: a ring"]);
+    let write = |ledger: &mut Ledger, now| ledger.write(MARA, &other("Carries"), Some(now), true);
+    assert_eq!(write(&mut ledger, "two rings").unwrap().len(), 1);
+    ledger.set_chat(2, vec![message(7, &ALL)]);
+    assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+    // Correcting it again touches only the newest message.
+    assert_eq!(write(&mut ledger, "three rings").unwrap().len(), 1);
+}

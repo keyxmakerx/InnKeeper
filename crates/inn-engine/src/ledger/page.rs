@@ -364,9 +364,7 @@ impl Ledger {
         };
         let key = Key::from(&line);
         let now = now.map(clean);
-        let narrator = [LedgerReader::Narrator];
-        let (views, secrets) = self.known(whose, &narrator, self.messages.len());
-        let everything = views.into_iter().next().unwrap_or_default();
+        let everything = self.now(whose);
         if now.is_some() && everything.is_full_for(&key) {
             let most = match key {
                 Key::Piece(_) if everything.has(&Key::Clothing) => LEDGER_LIMITS.pieces,
@@ -393,11 +391,14 @@ impl Ledger {
             by_hand: true,
         };
         let mut changes = Vec::new();
-        // An open line becomes secret where it was written, not only in the newest
-        // message, which the user may have written again.
-        let open = everything.0.get(&key).filter(|_| !secrets.has(&key));
-        let open = open.filter(|_| secret && change.now.is_some());
-        if let Some((from, old)) = open.filter(|(from, _)| *from != at) {
+        // A line becomes secret where it was written, not only in the newest message,
+        // which the user may have written again. Others can still hold an older
+        // value even if the AI made it secret since.
+        let old = everything.0.get(&key).filter(|(_, old)| {
+            let is_done = old.by_hand && old.is_secret() || key == Key::Feeling;
+            secret && change.now.is_some() && !is_done
+        });
+        if let Some((from, old)) = old.filter(|(from, _)| *from != at) {
             changes.push((
                 *from,
                 LedgerChange {
