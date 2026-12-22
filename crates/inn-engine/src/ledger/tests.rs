@@ -300,7 +300,7 @@ fn removed_and_locked_lines_are_left_alone() {
     ledger.set_chat(at, vec![message(at as u128, &ALL)]);
     let due = ledger.due(0, 1).unwrap();
     let request = ledger.ask(due, &people(), PLENTY).unwrap().user;
-    assert!(request.contains("- Not wanted: wound\n"));
+    assert!(request.contains("- Not wanted: Wound\n"));
     assert!(request.contains("- Clothing, coat: old (locked)\n"));
 
     // Going back to before it was written leaves nothing to hold on to.
@@ -468,7 +468,10 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
     let told = ledger.tell(eyes(TEO), &ALL, &people(), PLENTY);
     assert!(told[0].starts_with("Teodor") && told[1].starts_with("Mara"));
     let told = ledger.tell(NARRATOR, &ALL, &people(), PLENTY);
-    assert_eq!(told[0], format!("{mara}; Feeling: calm."));
+    assert_eq!(
+        told[0],
+        format!("{mara}; Feeling: calm (nobody else knows).")
+    );
 
     // With little room, the most important come first and lose their last lines.
     let little = Limits {
@@ -608,4 +611,156 @@ fn what_changed_since_the_user_looked_is_marked() {
         vec![wears(1, "p1", "hat", json!("worn"))],
     );
     assert!(marks(&ledger).is_empty());
+}
+
+/// The next request of a chat that everyone is in, without an answer.
+fn asked(ledger: &mut Ledger) -> String {
+    let at = ledger.messages.len();
+    ledger.set_chat(at, vec![message(at as u128, &ALL)]);
+    let due = ledger.due(at, 1).unwrap();
+    ledger.ask(due, &people(), PLENTY).unwrap().user
+}
+
+#[test]
+fn a_removed_line_is_named_only_if_everyone_there_knew_it() {
+    let secret =
+        json!({"message": 1, "who": "p1", "line": "Pregnant", "now": "yes", "secret": true});
+    let mut ledger = Ledger::default();
+    round(&mut ledger, &ALL, 1, vec![secret]);
+    keep(&mut ledger, other("Pregnant"), Kept::Removed);
+    assert!(!asked(&mut ledger).contains("Pregnant"));
+    let first = ledger.messages[0].clone();
+    for change in [
+        |first: &mut LedgerMessage| first.revision = 1,
+        |first: &mut LedgerMessage| first.hidden = true,
+    ] {
+        let mut changed = first.clone();
+        change(&mut changed);
+        ledger.set_chat(0, vec![changed]);
+        assert!(!asked(&mut ledger).contains("Pregnant"));
+    }
+
+    // Open, but Teodor was away.
+    let mut ledger = Ledger::default();
+    let open = vec![said(1, "p1", "Pregnant", json!("yes"))];
+    round(&mut ledger, &[ROBIN, MARA], 1, open);
+    keep(&mut ledger, other("Pregnant"), Kept::Removed);
+    keep(&mut ledger, LedgerLine::Feeling, Kept::Removed);
+    let request = asked(&mut ledger);
+    assert!(!request.contains("Pregnant") && request.contains("- Not wanted: Feeling\n"));
+}
+
+#[test]
+fn the_user_can_make_an_open_line_secret() {
+    let mut ledger = Ledger::default();
+    let ring = other("Carries");
+    let open = vec![said(1, "p1", "Carries", json!("a stolen ring"))];
+    round(&mut ledger, &ALL, 1, open);
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)).len(), 1);
+    ledger
+        .write(MARA, &ring, Some("a stolen ring"), true)
+        .unwrap();
+    assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+    let told = |reader| ledger.tell(reader, &ALL, &people(), PLENTY);
+    assert!(told(eyes(TEO)).is_empty());
+    let secret = ["Mara Venn. Carries: a stolen ring (nobody else knows)."];
+    assert_eq!(told(NARRATOR), secret);
+    assert_eq!(told(eyes(MARA)), secret);
+}
+
+#[test]
+fn a_secret_deed_does_not_hide_the_next_one() {
+    let mut ledger = Ledger::default();
+    let palming =
+        json!({"message": 2, "who": "p1", "line": "Doing", "now": "palming a key", "secret": true});
+    let changes = vec![said(1, "p1", "Doing", json!("baking")), palming];
+    round(&mut ledger, &ALL, 2, changes);
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Doing: baking"]);
+    round(
+        &mut ledger,
+        &ALL,
+        1,
+        vec![said(1, "p1", "Doing", json!("dancing"))],
+    );
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["Doing: dancing"]);
+    assert!(!ledger.page(MARA, NARRATOR).lines[0].secret);
+}
+
+#[test]
+fn the_end_of_all_clothing_spares_what_is_locked_or_secret() {
+    let mut ledger = Ledger::default();
+    let dagger = json!({"message": 1, "who": "p1", "line": "Clothing", "piece": "garter dagger",
+        "now": "worn", "secret": true});
+    let changes = vec![
+        wears(1, "p1", "coat", json!("worn")),
+        wears(1, "p1", "hat", json!("worn")),
+        dagger,
+    ];
+    round(&mut ledger, &ALL, 1, changes);
+    keep(
+        &mut ledger,
+        LedgerLine::Piece("coat".to_owned().into()),
+        Kept::Locked,
+    );
+    let mut undressed = said(1, "p1", "Clothing", Value::Null);
+    round(&mut ledger, &ALL, 1, vec![undressed.clone()]);
+    let left = ["coat: worn", "garter dagger: worn"];
+    assert_eq!(shown(&ledger, MARA, NARRATOR), left);
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["coat: worn"]);
+
+    // In secret, others do not learn of it, and what she puts on later is open.
+    ledger.set_settings(LedgerSettings::default());
+    undressed["secret"] = json!(true);
+    round(&mut ledger, &ALL, 1, vec![undressed]);
+    assert_eq!(shown(&ledger, MARA, NARRATOR), ["garter dagger: worn"]);
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["coat: worn"]);
+    round(
+        &mut ledger,
+        &ALL,
+        1,
+        vec![wears(1, "p1", "coat", json!("open"))],
+    );
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["coat: open"]);
+    // The user's own word goes for all of it, and opens what was secret.
+    ledger
+        .write(MARA, &LedgerLine::Clothing, None, true)
+        .unwrap();
+    assert!(shown(&ledger, MARA, NARRATOR).is_empty());
+    assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+    let line = LedgerLine::Piece("garter dagger".to_owned().into());
+    ledger.write(MARA, &line, Some("worn"), false).unwrap();
+    assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["garter dagger: worn"]);
+}
+
+#[test]
+fn an_answer_does_not_reach_someone_added_since() {
+    let mut ledger = Ledger::default();
+    ledger.set_chat(0, vec![message(0, &[ROBIN, MARA])]);
+    let due = ledger.due(0, 1).unwrap();
+    ledger.ask(due, &people(), PLENTY).unwrap();
+    ledger.set_chat(0, vec![message(0, &ALL)]);
+    let changes = json!({"changes": [said(1, "p1", "Doing", json!("whispering"))]});
+    assert_eq!(
+        ledger.answer(&changes.to_string()),
+        Err(LedgerError::Outdated)
+    );
+    assert!(ledger.due(0, 1).is_some());
+}
+
+#[test]
+fn an_answer_never_holds_more_than_a_message_may() {
+    let mut ledger = Ledger::default();
+    let changes = (0..60).map(|n| {
+        let state = if n % 2 == 0 {
+            "a, b, c, d, e, f, g, h, i, j"
+        } else {
+            ""
+        };
+        said(1, "p1", "Clothing", json!(state))
+    });
+    let noted = round(&mut ledger, &ALL, 1, changes.collect());
+    assert_eq!(noted[0].notes.changes.len(), 100);
+    assert_eq!(noted[0].notes.check(), Ok(()));
+    let written = ledger.write(MARA, &LedgerLine::Doing, Some("resting"), false);
+    assert!(written.unwrap().is_some());
 }

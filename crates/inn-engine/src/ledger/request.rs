@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use inn_protocol::{Kept, LedgerLine, LedgerRuns};
+use inn_protocol::{LedgerLine, LedgerRuns};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -77,6 +77,8 @@ pub struct LedgerRequest {
 pub(super) struct Pending {
     /// The messages as they were sent, by id and revision.
     pub messages: Vec<(Uuid, u32)>,
+    /// Those who were at all of them.
+    pub there: Vec<Uuid>,
     /// Those who are p1, p2 and so on, with their names.
     pub people: Vec<LedgerPerson>,
 }
@@ -211,6 +213,7 @@ impl Ledger {
         }
         self.waiting = Some(Pending {
             messages: sent,
+            there,
             people,
         });
         Some(LedgerRequest {
@@ -238,8 +241,18 @@ impl Ledger {
             let _ = writeln!(pages, "p{} {}", n + 1, one_line(&person.name, LONGEST_NAME));
             let mut readers = vec![LedgerReader::Narrator];
             readers.extend(there.iter().copied().map(LedgerReader::Character));
-            let (views, _) = self.known(whose, &readers, end);
+            let (views, _) = self.known_ever(whose, &readers, end);
             let mut lines: Vec<String> = Vec::new();
+            let mut removed: Vec<&str> = Vec::new();
+            for (key, name) in [
+                (Key::Doing, "Doing"),
+                (Key::Clothing, "Clothing"),
+                (Key::Feeling, "Feeling"),
+            ] {
+                if self.is_removed(whose, &key) {
+                    removed.push(name);
+                }
+            }
             for (key, _, change) in views[0].iter() {
                 let all_know = views.iter().all(|view| {
                     let known = view.get(key);
@@ -248,6 +261,15 @@ impl Ledger {
                 let Some(value) = change.now.as_ref().filter(|_| all_know) else {
                     continue;
                 };
+                let name = line_name(&change.line);
+                // A name can be a secret, so a removed line that not everyone here
+                // knows is not named. If the AI adds it again, it is dropped.
+                if self.is_removed(whose, key) {
+                    if !removed.contains(&name) {
+                        removed.push(name);
+                    }
+                    continue;
+                }
                 let kind = if matches!(key, Key::Piece(_)) {
                     "Clothing, "
                 } else {
@@ -258,19 +280,8 @@ impl Ledger {
                 } else {
                     ""
                 };
-                let name = line_name(&change.line);
                 lines.push(format!("- {kind}{name}: {}{lock}\n", value.expose()));
             }
-            let removed = self.settings.kept.iter();
-            let removed = removed.filter(|k| k.whose == whose && k.how == Kept::Removed);
-            // The name of a line can be a secret. If the AI adds that one again, it
-            // is dropped.
-            let (_, secrets) = self.known(whose, &[], self.messages.len());
-            let removed = removed.filter(|kept| {
-                !matches!(kept.line, LedgerLine::Other(_) | LedgerLine::Piece(_))
-                    || !secrets.has(&Key::from(&kept.line))
-            });
-            let removed: Vec<&str> = removed.map(|kept| line_name(&kept.line)).collect();
             if !removed.is_empty() {
                 lines.insert(0, format!("- Not wanted: {}\n", removed.join(", ")));
             }

@@ -1,7 +1,7 @@
 //! Reads the AI's answer. It is untrusted: it can be cut short, misshapen, or
 //! steered by something in the story.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use inn_protocol::{LEDGER_LIMITS, LedgerChange, LedgerLine, LedgerNotes, Private, text::is_line};
@@ -11,7 +11,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::Ledger;
-use super::page::{Key, LedgerReader, learns};
+use super::page::{Key, Known, LedgerReader, Secrets, learns};
 use super::request::Pending;
 use crate::lenient::{as_bool, as_number, as_text, split_commas};
 use crate::memory::json;
@@ -21,6 +21,8 @@ use crate::private_debug;
 /// Far more than a sensible answer holds.
 const LONGEST_ANSWER: usize = 100_000;
 const MOST_ITEMS: usize = 60;
+/// In one message. Leaves room for the changes that the user writes.
+const MOST_NOTED: usize = LEDGER_LIMITS.changes as usize / 2;
 
 /// Why an answer was not used. Nothing has changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -67,14 +69,17 @@ impl Ledger {
             .enumerate()
             .map(|(at, message)| (message.id, at))
             .collect();
-        // Where each message is now, unless it was edited, hidden or taken back.
+        // Where each message is now, unless it was edited, hidden or taken back, or
+        // others count as having been there.
         let sent: Vec<Option<usize>> = pending
             .messages
             .iter()
             .map(|(id, revision)| {
                 let at = *places.get(id)?;
                 let message = &self.messages[at];
-                (message.revision == *revision && message.is_story()).then_some(at)
+                let is_same = message.revision == *revision
+                    && message.witnesses().as_ref() == Some(&pending.there);
+                (is_same && message.is_story()).then_some(at)
             })
             .collect();
         let first = sent.iter().flatten().min().copied();
@@ -97,7 +102,7 @@ impl Ledger {
         }
         found.sort_by_key(|(at, _)| *at);
 
-        let mut found = self.useful(found, first);
+        let mut found = self.useful(found, first, &pending.there);
         Ok(sent
             .into_iter()
             .flatten()
@@ -105,6 +110,7 @@ impl Ledger {
                 let message = &mut self.messages[at];
                 // The user's own come after, because the last one counts.
                 let mut changes = found.remove(&at).unwrap_or_default();
+                changes.truncate(MOST_NOTED);
                 let by_hand = message.notes.changes.drain(..).filter(|c| c.by_hand);
                 changes.extend(by_hand);
                 message.notes = LedgerNotes {
@@ -125,6 +131,7 @@ impl Ledger {
         &self,
         found: Vec<(usize, LedgerChange)>,
         first: usize,
+        there: &[Uuid],
     ) -> HashMap<usize, Vec<LedgerChange>> {
         let mut by_person: HashMap<Uuid, Vec<(usize, LedgerChange)>> = HashMap::new();
         for (at, change) in found {
@@ -144,15 +151,34 @@ impl Ledger {
                     !is_held && !self.is_removed(whose, &key)
                 })
                 .collect();
-            // All these messages have the same people in them.
-            let there = self.messages[first].witnesses().unwrap_or_default();
             let mut readers = vec![LedgerReader::Narrator];
-            readers.extend(there.into_iter().map(LedgerReader::Character));
+            readers.extend(there.iter().copied().map(LedgerReader::Character));
             let (mut views, mut secrets) = self.known(whose, &readers, first);
             for (at, change) in &changes {
-                let key = Key::from(&change.line);
                 let message = &self.messages[*at];
-                if change.now.is_some() && views[0].is_full_for(&key) {
+                if change.now.is_none() {
+                    for line in self.ended(whose, &change.line, &views, &secrets) {
+                        let mut change = LedgerChange {
+                            line,
+                            ..change.clone()
+                        };
+                        let key = Key::from(&change.line);
+                        change.secret = secrets.next(&change);
+                        let mut is_news = false;
+                        for (reader, view) in readers.iter().zip(&mut views) {
+                            if learns(*reader, message, whose, change.secret) {
+                                is_news |= view.has(&key);
+                                view.end(&key);
+                            }
+                        }
+                        if is_news {
+                            useful.entry(*at).or_default().push(change);
+                        }
+                    }
+                    continue;
+                }
+                let key = Key::from(&change.line);
+                if views[0].is_full_for(&key) {
                     continue;
                 }
                 let is_secret = secrets.next(change);
@@ -161,13 +187,8 @@ impl Ledger {
                     if !learns(*reader, message, whose, is_secret) {
                         continue;
                     }
-                    is_news |= match &change.now {
-                        Some(now) => {
-                            let known = view.get(&key).and_then(|known| known.now.as_ref());
-                            known != Some(now)
-                        }
-                        None => view.has(&key),
-                    };
+                    let known = view.get(&key);
+                    is_news |= known.is_none_or(|known| known.now != change.now);
                     view.apply(*at, change);
                 }
                 if is_news {
@@ -179,6 +200,29 @@ impl Ledger {
             }
         }
         useful
+    }
+}
+
+impl Ledger {
+    /// The lines that an AI ends with this one. The end of all clothing is the end
+    /// of each piece, except those that are locked or that it cannot know of.
+    fn ended(
+        &self,
+        whose: Uuid,
+        line: &LedgerLine,
+        views: &[Known],
+        secrets: &Secrets,
+    ) -> Vec<LedgerLine> {
+        if *line != LedgerLine::Clothing {
+            return vec![line.clone()];
+        }
+        let known = views.iter().flat_map(Known::iter);
+        let pieces: BTreeMap<&Key, &LedgerLine> = known
+            .filter(|(key, ..)| matches!(key, Key::Piece(_)))
+            .filter(|(key, ..)| !self.is_locked(whose, key) && !secrets.has(key))
+            .map(|(key, _, change)| (key, &change.line))
+            .collect();
+        pieces.into_values().cloned().collect()
     }
 }
 

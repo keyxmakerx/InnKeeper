@@ -114,22 +114,26 @@ pub(super) struct Known<'a>(BTreeMap<Key, (usize, &'a LedgerChange)>);
 pub(super) struct Secrets(BTreeSet<Key>);
 
 impl Secrets {
-    /// Whether this change is secret. Call it for each one in order. A line stays
-    /// secret until the user writes it openly.
+    /// Whether this change is secret. Call it for each one in order.
+    ///
+    /// The name of a piece or of any other line can be the secret, so such a line
+    /// stays secret until the user writes it openly. The name "Doing" tells
+    /// nothing, so there each value counts for itself.
     pub fn next(&mut self, change: &LedgerChange) -> bool {
         let key = Key::from(&change.line);
-        if change.by_hand && change.now.is_some() && !change.is_secret() {
-            self.0.remove(&key);
-        }
-        let is_secret = change.is_secret() || self.has(&key);
-        if is_secret {
+        let opens = change.by_hand && change.now.is_some() && !change.is_secret();
+        let stays = matches!(key, Key::Piece(_) | Key::Other(_)) && self.has(&key) && !opens;
+        let is_secret = change.is_secret() || stays;
+        if is_secret && change.now.is_some() {
             self.0.insert(key);
+        } else if !is_secret {
+            self.0.remove(&key);
         }
         is_secret
     }
 
     pub fn has(&self, key: &Key) -> bool {
-        self.0.iter().any(|secret| secret.covers(key))
+        self.0.contains(key)
     }
 }
 
@@ -152,8 +156,12 @@ impl<'a> Known<'a> {
         if change.now.is_some() {
             self.0.insert(key, (at, change));
         } else {
-            self.0.retain(|known, _| !key.covers(known));
+            self.end(&key);
         }
+    }
+
+    pub fn end(&mut self, key: &Key) {
+        self.0.retain(|known, _| !key.covers(known));
     }
 
     pub fn get(&self, key: &Key) -> Option<&'a LedgerChange> {
@@ -198,8 +206,23 @@ impl LedgerMessage {
 }
 
 impl Ledger {
-    /// What each reader knows of `whose` before the message at `end`.
+    /// What each reader knows of `whose` before the message at `end`, without the
+    /// lines that the user removed.
     pub(super) fn known(
+        &self,
+        whose: Uuid,
+        readers: &[LedgerReader],
+        end: usize,
+    ) -> (Vec<Known<'_>>, Secrets) {
+        let (mut views, secrets) = self.known_ever(whose, readers, end);
+        for view in &mut views {
+            view.0.retain(|key, _| !self.is_removed(whose, key));
+        }
+        (views, secrets)
+    }
+
+    /// The same with the lines that the user removed.
+    pub(super) fn known_ever(
         &self,
         whose: Uuid,
         readers: &[LedgerReader],
@@ -213,12 +236,12 @@ impl Ledger {
                 for (reader, view) in readers.iter().zip(&mut views) {
                     if learns(*reader, message, whose, is_secret) {
                         view.apply(at, change);
+                    } else if change.by_hand && is_secret {
+                        // The user takes it from everyone who had seen it.
+                        view.end(&Key::from(&change.line));
                     }
                 }
             }
-        }
-        for view in &mut views {
-            view.0.retain(|key, _| !self.is_removed(whose, key));
         }
         (views, secrets)
     }
@@ -321,7 +344,8 @@ impl Ledger {
     /// the message they name. None if there is no message to hold it.
     ///
     /// It goes to the newest message that the character was there for. Those who
-    /// were there too know of it, unless it is `secret`. Writing a secret line that
+    /// were there too know of it. If it is `secret`, everyone else loses what they
+    /// knew of the line. Writing a secret line that
     /// is not `secret` opens it to them. A removed line stays off the page until
     /// the app takes it out of the settings.
     pub fn write(

@@ -13,6 +13,8 @@ use crate::stamp;
 /// The newest messages in which somebody who is away counts as spoken of.
 const JUST_NOW: usize = 3;
 const LONGEST_NAME: usize = 80;
+/// Without it, the narrator would tell everyone.
+const SECRET: &str = "nobody else knows";
 
 /// The value is AI text, and none of it may look like a mark of ours or like
 /// another line.
@@ -28,10 +30,13 @@ fn written(lines: &[&PageLine]) -> String {
     let mut worn: Vec<String> = Vec::new();
     for line in lines {
         let (name, now) = (plain(line_name(&line.line)), plain(&line.now));
-        match line.line {
-            LedgerLine::Piece(_) if now.eq_ignore_ascii_case("worn") => worn.push(name),
-            LedgerLine::Piece(_) => worn.push(format!("{name} ({now})")),
-            _ => parts.push(format!("{name}: {now}")),
+        let is_worn = now.eq_ignore_ascii_case("worn");
+        match (&line.line, line.secret) {
+            (LedgerLine::Piece(_), false) if is_worn => worn.push(name),
+            (LedgerLine::Piece(_), false) => worn.push(format!("{name} ({now})")),
+            (LedgerLine::Piece(_), true) => worn.push(format!("{name} ({now}, {SECRET})")),
+            (_, false) => parts.push(format!("{name}: {now}")),
+            (_, true) => parts.push(format!("{name}: {now} ({SECRET})")),
         }
     }
     if !worn.is_empty() {
