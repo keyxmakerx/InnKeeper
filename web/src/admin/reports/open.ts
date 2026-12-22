@@ -6,7 +6,7 @@ import type { TogetherAuthor } from "../../protocol/TogetherAuthor";
 import * as api from "../api";
 import { day } from "../words";
 import { readingOf } from "./copy";
-import { linesOf } from "./everything";
+import { linesOf, textsOf } from "./everything";
 import { drawable, readPicture } from "./picture";
 import type { Reading } from "./Reading.svelte";
 
@@ -16,13 +16,15 @@ export async function itemReading(id: string): Promise<Reading> {
   const item: LibraryItem = await api.libraryItem(id);
   const { name, summary, tags, themes, creator, revision } = item.entry;
   const changes = item.revisions.map(({ day: when, note }) => ({ day: day(when), note }));
+  const lines = [
+    ...linesOf({ name, summary, creator: creator.name, themes, tags, changes }, "In the list"),
+    ...linesOf(item.story, "What readers get"),
+  ];
   return {
     title: name,
     revision,
-    lines: [
-      ...linesOf({ name, summary, creator: creator.name, themes, tags, changes }, "In the list"),
-      ...linesOf(item.story, "What readers get"),
-    ],
+    texts: textsOf(lines),
+    lines,
     pictures: item.pictures.map((one) => async () =>
       drawable(readPicture(await api.libraryPicture(one))),
     ),

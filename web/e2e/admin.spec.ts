@@ -101,6 +101,9 @@ test("a new server leads to its setup, once", async ({ page }) => {
   await page.getByRole("button", { name: "Begin" }).click();
   await expect(heading(page, "Make your admin account")).toBeFocused();
   await looks("account");
+  await page.getByRole("button", { name: "Bring back a backup" }).click();
+  await expect(heading(page, "Bring back a backup")).toBeFocused();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   const email = "keeper@desk.example";
   const secret = await fillAccount(page, email);
   await expect(heading(page, "The inn is open")).toBeFocused();
@@ -745,7 +748,8 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
   await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Read it" }).click();
   await expect(heading(page, "A private share")).toBeFocused();
-  const lines = page.getByRole("list", { name: "Everything in it" });
+  const lines = page.getByRole("list", { name: "What it says" });
+  const all = page.getByRole("list", { name: "Everything in it" });
   await expect(lines.getByText("<img src=x onerror=alert(1)>", { exact: true })).toBeVisible();
   await expect(lines.getByText("back[U+202E]wards")).toBeVisible();
   await expect(lines.getByText("https://elsewhere.example/")).toBeVisible();
@@ -756,6 +760,10 @@ test("an admin reads a reported share as plain text and closes it", async ({ pag
   }
   await expect(lines.getByText("Line 449")).toBeVisible();
   await expect(lines.getByText("at the bottom")).toBeVisible();
+  await expect(all).toBeHidden();
+  await page.getByText("Every field, with the settings").click();
+  await expect(all.getByText("What was sent")).toBeVisible();
+  await expect(all.locator("a, img, button")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open picture 41" })).toHaveCount(0);
   await page.getByRole("button", { name: "More pictures" }).click();
   await expect(page.getByRole("button", { name: "Open picture 41" })).toBeVisible();
@@ -866,7 +874,12 @@ test("an admin raises a published item's level and takes it down", async ({ page
   await page.getByRole("button", { name: `Look at ${name}` }).click();
   await expect(heading(page, name)).toBeVisible();
   await expect(page.getByText("Wrong level, or a missing theme (1)")).toBeVisible();
-  await expect(page.getByText("Flour on both sleeves.")).toBeVisible();
+  const texts = page.getByRole("list", { name: "What it says" });
+  await expect(texts.getByText("Flour on both sleeves.")).toBeVisible();
+  await expect(texts.getByText("Looks", { exact: true })).toBeVisible();
+  await expect(texts.getByText("Playable")).toHaveCount(0);
+  await page.getByText("Every field, with the settings").click();
+  await expect(page.getByRole("list", { name: "Everything in it" }).getByText("Playable")).toBeVisible();
   await page.getByRole("button", { name: "Open picture 0" }).click();
   await expect(page.getByRole("img", { name: "Number 0" })).toBeVisible();
 

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { readingOf } from "./copy";
-import { linesOf, nextStep, seen } from "./everything";
+import { linesOf, nextStep, seen, textsOf } from "./everything";
 import { NoPicture, pictureFromBase64, readPicture } from "./picture";
 
 test("every value is in a line, whatever it is called", () => {
@@ -14,6 +14,45 @@ test("every value is in a line, whatever it is called", () => {
   const texts = lines.flatMap(({ text }) => text ?? []);
   expect(texts).toEqual(["Mirelle", "31", "1", "cosy", "baker", "false", "Flour on both sleeves.", "List, Text, Nothing"]);
   expect(lines.map(({ label }) => label)).toContain("Look back");
+});
+
+test("texts come under their own titles, without the settings", () => {
+  const story = {
+    kinds: [],
+    body: {
+      character: {
+        name: "Pim", age: 23, accent: "red", tags: [], usage: { enabled: true, chance: 100, order: null },
+        sections: [
+          { title: "The parcel", text: "Something inside ticks.", reader: "character", place: null },
+          { title: "a".repeat(200), text: "Long title", reader: "everyone", place: null },
+        ],
+      },
+    },
+  };
+  expect(textsOf(linesOf(story, "Story"))).toEqual([
+    { depth: 0, label: "Story", text: undefined },
+    { depth: 1, label: "Name", text: "Pim" },
+    { depth: 1, label: "Age", text: "23" },
+    { depth: 1, label: "The parcel", text: "Something inside ticks." },
+    { depth: 1, label: "Title", text: "a".repeat(200) },
+    { depth: 1, label: "Text", text: "Long title" },
+  ]);
+});
+
+test("nothing that somebody made up counts as a setting", () => {
+  const texts = textsOf(
+    linesOf(
+      {
+        reader: "words of their own", accent: "x red", order: "7 lanterns", phone_of_wren: 5550100,
+        "an insult as a name": "", "and a list": [true, "red"], usage: { "one more": false }, explicit: true,
+      },
+      "Story",
+    ),
+  );
+  expect(texts.map(({ label, text }) => text ?? label)).toEqual([
+    "Story", "An insult as a name", "words of their own", "x red", "7 lanterns", "5550100",
+    "And a list", "true", "red", "false", "true",
+  ]);
 });
 
 test("text that is not a story at all is shown too", () => {
