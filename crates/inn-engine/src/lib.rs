@@ -43,8 +43,8 @@ pub use model::{
     ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
 };
 pub use picture::{
-    PictureError, PictureQuestion, picture_of_a_piece, picture_of_the_moment, picture_of_the_place,
-    read_description,
+    PictureError, PictureQuestion, named_in_a_description, picture_of_a_piece,
+    picture_of_the_moment, picture_of_the_place, read_description,
 };
 pub use prompt::{
     Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,
@@ -60,9 +60,9 @@ pub use story::{
 pub use text::estimate_tokens;
 pub use tuning::{SettingFrom, TurnSettings, settings_for};
 pub use turns::{
-    Arrival, ArrivalReason, Asked, AskedOption, Direction, DirectorQuestion, Left, NextQuestion,
-    NextTurn, Over, StopReason, Stretch, after_empty, arrivals, ask_the_director, ask_who_is_next,
-    came_out, has_words, next_turn, read_the_director, read_who_is_next, says_it_again,
+    Arrival, ArrivalReason, Direction, DirectorQuestion, Left, NextQuestion, NextTurn, Over,
+    StopReason, Stretch, after_empty, arrivals, ask_the_director, ask_who_is_next, came_out,
+    has_words, next_turn, read_the_director, read_who_is_next, says_it_again,
 };
 
 /// Gives types that hold private text a `Debug` that shows only their name.

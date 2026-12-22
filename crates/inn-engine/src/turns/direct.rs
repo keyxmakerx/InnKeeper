@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use inn_protocol::{MemoryMark, Nudge, SceneDirector, TurnOrder, Turns};
+use inn_protocol::{AnswerOption, MemoryMark, Nudge, Question, SceneDirector, TurnOrder, Turns};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use ts_rs::TS;
@@ -127,30 +127,9 @@ const MARKS: [(&str, MemoryMark); 8] = [
 pub struct DirectorQuestion {
     /// What the questions are about: JSON, to be sent as it is.
     pub state: String,
-    pub questions: Vec<Asked>,
+    pub questions: Vec<Question>,
     /// What the answers mean, one for each question. Not sent.
     pub means: Vec<Means>,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, export_to = "../engine/types/")]
-pub struct Asked {
-    pub ask: String,
-    /// None for a question with yes or no.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<AskedOption>>", optional)]
-    pub options: Vec<AskedOption>,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, export_to = "../engine/types/")]
-pub struct AskedOption {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub about: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -178,7 +157,7 @@ pub struct Direction {
     pub mark: Option<MemoryMark>,
 }
 
-private_debug!(DirectorQuestion, Asked, AskedOption, Means, Direction);
+private_debug!(DirectorQuestion, Means, Direction);
 
 /// Somebody in the scene, as the model hears of them.
 struct Person<'a> {
@@ -215,7 +194,7 @@ pub fn ask_the_director(
 
     let mut questions = Vec::new();
     let mut means = Vec::new();
-    let mut add = |question: Asked, answer: Means| {
+    let mut add = |question: Question, answer: Means| {
         questions.push(question);
         means.push(answer);
     };
@@ -226,9 +205,9 @@ pub fn ask_the_director(
             let needs = NEEDS.iter().filter(|(_, _, nudge)| {
                 *nudge != Some(Nudge::LetItEnd) || (stretch.talk.is_some() && who.may_end)
             });
-            let options = needs.clone().map(|(name, why, _)| AskedOption {
-                name: (*name).to_owned(),
-                about: Some((*why).to_owned()),
+            let options = needs.clone().map(|(name, why, _)| AnswerOption {
+                name: (*name).to_owned().into(),
+                about: Some((*why).to_owned().into()),
             });
             let ask = "What does this conversation need now?";
             add(
@@ -250,12 +229,12 @@ pub fn ask_the_director(
         .iter()
         .map(|person| (person.name.clone(), json!(person.about)))
         .collect();
-    let asked = |question: &Asked| {
+    let asked = |question: &Question| {
         let options = question.options.iter().map(|option| {
-            let about = option.about.as_deref().unwrap_or_default();
-            estimate_tokens(&option.name) + estimate_tokens(about) + 4
+            let about = option.about.as_ref().map_or("", |about| about.expose());
+            estimate_tokens(option.name.expose()) + estimate_tokens(about) + 4
         });
-        estimate_tokens(&question.ask) + options.sum::<usize>() + 4
+        estimate_tokens(question.ask.expose()) + options.sum::<usize>() + 4
     };
     let taken = questions.iter().map(asked).sum::<usize>()
         + estimate_tokens(&json!(characters).to_string());
@@ -286,7 +265,7 @@ pub fn read_the_director(question: &DirectorQuestion, answers: &[Option<Vec<f32>
             Means::Next(said) => {
                 for ((option, said), likely) in asked.options.iter().zip(said).zip(answer) {
                     if let Some(said) = said {
-                        next.entry(&option.name).or_insert((said, 0.0)).1 += likely;
+                        next.entry(option.name.expose()).or_insert((said, 0.0)).1 += likely;
                     }
                 }
             }
@@ -382,7 +361,7 @@ impl WhoIsNext {
         })
     }
 
-    fn ask(&self, last: &Line, people: &[Person<'_>], add: &mut impl FnMut(Asked, Means)) {
+    fn ask(&self, last: &Line, people: &[Person<'_>], add: &mut impl FnMut(Question, Means)) {
         let said = |person: &Person<'_>| match (&person.who, &person.said) {
             (Who::Played, Some(_)) => self.may_end.then(|| self.waits.to_owned()),
             (Who::Member(member), _) if member.persona && member.muted && !self.may_end => None,
@@ -401,13 +380,13 @@ impl WhoIsNext {
         };
         let describes = people.len() <= MOST_DESCRIBED;
         let options = |about: bool, nobody: Option<(&str, Option<&str>)>| {
-            let people = people.iter().map(|person| AskedOption {
-                name: person.name.clone(),
-                about: person.about.clone().filter(|_| about && describes),
+            let people = people.iter().map(|person| AnswerOption {
+                name: person.name.clone().into(),
+                about: (person.about.clone().filter(|_| about && describes)).map(Into::into),
             });
-            let nobody = nobody.map(|(name, about)| AskedOption {
-                name: name.to_owned(),
-                about: about.map(str::to_owned),
+            let nobody = nobody.map(|(name, about)| AnswerOption {
+                name: name.to_owned().into(),
+                about: about.map(|about| about.to_owned().into()),
             });
             people.chain(nobody).collect::<Vec<_>>()
         };
@@ -613,14 +592,14 @@ fn start_of(text: &str, letters: usize) -> String {
     text.chars().take(letters).collect()
 }
 
-fn choose(ask: &str, options: Vec<AskedOption>) -> Asked {
-    Asked {
-        ask: ask.to_owned(),
+fn choose(ask: &str, options: Vec<AnswerOption>) -> Question {
+    Question {
+        ask: ask.to_owned().into(),
         options,
     }
 }
 
-fn yes_or_no(ask: &str) -> Asked {
+fn yes_or_no(ask: &str) -> Question {
     choose(ask, Vec::new())
 }
 
@@ -662,12 +641,20 @@ mod tests {
 
     /// Certain of these, by the words that the question or option begins with.
     fn answers(question: &DirectorQuestion, sure: &[(&str, &str)]) -> Vec<Option<Vec<f32>>> {
-        let answer = |asked: &Asked| {
-            let (_, option) = sure.iter().find(|(ask, _)| asked.ask.starts_with(ask))?;
+        let answer = |asked: &Question| {
+            let (_, option) = sure
+                .iter()
+                .find(|(ask, _)| asked.ask.expose().starts_with(ask))?;
             if asked.options.is_empty() {
                 return Some(vec![option.parse().unwrap()]);
             }
-            let picked = |other: &AskedOption| if other.name == *option { 1.0 } else { 0.0 };
+            let picked = |other: &AnswerOption| {
+                if other.name.expose() == option {
+                    1.0
+                } else {
+                    0.0
+                }
+            };
             Some(asked.options.iter().map(picked).collect())
         };
         question.questions.iter().map(answer).collect()
@@ -690,7 +677,7 @@ mod tests {
         assert_eq!(read(&two_for_mara).said, Some(mara.clone()));
         // Nobody answers themselves.
         let options = question.questions.iter().flat_map(|asked| &asked.options);
-        assert!(options.clone().all(|option| option.name != "Tom"));
+        assert!(options.clone().all(|option| option.name.expose() != "Tom"));
         let sam = [("Who should", "Sam"), ("Whose", "Sam"), ("At the", "Mara")];
         assert_eq!(read(&sam).said.as_deref(), Some("user"));
         let over = read(&[("Who should", "Mara"), ("Has the scene", "0.6")]);
@@ -719,7 +706,12 @@ mod tests {
             &answers(&question, &[("Who should", "Sam"), ("At the", "Wren")]),
         );
         assert_eq!(read.said, Some(Uuid::from_u128(3).to_string()));
-        let asks_about = |what: &str| question.questions.iter().any(|q| q.ask.contains(what));
+        let asks_about = |what: &str| {
+            question
+                .questions
+                .iter()
+                .any(|q| q.ask.expose().contains(what))
+        };
         assert!(!asks_about("Has the scene ended"));
     }
 
@@ -847,7 +839,7 @@ mod tests {
         let names: Vec<&str> = question.questions[0]
             .options
             .iter()
-            .map(|option| option.name.as_str())
+            .map(|option| option.name.expose().as_str())
             .collect();
         let expected = [
             "Narrator",
@@ -862,6 +854,7 @@ mod tests {
         assert!(
             question.questions[1]
                 .ask
+                .expose()
                 .contains("who is Nobody (2) speaking")
         );
         assert!(question.state.contains(r#""speaker":"Nobody (2)""#));
@@ -919,7 +912,7 @@ mod tests {
             question.questions[0]
                 .options
                 .iter()
-                .any(|o| o.name.starts_with("Person70"))
+                .any(|o| o.name.expose().starts_with("Person70"))
         );
     }
 }
