@@ -75,14 +75,17 @@ export class Painting {
     return this.made.find(({ src }) => src === this.shown);
   }
 
-  /** People of the story whom the words name. The picture service would see it.
-   * It can also be a flower, so it stops nothing. */
-  get named(): string[] {
+  /** People of the story whom the words name, also ones who are not there. The
+   * picture service would see it. It can also be a flower, so it stops nothing.
+   * Whoever is a spoiler is null, because the user may not know of them yet. */
+  get named(): (string | null)[] {
     if (!this.words.trim()) return [];
     const { story } = this.options;
     const people = [...story.pieces.values()];
     const ids = namedInADescription(this.words, people);
-    return [...new Set(ids.map((id) => story.nameOf({ character: id })))];
+    const nameOf = (id: string) =>
+      story.pieces.get(id)?.spoiler ? null : story.nameOf({ character: id });
+    return [...new Set(ids.map(nameOf))];
   }
 
   stop(): void {
