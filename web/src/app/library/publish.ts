@@ -16,6 +16,7 @@ import { redraw } from "../characters/pictures.svelte";
 import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
+import { type Marked, marked } from "../characters/drafted";
 import { piecesOf } from "./lines";
 import type { Link, Source } from "./notes";
 import { withPlayer } from "./private";
@@ -73,6 +74,31 @@ export function booksOf(own: Own, all: Holdings): ImportedBook[] {
   const ids = new Set([...direct, ...people.flatMap(({ voice }) => voice?.books ?? [])]);
   return all.books.filter(({ book }) => ids.has(book.id));
 }
+
+/** What the assistant wrote after it had read private things, and nobody has read over yet. */
+export function unreadIn(own: Own, all: Holdings, books: readonly string[]): Marked[] {
+  const book = ({ book, pieces }: ImportedBook): Marked[] => [
+    { collection: "lorebook", parent: null, content: book },
+    ...pieces.map((content): Marked => ({ collection: "lore", parent: book.id, content })),
+  ];
+  const itself: Marked[] =
+    own.kind === "lorebook"
+      ? book(own.content)
+      : [{ collection: own.kind === "story" ? "chat" : own.kind, parent: null, content: own.content }];
+  return marked([
+    ...itself,
+    ...castOf(own, all).map((content): Marked => ({ collection: "character", parent: null, content })),
+    ...booksOf(own, all)
+      .filter(({ book }) => books.includes(book.id))
+      .flatMap(book),
+  ]);
+}
+
+/** Someone in it begins a story with something in the Ledger, which no copy takes along. */
+export const beginsWith = (own: Own, all: Holdings): boolean =>
+  [...(own.kind === "character" ? [own.content] : []), ...castOf(own, all)].some(
+    ({ voice }) => voice !== null && voice.ledger.lines.length + voice.ledger.outfits.length > 0,
+  );
 
 /** Who made it, as far as it says so. Empty if the user did. */
 export function makersOf(own: Own, all: Holdings, books: readonly string[]): string[] {

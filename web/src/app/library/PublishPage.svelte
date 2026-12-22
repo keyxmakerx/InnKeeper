@@ -20,6 +20,7 @@
   import TextArea from "../../ui/TextArea.svelte";
   import TextField from "../../ui/TextField.svelte";
   import WordsField from "../../ui/WordsField.svelte";
+  import Drafted from "../characters/Drafted.svelte";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import { common } from "./catalogue";
@@ -28,7 +29,7 @@
   import Labels from "./Labels.svelte";
   import type { Library } from "./library.svelte";
   import { differences, partsOf, peopleOf } from "./lines";
-  import { type Link, saveLink } from "./notes";
+  import { type Link, saveLink, type Source } from "./notes";
   import PenNames from "./PenNames.svelte";
   import { findPrivate, type Found, keyOf, type Mine, readMine } from "./private";
   import {
@@ -46,6 +47,8 @@
     Sender,
     sourceOf,
     tidy,
+    beginsWith,
+    unreadIn,
   } from "./publish";
   import StoryView from "./StoryView.svelte";
   import { isAbove, whyNotPublished } from "./words";
@@ -81,8 +84,8 @@
       if (update) {
         before = await library.api.item(update);
         link = library.notes.links.find(({ item }) => item === update);
-        const source = link && find(link.source, owned.all);
-        if (source) choose(source);
+        const its = link && find(link.source, owned.all);
+        if (its) choose(its);
       }
       opened = true;
     } catch (error) {
@@ -96,7 +99,9 @@
 
   // What to publish
 
-  let own = $state.raw<Own>();
+  let source = $state.raw<Source>();
+  /** As it is now, also after it was changed elsewhere. */
+  const own = $derived(source && find(source, owned.all));
   let part = $state<Own["kind"]>("character");
   let query = $state("");
   const places = [
@@ -181,9 +186,11 @@
       // The rule for Edge counts the creator's own.
       themes = theirs.length ? theirs : [...entry.themes];
     }
-    own = next;
+    source = sourceOf(next);
   }
 
+  const unread = $derived(own ? unreadIn(own, owned.all, books) : []);
+  const begins = $derived(own !== undefined && beginsWith(own, owned.all));
   const attached = $derived(own ? booksOf(own, owned.all) : []);
   const makers = $derived(
     own
@@ -227,7 +234,7 @@
   $effect(() => {
     if (!own) return;
     // Everything that the readable copy is made from.
-    void [books.length, name, summary, tags, without.length, JSON.stringify(ages)];
+    void [owned.all, books.length, name, summary, tags, without.length, JSON.stringify(ages)];
     current = false;
     const run = ++runs;
     const wait = setTimeout(() => void untrack(() => make(run)), untrack(() => made) ? 350 : 0);
@@ -333,6 +340,7 @@
       level === "edge" && !themes.length && "Name at least one theme",
       young && "Give everyone an age of 18 or over",
       mature && !young && !adults && "Confirm that everyone is an adult",
+      unread.length > 0 && "Read over what the assistant wrote",
       undecided.length > 0 && "Decide about what was found",
       !sure && "Say that you have looked through it",
     ].filter((one) => typeof one === "string"),
@@ -534,7 +542,7 @@
       </Notice>
     {/if}
     {#if !(link && before)}
-      <div><Button small onclick={() => (own = undefined)}>Pick something else</Button></div>
+      <div><Button small onclick={() => (source = undefined)}>Pick something else</Button></div>
     {/if}
 
     <section aria-labelledby="front">
@@ -644,6 +652,7 @@
 
     <section aria-labelledby="private">
       <h2 id="private">Look at this first</h2>
+      <Drafted data={library.data} {unread} />
       {#if couldNotLook}
         <Notice look="warning">
           Your chats could not be searched, so look for private things yourself.
@@ -772,13 +781,17 @@
           />
         </div>
       {/each}
-      {#if made?.leftOut.length}
-        <Row
-          icon="lock"
-          title="Stays with you"
-          line={made.leftOut.length === 1 ? "1 section for no AI" : `${made.leftOut.length} sections for no AI`}
-        >
-          <p><Shown text={made.leftOut.join(", ")} /></p>
+      {#if made && (made.leftOut.length || begins)}
+        {const kept = $derived([
+          made.leftOut.length === 1 && "1 section for no AI",
+          made.leftOut.length > 1 && `${made.leftOut.length} sections for no AI`,
+          begins && "what characters begin with in the Ledger",
+        ])}
+        <Row icon="lock" title="Stays with you" line={kept.filter(Boolean).join(", ")}>
+          {#if made.leftOut.length}<p>Sections for no AI: <Shown text={made.leftOut.join(", ")} /></p>{/if}
+          {#if begins}
+            <p>What characters begin a new story with in the Ledger, and their outfits.</p>
+          {/if}
         </Row>
       {/if}
     </section>

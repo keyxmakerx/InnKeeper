@@ -8,7 +8,19 @@ import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { type LibraryApi, LibraryError } from "./api";
 import { withPictures } from "./copy";
-import { asPublish, booksOf, draft, frontOf, type Holdings, makersOf, type Ready, Sender, tidy } from "./publish";
+import {
+  asPublish,
+  beginsWith,
+  booksOf,
+  draft,
+  frontOf,
+  type Holdings,
+  makersOf,
+  type Ready,
+  Sender,
+  tidy,
+  unreadIn,
+} from "./publish";
 import { entry } from "./testing";
 
 beforeAll(() => {
@@ -162,6 +174,39 @@ test("someone else's hand in it is noticed", () => {
   const piece = { ...wren(), creator: "Ada Fen" };
   expect(makersOf({ kind: "character", content: piece }, holdings(), [])).toEqual(["Ada Fen"]);
   expect(makersOf({ kind: "character", content: wren() }, holdings(), [])).toEqual([]);
+});
+
+test("what nobody has read over is asked about, wherever it goes along", async () => {
+  const records = await storyRecords();
+  const story = records.find(({ collection }) => collection === "chat")!.content as Holdings["stories"][number];
+  const people = records.filter(({ collection }) => collection === "character").map((one) => one.content as Piece);
+  const book = records.find(({ collection }) => collection === "lorebook")!.content as Holdings["books"][number]["book"];
+  const mark = <T,>(one: T): T => ({ ...one, drafted_from_private: true });
+  const books = [{ book: mark(book), pieces: [mark(wren()), wren()] }];
+  const characters = people.map((one) => mark({ ...one, voice: one.voice && { ...one.voice, books: [book.id] } }));
+  const all = holdings({ characters, stories: [mark(story)], books });
+  const found = (...given: Parameters<typeof unreadIn>) =>
+    unreadIn(...given).map(({ collection, parent }) => [collection, parent]);
+
+  const cast = story.cast.map(() => ["character", null]);
+  expect(cast.length).toBeGreaterThan(0);
+  expect(found({ kind: "story", content: mark(story) }, all, [])).toEqual([["chat", null], ...cast]);
+  const its = [["lorebook", null], ["lore", book.id]];
+  expect(found({ kind: "story", content: story }, all, [book.id])).toEqual([...cast, ...its]);
+  expect(found({ kind: "lorebook", content: books[0]! }, all, [])).toEqual(its);
+  expect(found({ kind: "character", content: characters[0]! }, all, [])).toEqual([["character", null]]);
+  expect(found({ kind: "character", content: people[0]! }, all, [])).toEqual([]);
+});
+
+test("what a character begins with in the Ledger stays behind and is named", () => {
+  const plain = { ...wren(), picture: null };
+  const voice = plain.voice!;
+  const line = { line: "clothing" as const, now: "A red scarf", secret: true };
+  const piece = { ...plain, voice: { ...voice, ledger: { ...voice.ledger, lines: [line] } } };
+  const all = holdings({ characters: [piece] });
+  expect(beginsWith({ kind: "character", content: plain }, all)).toBe(false);
+  expect(beginsWith({ kind: "character", content: piece }, all)).toBe(true);
+  expect(JSON.stringify(draft({ kind: "character", content: piece }, all, [], {}))).not.toContain("red scarf");
 });
 
 test("themes get the spelling of the library", () => {

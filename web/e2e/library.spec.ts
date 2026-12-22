@@ -24,9 +24,9 @@ async function person(browser: Browser, options: Options = {}) {
 }
 
 /** The first example as a story of the person's own. */
-async function writeStory(page: Page) {
+async function writeStory(page: Page, how = "Write a story") {
   await page.goto("/#/");
-  await button(page, "Write a story").click();
+  await button(page, how).click();
   await expect(page).toHaveURL(/\/write$/);
 }
 
@@ -302,6 +302,33 @@ test("nobody runs into NSFW or Edge without turning it on", async ({ browser }) 
   await reader.page.keyboard.press("Enter");
   await dialog(reader.page).getByRole("button", { name: /^Show/ }).click();
   await expect(link(reader.page, name)).toHaveCount(0);
+});
+
+test("what the assistant wrote after reading private things is read over first", async ({ browser }) => {
+  const { page, problems } = await person(browser);
+  await writeStory(page, "Write a story with the assistant");
+  await pick(page, "Stories", "Snowed In at the Lantern");
+  await penName(page, `Ines ${own()}`);
+  const name = `Lantern ${own()}`;
+  await describe(page, name);
+  await lookedAt(page);
+  await page.getByRole("checkbox", { name: "I have looked through it" }).check();
+  const read = page.getByRole("button", { name: "I have read it, nothing private is in it" });
+  // Marta and the story itself. The lorebook only counts once it goes along.
+  await expect(read).toHaveCount(2);
+  await expect(button(page, "Publish")).toBeDisabled();
+  await expect(page.getByText("Still to do: Read over what the assistant wrote.")).toBeVisible();
+  await page.getByRole("switch", { name: /Greywether Pass/ }).check();
+  await expect(read).toHaveCount(3);
+  await expectAccessible(page);
+  for (const left of [2, 1, 0]) {
+    await read.first().click();
+    await expect(read).toHaveCount(left);
+  }
+  await publish(page);
+  await seeIt(page);
+  await expect(h1(page, name)).toBeVisible();
+  expect(problems).toEqual([]);
 });
 
 test("the names someone plays under are pointed out before anything is sent", async ({ browser }) => {

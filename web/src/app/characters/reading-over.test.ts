@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
 import type { Triggers } from "../../protocol/Triggers";
 import type { Data } from "../data";
 import type { Marked } from "./drafted";
@@ -76,10 +77,30 @@ const story = (): Partial<SavedRoleplay> => ({
   drafted_from_private: true,
 });
 
+const scene = (): Partial<Scene> => ({
+  id: "scene", name: next(), summary: next(), tags: [next()], creator: next(), sections: sections(),
+  openings: [next(), ""].map((text, at) => ({
+    id: `way ${at}`, title: next(), text, speaker: null, stage: [], stamp: stamp(),
+  })),
+  groups: [{ id: "group", name: next() }],
+  narrator: { style: "none", instructions: next() },
+  page: {
+    accent: "gray",
+    blocks: [
+      { heading: { text: next(), accent: null } },
+      "divider",
+      { text: { text: next(), accent: null } },
+      { picture: { picture: "picture", description: next() } },
+    ],
+  },
+  drafted_from_private: true,
+});
+
 test.each([
   ["character", piece],
   ["lorebook", book],
   ["chat", story],
+  ["scene", scene],
 ] as const)("every text of a %s shows before its mark can go", (collection, make) => {
   words = [];
   const one = { collection, parent: null, content: make() } as Marked;

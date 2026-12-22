@@ -19,19 +19,28 @@ export class Own {
     books: this.shelf.books.flatMap(({ id }) => this.shelf.whole(id) ?? []),
   }));
 
+  private readonly unsubscribe: () => void;
+
   constructor(private readonly data: Data) {
     this.shelf = new Shelf(data);
+    // The shelf looks after the rest itself.
+    this.unsubscribe = data.subscribe((changes) => {
+      if (this.opening || data.problem === "closed") return;
+      if (changes.some(({ collection }) => collection === "chat" || collection === "kind")) {
+        void this.read().catch(() => {});
+      }
+    });
+  }
+
+  private async read(): Promise<void> {
+    const [stories, kinds] = await Promise.all([storiesIn(this.data), this.data.list<Kind>("kind")]);
+    this.stories = stories;
+    this.kinds = kinds.flatMap((one) => (one.state === "open" ? [one.content] : []));
   }
 
   async open(): Promise<void> {
     try {
-      const [stories, kinds] = await Promise.all([
-        storiesIn(this.data),
-        this.data.list<Kind>("kind"),
-        this.shelf.open(),
-      ]);
-      this.stories = stories;
-      this.kinds = kinds.flatMap((one) => (one.state === "open" ? [one.content] : []));
+      await Promise.all([this.read(), this.shelf.open()]);
       this.opening = false;
     } catch (error) {
       // The store closed, and the shell takes the page away.
@@ -40,6 +49,7 @@ export class Own {
   }
 
   close(): void {
+    this.unsubscribe();
     this.shelf.close();
   }
 }
