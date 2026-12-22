@@ -34,7 +34,7 @@ pub async fn open(data_dir: &Path) -> Result<SqlitePool, sqlx::Error> {
 const EMPTY_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// Emptying holds up everyone who wants to write, so it gives up quickly when
-/// something else is reading.
+/// something else is using the database.
 const EMPTY_WAIT: Duration = Duration::from_millis(200);
 
 /// Empties the write-ahead file regularly, for as long as the server runs.
@@ -48,7 +48,7 @@ pub async fn keep_clean(db: SqlitePool) {
         match empty_write_ahead(&db).await {
             Ok(true) => {}
             Ok(false) => tracing::warn!(
-                "the write-ahead file was not emptied, because something is reading the database"
+                "the write-ahead file was not emptied, because something is using the database"
             ),
             Err(error) => {
                 let kind = error.as_database_error().map(|e| e.kind());

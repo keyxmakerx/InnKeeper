@@ -36,3 +36,12 @@ export {
   type Place,
   type WrappedCopy,
 } from "./vault";
+export {
+  openShare,
+  readShareLink,
+  type SealedShare,
+  sealShare,
+  shareFinder,
+  shareLink,
+  takeShareFromAddress,
+} from "./share";

@@ -25,6 +25,16 @@ export function onLock(listener: (vaults: Locked) => void): () => void {
   return () => listeners.delete(listener);
 }
 
+let opened: ((vault: string) => void) | undefined;
+
+/** For `device.ts`: hears about every vault that opens in this tab. */
+export function onOpen(listener: (vault: string) => void): void {
+  opened = listener;
+}
+
+/** Every open vault announces itself, so that none goes without an idle limit. */
+export const announceOpen = (vault: string): void => opened?.(vault);
+
 /** Rises with every lock, to notice one that came while something was opening. */
 export function lockCount(): number {
   listen();

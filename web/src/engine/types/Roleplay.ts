@@ -3,7 +3,9 @@ import type { DepthNote } from "./DepthNote";
 import type { Line } from "./Line";
 import type { Lorebook } from "./Lorebook";
 import type { Member } from "./Member";
+import type { Passage } from "./Passage";
 import type { Persona } from "./Persona";
+import type { Stamps } from "./Stamps";
 import type { Style } from "./Style";
 
 export type Roleplay = { style: Style, 
@@ -36,6 +38,12 @@ greeting?: number | null,
  */
 memories?: Array<string>, 
 /**
+ * Parts of old messages chosen for this turn, word for word. The oldest are
+ * left out if they do not fit. Any that the speaker may not know, or that
+ * the prompt holds anyway, is left out too.
+ */
+passages?: Array<Passage>, 
+/**
  * The user's own main instructions, in place of the built-in ones.
  */
 instructions?: string | null, 
@@ -46,7 +54,7 @@ closing?: string | null,
 /**
  * The author's note.
  */
-note?: DepthNote | null, 
+note?: DepthNote | null, stamps?: Stamps, 
 /**
  * Fixed for the life of the roleplay.
  */
@@ -54,4 +62,9 @@ chat_seed: number,
 /**
  * New for every turn and every regeneration.
  */
-turn_seed: number, };
+turn_seed: number, 
+/**
+ * For this turn: whether another reply may follow without the user. The
+ * model is then asked to say whose.
+ */
+more_to_come?: boolean, };

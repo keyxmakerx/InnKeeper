@@ -6,8 +6,9 @@ import type { TurnOrder } from "./TurnOrder";
  */
 export type Turns = { order: TurnOrder, 
 /**
- * The most who speak before the user's next turn, from 1 to 10. It holds
- * for every order, because the user pays for each reply.
+ * The most who speak before the user's next turn, from 1 to 10, because the
+ * user pays for each reply. `List` has as many as there are speakers, up to
+ * 30.
  */
 most: number, 
 /**
