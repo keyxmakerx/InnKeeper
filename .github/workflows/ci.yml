@@ -18,10 +18,11 @@ env:
 
 jobs:
   # A draft gets only the secret scan. The rest runs once it is marked ready, and
-  # is skipped if a pull request changes nothing but documents.
+  # is skipped if a pull request changes nothing but documents. If this job
+  # itself fails, everything runs.
   scope:
     name: What to check
-    if: github.event_name == 'push' || !github.event.pull_request.draft
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -41,7 +42,7 @@ jobs:
   rust:
     name: Rust
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -59,7 +60,7 @@ jobs:
   web:
     name: Web
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -91,7 +92,7 @@ jobs:
   dependencies:
     name: Dependency audit
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -124,7 +125,7 @@ jobs:
   docker:
     name: Docker image
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
