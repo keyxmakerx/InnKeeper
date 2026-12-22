@@ -5,6 +5,11 @@ import type { ProviderKind } from "../../protocol/ProviderKind";
  * encrypted `provider` record, and never goes to our server.
  */
 export interface OwnService {
+  /**
+   * A random id made here. Roleplays allow a service to read them by this id, so
+   * a changed address must come with a new one.
+   */
+  id: string;
   kind: ProviderKind;
   /** The part before `/chat/completions`, `/v1/messages` or `/models`. */
   base_url: string;
@@ -39,8 +44,7 @@ export const PRESETS: readonly Preset[] = [
 ].map(([name, kind, base_url, local]) => ({ name, kind, base_url, local }) as Preset);
 
 /**
- * What a roleplay's list calls the service at this address: scheme, host and
- * port. `null` if this is not a web address.
+ * Scheme, host and port of an address, or `null` if this is not a web address.
  */
 export function originOf(address: string): string | null {
   const url = URL.parse(address);

@@ -45,6 +45,7 @@ async function ask(page: Page, base_url: string): Promise<string> {
   await page.waitForFunction(() => "ai" in window);
   return page.evaluate(async (base_url) => {
     const own = {
+      id: "s1",
       kind: "openai_compatible",
       base_url,
       key: "sk-test",
@@ -54,7 +55,7 @@ async function ask(page: Page, base_url: string): Promise<string> {
     const chat = { messages: [{ role: "user", content: "Any rooms?" } as const], params: {} };
     let text = "";
     try {
-      for await (const event of window.ai.stream({ own }, chat, [new URL(base_url).origin])) {
+      for await (const event of window.ai.stream({ own }, chat, ["s1"])) {
         if (event.type === "delta") text += event.text;
       }
     } catch (error) {

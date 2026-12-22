@@ -111,12 +111,13 @@ from a short-lived cache in memory." More would not be true:
 ## Who may read a roleplay
 
 Every roleplay lists the services allowed to read it, and the app's one sending
-function refuses all others. A user's own service is named by the origin of its
-address. A global one is named by `OfferedModel.reader`, which changes when the
-admin points the service at another computer, so the user is asked again. The
-server compares it once more before it sends anything.
+function refuses all others. The list holds random ids only, never an address. A
+user's own service gets a new id whenever its address changes. A global one is
+named by `OfferedModel.reader`, which changes when the admin points the service at
+another computer. Either way the user is asked again. For a global one the server
+compares it once more before it sends anything.
 
-The path is not part of the origin. If a gateway picks the company by its path,
+The path of a global address does not change its reader. If a gateway picks the company by its path,
 the admin should enter each path as a service of its own, and the admin screen
 should say so.
 

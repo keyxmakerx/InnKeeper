@@ -9,8 +9,7 @@ import type { Setting } from "../../protocol/Setting";
 import { core } from "./core";
 import { streamGlobal } from "./global";
 import { ownAccepts, streamOwn } from "./own";
-import { AiError } from "./problem";
-import { type OwnService, originOf } from "./service";
+import type { OwnService } from "./service";
 import type { Chat, Readers, ReplyEvent } from "./stream";
 
 export { listGlobalModels } from "./global";
@@ -50,8 +49,5 @@ export async function accepts(target: Target): Promise<Accepts> {
 
 /** What to add to a roleplay's list once the user agrees. */
 export function readerOf(target: Target): string {
-  if ("global" in target) return target.global.reader;
-  const origin = originOf(target.own.base_url);
-  if (origin === null) throw new AiError("bad_address");
-  return origin;
+  return "global" in target ? target.global.reader : target.own.id;
 }

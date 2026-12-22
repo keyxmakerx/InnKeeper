@@ -59,6 +59,7 @@ async function serveApi(answer: RequestListener): Promise<void> {
 }
 
 const own = (base_url: string, kind: ProviderKind = "openai_compatible"): OwnService => ({
+  id: "s1",
   kind,
   base_url,
   key: "sk-test",
@@ -193,9 +194,9 @@ test("sends nothing to a service that may not read the roleplay", async () => {
     response.end();
   });
   const mine = { own: own("http://localhost:11434/v1") };
-  expect(readerOf(mine)).toBe("http://localhost:11434");
+  expect(readerOf(mine)).toBe("s1");
   for (const target of [mine, { global: offered }]) {
-    for (const readers of [[], ["http://localhost:1234", "https://localhost:11434", "r2"]]) {
+    for (const readers of [[], ["s2", "http://localhost:11434", "r2"]]) {
       expect(await problem(collect(stream(target, chat, readers)))).toEqual(["not_agreed", null]);
     }
   }

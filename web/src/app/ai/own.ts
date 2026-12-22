@@ -25,6 +25,7 @@ export async function* streamOwn(
   readers: Readers,
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
+  if (!readers.includes(service.id)) throw new AiError("not_agreed");
   const { chatCall, StreamReader } = await core();
   const json = JSON.stringify(service);
   const request = chatCall(json, JSON.stringify(chat));
@@ -32,7 +33,7 @@ export async function* streamOwn(
   const silence = limitSilence(signal);
   try {
     silence.allow(reader.patience());
-    const response = await call(request, readers, silence.signal);
+    const response = await call(request, silence.signal);
     silence.allow(reader.patience());
     for await (const piece of pieces(response, silence.signal)) {
       // Whoever reads the events may take their time.
@@ -70,7 +71,7 @@ export async function listOwnModels(
 ): Promise<ModelInfo[]> {
   const { modelsCall, readModels } = await core();
   const json = JSON.stringify(service);
-  const response = await call(modelsCall(json), null, signal);
+  const response = await call(modelsCall(json), signal);
   const models = readModels(json, await response.bytes());
   if (models === undefined) throw new AiError("service_failed");
   return JSON.parse(models) as ModelInfo[];
@@ -80,16 +81,10 @@ export async function ownAccepts(service: OwnService): Promise<Accepts> {
   return JSON.parse((await core()).serviceAccepts(JSON.stringify(service))) as Accepts;
 }
 
-/** `readers` is `null` for a call that carries nothing the user wrote. */
-async function call(
-  json: string,
-  readers: Readers | null,
-  signal?: AbortSignal,
-): Promise<Response> {
+async function call(json: string, signal?: AbortSignal): Promise<Response> {
   const { method, url, headers, body } = JSON.parse(json) as Call;
   const origin = originOf(url);
   if (origin === null) throw new AiError("bad_address");
-  if (readers && !readers.includes(origin)) throw new AiError("not_agreed");
   const local = isLocal(url);
   const options: RequestInit & { targetAddressSpace?: "loopback" } = {
     method,
