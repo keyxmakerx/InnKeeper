@@ -13,6 +13,8 @@
     describe?: (signal: AbortSignal) => Promise<string>;
     /** Whose names a picture service should not learn by accident. */
     people: readonly Piece[];
+    /** What the AI that describes it reads, if that is more than what everyone may read. */
+    reads?: string;
     /** Asks what a picture of the user's own shows, for people who cannot see it. */
     asksWhatItShows?: boolean;
   }
@@ -257,7 +259,7 @@
                 <Button small onclick={() => ((text = before!), (before = undefined))}>Put my words back</Button>
               {/if}
             {/if}
-            <p class="mut">An AI that writes does this, from what everyone may read. {@render writes?.()}</p>
+            <p class="mut">An AI that writes does this{subject.reads ? `. It reads ${subject.reads}` : ", from what everyone may read"}. {@render writes?.()}</p>
           </div>
         {/if}
         <Select

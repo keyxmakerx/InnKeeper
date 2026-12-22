@@ -330,7 +330,9 @@ export class Story {
     }
   }
 
-  /** Saves an outfit with somebody. It is theirs in every story. */
+  /** Saves an outfit with somebody. It is theirs in every story. Outfits never leave
+   * with a character, so a story drafted from a private one does not mark them. If
+   * they ever do, `drafted_from_private` has to come along. */
   async saveOutfit(whose: string, outfit: Outfit): Promise<boolean> {
     try {
       await this.inTurn(async () => {

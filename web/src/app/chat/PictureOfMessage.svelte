@@ -38,6 +38,7 @@
     shape: "wide",
     describe:
       describes && ((signal) => describeMoment(playing.story, message.id, describes, stream, signal)),
+    reads: "the newest messages, what people wear and what everyone may read about them",
     people: everybodyIn(story),
     asksWhatItShows: true,
   });

@@ -643,6 +643,7 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   await expect(newest(page)).toContainText("Shut that door.");
   await quiet(page);
   await button(page, "Picture of this moment").click();
+  await expect(page.getByText("It reads the newest messages, what people wear")).toBeVisible();
   await button(page, "Describe it for me").click();
   await expect(page.getByLabel("What Lamp under the stairs is told")).toHaveValue(/A low room by lamp light/);
   await expectAccessible(page);
