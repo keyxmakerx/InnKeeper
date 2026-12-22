@@ -7,6 +7,7 @@ import type { Tuning } from "../../protocol/Tuning";
 import type { Data } from "../data";
 import { listGlobalModels } from "./global";
 import type { Target } from "./index";
+import { Kept } from "./kept.svelte";
 import type { ModelInfo } from "./own";
 import { AiError, type Problem } from "./problem";
 import type { OwnService } from "./service";
@@ -161,6 +162,12 @@ export class Models {
     return [...own, ...offered];
   }
 
+  private keeping: Kept | undefined;
+  /** Settings under a name. Read once somebody looks at how a model writes. */
+  get kept(): Kept {
+    return (this.keeping ??= new Kept(this.records));
+  }
+
   /** Ends when what is saved and what the admin offers has been read, or could not be. */
   async settled(): Promise<void> {
     await this.offer;
@@ -168,6 +175,7 @@ export class Models {
   }
 
   close(): void {
+    this.keeping?.close();
     this.unsubscribe();
   }
 

@@ -86,6 +86,16 @@ export function usualFor(table: readonly Setting[], usual: Usual): Record<string
 export const toValues = (tuning: Tuning | null): Values =>
   Object.fromEntries(Object.entries(tuning ?? {}).filter(([, value]) => value !== null)) as Values;
 
+/** Settings that were made for another model, within what this one can reach. */
+export const fitting = (rows: readonly SettingRow[], tuning: Tuning): Tuning => {
+  const fit = ([key, value]: [string, SettingValue]): [string, SettingValue] => {
+    const row = rows.find(({ id }) => id === key);
+    const isNumber = row?.type === "number" && typeof value === "number";
+    return [key, isNumber ? Math.min(row.max, Math.max(row.min, value)) : value];
+  };
+  return Object.fromEntries(Object.entries(toValues(tuning)).map(fit));
+};
+
 /** Leaves out what is as usual. `checkSettings` says whether the rest may be saved. */
 export const toTuning = (values: Values): Tuning =>
   Object.fromEntries(Object.entries(values).filter(([, value]) => value.toString() !== ""));

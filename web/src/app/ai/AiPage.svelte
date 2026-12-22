@@ -103,6 +103,7 @@
             }}
             onremove={() => models.remove(service.id)}
             tuning={(model) => models.tuningOf({ service: { own: service.id }, model })}
+            kept={models.kept}
             ontune={(model, tuning) => models.tune({ service: { own: service.id }, model }, tuning)}
           />
         {/each}
@@ -188,6 +189,7 @@
                         context={model.context_tokens}
                         tuning={models.tuningOf(ref)}
                         onchange={(tuning) => models.tune(ref, tuning)}
+                        kept={models.kept}
                       />
                     </div>
                   {/if}

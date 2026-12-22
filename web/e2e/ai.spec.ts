@@ -211,6 +211,31 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await expect(temperature).toHaveValue("1");
     await tune.click();
 
+    // What is set can be kept under a name, and used for another model.
+    await tune.click();
+    await temperature.press("ArrowLeft");
+    await service.getByRole("button", { name: "Keep these settings" }).click();
+    await service.getByLabel("Keep these settings as").fill("Slow burn");
+    await expectAccessible(page);
+    await service.getByRole("button", { name: "Keep", exact: true }).click();
+    const kept = service.getByRole("combobox", { name: "Kept settings" });
+    await expect(kept.locator("option:checked")).toHaveText("Slow burn");
+    await tune.click();
+    const other = service.getByRole("button", { name: "How it writes: large" });
+    await other.click();
+    await expect(temperature).toHaveValue("1");
+    await kept.selectOption("Slow burn");
+    await expect(temperature).toHaveValue("0.95");
+    if (process.env.PICTURES) {
+      await kept.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/kept-${size}.png` });
+    }
+    await service.getByRole("button", { name: "Delete “Slow burn”" }).click();
+    await expect(kept).toHaveCount(0);
+    // It was a copy, so the model writes on as it did.
+    await expect(temperature).toHaveValue("0.95");
+    await other.click();
+
     // One that only directs scenes writes nothing, so it is no default.
     await service.getByLabel("What large does").selectOption("Only directs scenes");
     await expect(picker.locator("option")).toHaveText(["small, Ollama"]);
