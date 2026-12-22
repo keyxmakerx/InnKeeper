@@ -3,7 +3,12 @@
 pub mod leaks;
 pub mod routes;
 
-use std::{collections::BTreeMap, fs};
+use std::{
+    collections::BTreeMap,
+    fs,
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use axum::{
     Router,
@@ -15,7 +20,7 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
 use innkeeper_server::{
     AppState,
-    auth::{Auth, invites},
+    auth::{Auth, admin, invites},
     config::Config,
     db, routers,
     secret::ServerSecret,
@@ -35,6 +40,7 @@ pub const USER_STORAGE: u64 = 20 << 20;
 pub struct Inn {
     pub app: Router,
     pub admin: Option<Router>,
+    pub state: AppState,
     pub db: SqlitePool,
     pub dir: TempDir,
 }
@@ -92,10 +98,11 @@ pub async fn inn(separate_admin: bool) -> Inn {
         user_storage: config.user_storage,
     };
     let db = state.db.clone();
-    let routers = routers(&config, state);
+    let routers = routers(&config, state.clone());
     Inn {
         app: routers.app,
         admin: routers.admin,
+        state,
         db,
         dir,
     }
@@ -127,6 +134,7 @@ pub fn sign_up_body(invite: &str, email: &str) -> Value {
 #[derive(Clone)]
 pub struct Browser {
     router: Router,
+    origin: &'static str,
     pub cookies: BTreeMap<String, String>,
     pub last_headers: HeaderMap,
 }
@@ -135,8 +143,18 @@ impl Browser {
     pub fn new(inn: &Inn) -> Self {
         Self {
             router: inn.app.clone(),
+            origin: ORIGIN,
             cookies: BTreeMap::new(),
             last_headers: HeaderMap::new(),
+        }
+    }
+
+    /// A browser on the admin page, with no cookies of its own yet.
+    pub fn admin(inn: &Inn) -> Self {
+        Self {
+            router: inn.admin.as_ref().unwrap_or(&inn.app).clone(),
+            origin: ADMIN_ORIGIN,
+            ..Self::new(inn)
         }
     }
 
@@ -165,7 +183,7 @@ impl Browser {
         let request = Request::builder()
             .method(method)
             .uri(path)
-            .header(header::ORIGIN, ORIGIN)
+            .header(header::ORIGIN, self.origin)
             .header(header::COOKIE, self.cookies())
             .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
             .unwrap();
@@ -187,4 +205,38 @@ impl Browser {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
     }
+}
+
+pub const ADMIN_PASSWORD: &str = "a lantern in the window";
+
+/// The code an authenticator app shows for a base32 secret, `later` seconds
+/// after the first code asked for with that secret. Going by the first code and
+/// not by the clock keeps "used" and "next" apart when a 30 second step passes
+/// in the middle of a test. The server's leeway covers that step.
+pub fn totp(secret: &str, later: u64) -> String {
+    static FIRST: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let mut first = FIRST.lock().unwrap();
+    let first = *first.entry(secret.into()).or_insert(now.as_secs());
+    totp_rs::Builder::new()
+        .with_secret(totp_rs::Secret::try_from_base32(secret).unwrap())
+        .build()
+        .unwrap()
+        .generate(first + later)
+        .to_string()
+}
+
+/// Makes an admin the way the first start does. Returns the status and the
+/// authenticator secret.
+pub async fn set_up_admin(inn: &Inn, desk: &mut Browser, email: &str) -> (u16, String) {
+    let code = admin::new_setup_code(&inn.state).await.unwrap();
+    let start = json!({ "code": code.expose() });
+    let (_, start) = desk.post("/admin/api/auth/setup/start", start).await;
+    let secret = start["secret"].as_str().unwrap().to_owned();
+    let body = json!({
+        "code": code.expose(), "email": email, "password": ADMIN_PASSWORD,
+        "totp": totp(&secret, 0),
+    });
+    let (status, _) = desk.post("/admin/api/auth/setup/finish", body).await;
+    (status, secret)
 }

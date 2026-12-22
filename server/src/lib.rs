@@ -9,6 +9,7 @@ pub mod files;
 pub mod input;
 pub mod logging;
 pub mod records;
+pub mod seal;
 pub mod secret;
 pub mod security;
 
@@ -70,7 +71,7 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
     );
     let admin = finish(
         Router::new()
-            .nest("/admin/api", admin::api())
+            .nest("/admin/api", admin::api(&state))
             .merge(pages(&config.web_dir.join("admin"), "/admin")),
         &config.admin_origin,
         ADMIN_POLICY,
