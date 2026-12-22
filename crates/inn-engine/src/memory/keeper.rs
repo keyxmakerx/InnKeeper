@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::answer::{AnswerError, Outcome};
 use super::book::{Book, Fact, Kind, Knowers, MessageRef, Record, Touched, Wording};
 use super::choose::{Chosen, Moment, Viewer};
+use super::question::Question;
 use super::recall::newest;
 use super::request::{Limits, Message, Pending, PieceRef, Request, told_apart};
 use super::view::{Branch, Settings, Version, View};
@@ -236,6 +237,8 @@ pub struct Keeper {
     /// Requests that wait for an answer. They stay in here, because they name
     /// times and places from the story.
     waiting: Vec<Pending>,
+    /// For the next round.
+    questions: Vec<Question>,
 }
 
 private_debug!(
@@ -308,7 +311,13 @@ impl Keeper {
         self.look(|view| view.due(settings, left_out, |at| self.chat[at].cue()))
     }
 
-    /// See [`View::ask`]. `due` is what [`Keeper::due`] gave. One request about
+    /// What to ask along with the next round, the most important first, in place of what
+    /// waited before. Each is asked once, and never causes a request.
+    pub fn set_questions(&mut self, questions: Vec<Question>) {
+        self.questions = questions;
+    }
+
+    /// See [`View::ask_along`]. `due` is what [`Keeper::due`] gave. One request about
     /// messages waits at a time, and one that condenses.
     pub fn ask(
         &mut self,
@@ -319,8 +328,13 @@ impl Keeper {
         tries: usize,
     ) -> Option<Asked> {
         let messages = self.chat.get(due)?;
-        let asked = self.look(|view| view.ask(run, messages, pieces, room(tokens), tries));
-        self.wait_for(asked?)
+        let asked = self.look(|view| {
+            let room = room(tokens);
+            view.ask_along(run, messages, pieces, room, tries, &self.questions)
+        });
+        let asked = asked?;
+        self.questions.retain(|one| !asked.1.has_asked(&one.id));
+        self.wait_for(asked)
     }
 
     /// Asks for one summary in place of the oldest ones, if there are enough:

@@ -10,6 +10,7 @@ use ts_rs::TS;
 
 use super::book::{Kind, Knowers, MessageRef, Wording};
 use super::choose::{Moment, told_text};
+use super::question::{self, Question};
 use super::recall::terms;
 use super::text::{one_line, without_asides};
 use super::view::{Cue, View};
@@ -244,6 +245,9 @@ pub struct Pending {
     /// How many of those come before these messages.
     pub(super) earlier: usize,
     pub(super) condense: Option<Condense>,
+    /// The questions that rode along, q1 first.
+    #[serde(default)]
+    pub(super) asked: Vec<Question>,
     pub(super) last_try: bool,
 }
 
@@ -294,6 +298,11 @@ impl Pending {
 
     pub fn is_empty(&self) -> bool {
         self.messages.is_empty()
+    }
+
+    /// Whether this question went along.
+    pub fn has_asked(&self, question: &str) -> bool {
+        self.asked.iter().any(|asked| asked.id == question)
     }
 
     /// Whether [`MAX_TRIES`] is reached with this one.
@@ -376,6 +385,22 @@ impl View<'_> {
         limits: Limits,
         tries: usize,
     ) -> Option<(Request, Pending)> {
+        self.ask_along(run, messages, pieces, limits, tries, &[])
+    }
+
+    /// The same with small questions that ride along. Those that do not fit, or that
+    /// somebody present may not hear, are left out: see [`Pending::has_asked`]. After an
+    /// unusable answer none are asked, in case they were the reason.
+    pub fn ask_along(
+        &self,
+        run: String,
+        messages: &[Message],
+        pieces: &[PieceRef],
+        limits: Limits,
+        tries: usize,
+        questions: &[Question],
+    ) -> Option<(Request, Pending)> {
+        let questions = if tries == 0 { questions } else { &[] };
         let refs: Vec<MessageRef> = messages.iter().map(|m| m.at.clone()).collect();
         if refs.is_empty() || !self.branch.holds(&refs) || tries >= MAX_TRIES {
             return None;
@@ -497,6 +522,12 @@ impl View<'_> {
             history_from: None,
         };
         let mut left = room.saturating_sub(used + count(&people));
+        // Set apart, or a long list of memories would leave no room for any question.
+        let for_questions = match questions {
+            [] => 0,
+            _ => left / 10,
+        };
+        left -= for_questions;
         let mut known = String::new();
         let mut listed = Vec::new();
         let facts = self.rank(&moment, |memory| {
@@ -533,8 +564,10 @@ impl View<'_> {
             }
             left -= cost;
             let _ = writeln!(known, "{line}");
-            listed.push(memory.id.to_owned());
+            listed.push((memory.id.to_owned(), wording.known_by.clone()));
         }
+        let room = left + for_questions;
+        let (questions, asked) = question::block(questions, &listed, &present, room, count);
         if known.is_empty() {
             known.push_str("None yet.\n");
         }
@@ -542,7 +575,7 @@ impl View<'_> {
         let request = Request {
             system: TASK.to_owned(),
             user: format!(
-                "{people}\n\n# Known memories\n{known}\n# New messages\n{story}\n\
+                "{people}\n\n# Known memories\n{known}\n# New messages\n{story}\n{questions}\
                  Now answer with the JSON object."
             ),
             send: !story.is_empty(),
@@ -559,7 +592,7 @@ impl View<'_> {
                 .collect(),
             stamps,
             said,
-            listed,
+            listed: listed.into_iter().map(|(id, _)| id).collect(),
             runs: self
                 .runs
                 .iter()
@@ -567,6 +600,7 @@ impl View<'_> {
                 .collect(),
             earlier: self.runs_before(&refs[0]),
             condense: None,
+            asked,
             last_try: tries + 1 == MAX_TRIES,
         };
         Some((request, pending))
@@ -644,6 +678,7 @@ impl View<'_> {
             runs: Vec::new(),
             earlier: 0,
             condense: Some(condense),
+            asked: Vec::new(),
             last_try: false,
         };
         Some((request, pending))

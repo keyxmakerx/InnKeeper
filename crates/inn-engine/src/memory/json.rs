@@ -82,14 +82,15 @@ impl Parser<'_> {
                 _ if map.is_empty() => return None,
                 _ => return Some(partial(Value::Object(map))),
             }
-            let member = self.string(true).and_then(|key| {
-                if self.peek()? != ':' {
-                    return None;
+            let Some(key) = self.string(true).filter(|_| self.peek() == Some(':')) else {
+                return Some(partial(Value::Object(map)));
+            };
+            self.at += 1;
+            let Some(found) = self.value(depth + 1) else {
+                // Whoever reads it can tell how far the answer came.
+                if depth == 0 {
+                    map.insert(key, Value::Null);
                 }
-                self.at += 1;
-                Some((key, self.value(depth + 1)?))
-            });
-            let Some((key, found)) = member else {
                 return Some(partial(Value::Object(map)));
             };
             map.insert(key, found.value);

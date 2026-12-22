@@ -12,6 +12,7 @@ use ts_rs::TS;
 
 use super::book::{Book, Change, Kind, Knowers, MessageRef, Run, Touched, Wording};
 use super::json;
+use super::question::{self, Answered, Subject};
 use super::recall::terms;
 use super::request::{Condense, Pending, PieceRef, ends, fingerprint, told_apart};
 use super::text::{is_unspaced, one_line, short_name, title_key, words};
@@ -85,11 +86,15 @@ pub struct Outcome {
     /// Characters the AI says know something, although they were not there. They
     /// are not told. The user can change that with [`Book::tell`].
     pub claimed: usize,
+    /// To the questions that rode along, as far as it says something about them.
+    pub answers: Vec<Answered>,
 }
 
 struct Answer {
     scenes: Vec<Map<String, Value>>,
     memories: Vec<Map<String, Value>>,
+    /// To the questions, if it came as far as that.
+    answers: Option<Value>,
     complete: bool,
 }
 
@@ -169,7 +174,9 @@ impl Book {
                 outcome.added += 1;
             }
             if !pending.last_try {
-                if !answer.complete {
+                // The questions come last, so the memories before them are whole.
+                let has_all = !pending.asked.is_empty() && answer.answers.is_some();
+                if !answer.complete && !has_all {
                     return Err(AnswerError::CutShort);
                 }
                 if run.changes.is_empty() {
@@ -215,6 +222,9 @@ impl Book {
             }
             let claims = run.changes.iter().chain(&run.held);
             outcome.claimed = claims.map(|change| change.claimed.len()).sum();
+            if let Some(answers) = &answer.answers {
+                outcome.answers = pending.read_answers(answers, &run);
+            }
         }
         self.runs.push(run);
         Ok(outcome)
@@ -386,6 +396,25 @@ impl Pending {
         (!places.is_empty()).then_some(places)
     }
 
+    fn read_answers(&self, answers: &Value, run: &Run) -> Vec<Answered> {
+        let cited = |value: &Value| {
+            let places = self.cited(Some(value)).unwrap_or_default().into_iter();
+            let ids = places.filter_map(|at| Some(self.messages.get(at)?.id.clone()));
+            ids.collect()
+        };
+        let mut read = question::read(&self.asked, answers, cited);
+        // What it said of two memories no longer holds if it changed one of them too.
+        let changed = |id: &String| run.changes.iter().any(|change| change.memory == *id);
+        read.retain(|answered| {
+            !self.asked.iter().any(|asked| {
+                asked.id == answered.id
+                    && matches!(&asked.about, Subject::SameMemory(one, other)
+                        if changed(one) || changed(other))
+            })
+        });
+        read
+    }
+
     fn all_sent(&self) -> Vec<usize> {
         let places = 0..self.present.len();
         places.filter(|at| self.is_sent(*at)).collect()
@@ -485,7 +514,8 @@ impl Pending {
     }
 
     /// Words that everyone in these messages knows: the names of pieces, and the
-    /// memories the AI was shown, which all of them know. Not the other names,
+    /// memories and questions the AI was shown, which all of them may know. Not the other
+    /// names,
     /// because who somebody really is can be the secret.
     fn common_ground(
         &self,
@@ -495,7 +525,11 @@ impl Pending {
         let names = pieces.iter().map(|piece| piece.name.as_str());
         let listed = self.listed.iter().filter_map(|id| known.get(id.as_str()));
         let listed = listed.flat_map(|(_, wording)| [wording.title.as_str(), &wording.text]);
-        terms(names.chain(listed))
+        let questions = self.asked.iter().filter_map(|asked| match &asked.about {
+            Subject::Other { text, .. } => Some(text.as_str()),
+            Subject::SameMemory(..) => None,
+        });
+        terms(names.chain(listed).chain(questions))
     }
 
     /// The words of a text that are in none of its own messages but in others of
@@ -896,12 +930,14 @@ fn parse(answer: &str) -> Option<Answer> {
             let mut answer = Answer {
                 scenes: Vec::new(),
                 memories: Vec::new(),
+                answers: None,
                 complete,
             };
             match unwrap(found.value) {
                 Value::Object(mut root) => {
                     answer.scenes = scenes(root.remove("scenes").or(root.remove("summary")));
                     answer.memories = objects(root.remove("memories"));
+                    answer.answers = root.remove("answers");
                 }
                 // Only the inner list.
                 list => {

@@ -2843,3 +2843,99 @@ fn what_two_memories_say_word_for_word_is_told_once() {
     let newer = [fact("Crossing", &more), fact("Ring", long), other];
     assert_eq!(count(newer, &nothing), 3);
 }
+
+#[test]
+fn small_questions_ride_along_with_a_round() {
+    use super::{Question, Subject};
+    let chat = talk("a", 30);
+    let mut book = Book::default();
+    let facts = [
+        fact("Ring", "Mara lost her silver ring."),
+        fact("Jewel", "The silver ring of Mara is gone."),
+        fact("Debt", "Mara owes Teo."),
+    ];
+    read(&mut book, "r0", &chat[..10], 0, &answer(facts.to_vec()));
+    drop(book.set_knows("r0-4", None, "teo", false));
+    let same = |id: &str, one: &str, other: &str| Question {
+        id: id.into(),
+        about: Subject::SameMemory(one.into(), other.into()),
+    };
+    let other = |id: &str, known_by| Question {
+        id: id.into(),
+        about: Subject::Other {
+            text: "The bridge is made of oak.\nIs that still true?".into(),
+            known_by,
+        },
+    };
+    let questions = [
+        same("gone", "r0-2", "r9-9"),
+        same("readers", "r0-2", "r0-4"),
+        other("secret", Knowers::Only(vec!["mara".into()])),
+        same("rings", "r0-2", "r0-3"),
+        other("bridge", Knowers::Everyone),
+    ];
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let ask = |book: &Book, tries, questions: &[Question]| {
+        let view = book.view(&branch);
+        let run = "r1".to_owned();
+        let asked = view.ask_along(run, &chat[10..20], &cast(), PLENTY, tries, questions);
+        asked.unwrap()
+    };
+
+    // Without any, and after an answer that was of no use, the request is as it was.
+    let plain = ask(&book, 0, &[]).0;
+    assert!(!plain.user.contains("# Questions"));
+    assert!(ask(&book, 1, &questions).1.asked.is_empty());
+    assert!(ask(&book, 0, &questions[..3]).0 == plain);
+
+    let (request, pending) = ask(&book, 0, &questions);
+    let (_, block) = request.user.split_once("# Questions").unwrap();
+    assert!(block.contains("\nq2: The bridge is made of oak. Is that still true?\n"));
+    assert!(!block.contains("q3") && request.system == plain.system);
+    assert!(pending.has_asked("rings") && !pending.has_asked("readers"));
+
+    let scenes = r#"{"scenes": [{"from": 1, "to": 10, "text": "They talked."}], "memories": ["#;
+    let read = |rest: &str| {
+        let mut book = book.clone();
+        let mut n = 0;
+        let new_id = || {
+            n += 1;
+            format!("r1-{n}")
+        };
+        book.read_answer(&pending, &format!("{scenes}{rest}"), &cast(), new_id)
+    };
+    let of = |rest: &str| {
+        let answers = read(rest).unwrap().answers.into_iter();
+        let answers = answers.map(|one| (one.id, one.text, one.messages.len()));
+        answers.collect::<Vec<_>>()
+    };
+    let rings = |text: &str| ("rings".to_owned(), text.to_owned(), 0);
+    let burned = r#"{"text": "It burned.", "messages": [2, 3]}"#;
+    let all = format!(r#"], "answers": {{"q1": "Yes, both.", "q2": {burned}}}}}"#);
+    let bridge = ("bridge".to_owned(), "It burned.".to_owned(), 2);
+    assert_eq!(of(&all), [rings("yes"), bridge]);
+    assert_eq!(
+        of(r#"], "answers": {"q1": "not sure", "q7": "yes"}}"#),
+        [rings("no")]
+    );
+    assert_eq!(of(r#"], "answers": ["yes"]}"#), [rings("yes")]);
+    assert_eq!(of("]}"), []);
+    // It changed one of the two in the same answer.
+    let changed = r#"{"ref": "REF", "title": "Ring", "text": "Teo found the silver ring."}"#;
+    let listed = pending.listed.iter().position(|id| id == "r0-2").unwrap();
+    let changed = changed.replace("REF", &format!("m{}", listed + 1));
+    assert_eq!(
+        of(&format!(r#"{changed}], "answers": {{"q1": "yes"}}}}"#)),
+        []
+    );
+
+    // Cut off in the questions, nothing that matters is lost. Before them, it is.
+    assert_eq!(
+        of(r#"], "answers": {"q1": "no", "q2": "It bu"#),
+        [rings("no")]
+    );
+    assert_eq!(of(r#"], "answers": {"q1"#), []);
+    let cut = read(r#"{"title": "Ring", "te"#);
+    assert_eq!(cut.unwrap_err(), AnswerError::CutShort);
+}
