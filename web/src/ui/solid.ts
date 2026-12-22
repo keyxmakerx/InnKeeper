@@ -427,7 +427,6 @@ const small = 0.003;
 export type Batch = { mesh: Float32Array<ArrayBuffer>; copies: Float32Array<ArrayBuffer>; count: number };
 /** Equal things once, with a list of where they stand: x, y, how large, turned by, and how much of a draft. */
 export function batches({ scenery, rich = false, proposed = {}, theme = themes.plain }: World, dark: boolean): Batch[] {
-  const all: Readonly<Record<string, string>> = dark ? theme.night : theme.day;
   const groups = new Map<readonly Part[], Map<string, number[]>>();
   for (const one of scenery) {
     const { kind, x, y, id, size = 1, turn, colour = "", made } = one;
@@ -445,7 +444,7 @@ export function batches({ scenery, rich = false, proposed = {}, theme = themes.p
     const [role, colour] = word.split(" ") as [string, string];
     const tint = (name: string): Rgb => {
       const shown = name === role && colour ? colour : name;
-      return hex((shown.startsWith("#") || all[shown] ? paintIn(theme, dark, { colour: shown }) : all["wall"]!).slice(1));
+      return hex(paintIn(theme, dark, { colour: colourOf(shown) ? shown : "wall" }).slice(1));
     };
     const out: number[] = [];
     for (const { corners, colour: name } of sides(solids, rich)) {

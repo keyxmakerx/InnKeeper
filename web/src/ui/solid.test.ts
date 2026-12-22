@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { inside, type Room } from "./map";
-import { type Camera, cover, ears, shape, toGround, toScreen, under } from "./solid";
+import { inside, type Made, type Room, type Scenery } from "./map";
+import { batches, type Camera, cover, ears, shape, toGround, toScreen, under } from "./solid";
 
 const camera: Camera = { middle: { x: 2, y: -1 }, scale: 120, turn: 0.7, width: 411, height: 620 };
 
@@ -64,4 +64,15 @@ test("land and things apart are the same as both together", () => {
   };
   const all = shape(world, false);
   expect([...shape(world, false, "land"), ...shape(world, false, "things")]).toEqual([...all]);
+});
+
+test("a colour that nobody knows is the one of a wall", () => {
+  const drawn = (colour: string) => {
+    const made: Made = { solids: [{ solid: "block", at: [0, 0, 0], size: [100, 100, 100], turn: [0, 0, 0], colour, main: true }] };
+    const scenery: Scenery[] = [{ id: "own", kind: "well", x: 1, y: 1, made }];
+    return batches({ places: [], ways: [], scenery }, true).map(({ mesh }) => [...mesh]);
+  };
+  expect(drawn("wall")).toHaveLength(1);
+  for (const colour of ["constructor", "#ff", "plaid"]) expect(drawn(colour)).toEqual(drawn("wall"));
+  expect(drawn("#8a5cd1")).not.toEqual(drawn("wall"));
 });
