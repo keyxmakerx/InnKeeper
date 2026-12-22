@@ -57,7 +57,7 @@
 </script>
 
 <!-- Painted scenes that move and take turns. Always dark, because words stand on the picture. -->
-<div class="show">
+<div class="show darkroom">
   <img src={scene.src} alt="" style:object-position="{scene.focus * 100}% 50%" />
   <canvas bind:this={canvas} class={{ ready: show }} aria-hidden="true"></canvas>
   <div class="shade">
@@ -95,7 +95,6 @@
     overflow: hidden;
     background: #160b10;
     color: var(--onwine);
-    color-scheme: dark;
   }
   .show > img,
   canvas {

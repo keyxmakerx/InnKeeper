@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -16,8 +17,32 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A draft gets only the secret scan. The rest runs once it is marked ready, and
+  # is skipped if a pull request changes nothing but documents. If this job
+  # itself fails, everything runs.
+  scope:
+    name: What to check
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - id: changes
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+            if ! grep -qvE '^(docs/.*|[^/]*\.md)$' <<< "$files"; then code=false; fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   rust:
     name: Rust
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -34,6 +59,8 @@ jobs:
 
   web:
     name: Web
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -64,6 +91,8 @@ jobs:
 
   dependencies:
     name: Dependency audit
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -95,6 +124,8 @@ jobs:
 
   docker:
     name: Docker image
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

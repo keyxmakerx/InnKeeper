@@ -100,7 +100,7 @@ pub struct PasswordSignIn {
     pub trust_device: bool,
 }
 
-/// The signed-in account. Answers sign-up, sign-in and `GET /api/auth/session`.
+/// The signed-in account, from `GET /api/auth/session`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Account {
@@ -109,9 +109,24 @@ pub struct Account {
     pub email: Private<String>,
     /// The vault key that new records use.
     pub vault: Uuid,
-    pub keys: Vec<WrappedKey>,
     /// This session's own copy, if the browser has saved one.
     pub session_key: Option<SessionKey>,
+}
+
+/// Answers sign-up and sign-in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SignedIn {
+    pub account: Account,
+    pub keys: Vec<WrappedKey>,
+}
+
+/// Answers a confirmed password. Use these to unlock when the session is still
+/// good but this browser's own copy is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UnlockKeys {
+    pub keys: Vec<WrappedKey>,
 }
 
 /// The vault key wrapped by a key that only one browser holds, so that a reload

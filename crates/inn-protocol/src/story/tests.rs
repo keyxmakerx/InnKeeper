@@ -164,6 +164,7 @@ fn public_piece(number: u16) -> PublicPiece {
             openings: Vec::new(),
             examples: text(""),
             talkativeness: 50,
+            wordiness: Wordiness::FewWords,
             playable: true,
         }),
         plan: None,

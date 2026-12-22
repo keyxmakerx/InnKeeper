@@ -11,7 +11,7 @@ export {
   TRUSTED_IDLE,
 } from "./device";
 export { VaultError, type VaultErrorCode } from "./error";
-export { onLock } from "./lock";
+export { lockCount, onLock } from "./lock";
 export { type PasskeyAnswer, passkeyExtensions, readPasskey } from "./passkey";
 export {
   enterPassword,
@@ -36,3 +36,12 @@ export {
   type Place,
   type WrappedCopy,
 } from "./vault";
+export {
+  openShare,
+  readShareLink,
+  type SealedShare,
+  sealShare,
+  shareFinder,
+  shareLink,
+  takeShareFromAddress,
+} from "./share";

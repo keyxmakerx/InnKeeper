@@ -5,6 +5,7 @@
 
 mod book;
 mod card;
+mod copy;
 mod edit;
 mod events;
 mod fits;
@@ -12,17 +13,20 @@ mod headings;
 mod ids;
 mod kept;
 mod kinds;
+mod publish;
 mod reading;
 
 pub use book::{
     ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
 };
 pub use card::{ExportedCard, ImportedCharacter, character_from_card, character_to_card};
+pub use copy::{Copied, CopiedPicture, CopiedSubject, copy_story};
 pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
 pub use events::{EventTurn, advance_events, event_states, remembered};
 pub use fits::{FitChoice, FitRequest, ask_what_fits, read_what_fits};
 pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind};
+pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
 
 #[cfg(test)]

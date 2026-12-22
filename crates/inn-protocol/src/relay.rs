@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Private;
+use crate::{Accepts, Private, ReasoningEffort};
 
 /// The request formats InnKeeper can speak.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -86,15 +86,23 @@ pub struct ToolCall {
     pub state: Option<Private<String>>,
 }
 
-/// Settings left out are not sent, so the service's own defaults apply.
+/// See [`SETTINGS`](crate::SETTINGS) for what each one means. Settings left out
+/// are not sent, so the service's own defaults apply. So are settings that the
+/// model does not use.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default)]
-#[ts(export)]
+#[ts(export, optional_fields = nullable)]
 pub struct ChatParams {
     pub max_tokens: Option<u32>,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
-    #[ts(as = "Vec<String>")]
+    pub top_k: Option<u32>,
+    pub min_p: Option<f32>,
+    pub repetition_penalty: Option<f32>,
+    pub frequency_penalty: Option<f32>,
+    pub presence_penalty: Option<f32>,
+    pub reasoning_effort: Option<ReasoningEffort>,
+    #[ts(as = "Option<Vec<String>>", optional)]
     pub stop: Vec<Private<String>>,
 }
 
@@ -104,28 +112,45 @@ pub struct ChatRequest {
     /// A model the admin offers. A user's own services never come through the
     /// server: the browser calls them itself.
     pub model: Uuid,
+    /// The [`OfferedModel::reader`] the user agreed to. If the model has moved
+    /// to another service since, the answer is `conflict` and nothing is sent.
+    pub reader: Uuid,
     pub messages: Vec<ChatMessage>,
     #[serde(default)]
     pub params: ChatParams,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<ToolDefinition>>", optional)]
     pub tools: Vec<ToolDefinition>,
+    /// How many messages, from the first, will likely come back unchanged next
+    /// turn. A service that can keep a repeated opening ready for a few minutes
+    /// is asked to, which makes long roleplays cheaper. 0 asks for nothing.
+    #[serde(default)]
+    #[ts(as = "Option<u32>", optional)]
+    pub repeats: u32,
 }
 
 /// A model the admin offers to everyone. `GET /api/relay/models` answers a list
-/// of these. Where it runs and whose key pays for it are not included.
+/// of these. The address of the service and the key are not included.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct OfferedModel {
     /// What goes in [`ChatRequest::model`].
     pub id: Uuid,
+    /// Stands for the service that reads the text. The same for all models on
+    /// one service, and new when the admin changes its address.
+    pub reader: Uuid,
+    /// The admin's name for that service, such as "OpenRouter".
+    pub service_name: String,
+    /// It runs on this server's own network. Worked out from the address, not
+    /// claimed by the admin.
+    pub local: bool,
     pub name: String,
     /// How much it can read at once, if known.
     pub context_tokens: Option<u32>,
     /// The admin says the service permits explicit content.
     pub explicit_allowed: bool,
-    /// It can call tools.
-    pub tools: bool,
+    /// Which settings it uses, and whether it can call tools.
+    pub accepts: Accepts,
 }
 
 /// One event in a streamed reply.
@@ -153,8 +178,9 @@ pub enum ChatEvent {
     },
     Error {
         code: RelayErrorCode,
-        /// The service's own words. For the user's screen only: it can quote
-        /// the prompt.
+        /// The service's own words, which can quote the prompt. For the screen
+        /// of the person whose key it is. Global services never send any: their
+        /// words can describe the admin's account.
         #[ts(as = "Option<String>")]
         detail: Option<Private<String>>,
     },
@@ -166,8 +192,6 @@ pub enum ChatEvent {
 pub enum FinishReason {
     Stop,
     Length,
-    /// The service declined to answer.
-    Refused,
     /// The model waits for the answers to its tool calls.
     ToolCalls,
     Other,
@@ -179,10 +203,30 @@ pub enum FinishReason {
 pub enum RelayErrorCode {
     Unreachable,
     TimedOut,
+    /// Nothing came from the service for too long.
+    Silent,
     BadCredentials,
     RateLimited,
     ContextTooLong,
+    /// The service's content rules do not allow this chat or its reply. Part of
+    /// the reply can have come before.
+    Refused,
+    /// The model cannot call tools.
+    NoTools,
     ServiceFailed,
+}
+
+/// An AI service that may read a roleplay. The browser decides which kind it is
+/// from where the service came from, never from what the server says. Otherwise
+/// the server could offer a model under the name of a user's own service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ServiceRef {
+    /// The id of the user's own record for it. Another address gets another id.
+    Own(Uuid),
+    /// [`OfferedModel::reader`].
+    Global(Uuid),
 }
 
 #[cfg(test)]
@@ -201,11 +245,13 @@ mod tests {
 
         let request = ChatRequest {
             model: Uuid::nil(),
+            reader: Uuid::nil(),
             messages: vec![ChatMessage {
                 tool_calls: vec![call.clone()],
                 ..ChatMessage::new(ChatRole::Assistant, "MARKER hello")
             }],
             tools: Vec::new(),
+            repeats: 0,
             params: ChatParams {
                 stop: vec!["MARKER".to_string().into()],
                 ..ChatParams::default()
@@ -239,5 +285,18 @@ mod tests {
             serde_json::to_string(&event).unwrap(),
             r#"{"type":"tool_call","id":"1","name":"search","arguments":"{}"}"#
         );
+    }
+
+    #[test]
+    fn a_service_says_whose_it_is() {
+        let id = Uuid::nil();
+        for (service, name) in [
+            (ServiceRef::Own(id), "own"),
+            (ServiceRef::Global(id), "global"),
+        ] {
+            let json = serde_json::to_value(service).unwrap();
+            assert_eq!(json, serde_json::json!({ name: id }));
+            assert_eq!(serde_json::from_value::<ServiceRef>(json).unwrap(), service);
+        }
     }
 }

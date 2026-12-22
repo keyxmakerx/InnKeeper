@@ -9,6 +9,7 @@ pub mod files;
 pub mod input;
 pub mod logging;
 pub mod records;
+pub mod relay;
 pub mod seal;
 pub mod secret;
 pub mod security;
@@ -33,6 +34,7 @@ use crate::{
     auth::Auth,
     config::Config,
     error::ApiError,
+    relay::Relay,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
 };
@@ -42,6 +44,7 @@ pub struct AppState {
     pub db: SqlitePool,
     pub secret: ServerSecret,
     pub auth: Auth,
+    pub relay: Relay,
     /// How many bytes each user may store.
     pub user_storage: u64,
 }
@@ -96,6 +99,7 @@ fn app_api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .nest("/auth", auth::api())
+        .nest("/relay", relay::api())
         .merge(records::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))

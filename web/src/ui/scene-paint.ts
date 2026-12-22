@@ -260,10 +260,11 @@ export async function playScenes(
     frame = requestAnimationFrame(step);
     // 30 a second is enough, and easier on a phone.
     if (last !== undefined && time - last < 30) return;
-    const passed = Math.min(0.1, (time - (last ?? time)) / 1000);
+    const passed = (time - (last ?? time)) / 1000;
     last = time;
-    clock += passed;
-    age += passed;
+    // Nothing jumps after a long gap, but on a slow computer a scene still ends on time.
+    clock += Math.min(0.1, passed);
+    age += Math.min(1, passed);
     if (age > STAYS && wanted === number) {
       go((number + 1) % scenes.length).catch(() => {
         // It could not be loaded. Stay here a while longer.

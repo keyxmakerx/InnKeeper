@@ -3,24 +3,24 @@
 //! The browser stretches the password and sends one half of the result. That
 //! half is stored only as a hash keyed with the server secret.
 
-use std::time::Instant;
-
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, StatusCode, header},
+    http::{StatusCode, header},
     response::{AppendHeaders, IntoResponse, Response},
 };
 use hmac::Mac;
 use inn_protocol::{
     ChangePassword, ConfirmPassword, ErrorCode, NewPassword, PasswordHint, PasswordHintRequest,
-    PasswordSignIn, SignUp, UnlockKind,
+    PasswordSignIn, SignUp, SignedIn, UnlockKeys, UnlockKind,
 };
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{Connection, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use super::{
-    Auth, Side, account, email, invites, keys, limits, now,
+    Auth, Side, account,
+    caller::Caller,
+    email, invites, keys, limits, now,
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
     token,
 };
@@ -57,7 +57,7 @@ pub async fn hint(
 
 pub async fn sign_up(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller,
     Input(input): Input<SignUp>,
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
@@ -72,18 +72,30 @@ pub async fn sign_up(
 
     let user = Uuid::from_bytes(token::random()?);
     let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    invites::redeem(&mut db, input.invite.expose()).await?;
-    sqlx::query("INSERT INTO users (id, created_at, email, vault) VALUES (?, ?, ?, ?)")
+    // Undone on its own if the email is taken, so that the invite comes back and
+    // the conflict is counted before anyone else can use it.
+    let mut attempt = db.begin().await?;
+    invites::redeem(&mut attempt, input.invite.expose()).await?;
+    let added = sqlx::query("INSERT INTO users (id, created_at, email, vault) VALUES (?, ?, ?, ?)")
         .bind(user)
         .bind(now())
         .bind(&email)
         .bind(first.vault)
-        .execute(&mut *db)
-        .await
-        .map_err(|error| match error.as_database_error() {
-            Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
-            _ => error.into(),
-        })?;
+        .execute(&mut *attempt)
+        .await;
+    if let Err(error) = added {
+        let taken = error
+            .as_database_error()
+            .is_some_and(|e| e.is_unique_violation());
+        if !taken {
+            return Err(error.into());
+        }
+        attempt.rollback().await?;
+        invites::count_conflict(&mut db, input.invite.expose()).await?;
+        db.commit().await?;
+        return Err(ApiError(ErrorCode::Conflict));
+    }
+    attempt.commit().await?;
     store(&state.auth, &mut db, user, &input.password).await?;
     for key in &input.keys {
         keys::add(&mut db, user, key).await?;
@@ -91,18 +103,18 @@ pub async fn sign_up(
     let session = sessions::start(&mut db, user, input.trust_device).await?;
     db.commit().await?;
     tracing::info!("account created");
-    signed_in(&state, &headers, &email, user, session, input.trust_device).await
+    signed_in(&state, &caller, &email, user, session, input.trust_device).await
 }
 
 pub async fn sign_in(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller,
     Input(input): Input<PasswordSignIn>,
 ) -> Result<Response, ApiError> {
     let email = email::parse(input.email.expose())?;
     let proof = fixed_bytes(input.proof.expose())?;
-    let user = match check(&state, &headers, &email, &proof).await? {
-        Checked::Right(user) => user,
+    let (user, verifier) = match check(&state, &caller, &email, &proof).await? {
+        Checked::Right(user, verifier) => (user, verifier),
         Checked::Wrong => return Err(ApiError(ErrorCode::Unauthorized)),
         Checked::TooSoon(answer) => return Ok(answer),
     };
@@ -115,26 +127,39 @@ pub async fn sign_in(
         return Err(ApiError(ErrorCode::Forbidden));
     }
     let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    // The password may have changed since it was checked, which ended all
+    // sessions there were.
+    let still: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM passwords WHERE user_id = ? AND verifier = ?)",
+    )
+    .bind(user)
+    .bind(verifier)
+    .fetch_one(&mut *db)
+    .await?;
+    if !still {
+        return Err(ApiError(ErrorCode::Unauthorized));
+    }
     let session = sessions::start(&mut db, user, input.trust_device).await?;
     db.commit().await?;
-    signed_in(&state, &headers, &email, user, session, input.trust_device).await
+    signed_in(&state, &caller, &email, user, session, input.trust_device).await
 }
 
 pub async fn confirm(
     State(state): State<AppState>,
     session: CurrentSession,
-    headers: HeaderMap,
+    caller: Caller,
     Input(input): Input<ConfirmPassword>,
 ) -> Result<Response, ApiError> {
     let proof = fixed_bytes(input.proof.expose())?;
     let email = email_of(&state.db, session.user).await?;
-    match check(&state, &headers, &email, &proof).await? {
-        Checked::Right(user) if user == session.user => {
+    match check(&state, &caller, &email, &proof).await? {
+        Checked::Right(user, _) if user == session.user => {
             sessions::confirm(&state.db, session.id).await?;
-            Ok(StatusCode::NO_CONTENT.into_response())
+            let keys = keys::list(&state.db, user).await?;
+            Ok(Json(UnlockKeys { keys }).into_response())
         }
         // Not 401, which would tell the browser that the session has ended.
-        Checked::Right(_) | Checked::Wrong => Err(ApiError(ErrorCode::Forbidden)),
+        Checked::Right(..) | Checked::Wrong => Err(ApiError(ErrorCode::Forbidden)),
         Checked::TooSoon(answer) => Ok(answer),
     }
 }
@@ -190,7 +215,8 @@ async fn store(
 }
 
 enum Checked {
-    Right(Uuid),
+    /// Whose password it is, and the verifier it was compared with.
+    Right(Uuid, Vec<u8>),
     Wrong,
     TooSoon(Response),
 }
@@ -199,12 +225,12 @@ enum Checked {
 /// account.
 async fn check(
     state: &AppState,
-    headers: &HeaderMap,
+    caller: &Caller,
     email: &str,
     proof: &[u8; 32],
 ) -> Result<Checked, ApiError> {
-    let who = state.auth.who(Side::App, headers, email);
-    if let Err(wait) = state.auth.0.limits.begin(who, Instant::now()) {
+    let who = state.auth.who(Side::App, caller, email);
+    if let Err(wait) = state.auth.0.limits.attempt(who).await {
         tracing::warn!("sign-in slowed down");
         return Ok(Checked::TooSoon(limits::too_soon(wait)));
     }
@@ -222,7 +248,7 @@ async fn check(
         .is_ok();
     if right && known {
         state.auth.0.limits.succeeded(who);
-        Ok(Checked::Right(user))
+        Ok(Checked::Right(user, verifier))
     } else {
         tracing::warn!("sign-in failed");
         Ok(Checked::Wrong)
@@ -232,14 +258,14 @@ async fn check(
 /// The answer to a successful sign-in: the account and its cookies.
 async fn signed_in(
     state: &AppState,
-    headers: &HeaderMap,
+    caller: &Caller,
     email: &str,
     user: Uuid,
     session: NewSession,
     trusted: bool,
 ) -> Result<Response, ApiError> {
     // A browser that signs in again leaves no old session behind.
-    if let Some(old) = cookie(headers, state.auth.session_cookie()).and_then(token::hash) {
+    if let Some(old) = cookie(&caller.headers, state.auth.session_cookie()).and_then(token::hash) {
         sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
             .bind(&old[..])
             .execute(&state.db)
@@ -258,5 +284,6 @@ async fn signed_in(
             state.auth.familiar_cookie(Side::App, email)?,
         ),
     ]);
-    Ok((cookies, Json(account)).into_response())
+    let keys = keys::list(&state.db, user).await?;
+    Ok((cookies, Json(SignedIn { account, keys })).into_response())
 }

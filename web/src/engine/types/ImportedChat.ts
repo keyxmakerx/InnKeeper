@@ -5,8 +5,8 @@ import type { ImportedMessage } from "./ImportedMessage";
 export type ImportedChat = { messages: Array<ImportedMessage>, 
 /**
  * Every character who speaks in a message that is not hidden, in order of
- * appearance. The file does not say who was present, so count all of them
- * and the user's persona as present throughout.
+ * appearance, for the user to match to their own. The file does not say who
+ * was present, so that is unknown for each of its messages.
  */
 characters: Array<string>, 
 /**

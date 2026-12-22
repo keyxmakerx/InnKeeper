@@ -1,0 +1,30 @@
+import type { Component } from "svelte";
+import type { Account } from "../account";
+import type { OpenVault } from "../vault";
+
+/** What every screen gets. It is on the page only while the vault is open. */
+export interface Inside {
+  account: Account;
+  vault: OpenVault;
+}
+
+/**
+ * The screens that other folders build. Each adds itself here with one line.
+ * What is missing is left out of the app: no link leads to it.
+ */
+interface Screens {
+  /** Own stories, on the start page. Shows nothing while there are none. */
+  stories?: Component<Inside>;
+  /** Stories to try, on the start page. */
+  examples?: Component<Inside>;
+  /** Before the first message: who the person plays, and which opening. */
+  begin?: Component<Inside & { scene: string }>;
+  /** Playing a story. Fills the window and has its own way back. */
+  play?: Component<Inside & { story: string }>;
+  /** The page where a story is written. */
+  write?: Component<Inside & { story: string }>;
+  /** The person's own AI services. */
+  services?: Component<Inside>;
+}
+
+export const screens: Screens = {};

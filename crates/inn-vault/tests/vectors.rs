@@ -145,3 +145,10 @@ fn the_fixed_vectors_still_hold() {
         serde_json::to_string_pretty(&made).unwrap()
     );
 }
+
+/// The server refuses records of any other shape, without being able to open them.
+#[test]
+fn the_server_expects_the_records_the_vault_makes() {
+    assert_eq!(RECORD_FORMAT, inn_protocol::SEALED_FORMAT);
+    assert_eq!(SealedRecord::OVERHEAD, inn_protocol::SEALED_OVERHEAD);
+}

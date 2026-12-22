@@ -12,10 +12,11 @@ mod models;
 mod reply;
 mod request;
 mod service;
+mod settings;
 mod tools;
 
 pub use failure::failure;
 pub use models::{ModelInfo, models_call, parse_models};
 pub use reply::ReplyParser;
-pub use request::chat_call;
-pub use service::{Accepts, Caller, HttpCall, Method, Service};
+pub use request::{Chat, chat_call};
+pub use service::{Caller, HttpCall, Method, Service};
