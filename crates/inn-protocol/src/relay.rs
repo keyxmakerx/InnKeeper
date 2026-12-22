@@ -127,6 +127,16 @@ pub struct ChatRequest {
     #[serde(default)]
     #[ts(as = "Option<u32>", optional)]
     pub repeats: u32,
+    /// Holds the reply to short answers instead of free text: up to 4 questions,
+    /// each with this many answers to pick from, 2 to 64. The messages must
+    /// number the answers from 1, and ask for them the way the format does:
+    /// `{"a":"2","b":"1"}`, one letter for each question. Not every model keeps
+    /// to it, so read the reply with `readChoices`.
+    ///
+    /// Numbers and never names: Anthropic keeps this part for a day.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<u8>>", optional)]
+    pub choices: Vec<u8>,
 }
 
 /// A model the admin offers to everyone. `GET /api/relay/models` answers a list
@@ -252,6 +262,7 @@ mod tests {
             }],
             tools: Vec::new(),
             repeats: 0,
+            choices: Vec::new(),
             params: ChatParams {
                 stop: vec!["MARKER".to_string().into()],
                 ..ChatParams::default()

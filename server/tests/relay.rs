@@ -230,6 +230,10 @@ async fn users_see_the_models_that_are_on_and_nothing_else() {
     }
     let broken = send(&inn, request(user, "{".into())).await;
     assert_eq!(broken.status(), StatusCode::BAD_REQUEST);
+    let nobody = Uuid::nil();
+    let one = json!({ "model": nobody, "reader": nobody, "messages": [], "choices": [1] });
+    let one = send(&inn, request(user, one.to_string())).await;
+    assert_eq!(one.status(), StatusCode::BAD_REQUEST);
     let huge = send(&inn, request(user, "x".repeat(9 * 1024 * 1024))).await;
     assert_eq!(huge.status(), StatusCode::PAYLOAD_TOO_LARGE);
     let mut lost = request(user, String::new());

@@ -482,6 +482,7 @@ mod tests {
                 params: &ChatParams::default(),
                 tools: &[],
                 repeats: 0,
+                choices: &[],
             };
             let call = chat_call(&service, &chat, Caller::Server);
             let body: serde_json::Value =

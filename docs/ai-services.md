@@ -109,6 +109,26 @@ speak: GPT-6 Astra and GPT-6.1 Sol according to
 reports about GPT-5.6. `Accepts::tools` says no for the first two. For any other
 model a refusal comes back as the error `no_tools`.
 
+## Answers from a list
+
+`ChatRequest::choices` holds the reply to numbered answers, for the small AI that
+directs a scene. All three formats take a JSON Schema for it
+([OpenAI](https://developers.openai.com/api/docs/guides/structured-outputs),
+[Anthropic](https://platform.claude.com/docs/en/build-with-claude/structured-outputs),
+[Gemini](https://ai.google.dev/gemini-api/docs/structured-output)), and so do
+Ollama, llama.cpp, KoboldCpp, LM Studio and vLLM.
+
+- **Only numbers go into the schema.** Anthropic keeps schemas for up to 24 hours
+  after their last use, apart from the messages. A character's name would stay
+  there.
+- **No service is trusted to keep to it.** Claude 5.6 can end with
+  `schema_enforcement_failed`, and some services behind OpenRouter treat a schema
+  as a hint. `read_choices` checks each answer, and whoever asks needs a rule for
+  going on without one.
+- A model that refuses the schema is asked once more without it.
+- Gemini's documents disagree about the names of the fields. `responseMimeType`
+  with `responseJsonSchema` is what a real request accepted on 22 December 2026.
+
 ## Privacy switches
 
 | Service | Sent |

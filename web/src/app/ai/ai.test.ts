@@ -11,6 +11,7 @@ import {
   AiError,
   accepts,
   type Chat,
+  choose,
   isLocal,
   listGlobalModels,
   listOwnModels,
@@ -103,6 +104,28 @@ async function problem(work: Promise<unknown>): Promise<[string, string | null]>
   expect(thrown).toBeInstanceOf(AiError);
   return [(thrown as AiError).problem, (thrown as AiError).detail];
 }
+
+test("answers from a list come back as numbers", async () => {
+  const bodies: string[] = [];
+  const address = await serve(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    bodies.push(body);
+    if (body.includes("response_format")) response.writeHead(400).end("{}");
+    else {
+      const content = JSON.stringify('{"a":"2","b":"9"}');
+      response.end(`data: {"choices":[{"delta":{"content":${content}},"finish_reason":"stop"}]}\n\n`);
+    }
+  });
+  const target = { own: own(address) };
+  const question = { ...chat, choices: [3, 4] };
+  expect(await problem(choose(target, question, []))).toEqual(["not_agreed", null]);
+  expect(bodies).toHaveLength(0);
+  expect(await choose(target, question, [readerOf(target)])).toEqual([2, null]);
+  expect(await choose(target, question, [readerOf(target)])).toEqual([2, null]);
+  // Refused, then without the list, and the second time without it at once.
+  expect(bodies.map((body) => body.includes("response_format"))).toEqual([true, false, false]);
+});
 
 test.each([
   ["openai_compatible", "ollama", "Wet boots off"],

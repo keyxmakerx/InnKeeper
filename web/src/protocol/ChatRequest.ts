@@ -19,4 +19,14 @@ reader: string, messages: Array<ChatMessage>, params: ChatParams, tools?: Array<
  * turn. A service that can keep a repeated opening ready for a few minutes
  * is asked to, which makes long roleplays cheaper. 0 asks for nothing.
  */
-repeats?: number, };
+repeats?: number, 
+/**
+ * Holds the reply to short answers instead of free text: up to 4 questions,
+ * each with this many answers to pick from, 2 to 64. The messages must
+ * number the answers from 1, and ask for them the way the format does:
+ * `{"a":"2","b":"1"}`, one letter for each question. Not every model keeps
+ * to it, so read the reply with `readChoices`.
+ *
+ * Numbers and never names: Anthropic keeps this part for a day.
+ */
+choices?: Array<number>, };

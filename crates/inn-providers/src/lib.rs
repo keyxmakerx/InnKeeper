@@ -7,6 +7,7 @@
 //! Formats follow each service's public documentation as of December 2026.
 //! `docs/ai-services.md` lists the pages and the differences handled here.
 
+mod choices;
 mod failure;
 mod models;
 mod reply;
@@ -15,6 +16,7 @@ mod service;
 mod settings;
 mod tools;
 
+pub use choices::{choices_fit, read_choices};
 pub use failure::failure;
 pub use models::{ModelInfo, models_call, parse_models};
 pub use reply::ReplyParser;

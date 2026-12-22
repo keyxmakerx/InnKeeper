@@ -2,7 +2,9 @@
 //! read as what it should be throws the string `bad_input`.
 
 use inn_protocol::{ChatMessage, ChatParams, ProviderKind, SETTINGS, ToolDefinition};
-use inn_providers::{Caller, Chat, Service, chat_call, failure, models_call, parse_models};
+use inn_providers::{
+    Caller, Chat, Service, chat_call, choices_fit, failure, models_call, parse_models, read_choices,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
 
@@ -16,6 +18,8 @@ struct OwnedChat {
     tools: Vec<ToolDefinition>,
     #[serde(default)]
     repeats: u32,
+    #[serde(default)]
+    choices: Vec<u8>,
 }
 
 fn read<T: DeserializeOwned>(json: &str) -> Result<T, JsValue> {
@@ -30,11 +34,15 @@ fn write(value: &impl Serialize) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = chatCall)]
 pub fn chat(service: &str, chat: &str) -> Result<String, JsValue> {
     let (service, chat): (Service, OwnedChat) = (read(service)?, read(chat)?);
+    if !choices_fit(&chat.choices) {
+        return Err(JsValue::from_str("bad_input"));
+    }
     let chat = Chat {
         messages: &chat.messages,
         params: &chat.params,
         tools: &chat.tools,
         repeats: chat.repeats,
+        choices: &chat.choices,
     };
     write(&chat_call(&service, &chat, Caller::Browser))
 }
@@ -61,6 +69,13 @@ pub fn settings_table() -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = serviceAccepts)]
 pub fn accepts(service: &str) -> Result<String, JsValue> {
     write(&read::<Service>(service)?.accepts())
+}
+
+/// What a reply to a chat with `choices` picked: a JSON list with a number from
+/// 1, or `null`, for each question.
+#[wasm_bindgen(js_name = readChoices)]
+pub fn read_choices_from(choices: &[u8], reply: &str) -> Result<String, JsValue> {
+    write(&read_choices(choices, reply))
 }
 
 /// The `error` event for a refused request.

@@ -10,6 +10,7 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import { core } from "./core";
 import { streamGlobal } from "./global";
 import { ownAccepts, streamOwn } from "./own";
+import { AiError } from "./problem";
 import type { OwnService } from "./service";
 import type { Chat, Readers, ReplyEvent } from "./stream";
 
@@ -36,6 +37,47 @@ export function stream(
   return "own" in target
     ? streamOwn(target.own, chat, readers, signal)
     : streamGlobal(target.global, chat, readers, signal);
+}
+
+/** Models that refused `choices`, until the page is reloaded. */
+const plain = new Set<string>();
+
+/**
+ * Asks for answers from a list instead of free text, as `choices` in
+ * `ChatRequest` describes. Gives the number picked for each question, or `null`
+ * where the model gave no valid answer. Every caller needs a way to go on
+ * without one.
+ */
+export async function choose(
+  target: Target,
+  chat: Chat & { choices: number[] },
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<(number | null)[]> {
+  const { choices, ...free } = chat;
+  const model = "own" in target ? `${target.own.id} ${target.own.model}` : target.global.id;
+  const ask = async (asked: Chat) => {
+    let reply = "";
+    for await (const event of stream(target, asked, readers, signal)) {
+      if (event.type === "delta") reply += event.text;
+    }
+    return reply;
+  };
+  let reply: string;
+  if (plain.has(model)) {
+    reply = await ask(free);
+  } else {
+    try {
+      reply = await ask(chat);
+    } catch (problem) {
+      // Perhaps it does not know this way of asking. The words alone may do.
+      if (!(problem instanceof AiError && problem.problem === "service_failed")) throw problem;
+      reply = await ask(free);
+      plain.add(model);
+    }
+  }
+  const { readChoices } = await core();
+  return JSON.parse(readChoices(Uint8Array.from(choices), reply)) as (number | null)[];
 }
 
 /** The rows of the settings screens. */

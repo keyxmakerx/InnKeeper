@@ -23,7 +23,7 @@ use axum::{
 use futures_util::stream::poll_fn;
 use inn_protocol::{ChatRequest, ErrorCode, OfferedModel, RelayErrorCode};
 use inn_providers::{
-    Caller, Chat, HttpCall, Method, ModelInfo, chat_call, models_call, parse_models,
+    Caller, Chat, HttpCall, Method, ModelInfo, chat_call, choices_fit, models_call, parse_models,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -136,6 +136,7 @@ async fn chat(
             params: &request.params,
             tools: &request.tools,
             repeats: request.repeats,
+            choices: &request.choices,
         };
         let call = chat_call(&service, &chat, Caller::Server);
         (service, call)
@@ -194,6 +195,9 @@ fn read(body: &[u8]) -> Result<ChatRequest, ApiError> {
         let state = call.state.as_ref().map_or(0, |state| state.expose().len());
         // An empty call takes space too.
         tool_bytes += 64 + call.arguments.expose().len() + state;
+    }
+    if !choices_fit(&request.choices) {
+        return Err(ApiError(ErrorCode::BadRequest));
     }
     if tool_bytes > MAX_TOOL_BYTES || request.messages.len() > MAX_MESSAGES {
         return Err(ApiError(ErrorCode::TooLarge));

@@ -7,7 +7,7 @@ use inn_protocol::{
 };
 use serde_json::{Value, json};
 
-use crate::{Caller, HttpCall, Method, Service, tools};
+use crate::{Caller, HttpCall, Method, Service, choices, tools};
 
 /// Anthropic requires a limit. This one leaves room for hidden thinking, which
 /// counts towards it.
@@ -27,6 +27,8 @@ pub struct Chat<'a> {
     pub tools: &'a [ToolDefinition],
     /// See [`ChatRequest::repeats`](inn_protocol::ChatRequest::repeats).
     pub repeats: u32,
+    /// See [`ChatRequest::choices`](inn_protocol::ChatRequest::choices).
+    pub choices: &'a [u8],
 }
 
 /// The request for one streamed reply.
@@ -92,6 +94,16 @@ fn openai(service: &Service, chat: &Chat) -> Value {
             })
         });
         body["tools"] = list.collect();
+    }
+    if !chat.choices.is_empty() {
+        body["response_format"] = json!({
+            "type": "json_schema",
+            "json_schema": {
+                "name": "answers",
+                "strict": true,
+                "schema": choices::schema(chat.choices),
+            },
+        });
     }
     if openai {
         body["store"] = json!(false);
@@ -211,6 +223,10 @@ fn anthropic(service: &Service, chat: &Chat) -> Value {
     if let Some(effort) = set.effort() {
         set.body["output_config"] = json!({ "effort": effort });
     }
+    if !chat.choices.is_empty() {
+        let schema = choices::schema(chat.choices);
+        set.body["output_config"]["format"] = json!({ "type": "json_schema", "schema": schema });
+    }
     set.stop("stop_sequences", usize::MAX);
     body
 }
@@ -234,6 +250,10 @@ fn gemini(service: &Service, chat: &Chat) -> Value {
     let mut config = json!({});
     if let Some(limit) = params.max_tokens {
         config["maxOutputTokens"] = json!(limit);
+    }
+    if !chat.choices.is_empty() {
+        config["responseMimeType"] = json!("application/json");
+        config["responseJsonSchema"] = choices::schema(chat.choices);
     }
     let mut set = Setter {
         service,
@@ -489,6 +509,7 @@ mod tests {
             params,
             tools,
             repeats: 0,
+            choices: &[],
         };
         super::chat_call(service, &chat, caller)
     }
@@ -534,6 +555,55 @@ mod tests {
     fn header<'a>(call: &'a HttpCall, name: &str) -> Option<&'a str> {
         let found = call.headers.iter().find(|(key, _)| *key == name);
         found.map(|(_, value)| value.expose().as_str())
+    }
+
+    #[test]
+    fn answers_can_be_held_to_a_list() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "a": { "type": "string", "enum": ["1", "2", "3"] },
+                "b": { "type": "string", "enum": ["1", "2"] },
+            },
+            "required": ["a", "b"],
+            "additionalProperties": false,
+        });
+        let sent = |kind, url, model, choices: &[u8]| {
+            let params = ChatParams {
+                reasoning_effort: Some(Effort::Low),
+                ..ChatParams::default()
+            };
+            let chat = Chat {
+                messages: &scene(),
+                params: &params,
+                tools: &[],
+                repeats: 0,
+                choices,
+            };
+            let service = service(kind, url, model);
+            body(&super::chat_call(&service, &chat, Caller::Browser))
+        };
+        let both = &[3, 2];
+        let openai = sent(ProviderKind::OpenaiCompatible, LOCAL, "small", both);
+        assert_eq!(
+            openai["response_format"],
+            json!({
+                "type": "json_schema",
+                "json_schema": { "name": "answers", "strict": true, "schema": schema },
+            })
+        );
+        let claude = sent(ProviderKind::Anthropic, CLAUDE, "claude-opus-5-6", both);
+        assert_eq!(
+            claude["output_config"],
+            json!({ "effort": "low", "format": { "type": "json_schema", "schema": schema } })
+        );
+        let gemini = sent(ProviderKind::Gemini, GOOGLE, "gemini-3.8-flash", both);
+        let config = &gemini["generationConfig"];
+        assert_eq!(config["responseMimeType"], "application/json");
+        assert_eq!(config["responseJsonSchema"], schema);
+
+        let free = sent(ProviderKind::OpenaiCompatible, LOCAL, "small", &[]);
+        assert!(free.get("response_format").is_none());
     }
 
     #[test]
@@ -649,6 +719,7 @@ mod tests {
             params: &ChatParams::default(),
             tools: &[],
             repeats,
+            choices: &[],
         };
         body(&super::chat_call(&claude, &chat, Caller::Server))
     }
