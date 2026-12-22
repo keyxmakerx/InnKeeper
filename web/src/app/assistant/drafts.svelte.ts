@@ -209,7 +209,12 @@ export class Drafts {
     if (draft.collection === "chat" && wanted.line) problems.push("A story has no line to change.");
     else line("line", wanted.line, LONGEST_LINE);
     line("age", wanted.age, 60);
-    add({ what: "words", title: "", text: wordsIn((wanted.words ?? []).join(",")).join(", ") });
+    if (wanted.age?.trim() && !/^\d+$/.test(wanted.age.trim())) {
+      problems.push("The age has to be a number, in digits. Draft only the age again with this ref.");
+    }
+    const words = wordsIn((wanted.words ?? []).join(",")).join(", ");
+    // Small models give a scene some and draft it again if told that it has none.
+    if (standing(now, { what: "words" } as Field) !== undefined) add({ what: "words", title: "", text: words });
     for (const { title: long, text, reader } of wanted.sections) {
       const title = long.trim().replace(/\s+/g, " ");
       if (!title || [...title].length > LONGEST_NAME) {

@@ -1,4 +1,4 @@
-import { isNewKind, NEW_KINDS } from "./drafts.svelte";
+import { isNewKind, NEW_KINDS, type NewKind } from "./drafts.svelte";
 import { isSameTitle, titleIn, usualSections } from "./tidy";
 
 /** A draft in the words of a model that cannot call tools. */
@@ -20,6 +20,17 @@ const KIND = /^\W*(\w+)\s*:\s*\S/;
 const KINDS = NEW_KINDS.join("|");
 /** Nothing but a kind or a ref, or that a draft is there. The card shows that. */
 const CODE = new RegExp(`^\\W*((${KINDS})(-\\d+)?|(draft \\w+ (as )?)?draft-\\d+)\\W*$`, "i");
+
+/** Some models repeat what a tool gave back in place of an answer. */
+export function isToolAnswer(text: string): boolean {
+  if (!/^\s*\{\s*"(draft|problem|done|ref)"/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** An answer without the lines that were only meant for the app. */
 export const withoutCodes = (text: string): string =>
@@ -57,9 +68,10 @@ function listedAs(line: string): RegExp | undefined {
 
 /**
  * Finds the drafts in an answer, in the form that `instructions` ask for. The
- * rest of the answer is what to show as said.
+ * rest of the answer is what to show as said. What the person `asked` for tells
+ * what a draft without its first line is.
  */
-export function readDrafts(answer: string): { said: string; drafts: Written[] } {
+export function readDrafts(answer: string, asked = ""): { said: string; drafts: Written[] } {
   const said: string[] = [];
   const drafts: Written[] = [];
   let sections: { title: string; text: string[]; reader?: string }[] | undefined;
@@ -88,8 +100,9 @@ export function readDrafts(answer: string): { said: string; drafts: Written[] } 
     }
     if (!sections && !drafts.length) {
       const kind = KIND.exec(line)?.[1]!.toLowerCase();
-      if (NAME.test(line) && isCharacter(lines.slice(at))) {
-        begin("character", true);
+      const loose = NAME.test(line) ? looseKind(lines.slice(at), asked) : undefined;
+      if (loose) {
+        begin(loose, true);
         listed = listedAs(line);
       } else if (isNewKind(kind) && usualSections(kind).some(({ title }) => isSameTitle(title, titleIn(line).title))) {
         begin(kind);
@@ -141,15 +154,26 @@ const OPENING = "Opening";
 const hasOpening = (kind: string) => kind === "character" || kind === "scene";
 
 const LOOKS = ["Appearance", "Personality", OPENING];
-/** Whether a draft of a character follows that only lacks its first line. */
-function isCharacter([first = "", ...others]: readonly string[]): boolean {
+/** What a draft is of that only lacks its first line, if that is one. */
+function looseKind([first = "", ...others]: readonly string[], asked: string): NewKind | undefined {
   const lines = others.filter((line) => line.trim());
-  if (!lines.slice(0, 2).some((line) => /^\W*(line|linie|age|alter)\W*:/i.test(line))) return false;
-  if (lines.some(isLook)) return true;
-  // In another language it has titles of its own.
   const listed = listedAs(first);
-  return !!listed && lines.filter((line) => listed.test(line)).length >= 3;
+  if (!lines.slice(0, 2).some((line) => /^\W*(line|linie|age|alter)\W*:/i.test(line))) {
+    // Only a draft says who reads a section.
+    const saysReader = (line: string) => titleIn(headingIn(line, LOOKS, listed)?.title ?? "").reader !== undefined;
+    return lines.some((line) => isLook(line) && saysReader(line)) ? "character" : undefined;
+  }
+  if (lines.some(isLook)) return "character";
+  const titles = lines.flatMap((line) => HEADING.exec(line)?.[1] ?? []).map((title) => titleIn(title).title);
+  const has = (kind: NewKind, title: string) => usualSections(kind).some((one) => isSameTitle(one.title, title));
+  const fits = SIMPLE_FIRST.filter((kind) => titles.some((title) => has(kind, title)));
+  const meant = fits.find((kind) => kind !== "other" && new RegExp(`\\b${kind}\\b`, "i").test(asked));
+  if (fits.length) return meant ?? fits.find((kind) => titles.every((title) => has(kind, title))) ?? "other";
+  // In another language it has titles of its own.
+  return listed && lines.filter((line) => listed.test(line)).length >= 3 ? "character" : undefined;
 }
+/** Those with fewer usual sections come before others that have the same. */
+const SIMPLE_FIRST: readonly NewKind[] = ["other", "place", "faction", "thing", "event", "rule", "plot", "scene"];
 const isLook = (line: string) => {
   const title = headingIn(line, LOOKS)?.title;
   return title !== undefined && LOOKS.some((one) => isSameTitle(one, titleIn(title).title));

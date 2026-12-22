@@ -597,16 +597,77 @@ test("an age is taken only where nothing else is said", async () => {
   expect(draft.problem).toBe("The age has to be a number.");
 });
 
+test("an age inside a section goes to the age, and one in words is sent back", async () => {
+  const profile = (text: string) => [{ title: "Profile", text }];
+  expect(tidied({ sections: profile("Age: 52\nRows.") })).toMatchObject({ age: "52", sections: profile("Rows.") });
+  expect(tidied({ sections: profile("Age: 52") }).sections).toEqual([]);
+  // Two that differ both stay.
+  expect(tidied({ age: "40", sections: profile("Age: 52") })).toMatchObject({ age: "40", sections: profile("Age: 52") });
+  expect(tidied({ sections: profile("Age: under 18") })).toMatchObject({ age: undefined, sections: profile("Age: under 18") });
+  ai.moves = [{ draft: { kind: "character", name: "Odile", age: "Fifty." } }, { draft: { ref: "draft-1", age: 50 } }, "Here."];
+  await talk.send("Make Odile");
+  expect(said(0)).toContain("The age has to be a number");
+  expect(said(1)).not.toContain("problems");
+  expect(part(drafted(), "age").text).toBe("50");
+});
+
+test("trigger words for a scene are left out without a word", async () => {
+  ai.moves = [{ draft: { kind: "scene", name: "Library", words: ["Ivo"] } }, "Here."];
+  await talk.send("A scene");
+  expect(said(0)).not.toContain("problems");
+  expect(drafted().fields.map(({ what }) => what)).toEqual(["name"]);
+});
+
+test("what a tool gave back is not shown as an answer", async () => {
+  const answer = JSON.stringify({ draft: "draft-1", note: "The person sees it." });
+  ai.moves = [{ draft: { kind: "character", name: "Odile" } }, answer];
+  await talk.send("Make Odile");
+  expect(drafted().title).toBe("Odile");
+  expect(talk.said.at(-1)!.text).toBe("");
+  expect(talk.problem).toBe("");
+  ai.moves = [answer];
+  await talk.send("And now?");
+  expect(talk.problem).toContain("No words came back");
+  expect(talk.said.at(-1)!.from).toBe("person");
+});
+
+test("after two questions without a draft the AI is told to write one", async () => {
+  const told = () => ai.asked.at(-1)!.messages.findLast(({ role }) => role === "user")!.content.includes("no draft yet");
+  ai.moves = ["A villain needs a reason."];
+  await talk.send("What makes a villain?");
+  ai.moves = ["Who are they?"];
+  await talk.send("Make a character");
+  ai.moves = ["What are they to her?"];
+  await talk.send("I do not know");
+  expect(told()).toBe(false);
+  talk.startOver();
+  ai.moves = ["Who are they?"];
+  await talk.send("Make a character");
+  ai.moves = ["What is his name?"];
+  await talk.send("A ferryman");
+  expect(told()).toBe(false);
+  ai.moves = ["DRAFT character\nName: Ferryman\nEND\nHow does he talk?"];
+  await talk.send("No idea");
+  expect(told()).toBe(true);
+  ai.moves = ["What does he hide?"];
+  await talk.send("Slowly");
+  expect(told()).toBe(false);
+});
+
 test("a text that only sounds like a placeholder stays", () => {
   const texts = [
     "Awaiting trial for theft.",
     "Awaiting news.",
     "Details of the murder are known to him alone.",
     "What the river keeps.",
+    "Anything she hides is a letter.",
+    "Details about her past, which nobody knows.",
     "The text of the old law.",
   ];
   const sections = texts.map((text, at) => ({ title: `Part ${at}`, text }));
   expect(tidied({ sections }).sections).toEqual(sections);
+  const none = ["Details about Jonna's personality, focusing on her fear of visitors.", "Anything Jonna keeps hidden."];
+  expect(tidied({ sections: none.map((text) => ({ title: text.slice(0, 7), text })) }).sections).toEqual([]);
 });
 
 test("words that are only for the app do not show beside a draft", async () => {
@@ -801,7 +862,19 @@ test("a draft in words is read as it was meant", () => {
   expect(sections("DRAFT character\nName: Odile\n## Appearance\nTall.\n\n- Eyes: grey\nSecrets: She reads.\n\nAll of it.\nEND")).toEqual([
     ["character", "Odile", ["Appearance", "Tall.\n\n- Eyes: grey"], ["Secrets", "She reads.\n\nAll of it."]],
   ]);
-  for (const text of ["Name: a good one helps.\nLine: keep it short.\nThat is all.", "Give each a name.\nAppearance\nmatters.", "place: a harbour\nscene: at night"]) {
+  // Without a line, it is a draft if it says who reads a section.
+  expect(sections("- Name: Jonna\n- Profile (everyone): Sammelt.\n- Personality (character): Scheu.")).toEqual([
+    ["character", "Jonna", ["Profile", "Sammelt.", "everyone"], ["Personality", "Scheu.", "character"]],
+  ]);
+  const market = (title: string, more = "") => `Name: the Salt Market\nLine: Held at low tide.\n\n## ${title}\nStalls.${more}\nEND\n\nMore?`;
+  const kindOf = (text: string, asked?: string) => readDrafts(text, asked).drafts.map(({ kind }) => kind);
+  expect(readDrafts(market("Description")).said).toBe("More?");
+  expect(kindOf(market("Description", "\n## Secrets\nJars."))).toEqual(["place"]);
+  expect(kindOf(market("Description"), "Make a faction")).toEqual(["faction"]);
+  expect(kindOf(market("Description"))).toEqual(["other"]);
+  expect(kindOf(market("What happens"))).toEqual(["event"]);
+  expect(kindOf(market("Advice"))).toEqual([]);
+  for (const text of ["Name: a good one helps.\nLine: keep it short.\nThat is all.", "Give each a name.\nAppearance\nmatters.", "- Name: a short one\n- Appearance: what people see first\n- Personality: how they act", "place: a harbour\nscene: at night"]) {
     expect(readDrafts(text)).toEqual({ said: text, drafts: [] });
   }
 });

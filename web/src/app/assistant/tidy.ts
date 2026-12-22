@@ -51,9 +51,9 @@ const PLACEHOLDERS = [
   /^\[[^\]]*\]\.?$/,
   /^\W*(to be (filled|added|decided|determined|written)[^.]*|tbd|tba|n\/a|not (yet )?known( yet)?)\W*$/i,
   /^\W*awaiting (\S+ ){0,3}(details|information|info|input)\W*$/i,
-  /^\W*details (about|of|on) (\S+ ){0,3}(appearance|looks|personality|profile|background|voice|speech|secrets?)\W*$/i,
+  /^\W*details (about|of|on) (\S+ ){0,3}(appearance|looks|personality|profile|background|voice|speech|secrets?)(, (focusing on|including|such as) [^.]*)?\W*$/i,
   /^\W*the text of (this|the) (section|rule|part|entry|description)\W*$/i,
-  /^\W*what \S+( \S+)? (hides|keeps (hidden|secret)|looks like)( from (others|everyone))?\W*$/i,
+  /^\W*(what|anything) \S+( \S+)? (hides|keeps (hidden|secret)|looks like)( from (others|everyone))?\W*$/i,
 ];
 const isPlaceholder = (text: string) => PLACEHOLDERS.some((one) => one.test(text));
 
@@ -76,6 +76,12 @@ const narrower = (one: string | undefined, two: string | undefined) =>
 /** An age and nothing else. “Under 18” is no age. */
 const AGE = /^[\s*_"]*(\d{1,6})(\s*|-)(years?([\s-]old| of age)?|y\/?o|jahre?( alt)?|años|ans|anni|anos)?[\s*_".]*$/i;
 
+/** Only a number can be kept. Anything else stays for the person to see. */
+const ageIn = (written: string): string => {
+  const age = withoutLabel("age", written);
+  return AGE.exec(age)?.[1] ?? age;
+};
+
 /**
  * The same draft in better order: one section for each title, no placeholders,
  * a secret never for everyone, and what belongs in a field of its own there.
@@ -93,6 +99,12 @@ export function tidy(wanted: Wanted): Wanted {
     if (called && fields.name && (isStandIn(fields.name) || isSameTitle(fields.name, called[1]!))) {
       fields.name = called[1]!;
       words = words.slice(called[0].length).trim();
+    }
+    const [first = "", ...others] = words.split("\n");
+    const age = withoutLabel("age", first);
+    if (field !== "age" && age !== first && AGE.test(age) && (fields.age === undefined || ageIn(fields.age) === ageIn(age))) {
+      fields.age = age;
+      words = others.join("\n").trim();
     }
     if (!words.trim() || isPlaceholder(words.trim())) continue;
     if (field === "name" || field === "line" || field === "age") {
@@ -113,11 +125,7 @@ export function tidy(wanted: Wanted): Wanted {
     else kept.push(now);
   }
   if (fields.line) fields.line = withoutLabel("line", fields.line);
-  // Only a number can be kept. Anything else stays for the person to see.
-  if (fields.age) {
-    const age = withoutLabel("age", fields.age);
-    fields.age = AGE.exec(age)?.[1] ?? age;
-  }
+  if (fields.age) fields.age = ageIn(fields.age);
   return { ...rest, ...fields, sections: kept };
 }
 

@@ -16,7 +16,7 @@ import { shorten, sizeOf, spoken } from "./history";
 import { instructions } from "./instructions";
 import { placeOf } from "./links";
 import { NAME } from "./name";
-import { readDrafts, withoutCodes } from "./plain";
+import { isToolAnswer, readDrafts, withoutCodes } from "./plain";
 import { Published } from "./published";
 import { find } from "./search";
 import { type Thing, Things } from "./things";
@@ -48,6 +48,9 @@ const MOST_ROOM = 40_000;
 const MOST_REPLY = 4_000;
 /** Asked for once more, in the same words. */
 const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer the person now." });
+/** Small models go on asking, and forget what they heard. */
+const WRITE_NOW = ", no draft yet: if they want something made, write it now with what you know";
+const ON_SCREEN = "It is on the screen.";
 /** What a model leaves unanswered must still be answered. */
 const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
 
@@ -252,7 +255,7 @@ export class Talk {
     try {
       const where = await desk.where(this.options.screen());
       const about = ref ? `, the message is about ref ${ref}` : "";
-      const asked: ChatMessage = { role: "user", content: `[${where}${about}]\n${words}` };
+      const asked: ChatMessage = { role: "user", content: `[${where}${about}${this.onlyAsks() ? WRITE_NOW : ""}]\n${words}` };
       const messages = await this.answerTo([...this.messages, asked], choice, desk, stopper.signal);
       stopper.signal.throwIfAborted();
       this.messages = messages;
@@ -320,7 +323,11 @@ export class Talk {
       const { text, calls, reason } = one;
       spent += sizeOf([{ role: "assistant", content: text, tool_calls: calls }]);
       if (!calls.length) {
-        if (!text.trim()) throw new NotAnswered("No words came back. Try again, or pick another AI.");
+        if (isToolAnswer(text)) {
+          this.update((one) => ({ text: one.text.replace(text.trim(), "").trim() }));
+          if (this.hasShown()) return [...now, { role: "assistant", content: ON_SCREEN }];
+        }
+        if (!text.trim() || isToolAnswer(text)) throw new NotAnswered("No words came back. Try again, or pick another AI.");
         // Some that have tools write a draft in their answer all the same.
         if (this.plain || !drafted) await this.takeDrafts(text, desk, service);
         signal.throwIfAborted();
@@ -346,9 +353,15 @@ export class Talk {
       if (circles === 2) {
         if (!this.hasShown()) throw new NotAnswered(TOO_LONG);
         // What it has shown by then is the answer.
-        return [...now, { role: "assistant", content: "It is on the screen." }];
+        return [...now, { role: "assistant", content: ON_SCREEN }];
       }
     }
+  }
+
+  /** The last two answers were questions, and nothing is drafted. */
+  private onlyAsks(): boolean {
+    const last = this.messages.filter(({ role, content }) => role === "assistant" && content).slice(-2);
+    return !this.drafts.all.length && last.length === 2 && last.every(({ content }) => content.trim().endsWith("?"));
   }
 
   private hasShown(): boolean {
@@ -358,7 +371,8 @@ export class Talk {
 
   /** The parts of a draft go into it, and what was said stays. */
   private async takeDrafts(text: string, desk: Desk, service: ServiceRef): Promise<void> {
-    const { said, drafts } = readDrafts(text);
+    const asked = this.said.findLast(({ from }) => from === "person")?.text;
+    const { said, drafts } = readDrafts(text, asked);
     let all = drafts.length > 0;
     for (const { kind, wanted } of drafts.slice(0, MOST_CALLS)) {
       all = (await desk.draftInWords(kind, wanted, service)) && all;
