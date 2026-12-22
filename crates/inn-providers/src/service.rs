@@ -51,6 +51,13 @@ impl Service {
         Private::new(format!("{base}{path}"))
     }
 
+    /// For what NanoGPT keeps apart for its monthly plan.
+    pub(crate) fn subscription_url(&self, path: &str) -> Private<String> {
+        let url = self.url(path);
+        let url = url.expose();
+        url.replacen("/api/v1/", "/api/subscription/v1/", 1).into()
+    }
+
     pub(crate) fn headers(&self, caller: Caller) -> Vec<(&'static str, Private<String>)> {
         let mut headers = Vec::new();
         let key = self.key.as_ref().map(|key| key.expose().trim());
