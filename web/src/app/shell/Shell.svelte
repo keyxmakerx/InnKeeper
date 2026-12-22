@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Frame from "../../ui/Frame.svelte";
   import type { NavItem } from "../../ui/nav";
   import Toasts from "../../ui/Toasts.svelte";
+  import { toasts } from "../../ui/toasts.svelte.ts";
   import { address, screenAt } from "./address";
   import { type Inside, screens } from "./screens";
   import Settings from "./Settings.svelte";
@@ -11,6 +12,12 @@
 
   let inside: Inside = $props();
   const { begin: Begin, play: Play, write: Write, services: Services } = screens;
+
+  // A toast can name something from a story, and it outlives this part of the
+  // page. The first call is for one that came after the vault had locked.
+  const clearToast = () => (toasts.now = undefined);
+  clearToast();
+  onDestroy(clearToast);
 
   let screen = $state.raw(screenAt(location.hash));
 

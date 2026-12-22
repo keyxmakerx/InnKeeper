@@ -5,6 +5,8 @@ import { bundle } from "./vite.shared.ts";
 export default mergeConfig(
   bundle("app", "/", 5173),
   defineConfig({
+    // Otherwise the tests get the part of Svelte that is made for servers.
+    ...(process.env.VITEST && { resolve: { conditions: ["browser"] } }),
     test: {
       root: resolve(import.meta.dirname, "src"),
       include: ["**/*.test.ts"],
