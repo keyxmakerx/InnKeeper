@@ -226,9 +226,10 @@ test("a session that ended elsewhere closes the page", async ({ context, page })
   await join(page);
   await openSecurity(page);
   await press(page, "Password");
-  await context.clearCookies();
   await page.getByLabel("Your password now", { exact: true }).fill(PASSWORD);
   await page.getByLabel("New password", { exact: true }).fill(NEW);
+  // Only now, because the next sync in the background closes the page too.
+  await context.clearCookies();
   await button(page, "Change password").click();
   await expect(heading(page, "Sign in")).toBeVisible();
 });
