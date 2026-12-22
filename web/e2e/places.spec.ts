@@ -96,6 +96,23 @@ test("the map lies over the story, and leads back to it with the way in the mess
   await expect(box(page)).toHaveValue("Hm.");
 });
 
+test("no window of the chat stays open over the map", async ({ page }) => {
+  await play(page);
+  await page.getByRole("button", { name: /Place: / }).click();
+  await here(page).getByRole("button", { name: "Whole map" }).click();
+  await expect(page).toHaveTitle("Map · InnKeeper");
+  // To the story, a window open there, and with the browser's own way to the map again.
+  await page.goBack();
+  await button(page, "Turns and settings").first().click();
+  await expect(page.getByRole("dialog", { name: "Turns and settings" })).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveTitle("Map · InnKeeper");
+  await page.locator("[data-mark]").filter({ hasText: "Greywether Pass" }).click();
+  await button(page, "Go there").click();
+  await expect(box(page)).toHaveValue("I go to Greywether Pass.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("a reply that goes elsewhere says so, and somebody who sets out is gone", async ({ page }) => {
   await play(page);
   service.answers = [at("The common room", "Marta looks up."), at("Greywether Pass", "They climb.")];

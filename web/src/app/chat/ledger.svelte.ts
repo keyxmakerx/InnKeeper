@@ -314,15 +314,20 @@ export class StoryLedger {
   /** Who sets out now and did not before. */
   private newHeadings(noted: readonly Noted[]): Heading[] {
     const headings = noted.flatMap(({ message, notes }) =>
-      notes.changes.flatMap(({ whose, line, now, secret }): Heading[] => {
-        if (line !== "heading" || typeof now !== "string") return [];
+      notes.changes.flatMap(({ whose, line, now, secret }) => {
+        if (line !== "heading") return [];
+        // Nobody sets out who no longer wants to go anywhere.
+        if (typeof now !== "string") return [{ who: whose }];
         const before = this.options.story.find(message)?.ledger.changes ?? [];
         const isOld = before.some((one) => one.whose === whose && one.line === line && one.now === now);
         return isOld ? [] : [{ message, who: whose, to: now, secret }];
       }),
     );
     // Who changed their mind goes where they said last.
-    return headings.filter(({ who }, at) => !headings.slice(at + 1).some((one) => one.who === who));
+    return headings.filter(
+      (one, at): one is Heading =>
+        "to" in one && !headings.slice(at + 1).some(({ who }) => who === one.who),
+    );
   }
 
   /** They are not going anywhere after all. */

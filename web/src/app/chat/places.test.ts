@@ -117,6 +117,8 @@ test("whoever sets out leaves the scene, hears no more, and can be kept", async 
   await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
   const osric = inn.who.Osric.character;
   inn.changes.push([{ ...heading, who: inn.story.nameOf(inn.who.Osric) }]);
+  // Otherwise chance decides who answers, and whoever speaks has not left.
+  inn.playing.chosen = inn.who.Marta;
   await say(inn, "Good evening.");
   const { places } = inn.playing;
   expect(places.news).toEqual([{ what: "left", who: osric, to: "the harbour" }]);
@@ -129,6 +131,20 @@ test("whoever sets out leaves the scene, hears no more, and can be kept", async 
   expect(places.news).toEqual([]);
   const page = inn.playing.ledger.pages((id) => ({ id, name: id })).find(({ who }) => who.id === osric)!;
   expect(page.lines.map(({ name }) => name)).not.toContain("Heading to");
+});
+
+test("whoever changes their mind stays", async () => {
+  const inn = await playInn(["Marta nods.\n[Next: Sam]"]);
+  await inn.story.save([], (now) => ({ ...now, map: { ...now.map, on: true, seed: 7 } }));
+  const who = inn.story.nameOf(inn.who.Osric);
+  inn.changes.push([
+    { ...heading, who },
+    { ...heading, who, message: 3, now: null },
+  ]);
+  inn.playing.chosen = inn.who.Marta;
+  await say(inn, "Good evening.");
+  expect(inn.playing.places.news).toEqual([]);
+  expect(inn.story.stage).toContain(inn.who.Osric.character);
 });
 
 test("whoever arrives where the persona is comes into the scene", async () => {
