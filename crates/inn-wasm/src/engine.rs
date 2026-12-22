@@ -6,9 +6,12 @@ use inn_engine::{
     Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room,
     Speaker, Story, Stretch, Turns,
 };
-use inn_protocol::{ModelRef, Piece, SavedRoleplay, SceneDirector, ServiceRef, Tuning};
+use inn_protocol::{
+    ModelRef, Piece, SavedMessage, SavedRoleplay, SceneDirector, ServiceRef, Tuning,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 pub(crate) type Answer = Result<String, String>;
@@ -54,6 +57,18 @@ pub fn lorebook_to_json(book: &str) -> Result<Vec<u8>, String> {
 #[wasm_bindgen(js_name = importChat)]
 pub fn import_chat(file: &[u8]) -> Answer {
     write(&ImportedChat::from_jsonl(file).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = storyAsText)]
+pub fn story_as_text(roleplay: &str, branch: &str, covered: &str, choice: &str) -> Answer {
+    let branch: Vec<SavedMessage> = read(branch)?;
+    let covered: Vec<Uuid> = read(covered)?;
+    Ok(inn_engine::story_as_text(
+        &read(roleplay)?,
+        &branch,
+        &covered,
+        read(choice)?,
+    ))
 }
 
 /// Null if whom the user plays is not in `story`.
