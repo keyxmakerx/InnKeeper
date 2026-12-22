@@ -58,7 +58,7 @@ memories?: Array<MapMemory>,
  */
 told?: Array<Whereabouts> | null, 
 /**
- * For the host of a shared story: the shared ids of people and messages. How
+ * For the host of a shared story: the shared ids of people, messages and places. How
  * long somebody stays is drawn from ids, and all browsers must draw the same.
  */
 shared_ids?: { [key in string]: string }, };

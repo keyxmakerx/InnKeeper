@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::page::{Key, LedgerPage, LedgerReader, PageLine};
 use super::request::line_name;
-use super::{LONGEST_NAME, Ledger, LedgerPerson};
+use super::{LONGEST_NAME, Ledger, LedgerPerson, told_apart};
 use crate::map::whereabouts_told;
 use crate::memory::text::{Haystack, one_line};
 use crate::memory::{Limits, when_and_where};
@@ -120,6 +120,7 @@ impl Ledger {
         if self.settings.runs == inn_protocol::LedgerRuns::Off {
             return Vec::new();
         }
+        let people = &told_apart(people);
         let heard = self.messages.iter().rev().filter(|message| match reader {
             LedgerReader::Narrator => true,
             LedgerReader::Character(id) => message.was_there(id),

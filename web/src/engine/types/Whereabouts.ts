@@ -3,8 +3,8 @@ import type { WayTo } from "./WayTo";
 
 /**
  * Where somebody really is, for the other players while the host shows everyone.
- * No name, no line and no text. A place that is None is one that they do not
- * know.
+ * No name, no line and no text. If they do not know the place, or one end of the
+ * way, both `at` and `to` are None.
  */
 export type Whereabouts = { who: string, at: string | null, 
 /**

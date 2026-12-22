@@ -14,6 +14,7 @@ import type { KnownPlace } from "./types/KnownPlace";
 import type { MapQuestion } from "./types/MapQuestion";
 import type { MapStep } from "./types/MapStep";
 import type { MapView } from "./types/MapView";
+import type { MapSent } from "./types/MapSent";
 import type { Whereabouts } from "./types/Whereabouts";
 
 const json = JSON.stringify;
@@ -39,11 +40,11 @@ export const knowingOf = ({ known, ways }: MapView): Knowing => ({ places: known
 
 /**
  * For the host of a shared story while everyone is shown: who is where, as far as
- * the players may know. `personas` are all that play in it, by the host's ids. Put
- * the shared ids in before it leaves, and leave out who has none.
+ * the players may know, with the shared ids in it. The question needs `shared_ids`.
+ * Whatever has none is left out. Make it again when somebody hears of a place.
  */
-export const whereabouts = (question: MapQuestion, personas: string[]): Whereabouts[] =>
-  answer(() => core.whereabouts(json(question), json(personas)));
+export const whereabouts = (question: MapQuestion, sent: MapSent): Whereabouts[] =>
+  answer(() => core.whereabouts(json(question), json(sent)));
 
 /** The floor that a map begins with. */
 export const FIRST_FLOOR = "00000000-0000-0000-0000-000000000000";

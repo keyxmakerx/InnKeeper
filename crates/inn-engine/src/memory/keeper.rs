@@ -13,7 +13,7 @@ use super::answer::{AnswerError, Outcome};
 use super::book::{Book, Fact, Kind, Knowers, MessageRef, Record, Touched, Wording};
 use super::choose::{Chosen, Moment, Viewer};
 use super::recall::newest;
-use super::request::{Limits, Message, Pending, PieceRef, Request};
+use super::request::{Limits, Message, Pending, PieceRef, Request, told_apart};
 use super::view::{Branch, Settings, Version, View};
 use crate::map::MapMemory;
 use crate::{Passage, estimate_tokens, private_debug};
@@ -384,7 +384,7 @@ impl Keeper {
     pub fn choose(&self, wanted: &Remembering, tokens: usize) -> Vec<Chosen> {
         let viewer = wanted.reader.viewer();
         let moment = Moment {
-            pieces: &wanted.pieces,
+            pieces: &told_apart(&wanted.pieces),
             stage: &wanted.stage,
             recent: &newest(&self.chat, viewer),
             history_from: Some(wanted.history_from),

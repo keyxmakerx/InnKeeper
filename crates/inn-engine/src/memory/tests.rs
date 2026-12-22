@@ -2595,3 +2595,52 @@ fn a_player_cannot_write_somebody_elses_lines() {
     assert!(asked(false, "user").contains("[2] Mara Venn: So do I."));
     assert!(asked(false, "gone").contains("(2) Mara Venn - So do I."));
 }
+
+#[test]
+fn a_player_with_the_name_of_another_is_told_apart() {
+    let mut cast = cast();
+    cast[0].by_player = true;
+    cast[0].name = "MARA Venn".into();
+    let mut chat = talk("a", 2);
+    chat[0].speaker = Some("teo".into());
+    let refs = refs(&chat);
+    let branch = Branch::new(&refs);
+    let mut book = Book::default();
+    let (request, pending) = book
+        .view(&branch)
+        .ask("r".into(), &chat, &cast, PLENTY, 0)
+        .unwrap();
+    assert!(
+        request
+            .user
+            .contains("(Present: Other MARA Venn, Mara Venn, Teodor)")
+    );
+    let fact = |who: &str, text: &str| {
+        json!({"kind": "fact", "title": who, "text": text, "about": [who],
+            "known_by": [who], "messages": [1]})
+    };
+    let answer = json!({"scenes": [{"text": "They talked."}], "memories": [
+        fact("Other Mara Venn", "She sails at dawn."), fact("Mara Venn", "She stays at home."),
+    ]});
+    let mut ids = 0;
+    let read = book.read_answer(&pending, &answer.to_string(), &cast, || {
+        ids += 1;
+        format!("m{ids}")
+    });
+    read.unwrap();
+    let view = book.view(&branch);
+    let knows = |text: &str| {
+        let mut all = view.memories.iter().filter_map(|memory| memory.current());
+        let found = all.find(|version| version.wording.text.contains(text));
+        found.unwrap().wording.known_by.clone()
+    };
+    // Whoever wrote the message always knows it.
+    assert_eq!(
+        knows("sails"),
+        Knowers::Only(vec!["teo".into(), "user".into()])
+    );
+    assert_eq!(
+        knows("stays"),
+        Knowers::Only(vec!["mara".into(), "teo".into()])
+    );
+}

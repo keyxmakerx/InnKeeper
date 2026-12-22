@@ -1391,3 +1391,33 @@ fn a_player_cannot_write_somebody_elses_lines() {
     let user = ledger.ask(due, &people(), PLENTY).unwrap().user;
     assert!(user.contains("(2) Mara Venn - I take off"), "{user}");
 }
+
+#[test]
+fn a_player_with_the_name_of_another_is_told_apart() {
+    let mut people = people();
+    people[0].by_player = true;
+    people[0].name = " mara venn".to_owned();
+    let mut ledger = Ledger::default();
+    ledger.set_chat(0, vec![message(0, &ALL)]);
+    let due = ledger.due(0, 1).unwrap();
+    let user = ledger.ask(due, &people, PLENTY).unwrap().user;
+    assert!(user.contains("Other mara venn:\n"), "{user}");
+    let changes = [
+        said(1, "Other Mara Venn", "Doing", json!("singing")),
+        said(1, "Mara Venn", "Doing", json!("listening")),
+    ];
+    let noted = ledger
+        .answer(&json!({"changes": changes}).to_string())
+        .unwrap();
+    let whose = |now: &str| {
+        let mut changes = noted[0].notes.changes.iter();
+        let found = changes.find(|one| json!(one).to_string().contains(now));
+        found.unwrap().whose
+    };
+    assert_eq!([whose("singing"), whose("listening")], [ROBIN, MARA]);
+    let told = ledger.tell(LedgerReader::Narrator, &ALL, &people, PLENTY);
+    assert!(
+        told.iter()
+            .any(|line| line.contains("Other mara venn") && line.contains("singing"))
+    );
+}

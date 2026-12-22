@@ -97,7 +97,7 @@ pub struct MapQuestion {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub told: Option<Vec<Whereabouts>>,
-    /// For the host of a shared story: the shared ids of people and messages. How
+    /// For the host of a shared story: the shared ids of people, messages and places. How
     /// long somebody stays is drawn from ids, and all browsers must draw the same.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
@@ -125,8 +125,8 @@ pub struct MapMemory {
 }
 
 /// Where somebody really is, for the other players while the host shows everyone.
-/// No name, no line and no text. A place that is None is one that they do not
-/// know.
+/// No name, no line and no text. If they do not know the place, or one end of the
+/// way, both `at` and `to` are None.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "../engine/types/")]
@@ -142,14 +142,27 @@ pub struct Whereabouts {
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct WayTo {
-    #[ts(as = "Option<String>")]
-    pub place: Option<MapPlace>,
+    pub place: MapPlace,
     /// The message after which they set out.
     pub since: Uuid,
     /// How much of the way was done with that message. 0 if they set out then.
     pub done: u32,
     /// How many messages the way takes.
     pub takes: u32,
+}
+
+/// What the players of a shared story have, by the host's ids.
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct MapSent {
+    /// All personas that play in it, the host's too.
+    pub personas: Vec<Uuid>,
+    /// The messages that the players have, their own too: each `of` in what
+    /// `shared_messages` gave.
+    pub messages: Vec<Uuid>,
+    /// Those whom the host has marked as not shown yet.
+    pub unseen: Vec<Uuid>,
 }
 
 /// The map as it is shown.
@@ -1224,23 +1237,33 @@ impl MapQuestion {
     }
 
     /// Where everybody really is, for the record that the host of a shared story
-    /// sends while everyone is shown. `personas` are all that play in it.
+    /// sends while everyone is shown. It needs `shared_ids`, and everything in it
+    /// has its shared id already.
     ///
-    /// It holds only people whom one of them has met, and only places that one of
-    /// them has heard of or that a stamp names. Give the shared ids to what it
-    /// returns before it leaves.
-    pub fn whereabouts(&self, personas: &[Uuid]) -> Vec<Whereabouts> {
+    /// It holds only people whom a persona has met in what was sent, and only
+    /// places that a persona has heard of there. Whoever or whatever has no shared
+    /// id is left out.
+    pub fn whereabouts(&self, sent: &MapSent) -> Vec<Whereabouts> {
         let ledger = self.open_ledger();
         let sources = Sources {
             memories: &[],
             ..self.sources()
         };
         let truth = Chart::new(&ledger, &sources, LedgerReader::Narrator);
-        let readers = personas.iter().copied().map(LedgerReader::Character);
+        // What stayed with the host tells nobody of a place or of a person.
+        let is_sent = |id: &Uuid| self.shared_ids.contains_key(id) && sent.messages.contains(id);
+        let messages = self.messages.iter().filter(|one| is_sent(&one.id));
+        let mut open = Ledger::new(self.ledger.clone());
+        open.set_chat(0, messages.map(Into::into).collect());
+        let readers = sent.personas.iter().copied().map(LedgerReader::Character);
         let mut charts: Vec<Chart> = readers
-            .map(|reader| Chart::new(&ledger, &sources, reader))
+            .map(|reader| Chart::new(&open, &sources, reader))
             .collect();
-        // The stamps are in the shared story too.
+        let shared = |place: &MapPlace| match place {
+            MapPlace::Piece(id) => self.shared_ids.get(id).copied().map(MapPlace::Piece),
+            MapPlace::Loose(_) => Some(place.clone()),
+        };
+        // A spoiler can stand on their maps under the words of the stamp.
         let stamped: HashMap<Uuid, MapPlace> = truth
             .people
             .iter()
@@ -1251,7 +1274,7 @@ impl MapQuestion {
                     let found = &chart.places.found[at];
                     (found.known >= MapKnown::Named).then(|| found.id.clone())
                 });
-                Some((*who, place?))
+                Some((*who, shared(&place?)?))
             })
             .collect();
         let place = |at: usize| {
@@ -1260,14 +1283,17 @@ impl MapQuestion {
                 let known = chart.places.position(&found.id);
                 known.is_some_and(|at| chart.places.found[at].known >= MapKnown::Named)
             });
-            let is_open = found.piece.is_none() && found.stamped;
-            (is_known || is_open).then(|| found.id.clone())
+            is_known.then(|| shared(&found.id)).flatten()
         };
-        let is_met = |who: &Uuid| charts.iter().any(|chart| chart.people.contains_key(who));
-        let people = self.people.iter().map(|person| person.id).filter(is_met);
-        let people = people.filter_map(|who| {
-            let (at, to) = match truth.people.get(&who)?.stand {
-                Stand::At(at) => (stamped.get(&who).cloned().or(place(at?)), None),
+        let clock = Clock::new(ledger.messages());
+        let newest = ledger.messages().iter().rposition(|one| is_sent(&one.id));
+        let people = self.people.iter().map(|person| person.id).filter(|who| {
+            !sent.unseen.contains(who) && charts.iter().any(|chart| chart.people.contains_key(who))
+        });
+        let people = people.filter_map(|id| {
+            let who = *self.shared_ids.get(&id)?;
+            let (at, to) = match truth.people.get(&id)?.stand {
+                Stand::At(at) => (stamped.get(&id).cloned().or_else(|| place(at?)), None),
                 Stand::Way {
                     from,
                     to,
@@ -1276,13 +1302,30 @@ impl MapQuestion {
                     takes,
                     ..
                 } => {
-                    let to = WayTo {
-                        place: place(to),
-                        since: ledger.messages()[since].id,
-                        done,
-                        takes,
+                    let way = || {
+                        let ends = (from.and_then(place)?, place(to)?);
+                        // If they set out in a message that stayed, it is told from the
+                        // newest one that was sent.
+                        let id = ledger.messages()[since].id;
+                        let (since, done) = match is_sent(&id) {
+                            true => (id, done),
+                            false => {
+                                let end = ledger.messages().len() - 1;
+                                let gone = clock.between(since, end);
+                                (ledger.messages()[newest?].id, done + gone)
+                            }
+                        };
+                        let since = *self.shared_ids.get(&since)?;
+                        let way = WayTo {
+                            place: ends.1,
+                            since,
+                            done,
+                            takes,
+                        };
+                        Some((ends.0, way))
                     };
-                    (from.and_then(place), Some(to))
+                    // One end alone, or how far it is, would tell of the other.
+                    way().unzip()
                 }
             };
             Some(Whereabouts { who, at, to })
@@ -1307,8 +1350,11 @@ fn read_told(chart: &Chart, told: &[Whereabouts], messages: &[LedgerMessage]) ->
             let (at, way) = match way {
                 None => (place(&one.at), None),
                 Some((_, 0)) => (place(&one.at), None),
-                Some((to, gone)) if gone >= to.takes => (place(&to.place), None),
-                Some((to, gone)) => (place(&one.at), Some((place(&to.place), gone, to.takes))),
+                Some((to, gone)) if gone >= to.takes => (place(&Some(to.place.clone())), None),
+                Some((to, gone)) => {
+                    let goal = place(&Some(to.place.clone()));
+                    (place(&one.at), Some((goal, gone, to.takes)))
+                }
             };
             Real {
                 who: one.who,

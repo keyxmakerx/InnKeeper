@@ -13,7 +13,7 @@ use ts_rs::TS;
 use super::book::{Book, Change, Kind, Knowers, Run, Touched, Wording};
 use super::json;
 use super::recall::terms;
-use super::request::{Condense, Pending, PieceRef, ends, fingerprint};
+use super::request::{Condense, Pending, PieceRef, ends, fingerprint, told_apart};
 use super::text::{is_unspaced, one_line, short_name, title_key, words};
 use crate::lenient::{as_number, as_text, split_commas};
 
@@ -105,6 +105,7 @@ impl Book {
         if self.runs.iter().any(|run| run.id == pending.run) {
             return Err(AnswerError::AlreadyRead);
         }
+        let pieces = &told_apart(pieces);
         let mut run = Run {
             messages: pending.messages.clone(),
             ..Run::empty(pending.run.clone())
@@ -833,6 +834,10 @@ impl Reader<'_> {
         }
         if found.len() > 1 {
             found.retain(|piece| self.pending.was_there(&piece.id));
+        }
+        // What a player calls themself does not make another's name unclear.
+        if found.len() > 1 {
+            found.retain(|piece| !piece.by_player || words(&piece.name) == name);
         }
         match found.as_slice() {
             [one] => Some(one.id.clone()),

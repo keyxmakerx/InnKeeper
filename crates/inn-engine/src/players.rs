@@ -2,10 +2,11 @@
 //! as one of our notes and headings, as an instruction of the user's, or as
 //! somebody else's message. Only for the prompt: what is stored stays as it is.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use inn_protocol::{Piece, Private};
 
+use crate::memory::text::words;
 use crate::prompt::without_label;
 
 /// `names` are those of everyone in the story.
@@ -104,8 +105,34 @@ pub(crate) fn single_brackets(text: &str) -> String {
     plain
 }
 
+/// The names of the personas whom other people play, for an AI: "Other Wren" if
+/// somebody else in the story is called Wren too. Only an AI reads it. The player
+/// is not told, because that could give away somebody who has not come up yet.
+///
+/// `others` are all other names. The same people always get the same names.
+pub(crate) fn told_apart<'a, Id: Ord>(
+    players: impl IntoIterator<Item = (Id, &'a str)>,
+    others: impl IntoIterator<Item = &'a str>,
+) -> BTreeMap<Id, String> {
+    const WHICH: [&str; 9] = [
+        "Other", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth",
+    ];
+    let mut taken: HashSet<String> = others.into_iter().map(words).collect();
+    let players: BTreeMap<Id, &str> = players.into_iter().collect();
+    let own = players.into_iter().map(|(id, name)| {
+        let name = plain_speaker(name);
+        let more = (WHICH.len() + 2..).map(|n| format!("Number {n}"));
+        let which = WHICH.into_iter().map(str::to_owned).chain(more);
+        let mut names = std::iter::once(name.clone())
+            .chain(which.map(|which| format!("{which} {name}").trim_end().to_owned()));
+        let free = names.find(|name| taken.insert(words(name)));
+        (id, free.unwrap_or(name))
+    });
+    own.collect()
+}
+
 /// Without macros but for the names, or one could put brackets together again.
-fn without_macros(text: &str) -> String {
+pub(crate) fn without_macros(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("{{") {
@@ -183,6 +210,25 @@ mod tests {
         ] {
             assert_eq!(plain_line(line, names.into_iter()), plain, "{line}");
         }
+        let players = [
+            (3, "wren "),
+            (2, "Tom"),
+            (5, "WREN"),
+            (4, "[Sam]:"),
+            (6, "Tom"),
+        ];
+        let told = told_apart(players, ["Wren", "Sam", "Other Sam"]);
+        let told: Vec<String> = told.into_values().collect();
+        assert_eq!(
+            told,
+            [
+                "Tom",
+                "Other wren",
+                "Third (Sam)",
+                "Third WREN",
+                "Other Tom"
+            ]
+        );
         assert_eq!(plain_speaker("[Tom]: Wren:"), "(Tom) Wren");
         assert_eq!(plain_name("# Tom ((the  host))"), "Tom (the host)");
         assert_eq!(plain_name("# # Tom"), "Tom");

@@ -13,7 +13,7 @@ use super::choose::{Moment, told_text};
 use super::recall::terms;
 use super::text::{one_line, without_asides};
 use super::view::{Cue, View};
-use crate::players::{plain_line, plain_speaker};
+use crate::players::{self, plain_line};
 use crate::private_debug;
 
 /// Tries for one round. Each asks about half as many messages as the one
@@ -110,11 +110,28 @@ pub struct PieceRef {
 impl PieceRef {
     /// How a request and a prompt call them.
     fn label(&self) -> String {
-        match self.by_player {
-            true => one_line(&plain_speaker(&self.name), LONGEST_NAME),
-            false => one_line(&self.name, LONGEST_NAME),
-        }
+        one_line(&self.name, LONGEST_NAME)
     }
+}
+
+/// With names by which an AI can tell them apart, as in a prompt.
+pub(super) fn told_apart(people: &[PieceRef]) -> Vec<PieceRef> {
+    let named = |by_player: bool| {
+        let people = people.iter().filter(move |one| one.by_player == by_player);
+        people.map(|one| (one.id.as_str(), one.name.as_str()))
+    };
+    let names = players::told_apart(named(true), named(false).map(|(_, name)| name));
+    let own = people.iter().map(|one| {
+        let mut own = one.clone();
+        if let Some(name) = names.get(one.id.as_str()).filter(|_| one.by_player)
+            && *name != one.name
+        {
+            own.other_names
+                .push(std::mem::replace(&mut own.name, name.clone()));
+        }
+        own
+    });
+    own.collect()
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -344,6 +361,7 @@ impl View<'_> {
             return None;
         }
 
+        let pieces = &told_apart(pieces);
         let count = limits.count;
         let room = limits.tokens.saturating_sub(count(TASK));
         let for_messages = room * 7 / 10;

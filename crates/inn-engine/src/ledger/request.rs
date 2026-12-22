@@ -9,7 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::page::{Key, LedgerReader};
-use super::{Ledger, LedgerPerson};
+use super::{Ledger, LedgerPerson, told_apart};
 use crate::memory::text::words;
 use crate::memory::{Limits, shorten, when_and_where};
 use crate::players::plain_line;
@@ -215,6 +215,7 @@ impl Ledger {
         people: &[LedgerPerson],
         limits: Limits,
     ) -> Option<LedgerRequest> {
+        let people = told_apart(people);
         let all = people.iter().flat_map(|person| {
             let names = std::iter::once(&person.name).chain(&person.other_names);
             names.cloned()
@@ -222,11 +223,8 @@ impl Ledger {
         let all: Vec<String> = all.collect();
         let first = self.messages.get(due.from)?;
         let there = first.witnesses()?;
-        let mut people: Vec<LedgerPerson> = people
-            .iter()
-            .filter(|person| there.contains(&person.id))
-            .cloned()
-            .collect();
+        let mut people = people;
+        people.retain(|person| there.contains(&person.id));
         people.sort_by_key(|person| std::cmp::Reverse(person.importance));
         if people.is_empty() {
             return None;

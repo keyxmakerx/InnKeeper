@@ -533,6 +533,97 @@ fn show_everyone_shows_where_people_really_are_and_no_more() {
     assert!(!question.person(TOM).unwrap().shown);
 }
 
+/// With the same ids for all, as if every message had been sent.
+fn record(host: &MapQuestion, personas: &[Uuid]) -> Vec<Whereabouts> {
+    let mut host = host.clone();
+    host.shared_ids = ids(&host).map(|id| (id, id)).collect();
+    host.whereabouts(&everything(&host, personas))
+}
+
+fn ids(host: &MapQuestion) -> impl Iterator<Item = Uuid> + use<> {
+    let people = host.people.iter().map(|one| one.id);
+    let pieces = host.pieces.iter().map(|one| one.id);
+    let messages = host.messages.iter().map(|one| one.id);
+    let all: Vec<Uuid> = people.chain(pieces).chain(messages).collect();
+    all.into_iter()
+}
+
+fn everything(host: &MapQuestion, personas: &[Uuid]) -> MapSent {
+    MapSent {
+        personas: personas.to_vec(),
+        messages: host.messages.iter().map(|one| one.id).collect(),
+        unseen: Vec::new(),
+    }
+}
+
+#[test]
+fn a_scene_that_stayed_with_the_host_names_no_place_and_nobody() {
+    let mut host = question();
+    host.settings.everyone = true;
+    host.say("The Old Gate", &[TOM, ILSE], "From before.");
+    host.say("The Inn", &[TOM, MARA], "Evening.");
+    host.say("Cell of the prince", &[MARA, DUKE], "It stays.");
+    host.shared_ids = ids(&host)
+        .map(|id| (id, Uuid::from_u128(id.as_u128() + 50_000)))
+        .collect();
+    let new = |id: Uuid| Uuid::from_u128(id.as_u128() + 50_000);
+    let mut sent = everything(&host, &[TOM]);
+    sent.messages = vec![host.messages[1].id];
+    let told = host.whereabouts(&sent);
+    let who: Vec<Uuid> = told.iter().map(|one| one.who).collect();
+    // Ilse was there before the story was opened, and the duke was never met.
+    assert_eq!(who, [new(TOM), new(MARA)]);
+    assert_eq!(told[0].at, Some(MapPlace::Piece(new(id(INN)))));
+    assert!(told[1].at.is_none() && told[1].to.is_none());
+
+    // The place from before, once somebody goes there unseen.
+    host.say("The Old Gate", &[MARA], "It stays too.");
+    host.shared_ids.insert(host.messages[3].id, id(70_000));
+    assert!(host.whereabouts(&sent)[1].at.is_none());
+    sent.messages.push(host.messages[0].id);
+    let told = host.whereabouts(&sent);
+    assert_eq!(
+        (told[1].who, &told[1].at),
+        (new(MARA), &Some(loose("old gate")))
+    );
+
+    // Whoever is not shown yet, and whatever has no shared id.
+    sent.unseen = vec![MARA];
+    assert!(
+        host.whereabouts(&sent)
+            .iter()
+            .all(|one| one.who != new(MARA))
+    );
+    host.shared_ids.remove(&id(INN));
+    host.shared_ids.remove(&TOM);
+    let told = host.whereabouts(&sent);
+    assert!(told.iter().all(|one| one.who != new(TOM) && one.who != TOM));
+    host.shared_ids.insert(TOM, new(TOM));
+    assert!(host.whereabouts(&sent)[0].at.is_none());
+}
+
+#[test]
+fn a_walk_that_began_in_a_message_that_stayed_goes_on_from_one_that_left() {
+    let mut host = parting(true);
+    host.settings.everyone = true;
+    host.maps[0].distance = MapDistance::Far;
+    host.say("", &[TOM], "The harbour bell rings.");
+    host.pass(1, &[TOM]);
+    host.shared_ids = ids(&host).map(|id| (id, id)).collect();
+    let mut sent = everything(&host, &[TOM]);
+    let way = |sent: &MapSent| {
+        let told = host.whereabouts(sent);
+        let mara = told.into_iter().find(|one| one.who == MARA).unwrap();
+        mara.to.unwrap()
+    };
+    let whole = way(&sent);
+    assert_eq!((whole.since, whole.done), (host.messages[1].id, 0));
+    sent.messages.remove(1);
+    let cut = way(&sent);
+    assert_eq!(cut.since, host.messages.last().unwrap().id);
+    assert_eq!((cut.done, cut.takes), (2, whole.takes));
+}
+
 #[test]
 fn the_other_players_get_no_more_than_where_somebody_is() {
     let mut host = parting(true);
@@ -546,7 +637,7 @@ fn the_other_players_get_no_more_than_where_somebody_is() {
     );
     host.say("The Inn", &[TOM, ILSE], "Talk of the Duke.");
     host.pass(3, &[TOM, ILSE]);
-    let told = host.whereabouts(&[TOM, ILSE]);
+    let told = record(&host, &[TOM, ILSE]);
     let text = serde_json::to_string(&told).unwrap();
     // The duke was only spoken of, and nobody met him.
     assert!(told.iter().all(|one| one.who != DUKE));
@@ -585,7 +676,7 @@ fn a_spoiler_that_the_persona_knows_by_another_name_keeps_it() {
     };
     assert!(!known(&host, TOM) && !known(&host, MARA));
     let mut player = host.clone();
-    player.told = Some(host.whereabouts(&[TOM]));
+    player.told = Some(record(&host, &[TOM]));
     assert!(!known(&player, TOM) && !known(&player, MARA));
     // Mara went away without Tom and came back there.
     host.say("Market", &[MARA], "She shops.");
@@ -619,11 +710,11 @@ fn a_piece_that_no_persona_has_met_is_not_sent() {
     host.settings.everyone = true;
     host.say("The Inn", &[TOM, MARA], "Evening.");
     host.say("Harbour", &[MARA], "Mara waits.");
-    let told = host.whereabouts(&[TOM]);
+    let told = record(&host, &[TOM]);
     assert_eq!(told[1].who, MARA);
     assert!(told[1].at.is_none());
     host.say("Harbour", &[TOM], "Tom comes later.");
-    assert_eq!(host.whereabouts(&[TOM])[1].at, Some(on(HARBOUR)));
+    assert_eq!(record(&host, &[TOM])[1].at, Some(on(HARBOUR)));
 }
 
 #[test]
@@ -632,18 +723,20 @@ fn the_other_players_see_the_walk_that_the_host_sees() {
     host.settings.everyone = true;
     host.maps[0].distance = MapDistance::Far;
     host.pass(1, &[TOM]);
-    let told = host.whereabouts(&[TOM]);
+    let told = record(&host, &[TOM]);
+    let mara = told.iter().find(|one| one.who == MARA).unwrap();
+    // No player has heard of the harbour yet. How far it is would be a hint.
+    assert!(mara.at.is_none() && mara.to.is_none());
+    host.say("", &[TOM], "The harbour bell rings.");
+    host.messages.remove(2);
+    let mut player = host.clone();
+    let told = record(&host, &[TOM]);
     let mara = told.iter().find(|one| one.who == MARA).unwrap();
     let to = mara.to.as_ref().unwrap();
     assert_eq!((to.since, to.done), (id(1_001), 0));
     assert!(to.takes >= 3);
     let takes = to.takes as usize;
-    // No player has heard of the harbour yet, so it is not named.
-    assert!(to.place.is_none());
-    host.say("", &[TOM], "The harbour bell rings.");
-    host.messages.remove(2);
-    let mut player = host.clone();
-    player.told = Some(host.whereabouts(&[TOM]));
+    player.told = Some(told);
     player.messages[1].ledger = LedgerNotes::default();
     assert!(host.person(MARA).unwrap().walk.is_some());
     assert!(host.person(MARA) == player.person(MARA));
@@ -717,7 +810,7 @@ fn debug_shows_nothing() {
     let all = format!(
         "{question:?} {:?} {:?}",
         question.view(),
-        question.whereabouts(&[TOM])
+        record(&question, &[TOM])
     );
     for word in ["arbour", "Mara", "Rain", "Inn"] {
         assert!(!all.contains(word), "{word}");

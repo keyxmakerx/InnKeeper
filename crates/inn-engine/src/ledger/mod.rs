@@ -46,8 +46,7 @@ pub use request::{LedgerDue, LedgerRequest};
 
 use crate::map::LedgerMap;
 use crate::memory::text::{one_line, without_asides};
-use crate::players::plain_speaker;
-use crate::{Present, private_debug};
+use crate::{Present, players, private_debug};
 use request::Pending;
 
 /// In characters, in a request and in a prompt.
@@ -75,11 +74,28 @@ pub struct LedgerPerson {
 impl LedgerPerson {
     /// How a request and a prompt call them.
     pub(crate) fn label(&self) -> String {
-        match self.by_player {
-            true => one_line(&plain_speaker(&self.name), LONGEST_NAME),
-            false => one_line(&self.name, LONGEST_NAME),
-        }
+        one_line(&self.name, LONGEST_NAME)
     }
+}
+
+/// With names by which an AI can tell them apart, as in a prompt.
+fn told_apart(people: &[LedgerPerson]) -> Vec<LedgerPerson> {
+    let named = |by_player: bool| {
+        let people = people.iter().filter(move |one| one.by_player == by_player);
+        people.map(|one| (one.id, one.name.as_str()))
+    };
+    let names = players::told_apart(named(true), named(false).map(|(_, name)| name));
+    let own = people.iter().map(|one| {
+        let mut own = one.clone();
+        if let Some(name) = names.get(&one.id).filter(|_| one.by_player)
+            && *name != one.name
+        {
+            own.other_names
+                .push(std::mem::replace(&mut own.name, name.clone()));
+        }
+        own
+    });
+    own.collect()
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
