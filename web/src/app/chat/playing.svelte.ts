@@ -807,7 +807,7 @@ export class Playing {
     const late = new AbortController();
     const timer = setTimeout(() => late.abort(), QUESTION_MS);
     const signal = AbortSignal.any([stretch.signal, late.signal]);
-    const chat = { messages, params: { max_tokens: MOST_PICKED } };
+    const chat = { messages, params: { max_tokens: MOST_PICKED }, isBackground: true };
     try {
       let answer = "";
       for await (const event of this.stream(model.target, chat, this.readers, signal)) {

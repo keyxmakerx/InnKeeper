@@ -109,7 +109,7 @@ test("whoever was taken out reads nothing more, and the others go on", async ({ 
   await expect.poll(async () => (await look(una)).people.map(({ name }) => name)).toEqual(["Sam"]);
   await say(una, "Finally quiet.");
   await expect.poll(() => lastOf(host)).toEqual(["Una: Finally quiet."]);
-  expect(await texts(una)).toEqual(["Tom: I hum loudly.", "Una: Finally quiet."]);
+  await expect.poll(() => texts(una)).toEqual(["Tom: I hum loudly.", "Una: Finally quiet."]);
   expect(await look(tom)).toMatchObject({ alone: true });
   await expect(say(tom, "Hello?")).rejects.toThrow();
   expect(await tom.page.evaluate(() => window.table.whereAt())).toBe("gone");

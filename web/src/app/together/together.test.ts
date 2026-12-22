@@ -190,7 +190,7 @@ test("no AI service reads the story before everybody has said yes", async () => 
   const { host, guests, settle, store, book } = await sit();
   const other = { own: crypto.randomUUID() };
   const agreed = host.saved!.readers;
-  await host.allow({ service: other, model: "large" });
+  await host.allow({ service: other });
   await settle();
   expect(host.saved!.readers).toEqual(agreed);
   expect(await store.unanswered()).toMatchObject([{ service: other, missing: ["Tom", "Una"] }]);

@@ -234,6 +234,8 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await button(host, "End it").click();
   await expect(button(host, "Make a link")).toBeVisible({ timeout: 15_000 });
   await una.getByRole("link", { name: "Keep a copy" }).click({ timeout: 20_000 });
+  // The screen before says it too.
+  await expect(button(una, "Keep a copy")).toBeVisible();
   await expect(main(una)).toContainText("Robin has ended this story.");
   await picture(una, "ended-phone");
   await expectAccessible(una);
@@ -397,12 +399,13 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
   const other = await host.context().newPage();
   await other.goto(host.url());
   await expect(box(other)).toBeVisible();
-  await expect(button(other, "Play it here")).toHaveCount(0);
+  await expect(other.getByRole("button", { name: /^Who plays/ })).toHaveCount(0);
   await toInvites(host);
   await host.getByLabel("What the others call you").fill("Robin");
   await host.getByRole("radio", { name: "No", exact: true }).check();
   const code = await knock(tom, await linkFrom(host, "Tom"), "Tom", "Tam");
-  await expect(button(other, "Play it here")).toBeVisible();
+  // It knows now that others are in it. Which of the two plays is a matter of moments.
+  await expect(other.getByRole("button", { name: /^Who plays/ })).toBeVisible({ timeout: 15_000 });
   await other.close();
   await letIn(host, "Tom", code);
   await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
