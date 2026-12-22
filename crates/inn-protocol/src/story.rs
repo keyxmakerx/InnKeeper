@@ -74,6 +74,11 @@ pub struct Piece {
     /// Present on anyone who can speak for themselves.
     #[serde(default)]
     pub voice: Option<Voice>,
+    /// The assistant drafted some of it after reading something private, which
+    /// may show in the text. Nothing that leaves the user's own records carries
+    /// this. Only the user switches it off, after reading all of the text.
+    #[serde(default)]
+    pub drafted_from_private: bool,
     /// Present on events.
     #[serde(default)]
     pub plan: Option<Plan<Uuid>>,
@@ -570,6 +575,9 @@ pub struct Book {
     /// How many of the newest messages are searched for trigger words.
     #[serde(default)]
     pub look_back: Option<u32>,
+    /// See [`Piece::drafted_from_private`].
+    #[serde(default)]
+    pub drafted_from_private: bool,
     /// See [`Piece::kept`].
     #[serde(default)]
     #[ts(type = "Record<string, unknown>")]
@@ -615,6 +623,9 @@ pub struct Scene {
     pub openings: Vec<SceneOpening>,
     #[serde(default)]
     pub page: Page<Uuid>,
+    /// See [`Piece::drafted_from_private`].
+    #[serde(default)]
+    pub drafted_from_private: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

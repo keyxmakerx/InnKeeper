@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { KindRef } from "../../../protocol/KindRef";
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
   import Button from "../../../ui/Button.svelte";
@@ -11,6 +12,7 @@
   import type { PieceLine } from "../../../ui/PieceList.svelte";
   import PlanEditor from "../../../ui/PlanEditor.svelte";
   import SectionEditor from "../../../ui/SectionEditor.svelte";
+  import Select from "../../../ui/Select.svelte";
   import Segments from "../../../ui/Segments.svelte";
   import Slider from "../../../ui/Slider.svelte";
   import SideBlock from "../../../ui/SideBlock.svelte";
@@ -23,6 +25,9 @@
   import {
     adjust,
     importanceIn,
+    isPerson,
+    kindNames,
+    lookOf,
     partOf,
     planValue,
     putInGroup,
@@ -59,11 +64,34 @@
   const events = $derived(
     page.lore.filter((one) => one.id !== id && partOf(one) === "events"),
   );
+  // Events and rules stand in lists of their own, and start with settings of their own.
+  const loreKinds = ["place", "faction", "thing", "plot", "other"] as const;
+  const key = (kind: KindRef) => ("own" in kind ? `own:${kind.own}` : `built_in:${kind.built_in}`);
+  const kindChoices = $derived.by(() => {
+    const speaks = member !== undefined;
+    const fits = page.kinds.filter(({ starts_with: { voice, plan } }) => voice === speaks && !plan);
+    const choices = [
+      ...(speaks ? (["person"] as const) : loreKinds).map(
+        (one) => ({ kind: { built_in: one } as KindRef, label: kindNames[one] }),
+      ),
+      ...fits.map(({ id, name }) => ({ kind: { own: id } as KindRef, label: name })),
+    ];
+    // One that was set in another way, or whose kind is gone, shows as it is.
+    if (!choices.some(({ kind }) => key(kind) === key(piece.kind))) {
+      choices.push({ kind: piece.kind, label: lookOf(piece, page.kinds).label });
+    }
+    return choices;
+  });
   const refused = $derived(page.refused.get(id));
   const group = $derived(story.groups.find((one) => one.id === member?.group)?.name ?? "");
 
   const edit = (where: string, part: Partial<Piece>, typing = false) =>
     page.editPiece(id, `${id}/${where}`, part, typing);
+
+  function takeOut() {
+    onopen(undefined);
+    page.takeOut(id);
+  }
 
   function setMember(where: string, part: Partial<RoleplayMember>) {
     const cast = story.cast.map((one) => (one.piece === id ? { ...one, ...part } : one));
@@ -143,6 +171,45 @@
       {#snippet undo()}{@render back("picture", "the picture")}{/snippet}
       <Button small icon="edit" onclick={() => onpicture(id)}>Choose a picture</Button>
     </SideBlock>
+    {#if !persona && (member ? kindChoices.length > 1 : partOf(piece) === "world")}
+      <SideBlock title="Kind">
+        {#snippet undo()}{@render back("kind", "the kind")}{/snippet}
+        <Select
+          label="Kind"
+          options={kindChoices.map(({ kind, label }) => ({ value: key(kind), label }))}
+          bind:value={
+            () => key(piece.kind),
+            (value) => {
+              const kind = kindChoices.find((one) => key(one.kind) === value)?.kind;
+              if (kind) edit("kind", { kind });
+            }
+          }
+        />
+      </SideBlock>
+    {/if}
+    {#if member || persona || isPerson(piece, page.kinds)}
+      <SideBlock title="Age">
+        {#snippet undo()}{@render back("age", "the age")}{/snippet}
+        <Field label="Age" unseen hint="In years. Sharing or publishing something sexual needs it.">
+          {#snippet control(links)}
+            <input
+              {...links}
+              class="control age"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="6"
+              value={piece.age ?? ""}
+              onchange={(event) => {
+                const typed = event.currentTarget.value.trim();
+                const valid = /^\d{1,6}$/.test(typed);
+                if (valid || !typed) edit("age", { age: valid ? Number(typed) : null });
+                else event.currentTarget.value = String(piece.age ?? "");
+              }}
+            />
+          {/snippet}
+        </Field>
+      </SideBlock>
+    {/if}
     {#if member}
       <SideBlock title="Where they are">
         {#snippet undo()}{@render back("place", "where they are")}{/snippet}
@@ -243,6 +310,16 @@
         />
       </SideBlock>
     {/if}
+    {#if member}
+      <SideBlock title="In this story">
+        {#if page.isPlayed(id)}
+          <p class="mut">You play them here, so they stay.</p>
+        {:else}
+          <Button small onclick={takeOut}>Take out of this story</Button>
+          <p class="mut">They stay in your collection, and what they said stays in the story.</p>
+        {/if}
+      </SideBlock>
+    {/if}
   {/snippet}
 </OpenPiece>
 
@@ -252,6 +329,14 @@
   }
   .lines {
     margin-top: 22px;
+  }
+  .age {
+    width: 90px;
+  }
+  .mut {
+    margin: 6px 0 0;
+    color: var(--mut);
+    font-size: 14px;
   }
   .slider {
     margin-top: 14px;

@@ -44,6 +44,7 @@ import type { Story } from "./types/Story";
 import type { Tuning } from "../protocol/Tuning";
 import type { Book } from "../protocol/Book";
 import type { BuiltInKind } from "../protocol/BuiltInKind";
+import type { KeptShare } from "../protocol/KeptShare";
 import type { Kind } from "../protocol/Kind";
 import type { KindRef } from "../protocol/KindRef";
 import type { PublicStory } from "../protocol/PublicStory";
@@ -397,6 +398,9 @@ export const checkBook = (book: Book) => run(() => core.checkBook(json(book)));
 /** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
 export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));
 
+/** Throws if a kind that the user made cannot be saved as it is. */
+export const checkKind = (kind: Kind) => run(() => core.checkKind(json(kind)));
+
 /** Throws if a published item breaks a rule. `pictures` is how many come with it. */
 export const checkStory = (story: PublicStory, explicit: boolean, pictures: number) =>
   run(() => core.checkStory(json(story), explicit, pictures));
@@ -448,6 +452,10 @@ export const makeShare = (
     ),
   );
 
+/** What is kept about a share. Throws `bad_input` for a newer record. */
+export const openKeptShare = (saved: unknown) =>
+  answer<KeptShare>(() => core.openKeptShare(json(saved)));
+
 /** Throws if a share may not be made or opened. Show what comes back first. */
 export const checkShare = (share: Share) =>
   answer<ShareStatement>(() => core.checkShare(json(share)));
@@ -485,4 +493,4 @@ export const askForWording = (about: AboutSection, section: string, wish: string
   );
 
 /** The new text in what an AI answered, or undefined if there is none. */
-export const readWording = (reply: string) => core.readWording(reply);
+export const readWording = (reply: string, title: string) => core.readWording(reply, title);

@@ -85,6 +85,7 @@ pub(super) fn read_book(
             named,
         })
         .into(),
+        drafted_from_private: false,
     };
     let pieces = lorebook
         .entries
@@ -300,6 +301,7 @@ fn read_entry(
         voice: None,
         plan: None,
         kept: Private::default(),
+        drafted_from_private: false,
     };
     kept.store(&mut piece);
     let Some(carried) = carried else {

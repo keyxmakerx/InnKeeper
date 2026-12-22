@@ -261,6 +261,8 @@ fn scene_of(story: &SavedRoleplay) -> Scene {
         note: _,
         seed: _,
         newest: _,
+        // The screen asks the user to read it over first.
+        drafted_from_private: _,
     } = story;
     let member = |member: &RoleplayMember| CastMember {
         piece: member.piece,
@@ -291,6 +293,7 @@ fn scene_of(story: &SavedRoleplay) -> Scene {
             accent: Accent::default(),
             blocks: Vec::new(),
         },
+        drafted_from_private: false,
     }
 }
 
@@ -423,6 +426,11 @@ impl Sharer<'_> {
     }
 }
 
+/// Stands as the creator on all that came with a share: shown after "Made by".
+/// It says no name, because a link does not prove one. The assistant tells by a
+/// creator what somebody else wrote, so it stays when the user edits the text.
+pub const SHARED_CREATOR: &str = "someone who shared it with you";
+
 /// Who takes the copy, and when.
 #[derive(Clone, Copy)]
 pub struct Receiver<'a> {
@@ -465,7 +473,7 @@ pub fn copy_share(
     receiver: Receiver,
     new_id: &mut dyn FnMut() -> Uuid,
 ) -> CopiedShare {
-    let item = copy_story(&share.story, "", receiver.kinds, new_id);
+    let item = copy_story(&share.story, SHARED_CREATOR, receiver.kinds, new_id);
     let play = share.play.as_ref().and_then(|play| {
         let CopiedSubject::Scene(scene, cast) = &item.subject else {
             return None;
@@ -522,6 +530,7 @@ fn copy_play(
             let mut piece = super::new_piece(kind, &[], new_id);
             piece.name = name.clone();
             piece.age = *age;
+            piece.creator = SHARED_CREATOR.to_owned().into();
             // A persona is a person whom no AI speaks for.
             piece.voice = None;
             piece.sections.clear();
@@ -669,6 +678,7 @@ fn copy_play(
         director: SceneDirector::default(),
         nudges: Vec::new(),
         memory: MemoryUse::default(),
+        drafted_from_private: false,
     };
     CopiedPlay {
         personas,
@@ -901,6 +911,7 @@ mod tests {
             },
             nudges: vec![private("SECRET")],
             memory: MemoryUse::default(),
+            drafted_from_private: false,
         };
         Example {
             story,
@@ -1168,6 +1179,17 @@ mod tests {
         assert_eq!(play.messages[3].present, Present::Unknown);
         assert_eq!(play.story.cast[0].place, Presence::Stage);
         assert_eq!(play.story.cast[1].place, Presence::Away);
+        // Everything says that somebody else made it.
+        let CopiedSubject::Scene(scene, cast) = &copied.item.subject else {
+            panic!("a scene");
+        };
+        let books = &copied.item.books;
+        let lore = books.iter().flat_map(|one| &one.pieces);
+        let creators = cast.iter().chain(lore).map(|piece| &piece.creator);
+        let creators = creators.chain(books.iter().map(|one| &one.book.creator));
+        for creator in creators.chain([&scene.creator]) {
+            assert_eq!(creator.expose(), SHARED_CREATOR);
+        }
         // Nothing asks an AI by itself.
         assert!(!copied.item.books[0].pieces[0].usage.when_it_fits);
     }
@@ -1213,6 +1235,40 @@ mod tests {
         let kinds: Vec<_> = play.story.personas.iter().map(|one| one.kind).collect();
         assert_eq!(kinds, [PersonaKind::Persona, PersonaKind::Character]);
         play.story.check().unwrap();
+    }
+
+    #[test]
+    fn that_the_assistant_read_something_private_stays_behind() {
+        let all = ShareChoice {
+            note: true,
+            instructions: true,
+            ..ShareChoice::default()
+        };
+        let item = |example: &Example| {
+            let selection = Selection {
+                subject: Subject::Character(&example.cast[0]),
+                books: &[(&example.book, &example.lore)],
+                kinds: &[],
+                characters: &[],
+            };
+            share_item(selection, false).unwrap().share
+        };
+        let plain = example();
+        let mut marked = example();
+        marked.story.drafted_from_private = true;
+        marked.book.drafted_from_private = true;
+        let pieces = marked.cast.iter_mut().chain(&mut marked.personas);
+        for piece in pieces.chain(&mut marked.lore) {
+            piece.drafted_from_private = true;
+        }
+        for (plain, marked) in [
+            (make(&plain, all), make(&marked, all)),
+            (item(&plain), item(&marked)),
+        ] {
+            let marked = serde_json::to_string(&marked).unwrap();
+            assert_eq!(serde_json::to_string(&plain).unwrap(), marked);
+            assert!(!marked.contains("drafted_from_private"));
+        }
     }
 
     #[test]

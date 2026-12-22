@@ -10,7 +10,11 @@
   import Segments from "../../../ui/Segments.svelte";
   import Switch from "../../../ui/Switch.svelte";
   import type { Data } from "../../data";
+  import { address } from "../../shell/address";
   import { asPng } from "../pictures.svelte";
+  import Drafted from "../Drafted.svelte";
+  import { type Marked, marked } from "../drafted";
+  import PieceText from "../PieceText.svelte";
   import Shown from "../Shown.svelte";
   import { download, writeBook, without, writeCharacter, type Written } from "./files";
 
@@ -28,9 +32,6 @@
     onclose: () => void;
   };
   let { data, piece, book, moreBooks, lore, src, uses, onclose }: Props = $props();
-
-  /** Who reads what an event waits for. */
-  const WATCHER = "Only the AI that watches for it, if you turn that on";
 
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
@@ -67,6 +68,18 @@
   }
   const offered = $derived(doing === "export" ? write([], []) : undefined);
   const written = $derived(doing === "export" ? write(include, exclude) : undefined);
+
+  /** Written by the assistant after it read private things, and not read over yet. */
+  const unread = $derived.by(() => {
+    if (doing !== "export") return [];
+    const its: Marked[] = piece ? [{ collection: "character", parent: null, content: piece }] : [];
+    if (book && (withBook || !piece)) {
+      const parent = book.book.id;
+      its.push({ collection: "lorebook", parent: null, content: book.book });
+      for (const content of book.pieces) its.push({ collection: "lore", parent, content });
+    }
+    return marked(its);
+  });
 
   const titles = $derived(
     new Map(
@@ -117,14 +130,6 @@
   }
 </script>
 
-{#snippet section(title: string, reader: string, text: string)}
-  <section>
-    <h3><Shown text={title || "Untitled"} /></h3>
-    <p class="note">{reader}</p>
-    <p class="text"><Shown {text} /></p>
-  </section>
-{/snippet}
-
 <Dialog bind:open wide {title} {onclose}>
   {#if doing === "look" && piece}
     <div class="top">
@@ -140,36 +145,7 @@
         {#if piece.creator}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
       </div>
     </div>
-    {#if piece.voice?.called}
-      {@render section("Called", readerNames.everyone, piece.voice.called)}
-    {/if}
-    {#each piece.sections as { id, title, reader, text } (id)}
-      {@render section(title, readerNames[reader], text)}
-    {/each}
-    {#if piece.usage.words.any.length}
-      {@render section("Comes in when one of these is said", "", piece.usage.words.any.join(", "))}
-    {/if}
-    {#if piece.usage.words.also.length}
-      {@render section("Together with", "", piece.usage.words.also.join(", "))}
-    {/if}
-    {#each piece.plan?.starts ?? [] as start, at (at)}
-      {#if "reached" in start}
-        {@render section("Starts when this has happened", WATCHER, start.reached.point)}
-      {:else if "words" in start}
-        {@render section("Starts when one of these is said", "", [...start.words.any, ...start.words.also].join(", "))}
-      {/if}
-    {/each}
-    {#each piece.plan?.outcomes ?? [] as { id, point, fact, unnoticed } (id)}
-      {const reader = $derived(unnoticed ? readerNames.narrator : readerNames.everyone)}
-      {@render section("Can end like this", fact ? WATCHER : reader, point)}
-      {#if fact}{@render section("What is remembered then", reader, fact)}{/if}
-    {/each}
-    {#if piece.voice?.examples}
-      {@render section("Lines that show how they talk", readerNames.character, piece.voice.examples)}
-    {/if}
-    {#each piece.voice?.openings ?? [] as { id, title, text } (id)}
-      {@render section(title || "First message", "Shown when a story begins", text)}
-    {/each}
+    <PieceText {piece} />
   {:else if doing === "look" && book}
     <p><Shown text={book.book.summary || `${book.pieces.length} entries of lore.`} /></p>
     <ul>
@@ -225,6 +201,7 @@
     {#if moreBooks}
       <Notice>They have more than one lorebook, and a file has room for one. Save the others by themselves.</Notice>
     {/if}
+    <Drafted {data} {unread} />
     {#if !written}<Notice look="problem">This cannot be made into a file.</Notice>{/if}
   {:else}
     <p role="status">
@@ -244,13 +221,14 @@
     {#if doing === "look"}
       {#if !lore}
         <Button icon="remove" onclick={askToDelete}>Delete</Button>
-        <Button icon="share" onclick={() => (doing = "export")}>Save as a file</Button>
+        <Button onclick={() => (doing = "export")}>Save as a file</Button>
+        <Button href={address.share(piece ? "character" : "lorebook", id)}>Share privately</Button>
       {/if}
       <Button look="main" onclick={close}>Done</Button>
     {:else}
       <Button onclick={() => ((doing = "look"), (failed = ""))}>Back</Button>
       {#if doing === "export"}
-        <Button look="main" {busy} disabled={!written} onclick={save}>Save the file</Button>
+        <Button look="main" {busy} disabled={!written || unread.length > 0} onclick={save}>Save the file</Button>
       {:else}
         <Button look="danger" {busy} disabled={used === undefined} onclick={remove}>Delete for good</Button>
       {/if}
@@ -272,11 +250,6 @@
     margin: 0;
     color: var(--mut);
     font-size: 14px;
-  }
-  .text {
-    margin: 6px 0 0;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
   }
   ul {
     margin: 8px 0 0;

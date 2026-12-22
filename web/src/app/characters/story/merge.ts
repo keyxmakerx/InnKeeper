@@ -36,7 +36,8 @@ function byKey(list: readonly unknown[]): Map<string, unknown> | undefined {
  * Puts what changed here into what another tab or the chat has saved since:
  * lists entry by entry, and entries field by field. Where both changed the
  * same, ours stays. A section that both changed keeps the narrower reader, so
- * that nothing opens up to an AI that one side had kept it from.
+ * that nothing opens up to an AI that one side had kept it from. A mark that the
+ * assistant drafted some of it from private things stays if either side has it.
  */
 export function merge<T>(base: T, mine: T, theirs: T): T {
   return both(base, mine, theirs) as T;
@@ -61,6 +62,9 @@ function objects(base: Fields, mine: Fields, theirs: Fields): Fields {
   );
   if ("reader" in merged) {
     merged.reader = READERS[Math.max(READERS.indexOf(mine.reader), READERS.indexOf(theirs.reader))];
+  }
+  if ("drafted_from_private" in merged) {
+    merged.drafted_from_private = mine.drafted_from_private || theirs.drafted_from_private;
   }
   return merged;
 }

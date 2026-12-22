@@ -76,7 +76,7 @@ export class Assistant {
       if (reader(about()) !== reader(now)) {
         throw new NotAdjusted("You changed who reads this section. Ask again.");
       }
-      const text = readWording(reply);
+      const text = readWording(reply, section.title);
       if (text === undefined) throw new NotAdjusted("The AI sent back nothing to use.");
       return text;
     };

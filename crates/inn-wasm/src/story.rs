@@ -28,6 +28,16 @@ pub fn open_kind(saved: &str) -> Answer {
     write(&read::<Kind>(saved)?)
 }
 
+#[wasm_bindgen(js_name = openKeptShare)]
+pub fn open_kept_share(saved: &str) -> Answer {
+    write(&read::<inn_protocol::KeptShare>(saved)?)
+}
+
+#[wasm_bindgen(js_name = checkKind)]
+pub fn check_kind(kind: &str) -> Result<(), String> {
+    read::<Kind>(kind)?.check().map_err(failed)
+}
+
 /// How a built-in kind looks and what a new piece of it starts with.
 #[wasm_bindgen(js_name = builtInKind)]
 pub fn built_in_kind(kind: &str) -> Answer {
@@ -255,6 +265,6 @@ pub fn ask_for_wording(about: &str, section: &str, wish: &str) -> Answer {
 
 /// The new text, or undefined if the answer holds none.
 #[wasm_bindgen(js_name = readWording)]
-pub fn read_wording(answer: &str) -> Option<String> {
-    story::read_wording(answer)
+pub fn read_wording(answer: &str, title: &str) -> Option<String> {
+    story::read_wording(answer, title)
 }

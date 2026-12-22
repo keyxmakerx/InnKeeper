@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import type { Kind } from "../../../protocol/Kind";
   import type { KindRef } from "../../../protocol/KindRef";
   import type { NarratorTurn } from "../../../protocol/NarratorTurn";
   import type { Piece } from "../../../protocol/Piece";
@@ -28,9 +29,13 @@
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import SyncNotice from "../../shell/SyncNotice.svelte";
+  import KindChooser from "../kinds/KindChooser.svelte";
+  import KindForm from "../kinds/KindForm.svelte";
+  import { sortOf } from "../kinds/values";
   import { personaLine, shortened } from "../personas";
   import AskAi from "./AskAi.svelte";
   import { Assistant } from "./assistant.svelte";
+  import FromCollection from "./FromCollection.svelte";
   import GoesTo from "./GoesTo.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
@@ -171,6 +176,25 @@
 
   function add(part: "world" | "events" | "rules", kind: KindRef, name: string) {
     open = page.addLore(part, kind, name);
+  }
+
+  /** What was just typed goes along too. */
+  async function share() {
+    await page.flush();
+    location.hash = address.share("story", id);
+  }
+
+  /** What is looked for in the collection. */
+  let bringing = $state<"character" | "lorebook">();
+
+  let choosing = $state(false);
+  let making = $state(false);
+
+  function addOwn({ id, name, starts_with }: Kind) {
+    const [kind, title] = [{ own: id }, `New ${name}`];
+    const sort = sortOf(starts_with);
+    if (sort === "speaks") open = page.addPerson(title, kind);
+    else add(sort === "happens" ? "events" : "world", kind, title);
   }
 
   function use(id: string, enabled: boolean) {
@@ -359,6 +383,7 @@
       <Button look="main" href={address.play(id)}>
         {story.newest ? "Continue the story" : "Start the story"}
       </Button>
+      <Button icon="share" onclick={share}>Share privately</Button>
     </StoryFront>
     <WaysIn {ways} bind:open={way} onadd={addWay}>
       {#snippet opened(line)}
@@ -408,6 +433,7 @@
         <Button small icon="add" onclick={() => (open = page.addPerson("New person"))}>
           New person
         </Button>
+        <Button small onclick={() => (bringing = "character")}>From your collection</Button>
       {/snippet}
       <h3 class="now">In the scene now</h3>
       {@render list("In the scene now", onStage)}
@@ -444,11 +470,34 @@
         <Button small icon="add" onclick={() => add("world", { built_in: "place" }, "New place")}>
           New place
         </Button>
-        <Button small icon="add" onclick={() => add("world", { built_in: "other" }, "Something new")}>
+        <Button small icon="add" onclick={() => (choosing = true)}>
           Something else
         </Button>
+        <Button small icon="book" onclick={() => (bringing = "lorebook")}>Add a lorebook</Button>
       {/snippet}
       {@render list("World", world)}
+      {#if page.books.length}
+        <h3 class="now" id="{id}-books">Lorebooks in this story</h3>
+        <ul class="books" aria-labelledby="{id}-books">
+          {#each page.books as { book, pieces, own, by } (book.id)}
+            <li>
+              <span>
+                <b>{book.name || "No name"}</b>
+                <span class="mut">
+                  {pieces === 1 ? "1 entry of lore" : `${pieces} entries of lore`}{by ? `, comes with ${by.name}` : ""}
+                </span>
+              </span>
+              {#if own}
+                <Button
+                  small
+                  aria-label="Take out: {book.name || 'the lorebook'}"
+                  onclick={() => page.takeBookOut(book.id)}>Take out</Button
+                >
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </PagePart>
     <PagePart id="events" title="Events" count={events.length}>
       {#snippet action()}
@@ -539,6 +588,28 @@
     </PagePart>
   </OnePage>
   <AskAi {assistant} {page} />
+  {#if bringing}
+    {const what = $derived(bringing)}
+    <FromCollection
+      {data}
+      {what}
+      have={what === "character" ? story.cast.map(({ piece }) => piece) : story.books}
+      onclose={() => (bringing = undefined)}
+      onpick={(ids) => page.bringIn(what, ids)}
+    />
+  {/if}
+  {#if choosing}
+    <KindChooser
+      kinds={page.kinds}
+      onclose={() => (choosing = false)}
+      onpick={(kind, name) => add("world", { built_in: kind }, name)}
+      onown={addOwn}
+      onnew={() => (making = true)}
+    />
+  {/if}
+  {#if making}
+    <KindForm kinds={page.own} onclose={() => (making = false)} onmade={addOwn} />
+  {/if}
 {:else if page.state !== "closed"}
   <div class="nothing">
     <h1>
@@ -616,5 +687,24 @@
     gap: 16px;
     max-width: 620px;
     padding: 34px;
+  }
+  .books {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .books li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  .books li > span {
+    display: grid;
+    min-width: 0;
   }
 </style>

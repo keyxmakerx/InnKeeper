@@ -30,15 +30,12 @@ impl Names {
             if names.whole.contains(&name) {
                 continue;
             }
-            // A title such as "Dr." is no name.
-            let parts: Vec<&str> = name
-                .split(|c: char| c.is_whitespace() || matches!(c, '-' | '·' | '・'))
-                .filter(|part| !part.is_empty() && !part.ends_with('.'))
-                .collect();
-            if let [first, _, ..] = parts[..]
+            let parts = parts_of(&name);
+            if let Some(first) = parts.first()
+                && *first != name
                 && first.chars().count() > 2
             {
-                names.first.push(first.to_owned());
+                names.first.push((*first).to_owned());
             }
             let longer = parts.iter().filter(|part| part.chars().count() > 1);
             names.parts.extend(longer.map(|part| folded(part)));
@@ -58,7 +55,10 @@ impl Names {
         let mut text = text.to_owned();
         for name in self.whole.iter().chain(&self.first) {
             // Not in lower case, because "will" and "rose" are words too.
-            for form in [name.clone(), name.to_uppercase()] {
+            let straight = name.replace(APOSTROPHES, "'");
+            let curly = name.replace(APOSTROPHES, "’");
+            let capitals = [straight.to_uppercase(), curly.to_uppercase()];
+            for form in [name.clone(), straight, curly].into_iter().chain(capitals) {
                 // Not inside a mark, for somebody called "user".
                 let between = text.split(USER_MARK);
                 let between: Vec<String> = between
@@ -139,13 +139,56 @@ pub fn names_of<'a>(
         .filter(|name| !name.is_empty())
 }
 
-/// In lower case and without accents, however they were typed.
+const APOSTROPHES: [char; 4] = ['\'', '’', '‘', 'ʼ'];
+
+/// The words of a name, without titles such as "Dr." and without small words
+/// such as "the", which would be found everywhere.
+fn parts_of(name: &str) -> Vec<&str> {
+    let is_between =
+        |c: char| !(c.is_alphanumeric() || is_combining_mark(c) || APOSTROPHES.contains(&c));
+    let mut parts = Vec::new();
+    let mut rest = name;
+    while !rest.is_empty() {
+        let (part, after) = rest.split_at(rest.find(is_between).unwrap_or(rest.len()));
+        let is_title = after.starts_with('.') && after.contains(char::is_alphanumeric);
+        let part = part.trim_matches(APOSTROPHES);
+        if !part.is_empty() && !is_title {
+            parts.push(part);
+        }
+        rest = after.trim_start_matches(is_between);
+    }
+    let is_small = |part: &str| part.starts_with(char::is_lowercase);
+    // Somebody may write their whole name that way.
+    if !parts.iter().all(|part| is_small(part)) {
+        parts.retain(|part| !is_small(part));
+    }
+    parts
+}
+
+/// In lower case, with plain letters and apostrophes, however they were typed.
 fn folded(text: &str) -> String {
     if text.is_ascii() {
         return text.to_lowercase();
     }
-    let plain = text.nfkd().filter(|c| !is_combining_mark(*c));
-    plain.collect::<String>().to_lowercase()
+    let mut plain = String::with_capacity(text.len());
+    let letters = text.nfkd().filter(|c| !is_combining_mark(*c));
+    for c in letters.flat_map(char::to_lowercase) {
+        // Letters that do not come apart into a plain one and an accent.
+        match c {
+            'ø' => plain.push('o'),
+            'ł' => plain.push('l'),
+            'đ' | 'ð' => plain.push('d'),
+            'ħ' => plain.push('h'),
+            'ı' => plain.push('i'),
+            'æ' => plain.push_str("ae"),
+            'œ' => plain.push_str("oe"),
+            'ß' => plain.push_str("ss"),
+            'þ' => plain.push_str("th"),
+            c if APOSTROPHES.contains(&c) => plain.push('\''),
+            c => plain.push(c),
+        }
+    }
+    plain
 }
 
 /// Fields that hold one of a few fixed words. The place of a stamp is a text.
@@ -239,6 +282,9 @@ mod tests {
             ("佐藤ハナ", "佐藤ハナは笑った。", "{{user}}は笑った。"),
             ("민준", "민준은 웃었다.", "{{user}}은 웃었다."),
             ("user", "The user, {{user}}", "The {{user}}, {{user}}"),
+            ("D'Arcy Vale", "D’Arcy, D'Arcy", "{{user}}, {{user}}"),
+            ("Robin, Lady Ash", "Robin ran.", "{{user}} ran."),
+            ("Robin the Fox", "the Fox, Robin", "the Fox, {{user}}"),
             ("", "Nobody", "Nobody"),
         ] {
             assert_eq!(named(name).replaced(text), replaced, "{name}");
@@ -252,6 +298,17 @@ mod tests {
             ("Robin Vale", "robins"),
             ("Jo Vale", "Then Jo left."),
             ("Will", "I will."),
+            ("Shay O'Brien", "Ms O’Brien"),
+            ("Shay O’Brien", "Ms O'Brien"),
+            ("Robin \"Red\" Vale", "Red left."),
+            ("Robin 'Red' Vale", "Red left."),
+            ("Robin (Fox)", "Fox left."),
+            ("Robin, Lady Ash", "Robin left."),
+            ("Robin/Rob", "Rob left."),
+            ("Robin.", "Robin left."),
+            ("mira voss", "Voss left."),
+            ("Søren", "Soren left."),
+            ("Łukasz", "Lukasz left."),
             ("José", "Jose\u{301} left."),
             ("Zoë", "ZOE"),
             ("민준", "민준은 웃었다."),
@@ -260,7 +317,11 @@ mod tests {
             let text = folded(text);
             assert!(names.parts.iter().any(|part| holds(&text, part)), "{text}");
         }
-        for (name, text) in [("Jo Vale", "a joke"), ("Dr. Mira", "a drink, dr. who")] {
+        for (name, text) in [
+            ("Jo Vale", "a joke"),
+            ("Dr. Mira", "a drink, dr. who"),
+            ("Robin the Fox", "the storm"),
+        ] {
             let names = named(name);
             assert!(!names.parts.iter().any(|part| holds(text, part)), "{text}");
         }

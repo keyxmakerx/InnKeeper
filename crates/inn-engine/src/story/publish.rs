@@ -236,6 +236,8 @@ impl Publisher<'_> {
             spoiler,
             voice,
             plan,
+            // The screen asks the user to read it over first.
+            drafted_from_private: _,
             kept: _,
         } = piece;
         Ok(PublicPiece {
@@ -344,6 +346,8 @@ impl Publisher<'_> {
             tags,
             creator: _,
             look_back,
+            // The screen asks the user to read it over first.
+            drafted_from_private: _,
             kept: _,
         } = book;
         Ok(PublicBook {
@@ -380,6 +384,8 @@ impl Publisher<'_> {
             turns,
             openings,
             page,
+            // The screen asks the user to read it over first.
+            drafted_from_private: _,
         } = scene;
         let mut public = PublicScene {
             name: text(name),
@@ -800,6 +806,7 @@ mod tests {
                     },
                 ],
             },
+            drafted_from_private: false,
         };
         Example {
             scene,
@@ -862,6 +869,23 @@ mod tests {
         assert_eq!(owner(&example, &everyone), None);
         // Now it is only Sam's, who is not in the item.
         assert_eq!(owner(&example, &everyone[1..]), None);
+    }
+
+    #[test]
+    fn that_the_assistant_read_something_private_stays_behind() {
+        let plain = example();
+        let mut marked = example();
+        marked.scene.drafted_from_private = true;
+        marked.book.drafted_from_private = true;
+        for piece in marked.cast.iter_mut().chain(&mut marked.lore) {
+            piece.drafted_from_private = true;
+        }
+        let [plain, marked] = [plain, marked].map(|one| {
+            let Published { story, .. } = publish_scene(&one, &mut Numbers::default());
+            serde_json::to_string(&story).unwrap()
+        });
+        assert_eq!(plain, marked);
+        assert!(!marked.contains("drafted_from_private"));
     }
 
     #[test]

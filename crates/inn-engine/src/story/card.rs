@@ -225,6 +225,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
         }),
         plan: None,
         kept: Private::default(),
+        drafted_from_private: false,
     };
     kept.store(&mut piece);
     let Some(carried) = carried else {
@@ -441,6 +442,36 @@ mod tests {
                 assert!(exported.card == card, "{}", card.name);
                 assert!(exported.only_here.is_empty() && exported.left_out.is_empty());
             }
+        }
+    }
+
+    #[test]
+    fn that_the_assistant_read_something_private_is_in_no_file() {
+        let mut character = import(&read(V3));
+        // More than a card has fields for, so that whole pieces go along.
+        character.piece.accent = Some(Accent::Teal);
+        let book = character.book.as_mut().unwrap();
+        book.pieces[0].accent = Some(Accent::Teal);
+        let plain = export_all(&character).card;
+
+        character.piece.drafted_from_private = true;
+        let book = character.book.as_mut().unwrap();
+        book.book.drafted_from_private = true;
+        for piece in &mut book.pieces {
+            piece.drafted_from_private = true;
+        }
+        let marked = export_all(&character).card;
+        assert!(marked == plain);
+
+        // A file that says it all the same.
+        let [off, on] = [false, true].map(|on| format!("\"drafted_from_private\":{on}"));
+        let file = String::from_utf8(marked.to_json()).unwrap();
+        assert!(file.matches(&off).count() >= 2);
+        let ImportedCharacter { piece, book } = import(&read(file.replace(&off, &on).as_bytes()));
+        assert_eq!(piece.accent, Some(Accent::Teal));
+        let pieces = book.iter().flat_map(|book| &book.pieces);
+        for piece in pieces.chain([&piece]) {
+            assert!(!piece.drafted_from_private);
         }
     }
 
