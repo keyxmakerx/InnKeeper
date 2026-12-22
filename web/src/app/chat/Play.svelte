@@ -707,6 +707,7 @@
         toast(`${line.name} is removed`, () => void ledger.restore(who, line.name));
       }}
       onallow={(who, name) => ledger.restore(who, name)}
+      onoutfit={(who, outfit) => ledger.saveOutfit(who, outfit)}
     />
   {/if}
 </Dialog>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { gist, isFresh, type LedgerLine, type LedgerPage } from "./ledger";
+  import { gist, isFresh, type LedgerLine, type LedgerPage, type Outfit } from "./ledger";
   import Icon from "./Icon.svelte";
   import LedgerSheet from "./LedgerSheet.svelte";
   import Portrait from "./Portrait.svelte";
@@ -13,9 +13,11 @@
     onchange: (who: string, line: LedgerLine) => void;
     onremove: (who: string, line: LedgerLine) => void;
     onallow: (who: string, name: string) => void;
+    /** Saves an outfit with the character. Without it, there are no outfits. */
+    onoutfit?: (who: string, outfit: Outfit) => void;
   };
 
-  let { pages, open = $bindable(), onchange, onremove, onallow }: Props = $props();
+  let { pages, open = $bindable(), onchange, onremove, onallow, onoutfit }: Props = $props();
   let query = $state("");
   let place = $state<HTMLElement>();
   const page = $derived(pages.find(({ who }) => who.id === open));
@@ -71,6 +73,7 @@
           onchange={(line) => onchange(shown.who.id, line)}
           onremove={(line) => onremove(shown.who.id, line)}
           onallow={(name) => onallow(shown.who.id, name)}
+          onoutfit={onoutfit && ((outfit) => onoutfit(shown.who.id, outfit))}
         />
       {/key}
     </div>
