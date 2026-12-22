@@ -15,6 +15,10 @@ use super::book_owner;
 /// Which number stands for which private id in one published item. Keep it with
 /// the user's encrypted data and give it back for the next revision, so that
 /// every number keeps its meaning.
+///
+/// It names private records, so it must never be part of a request. For a private
+/// share start with an empty one every time, or two receivers could see that
+/// they were given the same thing.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Numbers {
     given: BTreeMap<Uuid, u16>,
@@ -36,19 +40,29 @@ impl Numbers {
         if let Some(number) = self.given.get(&id) {
             return Ok(*number);
         }
-        self.used = self.used.checked_add(1).ok_or(PublishError)?;
+        self.used = self.used.checked_add(1).ok_or(PublishError::TooMany)?;
         self.given.insert(id, self.used);
         Ok(self.used)
     }
 }
 
-/// The item would need more numbers than there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct PublishError;
+#[serde(rename_all = "snake_case")]
+pub enum PublishError {
+    /// The item would need more numbers than there are.
+    TooMany,
+    /// The kind of this piece is not among those given, perhaps because it was
+    /// deleted. The user has to pick another first, since the kind decides
+    /// whether an age is needed.
+    KindMissing { piece: Uuid },
+}
 
 impl fmt::Display for PublishError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("too many things in one item")
+        f.write_str(match self {
+            Self::TooMany => "too many things in one item",
+            Self::KindMissing { .. } => "the kind of a piece is missing",
+        })
     }
 }
 
@@ -70,6 +84,9 @@ pub struct Selection<'a> {
     pub books: &'a [(&'a Book, &'a [Piece])],
     /// The kinds the user made. Those in use are published.
     pub kinds: &'a [Kind],
+    /// All of the user's characters, also those that are not in the item. They
+    /// only tell whom each lorebook belongs to.
+    pub characters: &'a [&'a Piece],
 }
 
 pub struct Published {
@@ -86,14 +103,19 @@ pub fn publish(selection: Selection, numbers: &mut Numbers) -> Result<Published,
         subject,
         books,
         kinds,
+        characters,
     } = selection;
-    let people = match subject {
-        Subject::Character(piece) => std::slice::from_ref(piece),
-        Subject::Lorebook => &[],
-        Subject::Scene(_, cast) => cast,
+    let people: Vec<&Piece> = match subject {
+        Subject::Character(piece) => vec![piece],
+        Subject::Lorebook => Vec::new(),
+        Subject::Scene(scene, cast) => cast
+            .iter()
+            .filter(|piece| scene.cast.iter().any(|member| member.piece == piece.id))
+            .collect(),
     };
     let pieces: HashMap<Uuid, &Piece> = people
         .iter()
+        .copied()
         .chain(books.iter().flat_map(|(_, pieces)| *pieces))
         .map(|piece| (piece.id, piece))
         .collect();
@@ -112,9 +134,11 @@ pub fn publish(selection: Selection, numbers: &mut Numbers) -> Result<Published,
     let books = books
         .iter()
         .map(|(book, pieces)| {
-            // The owner has to be in the item too.
-            let everyone = people.iter().chain(books.iter().flat_map(|(_, p)| *p));
-            out.book(book, pieces, book_owner(book.id, everyone))
+            // One that several characters share belongs to nobody, also when
+            // only one of them is published.
+            let owner = book_owner(book.id, characters.iter().copied());
+            let owner = owner.filter(|id| out.pieces.contains_key(id));
+            out.book(book, pieces, owner)
         })
         .collect::<Result<_, _>>()?;
     Ok(Published {
@@ -145,16 +169,18 @@ impl Publisher<'_> {
             self.pictures.push(picture);
             self.pictures.len() - 1
         });
-        u16::try_from(at).map(Some).map_err(|_| PublishError)
+        u16::try_from(at)
+            .map(Some)
+            .map_err(|_| PublishError::TooMany)
     }
 
-    fn kind(&mut self, kind: KindRef) -> Result<PublicKindRef, PublishError> {
+    fn kind(&mut self, piece: Uuid, kind: KindRef) -> Result<PublicKindRef, PublishError> {
         let id = match kind {
             KindRef::BuiltIn(kind) => return Ok(PublicKindRef::BuiltIn(kind)),
             KindRef::Own(id) => id,
         };
         let Some(kind) = self.kinds.iter().find(|kind| kind.id == id) else {
-            return Ok(PublicKindRef::BuiltIn(BuiltInKind::Other));
+            return Err(PublishError::KindMissing { piece });
         };
         let number = self.numbers.of(id)?;
         if !self.kinds_used.iter().any(|used| used.number == number) {
@@ -201,7 +227,7 @@ impl Publisher<'_> {
         } = piece;
         Ok(PublicPiece {
             number: self.numbers.of(*id)?,
-            kind: self.kind(*kind)?,
+            kind: self.kind(*id, *kind)?,
             name: text(name),
             summary: text(summary),
             picture: self.picture(*picture)?,
@@ -692,7 +718,6 @@ mod tests {
             ..Plan::default()
         });
         let mut calm = piece(4, "Calm");
-        calm.kind = KindRef::Own(id(59));
         calm.plan = Some(Plan {
             starts: vec![
                 after(3, Some(id(31))),
@@ -772,12 +797,69 @@ mod tests {
 
     fn publish_scene(example: &Example, numbers: &mut Numbers) -> Published {
         let books = [(&example.book, &example.lore[..])];
+        let characters: Vec<&Piece> = example.cast.iter().collect();
         let selection = Selection {
             subject: Subject::Scene(&example.scene, &example.cast),
             books: &books,
             kinds: &example.kinds,
+            characters: &characters,
         };
         publish(selection, numbers).unwrap()
+    }
+
+    #[test]
+    fn a_missing_kind_is_an_error() {
+        let mut example = example();
+        // Deleted since. It may have meant people, who need an age.
+        example.lore[1].kind = KindRef::Own(id(59));
+        let books = [(&example.book, &example.lore[..])];
+        let selection = Selection {
+            subject: Subject::Lorebook,
+            books: &books,
+            kinds: &example.kinds,
+            characters: &[],
+        };
+        let error = publish(selection, &mut Numbers::default()).err();
+        assert_eq!(error, Some(PublishError::KindMissing { piece: id(4) }));
+    }
+
+    #[test]
+    fn a_lorebook_that_characters_share_belongs_to_nobody() {
+        let mut example = example();
+        let owner = |example: &Example, characters: &[&Piece]| {
+            let books = [(&example.book, &example.lore[..])];
+            let selection = Selection {
+                subject: Subject::Character(&example.cast[0]),
+                books: &books,
+                kinds: &example.kinds,
+                characters,
+            };
+            let story = publish(selection, &mut Numbers::default()).unwrap().story;
+            story.check(true, 1).unwrap();
+            story.books[0].owner
+        };
+        let [wren, sam] = &example.cast[..] else {
+            panic!("two characters");
+        };
+        assert_eq!(owner(&example, &[wren, sam]), Some(1));
+        example.cast[1].voice.as_mut().unwrap().books = vec![id(40)];
+        let everyone: Vec<&Piece> = example.cast.iter().collect();
+        assert_eq!(owner(&example, &everyone), None);
+        // Now it is only Sam's, who is not in the item.
+        assert_eq!(owner(&example, &everyone[1..]), None);
+    }
+
+    #[test]
+    fn someone_outside_the_cast_is_not_in_the_item() {
+        let mut example = example();
+        let mut stranger = piece(6, "Stranger");
+        stranger.voice = Some(Voice::default());
+        example.cast[0].links.push(id(6));
+        example.cast.push(stranger);
+        let Published { story, pictures } = publish_scene(&example, &mut Numbers::default());
+        story.check(true, pictures.len()).unwrap();
+        let json = serde_json::to_string(&story).unwrap();
+        assert!(!json.contains("Stranger"));
     }
 
     #[test]
@@ -805,7 +887,6 @@ mod tests {
         assert_eq!(scene.openings[0].stage, [scene.cast[0].piece.number]);
         assert_eq!(story.books[0].owner, Some(scene.cast[0].piece.number));
         let calm = &story.books[0].pieces[1];
-        assert_eq!(calm.kind, PublicKindRef::BuiltIn(BuiltInKind::Other));
         assert_eq!(calm.plan.as_ref().unwrap().starts.len(), 1);
     }
 
@@ -816,6 +897,7 @@ mod tests {
             subject: Subject::Character(&example.cast[0]),
             books: &[],
             kinds: &example.kinds,
+            characters: &[&example.cast[0]],
         };
         let published = publish(selection, &mut Numbers::default()).unwrap();
         published
@@ -858,7 +940,7 @@ mod tests {
             ..Numbers::default()
         };
         assert_eq!(numbers.of(id(1)), Ok(u16::MAX));
-        assert_eq!(numbers.of(id(2)), Err(PublishError));
+        assert_eq!(numbers.of(id(2)), Err(PublishError::TooMany));
         assert_eq!(numbers.of(id(1)), Ok(u16::MAX));
     }
 
@@ -918,10 +1000,12 @@ mod tests {
 
         // Publishing the copy again says the same as the original.
         let books = [(&book.book, &lore[..])];
+        let characters: Vec<&Piece> = cast.iter().collect();
         let again = Selection {
             subject: Subject::Scene(scene, cast),
             books: &books,
             kinds: &[own],
+            characters: &characters,
         };
         let mut numbers = copied.numbers.clone();
         let again = publish(again, &mut numbers).unwrap().story;
