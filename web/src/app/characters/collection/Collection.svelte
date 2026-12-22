@@ -80,6 +80,15 @@
   );
   const names = { characters: "characters", lore: "lore", scenes: "scenes" };
 
+  // As tall as a card gets at this width: its arch, then two lines each for the
+  // name and what sums them up.
+  const NARROWEST = 112;
+  let width = $state(0);
+  const rowHeight = $derived.by(() => {
+    const column = width / Math.max(1, Math.floor(width / NARROWEST));
+    return Math.round((column - 14) * 1.09) + 98;
+  });
+
   // One thing
 
   const looked = $derived.by(() => {
@@ -118,7 +127,7 @@
   }
 </script>
 
-<div class="page">
+<div class="page" bind:clientWidth={width}>
   <div class="top">
     <h1>Your collection</h1>
     <Button look="main" icon="add" busy={waiting > 0} onclick={() => chooser.click()}>Bring in files</Button>
@@ -191,7 +200,7 @@
       {/if}
     </p>
   {:else if part === "characters"}
-    <LongList label="Characters" items={characters} key={(one) => one.id} rowHeight={240} columnWidth={112}>
+    <LongList label="Characters" items={characters} key={(one) => one.id} {rowHeight} columnWidth={NARROWEST}>
       {#snippet row(piece)}
         <div class="card" {@attach () => pictures.want(piece.picture)}>
           <CharacterCard
