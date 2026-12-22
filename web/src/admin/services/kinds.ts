@@ -105,6 +105,13 @@ export const PRESETS = [
     base_url: "https://api.openai.com/v1",
   },
   {
+    value: "xai",
+    label: "xAI (Grok)",
+    name: "xAI",
+    kind: "openai_compatible",
+    base_url: "https://api.x.ai/v1",
+  },
+  {
     value: "automatic1111",
     label: "AUTOMATIC1111, for pictures",
     name: "Picture program",
