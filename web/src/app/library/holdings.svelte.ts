@@ -21,21 +21,37 @@ export class Own {
 
   private readonly unsubscribe: () => void;
 
+  /** The reading that runs, and whether something changed since it began. */
+  private reading: Promise<void> | undefined;
+  private stale = false;
+
   constructor(private readonly data: Data) {
     this.shelf = new Shelf(data);
     // The shelf looks after the rest itself.
     this.unsubscribe = data.subscribe((changes) => {
-      if (this.opening || data.problem === "closed") return;
+      if (data.problem === "closed") return;
       if (changes.some(({ collection }) => collection === "chat" || collection === "kind")) {
         void this.read().catch(() => {});
       }
     });
   }
 
-  private async read(): Promise<void> {
-    const [stories, kinds] = await Promise.all([storiesIn(this.data), this.data.list<Kind>("kind")]);
-    this.stories = stories;
-    this.kinds = kinds.flatMap((one) => (one.state === "open" ? [one.content] : []));
+  /** One after the other, so that an older answer never replaces a newer one. */
+  private read(): Promise<void> {
+    this.stale = true;
+    this.reading ??= (async () => {
+      try {
+        while (this.stale) {
+          this.stale = false;
+          const [stories, kinds] = await Promise.all([storiesIn(this.data), this.data.list<Kind>("kind")]);
+          this.stories = stories;
+          this.kinds = kinds.flatMap((one) => (one.state === "open" ? [one.content] : []));
+        }
+      } finally {
+        this.reading = undefined;
+      }
+    })();
+    return this.reading;
   }
 
   async open(): Promise<void> {
