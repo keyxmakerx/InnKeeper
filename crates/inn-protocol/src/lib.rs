@@ -18,8 +18,10 @@ mod relay;
 mod roleplay;
 mod server;
 mod settings;
+mod shares;
 mod story;
 pub mod text;
+mod tuning;
 
 pub use accounts::*;
 pub use admin_accounts::*;
@@ -36,4 +38,6 @@ pub use relay::*;
 pub use roleplay::*;
 pub use server::*;
 pub use settings::*;
+pub use shares::*;
 pub use story::*;
+pub use tuning::*;

@@ -22,6 +22,7 @@ use innkeeper_server::{
     relay::Relay,
     routers,
     secret::ServerSecret,
+    shares,
     uploads::Uploads,
 };
 use tokio::net::TcpListener;
@@ -86,6 +87,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
             hourly.tick().await;
             // A failure is logged where it happens. The next round tries again.
             let _ = auth::purge(&cleaned).await;
+            let _ = shares::purge(&cleaned).await;
         }
     });
 

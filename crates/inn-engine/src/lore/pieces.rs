@@ -8,6 +8,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::{ActiveEntry, DEFAULT_SCAN_DEPTH, Key, KeyStyle, Place, Recent, lore_cost};
+use crate::prompt::{Part, PartKind, Sent};
 use crate::random::Random;
 use crate::work::Work;
 use crate::{Macros, NoteRole, private_debug};
@@ -129,10 +130,17 @@ impl Words {
     }
 }
 
+/// Whether these words appear in this one message.
+pub(crate) fn calls(words: &Triggers, macros: &Macros, line: &str, work: &Work) -> bool {
+    let words = Words::new(words, macros, work);
+    let recent = Recent::new(&[line.to_owned()], words.depth);
+    words.appear(&recent, work)
+}
+
 /// The pieces to include, in prompt order. One brings in those it links to, but
 /// they bring in no others.
-pub(crate) fn activate_pieces(scan: &PieceScan) -> Vec<ActiveEntry> {
-    let work = &Work::new();
+/// Also gives all of them as parts, used or not.
+pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry>, Vec<Part>) {
     let words: Vec<Words> = scan
         .pieces
         .iter()
@@ -149,32 +157,41 @@ pub(crate) fn activate_pieces(scan: &PieceScan) -> Vec<ActiveEntry> {
         .iter()
         .map(|piece| random.fraction() * 100.0 < f64::from(piece.usage.chance))
         .collect();
-    let mut used: Vec<bool> = scan
+    let mut called: Vec<bool> = scan
         .pieces
         .iter()
         .zip(&words)
-        .zip(&lucky)
-        .map(|((piece, words), lucky)| {
-            piece.now || (*lucky && (piece.usage.always || words.appear(&recent, work)))
-        })
+        .map(|(piece, words)| piece.now || piece.usage.always || words.appear(&recent, work))
         .collect();
-    let in_use = scan.pieces.iter().zip(&used).filter(|(_, used)| **used);
-    let links: HashSet<Uuid> = in_use
-        .flat_map(|(piece, _)| &piece.links)
+    let used = |piece: &LorePiece, called: bool, lucky: bool| called && (lucky || piece.now);
+    let all = || scan.pieces.iter().zip(&lucky);
+    let links: HashSet<Uuid> = all()
+        .zip(&called)
+        .filter(|((piece, lucky), called)| used(piece, **called, **lucky))
+        .flat_map(|((piece, _), _)| &piece.links)
         .chain(scan.links)
         .copied()
         .collect();
-    for ((piece, used), lucky) in scan.pieces.iter().zip(&mut used).zip(&lucky) {
-        *used |= *lucky && piece.usage.when_linked && links.contains(&piece.id);
+    for (piece, called) in scan.pieces.iter().zip(&mut called) {
+        *called |= piece.usage.when_linked && links.contains(&piece.id);
     }
 
-    let mut active: Vec<(usize, &LorePiece)> = scan
-        .pieces
-        .iter()
-        .enumerate()
-        .zip(used)
-        .filter_map(|(piece, used)| used.then_some(piece))
-        .collect();
+    let mut parts = Vec::new();
+    let mut active: Vec<(usize, &LorePiece)> = Vec::new();
+    for (at, ((piece, lucky), called)) in all().zip(called).enumerate() {
+        if used(piece, called, *lucky) {
+            active.push((at, piece));
+        }
+        if !piece.texts.is_empty() {
+            let part = Part::of(PartKind::Lore, 1, piece.cost()).from(piece.id, &piece.title);
+            parts.push(part.sent(match (used(piece, called, *lucky), called) {
+                // Until there turns out to be room.
+                (true, _) => Sent::NoRoom,
+                (false, true) => Sent::Chance,
+                (false, false) => Sent::NotCalledFor,
+            }));
+        }
+    }
     active.sort_by_key(|(_, piece)| {
         let first = (piece.is_steady(), piece.importance, piece.now);
         std::cmp::Reverse(first)
@@ -193,11 +210,19 @@ pub(crate) fn activate_pieces(scan: &PieceScan) -> Vec<ActiveEntry> {
         let cost = texts.iter().map(|entry| lore_cost(&entry.text)).sum();
         if let Some(rest) = left.checked_sub(cost) {
             left = rest;
+            let mut parts = parts.iter_mut();
+            if let Some(part) = parts.find(|part| part.id == Some(piece.id)) {
+                part.sent = Sent::All;
+                let words: Vec<&str> = texts.iter().map(|entry| entry.text.as_str()).collect();
+                part.text = words.join("\n\n");
+                part.tokens = cost;
+            }
             fitting.push(((piece.usage.order, at), texts));
         }
     }
     fitting.sort_by_key(|(order, _)| *order);
-    fitting.into_iter().flat_map(|(_, texts)| texts).collect()
+    let active = fitting.into_iter().flat_map(|(_, texts)| texts).collect();
+    (active, parts)
 }
 
 fn place(place: PromptPlace) -> Place {
@@ -259,16 +284,17 @@ mod tests {
             chat_seed: 1,
             turn_seed: 1,
         };
-        activate_pieces(&PieceScan {
+        let scan = PieceScan {
             pieces,
             links,
             lines: &lines,
             budget,
             macros: &macros,
-        })
-        .into_iter()
-        .map(|entry| entry.text)
-        .collect()
+        };
+        let (active, parts) = activate_pieces(&scan, &Work::new());
+        let sent = parts.iter().filter(|part| part.sent == Sent::All);
+        assert_eq!(sent.count(), active.len());
+        active.into_iter().map(|entry| entry.text).collect()
     }
 
     #[test]

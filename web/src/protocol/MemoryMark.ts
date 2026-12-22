@@ -3,4 +3,4 @@
 /**
  * Why a message is worth remembering.
  */
-export type MemoryMark = "promise" | "decision" | "secret_out" | "hurt" | "feelings" | "item" | "rest" | "other";
+export type MemoryMark = "promise" | "decision" | "secret_out" | "hurt" | "feelings" | "item" | "parting" | "past" | "rest" | "other";

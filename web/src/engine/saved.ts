@@ -2,9 +2,11 @@
  * Roleplays and messages on their way to and from the encrypted store. Load the
  * WebAssembly module first. Nothing here stores anything itself.
  */
+import type { Preset } from "../protocol/Preset";
 import type { SavedMessage } from "../protocol/SavedMessage";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 import type { StoryProblem } from "../protocol/StoryProblem";
+import type { Tuning } from "../protocol/Tuning";
 import * as core from "../wasm/inn_wasm";
 
 export class SavedError extends Error {
@@ -39,6 +41,21 @@ export const openMessage = (saved: string) =>
 /** The text to encrypt. Throws if something is too long or missing. */
 export const saveMessage = (message: SavedMessage) =>
   run(() => core.saveMessage(JSON.stringify(message)));
+
+/** Settings with a name. A record of the kind `preset`. */
+export const openPreset = (saved: string) =>
+  JSON.parse(run(() => core.openPreset(saved))) as Preset;
+
+/** The text to encrypt. Throws if a number is out of its range or it has no name. */
+export const savePreset = (preset: Preset) =>
+  run(() => core.savePreset(JSON.stringify(preset)));
+
+/** Throws if a number is out of its range. For the user's own settings of a model. */
+export const checkSettings = (settings: Tuning) =>
+  void run(() => {
+    core.checkSettings(JSON.stringify(settings));
+    return "";
+  });
 
 /**
  * For deleting one message: what it says is gone, and its place in the tree

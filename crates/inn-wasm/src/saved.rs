@@ -1,7 +1,7 @@
 //! Roleplays and messages on their way to and from the encrypted store. Values
 //! cross as JSON text, and `web/src/engine/saved.ts` gives them types.
 
-use inn_protocol::{SavedMessage, SavedRoleplay, StoryProblem};
+use inn_protocol::{Preset, SavedMessage, SavedRoleplay, StoryProblem, Tuning};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -40,6 +40,22 @@ pub fn open_message(saved: &str) -> Answer {
 #[wasm_bindgen(js_name = saveMessage)]
 pub fn save_message(message: &str) -> Answer {
     save(message, SavedMessage::check)
+}
+
+#[wasm_bindgen(js_name = openPreset)]
+pub fn open_preset(saved: &str) -> Answer {
+    open::<Preset>(saved)
+}
+
+#[wasm_bindgen(js_name = savePreset)]
+pub fn save_preset(preset: &str) -> Answer {
+    save(preset, Preset::check)
+}
+
+/// Whether settings that are not in a roleplay or a preset may be saved.
+#[wasm_bindgen(js_name = checkSettings)]
+pub fn check_settings(settings: &str) -> Result<(), String> {
+    read::<Tuning>(settings)?.check().map_err(failed)
 }
 
 /// Deletes what a message says and leaves its place in the tree.
