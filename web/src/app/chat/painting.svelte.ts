@@ -1,4 +1,4 @@
-import { EngineError, pictureOfTheMoment, readDescription } from "../../engine";
+import { EngineError, namedInADescription, pictureOfTheMoment, readDescription } from "../../engine";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import { AiError, explain, type makePicture, type stream } from "../ai";
@@ -73,6 +73,16 @@ export class Painting {
 
   get now(): Made | undefined {
     return this.made.find(({ src }) => src === this.shown);
+  }
+
+  /** People of the story whom the words name. The picture service would see it.
+   * It can also be a flower, so it stops nothing. */
+  get named(): string[] {
+    if (!this.words.trim()) return [];
+    const { story } = this.options;
+    const people = [...story.pieces.values()];
+    const ids = namedInADescription(this.words, people);
+    return [...new Set(ids.map((id) => story.nameOf({ character: id })))];
   }
 
   stop(): void {
