@@ -61,6 +61,8 @@ async fn an_admin_invites_someone_who_then_joins() {
             "email",
             "id",
             "off",
+            "shared_bytes",
+            "shared_stories",
             "stopped_publishing",
             "stopped_sharing"
         ],
