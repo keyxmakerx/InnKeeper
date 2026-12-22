@@ -118,7 +118,7 @@ impl Service {
         // Lebrel runs only these itself. Others go to companies that may store text,
         // and no request can ask them not to.
         if self.no_retention && self.is_at("lebrel.ai") {
-            return model.trim().starts_with("lebrel/");
+            return model.starts_with("lebrel/");
         }
         // These endings store the conversation, or send it to a search company.
         let model = model.to_ascii_lowercase();
@@ -255,7 +255,7 @@ mod tests {
         assert!(takes(router, "a/b:free", true));
         let lebrel = "https://attested.lebrel.ai/v1";
         assert!(takes(lebrel, "lebrel/a", true));
-        for model in ["a/b", "a/lebrel/b", "lebrel", ""] {
+        for model in ["a/b", "a/lebrel/b", " lebrel/a", "lebrel", ""] {
             assert!(!takes(lebrel, model, true), "{model}");
             assert!(takes(lebrel, model, false), "{model}");
         }

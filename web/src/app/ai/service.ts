@@ -63,7 +63,9 @@ export const SAYS: Record<string, string> = {
 
 /** Services that can be asked, with every message, to use nobody who keeps the text. */
 export const KEEPS_NOTHING: Record<string, string> = {
-  "https://openrouter.ai": "Hides some models, and refuses those that search the web. OpenRouter's own account settings count as well.",
+  "https://openrouter.ai":
+    "Hides some models, and refuses names with “:online”, which search the web. OpenRouter's " +
+    "own account settings count as well.",
   "https://api.redpill.ai":
     "Can hide some models. RedPill goes by what each company promises, not by proof.",
   "https://api.nano-gpt.com":
