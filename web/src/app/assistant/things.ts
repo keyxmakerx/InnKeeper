@@ -1,0 +1,282 @@
+import {
+  builtInKind,
+  EngineError,
+  openBook,
+  openKind,
+  openPiece,
+  sceneFor,
+  storyMessages,
+} from "../../engine";
+import { openMessage, openRoleplay, SavedError, saveRoleplay } from "../../engine/saved";
+import type { StoryBook } from "../../engine/types/StoryBook";
+import type { Accent } from "../../protocol/Accent";
+import type { Book } from "../../protocol/Book";
+import type { Collection } from "../../protocol/Collection";
+import type { Kind } from "../../protocol/Kind";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import type { Scene } from "../../protocol/Scene";
+import type { Section } from "../../protocol/Section";
+import type { ServiceRef } from "../../protocol/ServiceRef";
+import { sameService } from "../ai";
+import type { Data, Item } from "../data";
+
+/** One thing of the person's own that the assistant can find. */
+export type Thing = { id: string; name: string } & (
+  | { collection: "character" | "persona"; content: Piece }
+  | { collection: "lore"; content: Piece; book: string }
+  | { collection: "lorebook"; content: Book }
+  | { collection: "scene"; content: Scene }
+  | { collection: "chat"; content: SavedRoleplay }
+);
+
+export type ThingKind = Thing["collection"];
+
+const SHOWN = ["character", "persona", "lorebook", "scene", "chat"] as const;
+const WATCHED: readonly Collection[] = [...SHOWN, "lore", "kind"];
+
+/**
+ * Everything of the person's own, readable, and what about it no AI may be told.
+ * It asks nobody and sends nothing: `Desk` decides what goes out.
+ */
+export class Things {
+  private all: ReadonlyMap<string, Thing> = new Map();
+  private kinds: readonly Kind[] = [];
+  /** The stories that use a thing, by its id. */
+  private users: ReadonlyMap<string, readonly SavedRoleplay[]> = new Map();
+  private stale = true;
+  private loading: Promise<void> | undefined;
+  private closed = false;
+  private readonly unsubscribe: () => void;
+
+  constructor(private readonly data: Data) {
+    this.unsubscribe = data.subscribe((changes) => {
+      if (data.problem === "closed") return this.close();
+      if (changes.some(({ collection }) => WATCHED.includes(collection))) this.stale = true;
+    });
+  }
+
+  close(): void {
+    this.closed = true;
+    this.unsubscribe();
+    this.all = new Map();
+    this.users = new Map();
+    this.kinds = [];
+  }
+
+  /** Reads again what has changed. Call it before each look. */
+  async ready(): Promise<void> {
+    while (this.stale && !this.closed) {
+      this.loading ??= this.load().finally(() => (this.loading = undefined));
+      await this.loading;
+    }
+  }
+
+  private async load(): Promise<void> {
+    this.stale = false;
+    const [lists, kinds] = await Promise.all([
+      Promise.all(SHOWN.map((one) => this.data.list(one))),
+      this.data.list("kind"),
+    ]);
+    const items = lists.flat();
+    const books = items.filter(({ collection }) => collection === "lorebook");
+    const lore = await Promise.all(books.map(({ id }) => this.data.list("lore", id)));
+    if (this.closed) return;
+    this.kinds = kinds.flatMap((one) => attempt(() => openKind(contentOf(one))) ?? []);
+    this.all = new Map(
+      [...items, ...lore.flat()].flatMap((item) => {
+        const thing = attempt(() => thingOf(item));
+        return thing ? [[thing.id, thing] as const] : [];
+      }),
+    );
+    this.users = this.countUsers();
+  }
+
+  private countUsers(): Map<string, SavedRoleplay[]> {
+    const users = new Map<string, SavedRoleplay[]>();
+    for (const story of this.of("chat")) {
+      const { content } = story;
+      const people = [...content.cast.map(({ piece }) => piece), ...content.personas.map(({ id }) => id)];
+      const books = [...content.books, ...people.flatMap((id) => this.booksOf(id))];
+      for (const id of new Set([...people, ...books, ...(content.scene ? [content.scene] : [])])) {
+        users.set(id, [...(users.get(id) ?? []), content]);
+      }
+    }
+    return users;
+  }
+
+  private booksOf(id: string): readonly string[] {
+    const thing = this.all.get(id);
+    return thing?.collection === "character" || thing?.collection === "persona"
+      ? (thing.content.voice?.books ?? [])
+      : [];
+  }
+
+  get(id: string): Thing | undefined {
+    return this.all.get(id);
+  }
+
+  list(): Thing[] {
+    return [...this.all.values()];
+  }
+
+  of<K extends ThingKind>(collection: K): Extract<Thing, { collection: K }>[] {
+    return this.list().filter(
+      (one): one is Extract<Thing, { collection: K }> => one.collection === collection,
+    );
+  }
+
+  /** What sort of thing it is, in a word for people and AIs. */
+  kindOf(thing: Thing): string {
+    if (thing.collection === "chat") return "story";
+    if (thing.collection !== "lore") return thing.collection;
+    const { kind } = thing.content;
+    if ("built_in" in kind) return kind.built_in;
+    return this.kinds.find(({ id }) => id === kind.own)?.name || "lore";
+  }
+
+  accentOf(thing: Thing): Accent | undefined {
+    if (!("kind" in thing.content)) return undefined;
+    const { kind, accent } = thing.content;
+    return accent ?? ("built_in" in kind ? builtInKind(kind.built_in).accent : undefined);
+  }
+
+  /**
+   * Whether this service may be told anything of it. A story lists the services
+   * that may read it. What stories are made of may go where one of those stories
+   * may go, and what no story uses is free.
+   */
+  mayGoTo(thing: Thing, service: ServiceRef): boolean {
+    const allows = ({ readers }: SavedRoleplay) => readers.some((one) => sameService(one, service));
+    if (thing.collection === "chat") return allows(thing.content);
+    const users = this.users.get(thing.collection === "lore" ? thing.book : thing.id) ?? [];
+    return users.length === 0 || users.some(allows);
+  }
+
+  /**
+   * Whether somebody else may have written some of it. A copied item names its
+   * creator, and an imported one keeps what the file held. A story always
+   * counts, because an AI wrote its replies.
+   */
+  isFromOutside(thing: Thing): boolean {
+    if (thing.collection === "chat") return true;
+    const marked = ({ creator, kept }: { creator: string; kept?: object }) =>
+      creator !== "" || Object.keys(kept ?? {}).length > 0;
+    if (marked(thing.content)) return true;
+    const book = thing.collection === "lore" ? this.all.get(thing.book) : undefined;
+    return book?.collection === "lorebook" && marked(book.content);
+  }
+
+  /** Lets a service read one story from now on, as the question in the chat does. */
+  async allow(story: string, service: ServiceRef): Promise<void> {
+    const item = await this.data.get(story);
+    if (item?.state !== "open") return;
+    const now = openRoleplay(JSON.stringify(item.content));
+    if (now.readers.some((one) => sameService(one, service))) return;
+    const content = JSON.parse(
+      saveRoleplay({ ...now, readers: [...now.readers, service] }),
+    ) as unknown;
+    await this.data.save({ id: story, collection: "chat", content });
+    this.stale = true;
+  }
+
+  /**
+   * The messages of a story that a request may hold which is nobody's voice,
+   * oldest first: nothing hidden and nothing out of character.
+   */
+  async messagesOf(story: SavedRoleplay): Promise<SavedMessage[]> {
+    const items = await this.data.list("message", story.id);
+    const messages = new Map(
+      items.flatMap((item) => {
+        const message = attempt(() => openMessage(JSON.stringify(contentOf(item))));
+        return message ? [[message.id, message] as const] : [];
+      }),
+    );
+    const branch: SavedMessage[] = [];
+    let next = story.newest;
+    while (next !== null) {
+      const message = messages.get(next);
+      if (!message) break;
+      branch.push(message);
+      // Damaged data could lead in a circle.
+      messages.delete(next);
+      next = message.after;
+    }
+    branch.reverse();
+    const people = [...story.cast.map(({ piece }) => piece), ...story.personas.map(({ id }) => id)];
+    const characters = people.flatMap((id) => {
+      const thing = this.all.get(id);
+      return thing?.collection === "character" || thing?.collection === "persona"
+        ? [thing.content]
+        : [];
+    });
+    const shelf = new Set([...story.books, ...characters.flatMap(({ voice }) => voice?.books ?? [])]);
+    const books = [...shelf].flatMap((id): StoryBook[] => {
+      const book = this.all.get(id);
+      if (book?.collection !== "lorebook") return [];
+      const pieces = this.of("lore").flatMap((one) => (one.book === id ? [one.content] : []));
+      return [{ book: book.content, pieces }];
+    });
+    const scene = sceneFor(
+      { roleplay: story, branch, characters, books, fits: [], turn_seed: 0 },
+      "outside",
+    );
+    return scene ? storyMessages(scene).map((at) => branch[at]!) : [];
+  }
+}
+
+/** The sections that an AI may read. Every text of a thing goes through here. */
+export function sectionsForAi(thing: Thing): readonly Section[] {
+  if (!("sections" in thing.content)) return [];
+  return thing.content.sections.filter(({ reader }) => reader !== "nobody");
+}
+
+/** The line that sums it up. A story's own is only for its page and for no AI. */
+export const lineForAi = (thing: Thing): string =>
+  thing.collection === "chat" ? "" : thing.content.summary.trim();
+
+const isPiece = (thing: Thing) =>
+  thing.collection === "character" || thing.collection === "persona" || thing.collection === "lore";
+
+/** Hidden from whoever plays, so the assistant says nothing of it either. */
+export const isSpoiler = (thing: Thing): boolean =>
+  isPiece(thing) && (thing.content as Piece).spoiler;
+
+const contentOf = (item: Item): unknown => {
+  if (item.state !== "open") throw new Unreadable();
+  return item.content;
+};
+
+function thingOf(item: Item): Thing {
+  const { id, collection, parent } = item;
+  const content = contentOf(item);
+  if (collection === "chat") {
+    const story = openRoleplay(JSON.stringify(content));
+    return { id, name: story.name, collection, content: story };
+  }
+  if (collection === "lorebook") {
+    const book = openBook(content);
+    return { id, name: book.name, collection, content: book };
+  }
+  if (collection === "scene") {
+    return { id, name: (content as Scene).name, collection, content: content as Scene };
+  }
+  const piece = openPiece(content);
+  if (collection === "lore") return { id, name: piece.name, collection, content: piece, book: parent! };
+  return { id, name: piece.name, collection: collection as "character" | "persona", content: piece };
+}
+
+class Unreadable extends Error {}
+
+/** Undefined for a record that does not open or that a newer app wrote. */
+function attempt<T>(open: () => T): T | undefined {
+  try {
+    return open();
+  } catch (error) {
+    if (error instanceof EngineError || error instanceof SavedError || error instanceof Unreadable) {
+      return undefined;
+    }
+    throw error;
+  }
+}

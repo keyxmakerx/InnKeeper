@@ -1,0 +1,314 @@
+import type { ChatMessage } from "../../protocol/ChatMessage";
+import type { FinishReason } from "../../protocol/FinishReason";
+import type { ToolCall } from "../../protocol/ToolCall";
+import { accepts, AiError, type Chat, explain, readerOf, stream } from "../ai";
+import { type Choice, type ModelRef, type Models, sameModel } from "../ai/mine.svelte";
+import type { Data } from "../data";
+import type { Screen } from "../shell/address";
+import { Desk, type Found, type Link, type Question, TOOLS } from "./desk";
+import { shorten, sizeOf, spoken } from "./history";
+import { instructions } from "./instructions";
+import { NAME } from "./name";
+import { Things } from "./things";
+
+/** One bubble on the screen. */
+export interface Said {
+  id: number;
+  from: "person" | "assistant";
+  text: string;
+  found: readonly Found[];
+  links: readonly Link[];
+}
+
+/** Requests for one thing the person wrote. */
+const MOST_STEPS = 8;
+const MOST_CALLS = 6;
+/** All requests and answers for it together, in tokens. */
+const MOST_TOKENS = 120_000;
+/** Assumed for a model that does not say how much it reads. */
+const SMALL_CONTEXT = 8_192;
+/** What the conversation may take up, however much the model reads. */
+const MOST_ROOM = 40_000;
+const MOST_REPLY = 4_000;
+/** What a model leaves unanswered must still be answered. */
+const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
+
+export interface TalkOptions {
+  data: Data;
+  models: Models;
+  has: (screen: Screen["name"]) => boolean;
+  /** The page that is open now. */
+  screen: () => Screen;
+  /** The session with our server ended. */
+  onsignedout: () => void;
+}
+
+/**
+ * A conversation with the assistant. It is kept here and nowhere else, so it is
+ * gone when the tab closes or the vault locks.
+ */
+export class Talk {
+  said = $state.raw<readonly Said[]>([]);
+  /** Something waits for the person's yes or no. */
+  question = $state.raw<(Question & { choice: Choice }) | null>(null);
+  busy = $state(false);
+  /** Why the last answer did not come, in words. */
+  problem = $state("");
+
+  private picked: ModelRef | null = $state.raw(null);
+  /** The model that turned out to take no tools. */
+  private withoutTools = $state.raw<ModelRef | null>(null);
+
+  private messages: readonly ChatMessage[] = [];
+  private readonly things: Things;
+  private desk: Desk;
+  private stopper: AbortController | undefined;
+  private answer: ((yes: boolean) => void) | undefined;
+  private lastId = 0;
+  private closed = false;
+  private readonly unsubscribe: () => void;
+
+  readonly choice: Choice | undefined = $derived.by(() => {
+    const ref = this.picked ?? this.options.models.default;
+    return ref ? this.options.models.find(ref) : undefined;
+  });
+  /** This model can only talk. */
+  readonly plain: boolean = $derived(
+    this.withoutTools !== null &&
+      this.choice !== undefined &&
+      sameModel(this.withoutTools, this.choice.ref),
+  );
+
+  constructor(private readonly options: TalkOptions) {
+    const { data } = options;
+    this.things = new Things(data);
+    this.desk = this.newDesk();
+    this.unsubscribe = data.subscribe(() => {
+      if (data.problem === "closed") this.close();
+    });
+  }
+
+  private newDesk(): Desk {
+    // One that was let go may still be at work, and must not reach the next.
+    const isNow = () => desk === this.desk;
+    const desk: Desk = new Desk({
+      things: this.things,
+      has: this.options.has,
+      ask: async (question) => isNow() && this.askPerson(question),
+      showFound: (found) =>
+        isNow() && this.update((one) => ({
+          found: [...one.found, ...found.filter(({ thing }) => !one.found.some((it) => it.thing.id === thing.id))],
+        })),
+      showLink: (link) =>
+        isNow() && this.update((one) => ({
+          links: [...one.links.filter(({ href }) => href !== link.href), link],
+        })),
+    });
+    return desk;
+  }
+
+  /** Lets go of everything. Also call it when the app's frame goes away. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.unsubscribe();
+    this.startOver();
+    this.things.close();
+  }
+
+  /** Forgets the conversation, and with it what was read and allowed for it. */
+  startOver(): void {
+    this.stop();
+    this.stopper = undefined;
+    this.busy = false;
+    this.said = [];
+    this.messages = [];
+    this.problem = "";
+    this.desk = this.newDesk();
+  }
+
+  stop(): void {
+    this.stopper?.abort();
+    this.reply(false);
+  }
+
+  use(ref: ModelRef): void {
+    if (!this.busy) this.picked = ref;
+  }
+
+  /** The person's answer to `question`. Nothing else may call it with true. */
+  reply(yes: boolean): void {
+    const answer = this.answer;
+    this.answer = undefined;
+    this.question = null;
+    answer?.(yes);
+  }
+
+  /** The person lets the assistant read something that a search kept back. */
+  async handOver({ thing }: Found): Promise<void> {
+    const { choice, desk } = this;
+    if (!choice || this.busy || this.closed) return;
+    this.busy = true;
+    const ref = await desk.handOver(thing.id, readerOf(choice.target)).finally(() => (this.busy = false));
+    if (desk !== this.desk || this.closed) return;
+    if (!ref) return void (this.problem = "It is not there any more.");
+    this.said = this.said.map((one) => ({
+      ...one,
+      found: one.found.map((it) => (it.thing.id === thing.id ? { ...it, keptBack: false } : it)),
+    }));
+    await this.send(`You may read “${thing.name}” now.`, ref);
+  }
+
+  /** `ref` is something that the text is about. */
+  async send(text: string, ref?: string): Promise<void> {
+    const { choice } = this;
+    const words = text.trim();
+    if (!words || !choice || this.busy || this.closed) return;
+    const stopper = new AbortController();
+    this.stopper = stopper;
+    this.busy = true;
+    this.problem = "";
+    this.add("person", words);
+    this.add("assistant", "");
+    const { desk } = this;
+    desk.begin();
+    try {
+      const where = await desk.where(this.options.screen());
+      const about = ref ? `, the message is about ref ${ref}` : "";
+      const asked: ChatMessage = { role: "user", content: `[${where}${about}]\n${words}` };
+      const messages = await this.answerTo([...this.messages, asked], choice, desk, stopper.signal);
+      stopper.signal.throwIfAborted();
+      this.messages = messages;
+    } catch (error) {
+      if (this.stopper !== stopper) return;
+      // The next request must not begin with half an exchange.
+      if (stopper.signal.aborted) this.problem = "Stopped.";
+      else if (error instanceof NotAnswered) this.problem = error.message;
+      else if (error instanceof AiError) {
+        this.problem = explain(error.problem);
+        if (error.problem === "signed_out") this.options.onsignedout();
+      } else throw error;
+    } finally {
+      if (this.stopper === stopper) {
+        this.stopper = undefined;
+        this.busy = false;
+        this.said = this.said.filter(
+          ({ text, found, links, from }) => from === "person" || text || found.length || links.length,
+        );
+      }
+    }
+  }
+
+  /** Goes on until the AI has said what it wants to. Returns the conversation. */
+  private async answerTo(
+    messages: readonly ChatMessage[],
+    choice: Choice,
+    desk: Desk,
+    signal: AbortSignal,
+  ): Promise<ChatMessage[]> {
+    const service = readerOf(choice.target);
+    const now = [...messages];
+    if (!this.plain && !(await accepts(choice.target)).tools) this.withoutTools = choice.ref;
+    let spent = 0;
+    for (let step = 1; ; step++) {
+      const may = await desk.mayContinue(service);
+      signal.throwIfAborted();
+      if (!may) {
+        throw new NotAnswered(
+          `${choice.service} may not read what this conversation is about. Pick the AI you used before, or start over.`,
+        );
+      }
+      const chat = this.request(now, choice);
+      spent += sizeOf(chat.messages);
+      if (step > 1 && spent > MOST_TOKENS) throw new NotAnswered(TOO_LONG);
+      let one: Reply;
+      try {
+        one = await this.oneReply(choice, chat, signal);
+      } catch (error) {
+        const refused = error instanceof AiError && error.problem === "no_tools";
+        if (!refused || this.plain) throw error;
+        this.withoutTools = choice.ref;
+        continue;
+      }
+      const { text, calls, reason } = one;
+      spent += sizeOf([{ role: "assistant", content: text, tool_calls: calls }]);
+      if (!calls.length) {
+        if (!text.trim()) throw new NotAnswered("No words came back. Try again, or pick another AI.");
+        if (reason === "length") this.problem = "The AI stopped before it was done.";
+        return [...now, { role: "assistant", content: text }];
+      }
+      if (step >= MOST_STEPS) throw new NotAnswered(TOO_LONG);
+      now.push({ role: "assistant", content: text, tool_calls: calls });
+      for (const [at, call] of calls.entries()) {
+        const content = at < MOST_CALLS ? await desk.run(call, service) : NOT_RUN;
+        signal.throwIfAborted();
+        now.push({ role: "tool", content, tool_call_id: call.id });
+      }
+    }
+  }
+
+  private request(messages: readonly ChatMessage[], { context_tokens }: Choice): Chat {
+    const context = context_tokens ?? SMALL_CONTEXT;
+    const reply = Math.min(MOST_REPLY, Math.floor(context / 4));
+    const system: ChatMessage = { role: "system", content: instructions(this.plain) };
+    const tools = this.plain ? [] : [...TOOLS];
+    const taken = sizeOf([system]) + sizeOf([{ role: "system", content: JSON.stringify(tools) }]);
+    const room = Math.min(MOST_ROOM, Math.floor(context * 0.9) - reply - taken);
+    const said = this.plain ? spoken(messages) : messages;
+    return {
+      messages: [system, ...shorten(said, room)],
+      params: { max_tokens: reply },
+      ...(this.plain ? {} : { tools }),
+    };
+  }
+
+  private async oneReply(choice: Choice, chat: Chat, signal: AbortSignal): Promise<Reply> {
+    const reply: Reply = { text: "", calls: [], reason: "other" };
+    const before = this.said.at(-1)?.text ?? "";
+    // `mayContinue` has just asked for everything that the conversation holds.
+    const readers = [readerOf(choice.target)];
+    for await (const event of stream(choice.target, chat, readers, signal)) {
+      signal.throwIfAborted();
+      if (event.type === "delta") {
+        reply.text += event.text;
+        this.update(() => ({ text: [before, reply.text.trimStart()].filter(Boolean).join("\n\n") }));
+      } else if (event.type === "tool_call") {
+        const { type: _, ...call } = event;
+        reply.calls.push(call);
+      } else if (event.type === "done") reply.reason = event.reason;
+    }
+    return reply;
+  }
+
+  private askPerson(question: Question): Promise<boolean> {
+    const { choice, stopper } = this;
+    if (!choice || !stopper || stopper.signal.aborted) return Promise.resolve(false);
+    this.reply(false);
+    return new Promise((resolve) => {
+      this.answer = resolve;
+      this.question = { ...question, choice };
+    });
+  }
+
+  private add(from: Said["from"], text: string): void {
+    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], links: [] }];
+  }
+
+  /** Changes the answer that is being written. */
+  private update(change: (now: Said) => Partial<Said>): void {
+    const last = this.said.at(-1);
+    if (last?.from !== "assistant") return;
+    this.said = [...this.said.slice(0, -1), { ...last, ...change(last) }];
+  }
+}
+
+interface Reply {
+  text: string;
+  calls: ToolCall[];
+  reason: FinishReason;
+}
+
+const TOO_LONG = `${NAME} stopped, because this took too many steps. Ask for a smaller part of it.`;
+
+/** Ends an answer. The message is for the screen. */
+class NotAnswered extends Error {}

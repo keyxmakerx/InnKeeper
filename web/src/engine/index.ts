@@ -349,6 +349,9 @@ export const namedInADescription = (description: string, people: Piece[]) =>
 export const fillPlaceholders = (text: string, char: string, user: string, chatSeed: number) =>
   core.fillPlaceholders(text, char, user, chatSeed);
 
+/** Belongs in the instructions of every request that can lead to story text. */
+export const adultsRule = () => core.adultsRule();
+
 export const estimateTokens = (text: string) => core.estimateTokens(text);
 
 /** Fills in what an older record leaves out. Throws `bad_input` for a newer one. */

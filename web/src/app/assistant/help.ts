@@ -1,0 +1,32 @@
+import { NAME } from "./name";
+
+/**
+ * What the assistant knows about the app. Ours, short and fixed. It goes to an
+ * AI service, so it holds nothing about the person. Change it with the app.
+ */
+export const TOPICS = {
+  stories:
+    "Stories are on the start page. A story has a cast, a situation, lore, rules, events and openings, all on one page. Changes on that page save by themselves, and Undo takes them back. Play opens the story to play it.",
+  playing:
+    "Write in the box at the bottom. The characters on stage answer in turn. Tapping a portrait makes that character speak next. “Let them talk” lets the characters talk among themselves until the scene comes to rest. OOC beside the box says something outside the story.",
+  characters:
+    "A character is made of sections, each with a title and a text. For each section the person chooses who reads it: everyone, this character and the narrator, only the narrator, or no AI. A locked section cannot be changed by an AI. A change to a character shows in every story that uses it.",
+  lore:
+    "Lore is places, groups, things, rules, plots and events, kept in lorebooks. A piece is used always, when one of its trigger words comes up, or when another piece that links to it is used. Importance decides what is left out first when there is not enough room.",
+  events:
+    "An event starts by hand, after some messages, on trigger words, by chance or after another event. While it runs, the narrator is told its text. If there is no narrator, a section that only the narrator may read goes to nobody.",
+  ledger:
+    "The Ledger is a page for each character with what is true right now: what they do, what they wear, how they feel. It fills in by itself. The person can correct, lock and remove lines.",
+  collection:
+    "The collection holds every character, lorebook and scene of the person. Character cards (PNG or JSON) and lorebooks from other programs are brought in and saved as files there.",
+  ai_services:
+    "AI services are set up on the page “AI services”: an online service with a key, or a program on the person's own computer such as Ollama. Whoever runs this InnKeeper may offer models too. The default model is chosen there. A story asks once before a new service may read it.",
+  privacy:
+    "What the person writes is locked in their browser. Whoever runs this InnKeeper cannot read it in the database. An AI service reads what it is sent, because it has to answer. A model that is offered by this InnKeeper gets its requests through the server, which passes them on and does not store them. Without the password and the recovery code nobody can open the stories again.",
+  assistant: `${NAME} finds the person's things, explains the app and helps to write. It changes nothing by itself. It cannot publish, delete, spend money, or change passwords, keys or AI services. The conversation is not saved: it is gone when the page closes or locks.`,
+} as const;
+
+export type Topic = keyof typeof TOPICS;
+
+export const isTopic = (value: unknown): value is Topic =>
+  typeof value === "string" && Object.hasOwn(TOPICS, value);
