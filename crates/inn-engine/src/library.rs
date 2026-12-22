@@ -80,6 +80,7 @@ pub fn prepare(
     let tags = match &mut story.body {
         PublicBody::Character(piece) => Some(&mut piece.tags),
         PublicBody::Scene(scene) => Some(&mut scene.tags),
+        PublicBody::Map(maps) => Some(&mut maps.tags),
         PublicBody::Lorebook => story.books.first_mut().map(|book| &mut book.tags),
     };
     let tags_left_out = tags.map(tidy).unwrap_or_default();

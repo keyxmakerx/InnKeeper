@@ -43,6 +43,7 @@ use crate::{Macros, private_debug, stamp};
 
 mod ground;
 mod paint;
+mod public;
 mod room;
 mod same;
 mod shared;
@@ -52,6 +53,10 @@ mod words;
 
 pub use ground::{
     Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,
+};
+pub use public::{
+    MapOffer, MapPick, MapTarget, OfferedMap, OfferedPlace, OfferedWay, PlaceSource, PublishedMaps,
+    TakenMaps, TakenPicture, WholeMaps, met, offer, publish_maps, take_maps,
 };
 pub use same::maps_here;
 pub use shared::{
