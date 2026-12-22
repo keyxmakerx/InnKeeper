@@ -39,7 +39,7 @@
     indoors
       ? [
           { icon: "grid", label: "Room", go: () => (part = "room") },
-          { icon: "box", label: "Stage", go: () => put("part") },
+          { icon: "box", label: "Platform", go: () => put("part") },
           { icon: "stairs", label: "Stairs", go: () => put("stairs") },
           { icon: "up", label: "Floor", go: () => put("floor") },
         ]
@@ -56,6 +56,7 @@
     { icon: "flame", label: "Fire", kind: "fire" },
     { icon: "hourglass", label: "Well", kind: "well" },
     { icon: "water", label: "Boat", kind: "boat" },
+    { icon: "idea", label: "Lamp", kind: "lamp" },
   ];
   function shut() {
     part = undefined;

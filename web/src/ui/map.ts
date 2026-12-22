@@ -1,5 +1,6 @@
 import type { Speaker } from "./cast";
 import type { IconName } from "./icons";
+import type { Solid } from "./map-things";
 import type { Building } from "./solid";
 
 /** Where something is on the map. One step is about the room that one place needs. */
@@ -39,12 +40,38 @@ export type Room = Spot & {
   high?: number;
   /** Points on its walls. */
   doors?: readonly Spot[];
+  /** Its outlines if it is no plain rectangle, which then says how far they reach. What lies inside an even number of them is a hole. */
+  edges?: readonly (readonly Spot[])[];
+  /** What it is, if it is no room. "colour" is only a colour on top of whatever lies there. */
+  ground?: "ground" | "paved" | "water" | "growth" | "open" | "rise" | "building" | "wall" | "colour";
+  /** `edges` is a line, this thick. */
+  line?: number;
+  /** One of the theme's by name, or any as "#rrggbb". */
+  colour?: string;
+  name?: string;
 };
 /** Stairs, a lift or a ladder, at the same spot on each of these floors. */
 export type Stairs = Spot & { id: string; floors: readonly string[] };
 
 /** Something to look at, that no story knows about. */
-export type Scenery = Spot & { id: string; kind: "trees" | "hill" | "water" | "house" | "fire" | "well" | "boat"; /** Laid by a brush, with many others. */ sown?: boolean };
+export type Scenery = Spot & { id: string; kind: Kind; /** Laid by a brush, with many others. */ sown?: boolean; /** How large, 1 is usual. */ size?: number;
+  /** Which kind of tree or building, in place of what the theme has. */
+  form?: string;
+  /** Of its largest part. Like the ones above. */
+  colour?: string;
+  /** To the right as seen from above, in radians. Leave out for any. */
+  turn?: number;
+  floor?: string;
+  /** What a person built themselves. */
+  made?: Made; name?: string;
+  /** Nobody can pick it. */
+  fixed?: boolean;
+};
+export type Kind = "trees" | "hill" | "water" | "house" | "fire" | "well" | "boat" | "lamp" | "rock" | "bush" | "exit" | "other";
+/** Out of solid shapes, cut out of a sheet, or a picture. */
+export type Made = { solids: readonly Solid[] } | { outline: readonly Spot[]; colour: string } | { src: string };
+/** A sign that a person stuck on the map for themselves. It keeps its size. */
+export type Pin = Spot & { id: string; icon: IconName; note?: string; colour?: string; floor?: string };
 /** What a finger lays down. It keeps what each of the three was, for going back to it. */
 export type Brush = {
   hold: "things" | "ground" | "colour";
@@ -81,7 +108,8 @@ export type MapPerson = Speaker & {
   somewhere?: boolean;
 };
 
-export type Way = readonly [string, string];
+/** The points between them if it does not simply bend a little, with both ends. */
+export type Way = readonly [from: string, to: string, line?: readonly Spot[]];
 
 /** A number that is always the same for the same words. */
 function hash(text: string): number {
@@ -150,28 +178,48 @@ export function layOut(ids: readonly string[], ways: readonly Way[], moved: Read
 /** What is said of somebody at a place. */
 export const whereabouts = ({ self, seen, said, revealed }: MapPerson) => (revealed ? "here, and you don’t know it" : self ? "here now" : said ? "said to be here" : seen ? `last seen here, ${seen}` : "here now");
 
-export const inside = (room: Room, { x, y }: Spot) => x >= room.x && x <= room.x + room.wide && y >= room.y && y <= room.y + room.deep;
+/** The four corners, or the outlines that it has. */
+export const outlines = ({ x, y, wide, deep, edges }: Room): readonly (readonly Spot[])[] =>
+  edges ?? [[{ x, y }, { x: x + wide, y }, { x: x + wide, y: y + deep }, { x, y: y + deep }]];
+/** Put somewhere else or made larger, with everything that belongs to it. */
+export function reshape(room: Room, to: Spot & { wide: number; deep: number }): Room {
+  const put = ({ x, y }: Spot): Spot => ({ x: to.x + (room.wide ? ((x - room.x) / room.wide) * to.wide : 0), y: to.y + (room.deep ? ((y - room.y) / room.deep) * to.deep : 0) });
+  return { ...room, ...to, ...(room.edges ? { edges: room.edges.map((edge) => edge.map(put)) } : {}), ...(room.doors ? { doors: room.doors.map(put) } : {}) };
+}
+
+export function inside(room: Room, spot: Spot): boolean {
+  if (room.line !== undefined) return outlines(room).some((edge) => edge.slice(1).some((b, index) => passes(spot, edge[index]!, b) <= Math.max(0.12, room.line! / 2)));
+  if (spot.x < room.x || spot.x > room.x + room.wide || spot.y < room.y || spot.y > room.y + room.deep) return false;
+  if (!room.edges) return true;
+  let within = false;
+  for (const edge of room.edges) for (const [index, a] of edge.entries()) {
+    const b = edge[(index + 1) % edge.length]!;
+    if (a.y > spot.y !== b.y > spot.y && spot.x < a.x + ((spot.y - a.y) / (b.y - a.y)) * (b.x - a.x)) within = !within;
+  }
+  return within;
+}
 export const middleOf = (room: Room): Spot => ({ x: room.x + room.wide / 2, y: room.y + room.deep / 2 });
+/** A room with walls. Everything else is ground or a part of a floor. */
+export const walled = ({ ground, high }: Room) => !ground && high === undefined;
 
 /** The walls of a room without the gaps for its doors. */
-export function walls({ x, y, wide, deep, doors = [] }: Room): [Spot, Spot][] {
+export function walls(room: Room): [Spot, Spot][] {
   const gap = 0.13;
-  const [right, bottom] = [x + wide, y + deep];
-  const near = (a: number, b: number) => Math.abs(a - b) < 0.03;
-  const pieces = (low: number, high: number, gaps: number[]): [number, number][] => {
-    const out: [number, number][] = [];
-    let from = low;
-    for (const at of gaps.sort((a, b) => a - b)) {
-      if (at - gap > from) out.push([from, at - gap]);
-      from = Math.max(from, at + gap);
+  const out: [Spot, Spot][] = [];
+  for (const edge of outlines(room)) for (const [index, a] of edge.entries()) {
+    const b = edge[(index + 1) % edge.length]!;
+    const long = far(a, b);
+    if (!long) continue;
+    const at = (along: number): Spot => ({ x: a.x + ((b.x - a.x) * along) / long, y: a.y + ((b.y - a.y) * along) / long });
+    const gaps = (room.doors ?? []).filter((door) => passes(door, a, b) < 0.06).map((door) => ((door.x - a.x) * (b.x - a.x) + (door.y - a.y) * (b.y - a.y)) / long);
+    let from = 0;
+    for (const door of gaps.sort((one, other) => one - other)) {
+      if (door - gap > from) out.push([at(from), at(door - gap)]);
+      from = Math.max(from, door + gap);
     }
-    if (from < high) out.push([from, high]);
-    return out;
-  };
-  return [
-    ...[y, bottom].flatMap((line) => pieces(x, right, doors.filter((one) => near(one.y, line)).map((one) => one.x)).map(([a, b]): [Spot, Spot] => [{ x: a, y: line }, { x: b, y: line }])),
-    ...[x, right].flatMap((line) => pieces(y, bottom, doors.filter((one) => near(one.x, line)).map((one) => one.y)).map(([a, b]): [Spot, Spot] => [{ x: line, y: a }, { x: line, y: b }])),
-  ];
+    if (from < long) out.push([from ? at(from) : a, b]);
+  }
+  return out;
 }
 
 /** How high the floor is there, in steps. The topmost part counts. */

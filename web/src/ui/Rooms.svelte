@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { type Room, type Spot, walls } from "./map";
+  import { outlines, type Room, type Spot, walled, walls } from "./map";
+  import { colourOf, paintOf } from "./map-themes";
 
   type Props = {
     /** Of the floor that is looked at. */
@@ -12,19 +13,31 @@
     picked?: string;
   };
   let { rooms, below = [], px, scale, proposed = {}, picked }: Props = $props();
-  const box = (room: Room) => ({ ...px(room), width: room.wide * scale, height: room.deep * scale });
-  const whole = $derived(rooms.filter((one) => one.high === undefined));
-  const parts = $derived(rooms.filter((one) => one.high));
+  const line = (spots: readonly Spot[]) => spots.map((spot, index) => { const { x, y } = px(spot); return `${index ? "L" : "M"}${Math.round(x * 10) / 10} ${Math.round(y * 10) / 10}`; }).join("");
+  const edge = (room: Room) => outlines(room).map((one) => line(one) + (room.line === undefined ? "z" : one.length === 1 ? "h.1" : "")).join("");
+  const whole = $derived(rooms.filter(walled));
+  /** Ground that lies below everything, and what stands on the floors of rooms. */
+  const first = $derived(rooms.findIndex(walled));
+  const under = $derived(rooms.filter((one, index) => !walled(one) && (first < 0 || index < first)));
+  const parts = $derived(rooms.filter((one, index) => !walled(one) && first >= 0 && index > first));
+  // Many of them would cost an older phone too much.
+  const soft = $derived(rooms.length < 40);
+  const fill = ({ ground, colour }: Room) =>
+    colourOf(colour) ?? (ground === "building" ? "var(--m-roof)" : ground === "wall" ? "var(--m-stone)" : ground === "rise" ? "var(--m-hill)" : ground === "ground" || ground === "colour" || !ground ? "var(--m-land)" : paintOf({ ground }));
 </script>
 
 <!-- Inside a building, as a part of the drawn `StoryMap`. -->
-<g class="mist">{#each whole as one (one.id)}<rect {...box(one)} />{/each}</g>
-<g class="below">{#each below.filter((one) => one.high === undefined) as one (one.id)}<rect {...box(one)} rx="4" />{/each}</g>
-{#each whole as one (one.id)}<rect class={["floor", proposed[one.id], { hall: !one.place }]} {...box(one)} />{/each}
-{#each parts as one (one.id)}
-  {const { x, y, width, height } = $derived(box(one))}
-  <rect class={[one.high! > 0 ? "up" : "sunk", proposed[one.id]]} x={x + 4} y={y + 4} width={Math.max(0, width - 8)} height={Math.max(0, height - 8)} rx="5" style:--high={Math.abs(one.high!)} />
-{/each}
+{#snippet ground(one: Room)}
+  {#if one.high !== undefined && !one.ground}<path class={["part", one.high > 0 ? "up" : "sunk", proposed[one.id]]} d={edge(one)} style:--high={Math.abs(one.high)} />
+  {:else if one.line !== undefined}<path class={["line", one.ground, proposed[one.id]]} d={edge(one)} style:stroke={fill(one)} stroke-width={Math.max(3, one.line * scale)} />
+  {:else}<path class={["ground", one.ground, { soft: soft && one.ground !== "building", up: one.high! > 0, sunk: one.high! < 0 }, proposed[one.id]]} d={edge(one)} style:fill={fill(one)} style:--high={Math.abs(one.high ?? 0)} />{/if}
+{/snippet}
+
+<g class="mist">{#each whole as one (one.id)}<path d={edge(one)} />{/each}</g>
+<g class="below">{#each below.filter(walled) as one (one.id)}<path d={edge(one)} />{/each}</g>
+{#each under as one (one.id)}{@render ground(one)}{/each}
+{#each whole as one (one.id)}<path class={["floor", proposed[one.id], { hall: !one.place }]} d={edge(one)} style:fill={colourOf(one.colour)} />{/each}
+{#each parts as one (one.id)}{@render ground(one)}{/each}
 <g class="walls">
   {#each whole as one (one.id)}
     {#each walls(one) as [a, b], index (index)}
@@ -33,21 +46,45 @@
     {/each}
   {/each}
 </g>
-{#each rooms.filter((one) => one.id === picked) as one (one.id)}<rect class="picked" {...box(one)} rx="3" />{/each}
+{#each rooms.filter((one) => one.id === picked) as one (one.id)}<path class={["picked", { along: one.line !== undefined }]} d={edge(one)} />{/each}
 
 <style>
-  .mist rect {
+  .mist path {
     fill: color-mix(in srgb, var(--m-shore) 60%, var(--m-back));
     stroke: color-mix(in srgb, var(--m-shore) 60%, var(--m-back));
     stroke-width: 26px;
     filter: blur(20px);
   }
-  .below rect {
+  .below path {
     fill: none;
     stroke: var(--m-way);
     stroke-dasharray: 5 6;
     stroke-width: 1.5px;
     opacity: 0.75;
+  }
+  path {
+    fill-rule: evenodd;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .line,
+  .along {
+    fill: none;
+  }
+  /* A fine edge in the light, so that nothing gets lost on ground of its own colour. */
+  .ground {
+    stroke: light-dark(#fff9, #0005);
+    stroke-width: 1.5px;
+  }
+  .ground:is(.soft, .colour) {
+    stroke: none;
+  }
+  .soft {
+    filter: blur(2px);
+  }
+  .building,
+  .rise {
+    filter: drop-shadow(0 calc(3px + var(--high, 0) * 1px) 4px #0005);
   }
   .floor {
     fill: color-mix(in srgb, var(--m-wall) 58%, var(--m-land));
@@ -55,11 +92,17 @@
   .hall {
     fill: color-mix(in srgb, var(--m-wall) 30%, color-mix(in srgb, var(--m-land) 70%, var(--m-shore)));
   }
-  .up {
+  .part.up {
     fill: color-mix(in srgb, var(--m-wall) 88%, #fff);
+  }
+  .up {
     filter: drop-shadow(0 calc(1px + var(--high) * 1px) calc(2px + var(--high) * 1px) #0007);
   }
-  .sunk {
+  .ground.sunk {
+    stroke: #0006;
+    stroke-width: 3px;
+  }
+  .part.sunk {
     fill: color-mix(in srgb, var(--m-shore) 82%, #000);
     stroke: color-mix(in srgb, var(--m-shore) 62%, #000);
     stroke-width: 2px;

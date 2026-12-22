@@ -23,6 +23,8 @@
   import Publish from "./Publish.svelte";
   import Receive from "./Receive.svelte";
   import Remember from "./Remember.svelte";
+  import Stored from "./Stored.svelte";
+  import Shapes from "./Shapes.svelte";
   import Safety from "./Safety.svelte";
   import Sent from "./Sent.svelte";
   import { pictures } from "./art/maps";
@@ -47,7 +49,7 @@
     { id: "map-change", title: "Change a map", about: "Tap something, add something, paint, or say it in words.", at: "stories", src: pictures.change, full: true },
     { id: "map-paint", title: "Paint a map", about: "Things, ground or colour, with one finger. Two fingers move the map.", at: "stories", src: pictures.paint, full: true },
     { id: "map-floors", title: "A building with floors", about: "A school, only as an example. You draw your own.", at: "stories", src: pictures.floors, full: true },
-    { id: "map-floors-solid", title: "The same building in 3D", about: "Low walls, a raised stage, and the floor below.", at: "stories", src: pictures.inside, full: true },
+    { id: "map-floors-solid", title: "The same building in 3D", about: "Low walls, a raised platform, and the floor below.", at: "stories", src: pictures.inside, full: true },
     { id: "map-desert", title: "Another theme: desert", about: "The same town. Every colour and shape can be changed.", at: "stories", src: pictures.desert, full: true },
     { id: "map-city", title: "Another theme: modern city", about: "The same town again, in 3D.", at: "stories", src: pictures.city, full: true },
     { id: "map-world", title: "Maps inside maps", about: "The world, a town in it, an inn in the town.", at: "stories", src: pictures.world, full: true },
@@ -81,7 +83,7 @@
     { id: "clothes", title: "Clothes on a character’s page", about: "Outfits by name, and how someone begins a new story.", at: "people", src: faces.wren.src, tall: true },
   ];
   const all = $derived(fresh ? newest : [...newest, ...older]);
-  const simple: Record<string, Component> = { invite: Invite, join: Join, ended: Ended, moving: Moving, library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes };
+  const simple: Record<string, Component> = { "map-shapes": Shapes, invite: Invite, join: Join, ended: Ended, moving: Moving, library: Browse, publish: Publish, share: Share, receive: Receive, assistant: Assistant, pictures: Paint, memory: Remember, personas: Personas, security: Safety, conflict: Clash, sent: Sent, ledger: Book, clothes: Clothes };
 
   const read = () => decodeURIComponent(location.hash.slice(1)) || "list";
   let page = $state(read());
@@ -89,13 +91,13 @@
   let helping = $state(false);
   const item = $derived(things.find((one) => page === `item-${one.id}` || page === `gate-${one.id}`));
   const at = $derived(all.findIndex((one) => one.id === page || (one.id.startsWith("item") && item)));
-  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page === "map-floors-change" ? all[0] : undefined));
+  const now = $derived(all[at] ?? (page.startsWith("creator-") || page === "map-big" || page.startsWith("map-laid") || page === "map-shapes" || page.startsWith("stored") || page === "map-floors-change" ? all[0] : undefined));
   const Shown = $derived(simple[page]);
   const full = $derived(page === "personas" || !!now?.full);
   const map = $derived(({
     "map-picture": { look: "picture" }, "map-drawn": { look: "drawn" }, "map-solid": { look: "solid" }, "map-everyone": { look: "drawn", everyone: true },
     "map-change": { look: "drawn", editing: true }, "map-paint": { look: "drawn", editing: true, painting: true }, "map-floors": { look: "drawn", on: "school" }, "map-floors-solid": { look: "solid", on: "school" }, "map-floors-change": { look: "drawn", on: "school", editing: true },
-    "map-world": { look: "drawn", on: "world" }, "map-desert": { look: "drawn", theme: "desert" }, "map-city": { look: "solid", theme: "city" }, "map-big": { look: "solid", large: true },
+    "map-world": { look: "drawn", on: "world" }, "map-desert": { look: "drawn", theme: "desert" }, "map-city": { look: "solid", theme: "city" }, "map-big": { look: "solid", large: "big" }, "map-laid": { look: "solid", large: "laid" }, "map-laid-flat": { look: "drawn", large: "laid" },
   } as const)[page]);
   const together = $derived(page.startsWith("together") ? ((page.slice(9) || "here") as "here") : undefined);
 </script>
@@ -115,6 +117,7 @@
         {#snippet helper()}{#if page !== "assistant" && !full}<Helper title="Keeper" bind:open={helping}><p>The assistant has a screen of its own in this preview.</p></Helper>{/if}{/snippet}
         {#if item}<Item {item} gate={page.startsWith("gate")} />
         {:else if page.startsWith("creator-")}<Browse by={page.slice(8)} />
+        {:else if page.startsWith("stored")}<Stored theme={page.includes("city") ? "modern city" : "countryside"} inn={page.includes("inn")} look={page.includes("solid") ? "solid" : "drawn"} editing={page.includes("change") || page.includes("paint")} painting={page.includes("paint")} />
         {:else if map}<Map {...map} />
         {:else if together}<Together now={together} />
         {:else if Shown}<Shown />{/if}

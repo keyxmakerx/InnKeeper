@@ -75,6 +75,8 @@ export const grounds = {
   paved: { name: "Paved", of: "var(--m-stone)" },
   open: { name: "Bare", of: "color-mix(in srgb, var(--m-hill) 60%, var(--m-land))" },
 };
+/** Any word for a colour. One that the theme does not know is nothing. */
+export const colourOf = (word?: string) => (word && (/^#[0-9a-f]{6}$/i.test(word) || (paints as readonly string[]).includes(word)) ? paintOf({ colour: word }) : undefined);
 /** The colour of painted ground, for a style. */
 export const paintOf = ({ ground, colour }: { ground?: keyof typeof grounds; colour?: string }) =>
   colour ? (colour.startsWith("#") ? `light-dark(${colour}, color-mix(in srgb, ${colour} 55%, #120b12))` : `var(--m-${colour})`) : grounds[ground ?? "open"].of;
