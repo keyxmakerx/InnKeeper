@@ -430,6 +430,12 @@ impl Check<'_> {
                 .is_none_or(|n| groups().any(|group| group == n));
             known(StoryPart::Groups, is_known)?;
         }
+        // Like a kind that nothing uses: its name would go out unseen.
+        let has_members = |number| scene.cast.iter().any(|m| m.group == Some(number));
+        if !groups().all(has_members) {
+            let part = StoryPart::Groups;
+            return Err(StoryProblem::Unused { part });
+        }
 
         let instructions = &scene.narrator.instructions;
         self.meter
