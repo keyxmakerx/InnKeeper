@@ -21,6 +21,7 @@ import {
   wordsIn,
 } from "./apply";
 import type { Thing, ThingKind } from "./things";
+import { isSameTitle } from "./tidy";
 
 /** What can be made new. */
 export const NEW_KINDS = [
@@ -38,6 +39,9 @@ export const NEW_KINDS = [
 export type NewKind = (typeof NEW_KINDS)[number];
 export const isNewKind = (value: unknown): value is NewKind =>
   NEW_KINDS.includes(value as NewKind);
+
+export const collectionOf = (kind: NewKind): ThingKind =>
+  kind === "character" || kind === "persona" || kind === "scene" ? kind : "lore";
 
 /** What the AI wants to stand in a draft. All of it is text from outside. */
 export interface Wanted {
@@ -73,6 +77,8 @@ export class Draft {
   /** The lorebook that new lore goes into. Null for a new one. */
   book = $state<string | null>(null);
   private picked = false;
+  /** What the AI has called it. It is not told what the person made of that. */
+  readonly names = new Set<string>();
   /** The story that the person put it into from here. */
   joined = $state<string | null>(null);
   /** Why the last part was not saved. */
@@ -131,9 +137,7 @@ export class Drafts {
 
   begin(kind: NewKind): Draft {
     const start = startOf(kind);
-    const collection: ThingKind =
-      kind === "character" || kind === "persona" || kind === "scene" ? kind : "lore";
-    return this.add(new Draft(this.nextRef(), collection, kind, start));
+    return this.add(new Draft(this.nextRef(), collectionOf(kind), kind, start));
   }
 
   /** A change to something that is there. Goes on with the one that it has. */
@@ -142,6 +146,11 @@ export class Drafts {
       this.all.find((one) => one.id === id) ??
       this.add(new Draft(this.nextRef(), collection, undefined, content))
     );
+  }
+
+  /** Something new that the AI already gave this name, so that it goes on with it. */
+  named(kind: NewKind, name: string): Draft | undefined {
+    return this.all.findLast((one) => one.kind === kind && [...one.names].some((other) => isSame(other, name)));
   }
 
   /** One that came to nothing. */
@@ -195,6 +204,7 @@ export class Drafts {
     };
 
     line("name", wanted.name, LONGEST_NAME);
+    if (wanted.name?.trim()) draft.names.add(wanted.name);
     // A story's own line is only for its page, and no AI is told of it.
     if (draft.collection === "chat" && wanted.line) problems.push("A story has no line to change.");
     else line("line", wanted.line, LONGEST_LINE);
@@ -207,10 +217,9 @@ export class Drafts {
         continue;
       }
       // Never a word about a section that no AI may read, not even that it is there.
-      const known =
-        "sections" in now
-          ? now.sections.filter((one) => one.reader !== "nobody" && isSame(one.title, title))
-          : [];
+      const open = "sections" in now ? now.sections.filter(({ reader }) => reader !== "nobody") : [];
+      const same = open.filter((one) => isSame(one.title, title));
+      const known = same.length ? same : open.filter((one) => isSameTitle(one.title, title));
       const [there] = known;
       if (known.length > 1) problems.push(`More than one section is called “${title}”.`);
       else if (there?.locked) problems.push(`“${title}” is locked, so it stays as it is.`);
@@ -264,6 +273,12 @@ export class Drafts {
       const { again, own: _, ...rest } = one;
       return again === undefined ? { ...one, state: "gone" } : { ...rest, text: again };
     });
+  }
+
+  /** Keeps what stands there and puts the new text after it. Saved only by `keep`. */
+  addTo(draft: Draft, id: string): void {
+    const field = draft.fields.find((one) => one.id === id);
+    if (field) this.change(draft, id, `${field.before.trim()}\n\n${field.text}`);
   }
 
   async keep(draft: Draft, id: string): Promise<void> {
@@ -425,7 +440,8 @@ const isSame = (one: string, two: string) =>
 
 const isSamePlace = (one: Field, two: Omit<Field, "id" | "before">) =>
   one.what === two.what &&
-  ((one.target !== undefined && one.target === two.target) || isSame(one.title, two.title));
+  ((one.target !== undefined && one.target === two.target) ||
+    (one.what === "section" ? isSameTitle : isSame)(one.title, two.title));
 
 const LABELS: Record<Field["what"], string> = {
   name: "Name",

@@ -145,7 +145,7 @@ test("published text is a stranger's: private things need a press after it, and 
   expect(talk.question).toMatchObject({ onlyNames: true, fromOutside: true });
   expect(ai.results).toEqual([
     { problem: "Only the person can look into it. Show them where it is with the open tool." },
-    { problem: "No such ref. Search first." },
+    { problem: "Nothing is drafted, and the person sees nothing. No such ref. Search first." },
     { problem: "There is no such page, or it needs another ref." },
   ]);
   talk.reply(false);

@@ -5,10 +5,11 @@ import type { ToolDefinition } from "../../protocol/ToolDefinition";
 import { sameService } from "../ai";
 import { LibraryError } from "../library/api";
 import { address, type Screen } from "../shell/address";
-import { type Draft, type Drafts, isNewKind, NEW_KINDS, type Wanted } from "./drafts.svelte";
+import { collectionOf, type Draft, type Drafts, isNewKind, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
 import { isTopic, TOPICS } from "./help";
 import type { Published } from "./published";
 import { find } from "./search";
+import { givenAway, tidy } from "./tidy";
 import {
   kindForAi,
   lineForAi,
@@ -156,7 +157,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         description: "Only for something new. persona: whom the person plays. place to other: lore.",
       },
       name: TEXT,
-      line: { type: "string", description: "One line that sums it up. Every AI in the story reads it: no secrets." },
+      line: { type: "string", description: "What any stranger could know of it, in one line. Every AI in the story reads it, so never hint at what is hidden." },
       age: { type: "integer" },
       sections: {
         type: "array",
@@ -171,7 +172,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       words: { type: "array", items: TEXT, description: "For lore: words in the chat that bring it up." },
       examples: { type: "string", description: "For a character: a few lines that show how they talk." },
       opening: { ...titled(), description: "For a character or scene: a first message that begins the story." },
-      cast: { type: "array", items: TEXT, description: "For a scene: refs of the characters in it." },
+      cast: { type: "array", items: TEXT, description: "For a scene: refs or names of the characters in it. Search for them first." },
       book: { type: "string", description: "For new lore: the ref of the lorebook it goes into." },
     },
     [],
@@ -183,6 +184,9 @@ export const TOOLS: readonly ToolDefinition[] = [
     ["answers"],
   ),
 ];
+
+/** Models tell the person that a draft is ready if this does not say that it is not. */
+const notDrafted = (text: string) => problem(`Nothing is drafted, and the person sees nothing. ${text}`);
 
 /** The same whether nothing was found or the person said no, so that no AI can
  * find out by asking whether something is there. */
@@ -319,10 +323,19 @@ export class Desk {
     if (!told.length) return NOTHING;
     if (this.outside && !(await this.askFor(told, service, true))) return NOTHING;
     for (const thing of told) this.take(thing, true);
+    // One alone is what the question is about, and reading it would ask nobody.
+    const [only] = told;
+    if (told.length === 1 && this.isPlain(only!)) return { found: [await this.read({ ref: this.refOf(only!) }, service)] };
     return {
       found: told.map((thing) => this.lineOf(thing)),
       ...(free.length > told.length ? { more: free.length - told.length } : {}),
     };
+  }
+
+  /** One of the person's own that no question stands before, now or later. */
+  private isPlain(thing: Thing): boolean {
+    if (this.outside || this.options.things.isFromOutside(thing)) return false;
+    return ["character", "persona", "lore"].includes(thing.collection);
   }
 
   /** Everybody on this server can see these, so nobody is asked. Which of them
@@ -424,41 +437,75 @@ export class Desk {
     const { things, drafts } = this.options;
     await things.ready();
     const ref = typeof wanted.ref === "string" ? wanted.ref : "";
+    const id = this.refs.get(ref);
     let draft = drafts.byRef(ref);
-    if (!draft) {
-      if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
-        return problem("Too many drafts wait for the person. Let them decide first.");
+    let thing = id ? things.get(id) : undefined;
+    if (!draft && !thing) {
+      if (!isNewKind(wanted.kind)) {
+        return notDrafted(ref ? "No such ref. Search first." : "Give a ref, or the kind of something new.");
       }
-      if (ref) {
-        const id = this.refs.get(ref);
-        const thing = id ? things.get(id) : undefined;
-        if (!thing || things.isSpoiler(thing)) return problem("No such ref. Search first.");
-        // Or it would write over what it does not know.
-        if (!this.seen.has(thing.id)) return problem("Read it first.");
-        draft = drafts.beginFor(thing);
-      } else if (isNewKind(wanted.kind)) draft = drafts.begin(wanted.kind);
-      else return problem("Give a ref, or the kind of something new.");
+      const name = textIn(wanted.name)?.trim();
+      if (!name) return notDrafted("Something new needs a name, even one for now.");
+      draft = drafts.named(wanted.kind, name);
+      thing = draft ? undefined : this.namesake(wanted.kind, name, service);
     }
-    return this.fill(draft, wanted, service);
+    if (draft) return this.fill(draft, wanted, service);
+    if (drafts.all.filter(({ fields }) => fields.some(({ state }) => !state)).length >= MOST_DRAFTS) {
+      return notDrafted("Too many drafts wait for the person. Let them decide first.");
+    }
+    if (!thing) return this.fill(drafts.begin(wanted.kind as NewKind), wanted, service);
+    if (things.isSpoiler(thing)) return notDrafted("No such ref. Search first.");
+    // Or it would write over what it does not know.
+    if (!this.seen.has(thing.id)) {
+      const now = await this.read({ ref: this.refOf(thing) }, service);
+      if (!("text" in now)) return notDrafted("problem" in now ? String(now.problem) : "");
+      return {
+        ...notDrafted(
+          `${id ? "" : "The person already has one of that name. "}This is what stands there now. To change it, draft again with this ref, and give each section that changes under its own title, with all of its old text and the change in it.${id ? "" : " If the person wants somebody else, use another name."}`,
+        ),
+        ...now,
+      };
+    }
+    return this.fill(drafts.beginFor(thing), wanted, service);
   }
 
-  /** From a model that cannot call tools. It is only told of what is new. */
+  /** What the person has under that name, if the AI could find it without a question. */
+  private namesake(kind: NewKind, name: string, service: ServiceRef): Thing | undefined {
+    const { things } = this.options;
+    return things.list().find(
+      (one) =>
+        one.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase() &&
+        one.collection === collectionOf(kind) &&
+        !things.isSpoiler(one) &&
+        this.mayGoTo(one, service) &&
+        (!this.outside || this.sources.has(one.id)),
+    );
+  }
+
+  /** From a model that wrote a draft in its answer, as one without tools does. */
   async draftInWords(
     kind: string,
     wanted: Record<string, unknown>,
     service: ServiceRef,
   ): Promise<boolean> {
     const { drafts } = this.options;
-    if (!isNewKind(kind) || typeof wanted.name !== "string") return false;
+    if (!isNewKind(kind)) return false;
     await this.options.things.ready();
-    const before = drafts.all.find((one) => one.isNew && one.kind === kind && one.title === wanted.name);
-    return "draft" in this.fill(before ?? drafts.begin(kind), wanted, service);
+    const name = textIn(wanted.name)?.trim();
+    const last = drafts.all.findLast((one) => one.kind === kind);
+    if (!name) return "draft" in this.fill(last ?? drafts.begin(kind), last ? wanted : { ...wanted, name: `New ${kind}` }, service);
+    const known = this.namesake(kind, name, service);
+    const draft =
+      drafts.named(kind, name) ??
+      // A model with tools may have read it.
+      (known && this.seen.has(known.id) ? drafts.beginFor(known) : drafts.begin(kind));
+    return "draft" in this.fill(draft, wanted, service);
   }
 
   private fill(draft: Draft, wanted: Record<string, unknown>, service: ServiceRef): object {
     const { things, drafts, showDraft } = this.options;
     const now = draft.exists ? things.get(draft.id) : { content: draft.start };
-    if (!now) return problem("It is not there any more.");
+    if (!now) return notDrafted("It is not there any more.");
     const { cast, unknown } = this.castOf(wanted.cast);
     const book = typeof wanted.book === "string" ? things.get(this.refs.get(wanted.book) ?? "") : undefined;
     if (book?.collection === "lorebook" && !draft.exists) draft.suggestBook(book.id);
@@ -469,10 +516,16 @@ export class Desk {
     draft.borrowed ||= this.published;
     draft.careful ||= this.outside;
     this.wrote.push({ thing: draft.id, service });
-    const problems = [...unknown, ...drafts.fill(draft, now.content, { ...wantedIn(wanted), cast })];
+    const problems = [...unknown, ...drafts.fill(draft, now.content, { ...tidy(wantedIn(wanted)), cast })];
     if (!draft.fields.length) {
       drafts.drop(draft);
-      return problem(["Nothing in it is new.", ...problems].join(" "));
+      return notDrafted(["Nothing in it is new.", ...problems].join(" "));
+    }
+    const told = "line" in wanted ? givenAway(draft) : undefined;
+    if (told && !draft.fields.some(({ what, own }) => what === "line" && own)) {
+      problems.push(
+        `The line gives away what stands in “${told}”, and every AI in the story reads the line. Draft only the line again with this ref, about what any stranger could see.`,
+      );
     }
     showDraft(draft);
     return {
@@ -484,10 +537,15 @@ export class Desk {
 
   private castOf(refs: unknown): { cast: { id: string; name: string }[]; unknown: string[] } {
     const cast = new Map<string, { id: string; name: string }>();
+    // Small models give names. Only what they were told of counts.
+    const called = (name: string) =>
+      [...this.refs.values()].find(
+        (id) => this.options.things.get(id)?.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
+      );
     const unknown: string[] = [];
     for (const ref of Array.isArray(refs) ? refs.slice(0, 50) : []) {
       const { things, drafts } = this.options;
-      const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id) : undefined;
+      const id = typeof ref === "string" ? (this.refs.get(ref) ?? drafts.byRef(ref)?.id ?? called(ref)) : undefined;
       const thing = id ? things.get(id) : undefined;
       if (thing?.collection === "character" && !things.isSpoiler(thing)) {
         cast.set(thing.id, { id: thing.id, name: thing.name });

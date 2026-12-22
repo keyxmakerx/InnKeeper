@@ -10,7 +10,7 @@ export const TOPICS = {
   playing:
     "Write in the box at the bottom. The characters on stage answer in turn. Tapping a portrait makes that character speak next. “Let them talk” lets the characters talk among themselves until the scene comes to rest. OOC beside the box says something outside the story.",
   characters:
-    "A character is made of sections, each with a title and a text. For each section the person chooses who reads it: everyone, this character and the narrator, only the narrator, or no AI. A locked section cannot be changed by an AI. A change to a character shows in every story that uses it. A character is changed on the page of a story, or on a page of its own: open it in the collection and press “Change”.",
+    "To let characters talk among themselves, press “Let them talk” while playing. A character is made of sections, each with a title and a text. For each section the person chooses who reads it: everyone, this character and the narrator, only the narrator, or no AI. A locked section cannot be changed by an AI. A change to a character shows in every story that uses it. A character is changed on the page of a story, or on a page of its own: open it in the collection and press “Change”.",
   lore:
     "Lore is places, groups, things, rules, plots and events, kept in lorebooks. A piece is used always, when one of its trigger words comes up, or when another piece that links to it is used. Importance decides what is left out first when there is not enough room.",
   events:

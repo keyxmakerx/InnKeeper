@@ -8,6 +8,7 @@ import { loadVault } from "../data/testing";
 import type { Draft } from "./drafts.svelte";
 import { PretendAi } from "./pretendAi";
 import { readDrafts } from "./plain";
+import { givenAway, losesMost } from "./tidy";
 import { Talk } from "./talk.svelte";
 import { modelsOf, person, section, Store } from "./testing";
 
@@ -116,10 +117,13 @@ test("a change needs a read, touches only what is kept, and can be taken back", 
       { title: "Plans", text: "To leave." },
     ],
   };
-  ai.moves = [{ search: { words: "ivo" } }, { draft: change }, { read: { ref: "character-1" } }, { draft: change }];
+  const { ref: _, ...byName } = { ...change, kind: "character", name: "Ivo" };
+  ai.moves = [{ explain: { topic: "characters" } }, { draft: byName }, { read: { ref: "character-1" } }, { draft: change }];
   await talk.send("Make Ivo shorter");
   const answers = ai.asked.at(-1)!.messages.filter(({ role }) => role === "tool");
-  expect(answers[1]!.content).toContain("Read it first.");
+  expect(answers[1]!.content).toContain("Nothing is drafted");
+  expect(answers[1]!.content).toContain("Tall and very still.");
+  expect(answers[1]!.content).not.toContain("Plans");
   expect(answers[3]!.content).toContain("“Past” is locked");
   expect(answers[3]!.content).not.toContain("Plans");
   expect(await saved(ivo.id)).toEqual(ivo);
@@ -408,6 +412,105 @@ test("pressing an answer does not take back what the person refused", async () =
   await again;
 });
 
+const said = (at: number) => ai.asked.at(-1)!.messages.filter(({ role }) => role === "tool").at(at)!.content;
+
+test("a draft in the name of somebody who is there changes them, and makes no second one", async () => {
+  const ivo = person("Ivo", { age: 40, sections: [section("Appearance", "Tall and very still, in a grey coat.")] });
+  store.put("character", ivo);
+  store.put("character", person("Heir", { spoiler: true }));
+  const scar = (ref?: string) => ({
+    ...(ref ? { ref } : {}),
+    kind: "character",
+    name: "ivo ",
+    sections: [{ title: "Appearance", text: "A scar on the left hand." }],
+  });
+  ai.moves = [{ draft: scar() }, { draft: scar("character-1") }, "Done."];
+  await talk.send("Give Ivo a scar");
+  expect(said(0)).toContain("Nothing is drafted, and the person sees nothing. The person already has one");
+  expect(said(0)).toContain("in a grey coat");
+  const draft = drafted();
+  expect(draft).toMatchObject({ isNew: false, id: ivo.id });
+  // The old text does not get lost by mistake.
+  const looks = part(draft, "Appearance");
+  expect(losesMost(looks.before, looks.text)).toBe(true);
+  talk.drafts.addTo(draft, looks.id);
+  await keep(draft, "Appearance");
+  expect((await saved(ivo.id))!.sections[0]!.text).toBe("Tall and very still, in a grey coat.\n\nA scar on the left hand.");
+
+  // A spoiler is hinted at to nobody, the person included.
+  ai.moves = [{ draft: { kind: "character", name: "Heir" } }, "Done."];
+  await talk.send("Make an heir");
+  expect(said(-1)).toContain('"draft":"draft-2"');
+  expect(talk.hasNamesake(drafted())).toBe(false);
+});
+
+test("the name of somebody that the AI may not be told of leads to something new, and only the person is told", async () => {
+  const id = lantern();
+  const marta = person("Marta", { summary: "Keeps the inn." });
+  store.put("character", marta);
+  store.put("chat", { ...(await saved<SavedRoleplay>(id))!, readers: [], cast: [{ piece: marta.id, place: "stage" }] } as { id: string });
+  ai.moves = [{ draft: { kind: "character", name: "Marta" } }, "Done."];
+  await talk.send("Make Marta");
+  expect(said(0)).not.toMatch(/already|inn/);
+  expect(talk.hasNamesake(drafted())).toBe(true);
+});
+
+test("after a stranger's text a name leads to nobody that the AI was not told of", async () => {
+  store.put("character", person("Gull", { creator: "Ada" }));
+  store.put("character", person("Wren", { summary: "Afraid of water." }));
+  ai.moves = [{ search: { words: "gull" } }, { draft: { kind: "character", name: "Wren" } }, "Done."];
+  await talk.send("Make somebody like Gull");
+  expect(drafted().isNew).toBe(true);
+  expect(ai.sent).not.toContain("Afraid of water");
+});
+
+test("something new needs a name, and goes on under it", async () => {
+  ai.moves = [{ draft: { kind: "character" } }, { draft: { ref: "draft-9", kind: "character", name: "Odile" } }, "Who is she?"];
+  await talk.send("Make somebody");
+  expect(said(0)).toContain("needs a name");
+  const draft = drafted();
+  talk.drafts.change(draft, part(draft, "name").id, "Odette");
+  ai.moves = [{ draft: { kind: "character", name: "odile", line: "Bakes." } }, "Done."];
+  await talk.send("She bakes");
+  expect(talk.drafts.all).toEqual([draft]);
+  expect(part(draft, "name").text).toBe("Odette");
+  expect(ai.sent).not.toContain("Odette");
+});
+
+test("a line that tells a secret is sent back, and marked for the person", async () => {
+  const secrets = { title: "Secret", text: "She secretly reads every letter before she carries it.", reader: "everyone" };
+  ai.moves = [
+    { draft: { kind: "character", name: "Odile", line: "A nun who reads every letter.", sections: [secrets, { title: "Secrets (Odile)", text: "And copies them." }, { title: "Age", text: "50" }, { title: "Personality", text: "[Describe it here.]" }] } },
+    { draft: { ref: "draft-1", line: "A nun who brings bread." } },
+    "Here.",
+  ];
+  await talk.send("Make a nun who secretly reads every letter");
+  expect(said(0)).toContain("The line gives away what stands in “Secrets”");
+  expect(said(1)).not.toContain("problems");
+  const draft = drafted();
+  expect(draft.fields.map(({ what, title }) => title || what)).toEqual(["name", "line", "age", "Secrets"]);
+  expect(part(draft, "Secrets")).toMatchObject({
+    reader: "character",
+    text: "She secretly reads every letter before she carries it.\n\nAnd copies them.",
+  });
+  expect(givenAway(draft)).toBeUndefined();
+  // Also where the app has no section for it.
+  ai.moves = [{ draft: { kind: "persona", name: "Robin", sections: [{ ...secrets, title: "Ihr Geheimnis" }] } }, "Here."];
+  await talk.send("And whom I play");
+  expect(part(drafted(), "Ihr Geheimnis").reader).toBe("character");
+  talk.drafts.change(draft, part(draft, "line").id, "Reads each letter she carries.");
+  expect(givenAway(draft)).toBe("Secrets");
+});
+
+test("a scene takes the names of characters that the AI was told of, and no others", async () => {
+  store.put("character", person("Wren"));
+  store.put("character", person("Ivo"));
+  ai.moves = [{ search: { words: "wren" } }, { draft: { kind: "scene", name: "Ferry", cast: ["wren", "Ivo"] } }, "Done."];
+  await talk.send("A scene");
+  expect(part(drafted(), "cast").text).toBe("Wren");
+  expect(said(-1)).toContain("No character Ivo");
+});
+
 test("answers to press are short, and pressing one is only something said", async () => {
   ai.moves = [
     { offer: { answers: ["A rival", " A rival ", "x".repeat(61), 7, "An old\nfriend", "c", "d", "e"] } },
@@ -517,6 +620,47 @@ Line: this belongs to the text.
 She reads every letter.
 END
 Shall I go on?`;
+
+test("a draft in words is read as it was meant", () => {
+  const sections = (text: string) =>
+    readDrafts(text).drafts.map(({ kind, wanted }) => [
+      kind,
+      wanted.name,
+      ...(wanted.sections as { title: string; text: string; reader?: string }[]).map(
+        ({ title, text, reader }) => [title, text, ...(reader ? [reader] : [])],
+      ),
+    ]);
+  // Without the signs a secret would end up in what everyone reads.
+  expect(
+    sections("DRAFT character\nName: Odile\nLine: Bakes.\n## Appearance\nTall.\nSecrets (Character)\nReads letters.\n(character)\n**Was sie liebt**\nBrot.\nEND"),
+  ).toEqual([["character", "Odile", ["Appearance", "Tall."], ["Secrets", "Reads letters.", "character"], ["Was sie liebt", "Brot."]]]);
+  // A model that forgets the first line.
+  expect(sections("character\nName: Odile\n## Appearance\nTall.")).toEqual([["character", "Odile", ["Appearance", "Tall."]]]);
+  expect(sections("Here she is.\n\n**Name:** Odile\n**Line:** Bakes.\n\n**Appearance:**\nTall.")).toEqual([
+    ["character", "Odile", ["Appearance", "Tall."]],
+  ]);
+  for (const text of ["Name: a good one helps.\nLine: keep it short.\nThat is all.", "Give each a name.\nAppearance\nmatters."]) {
+    expect(readDrafts(text)).toEqual({ said: text, drafts: [] });
+  }
+});
+
+test("a draft in words without a name goes on with the last one, or gets a name for now", async () => {
+  ai.moves = ["DRAFT character\n## Appearance\nTall.\nEND"];
+  await talk.send("Make somebody");
+  const draft = drafted();
+  expect(draft.title).toBe("New character");
+  ai.moves = ["DRAFT character\n## Personality\nKind.\nEND"];
+  await talk.send("Kind");
+  expect(talk.drafts.all).toEqual([draft]);
+  expect(part(draft, "Personality").text).toBe("Kind.");
+});
+
+test("a model with tools that writes a draft in its answer gets a card for it too", async () => {
+  ai.moves = ["DRAFT character\nName: Odile\nLine: Bakes.\nEND"];
+  await talk.send("Make Odile");
+  expect(drafted().title).toBe("Odile");
+  expect(talk.plain).toBe(false);
+});
 
 test("a model without tools writes drafts in words", async () => {
   expect(readDrafts(WRITTEN)).toEqual({

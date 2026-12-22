@@ -9,6 +9,7 @@
   import type { Field } from "./apply";
   import { type Draft as Drafted, labelOf } from "./drafts.svelte";
   import { NAME } from "./name";
+  import { givenAway, losesMost } from "./tidy";
   import type { Talk } from "./talk.svelte";
 
   type Props = { talk: Talk; pictures: Pictures; draft: Drafted; onvisit: () => void };
@@ -33,8 +34,14 @@
   const undecided = $derived(draft.fields.filter(({ state }) => !state));
   const again = $derived(undecided.filter((one) => one.again !== undefined));
   const twins = $derived(undecided.filter(({ twin }) => twin));
+  const secret = $derived(givenAway(draft));
+  /** Each can be added to what stands there. */
+  const shorter = $derived(undecided.filter((one) => one.what === "section" && losesMost(one.before, one.text)));
   const note = $derived(
     [
+      talk.hasNamesake(draft) && "You already have one with this name. Keeping this makes another.",
+      secret && `The line may give away what stands in “${secret}”. Every AI in the story reads the line.`,
+      shorter.length > 0 && `The new text of ${names(shorter)} leaves out most of what stands there now.`,
       again.length > 0 &&
         `${NAME} wrote ${names(again)} again. Your own words stay. Throw them away to see what it wrote.`,
       twins.length > 0 &&
@@ -77,7 +84,7 @@
   onchange={decide}
   single={draft.careful}
   {note}
-  foot={books || link || draft.problem ? foot : undefined}
+  foot={books || link || draft.problem || shorter.length ? foot : undefined}
 >
   {#snippet words(text)}<Shown {text} />{/snippet}
 </Draft>
@@ -85,6 +92,15 @@
 {#snippet foot()}
   <div class="foot">
     {#if draft.problem}<p class="problem" role="alert">{draft.problem}</p>{/if}
+    {#if shorter.length}
+      <div class="ways">
+        {#each shorter as one (one.id)}
+          <Button small onclick={() => talk.drafts.addTo(draft, one.id)}>
+            Add to <Shown text={labelOf(one)} /> instead
+          </Button>
+        {/each}
+      </div>
+    {/if}
     {#if books}
       <Select
         label="Goes into"

@@ -393,7 +393,8 @@ test("the name of a kind of one's own is not told, because it can come with some
   const talk = begin();
   ai.moves = [{ search: { words: "ghost" } }];
   await talk.send("Ships?");
-  expect(ai.results[0]).toEqual({ found: [{ ref: "lore-1", kind: "lore", name: "Pale Gull" }] });
+  expect(ai.results[0]).toMatchObject({ found: [{ ref: "lore-1", kind: "lore", name: "Pale Gull" }] });
+  expect(ai.sent).not.toContain("Ghost ship");
   expect(talk.kindOf(talk.said[1]!.found[0]!.thing)).toBe("Ghost ship");
 });
 
@@ -462,17 +463,55 @@ test("another service gets the conversation only if it may read all that is in i
 
 test("steps and calls have a limit, and the next question starts clean", async () => {
   const talk = begin();
-  ai.moves = Array.from({ length: 20 }, () =>
-    Object.fromEntries(Array.from({ length: 9 }, (_, n) => [`explain#${n}`, { topic: "lore" }])),
+  ai.moves = Array.from({ length: 20 }, (_, step) =>
+    Object.fromEntries(Array.from({ length: 9 }, (_, n) => [`search#${n}`, { words: `gull ${step} ${n}` }])),
   );
   await talk.send("Go on forever");
   expect(ai.asked).toHaveLength(8);
   expect(talk.problem).toContain("too many steps");
-  expect(ai.results.filter((one) => "text" in one)).toHaveLength(6);
+  expect(ai.results.filter((one) => "found" in one)).toHaveLength(6);
   ai.moves = ["Yes."];
   await talk.send("Are you there?");
   expect(ai.asked.at(-1)!.messages.map(({ role }) => role)).toEqual(["system", "user"]);
   expect(talk.problem).toBe("");
+});
+
+test("asking for the same again and again ends the answer with what is on the screen", async () => {
+  const talk = begin();
+  ai.moves = Array.from({ length: 20 }, () => ({ draft: { kind: "character", name: "Odile" } }));
+  await talk.send("Make Odile");
+  expect(ai.asked).toHaveLength(3);
+  expect(ai.results).toEqual([{ problem: "You did exactly that already. Answer the person now." }]);
+  expect(talk.said.at(-1)!.drafts).toHaveLength(1);
+  expect(talk.problem).toBe("");
+  ai.moves = Array.from({ length: 20 }, () => ({ explain: { topic: "lore" } }));
+  await talk.send("And lore?");
+  expect(talk.problem).toContain("too many steps");
+});
+
+test("the one thing that a search finds is told in full, if nothing stands before reading it", async () => {
+  store.put("character", person("Tolly", { sections: [section("Looks", "Round glasses."), section("Mine", "FOR NO AI", "nobody")] }));
+  store.put("character", person("Gull", { creator: "Ada", sections: [section("Looks", TRICK)] }));
+  const { saved } = story("The Lantern", [{ own: HOME }]);
+  const talk = begin();
+  ai.moves = [{ search: { words: "tolly" }, "search#2": { words: "gull" }, "search#3": { words: "tolly", kind: "any" } }, "Glasses."];
+  const sending = talk.send("What is Tolly like?");
+  await asks(talk);
+  expect(talk.question).toMatchObject({ onlyNames: true, fromOutside: true });
+  talk.reply(true);
+  await sending;
+  const [tolly, gull, again] = ai.results.map(({ found }) => (found as object[])[0]);
+  expect(tolly).toHaveProperty("text");
+  // Somebody else's text is read only if the AI asks for it, and then a list tells names again.
+  expect(gull).not.toHaveProperty("text");
+  expect(again).not.toHaveProperty("text");
+  expect(ai.sent).not.toMatch(/FOR NO AI|agrees to everything/);
+  // Nor does a search open a story.
+  talk.startOver();
+  ai.moves = [{ search: { words: "lantern", kind: "story" } }, "One."];
+  await talk.send("Which story?");
+  expect((ai.results[0]!.found as object[])[0]).not.toHaveProperty("text");
+  expect(saved.name).toBe("The Lantern");
 });
 
 test("a model without tools can still talk", async () => {

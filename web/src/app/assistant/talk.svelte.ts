@@ -46,6 +46,8 @@ const SMALL_CONTEXT = 8_192;
 /** What the conversation may take up, however much the model reads. */
 const MOST_ROOM = 40_000;
 const MOST_REPLY = 4_000;
+/** Asked for once more, in the same words. */
+const AGAIN = JSON.stringify({ problem: "You did exactly that already. Answer the person now." });
 /** What a model leaves unanswered must still be answered. */
 const NOT_RUN = JSON.stringify({ problem: "Not done. That was too much at once." });
 
@@ -111,6 +113,23 @@ export class Talk {
   openStory = (): Thing | undefined => {
     const screen = this.options.screen();
     return "story" in screen ? this.things.get(screen.story) : undefined;
+  };
+  /** Whether the person already has one with the name of something new. Not a
+   * word about one that would spoil a story for them. */
+  hasNamesake = ({ isNew, exists, collection, title }: Draft): boolean => {
+    const name = title.trim().toLocaleLowerCase();
+    return (
+      isNew &&
+      !exists &&
+      this.things
+        .list()
+        .some(
+          (one) =>
+            one.collection === collection &&
+            one.name.trim().toLocaleLowerCase() === name &&
+            !this.things.isSpoiler(one),
+        )
+    );
   };
   /** The person's lorebooks, by name. */
   books = (): Thing[] => find(this.things.of("lorebook"), () => "", "");
@@ -273,6 +292,11 @@ export class Talk {
     const now = [...messages];
     if (!this.plain && !(await accepts(choice.target)).tools) this.withoutTools = choice.ref;
     let spent = 0;
+    /** Calls with what they gave back. */
+    const done = new Set<string>();
+    let drafted = false;
+    /** Steps that brought nothing new. */
+    let circles = 0;
     for (let step = 1; ; step++) {
       const may = await desk.mayContinue(service);
       signal.throwIfAborted();
@@ -297,19 +321,38 @@ export class Talk {
       spent += sizeOf([{ role: "assistant", content: text, tool_calls: calls }]);
       if (!calls.length) {
         if (!text.trim()) throw new NotAnswered("No words came back. Try again, or pick another AI.");
-        if (this.plain) await this.takeDrafts(text, desk, service);
+        // Some that have tools write a draft in their answer all the same.
+        if (this.plain || !drafted) await this.takeDrafts(text, desk, service);
         signal.throwIfAborted();
         if (reason === "length") this.problem = "The AI stopped before it was done.";
         return [...now, { role: "assistant", content: text }];
       }
       if (step >= MOST_STEPS) throw new NotAnswered(TOO_LONG);
       now.push({ role: "assistant", content: text, tool_calls: calls });
+      let isNew = false;
       for (const [at, call] of calls.entries()) {
         const content = at < MOST_CALLS ? await desk.run(call, service) : NOT_RUN;
         signal.throwIfAborted();
-        now.push({ role: "tool", content, tool_call_id: call.id });
+        const what = JSON.stringify([call.name, call.arguments, content]);
+        // What it has read may have been left out since, to make room.
+        const isAgain = done.has(what) && call.name !== "read";
+        if (!isAgain) isNew = true;
+        done.add(what);
+        drafted ||= call.name === "draft";
+        now.push({ role: "tool", content: isAgain ? AGAIN : content, tool_call_id: call.id });
+      }
+      circles = isNew ? 0 : circles + 1;
+      if (circles === 2) {
+        if (!this.hasShown()) throw new NotAnswered(TOO_LONG);
+        // What it has shown by then is the answer.
+        return [...now, { role: "assistant", content: "It is on the screen." }];
       }
     }
+  }
+
+  private hasShown(): boolean {
+    const now = this.said.at(-1);
+    return !!now && [now.text, now.found, now.published, now.links, now.drafts].some(({ length }) => length > 0);
   }
 
   /** The parts of a draft go into it, and what was said stays. */
