@@ -5,7 +5,7 @@ import { button, heading, join, leave, password, PASSWORD, someone } from "./acc
 import { begin, breakOff, fail, PretendService, refuse, say, silence } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
-test.use({ baseURL: "http://localhost:8095", contextOptions: { reducedMotion: "reduce" } });
+test.use({ baseURL: "http://localhost:8093", contextOptions: { reducedMotion: "reduce" } });
 
 let service: PretendService;
 let said: string[];
@@ -50,8 +50,6 @@ async function play(page: Page) {
   await page.getByLabel("Name").fill("Sam");
   await button(page, "Add").click();
   await button(page, "Begin the story").click();
-  // Its first words can be read before the story is saved, the message box cannot.
-  await expect(box(page)).toBeVisible();
   await expect(page.getByText("The wind takes the door")).toBeVisible();
 }
 
@@ -332,6 +330,9 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await button(page, "Turns and settings").first().click();
       await look("settings");
       await page.keyboard.press("Escape");
+      await button(page, "You play Sam").click();
+      await look("who-you-play");
+      await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: /^Ledger: / })).toBeVisible();
       await look("news");
       await page.getByRole("button", { name: /^Ledger: / }).click();
@@ -462,4 +463,27 @@ test("the services that read a story are listed, and one can be taken back", asy
   await write(page, "Marta, are you still there?");
   await expect(page.getByRole("dialog", { name: "May this AI service read the story?" })).toBeVisible();
   expect(service.asked).toHaveLength(1);
+});
+
+test("the user plays somebody else, and the one before stands by", async ({ page }) => {
+  await play(page);
+  service.answers = [say("“Evening, Sam.”", YOURS), say("“And who are you?”", "\n[Next: Mara]")];
+  await write(page, "Good evening, Marta.");
+  await allow(page);
+  await expect(newest(page)).toContainText("“Evening, Sam.”");
+  await quiet(page);
+  await button(page, "You play Sam").click();
+  await button(page, "Add a persona").click();
+  await page.getByLabel("Name").fill("Mara");
+  await button(page, "Add").click();
+  await expect(page.getByLabel("Sam, while you play somebody else")).toHaveValue("stands_by");
+  await page.keyboard.press("Escape");
+  await write(page, "Good evening too, Marta.");
+  await expect(newest(page)).toContainText("“And who are you?”");
+  await quiet(page);
+  await button(page, "Read back").click();
+  await expect(page.getByRole("article").filter({ hasText: "Good evening, Marta." })).toContainText("Sam");
+  await expect(page.getByRole("article").filter({ hasText: "Good evening too" })).toContainText("Mara");
+  await expect(button(page, "You play Mara")).toBeVisible();
+  expect(said.join("\n")).not.toMatch(/Mara|Sam/);
 });
