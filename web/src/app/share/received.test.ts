@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { crc32 } from "node:zlib";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -8,7 +9,9 @@ import { Device, loadVault, TestServer } from "../data/testing";
 import { newPersona } from "../characters/personas";
 import { storyRecords } from "../characters/story/testing";
 import { branch, type Chosen, gather, Incomplete, pack, peopleIn, put } from "./gather";
-import { arrive, keep, look, received, report, take } from "./received";
+import { arrive, isRefused, keep, look, pictureOf, received, report, take } from "./received";
+import { NotAPicture } from "../characters/pictures.svelte";
+import { sealShare } from "../vault";
 import { PretendShares } from "./testing";
 
 // Nothing in node can draw, so a picture stays as it is.
@@ -23,6 +26,10 @@ beforeAll(async () => {
   server = await TestServer.start();
 }, 300_000);
 afterAll(() => server.stop());
+
+/** One pixel. */
+const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkkAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==";
+const dot = () => new Uint8Array(Buffer.from(DOT, "base64"));
 
 const device = async () => (await Device.open(await server.signUp())).data;
 const chosen: Chosen = {
@@ -71,7 +78,7 @@ async function begun() {
     })),
   ]);
   await data.sync();
-  const picture = await data.savePicture(marta.id, new Uint8Array([1, 2, 3]));
+  const picture = await data.savePicture(marta.id, dot());
   await data.save({ id: marta.id, collection: "character", content: { ...marta, picture } });
   return { data, story, marta };
 }
@@ -82,7 +89,7 @@ test("a story goes from one person to another, and the link works once", async (
   expect(all.messages.map(({ text }) => text)).toEqual(["You look cold, Robin.", "Frozen."]);
   const books = all.books.map(({ book }) => book.id);
   const { share, sealed } = await pack(data, put(all, { ...chosen, books }));
-  expect(share.pictures).toEqual(["AQID"]);
+  expect(share.pictures).toEqual([DOT]);
   expect(JSON.stringify(share)).not.toContain("Robin");
   await api.make(sealed.findHash, sealed.blob);
 
@@ -107,7 +114,7 @@ test("a story goes from one person to another, and the link works once", async (
   expect(theirs.cast).toHaveLength(all.cast.length);
   const portrait = theirs.cast[0]!.piece.picture!;
   expect(portrait).not.toBeNull();
-  expect([...(await there.loadPicture(portrait))]).toEqual([1, 2, 3]);
+  expect(await there.loadPicture(portrait)).toEqual(dot());
   expect(theirs.what).toMatchObject({ story: { readers: [], playing: quinn.id } });
   expect(received(await open(there, id))!.taken).toBe(true);
 
@@ -131,6 +138,35 @@ test("when the server does not hear that all arrived, it is told later", async (
   await keep(there, id, share, newPersona("Me", ""), []);
   const [copy] = await there.list<Piece>("character");
   expect(copy).toMatchObject({ content: { name: marta.name, creator: "someone who shared it with you" } });
+});
+
+test("a copy that does not pass the check can still be reported", async () => {
+  const [{ data, marta }, there, api] = [await begun(), await device(), new PretendShares()];
+  const all = await gather(data, "character", marta.id);
+  const { share } = await pack(data, put(all, { ...chosen, messages: false }));
+  const child = JSON.parse(JSON.stringify({ ...share, explicit: true })) as typeof share;
+  if (typeof child.story.body === "string" || !("character" in child.story.body)) throw new Error("a character");
+  child.story.body.character.age = 15;
+  for (const content of [JSON.stringify(child), "nonsense"]) {
+    const sealed = await sealShare(new TextEncoder().encode(content));
+    await api.make(sealed.findHash, sealed.blob);
+    const id = await take(there, api, sealed.secret);
+    const refused = await look(there, id).catch((error: unknown) => error);
+    expect(isRefused(refused)).toBe(true);
+    await report(there, api, id);
+    expect(api.reports).toContain(sealed.secret);
+  }
+  expect(isRefused(new TypeError())).toBe(false);
+});
+
+test("a picture that unpacks to far too much is not opened", async () => {
+  const huge = Buffer.from(DOT, "base64");
+  huge.writeUInt32BE(16_000, 16);
+  huge.writeUInt32BE(16_000, 20);
+  huge.writeUInt32BE(crc32(huge.subarray(12, 29)), 29);
+  const share = (picture: string) => ({ pictures: [picture] }) as Parameters<typeof pictureOf>[0];
+  await expect(pictureOf(share(huge.toString("base64")), 0)).rejects.toThrow(NotAPicture);
+  expect(await pictureOf(share(DOT), 0)).toEqual(dot());
 });
 
 test("a link that leads nowhere leaves nothing behind", async () => {

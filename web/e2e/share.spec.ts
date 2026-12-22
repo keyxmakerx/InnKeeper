@@ -183,6 +183,40 @@ test("what changes while something is read over goes along as it is now", async 
   await expect(inside).toContainText(line);
 });
 
+test("a copy that fails the check shows nothing, and can be reported or thrown away", async ({ browser }) => {
+  const [here, there] = [await person(browser), await person(browser)];
+  await writeStory(here);
+  await button(here, "Share privately").click();
+  await answer(here, "No").check();
+  const link = await finish(here);
+  await there.route("**/api/shares/open", async (route) => {
+    const response = await route.fetch();
+    const body = await response.body();
+    body[body.length - 1]! ^= 1;
+    await route.fulfill({ response, body });
+  });
+  await there.goto(link);
+  await button(there, "Open it").click();
+  await expect(heading(there, "This copy cannot be shown")).toBeVisible();
+  await expect(main(there)).not.toContainText("Lantern");
+  await expectAccessible(there);
+  await picture(there, "share-failed-computer");
+  await button(there, "Report").click();
+  await there.getByRole("checkbox", { name: "Send them the copy" }).check();
+  await button(there, "Send the report").click();
+  // The server knows only the copy that was really made.
+  await expect(dialog(there)).toContainText("This copy can no longer be reported.");
+  await button(there, "Cancel").click();
+
+  await there.reload();
+  await there.goto(`${ORIGIN}/#/collection`);
+  await button(there, "Private links").click();
+  await dialog(there).getByRole("button", { name: /^Look at it/ }).click();
+  await button(there, "Throw it away").click();
+  await button(there, "Delete it").click();
+  await expect(heading(there, "Your collection")).toBeVisible();
+});
+
 test("sexual content needs an age, which is then kept with the character", async ({ browser }) => {
   const page = await person(browser);
   await page.goto("/#/collection");

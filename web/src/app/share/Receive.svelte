@@ -20,7 +20,7 @@
   import Contents from "./Contents.svelte";
   import { dayText, isOver } from "./days";
   import { SharePictures } from "./pictures.svelte";
-  import { arrive, keep, look, received, type Received, report, take } from "./received";
+  import { arrive, isRefused, keep, look, received, type Received, report, take } from "./received";
   import { why } from "./words";
 
   type Props = {
@@ -35,6 +35,8 @@
 
   const api = new ShareApi();
   let step = $state<"ask" | "says" | "all">("ask");
+  /** It has arrived, and did not pass the check. Nothing of it shows. */
+  let failed = $state(false);
   let busy = $state(false);
   let problem = $state("");
   // svelte-ignore state_referenced_locally
@@ -79,7 +81,12 @@
     run(async () => {
       id = id ? await arrive(data, api, id) : await take(data, api, secret!);
       await refresh();
-      ({ share, says } = await look(data, id));
+      try {
+        ({ share, says } = await look(data, id));
+      } catch (error) {
+        failed = isRefused(error);
+        throw error;
+      }
       await go("says");
     });
   // svelte-ignore state_referenced_locally
@@ -178,6 +185,15 @@
   const youngest = $derived(says?.ages.length ? Math.min(...says.ages) : undefined);
 </script>
 
+{#snippet reported()}
+  <Notice>You reported this copy. Whoever runs this server can read it now.</Notice>
+{/snippet}
+{#snippet reportIt()}
+  {#if canReport}
+    <Button icon="banner" onclick={() => ((agreed = false), (refused = ""), (reporting = true))}>Report</Button>
+  {/if}
+{/snippet}
+
 <div class="page">
   {#if step === "all" && share}
     <h1 tabindex="-1" bind:this={top}><Shown text={nameOf(share) || "No name"} /></h1>
@@ -185,9 +201,7 @@
       <img class="cover" src={pictures.get(cover)} alt="" />
     {/if}
     <p>Read it over. Nothing in it is among your things until you keep it, and no AI has read it.</p>
-    {#if one?.reported}
-      <Notice>You reported this copy. Whoever runs this server can read it now.</Notice>
-    {/if}
+    {#if one?.reported}{@render reported()}{/if}
     {#if one?.taken}<Notice>You have kept it before. Keeping it again makes another copy.</Notice>{/if}
     {#if share.play}
       <section>
@@ -198,9 +212,7 @@
     {#if problem}<Notice look="problem">{problem}</Notice>{/if}
     <div class="row">
       <Button look="main" {busy} onclick={keepIt}>Keep it</Button>
-      {#if canReport}
-        <Button icon="banner" onclick={() => ((agreed = false), (refused = ""), (reporting = true))}>Report</Button>
-      {/if}
+      {@render reportIt()}
       <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
       {#if kept}<Button onclick={onclose}>Close</Button>{/if}
     </div>
@@ -210,8 +222,13 @@
     </section>
   {:else}
     <div class="parcel">
-      <div class="arch" aria-hidden="true"><Icon name={step === "ask" ? "lock" : "unlock"} size={44} /></div>
-      {#if step === "says" && says}
+      <div class="arch" aria-hidden="true">
+        <Icon name={failed ? "warning" : step === "ask" ? "lock" : "unlock"} size={44} />
+      </div>
+      {#if failed}
+        <h1 tabindex="-1" bind:this={top}>This copy cannot be shown</h1>
+        <p>It did not pass a check that every copy goes through, so you see nothing of it.</p>
+      {:else if step === "says" && says}
         <h1 tabindex="-1" bind:this={top}>Before you look</h1>
         <ul class="told">
           <li><Icon name="stories" /><span>{inside}</span></li>
@@ -253,8 +270,13 @@
         <p class="mut">A link cannot prove who made it. Ask the person who sent it to you.</p>
       {/if}
       {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+      {#if failed && one?.reported}{@render reported()}{/if}
       <div class="row">
-        {#if step === "says"}
+        {#if failed}
+          {@render reportIt()}
+          <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
+          <Button onclick={onclose}>Close</Button>
+        {:else if step === "says"}
           <Button look="main" {busy} onclick={show}>Show it</Button>
           <Button onclick={() => ((refused = ""), (leaving = true))}>Throw it away</Button>
         {:else}

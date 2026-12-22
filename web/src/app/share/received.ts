@@ -6,10 +6,11 @@ import type { Kind } from "../../protocol/Kind";
 import type { Piece } from "../../protocol/Piece";
 import type { Share } from "../../protocol/Share";
 import type { ShareStatement } from "../../protocol/ShareStatement";
-import { redraw } from "../characters/pictures.svelte";
+import { NotAPicture, redraw } from "../characters/pictures.svelte";
 import { type NewRecord, recordsOf } from "../characters/records";
 import { ApiError, type Data } from "../data";
-import { fromBase64, openShare, shareFinder, toBase64 } from "../vault";
+import { cleanPicture } from "../../wasm/inn_wasm";
+import { fromBase64, openShare, shareFinder, toBase64, VaultError } from "../vault";
 import type { ShareApi } from "./api";
 
 export type Received = Extract<KeptShare, { received: unknown }>["received"];
@@ -92,13 +93,27 @@ export async function look(data: Data, id: string): Promise<{ share: Share; says
   const { secret, copy } = await read(data, id);
   if (copy === null) throw new ApiError("not_found");
   const bytes = await openShare(secret, await data.loadPicture(copy));
-  const share = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as Share;
+  let share: Share;
+  try {
+    share = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as Share;
+  } catch {
+    throw new VaultError("damaged");
+  }
   return { share, says: checkShare(share) };
 }
 
+/** Whether `look` refused what is in the copy, so that it never opens. */
+export const isRefused = (error: unknown): boolean =>
+  error instanceof EngineError ||
+  (error instanceof VaultError && !["locked", "worker"].includes(error.code));
+
 /** A picture out of a share, drawn anew. Throws if it is none. */
-export const pictureOf = (share: Share, number: number) =>
-  redraw(new Blob([fromBase64(share.pictures[number]!)]));
+export async function pictureOf(share: Share, number: number): Promise<Uint8Array> {
+  // A small file can unpack to more than a phone has room for. This looks at the size first.
+  const file = cleanPicture(fromBase64(share.pictures[number]!));
+  if (!file) throw new NotAPicture();
+  return redraw(new Blob([file as Uint8Array<ArrayBuffer>]));
+}
 
 export interface Taken {
   /** The story to go to, if it was one. */

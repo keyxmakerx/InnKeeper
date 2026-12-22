@@ -16,40 +16,45 @@
 
   const STEP = 100;
   let shown = $state(STEP);
+  /** Only what is open is on the page. A stranger can put very much in a copy. */
+  let open = $state<Record<number, boolean>>({ 0: true });
+  let messages = $state(false);
 </script>
 
 <!-- Every text in a share, as plain text. -->
 <div class="contents">
   {#each contents.groups as group, at (at)}
-    <details open={at === 0}>
+    <details bind:open={() => open[at] ?? false, (on) => (open[at] = on)}>
       <summary>
         <span class="name"><Shown text={group.title || "No name"} /></span>
         {#if group.kind}<KindBadge {...group.kind} />{/if}
         {#if group.off}<span class="off">Switched off, and comes along</span>{/if}
       </summary>
-      {#each group.pictures as number (number)}
-        {const address = $derived(src(number))}
-        {#if address}<img src={address} alt="Comes with {group.title}" />
-        {:else}<p class="note">A picture that is not shown yet.</p>{/if}
-      {/each}
-      {#each group.parts as { title, note, text }}
-        <section>
-          <h3><Shown text={title} /></h3>
-          {#if note}<p class="note"><Shown text={note} /></p>{/if}
-          <p class="text"><Shown {text} /></p>
-        </section>
-      {:else}
-        {#if !group.pictures.length}<p class="note">Nothing more than its name.</p>{/if}
-      {/each}
+      {#if open[at]}
+        {#each group.pictures as number (number)}
+          {const address = $derived(src(number))}
+          {#if address}<img src={address} alt="Comes with {group.title}" />
+          {:else}<p class="note">A picture that is not shown yet.</p>{/if}
+        {/each}
+        {#each group.parts as { title, note, text }}
+          <section>
+            <h3><Shown text={title} /></h3>
+            {#if note}<p class="note"><Shown text={note} /></p>{/if}
+            <p class="text"><Shown {text} /></p>
+          </section>
+        {:else}
+          {#if !group.pictures.length}<p class="note">Nothing more than its name.</p>{/if}
+        {/each}
+      {/if}
     </details>
   {/each}
   {#if contents.messages.length}
-    <details>
+    <details bind:open={messages}>
       <summary>
         <span class="name">Messages</span>
         <span class="note">{contents.messages.length.toLocaleString()}</span>
       </summary>
-      {#each contents.messages.slice(0, shown) as { name, stamp, text }}
+      {#each contents.messages.slice(0, messages ? shown : 0) as { name, stamp, text }}
         <section>
           <h3><Shown text={name} /></h3>
           {#if stamp}<p class="note"><Shown text={stamp} /></p>{/if}
