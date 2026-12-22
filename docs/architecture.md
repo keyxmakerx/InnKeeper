@@ -401,9 +401,16 @@ and users can connect their own, which the browser calls directly.
 ## 8. Accounts and /admin
 
 - Everything for administration, pages and API alike, sits under `/admin`, so a
-  single proxy rule covers it. The Docker image serves it on its own port, 8081,
-  and the public port answers 404 for it. A proxy that forgets the rule
-  therefore exposes nothing.
+  single proxy rule covers it. With an address of its own
+  (`INNKEEPER_ADMIN_ORIGIN`), it moves to a port of its own, 8081, and the public
+  port answers 404 for it.
+- **Backups.** One file holds the database and the server secret, locked with a
+  restore code (X25519, HKDF, AES-256-GCM). The server keeps only the public half,
+  so it can make copies every night and never open one. The code is shown once and
+  typed back. A new code, a download and a deletion take a fresh proof, and other
+  admins are told, also when the nightly copies are switched off. A backup comes back only while a new server is
+  set up, never over accounts. The file counts as hostile until all of it was
+  checked: its tables and triggers must be exactly those our migrations make.
 - The admin app is its own bundle with its own session cookie. For the strongest
   separation it can use its own hostname (`INNKEEPER_ADMIN_ORIGIN`), because
   cookie paths alone are not a security boundary. At the app's own address, a
@@ -426,11 +433,22 @@ and users can connect their own, which the browser calls directly.
   out of it. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
   names the proxy that reports them, and they stay in memory.
 - Global API keys are encrypted at rest with the server secret, and are never
-  shown again after saving. The secret is a file on its own volume, to be backed
-  up apart from the database.
-- The first admin is created with a one-time code printed at first start. It is
-  the only secret ever logged. `innkeeper admin-code`, run on the machine
-  itself, makes another for an admin who is locked out.
+  shown again after saving. The secret is a file on its own volume, and leaves
+  the server only inside a locked backup.
+- A new server is set up in the browser, and does nothing else until then: every
+  page leads to the setup, and other routes answer 404. It asks for the setup
+  code from `INNKEEPER_SETUP_CODE`, or for one that the server makes at each
+  start and logs, which is the only secret ever logged. Guesses at a code from
+  the settings are counted together; one that the server made is too long to
+  guess. A right code gives a token for an hour, which the page sends in a
+  header and never as a cookie, and which works only at the address where the
+  code was entered.
+- Making the first admin ends the setup for good, with a mark of its own in the
+  same transaction. That address, always https or localhost, becomes the
+  server's own unless `INNKEEPER_ORIGIN` names one. The service then starts anew
+  within the same program (`restart.rs`).
+- `innkeeper admin-code`, run on the machine itself, makes a link for an admin
+  who is locked out. It works only on a server that is set up.
 - Users see a notice for each admin action on their account.
 - A person can delete their own account, with everything stored and published
   under it. It asks who they are first. It is refused for 30 days after an
@@ -696,9 +714,9 @@ stop.
   takes longer than answering. It does not write memories unless the user picks
   it for that.
 
-**Shipped with InnKeeper, switched on by the admin.** `compose.director.yaml` adds
-a second container for those who want it. It is a file of its own, because its
-network needs Docker 28. It runs one small model on the server's
+**Shipped with InnKeeper, switched on by the admin.** `compose.director.yaml` is
+`compose.yaml` with a second container, for those who want it. It is a file of its
+own, to be put in the place of the other, because its network needs Docker 28. It runs one small model on the server's
 own processor or graphics chip, and shows up as a service that the admin can
 offer for this job. The model is `d1-2B` by Liquid AI, which only chooses from
 lists and cannot write, so it never refuses. It chose well in 78 of 82 made-up

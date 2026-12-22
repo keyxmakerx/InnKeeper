@@ -27,14 +27,20 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
-use inn_protocol::{SEALED_FORMAT, SEALED_OVERHEAD};
+use inn_protocol::{SEALED_FORMAT, SEALED_OVERHEAD, SETUP_HEADER};
 use innkeeper_server::{
     AppState,
-    auth::{Auth, admin, invites},
+    auth::{
+        Auth, admin, invites,
+        setup::{self, Setup},
+    },
     config::{Config, Network},
+    copies::Copies,
     db,
     mail::Mail,
     relay::Relay,
+    restart::Restart,
+    restore::Restore,
     routers,
     secret::ServerSecret,
     uploads::Uploads,
@@ -99,6 +105,40 @@ pub async fn inn(separate_admin: bool) -> Inn {
 
 /// The same with a database and a secret that may be in `data` already.
 pub async fn inn_in(dir: TempDir, separate_admin: bool) -> Inn {
+    let (state, config) = state_in(&dir, separate_admin).await;
+    let routers = routers(&config, state.clone());
+    Inn {
+        app: routers.app,
+        admin: routers.admin,
+        db: state.db.clone(),
+        state,
+        dir,
+    }
+}
+
+pub const SETUP_CODE: &str = "seven brass kettles";
+
+/// A server that nobody has set up yet. `settings` may change what stands in the
+/// compose file. Without that it names no address.
+pub async fn new_inn(separate_admin: bool, settings: impl FnOnce(&mut Config)) -> Inn {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, mut config) = state_in(&dir, separate_admin).await;
+    config.origin_set = false;
+    config.origin = "http://localhost:8080".into();
+    config.admin_origin = config.origin.clone();
+    config.setup_code = Some(SETUP_CODE.to_owned().into());
+    settings(&mut config);
+    let routers = setup::routers(Setup::new(state.clone(), config).unwrap());
+    Inn {
+        app: routers.app,
+        admin: routers.admin,
+        db: state.db.clone(),
+        state,
+        dir,
+    }
+}
+
+async fn state_in(dir: &TempDir, separate_admin: bool) -> (AppState, Config) {
     let web_dir = dir.path().join("web");
     for (name, page) in [("app", "the app page"), ("admin", "the admin page")] {
         let assets = web_dir.join(name).join("assets");
@@ -113,10 +153,13 @@ pub async fn inn_in(dir: TempDir, separate_admin: bool) -> Inn {
         bind: "127.0.0.1:0".parse().unwrap(),
         admin_bind: separate_admin.then(|| "127.0.0.1:0".parse().unwrap()),
         origin: ORIGIN.into(),
+        origin_set: true,
+        setup_code: None,
         admin_origin: ADMIN_ORIGIN.into(),
         extra_ai_origins: vec!["https://llm.example".into()],
         trusted_proxy: vec![Network::parse("172.16.0.0/12").unwrap()],
         secret_file: data_dir.join("server.secret"),
+        backup_dir: dir.path().join("backups"),
         data_dir: data_dir.clone(),
         user_storage: USER_STORAGE,
         web_dir,
@@ -126,20 +169,15 @@ pub async fn inn_in(dir: TempDir, separate_admin: bool) -> Inn {
         db: db::open(&data_dir).await.unwrap(),
         auth: Auth::new(&config, &secret),
         mail: Mail::new(&config, &secret),
+        copies: Copies::new(&config, &secret),
+        restore: Restore::new(&config),
         uploads: Uploads::default(),
         secret,
         relay: Relay::new().unwrap(),
         user_storage: config.user_storage,
+        restart: Restart::default(),
     };
-    let db = state.db.clone();
-    let routers = routers(&config, state.clone());
-    Inn {
-        app: routers.app,
-        admin: routers.admin,
-        state,
-        db,
-        dir,
-    }
+    (state, config)
 }
 
 /// Someone who signed up, with the cookie their browser sends.
@@ -203,7 +241,9 @@ pub fn sign_up_body(invite: &str, email: &str) -> Value {
 #[derive(Clone)]
 pub struct Browser {
     router: Router,
-    origin: &'static str,
+    pub origin: &'static str,
+    /// Shows that this page knew the setup code.
+    pub setup: Option<String>,
     /// The visitor's address as the proxy reports it. None: not known.
     pub address: Option<String>,
     /// Whether to mark requests as made by the page itself.
@@ -217,6 +257,7 @@ impl Browser {
         Self {
             router: inn.app.clone(),
             origin: ORIGIN,
+            setup: None,
             address: None,
             background: false,
             cookies: BTreeMap::new(),
@@ -277,6 +318,10 @@ impl Browser {
             .header(header::COOKIE, self.cookies())
             .body(Body::from(body))
             .unwrap();
+        if let Some(token) = &self.setup {
+            let token = HeaderValue::from_str(token).unwrap();
+            request.headers_mut().insert(SETUP_HEADER, token);
+        }
         if let Some(address) = &self.address {
             let proxy = SocketAddr::from(([172, 18, 0, 1], 443));
             request.extensions_mut().insert(ConnectInfo(proxy));
@@ -323,7 +368,24 @@ pub fn totp(secret: &str, later: u64) -> String {
         .to_string()
 }
 
-/// Makes an admin the way the first start does. Returns the status and the
+/// Goes through the setup of a new server. Returns the status of the last step
+/// and the authenticator secret.
+pub async fn set_up_server(page: &mut Browser, code: &str, email: &str) -> (u16, String) {
+    let begin = json!({ "code": code });
+    let (status, begun) = page.post("/admin/api/setup/begin", begin).await;
+    assert_eq!(status, 200);
+    page.setup = Some(begun["token"].as_str().unwrap().into());
+    let start = "/admin/api/setup/account/start";
+    let (_, started) = page.post(start, json!({})).await;
+    let secret = started["secret"].as_str().unwrap().to_owned();
+    let body = json!({
+        "email": email, "password": ADMIN_PASSWORD, "totp": totp(&secret, 0),
+    });
+    let (status, _) = page.post("/admin/api/setup/account/finish", body).await;
+    (status, secret)
+}
+
+/// Makes an admin with a link from `admin-code`. Returns the status and the
 /// authenticator secret.
 pub async fn set_up_admin(inn: &Inn, desk: &mut Browser, email: &str) -> (u16, String) {
     let code = admin::new_setup_code(&inn.state).await.unwrap();
