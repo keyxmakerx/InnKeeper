@@ -597,7 +597,7 @@
           tools={again}
         />
       {:else}
-        <div class="unsaid darkroom">
+        <div class="unsaid">
           {#if saved.newest === null}<WaysToBegin {story} />{/if}
           <StoryNote text="Nothing has been said yet. Write the first line, or tap someone to begin." />
           {@render after()}
