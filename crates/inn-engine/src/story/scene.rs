@@ -1,5 +1,6 @@
 //! Turns a stored roleplay and its pieces into what one voice may be told.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use inn_protocol::{
@@ -13,6 +14,7 @@ use uuid::Uuid;
 
 use super::about::{About, Open, about};
 use super::apart::as_seen;
+use super::near::{Now, OLDER, that_fit};
 use super::together::open_messages;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
@@ -40,7 +42,8 @@ pub struct Story {
     /// The lorebooks of the roleplay and those of the characters.
     #[serde(default)]
     pub books: Vec<StoryBook>,
-    /// What the "when it fits" request chose for this turn.
+    /// Lore that the scene director chose, from [`crate::read_which_lore`], the best
+    /// first. It comes in if this voice may read it, like what is found without an AI.
     #[serde(default)]
     pub fits: Vec<Uuid>,
     /// Only with other people in the story: whom they have met, without those who
@@ -81,19 +84,7 @@ private_debug!(Story, StoryBook, KeptBack);
 /// None if whom the user plays is missing.
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let story = &*as_seen(story, voice);
-    let plain;
-    let story = match story
-        .roleplay
-        .personas
-        .iter()
-        .any(|one| one.kind == PersonaKind::Player)
-    {
-        true => {
-            plain = with_plain_players(story);
-            &plain
-        }
-        false => story,
-    };
+    let story = &*with_plain_players(story);
     let saved = &story.roleplay;
     let find = |id: Uuid| story.characters.iter().find(|piece| piece.id == id);
     let (telling, branch, asked_by) = Telling::begin(story, voice);
@@ -387,7 +378,11 @@ fn event_waits(story: &Story, states: &HashMap<Uuid, EventState>) -> bool {
 }
 
 /// What other people wrote about their personas could pose as a part of ours.
-fn with_plain_players(story: &Story) -> Story {
+pub(super) fn with_plain_players(story: &Story) -> Cow<'_, Story> {
+    let mut personas = story.roleplay.personas.iter();
+    if !personas.any(|one| one.kind == PersonaKind::Player) {
+        return Cow::Borrowed(story);
+    }
     let mut plain = story.clone();
     let names = story
         .characters
@@ -405,7 +400,7 @@ fn with_plain_players(story: &Story) -> Story {
             message.name = plain_name(message.name.expose()).into();
         }
     }
-    plain
+    Cow::Owned(plain)
 }
 
 /// Whether another person plays them, or did.
@@ -460,13 +455,28 @@ const SECRET_SO_FAR: &str = " (a secret so far)";
 
 /// Whoever is in the cast or played owns their sections, also a persona without a
 /// voice.
-struct Telling<'a> {
+pub(super) struct Telling<'a> {
     story: &'a Story,
     voice: Audience,
     /// The last messages that this voice has read, the newest first.
     newest: Vec<&'a str>,
+    /// Some of those before them.
+    older: Vec<&'a str>,
     /// Another person has asked, and everybody reads the answer.
     for_a_player: bool,
+}
+
+/// A message that everybody who is there has heard.
+pub(super) struct Heard<'a> {
+    pub id: Uuid,
+    pub name: &'a str,
+    pub text: &'a str,
+}
+
+impl Heard<'_> {
+    pub fn said(&self) -> String {
+        format!("{}: {}", self.name, self.text)
+    }
 }
 
 /// Whoever has no secret of their own. No piece has this id.
@@ -488,16 +498,76 @@ impl<'a> Telling<'a> {
         let lines: Vec<Line> = branch.iter().map(|message| line(saved, message)).collect();
         let read = branch.iter().zip(&lines).rev();
         let read = read.filter(|(_, line)| line.is_story_for(voice));
+        let mut read = read.map(|(message, _)| message.text.expose().as_str());
         let telling = Self {
             story,
             voice: if asked_by.is_some() { ANYBODY } else { voice },
             for_a_player: asked_by.is_some(),
-            newest: read
-                .take(NEWEST)
-                .map(|(message, _)| message.text.expose().as_str())
-                .collect(),
+            newest: read.by_ref().take(NEWEST).collect(),
+            older: read.take(OLDER).collect(),
         };
         (telling, lines, asked_by)
+    }
+
+    /// What everybody who is there may be told, whoever asks, and the messages that all
+    /// of them have heard, the newest first. None of these if somebody has not heard the
+    /// newest one. The last value is how many of the newest hold no gap, or None if
+    /// there is none at all.
+    pub(super) fn for_everybody(
+        story: &'a Story,
+        there: &[Uuid],
+    ) -> (Self, Vec<Heard<'a>>, Option<usize>) {
+        let saved = &story.roleplay;
+        let mut open = Vec::new();
+        let mut gap = None;
+        for message in story.branch.iter().rev() {
+            let line = line(saved, message);
+            if !line.is_story_for(Audience::Narrator) {
+                continue;
+            }
+            let all = there.iter();
+            let mut all = all.map(|id| line.is_story_for(Audience::Character(*id)));
+            if all.all(|heard| heard) {
+                open.push(Heard {
+                    id: message.id,
+                    name: message.name.expose(),
+                    text: message.text.expose(),
+                });
+            } else if open.is_empty() {
+                break;
+            } else {
+                gap = gap.or(Some(open.len()));
+            }
+            if open.len() == NEWEST + OLDER {
+                break;
+            }
+        }
+        let texts = open.iter().map(|one| one.text);
+        let telling = Self {
+            story,
+            voice: ANYBODY,
+            for_a_player: false,
+            newest: texts.clone().take(NEWEST).collect(),
+            older: texts.skip(NEWEST).collect(),
+        };
+        (telling, open, gap)
+    }
+
+    /// When it is used in this story.
+    pub(super) fn usage(&self, piece: &'a Piece) -> &'a Usage {
+        let mut adjusted = self.story.roleplay.adjusted.iter();
+        let adjusted = adjusted.find(|adjusted| adjusted.piece == piece.id);
+        let usage = adjusted.and_then(|adjusted| adjusted.usage.as_ref());
+        usage.unwrap_or(&piece.usage)
+    }
+
+    /// Its line and what this voice may read of it, on one line.
+    pub(super) fn in_short(&self, piece: &Piece) -> String {
+        let sections = readable_sections(piece, None, self.voice);
+        let sections = sections.map(|section| section.text.expose().as_str());
+        let summary = readable_summary(piece, self.voice);
+        let all: Vec<String> = summary.into_iter().chain(sections).map(one_line).collect();
+        all.join(". ").replace("..", ".")
     }
 
     fn adjusted(&self, piece: &Piece) -> Option<&inn_protocol::AdjustedPiece> {
@@ -720,6 +790,7 @@ impl<'a> Telling<'a> {
             char: None,
             spot: None,
             now: false,
+            fits: None,
         })
     }
 
@@ -794,6 +865,7 @@ impl<'a> Telling<'a> {
                 char: None,
                 spot: None,
                 now: false,
+                fits: None,
             });
         }
         (!scenario.is_empty()).then(|| scenario.join("\n"))
@@ -841,7 +913,83 @@ impl<'a> Telling<'a> {
                 lore.extend(self.lore_piece(piece, &from.book, owner, states));
             }
         }
+        if self.story.roleplay.lore_fits {
+            self.find_what_fits(&mut lore);
+        }
         lore
+    }
+
+    /// What can come in because it fits, with the words to find it by. Only what this
+    /// voice may read, and nothing that somebody has set to come in by chance or only
+    /// with a second word.
+    pub(super) fn may_fit(&self) -> Vec<(&'a Piece, String)> {
+        let mut found = Vec::new();
+        for (from, owner) in self.books_here() {
+            for piece in &from.pieces {
+                let usage = self.usage(piece);
+                let words = &words_of(piece, usage);
+                // An imported entry without words waits for its author to say when.
+                let by_itself = usage.enabled && !usage.always && usage.chance >= 100;
+                let is_plain = words.also.is_empty() && !words.any.is_empty();
+                if piece.plan.is_some() || !by_itself || !is_plain || !self.may_name(piece) {
+                    continue;
+                }
+                let sections: Vec<&Section> = readable_sections(piece, owner, self.voice)
+                    .filter(|section| !section.text.expose().trim().is_empty())
+                    .collect();
+                if sections.is_empty() {
+                    continue;
+                }
+                let mut text = piece.name.expose().clone();
+                let summary = readable_summary(piece, self.voice);
+                let sections = sections
+                    .iter()
+                    .map(|section| section.text.expose().as_str());
+                let any = words.any.iter().filter(|_| !words.patterns);
+                let any = any.map(|word| word.expose().as_str());
+                for part in summary.into_iter().chain(sections).chain(any) {
+                    text.push('\n');
+                    text.push_str(part);
+                }
+                found.push((piece, text));
+            }
+        }
+        found
+    }
+
+    pub(super) fn now<'b>(&'b self, names: &'b [&'b str]) -> Now<'b> {
+        Now {
+            newest: &self.newest,
+            older: &self.older,
+            names,
+        }
+    }
+
+    /// The names of everyone in the story, as far as this voice may know them.
+    pub(super) fn names(&self) -> Vec<&'a str> {
+        let known = self.story.characters.iter();
+        let known = known.filter(|piece| self.may_name(piece));
+        known
+            .flat_map(|piece| [piece.name.expose().as_str(), called(piece)])
+            .collect()
+    }
+
+    fn find_what_fits(&self, lore: &mut [LorePiece]) {
+        let may_fit = self.may_fit();
+        let texts: Vec<(Uuid, String)> = may_fit
+            .into_iter()
+            .map(|(piece, text)| (piece.id, text))
+            .collect();
+        let names = self.names();
+        let found = that_fit(&texts, &self.now(&names));
+        let chosen = self.story.fits.iter().copied();
+        let chosen = chosen.filter(|id| texts.iter().any(|(known, _)| known == id));
+        for (rank, id) in chosen.chain(found).enumerate() {
+            let mut lore = lore.iter_mut();
+            if let Some(piece) = lore.find(|piece| piece.id == id) {
+                piece.fits.get_or_insert(rank);
+            }
+        }
     }
 
     /// When a piece of lore is used here, and whether it is now in any case. Or
@@ -868,8 +1016,7 @@ impl<'a> Telling<'a> {
         if !usage.enabled {
             return Err(WhyKept::Off);
         }
-        let fits = usage.when_it_fits && self.story.fits.contains(&piece.id);
-        Ok((usage, fits))
+        Ok((usage, false))
     }
 
     /// Whether this voice may be told that there is such a place: if it may read
@@ -1012,6 +1159,7 @@ impl<'a> Telling<'a> {
             char,
             spot: self.spot(piece, owner),
             now,
+            fits: None,
         })
     }
 }

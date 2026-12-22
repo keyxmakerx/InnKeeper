@@ -19,8 +19,9 @@
     /** Every model, also those that write nothing. */
     models: readonly Choice[];
     deciders: readonly Choice[];
+    writers: readonly Choice[];
   };
-  let { playing, saved, cast, models, deciders }: Props = $props();
+  let { playing, saved, cast, models, deciders, writers }: Props = $props();
   const { story } = $derived(playing);
 
   let { most } = $state(untrack(() => saved.turns));
@@ -65,10 +66,15 @@
     }))}
 />
 <Switch
+  label="Bring in lore that fits"
+  hint="Also when nobody says one of its words. No extra AI request, and at most about 300 words more in a reply's request. A scene director, if this story has one, helps to choose."
+  bind:checked={() => saved.lore_fits, (lore_fits) => void story.trySave([], (now) => ({ ...now, lore_fits }))}
+/>
+<Switch
   label="Show time and place"
   bind:checked={() => saved.stamps === "shown",
   (shown) =>
     void story.trySave([], (now) => ({ ...now, stamps: shown ? "shown" : "background" }))}
 />
-<DirectorSettings {playing} {deciders} />
+<DirectorSettings {playing} {deciders} {writers} />
 <StoryReaders {story} {models} />

@@ -258,7 +258,13 @@ export class Playing {
     this.ledger = new StoryLedger(background);
     this.memory = new StoryMemory({ ...background, data: options.data });
     const deciders = options.deciders ?? (() => []);
-    this.director = new StoryDirector({ story: this.story, deciders, decide: options.decide ?? decide });
+    this.director = new StoryDirector({
+      story: this.story,
+      deciders,
+      decide: options.decide ?? decide,
+      writers: options.models,
+      stream: this.stream,
+    });
   }
 
   async open(): Promise<void> {
@@ -616,6 +622,7 @@ export class Playing {
       }
       spent += Date.now() - began;
       stretch.isNew = false;
+      if (ids.length > 0) this.chooseLore();
     }
     for (;;) {
       const turn = this.whoIsNext(stretch, seed);
@@ -747,6 +754,15 @@ export class Playing {
     }
   }
 
+  /** For the replies after this one. Nothing waits for it. */
+  private chooseLore(): void {
+    try {
+      void this.director.chooseLore(this.moment(this.newest)).catch(() => {});
+    } catch {
+      // Without it, lore comes in by its words.
+    }
+  }
+
   /**
    * Gives the scene director the pause to say who is next, and goes on without
    * it if that was not enough. Gives how much of the pause that took.
@@ -850,7 +866,7 @@ export class Playing {
     const own = this.tuningOf(model);
     const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);
     const rewrite = again && length ? { text: again.text, length } : undefined;
-    const told = sceneOf(moment, speaker, seed);
+    const told = sceneOf(moment, speaker, seed, this.director.loreFor(moment));
     const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;
     const own_nudge = push && "own" in push ? push.own : undefined;
     const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };

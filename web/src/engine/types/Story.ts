@@ -22,7 +22,8 @@ characters: Array<Piece>,
  */
 books: Array<StoryBook>, 
 /**
- * What the "when it fits" request chose for this turn.
+ * Lore that the scene director chose, from [`crate::read_which_lore`], the best
+ * first. It comes in if this voice may read it, like what is found without an AI.
  */
 fits: Array<string>, 
 /**

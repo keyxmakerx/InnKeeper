@@ -185,8 +185,8 @@ pub struct Usage {
     pub enabled: bool,
     pub always: bool,
     pub words: Triggers,
-    /// When a small extra AI request says that it fits. Always off in anything
-    /// that came from outside until the user turns it on.
+    /// Not used any more: [`SavedRoleplay::lore_fits`](crate::SavedRoleplay::lore_fits)
+    /// decides for the whole story. Kept so that older pieces still open.
     pub when_it_fits: bool,
     /// When a piece that links to it is used.
     pub when_linked: bool,

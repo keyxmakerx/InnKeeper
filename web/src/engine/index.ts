@@ -24,8 +24,11 @@ import type { ImportedChat } from "./types/ImportedChat";
 import type { KeptBack } from "./types/KeptBack";
 import type { Lorebook } from "./types/Lorebook";
 import type { MessageReader } from "../protocol/MessageReader";
+import type { Form } from "./types/Form";
+import type { LoreQuestion } from "./types/LoreQuestion";
 import type { ModelChoice } from "./types/ModelChoice";
 import type { ModelRef } from "../protocol/ModelRef";
+import type { Question } from "../protocol/Question";
 import type { ModelSettings } from "./types/ModelSettings";
 import type { PictureQuestion } from "./types/PictureQuestion";
 import type { Prompt } from "./types/Prompt";
@@ -254,6 +257,31 @@ export const askTheDirector = (
 /** `answers` holds one list for each question, as `decide` gives them. */
 export const readTheDirector = (question: DirectorQuestion, answers: (number[] | null)[]) =>
   answer<Direction>(() => core.readTheDirector(json(question), json(answers)));
+
+/**
+ * The questions of `askTheDirector` or `askWhichLore` as one request to an ordinary
+ * model, for when no model that only decides is directing. Give all of what it writes
+ * to `readTheForm`, and never show or keep it.
+ */
+export const asAForm = (state: string, questions: readonly Question[]) =>
+  answer<Form>(() => core.asAForm(state, json(questions)));
+
+/** What `decide` would have answered. Null where it gave no number from the list. */
+export const readTheForm = (questions: readonly Question[], written: string) =>
+  answer<(number[] | null)[]>(() => core.readTheForm(json(questions), written));
+
+/**
+ * What to ask the scene director's model so that it picks lore that fits, from a short
+ * list. It holds only what everybody who is there may read and has heard, so one
+ * answer serves every voice. Null if there is nothing to choose from. Send `state` and
+ * `question` as they are, and make no reply wait for it.
+ */
+export const askWhichLore = (story: Story) =>
+  answer<LoreQuestion | null>(() => core.askWhichLore(json(story)));
+
+/** For the story's `fits`. `likely` is the answer to its question, as `decide` gives it. */
+export const readWhichLore = (question: LoreQuestion, likely: number[] | null) =>
+  answer<string[]>(() => core.readWhichLore(json(question), json(likely)));
 
 /**
  * Members off stage whom the last message calls for, by name or because it came

@@ -653,6 +653,7 @@
       {cast}
       models={[...models.choices, ...models.deciders, ...models.painters]}
       deciders={models.deciders}
+      writers={models.choices}
     />
     <div class="look">
       <!-- Only once there is such a page. -->

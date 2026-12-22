@@ -7,7 +7,7 @@ use inn_engine::{
     Speaker, Story, Stretch, Turns,
 };
 use inn_protocol::{
-    ModelRef, Piece, SavedMessage, SavedRoleplay, SceneDirector, ServiceRef, Tuning,
+    ModelRef, Piece, Question, SavedMessage, SavedRoleplay, SceneDirector, ServiceRef, Tuning,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -224,6 +224,35 @@ pub fn arrivals(scene: &str) -> Answer {
 #[wasm_bindgen(js_name = arrivalsIn)]
 pub fn arrivals_in(story: &str) -> Answer {
     write(&inn_engine::arrivals_in(&read::<Story>(story)?))
+}
+
+/// The questions of `askTheDirector` or `askWhichLore` for a model that writes.
+#[wasm_bindgen(js_name = asAForm)]
+pub fn as_a_form(state: &str, questions: &str) -> Answer {
+    let questions: Vec<Question> = read(questions)?;
+    write(&inn_engine::as_a_form(state, &questions))
+}
+
+/// `answer` is what that model wrote, in any form.
+#[wasm_bindgen(js_name = readTheForm)]
+pub fn read_the_form(questions: &str, answer: &str) -> Answer {
+    let questions: Vec<Question> = read(questions)?;
+    write(&inn_engine::read_the_form(&questions, answer))
+}
+
+/// What to ask the small AI that directs, to pick lore for the next replies.
+#[wasm_bindgen(js_name = askWhichLore)]
+pub fn ask_which_lore(story: &str) -> Answer {
+    write(&inn_engine::ask_which_lore(&read::<Story>(story)?))
+}
+
+#[wasm_bindgen(js_name = readWhichLore)]
+pub fn read_which_lore(question: &str, answer: &str) -> Answer {
+    let answer: Option<Vec<f32>> = read(answer)?;
+    write(&inn_engine::read_which_lore(
+        &read(question)?,
+        answer.as_deref(),
+    ))
 }
 
 /// `available` lists the models that can be used now.

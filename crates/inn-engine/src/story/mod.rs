@@ -17,11 +17,13 @@ mod ids;
 mod kept;
 mod kinds;
 mod names;
+mod near;
 mod publish;
 mod reading;
 mod scene;
 pub(crate) mod share;
 mod together;
+mod which;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
@@ -50,6 +52,7 @@ pub use together::{
     Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, take_going,
     take_message, take_persona, view_message, view_story, with_notes,
 };
+pub use which::{LoreQuestion, ask_which_lore, read_which_lore};
 pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
 #[cfg(test)]

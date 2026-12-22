@@ -58,15 +58,17 @@ pub use roleplay::{
     Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
 };
 pub use story::{
-    KeptBack, Story, StoryBook, WhyKept, arrivals_in, kept_back, models_for, scene_for,
+    KeptBack, LoreQuestion, Story, StoryBook, WhyKept, arrivals_in, ask_which_lore, kept_back,
+    models_for, read_which_lore, scene_for,
 };
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};
 pub use tuning::{SettingFrom, TurnSettings, settings_for};
 pub use turns::{
-    Arrival, ArrivalReason, Direction, DirectorQuestion, Left, NextQuestion, NextTurn, Over,
-    StopReason, Stretch, after_empty, arrivals, ask_the_director, ask_who_is_next, came_out,
-    has_words, next_turn, read_the_director, read_who_is_next, says_it_again,
+    Arrival, ArrivalReason, Direction, DirectorQuestion, Form, Left, NextQuestion, NextTurn, Over,
+    StopReason, Stretch, after_empty, arrivals, as_a_form, ask_the_director, ask_who_is_next,
+    came_out, has_words, next_turn, read_the_director, read_the_form, read_who_is_next,
+    says_it_again,
 };
 
 /// Gives types that hold private text a `Debug` that shows only their name.

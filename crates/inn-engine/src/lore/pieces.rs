@@ -38,9 +38,13 @@ pub struct LorePiece {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub spot: Option<Spot>,
-    /// Used whatever `usage` says: an event that is running, or a piece that the
-    /// "when it fits" request chose.
+    /// Used whatever `usage` says: an event that is running.
     pub now: bool,
+    /// It fits the scene, so it comes in although nothing calls for it, if there is
+    /// room. The lowest number fits best.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub fits: Option<usize>,
 }
 
 /// What is needed to see that the scene is at this place.
@@ -106,6 +110,11 @@ pub(crate) struct PieceScan<'a> {
     pub budget: usize,
     pub macros: &'a Macros,
 }
+
+/// The most that comes in because it fits, and what that may cost. Every reply
+/// pays for it.
+const MOST_THAT_FIT: usize = 3;
+const TOKENS_THAT_FIT: usize = 400;
 
 struct Words {
     any: Vec<Key>,
@@ -185,50 +194,80 @@ fn here(pieces: &[LorePiece], place: &str, macros: &Macros) -> Vec<bool> {
     found.iter().map(is_here).collect()
 }
 
+/// For each piece, what decides whether it is used.
+struct Calls {
+    /// The scene is there.
+    here: Vec<bool>,
+    lucky: Vec<bool>,
+    called: Vec<bool>,
+}
+
+impl Calls {
+    fn of(scan: &PieceScan, work: &Work) -> Self {
+        let words: Vec<Words> = scan
+            .pieces
+            .iter()
+            .map(|piece| Words::new(&piece.usage.words, &piece.macros(scan.macros), work))
+            .collect();
+        let deepest = words.iter().map(|words| words.depth).max();
+        let recent = Recent::new(scan.lines, deepest.unwrap_or_default());
+
+        let mut random = Random::new(scan.macros.turn_seed);
+        // Rolled for each piece, used or not, so that one more piece in use does not
+        // change what happens to the others.
+        let lucky: Vec<bool> = scan
+            .pieces
+            .iter()
+            .map(|piece| random.fraction() * 100.0 < f64::from(piece.usage.chance))
+            .collect();
+        let here = here(scan.pieces, scan.place, scan.macros);
+        let mut called: Vec<bool> = scan
+            .pieces
+            .iter()
+            .zip(&words)
+            .zip(&here)
+            .map(|((piece, words), here)| {
+                piece.now || *here || piece.usage.always || words.appear(&recent, work)
+            })
+            .collect();
+        // Chance has no say in where the scene is.
+        let lucky: Vec<bool> = lucky.iter().zip(&here).map(|(a, b)| *a || *b).collect();
+        let used = |piece: &LorePiece, called: bool, lucky: bool| called && (lucky || piece.now);
+        let all = || scan.pieces.iter().zip(&lucky);
+        let links: HashSet<Uuid> = all()
+            .zip(&called)
+            .filter(|((piece, lucky), called)| used(piece, **called, **lucky))
+            .flat_map(|((piece, _), _)| &piece.links)
+            .chain(scan.links)
+            .copied()
+            .collect();
+        for (piece, called) in scan.pieces.iter().zip(&mut called) {
+            *called |= piece.usage.when_linked && links.contains(&piece.id);
+        }
+        Self {
+            here,
+            lucky,
+            called,
+        }
+    }
+}
+
+/// Which of the pieces come in anyway.
+pub(crate) fn come_in(scan: &PieceScan, work: &Work) -> Vec<bool> {
+    Calls::of(scan, work).called
+}
+
 /// The pieces to include, in prompt order. One brings in those it links to, but
 /// they bring in no others.
 /// Also gives all of them as parts, used or not.
 pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry>, Vec<Part>) {
-    let words: Vec<Words> = scan
-        .pieces
-        .iter()
-        .map(|piece| Words::new(&piece.usage.words, &piece.macros(scan.macros), work))
-        .collect();
-    let deepest = words.iter().map(|words| words.depth).max();
-    let recent = Recent::new(scan.lines, deepest.unwrap_or_default());
-
-    let mut random = Random::new(scan.macros.turn_seed);
-    // Rolled for each piece, used or not, so that one more piece in use does not
-    // change what happens to the others.
-    let lucky: Vec<bool> = scan
-        .pieces
-        .iter()
-        .map(|piece| random.fraction() * 100.0 < f64::from(piece.usage.chance))
-        .collect();
-    let here = here(scan.pieces, scan.place, scan.macros);
-    let mut called: Vec<bool> = scan
-        .pieces
-        .iter()
-        .zip(&words)
-        .zip(&here)
-        .map(|((piece, words), here)| {
-            piece.now || *here || piece.usage.always || words.appear(&recent, work)
-        })
-        .collect();
-    // Chance has no say in where the scene is.
-    let lucky: Vec<bool> = lucky.iter().zip(&here).map(|(a, b)| *a || *b).collect();
+    let Calls {
+        here,
+        lucky,
+        called,
+    } = Calls::of(scan, work);
     let used = |piece: &LorePiece, called: bool, lucky: bool| called && (lucky || piece.now);
     let all = || scan.pieces.iter().zip(&lucky);
-    let links: HashSet<Uuid> = all()
-        .zip(&called)
-        .filter(|((piece, lucky), called)| used(piece, **called, **lucky))
-        .flat_map(|((piece, _), _)| &piece.links)
-        .chain(scan.links)
-        .copied()
-        .collect();
-    for (piece, called) in scan.pieces.iter().zip(&mut called) {
-        *called |= piece.usage.when_linked && links.contains(&piece.id);
-    }
 
     let mut parts = Vec::new();
     let mut active: Vec<(usize, &LorePiece)> = Vec::new();
@@ -257,7 +296,19 @@ pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry
     });
     let mut left = scan.budget;
     let mut fitting: Vec<((i32, usize), Vec<ActiveEntry>)> = Vec::new();
-    for (at, piece) in active {
+    // After all that is called for, so that it never takes the place of that. What it
+    // links to stays out.
+    let mut near: Vec<(usize, &LorePiece)> = scan
+        .pieces
+        .iter()
+        .enumerate()
+        .filter(|(at, piece)| piece.fits.is_some() && active.iter().all(|(used, _)| used != at))
+        .collect();
+    near.sort_by_key(|(_, piece)| piece.fits);
+    let (mut most, mut for_near) = (MOST_THAT_FIT, TOKENS_THAT_FIT);
+    let called = active.len();
+    for (n, (at, piece)) in active.into_iter().chain(near).enumerate() {
+        let is_near = n >= called;
         let macros = piece.macros(scan.macros);
         let texts = piece.texts.iter().map(|text| ActiveEntry {
             text: macros.expand(&text.text).trim().to_owned(),
@@ -279,11 +330,18 @@ pub(crate) fn activate_pieces(scan: &PieceScan, work: &Work) -> (Vec<ActiveEntry
         let texts = texts.chain(ways).filter(|entry| !entry.text.is_empty());
         let texts: Vec<ActiveEntry> = texts.collect();
         let cost = texts.iter().map(|entry| lore_cost(&entry.text)).sum();
+        if is_near {
+            if texts.is_empty() || most == 0 || cost > for_near.min(left) {
+                continue;
+            }
+            most -= 1;
+            for_near -= cost;
+        }
         if let Some(rest) = left.checked_sub(cost) {
             left = rest;
             let mut parts = parts.iter_mut();
             if let Some(part) = parts.find(|part| part.id == Some(piece.id)) {
-                part.sent = Sent::All;
+                part.sent = if is_near { Sent::Fits } else { Sent::All };
                 let words: Vec<&str> = texts.iter().map(|entry| entry.text.as_str()).collect();
                 part.text = words.join("\n\n");
                 part.tokens = cost;
@@ -332,6 +390,7 @@ mod tests {
             char: None,
             spot: None,
             now: false,
+            fits: None,
         }
     }
 
