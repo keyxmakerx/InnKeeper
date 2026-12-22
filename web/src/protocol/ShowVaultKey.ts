@@ -8,6 +8,6 @@
  */
 export type ShowVaultKey = { vault: string, 
 /**
- * The same value as `vault_proof` when the vault was made.
+ * The same value as when the vault was made.
  */
 proof: string, };

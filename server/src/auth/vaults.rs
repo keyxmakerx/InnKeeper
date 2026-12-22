@@ -7,11 +7,17 @@
 
 use axum::{extract::State, http::StatusCode};
 use hmac::Mac;
-use inn_protocol::{ErrorCode, Private, ShowVaultKey};
+use inn_protocol::{ErrorCode, PrepareVault, Private, ShowVaultKey};
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 
-use super::{Auth, conflict_if_taken, keys::KEPT_FOR, now, sessions::CurrentSession, token};
+use super::{
+    Auth, conflict_if_taken,
+    keys::KEPT_FOR,
+    now,
+    sessions::{ConfirmedSession, CurrentSession},
+    token,
+};
 use crate::{
     AppState,
     error::ApiError,
@@ -22,9 +28,7 @@ use crate::{
 const MOST: i64 = 1000;
 
 /// Notes a new vault that takes the place of the one in use, in the transaction
-/// that makes it. Never call this for a vault that is there already: whoever
-/// holds a session could otherwise write down a value of their own for it.
-/// Fails as a conflict if the account has had this one.
+/// that makes it. Fails as a conflict if the account has had this one.
 pub(super) async fn begin(
     auth: &Auth,
     db: &mut SqliteConnection,
@@ -33,6 +37,37 @@ pub(super) async fn begin(
     vault: Uuid,
     proof: Option<&Private<String>>,
 ) -> Result<(), ApiError> {
+    let hash = proof
+        .map(|proof| fixed_bytes(proof.expose()))
+        .transpose()?
+        .map(|proof| auth.vault_proof(user, vault, &proof).finalize())
+        .map(|mac| mac.into_bytes().into());
+    leave(db, user).await?;
+    add(db, user, vault, hash).await?;
+    if hash.is_some() {
+        note(db, session, vault).await?;
+    }
+    Ok(())
+}
+
+/// Takes the vault in use out of use. Only once, so nothing moves the date later.
+async fn leave(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
+    sqlx::query("UPDATE vaults SET left_at = ? WHERE user_id = ? AND left_at IS NULL")
+        .bind(now())
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The only place that writes down a value, and only for a vault that is new.
+/// Whoever holds a session could otherwise give the owner's one of their own.
+async fn add(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    vault: Uuid,
+    hash: Option<token::Hash>,
+) -> Result<(), ApiError> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM vaults WHERE user_id = ?")
         .bind(user)
         .fetch_one(&mut *db)
@@ -40,28 +75,73 @@ pub(super) async fn begin(
     if count >= MOST {
         return Err(ApiError(ErrorCode::TooLarge));
     }
-    // Only once, so that nothing moves the date later.
-    sqlx::query("UPDATE vaults SET left_at = ? WHERE user_id = ? AND left_at IS NULL")
-        .bind(now())
-        .bind(user)
-        .execute(&mut *db)
-        .await?;
-    let hash: Option<token::Hash> = proof
-        .map(|proof| fixed_bytes(proof.expose()))
-        .transpose()?
-        .map(|proof| auth.vault_proof(user, vault, &proof).finalize())
-        .map(|mac| mac.into_bytes().into());
     sqlx::query("INSERT INTO vaults (user_id, vault, proof) VALUES (?, ?, ?)")
         .bind(user)
         .bind(vault)
         .bind(hash.as_ref().map(|hash| &hash[..]))
-        .execute(&mut *db)
+        .execute(db)
         .await
         .map_err(conflict_if_taken)?;
-    if hash.is_some() {
-        note(db, session, vault).await?;
-    }
     Ok(())
+}
+
+/// Makes a vault ready for a change of the lock, so that the browser can write
+/// what opens the old records before the change. If that never comes, this one
+/// counts as out of use from now on.
+pub(super) async fn prepare(
+    State(state): State<AppState>,
+    session: ConfirmedSession,
+    Input(input): Input<PrepareVault>,
+) -> Result<StatusCode, ApiError> {
+    let proof = fixed_bytes(input.proof.expose())?;
+    let (user, vault) = (session.user, input.vault);
+    let mac = state.auth.vault_proof(user, vault, &proof);
+    let mut db = session.write(&state.db).await?;
+    require_shown_in_use(&mut db, user, session.id).await?;
+    add(
+        &mut db,
+        user,
+        vault,
+        Some(mac.finalize().into_bytes().into()),
+    )
+    .await?;
+    sqlx::query("UPDATE vaults SET left_at = ?, prepared_by = ? WHERE user_id = ? AND vault = ?")
+        .bind(now())
+        .bind(session.id)
+        .bind(user)
+        .bind(vault)
+        .execute(&mut *db)
+        .await?;
+    note(&mut db, session.id, vault).await?;
+    db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Puts a vault to use that this session made ready with [`prepare`]. Fails as a
+/// conflict for any other, above all for one that was in use before. Nothing else
+/// takes away the date of a vault.
+pub(super) async fn change_to(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    session: Uuid,
+    vault: Uuid,
+) -> Result<(), ApiError> {
+    leave(db, user).await?;
+    let changed = sqlx::query(
+        "UPDATE vaults SET left_at = NULL, prepared_by = NULL
+         WHERE user_id = ? AND vault = ? AND prepared_by = ?",
+    )
+    .bind(user)
+    .bind(vault)
+    .bind(session)
+    .execute(db)
+    .await?
+    .rows_affected();
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::Conflict))
+    }
 }
 
 async fn note(db: &mut SqliteConnection, session: Uuid, vault: Uuid) -> Result<(), ApiError> {
@@ -136,22 +216,21 @@ pub async fn of(
     Ok(rows.into_iter().map(vault).collect())
 }
 
-/// Fails if the vault has a value and this session has not shown it.
-pub(super) async fn require_shown(
+/// Fails if the vault in use has a value and this session has not shown it.
+pub(super) async fn require_shown_in_use(
     db: &mut SqliteConnection,
     user: Uuid,
     session: Uuid,
-    vault: Uuid,
 ) -> Result<(), ApiError> {
     let unproven: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM vaults
-                        WHERE user_id = ? AND vault = ? AND proof IS NOT NULL)
-            AND NOT EXISTS (SELECT 1 FROM shown_vaults WHERE session_id = ? AND vault = ?)",
+        "SELECT EXISTS (
+           SELECT 1 FROM vaults
+           WHERE user_id = ? AND left_at IS NULL AND proof IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM shown_vaults AS s
+                             WHERE s.session_id = ? AND s.vault = vaults.vault))",
     )
     .bind(user)
-    .bind(vault)
     .bind(session)
-    .bind(vault)
     .fetch_one(db)
     .await?;
     if unproven {

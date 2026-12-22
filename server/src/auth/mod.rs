@@ -212,6 +212,7 @@ pub fn api() -> Router<AppState> {
         .route("/reset/allow", post(reset::allow))
         .route("/start-fresh", post(reset::start_fresh))
         .route("/vault/change", post(new_key::change))
+        .route("/vault/prepare", post(vaults::prepare))
         .route("/vault/show", post(vaults::show))
         .route("/notices", get(notices::list))
         .route("/notices/read", post(notices::read))

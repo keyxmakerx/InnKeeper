@@ -37,9 +37,8 @@ pub(super) async fn change(
     }
     // Whoever changes their lock can open it. A stranger after an emailed reset
     // cannot, and must not put an end to the owner's copies.
-    vaults::require_shown(&mut db, user, session.id, current).await?;
-    let proof = input.vault_proof.as_ref();
-    vaults::begin(&state.auth, &mut db, user, session.id, vault, proof).await?;
+    vaults::require_shown_in_use(&mut db, user, session.id).await?;
+    vaults::change_to(&mut db, user, session.id, vault).await?;
 
     keys::retire_all(&mut db, user, current).await?;
     sqlx::query("UPDATE users SET vault = ? WHERE id = ?")

@@ -486,6 +486,7 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/reset/allow",
         "/api/auth/start-fresh",
         "/api/auth/vault/change",
+        "/api/auth/vault/prepare",
         "/api/auth/vault/show",
         "/api/auth/notices/read",
     ] {
@@ -1106,8 +1107,9 @@ async fn use_email(inn: &Inn) -> Vec<String> {
     let change = json!({
         "from": vault, "seq": latest, "password": password, "passkeys": [],
         "keys": [key("password", new, 2), key("recovery", new, 3)],
-        "vault_proof": password["proof"],
     });
+    let ready = json!({ "vault": new, "proof": password["proof"] });
+    account_call(&mut browser, "vault/prepare", ready).await;
     account_call(&mut browser, "vault/change", change).await;
     account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;

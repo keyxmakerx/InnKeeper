@@ -259,7 +259,8 @@ pub struct ChangeRecovery {
 /// browser seals it again. Ends all other sessions, and this one forgets its key.
 ///
 /// `conflict`: the account uses another vault than `from` by now, or something
-/// was written after `seq`. `vault_unproven`: show the key of `from` first.
+/// was written after `seq`, or `vault/prepare` did not make the new one ready in
+/// this session. `vault_unproven`: show the key of `from` first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ChangeVault {
@@ -272,12 +273,6 @@ pub struct ChangeVault {
     pub password: Option<NewPassword>,
     /// The recovery code's, and the password's if there is one.
     pub keys: Vec<WrappedKey>,
-    /// What later shows that a session holds the new vault's key: base64 of 32
-    /// bytes. It can never be added or changed afterwards. Without it, nobody can
-    /// replace or delete what the vault locks.
-    #[serde(default)]
-    #[ts(as = "Option<String>", optional)]
-    pub vault_proof: Option<Private<String>>,
     /// Every other passkey is removed, because it could be a stranger's.
     pub passkeys: Vec<MovedPasskey>,
 }
@@ -290,7 +285,21 @@ pub struct ChangeVault {
 #[ts(export)]
 pub struct ShowVaultKey {
     pub vault: Uuid,
-    /// The same value as `vault_proof` when the vault was made.
+    /// The same value as when the vault was made.
+    #[ts(as = "String")]
+    pub proof: Private<String>,
+}
+
+/// Makes a new vault ready for [`ChangeVault`], so that records for it can be
+/// written before. After a lost answer, or to try again later, make another one.
+///
+/// `conflict`: the account has this vault already, also if it was only made ready.
+/// `vault_unproven`: show the key of the vault in use first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PrepareVault {
+    pub vault: Uuid,
+    /// As `vault_proof` in a sign-up.
     #[ts(as = "String")]
     pub proof: Private<String>,
 }

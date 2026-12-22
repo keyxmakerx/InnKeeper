@@ -5,8 +5,12 @@ CREATE TABLE vaults (
     -- A keyed hash of a value that only the vault's key gives. Null: nobody can
     -- ever show that they hold this one's key.
     proof   BLOB    CHECK (length(proof) = 32),
-    -- When another vault took its place.
+    -- When another vault took its place, or when this one was made ready for a
+    -- change of the lock. Null: in use.
     left_at INTEGER,
+    -- The session that made it ready. Null once it has been in use.
+    prepared_by BLOB CHECK (length(prepared_by) = 16),
+    CHECK (prepared_by IS NULL OR left_at IS NOT NULL),
     PRIMARY KEY (user_id, vault)
 ) STRICT, WITHOUT ROWID;
 

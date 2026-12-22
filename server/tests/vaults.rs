@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const SHOW: &str = "/api/auth/vault/show";
+const PREPARE: &str = "/api/auth/vault/prepare";
 const CHANGE: &str = "/api/auth/vault/change";
 const FRESH: &str = "/api/auth/start-fresh";
 const SESSION: &str = "/api/auth/session";
@@ -70,7 +71,7 @@ fn fresh(vault: Uuid, proof: Option<u8>) -> Value {
 }
 
 fn change(from: Uuid, to: Uuid) -> Value {
-    let mut body = fresh(to, Some(10));
+    let mut body = fresh(to, None);
     body["from"] = json!(from);
     body["seq"] = json!(0);
     body["passkeys"] = json!([]);
@@ -141,8 +142,10 @@ async fn a_vault_without_a_value_never_gets_one() {
     assert_eq!(wren.post(FRESH, fresh(wrens, Some(9))).await.0, 409);
     assert_eq!(wren.post(CHANGE, change(wrens, wrens)).await.0, 409);
     assert_eq!(wren.post(SHOW, show(wrens, 9)).await, unproven());
+    assert_eq!(wren.post(PREPARE, show(wrens, 9)).await.0, 409);
     // Changing the lock is still open to them.
     let new = Uuid::new_v4();
+    assert_eq!(wren.post(PREPARE, show(new, 10)).await.0, 204);
     assert_eq!(wren.post(CHANGE, change(wrens, new)).await.0, 204);
     let now = [vault(new, true, false), vault(wrens, false, false)];
     assert_eq!(seen(&inn, &mut wren).await, now);
@@ -153,10 +156,11 @@ async fn a_value_that_does_not_fit_makes_no_vault() {
     let inn = inn(false).await;
     let (mut wren, wrens) = guest(&inn, "wren@inn.example").await;
     let new = Uuid::new_v4();
-    for (path, mut body) in [(FRESH, fresh(new, None)), (CHANGE, change(wrens, new))] {
-        body["vault_proof"] = blob(9, 31).into();
-        assert_eq!(wren.post(path, body).await.0, 400, "{path}");
-    }
+    let mut body = fresh(new, None);
+    body["vault_proof"] = blob(9, 31).into();
+    assert_eq!(wren.post(FRESH, body).await.0, 400);
+    let body = json!({ "vault": new, "proof": blob(9, 31) });
+    assert_eq!(wren.post(PREPARE, body).await.0, 400);
     assert_eq!(wren.get(SESSION).await.1["vault"], json!(wrens));
     assert_eq!(seen(&inn, &mut wren).await, [vault(wrens, true, false)]);
 }
@@ -170,6 +174,8 @@ async fn a_fresh_start_leaves_the_old_vault_to_whoever_holds_its_key() {
     let mut stranger = elsewhere(&inn, "wren@inn.example").await;
     let theirs = Uuid::new_v4();
     // The lock changes only for somebody who can open it.
+    let refused = stranger.post(PREPARE, show(theirs, 11)).await;
+    assert_eq!(refused, unproven());
     let refused = stranger.post(CHANGE, change(wrens, theirs)).await;
     assert_eq!(refused, unproven());
     let body = fresh(theirs, Some(11));
@@ -224,7 +230,66 @@ async fn nobody_collects_vaults_without_end() {
     .execute(&inn.db)
     .await
     .unwrap();
-    let body = change(wrens, Uuid::new_v4());
-    assert_eq!(wren.post(CHANGE, body).await.0, 413);
+    for (path, body) in [
+        (PREPARE, show(Uuid::new_v4(), 10)),
+        (FRESH, fresh(Uuid::new_v4(), Some(10))),
+    ] {
+        assert_eq!(wren.post(path, body).await.0, 413, "{path}");
+    }
     assert_eq!(wren.get(SESSION).await.1["vault"], json!(wrens));
+}
+
+#[tokio::test]
+async fn a_new_vault_is_made_ready_before_the_lock_changes() {
+    let inn = inn(false).await;
+    let (mut wren, wrens) = guest(&inn, "wren@inn.example").await;
+    let (given_up, new) = (Uuid::new_v4(), Uuid::new_v4());
+    assert_eq!(wren.post(CHANGE, change(wrens, new)).await.0, 409);
+    assert_eq!(wren.post(PREPARE, show(given_up, 10)).await.0, 204);
+    let keys = async || -> Vec<(Vec<u8>, Option<i64>)> {
+        let all = sqlx::query_as("SELECT id, replaced_at FROM wrapped_keys ORDER BY id");
+        all.fetch_all(&inn.db).await.unwrap()
+    };
+    let before = keys().await;
+    let mut other = elsewhere(&inn, "wren@inn.example").await;
+    assert_eq!(wren.post(PREPARE, show(new, 10)).await.0, 204);
+    // Only once, whatever the value.
+    for fill in [10, 11] {
+        assert_eq!(wren.post(PREPARE, show(new, fill)).await.0, 409);
+    }
+    assert_eq!(wren.post(SHOW, show(new, 11)).await, unproven());
+    // Nothing else has changed yet.
+    let all = seen(&inn, &mut wren).await;
+    assert_eq!(all[0], vault(wrens, true, false));
+    assert!(all[1..].contains(&vault(new, true, false)));
+    assert_eq!(keys().await, before);
+    assert_eq!(wren.get(SESSION).await.1["notices"], json!([]));
+
+    // Another session of theirs did not make it ready.
+    for shown in [show(wrens, 9), show(new, 10)] {
+        assert_eq!(other.post(SHOW, shown).await.0, 204);
+    }
+    assert_eq!(other.post(CHANGE, change(wrens, new)).await.0, 409);
+
+    assert_eq!(wren.post(CHANGE, change(wrens, new)).await.0, 204);
+    let all = seen(&inn, &mut wren).await;
+    assert_eq!(all[0], vault(new, true, false));
+    assert!(all.contains(&vault(wrens, true, false)));
+    assert!(all.contains(&vault(given_up, true, false)));
+    // One that is in use or was used cannot be made ready.
+    for (used, fill) in [(wrens, 9), (new, 10)] {
+        assert_eq!(wren.post(PREPARE, show(used, fill)).await.0, 409);
+    }
+    assert_eq!(wren.post(CHANGE, change(new, wrens)).await.0, 409);
+    assert_eq!(wren.get(SESSION).await.1["vault"], json!(new));
+
+    // After a month, any session may clean up behind a try that broke off.
+    sqlx::query("UPDATE vaults SET left_at = left_at - 2592000")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let mut later = elsewhere(&inn, "wren@inn.example").await;
+    let all = seen(&inn, &mut later).await;
+    assert_eq!(all[0], vault(new, false, false));
+    assert!(all.contains(&vault(given_up, false, true)));
 }
