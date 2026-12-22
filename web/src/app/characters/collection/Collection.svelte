@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from "svelte";
   import type { Kind } from "../../../protocol/Kind";
   import type { Piece } from "../../../protocol/Piece";
+  import type { Scene } from "../../../protocol/Scene";
   import Button from "../../../ui/Button.svelte";
   import CharacterCard from "../../../ui/CharacterCard.svelte";
   import KindBadge from "../../../ui/KindBadge.svelte";
@@ -13,13 +14,16 @@
   import Select from "../../../ui/Select.svelte";
   import Links from "../../share/Links.svelte";
   import { address } from "../../shell/address";
-  import { type Inside, screens } from "../../shell/screens";
+  import type { Inside } from "../../shell/screens";
   import KindForm from "../kinds/KindForm.svelte";
   import { Kinds } from "../kinds/kinds.svelte";
   import { Pictures } from "../pictures.svelte";
   import { lookOf } from "../story/values";
+  import { newPersona, personaLine } from "../personas";
+  import { newThing } from "../thing.svelte";
   import { bringIn, type Result } from "./import";
   import Look from "./Look.svelte";
+  import LookAtScene from "./LookAtScene.svelte";
   import Results from "./Results.svelte";
   import { Shelf } from "./shelf.svelte";
 
@@ -44,7 +48,7 @@
     own.close();
   });
 
-  let part = $state<"characters" | "lore" | "scenes" | "kinds">("characters");
+  let part = $state<"characters" | "you" | "lore" | "scenes" | "kinds">("characters");
   let query = $state("");
   let tag = $state("");
   let book = $state("");
@@ -74,6 +78,7 @@
       return (!inBook || its?.id === inBook) && has(...textsOf(one), its?.name ?? "");
     }),
   );
+  const you = $derived(shelf.personas.filter((one) => has(...textsOf(one), personaLine(one))));
   const scenes = $derived(shelf.scenes.filter((one) => has(one.name, one.summary, ...one.tags)));
 
   const ownKinds = $derived(kinds.filter((one) => has(one.name)));
@@ -82,11 +87,12 @@
   /** The one that is open, or a new one. */
   let shaping = $state.raw<Kind | "new">();
 
-  const found = $derived({ characters, lore, scenes, kinds: ownKinds }[part].length);
+  const found = $derived({ characters, you, lore, scenes, kinds: ownKinds }[part].length);
   const total = $derived(
-    { characters: shelf.characters, lore: shelf.lore, scenes: shelf.scenes, kinds }[part].length,
+    { characters: shelf.characters, you: shelf.personas, lore: shelf.lore, scenes: shelf.scenes, kinds }[part]
+      .length,
   );
-  const names = { characters: "characters", lore: "lore", scenes: "scenes", kinds: "your kinds" };
+  const names = { characters: "characters", you: "whom you play", lore: "lore", scenes: "scenes", kinds: "your kinds" };
 
   // As tall as a card gets at this width: its arch, then two lines each for the
   // name and what sums them up.
@@ -105,10 +111,40 @@
     if (whole) return { book: whole };
     const piece = shelf.get<Piece>(opened);
     if (!piece) return undefined;
+    if (shelf.personas.includes(piece)) return { piece, persona: true };
     if (shelf.bookOf(opened)) return { piece, lore: true };
     const books = (piece.voice?.books ?? []).flatMap((id) => shelf.whole(id) ?? []);
     return { piece, book: books[0], moreBooks: books.length > 1 };
   });
+
+  let place = $state<string>();
+  const scene = $derived(place === undefined ? undefined : shelf.get<Scene>(place));
+  const castOf = (scene: Scene) =>
+    scene.cast.flatMap(({ piece: id }) => {
+      const piece = shelf.get<Piece>(id);
+      return piece
+        ? [{ name: piece.name, src: pictures.get(piece.picture), accent: piece.accent ?? undefined }]
+        : [];
+    });
+
+  // Something new
+
+  let failed = $state(false);
+
+  /** Saved at once, because its page saves by itself from then on. */
+  async function make(what: "character" | "persona" | "lorebook") {
+    const content = what === "persona" ? newPersona("New person", "") : undefined;
+    const record = content
+      ? { id: content.id, collection: "persona" as const, parent: null, content }
+      : newThing(what as "character" | "lorebook");
+    failed = false;
+    try {
+      await data.save(record);
+      location.hash = address.change(record.id);
+    } catch {
+      failed = true;
+    }
+  }
 
   // Private links
 
@@ -154,6 +190,7 @@
       onchange={chosen}
     />
   </div>
+  {#if failed}<Notice look="problem">Your browser did not let InnKeeper keep it. Try again.</Notice>{/if}
   {#if shelf.unreadable}
     <Notice look="warning">
       {shelf.unreadable === 1 ? "One thing" : `${shelf.unreadable} things`} could not be opened and
@@ -167,6 +204,7 @@
       label="What to show"
       options={[
         { value: "characters", label: "Characters" },
+        { value: "you", label: "You play" },
         { value: "lore", label: "Lore" },
         { value: "scenes", label: "Scenes" },
         { value: "kinds", label: "Kinds" },
@@ -175,25 +213,36 @@
     />
     <div class="search"><SearchField label="Search {names[part]}" bind:value={query} /></div>
   </div>
-  {#if part === "characters" && tags.length}
+  {#if part === "characters"}
     <div class="filter">
-      <Select
-        label="With the tag"
-        options={[{ value: "", label: "Any" }, ...tags.map((one) => ({ value: one, label: one }))]}
-        bind:value={() => tagged, (value) => (tag = value ?? "")}
-      />
+      {#if tags.length}
+        <Select
+          label="With the tag"
+          options={[{ value: "", label: "Any" }, ...tags.map((one) => ({ value: one, label: one }))]}
+          bind:value={() => tagged, (value) => (tag = value ?? "")}
+        />
+      {/if}
+      <Button icon="add" onclick={() => make("character")}>New character</Button>
     </div>
-  {:else if part === "lore" && shelf.books.length}
+  {:else if part === "you"}
     <div class="filter">
-      <Select
-        label="Lorebook"
-        options={[
-          { value: "", label: "All" },
-          ...shelf.books.map(({ id, name }) => ({ value: id, label: name })),
-        ]}
-        bind:value={() => inBook, (value) => (book = value ?? "")}
-      />
-      {#if inBook}<Button icon="book" onclick={() => (opened = inBook)}>Open the lorebook</Button>{/if}
+      <p class="about">Whom you play. Pick one of them when a story begins.</p>
+      <Button icon="add" onclick={() => make("persona")}>Somebody new</Button>
+    </div>
+  {:else if part === "lore"}
+    <div class="filter">
+      {#if shelf.books.length}
+        <Select
+          label="Lorebook"
+          options={[
+            { value: "", label: "All" },
+            ...shelf.books.map(({ id, name }) => ({ value: id, label: name })),
+          ]}
+          bind:value={() => inBook, (value) => (book = value ?? "")}
+        />
+        {#if inBook}<Button icon="book" onclick={() => (opened = inBook)}>Open the lorebook</Button>{/if}
+      {/if}
+      <Button icon="add" onclick={() => make("lorebook")}>New lorebook</Button>
     </div>
   {/if}
 
@@ -216,23 +265,31 @@
   {#if !shelf.opening && !total}
     <p class="empty">
       {#if part === "characters"}
-        No characters yet. Bring in cards from SillyTavern or another program: the pictures or the
-        JSON files.
+        No characters yet. Make one, or bring in cards from SillyTavern or another program: the
+        pictures or the JSON files.
+      {:else if part === "you"}
+        Nobody yet. You can also make somebody when a story begins.
       {:else if part === "lore"}
-        No lore yet. Bring in a lorebook, which SillyTavern calls World Info, as a JSON file.
+        No lore yet. Make a lorebook, or bring one in, which SillyTavern calls World Info, as a JSON file.
       {:else if part === "kinds"}
         No kinds of your own yet.
       {:else}
         No scenes yet. They arrive with the stories you try or copy.
       {/if}
     </p>
-  {:else if part === "characters"}
-    <LongList label="Characters" items={characters} key={(one) => one.id} {rowHeight} columnWidth={NARROWEST}>
+  {:else if part === "characters" || part === "you"}
+    <LongList
+      label={part === "you" ? "You play" : "Characters"}
+      items={part === "you" ? you : characters}
+      key={(one) => one.id}
+      {rowHeight}
+      columnWidth={NARROWEST}
+    >
       {#snippet row(piece)}
         <div class="card" {@attach () => pictures.want(piece.picture)}>
           <CharacterCard
             name={piece.name}
-            line={piece.summary}
+            line={part === "you" ? personaLine(piece) : piece.summary}
             src={pictures.get(piece.picture)}
             accent={piece.accent ?? lookOf(piece, kinds).accent}
             onclick={() => (opened = piece.id)}
@@ -273,13 +330,8 @@
             title={scene.name}
             line={scene.summary}
             src={pictures.get(scene.picture)}
-            cast={scene.cast.flatMap(({ piece: id }) => {
-              const piece = shelf.get<Piece>(id);
-              return piece
-                ? [{ name: piece.name, src: pictures.get(piece.picture), accent: piece.accent ?? undefined }]
-                : [];
-            })}
-            href={screens.begin && address.begin(scene.id)}
+            cast={castOf(scene)}
+            onclick={() => (place = scene.id)}
           />
         </div>
       {/snippet}
@@ -296,6 +348,17 @@
       src={pictures.get(looked.piece?.picture ?? null)}
       uses={() => shelf.uses(id)}
       onclose={() => (opened = undefined)}
+    />
+  {/key}
+{/if}
+{#if scene}
+  {#key scene.id}
+    <LookAtScene
+      {data}
+      {scene}
+      src={pictures.get(scene.picture)}
+      cast={castOf(scene)}
+      onclose={() => (place = undefined)}
     />
   {/key}
 {/if}

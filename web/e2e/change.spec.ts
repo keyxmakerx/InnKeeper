@@ -1,0 +1,174 @@
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { button, join, someone } from "./account/people";
+import { expectAccessible, sizes } from "./gallery/checks";
+
+// The server of the story tests.
+test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
+
+const dialog = (page: Page) => page.getByRole("dialog");
+const list = (page: Page, name: string) => page.getByRole("list", { name, exact: true });
+const nameField = (page: Page) => page.getByRole("textbox", { name: "Name", exact: true });
+const show = (page: Page, part: string) => page.getByRole("radio", { name: part, exact: true }).check();
+const back = (page: Page) => page.getByRole("link", { name: "Your collection" }).click();
+/** The page says so only when the server has every change. */
+const saved = (page: Page) => expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+
+async function collection(page: Page, filled = false) {
+  await join(page, someone(), "e2e-story-data");
+  if (filled) await button(page, "Fill the collection").click();
+  else await page.goto("/#/collection");
+  await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
+}
+
+test("a new character is written without a story, with a lorebook and tags", async ({ page }) => {
+  await collection(page);
+  await show(page, "Lore");
+  await button(page, "New lorebook").click();
+  await page.getByRole("textbox", { name: "Name of the lorebook" }).fill("Harbour");
+  await button(page, "New place").click();
+  await nameField(page).fill("The pier");
+  await expect(page.getByText("Comes in", { exact: true })).toBeVisible();
+  await saved(page);
+  await back(page);
+
+  await show(page, "Characters");
+  await button(page, "New character").click();
+  await nameField(page).fill("Wren");
+  await expect(page.getByRole("heading", { level: 1, name: "Wren" })).toBeVisible();
+  // Nothing that only a story can decide.
+  for (const part of ["Where they are", "Group", "AI model", "In this story"]) {
+    await expect(page.getByText(part, { exact: true })).toHaveCount(0);
+  }
+  await page.getByRole("textbox", { name: "Tags" }).fill("lamps");
+  await page.keyboard.press("Enter");
+  await button(page, "Give them a lorebook").click();
+  await dialog(page).getByText("Harbour").click();
+  await dialog(page).getByRole("button", { name: /^Add/ }).click();
+  await expect(page.getByRole("link", { name: "Harbour" })).toBeVisible();
+  await saved(page);
+  await page.reload();
+  await page.goto("/#/collection");
+  await list(page, "Characters").getByRole("button", { name: "Wren" }).click();
+  await expect(dialog(page)).toContainText("lamps");
+  await dialog(page).getByRole("link", { name: "Change" }).click();
+  await page.getByRole("link", { name: "Harbour" }).click();
+  await expect(list(page, "In this lorebook").getByRole("button", { name: "The pier" })).toBeVisible();
+});
+
+test("a character that a story uses says so, and the change shows there", async ({ page }) => {
+  await collection(page, true);
+  await page.getByRole("searchbox").fill("marta");
+  await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
+  await dialog(page).getByRole("link", { name: "Change" }).click();
+  await expect(page.getByText("One story uses this. Changes show there too.")).toBeVisible();
+  await nameField(page).fill("Marta the Elder");
+  await saved(page);
+  await button(page, "Done").click();
+  await page.getByRole("searchbox").fill("marta");
+  await expect(list(page, "Characters").getByRole("button", { name: "Marta the Elder" })).toBeVisible();
+});
+
+test("whom you play is made, changed and deleted", async ({ page }) => {
+  await collection(page, true);
+  await show(page, "You play");
+  await list(page, "You play").getByRole("button", { name: "Robin" }).click();
+  await expect(button(page, "Save as a file")).toHaveCount(0);
+  await button(page, "Delete").click();
+  await expect(dialog(page)).toContainText("You play them in one story.");
+  await button(page, "Delete for good").click();
+  await expect(page.getByText("Nobody yet.")).toBeVisible();
+
+  await button(page, "Somebody new").click();
+  await nameField(page).fill("Sam");
+  await expect(page.getByText("How much they say", { exact: true })).toHaveCount(0);
+  await saved(page);
+  await back(page);
+  await show(page, "You play");
+  await expect(list(page, "You play").getByRole("button", { name: "Sam" })).toBeVisible();
+});
+
+test("an entry of lore is opened from the collection and deleted", async ({ page }) => {
+  await collection(page, true);
+  await show(page, "Lore");
+  await page.getByRole("searchbox").fill("room 1000");
+  await list(page, "Lore").getByRole("button", { name: "Room 1000" }).click();
+  await dialog(page).getByRole("link", { name: "Change" }).click();
+  // Among a thousand, and open.
+  await expect(nameField(page)).toHaveValue("Room 1000");
+  expect(await list(page, "In this lorebook").getByRole("listitem").count()).toBeLessThan(80);
+  // The page is that of the entry, and still says what is wrong with the lorebook.
+  const book = page.getByRole("textbox", { name: "Name of the lorebook" });
+  const name = await book.inputValue();
+  await book.fill("");
+  await expect(page.getByText("Changes to the lorebook itself are not saved")).toBeVisible();
+  await book.fill(name);
+  await expect(page.getByText("Changes to the lorebook itself are not saved")).toHaveCount(0);
+  await button(page, "Delete this entry").click();
+  await button(page, "Delete for good").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name of the lorebook" })).toBeVisible();
+  await page.getByRole("searchbox").fill("room 1000");
+  await expect(page.getByText(/^0 of 10\d\d found$/)).toBeVisible();
+});
+
+test("a scene is looked at and deleted, and its people stay", async ({ page }) => {
+  await collection(page, true);
+  await show(page, "Scenes");
+  const scenes = list(page, "Scenes").getByRole("button");
+  await expect(scenes).toHaveCount(1);
+  await scenes.first().click();
+  await expect(dialog(page).getByRole("list", { name: "Who is in it" })).toContainText("Marta Quill");
+  await button(page, "Delete").click();
+  await button(page, "Delete for good").click();
+  await expect(scenes).toHaveCount(0);
+  await show(page, "Characters");
+  await page.getByRole("searchbox").fill("marta");
+  await expect(list(page, "Characters").getByRole("button", { name: "Marta Quill" })).toBeVisible();
+});
+
+async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "light" | "dark") {
+  const context = await browser.newContext({
+    viewport: sizes[size],
+    colorScheme,
+    reducedMotion: "reduce",
+    deviceScaleFactor: process.env.PICTURES ? 2 : 1,
+  });
+  const page = await context.newPage();
+  const look = async (name: string) => {
+    await expectAccessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    if (process.env.PICTURES) {
+      await page.screenshot({ path: `${process.env.PICTURES}/${name}-${size}-${colorScheme}.png` });
+    }
+  };
+  await collection(page, true);
+  await show(page, "Scenes");
+  await list(page, "Scenes").getByRole("button").first().click();
+  await look("one-scene");
+  await button(page, "Done").click();
+  await show(page, "You play");
+  await look("you-play");
+  await show(page, "Characters");
+  await page.getByRole("searchbox").fill("marta");
+  await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
+  await dialog(page).getByRole("link", { name: "Change" }).click();
+  await expect(nameField(page)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Your collection" })).toBeInViewport();
+  await look("change-character");
+  await back(page);
+  await show(page, "Lore");
+  await page.getByRole("combobox", { name: "Lorebook" }).selectOption({ index: 1 });
+  await button(page, "Open the lorebook").click();
+  await dialog(page).getByRole("link", { name: "Change" }).click();
+  await expect(page.getByRole("textbox", { name: "Name of the lorebook" })).toBeVisible();
+  await expect(list(page, "In this lorebook").getByRole("listitem").last()).toContainText(/Room \d\d\b/);
+  await look("change-lorebook");
+  await context.close();
+}
+
+for (const size of ["computer", "phone"] as const) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`changing things outside a story is easy to use: ${size}, ${colorScheme}`, ({ browser }) =>
+      lookAt(browser, size, colorScheme));
+  }
+}

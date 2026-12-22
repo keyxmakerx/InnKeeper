@@ -7,8 +7,6 @@
   import type { SceneOpening } from "../../../protocol/SceneOpening";
   import Button from "../../../ui/Button.svelte";
   import Fold from "../../../ui/Fold.svelte";
-  import type { Linkable } from "../../../ui/LinkPicker.svelte";
-  import Notice from "../../../ui/Notice.svelte";
   import OnePage, { type PageLink } from "../../../ui/OnePage.svelte";
   import OptionCards from "../../../ui/OptionCards.svelte";
   import PagePart from "../../../ui/PagePart.svelte";
@@ -27,7 +25,6 @@
   import type { Conflict } from "../../data";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
-  import SyncNotice from "../../shell/SyncNotice.svelte";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
   import { sortOf } from "../kinds/values";
@@ -39,6 +36,7 @@
   import ModelField from "./ModelField.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
+  import PageNotices from "../PageNotices.svelte";
   import Paint, { type Subject } from "../Paint.svelte";
   import { Pictures } from "../pictures.svelte";
   import { inherited, rows, settingsOf, toSettings } from "./settings";
@@ -46,13 +44,13 @@
     adjust,
     importanceIn,
     isPerson,
-    lookOf,
+    linkableOf,
     partOf,
     placeOf,
+    rowOf,
     toSections,
     usageIn,
   } from "./values";
-  import { whyNot } from "./words";
 
   let { data, story: id }: Inside & { story: string } = $props();
 
@@ -98,20 +96,10 @@
 
   // Rows
 
-  function lineOf(piece: Piece): PieceLine {
-    const look = lookOf(piece, page.kinds);
-    const person = isPerson(piece, page.kinds) || piece.voice !== null;
-    return {
-      id: piece.id,
-      name: piece.name,
-      line: piece.summary,
-      accent: piece.accent ?? look.accent,
-      person,
-      src: pictures.get(piece.picture),
-      kind: person ? undefined : look,
-      importance: story ? importanceIn(story, piece) : piece.importance,
-    };
-  }
+  const lineOf = (piece: Piece): PieceLine => ({
+    ...rowOf(piece, page.kinds, pictures.get(piece.picture)),
+    importance: story ? importanceIn(story, piece) : piece.importance,
+  });
   const withSwitch = (piece: Piece): PieceLine => ({
     ...lineOf(piece),
     on: story && usageIn(story, piece).enabled,
@@ -161,12 +149,8 @@
     });
   });
 
-  const linkable = $derived<Linkable[]>(
-    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => {
-      const look = lookOf(piece, page.kinds);
-      const accent = piece.accent ?? look.accent;
-      return { id: piece.id, name: piece.name, kind: { ...look, accent } };
-    }),
+  const linkable = $derived(
+    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => linkableOf(piece, page.kinds)),
   );
 
   function visit(id: string | undefined) {
@@ -329,36 +313,7 @@
       {/if}
     {/snippet}
 
-    <div class="notices">
-      <SyncNotice {data} {problem} />
-      {#if page.failed}
-        <Notice look="problem" title="Your last change is only on this page">
-          <p>Your browser did not let InnKeeper keep it. Do not close the page yet.</p>
-          <Button small onclick={() => page.flush()}>Try again</Button>
-        </Notice>
-      {/if}
-      {#if page.refused.has(id)}
-        <Notice look="warning" title="Changes to the story itself are not saved">
-          {whyNot(page.refused.get(id)!)}
-        </Notice>
-      {/if}
-      {#if page.unreadable}
-        <Notice look="warning">
-          {page.unreadable === 1 ? "One thing" : `${page.unreadable} things`} in this story could not be
-          opened and {page.unreadable === 1 ? "is" : "are"} not shown. If InnKeeper was just updated,
-          loading this page again may help.
-        </Notice>
-      {/if}
-      {#each page.conflicts as conflict (conflict.id)}
-        <Notice look="warning" title="{nameOf(conflict)} was changed on two devices">
-          <p>Choose which one this story uses. The other is kept as a separate copy.</p>
-          <div class="row">
-            <Button small onclick={() => page.settle(conflict, "mine")}>Keep the one from here</Button>
-            <Button small onclick={() => page.settle(conflict, "theirs")}>Use the other one</Button>
-          </div>
-        </Notice>
-      {/each}
-    </div>
+    <PageNotices {data} {page} {problem} {id} what="story" {nameOf} />
 
     <StoryFront
       title={story.name}
@@ -616,6 +571,7 @@
       subject={subjectOf(painting)}
       {models}
       readers={story.readers}
+      inStory
       onallow={(service) => page.allow(service)}
       onkeep={(picture) => keep(painting!, picture)}
       onclose={() => (painting = undefined)}
@@ -671,14 +627,6 @@
 {/if}
 
 <style>
-  .notices {
-    display: grid;
-    gap: 10px;
-    padding-top: 10px;
-  }
-  .notices:not(:has(*)) {
-    display: none;
-  }
   .now {
     margin-bottom: 2px;
     color: var(--mut);
@@ -705,9 +653,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 16px;
-  }
-  .notices .row {
-    margin-top: 8px;
   }
   .steps:not(.row) {
     display: grid;

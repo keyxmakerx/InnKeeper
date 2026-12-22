@@ -3,9 +3,9 @@
   import Dialog from "../../../ui/Dialog.svelte";
   import Select from "../../../ui/Select.svelte";
   import type { Assistant } from "./assistant.svelte";
-  import type { StoryPage } from "./page.svelte";
+  import type { Editing } from "../editing.svelte";
 
-  let { assistant, page }: { assistant: Assistant; page: StoryPage } = $props();
+  let { assistant, page }: { assistant: Assistant; page: Editing } = $props();
 
   const choices = $derived(assistant.models.choices);
   const keyOf = (one: (typeof choices)[number]) => JSON.stringify(one.ref);
@@ -27,7 +27,8 @@
     />
     <p>
       <b>{choice.service}</b>
-      {known ? "may already read" : "will be able to read"} this story and its chat.
+      {known ? "may already read" : "will be able to read"}
+      {page.story ? "this story and its chat." : "what you ask about here, until you leave this page."}
       {#if assistant.gets === "picture"}
         For a description it gets only what everyone may read about this. Your notes for no AI are
         never sent.

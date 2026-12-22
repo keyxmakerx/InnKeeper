@@ -61,7 +61,7 @@
   });
   const inside = $derived(data && { account, vault, data });
   const { begin: Begin, play: Play, write: Write, collection: Collection, services: Services } = screens;
-  const { followed: Followed, share: Share } = screens;
+  const { change: Change, followed: Followed, share: Share } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
   // page. The first call is for one that came after the vault had locked.
@@ -87,6 +87,7 @@
     write: "Story",
     changed: "Changed in two places",
     collection: "Your collection",
+    change: "Your collection",
     share: "Share with one person",
     services: "AI services",
     settings: "Settings",
@@ -99,6 +100,7 @@
   const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
   const current = $derived.by(() => {
     if (arrived) return "";
+    if (screen.name === "change") return "collection";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     if (playing || writing || screen.name === "begin" || screen.name === "changed") return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
@@ -153,6 +155,8 @@
   {:else if screen.name === "collection" && Collection}<Collection {...inside} />
   {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
+  {:else if screen.name === "change" && Change}
+    {#key screen.thing}<Change {...inside} thing={screen.thing} />{/key}
   {:else if screen.name === "share" && Share}
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}

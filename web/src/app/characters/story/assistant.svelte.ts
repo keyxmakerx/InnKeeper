@@ -13,11 +13,12 @@ import { type Adjust, NotAdjusted } from "../../../ui/readers";
 import { sessionEnded } from "../../account";
 import { AiError, type Chat, explain, stream } from "../../ai";
 import type { Choice, Models } from "../../ai/mine.svelte";
-import type { StoryPage } from "./page.svelte";
+import type { Editing } from "../editing.svelte";
 
 /**
  * Asks an AI for another text of one section, and only when the user presses
- * something. An AI service gets nothing before the user lets it read this story.
+ * something. An AI service gets nothing before the user lets it read this story, or
+ * outside of a story what is on this page.
  */
 export class Assistant {
   /** The dialog that says who will read, and offers others. */
@@ -34,11 +35,11 @@ export class Assistant {
   });
 
   constructor(
-    private readonly page: StoryPage,
+    private readonly page: Editing,
     readonly models: Models,
   ) {}
 
-  /** The answer in the dialog: this model, and its service may read the story. */
+  /** The answer in the dialog: this model, and its service may read. */
   use(choice: Choice): void {
     this.picked = choice.ref;
     this.page.allow(choice.ref.service);
@@ -78,12 +79,12 @@ export class Assistant {
     await this.mayRead("picture", signal);
     const story = this.page.story;
     const about = piece === undefined ? undefined : this.page.piece(piece);
-    if (!story || (piece !== undefined && !about)) throw new NotAdjusted("");
+    if (!about && (!story || piece !== undefined)) throw new NotAdjusted("");
     let asked: PictureQuestion;
     try {
       asked = about
         ? pictureOfAPiece(about, [], false)
-        : pictureOfThePlace({ roleplay: story, branch: [], characters: [], books: [], fits: [], turn_seed: 0 });
+        : pictureOfThePlace({ roleplay: story!, branch: [], characters: [], books: [], fits: [], turn_seed: 0 });
     } catch (error) {
       if (!(error instanceof EngineError)) throw error;
       throw new NotAdjusted("Nothing is written yet that everyone may read. Describe the picture yourself.");
@@ -93,7 +94,7 @@ export class Assistant {
     return text;
   }
 
-  /** Throws unless an AI is chosen and the user lets it read the story. */
+  /** Throws unless an AI is chosen and the user lets it read. */
   private async mayRead(gets: "section" | "picture", signal: AbortSignal): Promise<void> {
     if (!this.choice) throw new NotAdjusted("Choose an AI in the settings first.");
     if (this.page.allows(this.choice.ref.service)) return;
@@ -105,8 +106,8 @@ export class Assistant {
     { instructions, question }: { instructions: string; question: string },
     signal: AbortSignal,
   ): Promise<string> {
-    const [choice, readers] = [this.choice, this.page.story?.readers];
-    if (!choice || !readers) throw new NotAdjusted("");
+    const { choice, page } = this;
+    if (!choice) throw new NotAdjusted("");
     const chat: Chat = {
       messages: [
         { role: "system", content: instructions },
@@ -116,7 +117,7 @@ export class Assistant {
     };
     let reply = "";
     try {
-      for await (const event of stream(choice.target, chat, readers, signal)) {
+      for await (const event of stream(choice.target, chat, page.readers, signal)) {
         if (event.type === "delta") reply += event.text;
         if (event.type === "done" && event.reason !== "stop") {
           throw new NotAdjusted("The AI stopped before it was done.");

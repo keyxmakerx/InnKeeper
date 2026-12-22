@@ -31,8 +31,10 @@
   type Props = {
     subject: Subject;
     models: Models;
-    /** The AI services that may read the story. */
+    /** The AI services that may read the story, or this page outside of one. */
     readers: Readers;
+    /** Whether these are kept with a story, or only while a page is open. */
+    inStory: boolean;
     /** Adds one, once the user has agreed. `readers` has it right after. */
     onallow: (service: ServiceRef) => void;
     /** Saves the picture that was picked. Rejects if it could not. */
@@ -42,7 +44,7 @@
     writes: Snippet;
   };
 
-  let { subject, models, readers, onallow, onkeep, onclose, writes }: Props = $props();
+  let { subject, models, readers, inStory, onallow, onkeep, onclose, writes }: Props = $props();
 
   let open = $state(true);
   let text = $state("");
@@ -203,10 +205,11 @@
           <p class="mut added"><Icon name="lock" size={16} /><span>Always added: “{words}”</span></p>
         {/await}
         {#if !known}
-          <Notice title="New for this story">
-            {painter.service} may not read anything of this story yet. It is told only what is written
-            above. From then on it counts as one that may read the story, so InnKeeper does not ask
-            again if you pick an AI of theirs to write.
+          <Notice title="New for {inStory ? 'this story' : 'this page'}">
+            {painter.service} may not read anything {inStory ? "of this story" : "here"} yet. It is told
+            only what is written above. From then on it counts as one that may read
+            {inStory ? "the story" : "what is on this page, until you leave it"}, so InnKeeper does not
+            ask again if you pick an AI of theirs to write.
           </Notice>
         {/if}
         {#if keepsRecord}

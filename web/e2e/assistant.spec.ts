@@ -279,6 +279,28 @@ test("a picture is never asked to be intimate, whatever age is stated", async ({
   await expect(front.getByRole("switch")).toHaveCount(0);
 });
 
+test("outside of a story an AI may read until the page is left", async ({ page }) => {
+  await open(page);
+  const change = async () => {
+    await page.goto("/#/collection");
+    await page.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Marta Quill" }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "Change" }).click();
+    await first(page).getByRole("button", { name: "Adjust with AI" }).click();
+    await first(page).getByRole("button", { name: "Shorter" }).click();
+    await expect(dialog(page)).toContainText(
+      "The Attic will be able to read what you ask about here, until you leave this page.",
+    );
+  };
+  await change();
+  expect(asked).toHaveLength(0);
+  await dialog(page).getByRole("button", { name: "Let it read" }).click();
+  await expect(first(page).getByRole("group", { name: /^New wording/ })).toContainText("A short new text.");
+  expect(asked).toHaveLength(1);
+  // It asks again, and the story that she is in allows nothing by this.
+  await change();
+  expect(asked).toHaveLength(1);
+});
+
 test("a picture that fails says why, and one can be stopped", async ({ page }) => {
   await open(page);
   await button(page, "Choose a picture").click();

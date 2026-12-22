@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { KindRef } from "../../../protocol/KindRef";
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
@@ -22,7 +23,8 @@
   import type { Assistant } from "./assistant.svelte";
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
-  import type { StoryPage } from "./page.svelte";
+  import type { Editing } from "../editing.svelte";
+  import { StoryPage } from "./page.svelte";
   import {
     adjust,
     importanceIn,
@@ -41,11 +43,11 @@
   import { whyNot } from "./words";
 
   type Props = {
-    page: StoryPage;
+    page: Editing;
     assistant: Assistant;
     piece: Piece;
     line: PieceLine;
-    /** Only for the cast. */
+    /** Only for the cast of a story. */
     member?: RoleplayMember;
     /** The user plays them, so the story decides nothing about them. */
     persona?: boolean;
@@ -53,14 +55,19 @@
     onpicture: (id: string) => void;
     onvisit: (id: string) => void;
     onopen: (id: string | undefined) => void;
+    /** What the page adds at the side. */
+    more?: Snippet;
   };
 
-  let { page, assistant, piece, line, member, persona, linkable, onpicture, onvisit, onopen }: Props = $props();
+  let { page, assistant, piece, line, member, persona, linkable, onpicture, onvisit, onopen, more }: Props = $props();
 
   const id = $derived(piece.id);
-  const story = $derived(page.story!);
+  /** Outside of a story, everything here is the piece's own. */
+  const inside = $derived(page instanceof StoryPage ? page : undefined);
+  const story = $derived(page.story);
+  const speaks = $derived(member !== undefined || (!inside && piece.voice !== null && !persona));
   const stories = $derived(page.storiesWith(id));
-  const own = $derived(member !== undefined && story.newest === null);
+  const own = $derived(member !== undefined && story?.newest === null);
   const plan = $derived(piece.plan && planValue(piece.plan));
   const events = $derived(
     page.lore.filter((one) => one.id !== id && partOf(one) === "events"),
@@ -69,7 +76,6 @@
   const loreKinds = ["place", "faction", "thing", "plot", "other"] as const;
   const key = (kind: KindRef) => ("own" in kind ? `own:${kind.own}` : `built_in:${kind.built_in}`);
   const kindChoices = $derived.by(() => {
-    const speaks = member !== undefined;
     const fits = page.kinds.filter(({ starts_with: { voice, plan } }) => voice === speaks && !plan);
     const choices = [
       ...(speaks ? (["person"] as const) : loreKinds).map(
@@ -83,20 +89,21 @@
     }
     return choices;
   });
+  const usage = $derived(story ? usageIn(story, piece) : piece.usage);
   const refused = $derived(page.refused.get(id));
-  const group = $derived(story.groups.find((one) => one.id === member?.group)?.name ?? "");
+  const group = $derived(story?.groups.find((one) => one.id === member?.group)?.name ?? "");
 
   const edit = (where: string, part: Partial<Piece>, typing = false) =>
     page.editPiece(id, `${id}/${where}`, part, typing);
 
   function takeOut() {
     onopen(undefined);
-    page.takeOut(id);
+    inside?.takeOut(id);
   }
 
   function setMember(where: string, part: Partial<RoleplayMember>) {
-    const cast = story.cast.map((one) => (one.piece === id ? { ...one, ...part } : one));
-    page.edit(`${id}/${where}`, { cast });
+    const cast = story!.cast.map((one) => (one.piece === id ? { ...one, ...part } : one));
+    inside?.edit(`${id}/${where}`, { cast });
     // It may stand in another list now, which has to be unfolded.
     onopen(id);
   }
@@ -110,7 +117,7 @@
   item={{ ...line, line: piece.summary }}
   waiting={page.waiting(id)}
   {stories}
-  onown={own ? () => onopen(page.ownCopy(id)) : undefined}
+  onown={own ? () => onopen(inside!.ownCopy(id)) : undefined}
   onname={(name) => edit("name", { name }, true)}
   online={(summary) => edit("name", { summary }, true)}
   linereaders={piece.spoiler
@@ -122,9 +129,13 @@
   {#if refused}
     <div class="gap"><Notice look="warning" title="Not saved">{whyNot(refused)}</Notice></div>
   {/if}
-  {#if !own && stories > 1}
+  {#if inside ? !own && stories > 1 : stories}
     <div class="gap">
-      <Notice>Used in {stories} stories. Changes to the text, words and links show in all of them.</Notice>
+      <Notice>
+        {#if inside}Used in {stories} stories. Changes to the text, words and links show in all of them.
+        {:else if stories === 1}One story uses this. Changes show there too.
+        {:else}Used in {stories} stories. Changes show in all of them.{/if}
+      </Notice>
     </div>
   {/if}
   {#if plan && piece.plan}
@@ -145,15 +156,15 @@
       const now = page.piece(id);
       return now && { name: now.name, line: now.summary, spoiler: now.spoiler, sections: now.sections };
     })}
-    readers={member || persona ? undefined : ["everyone", "narrator", "nobody"]}
-    start={member || persona ? "character" : "everyone"}
+    readers={speaks || persona ? undefined : ["everyone", "narrator", "nobody"]}
+    start={speaks || persona ? "character" : "everyone"}
     onchange={(sections, at, typing) =>
       edit(at, { sections: toSections(sections, piece.sections) }, typing)}
   >
     {#snippet asks()}<GoesTo {assistant} />{/snippet}
     {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
   </SectionEditor>
-  {#if member && piece.voice}
+  {#if speaks && piece.voice}
     {const voice = $derived(piece.voice)}
     <div class="lines">
       <TextArea
@@ -172,7 +183,7 @@
       {#snippet undo()}{@render back("picture", "the picture")}{/snippet}
       <Button small icon="edit" onclick={() => onpicture(id)}>Choose a picture</Button>
     </SideBlock>
-    {#if !persona && (member ? kindChoices.length > 1 : partOf(piece) === "world")}
+    {#if !persona && (speaks ? kindChoices.length > 1 : partOf(piece) === "world")}
       <SideBlock title="Kind">
         {#snippet undo()}{@render back("kind", "the kind")}{/snippet}
         <Select
@@ -188,7 +199,7 @@
         />
       </SideBlock>
     {/if}
-    {#if member || persona || isPerson(piece, page.kinds)}
+    {#if speaks || persona || isPerson(piece, page.kinds)}
       <SideBlock title="Age">
         {#snippet undo()}{@render back("age", "the age")}{/snippet}
         <Field label="Age" unseen hint="In years. Sharing or publishing something sexual needs it.">
@@ -235,7 +246,7 @@
               maxlength="200"
               value={group}
               onchange={(event) => {
-                page.edit(`${id}/group`, putInGroup(story, id, event.currentTarget.value));
+                inside?.edit(`${id}/group`, putInGroup(story!, id, event.currentTarget.value));
                 onopen(id);
               }}
             />
@@ -243,15 +254,14 @@
         </Field>
       </SideBlock>
     {/if}
-    {#if member && piece.voice}
-      {const voice = $derived(piece.voice)}
+    {#if member && inside && story}
       <SideBlock title="AI model">
         {#snippet undo()}{@render back("model", "the AI model")}{/snippet}
         {#if story.narrator.style === "voices_everyone"}
           <p class="mut">The narrator plays everyone here, so its AI writes for them too.</p>
         {:else}
           <ModelField
-            {page}
+            page={inside}
             models={assistant.models}
             label="Speaks through"
             voice={{ character: id }}
@@ -260,6 +270,9 @@
           />
         {/if}
       </SideBlock>
+    {/if}
+    {#if speaks && piece.voice}
+      {const voice = $derived(piece.voice)}
       <SideBlock title="How much they say">
         {#snippet undo()}{@render back("voice", "how much they say")}{/snippet}
         <Segments
@@ -293,23 +306,28 @@
         <ImportancePicker
           unseen
           bind:value={
-            () => importanceIn(story, piece),
-            (importance) => page.edit(`${id}/importance`, adjust(story, id, { importance }))
+            () => (story ? importanceIn(story, piece) : piece.importance),
+            (importance) =>
+              inside && story
+                ? inside.edit(`${id}/importance`, adjust(story, id, { importance }))
+                : edit("importance", { importance })
           }
         />
       </SideBlock>
     {/if}
-    {#if !persona && !member && !plan}
+    {#if !persona && !speaks && !plan}
       <SideBlock title="Comes in">
         {#snippet undo()}{@render back("usage", "when it comes in")}{/snippet}
         <UsageField
-          value={usageValue(usageIn(story, piece))}
+          value={usageValue(usage)}
           onchange={(value) => {
-            const usage = toUsage(value, usageIn(story, piece));
+            const now = toUsage(value, usage);
             // The words are the piece's own, wherever it is used.
             const words = { ...piece.usage.words, any: value.words };
-            const story_ = adjust(story, id, { usage });
-            page.editPiece(id, `${id}/usage`, { usage: { ...piece.usage, words } }, false, story_);
+            if (inside && story) {
+              const own = { usage: { ...piece.usage, words } };
+              inside.editPiece(id, `${id}/usage`, own, false, adjust(story, id, { usage: now }));
+            } else edit("usage", { usage: now });
           }}
         />
       </SideBlock>
@@ -326,9 +344,9 @@
         />
       </SideBlock>
     {/if}
-    {#if member}
+    {#if member && inside}
       <SideBlock title="In this story">
-        {#if page.isPlayed(id)}
+        {#if inside.isPlayed(id)}
           <p class="mut">You play them here, so they stay.</p>
         {:else}
           <Button small onclick={takeOut}>Take out of this story</Button>
@@ -336,6 +354,7 @@
         {/if}
       </SideBlock>
     {/if}
+    {@render more?.()}
   {/snippet}
 </OpenPiece>
 
