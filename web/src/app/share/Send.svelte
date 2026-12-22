@@ -105,13 +105,18 @@
     }
     if (story) {
       its.push({ text: count(story.openings.length, "way to begin", "ways to begin"), on: true });
-      if (all.messages.length) {
-        its.push({ text: count(all.messages.length, "message so far", "messages so far"), on: messages });
-      }
+      // As many as the copy would hold: not the hidden ones, and nothing said out of character.
+      const told = all.messages.filter((one) => !one.hidden && one.out_of_character === null).length;
+      if (told) its.push({ text: count(told, "message so far", "messages so far"), on: messages });
       if (story.note?.text || story.instructions || story.closing) {
         its.push({ text: "Your notes to the AI", on: notes });
       }
-      if (me) its.push({ text: `The name you play, ${me}`, on: !withoutName });
+      // Taking the name out finds the name and its parts, not nicknames. So the
+      // ticket never says that the name stays behind, only what happens to it.
+      if (me && !withoutName) its.push({ text: `The name you play, ${me}`, on: true });
+      else if (me && places.length) {
+        its.push({ text: `The name you play, in ${count(places.length, "place", "places")}`, on: true });
+      } else if (me) its.push({ text: `${me} becomes the reader's name`, on: true });
     }
     return its;
   });
@@ -378,7 +383,7 @@
                 {/if}
               </div>
             {:else}
-              <p class="mut">All of {names[what].toLowerCase()} goes along. There is nothing to leave out.</p>
+              <p class="mut">There is nothing to choose here. The next step shows all that goes along.</p>
             {/if}
           </Panel>
           <Panel
