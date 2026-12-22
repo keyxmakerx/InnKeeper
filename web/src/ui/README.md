@@ -42,7 +42,7 @@ Characters, lore, events and rules are all pieces:
 | `CharacterCard`, `SceneCard` | Leading to one, in a collection |
 | `Portrait`, `ModelTag`, `KindBadge`, `ImportanceMarks` | Showing one thing about a piece |
 | `ModelPicker`, `ImportancePicker`, `UsageField`, `LinkPicker` | Changing it |
-| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
+| `SectionEditor` | Its sections. `adjust` asks the assistant for one of them, and `asks` says there which AI will read it. Throw `NotAdjusted` to say why it did not work. `readers` and `start` say who may read them, since "Only this character" fits no place or rule |
 | `PlanEditor` | When an event starts and how it can end |
 | `SettingsForm` | Temperature and the like, from a table of rows |
 | `LongList` | Thousands of cards, drawing only those near the screen |
@@ -93,6 +93,30 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 | `Ideas` | What the person could do next |
 | `Speech` | A message's words. Colours what is said aloud, and never makes a link or HTML |
 | `StoryShelf` | The newest stories, under the navigation on a computer |
+
+## Screens around the stories
+
+`e2e/gallery/screens` draws each of these screens with made-up content, so that
+whoever builds the real one can see how the parts sit together: `/?screens` in the
+gallery, or `/?screens#memory` for one of them.
+
+| Part | For |
+|---|---|
+| `Row` | One line that unfolds where it stands: a passkey, a memory, part of a prompt |
+| `LibraryWall` | What others published. `library.ts` has the levels, `isSeen` and `grown`, the ages an adult item needs |
+| `SeenPicker` | Which levels a person comes across, and the themes they never want to see |
+| `AgesField` | How old everyone is, before something sexual is shared |
+| `LinkTicket` | A link that works once: copy it, stop it, when it ends |
+| `Draft` | What the assistant proposes, kept or thrown away part by part. `single` takes away "keep all", for a draft made after reading a stranger's text, and `note` says why. `words` draws every text, so that the app can reveal characters nobody can see |
+| `Easel` | A picture by an AI: waiting, being made, choosing, and a file of your own |
+| `WhoseEyes`, `KnownBy` | Seeing a page as one person sees it, and who knows a thing |
+| `Remembered` | One memory, with everything a person can do to it. Give it a `MemoryView` and handle the `MemoryChange`s, both in `memory.ts` |
+| `StorySoFar`, `MemoryNews`, `WriteMemory` | The summaries along a line, what the AI wrote down lately, and a memory in your own words |
+| `Differing` | A text with what changed in it marked |
+| `Settle` | Two devices changed the same thing: choose for each part |
+| `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Compose` opens it |
+| `AsksYou` | A character spoke to another one of yours |
+| `WillBeSent` | What the AI gets with the next reply, what was left out and why |
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests
 check for contrast, labels and keyboard use in light and dark, on a computer and
