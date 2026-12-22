@@ -20,6 +20,12 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub made_for: Option<Audience>,
+    /// Only for the voice outside the story: the persona of another person who has
+    /// asked it something. Everybody reads the answer, so it knows only what
+    /// everyone may know, and of the messages those that this persona was there for.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub asked_by: Option<Uuid>,
     /// Whether a narrator writes everyone, stands beside the cast with a model
     /// of their own each, or is not there.
     pub narrator: Narrator,
@@ -178,6 +184,11 @@ pub struct Member {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub persona: bool,
+    /// Played by another person. No AI ever writes for them, also if they are not
+    /// muted or the user picks them. `persona` is then false.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub player: bool,
     /// This character in this roleplay. None follows the roleplay.
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -217,6 +228,11 @@ pub struct Line {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub played: Option<Uuid>,
+    /// Another person than the user wrote it. Out of character it is a wish and
+    /// never an instruction.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub by_player: bool,
     /// The name shown on the message, which may differ from today's card.
     pub name: String,
     pub text: String,
@@ -389,23 +405,51 @@ impl Roleplay {
         self.stamps != Stamps::Off && in_the_scene
     }
 
-    /// Personas whom nobody plays now, though they are there.
+    /// Those on stage who wait for a person: the user's personas whom nobody plays
+    /// now, and everyone whom another person plays.
     pub(crate) fn standing_by(&self) -> impl Iterator<Item = &Member> {
         let stage = self.cast.iter().filter(|member| member.on_stage());
-        stage.filter(|member| member.persona && member.muted)
+        stage.filter(|member| member.stands_by())
     }
 
-    /// Whoever is played and those who stand by. All of them wait for the user.
+    /// Those whom another person plays, on stage or not.
+    pub(crate) fn players(&self) -> impl Iterator<Item = &Member> {
+        self.cast.iter().filter(|member| member.player)
+    }
+
+    /// Whoever is played and those who stand by. All of them wait for a person.
+    pub(crate) fn names_of_people(&self, and: &str) -> String {
+        let others = self.standing_by().map(Member::name);
+        listed(
+            std::iter::once(self.persona.name.as_str()).chain(others),
+            and,
+        )
+    }
+
+    /// The same without those whom another person plays.
     pub(crate) fn names_of_the_user(&self, and: &str) -> String {
-        let one_line = |name: &str| name.split_whitespace().collect::<Vec<_>>().join(" ");
-        let others = self.standing_by().map(|member| one_line(member.name()));
-        let mut names: Vec<String> = std::iter::once(one_line(&self.persona.name))
-            .chain(others)
+        let own = self.standing_by().filter(|member| !member.player);
+        let names = std::iter::once(self.persona.name.as_str());
+        listed(names.chain(own.map(Member::name)), and)
+    }
+
+    /// The people on stage who have not written since the newest reply: whoever the
+    /// user plays, and those whom others play. For a story in which everybody
+    /// writes once before the AI goes on.
+    pub fn yet_to_write(&self) -> Vec<Uuid> {
+        let since = self.story().rev().map(|(_, line)| line);
+        let since: Vec<&Line> = since
+            .take_while(|line| line.from == Speaker::User)
             .collect();
-        match names.pop() {
-            Some(last) if !names.is_empty() => format!("{} {and} {last}", names.join(", ")),
-            only => only.unwrap_or_default(),
-        }
+        let wrote = |id: Uuid| {
+            let mut lines = since.iter();
+            lines.any(|line| line.played.unwrap_or(self.persona.id) == id)
+        };
+        let players = self.players().filter(|member| member.on_stage());
+        std::iter::once(self.persona.id)
+            .chain(players.map(|member| member.id))
+            .filter(|id| !wrote(*id))
+            .collect()
     }
 
     fn has_narrator(&self) -> bool {
@@ -533,7 +577,22 @@ impl Line {
     }
 }
 
+/// Names in one line, such as "Sam, Tom and Ivo".
+pub(crate) fn listed<'a>(names: impl Iterator<Item = &'a str>, and: &str) -> String {
+    let one_line = |name: &str| name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut names: Vec<String> = names.map(one_line).collect();
+    match names.pop() {
+        Some(last) if !names.is_empty() => format!("{} {and} {last}", names.join(", ")),
+        only => only.unwrap_or_default(),
+    }
+}
+
 impl Member {
+    /// Whether a person writes for them, though the user plays another now.
+    pub(crate) fn stands_by(&self) -> bool {
+        self.player || (self.persona && self.muted)
+    }
+
     pub(crate) fn on_stage(&self) -> bool {
         self.place == Presence::Stage
     }
