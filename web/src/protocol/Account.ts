@@ -11,6 +11,10 @@ export type Account = { user: string, email: string,
  */
 email_confirmed: boolean, 
 /**
+ * The user allows emailed resets.
+ */
+email_reset: boolean, 
+/**
  * The vault key that new records use.
  */
 vault: string, 

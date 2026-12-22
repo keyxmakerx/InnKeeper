@@ -114,6 +114,8 @@ pub struct Account {
     pub email: Private<String>,
     /// Without this the password cannot be reset by email.
     pub email_confirmed: bool,
+    /// The user allows emailed resets.
+    pub email_reset: bool,
     /// The vault key that new records use.
     pub vault: Uuid,
     /// There is a password. Without one, a passkey confirms changes.

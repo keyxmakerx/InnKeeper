@@ -11,8 +11,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use inn_protocol::{
-    CheckReset, ErrorCode, FinishReset, NoticeKind, Private, RequestReset, ResetInfo, StartFresh,
-    UnlockKind,
+    AllowReset, CheckReset, ErrorCode, FinishReset, NoticeKind, Private, RequestReset, ResetInfo,
+    StartFresh, UnlockKind,
 };
 use sqlx::SqlitePool;
 use uuid::Uuid;
@@ -61,7 +61,7 @@ pub(super) async fn request(
 async fn send(state: &AppState, email: &str) -> Result<(), ApiError> {
     let user: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM users
-         WHERE email = ? AND email_confirmed_at IS NOT NULL AND disabled = 0",
+         WHERE email = ? AND email_confirmed_at IS NOT NULL AND email_reset = 1 AND disabled = 0",
     )
     .bind(email)
     .fetch_optional(&state.db)
@@ -95,7 +95,8 @@ async fn send(state: &AppState, email: &str) -> Result<(), ApiError> {
 async fn find(db: &SqlitePool, token: &Private<String>) -> Result<Link, ApiError> {
     let link = links::find(db, Purpose::Reset, token).await?;
     let good: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND email = ? AND disabled = 0)",
+        "SELECT EXISTS (SELECT 1 FROM users
+                        WHERE id = ? AND email = ? AND email_reset = 1 AND disabled = 0)",
     )
     .bind(link.user)
     .bind(&link.email)
@@ -155,6 +156,23 @@ pub(super) async fn finish(
         Proof::Password(password),
     )
     .await
+}
+
+pub(super) async fn allow(
+    State(state): State<AppState>,
+    session: ConfirmedSession,
+    Input(input): Input<AllowReset>,
+) -> Result<StatusCode, ApiError> {
+    let mut db = session.write(&state.db).await?;
+    sqlx::query("UPDATE users SET email_reset = ? WHERE id = ?")
+        .bind(input.allowed)
+        .bind(session.user)
+        .execute(&mut *db)
+        .await?;
+    links::cancel(&mut db, Purpose::Reset, session.user).await?;
+    db.commit().await?;
+    tracing::info!(allowed = input.allowed, "emailed resets switched");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) async fn start_fresh(

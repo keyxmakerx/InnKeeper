@@ -325,7 +325,7 @@ fn from_afar(mut browser: Browser) -> Browser {
 /// Every accounts route that reads a body, with the mark in each field.
 async fn refused_account_calls(browser: &mut Browser) {
     let marked = json!({
-        "ticket": MARK, "credential": { "id": MARK }, "passkey": MARK, "token": MARK, "up_to": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
+        "ticket": MARK, "credential": { "id": MARK }, "passkey": MARK, "token": MARK, "up_to": MARK, "allowed": MARK, "code": MARK, "invite": MARK, "email": MARK, "proof": MARK, "adult": MARK, "id": MARK,
         "trust_device": MARK, "keys": MARK,
         "key": { "id": MARK, "vault": MARK, "kind": MARK, "blob": MARK },
         "password": { "kdf": MARK, "salt": MARK, "proof": MARK },
@@ -353,6 +353,7 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/reset/request",
         "/api/auth/reset/check",
         "/api/auth/reset/finish",
+        "/api/auth/reset/allow",
         "/api/auth/start-fresh",
         "/api/auth/notices/read",
     ] {
@@ -778,6 +779,7 @@ async fn use_email(inn: &Inn) -> Vec<String> {
         "password": password, "keys": [key("password", vault, 2), key("recovery", vault, 3)],
     });
     account_call(&mut browser, "start-fresh", fresh).await;
+    account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;
     let removed = desk.post("/admin/api/mail/remove", json!({})).await.0;
     assert_eq!(removed, 204);

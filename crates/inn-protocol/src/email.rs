@@ -33,6 +33,14 @@ pub struct RequestReset {
     pub email: Private<String>,
 }
 
+/// Turns emailed resets on or off for this account. While they are off, nobody
+/// can help someone who forgets the password and has no passkey.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AllowReset {
+    pub allowed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct CheckReset {

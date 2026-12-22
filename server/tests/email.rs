@@ -20,6 +20,7 @@ const CONFIRM: &str = "/api/auth/email/confirm";
 const REQUEST: &str = "/api/auth/reset/request";
 const CHECK: &str = "/api/auth/reset/check";
 const RESET: &str = "/api/auth/reset/finish";
+const ALLOW: &str = "/api/auth/reset/allow";
 const FRESH: &str = "/api/auth/start-fresh";
 
 struct World {
@@ -335,7 +336,7 @@ async fn starting_fresh_adds_a_vault_and_keeps_the_old_keys() {
         .await
         .unwrap();
     let needed = (403, json!({ "code": "confirm_needed" }));
-    for path in [FRESH, EMAIL] {
+    for path in [FRESH, EMAIL, ALLOW] {
         assert_eq!(wren.post(path, json!({})).await, needed, "{path}");
     }
 }
@@ -562,4 +563,27 @@ async fn a_stranger_who_resets_cannot_destroy_or_swap_the_vault() {
     innkeeper_server::auth::purge(&world.inn.db).await.unwrap();
     let answer = device.post(SIGN_IN, password(WREN, 6)).await.1;
     assert_eq!(blobs(&answer).len(), 4);
+}
+
+#[tokio::test]
+async fn a_user_can_switch_resets_off() {
+    let mut world = world().await;
+    let (mut wren, _) = world.guest(WREN).await;
+    assert_eq!(wren.get(SESSION).await.1["email_reset"], true);
+    let token = world.reset_token(WREN).await;
+    let off = wren.post(ALLOW, json!({ "allowed": false })).await.0;
+    assert_eq!(off, 204);
+    assert_eq!(wren.get(SESSION).await.1["email_reset"], false);
+
+    // The link that was on its way is dead, and asking again answers alike.
+    let mut stranger = Browser::new(&world.inn);
+    assert_eq!(stranger.post(RESET, reset(&token, 4)).await.0, 404);
+    let asked = stranger.post(REQUEST, json!({ "email": WREN })).await;
+    assert_eq!(asked, (204, Value::Null));
+    world.post.assert_quiet().await;
+
+    let on = wren.post(ALLOW, json!({ "allowed": true })).await.0;
+    assert_eq!(on, 204);
+    let token = world.reset_token(WREN).await;
+    assert_eq!(stranger.post(RESET, reset(&token, 4)).await.0, 200);
 }

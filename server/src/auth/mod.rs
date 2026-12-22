@@ -203,6 +203,7 @@ pub fn api() -> Router<AppState> {
         .route("/reset/request", post(reset::request))
         .route("/reset/check", post(reset::check))
         .route("/reset/finish", post(reset::finish))
+        .route("/reset/allow", post(reset::allow))
         .route("/start-fresh", post(reset::start_fresh))
         .route("/notices/read", post(notices::read))
         .route("/confirm/password", post(password::confirm))
@@ -236,9 +237,9 @@ pub async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
 /// are given only to someone who has just proved who they are, because the
 /// password's copy lets its holder guess the password without limits.
 async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, ApiError> {
-    type Row = (String, bool, Uuid, Option<Vec<u8>>, Option<Uuid>);
-    let (email, email_confirmed, vault, key, key_vault): Row = sqlx::query_as(
-        "SELECT users.email, email_confirmed_at IS NOT NULL, users.vault,
+    type Row = (String, bool, bool, Uuid, Option<Vec<u8>>, Option<Uuid>);
+    let (email, email_confirmed, email_reset, vault, key, key_vault): Row = sqlx::query_as(
+        "SELECT users.email, email_confirmed_at IS NOT NULL, email_reset, users.vault,
                 session_key, session_key_vault
          FROM users JOIN sessions ON sessions.user_id = users.id
          WHERE users.id = ? AND sessions.id = ?",
@@ -252,6 +253,7 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
         user,
         email: email.into(),
         email_confirmed,
+        email_reset,
         vault,
         password: password::has_one(db, user).await?,
         authenticator: second::is_on(db, user).await?,
