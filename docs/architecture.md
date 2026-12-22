@@ -404,6 +404,13 @@ and users can connect their own, which the browser calls directly.
   single proxy rule covers it. With an address of its own
   (`INNKEEPER_ADMIN_ORIGIN`), it moves to a port of its own, 8081, and the public
   port answers 404 for it.
+- **Backups.** One file holds the database and the server secret, locked with a
+  restore code (X25519, HKDF, AES-256-GCM). The server keeps only the public half,
+  so it can make copies every night and never open one. The code is shown once and
+  typed back. A new code, a download and a deletion take a fresh proof, and other
+  admins are told of the first two. A backup comes back only while a new server is
+  set up, never over accounts. The file counts as hostile until all of it was
+  checked: its tables and triggers must be exactly those our migrations make.
 - The admin app is its own bundle with its own session cookie. For the strongest
   separation it can use its own hostname (`INNKEEPER_ADMIN_ORIGIN`), because
   cookie paths alone are not a security boundary. At the app's own address, a

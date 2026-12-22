@@ -32,25 +32,26 @@ wait_for_it() {
     docker exec "$name" /usr/local/bin/innkeeper healthcheck >/dev/null 2>&1 && break
     sleep 0.5
   done
-  expect http://127.0.0.1:18080/ 200
+  # Nobody has set it up, so every page leads to the setup.
+  expect http://127.0.0.1:18080/ 307
   expect http://127.0.0.1:18080/api/health 200
 }
 
 check() {
   wait_for_it
   expect http://127.0.0.1:18080/admin 200
-  expect http://127.0.0.1:18080/admin/api/health 200
+  expect http://127.0.0.1:18080/admin/api/setup 200
 }
 
 check
 docker rm -f "$name" >/dev/null
 start -e INNKEEPER_ORIGIN=https://inn.example \
-  -e INNKEEPER_ADMIN_ORIGIN=https://desk.example -e INNKEEPER_ADMIN_BIND=0.0.0.0:8081
+  -e INNKEEPER_ADMIN_ORIGIN=https://desk.example
 wait_for_it
 expect http://127.0.0.1:18080/admin 404
-expect http://127.0.0.1:18080/admin/api/health 404
+expect http://127.0.0.1:18080/admin/api/setup 404
 expect http://127.0.0.1:18081/admin 200
-expect http://127.0.0.1:18081/admin/api/health 200
+expect http://127.0.0.1:18081/admin/api/setup 200
 expect http://127.0.0.1:18081/ 404
 # The image has no shell. A copy into the folder shows who may write there.
 owner=$(docker cp "$name:/backups" - | tar -tvn | awk 'NR == 1 { print $2 }')
