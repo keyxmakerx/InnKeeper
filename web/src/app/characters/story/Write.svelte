@@ -30,7 +30,7 @@
   import { personaLine, shortened } from "../personas";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
-  import { NotAPicture, Pictures, redraw } from "./pictures.svelte";
+  import { NotAPicture, Pictures, redraw } from "../pictures.svelte";
   import { inherited, rows, settingsOf, toSettings } from "./settings";
   import {
     adjust,
@@ -520,9 +520,15 @@
   </OnePage>
 {:else if page.state !== "closed"}
   <div class="nothing">
-    <h1>{page.state === "gone" ? "This story is gone" : "This story does not open"}</h1>
+    <h1>
+      {#if page.state === "gone"}This story is gone
+      {:else if page.state === "absent"}This story is not on this device yet
+      {:else}This story does not open{/if}
+    </h1>
     <p>
       {#if page.state === "gone"}It was deleted, or the link is from another account.
+      {:else if page.state === "absent"}
+        The server does not answer. The story opens here by itself once it arrives.
       {:else if page.state === "newer"}
         A newer InnKeeper wrote it. Load this page again to get the new version.
       {:else}What the server sent could not be opened. It may have been changed or damaged.{/if}

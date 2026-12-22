@@ -31,6 +31,8 @@ type State =
   /** The vault locked or another tab signed out. Everything has been let go. */
   | "closed"
   | "gone"
+  /** Not on this device, and the server could not be asked. */
+  | "absent"
   /** Written by a newer InnKeeper. Reloading the page helps. */
   | "newer"
   | "damaged";
@@ -160,13 +162,17 @@ export class StoryPage {
 
   private async load(): Promise<void> {
     let item = await this.data.get(this.id);
+    let asked = true;
     if (!item) {
-      // A new device may not have it yet. What goes wrong shows in `problem`.
-      await this.data.sync().catch(() => {});
+      // A new device may not have it yet.
+      asked = await this.data.sync().then(
+        () => true,
+        () => false,
+      );
       item = await this.data.get(this.id);
     }
     if (this.isClosed()) return;
-    if (!item) return void (this.state = "gone");
+    if (!item) return void (this.state = asked ? "gone" : "absent");
     if (item.state !== "open") {
       return void (this.state = item.state === "newer" ? "newer" : "damaged");
     }
@@ -267,7 +273,8 @@ export class StoryPage {
 
   private heard(changes: readonly Change[]): void {
     if (this.data.problem === "closed") return this.close();
-    if (this.state === "gone" && changes.some(({ id }) => id === this.id)) return void this.open();
+    const missing = this.state === "gone" || this.state === "absent";
+    if (missing && changes.some(({ id }) => id === this.id)) return void this.open();
     if (this.state !== "open" || !this.story) return;
     const { cast, personas, books } = this.story;
     const named = new Set([
@@ -312,8 +319,7 @@ export class StoryPage {
         if (item.synced) this.unsent.delete(id);
         continue;
       }
-      // Undo would put back what was there before somebody else's change.
-      if (this.take(item) && before) this.history = new History();
+      if (this.take(item) && before) this.rewrite(id, before, this.records.get(id)!.content);
     }
     await this.gather();
     await this.look();
@@ -328,6 +334,18 @@ export class StoryPage {
       else records.delete(id);
     }
     this.records = records;
+  }
+
+  /**
+   * Puts a change from elsewhere into what Undo goes back to, so that Undo
+   * takes back only what was done here.
+   */
+  private rewrite(id: string, from: Content, to: Content): void {
+    this.history.rewrite((before) => {
+      const held = before.get(id);
+      if (!held) return before;
+      return new Map(before).set(id, { ...held, content: merge(from, held.content, to) });
+    });
   }
 
   /** `at` is where on the page, for Undo. Typing in one place is one change. */
@@ -518,13 +536,14 @@ export class StoryPage {
     for (const [id, held] of drafts) {
       this.stored.set(id, held.content);
       const now = this.records.get(id);
-      const sent = records.get(id);
+      const sent = records.get(id)!;
+      if (held !== sent) this.rewrite(id, sent.content, held.content);
       if (now === sent) {
         this.dirty.delete(id);
         if (held !== sent) this.set([[id, held]]);
       } else if (now && held !== sent) {
         // Typed meanwhile: keep that, on top of what came from elsewhere.
-        this.set([[id, { ...now, content: merge(sent!.content, now.content, held.content) }]]);
+        this.set([[id, { ...now, content: merge(sent.content, now.content, held.content) }]]);
       }
     }
     for (const id of removed) {

@@ -17,6 +17,55 @@ const sent = (page: Page) =>
     return answer.url().includes("/api/records") && asked.method() !== "GET" && answer.ok();
   });
 
+/** A lying photo with a place, a phone's name, a note and a comment in it. */
+async function photo(page: Page): Promise<Buffer> {
+  const plain = Buffer.from(
+    await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(40, 20);
+      canvas.getContext("2d")!.fillRect(0, 0, 20, 20);
+      const blob = await canvas.convertToBlob({ type: "image/jpeg" });
+      return [...new Uint8Array(await blob.arrayBuffer())];
+    }),
+  );
+  const numbers = (size: 2 | 4, ...values: number[]) =>
+    Buffer.concat(
+      values.map((value) => {
+        const bytes = Buffer.alloc(size);
+        bytes.writeUIntLE(value, 0, size);
+        return bytes;
+      }),
+    );
+  // Fields are: what, type, how many, and the value or where it is.
+  const field = (what: number, type: number, count: number, value: number) =>
+    Buffer.concat([numbers(2, what, type), numbers(4, count, value)]);
+  const exif = Buffer.concat([
+    Buffer.from("Exif\0\0II*\0"),
+    numbers(4, 8),
+    numbers(2, 3),
+    field(0x010f, 2, 6, 50), // the maker of the phone
+    field(0x0112, 3, 1, 6), // to be turned by a quarter
+    field(0x8825, 4, 1, 56), // the place
+    numbers(4, 0),
+    Buffer.from("PHONE\0"),
+    numbers(2, 2),
+    field(1, 2, 2, 0x4e),
+    field(2, 5, 3, 86),
+    numbers(4, 0, 52, 1, 31, 1, 7, 1),
+  ]);
+  const part = (marker: number, content: Buffer) => {
+    const length = Buffer.alloc(2);
+    length.writeUInt16BE(content.length + 2);
+    return Buffer.concat([Buffer.from([0xff, marker]), length, content]);
+  };
+  return Buffer.concat([
+    plain.subarray(0, 2),
+    part(0xe1, exif),
+    part(0xe1, Buffer.from("http://ns.adobe.com/xap/1.0/\0<x>XMPNOTE</x>")),
+    part(0xfe, Buffer.from("COMMENT")),
+    plain.subarray(2),
+  ]);
+}
+
 /** Signs up and opens the page of a new story. */
 async function write(page: Page, story = "Write a story") {
   const { email } = await join(page, someone(), "e2e-story-data");
@@ -84,6 +133,33 @@ test("a picture is drawn anew, saved and shown", async ({ page }) => {
   const portrait = page.locator("[data-open] img").first();
   await expect(portrait).toHaveAttribute("src", /^blob:/);
   expect(await portrait.evaluate((it: HTMLImageElement) => it.decode().then(() => it.naturalWidth))).toBeGreaterThan(0);
+});
+
+test("a photo loses where it was taken, and stands upright", async ({ page }) => {
+  // The page may not fetch what it shows, so keep it for the test.
+  await page.addInitScript(() => {
+    const show = URL.createObjectURL;
+    URL.createObjectURL = (blob: Blob) => {
+      Object.assign(window, { shown: blob });
+      return show(blob);
+    };
+  });
+  await write(page);
+  await row(page, "Marta Quill").click();
+  const asked = page.waitForEvent("filechooser");
+  await button(page, "Choose a picture").click();
+  const buffer = await photo(page);
+  expect(buffer.toString("latin1")).toMatch(/Exif[^]*PHONE[^]*XMPNOTE[^]*COMMENT/);
+  await (await asked).setFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer });
+  const portrait = page.locator("[data-open] img").first();
+  await expect(portrait).toHaveAttribute("src", /^blob:/);
+  const kept = await portrait.evaluate(async (it: HTMLImageElement) => {
+    await it.decode();
+    const bytes = await (window as unknown as { shown: Blob }).shown.arrayBuffer();
+    return { size: [it.naturalWidth, it.naturalHeight], text: new TextDecoder("latin1").decode(bytes) };
+  });
+  expect(kept.size).toEqual([20, 40]);
+  expect(kept.text).not.toMatch(/exif|xmp|PHONE|COMMENT/i);
 });
 
 test("without an answer from the server the page says so and keeps the change", async ({ page, context }) => {

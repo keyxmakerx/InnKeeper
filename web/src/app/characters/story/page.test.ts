@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import type { Piece } from "../../../protocol/Piece";
+import type { Section } from "../../../protocol/Section";
 import { Data } from "../../data";
 import { Device, type Person, TestServer } from "../../data/testing";
 import { lockAllTabs } from "../../vault/lock";
@@ -93,6 +95,62 @@ test("what the chat saved meanwhile stays", async () => {
   await page.flush();
   expect(await stored(data, id)).toMatchObject({ name: "Another title", newest });
   await vi.waitFor(() => expect(page.story).toMatchObject({ name: "Another title", newest }));
+  page.close();
+});
+
+test("Undo takes back only what was done here", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const name = page.story!.name;
+  const saved = await stored(data, id);
+  await data.save({ id, collection: "chat", content: { ...saved, readers: [crypto.randomUUID()] } });
+  await vi.waitFor(() => expect(page.story!.readers).toHaveLength(1));
+  page.edit("front", { name: "Another title" }, true);
+  // The chat goes on, and an AI service may no longer read the story.
+  const newest = crypto.randomUUID();
+  await data.save({
+    id,
+    collection: "chat",
+    content: { ...(await stored(data, id)), readers: [], newest },
+  });
+  await page.flush();
+  expect(await stored(data, id)).toMatchObject({ name: "Another title", newest, readers: [] });
+  // Once more, with nothing waiting here.
+  const later = crypto.randomUUID();
+  await data.save({
+    id,
+    collection: "chat",
+    content: { ...(await stored(data, id)), newest: later },
+  });
+  await vi.waitFor(() => expect(page.story!.newest).toBe(later));
+  expect(page.changedAt).toBe("front");
+  page.undo();
+  await page.flush();
+  expect(await stored(data, id)).toMatchObject({ name, newest: later, readers: [] });
+  page.close();
+});
+
+test("a section hidden in another tab stays hidden, and Undo does not open it", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const { id: marta, sections } = page.cast[0]!.piece;
+  const [first, second] = sections as [Section, Section];
+  const typed = sections.map((one) => (one === second ? { ...one, text: "Typed here" } : one));
+  page.editPiece(marta, "a", { sections: typed }, true);
+  const hidden = { ...first, reader: "nobody", text: "Hidden there" };
+  await data.save({
+    id: marta,
+    collection: "character",
+    content: { ...page.piece(marta)!, sections: [hidden, ...sections.slice(1)] },
+  });
+  await page.flush();
+  const now = async () => (await stored(data, marta)) as unknown as Piece;
+  expect((await now()).sections.slice(0, 2)).toEqual([hidden, { ...second, text: "Typed here" }]);
+  page.undo();
+  await page.flush();
+  expect((await now()).sections.slice(0, 2)).toEqual([hidden, second]);
   page.close();
 });
 
@@ -195,6 +253,12 @@ test("a new device opens a story that it does not have yet", async () => {
   const early = new StoryPage(two, id);
   await early.open();
   expect(early.state).toBe("gone");
+  const cut = await Device.open(people.at(-1)!);
+  cut.network = () => Promise.reject(new TypeError("offline"));
+  const offline = new StoryPage(cut.data, id);
+  await offline.open();
+  expect(offline.state).toBe("absent");
+  offline.close();
   await one.sync();
   await two.sync();
   await vi.waitFor(() => expect(early.state).toBe("open"));

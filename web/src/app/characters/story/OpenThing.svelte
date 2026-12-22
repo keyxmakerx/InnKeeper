@@ -81,6 +81,9 @@
   onown={own ? () => onopen(page.ownCopy(id)) : undefined}
   onname={(name) => edit("name", { name }, true)}
   online={(summary) => edit("name", { summary }, true)}
+  linereaders={piece.spoiler
+    ? "Only the narrator may be told this line."
+    : "Everyone in the scene may be told this line."}
   ondone={() => onopen(undefined)}
 >
   {#snippet undo()}{@render back("name", piece.name)}{@render back("own", "the separate copy")}{/snippet}

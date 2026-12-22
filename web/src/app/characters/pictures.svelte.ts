@@ -1,5 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
-import type { Data } from "../../data";
+import type { Data } from "../data";
 
 const LONGEST_SIDE = 1600;
 
@@ -24,6 +24,15 @@ export async function redraw(file: Blob): Promise<Uint8Array> {
   // A browser that cannot write WebP gives a PNG.
   const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.86 });
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** A saved picture as a PNG, the one kind that can hold a character. */
+export async function asPng(picture: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
+  const bitmap = await createImageBitmap(new Blob([picture]));
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
 }
 
 /** Decrypts pictures when they are wanted, and lets go of them together. */

@@ -42,7 +42,7 @@
       class="line"
       rows="2"
       aria-label="In a few words"
-      placeholder="What is it about, in a few words?"
+      placeholder="What is it about, in a few words? Only for you, no AI reads this."
       value={line}
       onkeydown={noEnter}
       oninput={(event) => online(oneLine(event.currentTarget.value))}
