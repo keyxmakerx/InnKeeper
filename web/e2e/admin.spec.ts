@@ -85,7 +85,7 @@ async function looksRight(page: Page, name: string) {
 }
 
 test("a new server leads to its setup, once", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.slow();
   const inn = "http://localhost:8098";
   const looks = (name: string) => looksRight(page, name);
   await page.goto(`${inn}/chats/42`);
@@ -505,7 +505,7 @@ async function prove(page: Page, secret: string) {
 }
 
 test("an admin makes a backup, and a new server brings it back", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.slow();
   const { email, secret } = await setUp(page);
   await page.getByRole("link", { name: "Backups" }).click();
   await expect(heading(page, "Backups")).toBeVisible();
