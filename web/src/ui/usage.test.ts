@@ -1,19 +1,26 @@
 import { expect, test } from "vitest";
-import { left, paceOf } from "./usage";
+import { left, paceOf, tightest } from "./usage";
 
 test("nearly nothing left is not nothing", () => {
-  expect(left(0.999)).toBe(1);
-  expect(left(1)).toBe(0);
-  expect(left(1.4)).toBe(0);
-  expect(left(0)).toBe(100);
-  expect(left(-1)).toBe(100);
+  expect([0.999, 1, 1.4, 0, -1].map(left)).toEqual([1, 0, 0, 100, 100]);
 });
 
 test("says how long it lasts only when that can be known", () => {
-  expect(paceOf({ label: "", used: 0.4 }).words).toBe("40% used");
-  expect(paceOf({ label: "", used: 0.08, passed: 0.02 }).words).toBe("8% used");
-  expect(paceOf({ label: "", used: 0.4, passed: 0.6 }).words).toBe("At this pace it lasts");
-  expect(paceOf({ label: "", used: 0.7, passed: 0.4 })).toEqual({ words: "At this pace it runs out early", low: false });
-  expect(paceOf({ label: "", used: 0.95, passed: 0.99 }).low).toBe(true);
-  expect(paceOf({ label: "", used: 1 })).toEqual({ words: "Used up", low: true });
+  const pace = (used?: number, passed?: number) => paceOf({ label: "", ...(used === undefined ? {} : { used }), ...(passed === undefined ? {} : { passed }) });
+  expect(pace(0.4)).toBeUndefined();
+  expect(pace(0.08, 0.02)).toBeUndefined();
+  expect(pace(0.4, 0.6)).toBe("Lasts at this pace");
+  expect(pace(0.7, 0.4)).toBe("Runs out early at this pace");
+  expect(pace(0.95, 0.99)).toBe("Almost used up");
+  expect(pace(1)).toBe("Used up");
+  expect(pace(1.2)).toBe("120% used, more than the plan has");
+  expect(pace()).toBe("The service doesn’t say how much is used");
+});
+
+test("shows the limit that ends first, and one that is not known only when there is no other", () => {
+  const [week, day, unknown] = [{ label: "week", used: 0.2 }, { label: "day", used: 0 }, { label: "month" }];
+  expect(tightest([unknown, day, week])).toBe(week);
+  expect(tightest([unknown, day])).toBe(day);
+  expect(tightest([unknown])).toBe(unknown);
+  expect(tightest([])).toBeUndefined();
 });
