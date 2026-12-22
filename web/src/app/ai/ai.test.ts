@@ -227,6 +227,22 @@ test("a picture comes from a program of the user's own, once it writes nothing d
   expect(seen).toHaveLength(4);
 });
 
+test("Gemini can decline a picture in an answer that is otherwise well", async () => {
+  const drawn = { content: { parts: [{ inlineData: { data: HIDDEN.toString("base64") } }] } };
+  let candidate: object = drawn;
+  const address = await serve((_, response) => {
+    response.end(JSON.stringify({ candidates: [candidate] }));
+  });
+  const target = { own: own(address, "gemini") };
+  const readers = [readerOf(target)];
+  const file = await makePicture(target, lamp, readers);
+  expect(Buffer.from(await file.arrayBuffer()).equals(DOT)).toBe(true);
+  candidate = { finishReason: "IMAGE_SAFETY" };
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["refused", null]);
+  candidate = { finishReason: "NO_IMAGE" };
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["bad_picture", null]);
+});
+
 test("a picture comes from the user's own ComfyUI, which keeps nothing of it", async () => {
   const comfy = new FakeComfy(HIDDEN);
   const address = await serve(async (request, response) => {

@@ -30,13 +30,14 @@ export interface OwnService {
 export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
   openai_compatible: ["chat", "pictures", "decisions"],
   anthropic: ["chat"],
-  gemini: ["chat"],
+  gemini: ["chat", "pictures"],
   automatic1111: ["pictures"],
   comfyui: ["pictures"],
 };
 
 /** Whether the service at this address decides itself how to make a picture. */
-export function decidesPictures(address: string): boolean {
+export function decidesPictures(kind: ProviderKind, address: string): boolean {
+  if (kind === "gemini") return true;
   const host = URL.parse(address)?.hostname ?? "";
   return host === "api.openai.com" || host === "openrouter.ai";
 }

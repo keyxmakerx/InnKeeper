@@ -91,7 +91,10 @@ export const PURPOSES: Record<ProviderKind, readonly { value: ModelPurpose; labe
     { value: "decisions", label: "Only directs scenes" },
   ],
   anthropic: [{ value: "chat", label: "Writes the stories" }],
-  gemini: [{ value: "chat", label: "Writes the stories" }],
+  gemini: [
+    { value: "chat", label: "Writes the stories" },
+    { value: "pictures", label: "Makes pictures" },
+  ],
   automatic1111: [{ value: "pictures", label: "Makes pictures" }],
   comfyui: [{ value: "pictures", label: "Makes pictures" }],
 };

@@ -105,6 +105,31 @@ async fn a_picture_comes_back_whole() {
 }
 
 #[tokio::test]
+async fn gemini_can_refuse_in_a_good_answer() {
+    let inn = inn(false).await;
+    let data = BASE64_STANDARD.encode(PNG);
+    let drawn = json!({ "content": { "parts": [{ "inlineData": { "data": data } }] } });
+    for (candidate, expected) in [
+        (drawn, Ok(PNG.to_vec())),
+        (
+            json!({ "finishReason": "IMAGE_SAFETY" }),
+            Err(RelayErrorCode::Refused),
+        ),
+    ] {
+        let user = &user(&inn).await;
+        let answer = json!({ "candidates": [candidate] }).to_string();
+        let fake = service::start(200, answer).await;
+        let model = offer_pictures(&inn, ProviderKind::Gemini, &fake.address).await;
+        assert_eq!(make(&inn, user, &model).await, expected);
+        assert_eq!(counted(&inn, user).await, 1);
+        let (uri, _, body) = fake.received().pop().unwrap();
+        assert!(uri.path().ends_with(":generateContent"));
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["store"], false);
+    }
+}
+
+#[tokio::test]
 async fn a_program_that_writes_descriptions_down_gets_none() {
     let inn = inn(false).await;
     for (flags, expected) in [

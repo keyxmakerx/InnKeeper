@@ -2,8 +2,8 @@
 //! read as what it should be throws the string `bad_input`.
 
 use inn_protocol::{
-    ChatMessage, ChatParams, Decided, Picture, PictureSetup, ProviderKind, Question, SETTINGS,
-    ToolDefinition,
+    ChatMessage, ChatParams, Decided, Picture, PictureSetup, ProviderKind, Question,
+    RelayErrorCode, SETTINGS, ToolDefinition,
 };
 use inn_providers::{
     Caller, Chance, Chat, ComfyJob, Decisions, Heard, Service, chat_call, choices_fit, decide_call,
@@ -124,11 +124,14 @@ pub fn make_picture(service: &str, picture: &str) -> Result<String, JsValue> {
 
 /// The file in the answer without anything that is not picture, such as the
 /// description that some programs hide in it. Nothing if it is no picture, or one
-/// that would fill the page's memory.
+/// that would fill the page's memory. Throws `refused` if the service declined.
 #[wasm_bindgen(js_name = readPicture)]
 pub fn read_picture_from(service: &str, body: Vec<u8>) -> Result<Option<Vec<u8>>, JsValue> {
-    let file = read_picture(read::<Service>(service)?.kind, body);
-    Ok(file.and_then(|file| inn_picture::clean(&file)))
+    match read_picture(read::<Service>(service)?.kind, body) {
+        Ok(file) => Ok(inn_picture::clean(&file)),
+        Err(RelayErrorCode::Refused) => Err(JsValue::from_str("refused")),
+        Err(_) => Ok(None),
+    }
 }
 
 /// What is added to every description, to show beside it.

@@ -1,5 +1,5 @@
 //! Pictures: OpenAI's format, which OpenRouter, stable-diffusion.cpp and others
-//! speak too, and the one of AUTOMATIC1111.
+//! speak too, and those of Gemini and AUTOMATIC1111.
 //!
 //! A description may come from an AI that has read a stranger's card, so nothing
 //! in it may steer the program that makes the picture.
@@ -7,11 +7,11 @@
 use std::collections::BTreeSet;
 
 use base64::{Engine, prelude::BASE64_STANDARD};
-use inn_protocol::{Picture, PictureSetup, PictureShape, ProviderKind};
+use inn_protocol::{Picture, PictureSetup, PictureShape, ProviderKind, RelayErrorCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Caller, HttpCall, Method, Service, comfy::workflow_fits};
+use crate::{Caller, HttpCall, Method, Service, comfy::workflow_fits, request::path_segment};
 
 const MAX_DESCRIPTION_BYTES: usize = 24_000;
 const MAX_UNWANTED_BYTES: usize = 4_000;
@@ -52,16 +52,22 @@ pub fn picture_call(
     caller: Caller,
 ) -> Option<HttpCall> {
     let words = Words::of(picture);
-    let (path, body) = match service.kind {
-        ProviderKind::OpenaiCompatible => ("/images/generations", openai(service, setup, words)),
-        ProviderKind::Automatic1111 => ("/sdapi/v1/txt2img", automatic1111(setup, words)),
-        ProviderKind::Anthropic | ProviderKind::Gemini | ProviderKind::Comfyui => return None,
+    let (path, body): (String, Value) = match service.kind {
+        ProviderKind::OpenaiCompatible => {
+            ("/images/generations".into(), openai(service, setup, words))
+        }
+        ProviderKind::Automatic1111 => ("/sdapi/v1/txt2img".into(), automatic1111(setup, words)),
+        ProviderKind::Gemini => {
+            let model = path_segment(service.model.expose());
+            (format!("/models/{model}:generateContent"), gemini(words))
+        }
+        ProviderKind::Anthropic | ProviderKind::Comfyui => return None,
     };
     let mut headers = service.headers(caller);
     headers.push(("content-type", "application/json".to_owned().into()));
     Some(HttpCall {
         method: Method::Post,
-        url: service.url(path),
+        url: service.url(&path),
         headers,
         body: Some(body.to_string().into()),
     })
@@ -158,12 +164,7 @@ fn openai(service: &Service, setup: &PictureSetup, words: Words) -> Value {
     let mut body = json!({ "model": service.model.expose(), "prompt": words.in_one(), "n": 1 });
 
     if service.is_at("openrouter.ai") {
-        body["aspect_ratio"] = match words.shape {
-            PictureShape::Square => "1:1",
-            PictureShape::Tall => "2:3",
-            PictureShape::Wide => "3:2",
-        }
-        .into();
+        body["aspect_ratio"] = ratio(words.shape).into();
         body["provider"] = json!({ "data_collection": "deny" });
         if service.no_retention {
             body["provider"]["zdr"] = true.into();
@@ -188,6 +189,31 @@ fn openai(service: &Service, setup: &PictureSetup, words: Words) -> Value {
     // With an address instead, the picture would lie on their server for a while.
     body["response_format"] = "b64_json".into();
     body
+}
+
+fn ratio(shape: PictureShape) -> &'static str {
+    match shape {
+        PictureShape::Square => "1:1",
+        PictureShape::Tall => "2:3",
+        PictureShape::Wide => "3:2",
+    }
+}
+
+fn gemini(words: Words) -> Value {
+    let mut config = json!({
+        "responseModalities": ["IMAGE"],
+        "imageConfig": { "aspectRatio": ratio(words.shape) },
+    });
+    if let Some(seed) = words.seed {
+        // It takes a signed number of this length.
+        config["seed"] = (seed >> 1).into();
+    }
+    json!({
+        "contents": [{ "role": "user", "parts": [{ "text": words.in_one() }] }],
+        "generationConfig": config,
+        // Overrides a project that has request logging switched on.
+        "store": false,
+    })
 }
 
 /// Only what describes the picture. `alwayson_scripts`, `script_name` and
@@ -247,12 +273,40 @@ pub fn keeps_record(status: u16, body: &[u8]) -> bool {
     status != 404 && !serde_json::from_slice::<Flags>(body).is_ok_and(|on| on.no_prompt_history)
 }
 
-/// Takes the picture out of an answer. `None` if there is none, also when the
-/// service sent an address to fetch it from: we go nowhere on its word.
+/// Takes the picture out of an answer. An address to fetch it from is a failure:
+/// we go nowhere on the service's word. Gemini refuses with an answer that is
+/// otherwise well.
 ///
 /// Unpacks it in the memory it came in, because it can be large. Only the first
 /// bytes are looked at. Whoever shows it must check it as a whole.
-pub fn read_picture(kind: ProviderKind, mut body: Vec<u8>) -> Option<Vec<u8>> {
+pub fn read_picture(kind: ProviderKind, mut body: Vec<u8>) -> Result<Vec<u8>, RelayErrorCode> {
+    if let Some((start, end)) = find_picture(kind, &body)
+        && unpack(&mut body, start, end).is_some()
+        && is_picture(&body)
+    {
+        return Ok(body);
+    }
+    let refused = kind == ProviderKind::Gemini && gemini_refused(&body);
+    Err(if refused {
+        RelayErrorCode::Refused
+    } else {
+        RelayErrorCode::ServiceFailed
+    })
+}
+
+fn gemini_refused(body: &[u8]) -> bool {
+    let answer: Value = serde_json::from_slice(body).unwrap_or_default();
+    let reason = answer["candidates"][0]["finishReason"].as_str();
+    let content = |reason: &str| {
+        ["SAFETY", "PROHIBITED", "RECITATION", "BLOCKLIST", "SPII"]
+            .iter()
+            .any(|word| reason.contains(word))
+    };
+    answer["promptFeedback"]["blockReason"].is_string() || reason.is_some_and(content)
+}
+
+/// Where its base64 begins and ends.
+fn find_picture(kind: ProviderKind, body: &[u8]) -> Option<(usize, usize)> {
     #[derive(Deserialize)]
     struct Data<'a> {
         #[serde(borrow)]
@@ -267,16 +321,50 @@ pub fn read_picture(kind: ProviderKind, mut body: Vec<u8>) -> Option<Vec<u8>> {
         #[serde(borrow)]
         images: Vec<&'a str>,
     }
+    #[derive(Deserialize)]
+    struct Candidates<'a> {
+        #[serde(borrow)]
+        candidates: Vec<Candidate<'a>>,
+    }
+    #[derive(Deserialize)]
+    struct Candidate<'a> {
+        #[serde(borrow)]
+        content: Content<'a>,
+    }
+    #[derive(Deserialize)]
+    struct Content<'a> {
+        #[serde(borrow)]
+        parts: Vec<Part<'a>>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Part<'a> {
+        #[serde(borrow, default)]
+        inline_data: Option<Inline<'a>>,
+        #[serde(default)]
+        thought: bool,
+    }
+    #[derive(Deserialize)]
+    struct Inline<'a> {
+        data: &'a str,
+    }
     let text = match kind {
         ProviderKind::OpenaiCompatible => {
-            let answer: Data = serde_json::from_slice(&body).ok()?;
+            let answer: Data = serde_json::from_slice(body).ok()?;
             answer.data.first()?.b64_json
         }
         ProviderKind::Automatic1111 => {
-            let answer: Images = serde_json::from_slice(&body).ok()?;
+            let answer: Images = serde_json::from_slice(body).ok()?;
             *answer.images.first()?
         }
-        ProviderKind::Anthropic | ProviderKind::Gemini | ProviderKind::Comfyui => return None,
+        ProviderKind::Gemini => {
+            let answer: Candidates = serde_json::from_slice(body).ok()?;
+            let parts = &answer.candidates.first()?.content.parts;
+            // Drafts come first, if it was thinking.
+            let mut finished = parts.iter().filter(|part| !part.thought);
+            finished.find_map(|part| part.inline_data.as_ref())?.data
+        }
+        ProviderKind::Anthropic | ProviderKind::Comfyui => return None,
     };
     // Some programs write it the way a web page does.
     let text = match text.strip_prefix("data:") {
@@ -285,9 +373,7 @@ pub fn read_picture(kind: ProviderKind, mut body: Vec<u8>) -> Option<Vec<u8>> {
     };
     // Borrowed from the body, so the distance is where it begins there.
     let start = text.as_ptr().addr() - body.as_ptr().addr();
-    let end = start + text.len();
-    unpack(&mut body, start, end)?;
-    is_picture(&body).then_some(body)
+    Some((start, start + text.len()))
 }
 
 /// Turns the base64 in this part of `body` into bytes at its beginning, and cuts
@@ -370,6 +456,21 @@ mod tests {
             (&json!("832x1216"), &json!(7))
         );
 
+        let google = "https://generativelanguage.googleapis.com/v1beta";
+        let (url, body) = sent(ProviderKind::Gemini, google, &wish);
+        assert_eq!(url, format!("{google}/models/m:generateContent"));
+        assert_eq!(
+            body,
+            json!({
+                "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
+                "generationConfig": {
+                    "responseModalities": ["IMAGE"],
+                    "imageConfig": { "aspectRatio": "2:3" }, "seed": 3,
+                },
+                "store": false,
+            })
+        );
+
         let (url, body) = sent(Automatic1111, "http://localhost:7860", &wish);
         assert_eq!(url, "http://localhost:7860/sdapi/v1/txt2img");
         assert_eq!(
@@ -443,19 +544,27 @@ mod tests {
                 json!({ "created": 1, "data": [{ "revised_prompt": "x", "b64_json": text }] });
             let a1111 = json!({ "images": [text], "parameters": {}, "info": "{\"prompt\":\"x\"}" });
             let page = json!({ "images": [format!("data:image/png;base64,{text}")] });
+            let draft = json!({ "thought": true, "inlineData": { "data": "AAAA" } });
+            let gemini = json!({ "candidates": [{ "finishReason": "STOP", "content": { "parts": [
+                { "text": "Here \"it\" is" }, draft,
+                { "thoughtSignature": "x",
+                    "inlineData": { "mimeType": "image/png", "data": text } },
+            ] } }] });
             for (kind, answer) in [
+                (ProviderKind::Gemini, gemini),
                 (ProviderKind::OpenaiCompatible, openai),
                 (ProviderKind::Automatic1111, a1111),
                 (ProviderKind::Automatic1111, page),
             ] {
                 let read = read_picture(kind, answer.to_string().into_bytes());
-                assert_eq!(read.as_deref(), Some(data));
+                assert_eq!(read.as_deref(), Ok(data));
             }
         }
     }
 
     #[test]
     fn anything_but_a_picture_is_refused() {
+        let failed = Err(RelayErrorCode::ServiceFailed);
         let page = BASE64_STANDARD.encode("<html><script>");
         for answer in [
             json!({ "data": [{ "url": "http://127.0.0.1/a.png" }] }),
@@ -466,10 +575,32 @@ mod tests {
             json!({ "error": "no" }),
         ] {
             let body = answer.to_string().into_bytes();
-            assert_eq!(read_picture(ProviderKind::OpenaiCompatible, body), None);
+            assert_eq!(read_picture(ProviderKind::OpenaiCompatible, body), failed);
         }
         let other = b"{\"images\":[]}".to_vec();
-        assert_eq!(read_picture(ProviderKind::Automatic1111, other), None);
+        assert_eq!(read_picture(ProviderKind::Automatic1111, other), failed);
+
+        for (answer, code) in [
+            (
+                json!({ "promptFeedback": { "blockReason": "OTHER" } }),
+                RelayErrorCode::Refused,
+            ),
+            (
+                json!({ "candidates": [{ "finishReason": "IMAGE_SAFETY" }] }),
+                RelayErrorCode::Refused,
+            ),
+            (
+                json!({ "candidates": [{ "finishReason": "NO_IMAGE" }] }),
+                RelayErrorCode::ServiceFailed,
+            ),
+            (
+                json!({ "candidates": [{ "content": { "parts": [{ "text": "no" }] } }] }),
+                RelayErrorCode::ServiceFailed,
+            ),
+        ] {
+            let body = answer.to_string().into_bytes();
+            assert_eq!(read_picture(ProviderKind::Gemini, body), Err(code));
+        }
     }
 
     #[test]

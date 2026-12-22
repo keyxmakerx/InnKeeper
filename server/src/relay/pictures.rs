@@ -171,10 +171,9 @@ async fn make(
     let body = stream::read_up_to(answer, MAX_ANSWER_BYTES).await;
     let kind = service.kind;
     let picture = apart(move || read_picture(kind, body)).await;
-    match picture {
-        Ok(Some(picture)) => Ok((picture.into(), place)),
-        _ => Err(failed),
-    }
+    // A refusal in here still counts: Gemini may have drawn it before it looked.
+    let picture = picture.unwrap_or(Err(failed))?;
+    Ok((picture.into(), place))
 }
 
 /// Refuses a program that writes down what it is asked for. The admin's word is

@@ -169,6 +169,7 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
 | [OpenAI](https://developers.openai.com/api/reference/resources/images/methods/generate) | `POST /images/generations` | Refuses `response_format`. Keeps requests for up to 30 days to look for abuse, unless the account has another agreement |
 | [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) | The same, with `aspect_ratio` and `provider` | Without `response_format: "b64_json"` it may store the picture and send its address. We send `zdr`, but nobody has seen it work for pictures, so no screen may promise it |
 | stable-diffusion.cpp, LocalAI and others | The same, with `size` | |
+| [Gemini](https://ai.google.dev/gemini-api/docs/generate-content/image-generation) | `:generateContent` with `responseModalities: ["IMAGE"]` | Never tried for real. Google's page shows `responseFormat` in one place and its libraries send `imageConfig`, so we do. Drafts carry `thought: true` and are skipped. A refusal comes as a good answer without a picture. Each picture carries Google's invisible SynthID mark |
 | [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) | `POST /api/prompt`, and the picture over `/ws` | See "ComfyUI" below |
 | [AUTOMATIC1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/API), KoboldCpp, stable-diffusion.cpp | `POST /sdapi/v1/txt2img`, a service kind of its own | See below |
 
@@ -200,7 +201,8 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
   text, and six in memory at once for everyone. Measured on 22 December 2026: one user
   with four requests who reads nothing adds 25 MB to the server, 31 such users 145 MB.
 - `picture_allowances` holds how many a user may ask for in a day. A picture counts
-  unless the service refused it.
+  unless the service answered with an error. A refusal inside a good answer, as Gemini
+  gives it, counts too, because the picture may have been made and paid for.
 
 ### ComfyUI
 

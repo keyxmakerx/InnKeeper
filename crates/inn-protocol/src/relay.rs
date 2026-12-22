@@ -25,7 +25,8 @@ impl ProviderKind {
     pub fn serves(self, purpose: ModelPurpose) -> bool {
         match self {
             Self::OpenaiCompatible => true,
-            Self::Anthropic | Self::Gemini => purpose == ModelPurpose::Chat,
+            Self::Anthropic => purpose == ModelPurpose::Chat,
+            Self::Gemini => matches!(purpose, ModelPurpose::Chat | ModelPurpose::Pictures),
             Self::Automatic1111 | Self::Comfyui => purpose == ModelPurpose::Pictures,
         }
     }

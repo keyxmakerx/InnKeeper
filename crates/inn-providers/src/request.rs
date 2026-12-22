@@ -482,7 +482,7 @@ impl Setter<'_> {
 
 /// A model name is typed by a person, so it must not be able to change the
 /// address around it.
-fn path_segment(model: &str) -> String {
+pub(crate) fn path_segment(model: &str) -> String {
     let model = model.strip_prefix("models/").unwrap_or(model);
     model
         .bytes()

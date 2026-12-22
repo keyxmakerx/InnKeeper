@@ -36,6 +36,9 @@
   const before = model?.settings;
   // svelte-ignore state_referenced_locally
   const purposes = PURPOSES[service.settings.kind];
+  const decides = $derived(
+    decidesPictures(service.settings.kind, service.settings.base_url),
+  );
   let open = $state(true);
   let choosing = $state(!before);
   let found = $state.raw<readonly Found[]>();
@@ -168,7 +171,7 @@
           bind:value={purpose}
         />
       {/if}
-      {#if purpose === "pictures" && !decidesPictures(service.settings.base_url)}
+      {#if purpose === "pictures" && !decides}
         <PictureSetup
           kind={service.settings.kind}
           {setup}

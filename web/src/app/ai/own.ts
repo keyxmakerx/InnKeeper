@@ -109,7 +109,12 @@ export async function pictureOwn(
     if (comfy) return await comfyPicture(json, picture, time.signal);
     const response = await call(request, time.signal);
     const body = await readAll(response, MAX_PICTURE_BYTES, time.signal);
-    const file = body && readPicture(json, body);
+    let file: Uint8Array | undefined;
+    try {
+      file = body && readPicture(json, body);
+    } catch (error) {
+      throw error === "refused" ? new AiError("refused") : error;
+    }
     if (file === undefined) throw new AiError("bad_picture");
     return file;
   } finally {

@@ -161,7 +161,7 @@
                   change(model.id, { purpose: event.currentTarget.value as ModelPurpose })}
               />
             {/if}
-            {#if model.purpose === "pictures" && !decidesPictures(service.base_url)}
+            {#if model.purpose === "pictures" && !decidesPictures(service.kind, service.base_url)}
               <Button
                 small
                 aria-label="Set up {model.name}"
@@ -185,6 +185,11 @@
               onclick={() =>
                 onchange({ ...service, models: service.models.filter(({ id }) => id !== model.id) })}
             />
+            {#if model.purpose === "pictures" && service.kind === "gemini"}
+              <p class="quiet">
+                Google puts an invisible mark in every picture that says an AI made it.
+              </p>
+            {/if}
             {#if setting === model.id && model.purpose === "pictures"}
               <div class="setup">
                 <PictureSetup
