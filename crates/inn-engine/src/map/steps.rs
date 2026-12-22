@@ -423,10 +423,11 @@ impl Desk {
                 .iter()
                 .filter_map(|shape| Some((shape.id, shape.belongs.as_ref()?)));
             let rooms: Vec<_> = rooms.collect();
+            let things: HashSet<Uuid> = ground.things.iter().map(|thing| thing.id).collect();
             for (at, (one, from)) in rooms.iter().enumerate() {
                 for (other, to) in &rooms[at + 1..] {
                     let id = door_between(*one, *other);
-                    if ground.things.iter().any(|thing| thing.id == id) {
+                    if things.contains(&id) {
                         desk.doors.push((id, (*from).clone(), (*to).clone()));
                     }
                 }
