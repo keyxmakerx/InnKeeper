@@ -137,6 +137,7 @@ fn roleplay() -> SavedRoleplay {
         }),
         seed: 7,
         newest: Some(id(50)),
+        drafted_from_private: false,
     }
 }
 

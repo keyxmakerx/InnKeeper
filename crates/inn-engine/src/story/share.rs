@@ -261,6 +261,8 @@ fn scene_of(story: &SavedRoleplay) -> Scene {
         note: _,
         seed: _,
         newest: _,
+        // The screen asks the user to read it over first.
+        drafted_from_private: _,
     } = story;
     let member = |member: &RoleplayMember| CastMember {
         piece: member.piece,
@@ -676,6 +678,7 @@ fn copy_play(
         director: SceneDirector::default(),
         nudges: Vec::new(),
         memory: MemoryUse::default(),
+        drafted_from_private: false,
     };
     CopiedPlay {
         personas,
@@ -908,6 +911,7 @@ mod tests {
             },
             nudges: vec![private("SECRET")],
             memory: MemoryUse::default(),
+            drafted_from_private: false,
         };
         Example {
             story,
@@ -1251,6 +1255,7 @@ mod tests {
         };
         let plain = example();
         let mut marked = example();
+        marked.story.drafted_from_private = true;
         marked.book.drafted_from_private = true;
         let pieces = marked.cast.iter_mut().chain(&mut marked.personas);
         for piece in pieces.chain(&mut marked.lore) {

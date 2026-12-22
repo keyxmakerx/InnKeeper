@@ -163,6 +163,10 @@ pub struct SavedRoleplay {
     /// to the first message. None while there are no messages.
     #[serde(default)]
     pub newest: Option<Uuid>,
+    /// See [`Piece::drafted_from_private`](crate::Piece::drafted_from_private).
+    /// For the texts of this record alone. Comes along from a scene.
+    #[serde(default)]
+    pub drafted_from_private: bool,
 }
 
 /// A character in a roleplay.
