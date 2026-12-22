@@ -723,6 +723,27 @@ mod tests {
         ferry.branch[0].text = "The rope slips off the post.".to_owned().into();
         assert!(picture_of_the_moment(&ferry, true).is_ok());
 
+        // Van is a first name too. Off the stage, 15 and only spoken of.
+        let mut van = self::story();
+        van.characters[2].age = Some(15);
+        for (name, text, is_found) in [
+            ("Van Miller", "Van holds the rope.", true),
+            ("Les Miller", "LES holds the rope.", true),
+            ("Del Rey", "I wave to Del.", true),
+            ("Ludwig van Hoorn", "The van is red.", false),
+        ] {
+            van.characters[2].name = name.to_owned().into();
+            van.branch[0].text = text.to_owned().into();
+            let refused = Err(PictureError::AgeNeeded(vec![id(3)]));
+            assert_eq!(
+                picture_of_the_moment(&van, true) == refused,
+                is_found,
+                "{name}"
+            );
+            let hint = named_in_a_description(text, &van.characters);
+            assert_eq!(hint.contains(&id(3)), is_found, "{name}");
+        }
+
         // By the name on a message too, though the piece has another now.
         let mut story = story();
         story.branch[0].name = "Old Tolly".to_owned().into();

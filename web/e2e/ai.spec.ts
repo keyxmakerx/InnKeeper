@@ -171,6 +171,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
 
     const service = page.getByRole("article", { name: "Ollama" });
     await expect(service).toContainText("Your phone cannot");
+    await expect(service).toContainText("Some models think before they answer.");
     await service.getByRole("checkbox", { name: "large" }).check();
     await service.getByRole("checkbox", { name: "small" }).check();
     await service.getByRole("button", { name: "Test small" }).click();

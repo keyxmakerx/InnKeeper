@@ -241,6 +241,12 @@
     </div>
     {#if failure}<ProblemNote problem={failure} {local} />{/if}
     {#if found}
+      {#if local && PURPOSES[service.kind].includes("chat")}
+        <p class="quiet">
+          Some models think before they answer. Without a graphics card that can take minutes. Switch
+          thinking off in the program that runs the model.
+        </p>
+      {/if}
       <ModelFinder
         {found}
         picked={service.models}

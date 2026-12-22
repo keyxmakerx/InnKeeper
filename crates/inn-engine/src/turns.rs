@@ -829,17 +829,17 @@ fn pieces(text: &str) -> HashSet<[char; 3]> {
     letters.windows(3).map(|w| [w[0], w[1], w[2]]).collect()
 }
 
-/// Words of a name that can stand for all of it, in any case.
+/// Words of a name that can stand for all of it.
 pub(crate) fn name_words(name: &str) -> impl Iterator<Item = &str> {
-    // So "Les" alone finds Les Miller only if that is what they are called.
-    const TOO_COMMON: [&str; 14] = [
-        "the", "and", "for", "von", "van", "der", "die", "das", "del", "les", "los", "las", "his",
-        "her",
-    ];
+    /// In any case, as in "The Ferryman".
+    const NEVER: [&str; 8] = ["the", "and", "for", "his", "her", "der", "die", "das"];
+    /// Only as they stand here, because Van, Del and Les are first names too.
+    const SMALL: [&str; 6] = ["von", "van", "del", "les", "los", "las"];
     name.split_whitespace()
         .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
         .filter(|word| {
-            word.chars().count() > 2 && !TOO_COMMON.contains(&word.to_lowercase().as_str())
+            let is_common = SMALL.contains(word) || NEVER.contains(&word.to_lowercase().as_str());
+            word.chars().count() > 2 && !is_common
         })
 }
 
