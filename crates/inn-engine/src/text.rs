@@ -1,3 +1,5 @@
+use std::collections::{BTreeSet, HashMap};
+
 /// A deliberately high guess at how many tokens a text takes. Each AI counts
 /// differently and shipping every tokenizer to the browser is not worth it, so
 /// this leans towards leaving room to spare.
@@ -51,15 +53,75 @@ pub fn find_word(text: &str, needle: &str) -> Option<usize> {
     if needle.is_empty() {
         return None;
     }
-    let joins = |a: Option<char>, b: Option<char>| {
-        let in_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() && c < '\u{2e80}');
-        in_word(a) && in_word(b)
+    let mut found = text.match_indices(needle).map(|(at, _)| at);
+    found.find(|&at| stands_alone(text, at, needle.len()))
+}
+
+/// Of a script that puts spaces between its words.
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() && c < '\u{2e80}'
+}
+
+/// Whether no word goes on past either end of this part of `text`.
+fn stands_alone(text: &str, at: usize, len: usize) -> bool {
+    let is_edge = |at: usize| {
+        let (before, after) = text.split_at(at);
+        let joins = before.chars().next_back().is_some_and(in_word);
+        !(joins && after.chars().next().is_some_and(in_word))
     };
-    text.match_indices(needle).map(|(at, _)| at).find(|&at| {
-        let end = at + needle.len();
-        !joins(text[..at].chars().next_back(), needle.chars().next())
-            && !joins(needle.chars().next_back(), text[end..].chars().next())
-    })
+    is_edge(at) && is_edge(at + len)
+}
+
+/// The word that `text` begins with, or its first letter where words have no edges.
+fn first_word(text: &str) -> &str {
+    let word = text.find(|c| !in_word(c)).unwrap_or(text.len());
+    let letter = text.chars().next().map_or(0, char::len_utf8);
+    &text[..word.max(letter)]
+}
+
+/// Many names to look for at once: what [`find_word`] finds, in one pass over a text
+/// however many there are.
+pub struct Names {
+    /// Which of them have this name.
+    places: HashMap<String, Vec<usize>>,
+    /// How long the names are that begin with this word.
+    lengths: HashMap<String, BTreeSet<usize>>,
+}
+
+impl Names {
+    /// In the same case as the texts.
+    pub fn new<'n>(names: impl IntoIterator<Item = &'n str>) -> Self {
+        let mut all = Self {
+            places: HashMap::new(),
+            lengths: HashMap::new(),
+        };
+        for (at, name) in names.into_iter().enumerate() {
+            if !name.is_empty() {
+                let word = first_word(name).to_owned();
+                all.lengths.entry(word).or_default().insert(name.len());
+                all.places.entry(name.to_owned()).or_default().push(at);
+            }
+        }
+        all
+    }
+
+    /// The numbers of those in this text, each once and in order.
+    pub fn find(&self, text: &str) -> BTreeSet<usize> {
+        let mut found = BTreeSet::new();
+        let mut at = 0;
+        while at < text.len() {
+            let word = first_word(&text[at..]);
+            for len in self.lengths.get(word).into_iter().flatten() {
+                let name = text.get(at..at + len);
+                let places = name.and_then(|name| self.places.get(name));
+                if let Some(places) = places.filter(|_| stands_alone(text, at, *len)) {
+                    found.extend(places);
+                }
+            }
+            at += word.len();
+        }
+        found
+    }
 }
 
 #[cfg(test)]
@@ -74,6 +136,84 @@ mod tests {
         assert_eq!(find_word("我叫小明。", "小明"), Some(6));
         assert_eq!(find_word("c++ code", "c++"), Some(0));
         assert_eq!(find_word("x", ""), None);
+    }
+
+    #[test]
+    fn finds_many_names_as_it_finds_one() {
+        let names = [
+            "old mill",
+            "old",
+            "mill",
+            "the old mill",
+            "c++",
+            "+",
+            "小明",
+            "明",
+            "été",
+            "t",
+            "",
+            "mill",
+            "o'dell",
+            "dell",
+            "mill (north)",
+            "x小",
+            " old",
+            "old ",
+            "ß",
+        ];
+        let texts = [
+            "the old mill",
+            "the old mills",
+            "gold mill, old",
+            "c++ code",
+            "c+",
+            "我叫小明。",
+            "été t",
+            "",
+            "by o'dell's mill (north) x小明",
+            "old  mill",
+            "(old) mill+",
+            "straß ß",
+            "millold",
+        ];
+        let all = Names::new(names);
+        for text in texts {
+            let one = |at: &usize| find_word(text, names[*at]).is_some();
+            let each: Vec<usize> = (0..names.len()).filter(one).collect();
+            assert_eq!(
+                all.find(text).into_iter().collect::<Vec<_>>(),
+                each,
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn finds_many_names_in_made_up_texts_as_it_finds_one() {
+        const PARTS: [&str; 12] = [
+            "mill", "old", "a", " ", " ", "-", "'s", "é", "明", "小", "3", "(",
+        ];
+        let mut random = crate::random::Random::from_text(7, "names");
+        let mut made_up = |most: usize| -> String {
+            let count = random.below(most) + 1;
+            (0..count)
+                .map(|_| PARTS[random.below(PARTS.len())])
+                .collect()
+        };
+        for _ in 0..300 {
+            let names: Vec<String> = (0..20).map(|_| made_up(4)).collect();
+            let all = Names::new(names.iter().map(String::as_str));
+            for _ in 0..10 {
+                let text = made_up(25);
+                let one = |at: &usize| find_word(&text, &names[*at]).is_some();
+                let each: Vec<usize> = (0..names.len()).filter(one).collect();
+                assert_eq!(
+                    all.find(&text).into_iter().collect::<Vec<_>>(),
+                    each,
+                    "{text}"
+                );
+            }
+        }
     }
 
     #[test]
