@@ -330,7 +330,7 @@
       line="If somebody may know your password or recovery code"
       bind:open={() => open === "lock", unfold("lock")}
     >
-      <ChangeLock {...form} {data} {vault} {keys} {which} />
+      <ChangeLock {...form} {data} {keys} {which} />
     </Row>
     {#if before.size > 0}
       <Row

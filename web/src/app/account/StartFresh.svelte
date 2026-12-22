@@ -127,10 +127,6 @@
     Everything you have here is locked away until you find your old password, a passkey or the recovery
     code. Nobody else can open it for you.
   </p>
-  <p>
-    That goes for stories with others too. You come back into theirs only by a new link, and those that
-    you host stand still for everybody.
-  </p>
   <div class="gap">
     <TextField label="Type start fresh to go on" autocomplete="off" bind:value={sure} />
   </div>

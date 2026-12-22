@@ -27,7 +27,6 @@
   import type { HostBook, OpenLink } from "./book";
   import { openTable } from "./desk";
   import Door from "./Door.svelte";
-  import { endStory } from "./ending";
   import { takeBack } from "./keep";
   import Links from "./Links.svelte";
   import { type HostRoom, openAsHost, sharedAs } from "./room.svelte";
@@ -167,11 +166,16 @@
   let ending = $state(false);
   let endProblem = $state("");
   async function end() {
+    const { desk, store, close, book: mark } = room!;
     busy = true;
     endProblem = "";
     try {
-      await endStory(data, room!);
+      // What was written a moment ago goes along.
+      await store.meet();
+      await desk.end();
+      close();
       room = book = undefined;
+      await takeBack(data, mark);
       ending = false;
       sexual = "";
       await read();

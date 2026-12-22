@@ -7,9 +7,7 @@
   import Switch from "../../../ui/Switch.svelte";
   import type { SavedService } from "../../ai/mine.svelte";
   import { type Data, NotReady } from "../../data";
-  import { address } from "../../shell/address";
-  import { endAll, type Running, running } from "../../together/ending";
-  import { dropUnlocker, newPassword, type OpenVault, type Unlocker } from "../../vault";
+  import { dropUnlocker, newPassword, type Unlocker } from "../../vault";
   import {
     accountChanged,
     type NewLock,
@@ -31,13 +29,12 @@
 
   type Props = FormProps & {
     data: Data;
-    vault: OpenVault;
     keys: readonly PasskeyInfo[];
     /** The server's id of the passkey that the browser calls so. */
     which: (credential: string) => string | undefined;
   };
 
-  let { account, names, passkey, onclose, data, vault, keys, which }: Props = $props();
+  let { account, names, passkey, onclose, data, keys, which }: Props = $props();
 
   /** A passkey that was used here. */
   interface Used {
@@ -54,8 +51,6 @@
   let step = $state<"why" | "who" | "passkeys" | "code">("why");
   /** Missing until the newest state is here. Without it, nobody could say what is theirs. */
   let seen = $state.raw<{ services: Service[]; print: string; email: string; codes: boolean }>();
-  /** Stories in which others play too. */
-  let shared = $state.raw<Running[]>([]);
   let unread = $state<string>();
   let known = $state(false);
   let next = $state("");
@@ -89,7 +84,6 @@
         const content = item.state === "open" ? item.content : item.last;
         return content ? [{ id: item.id, name: content.name, address: content.base_url }] : [];
       });
-      shared = await running(data);
       seen = { services, print, email: account.email, codes: account.authenticator };
     } catch (error) {
       unread = words(error);
@@ -148,8 +142,6 @@
     try {
       if (askAgain) await orSignedOut(() => proving(account, who, async () => {}));
       askAgain = false;
-      // Whoever has the old key could go on writing there as this person.
-      await endAll({ data, vault });
       await lock?.begin();
     } catch (error) {
       if (error instanceof ApiFailure && error.code === "confirm_needed") askAgain = true;
@@ -219,29 +211,6 @@
           {#each seen.services as { id, name, address } (id)}<dd><b>{name}</b> {address}</dd>{/each}
         {/if}
       </dl>
-      {#if shared.length > 0}
-        <Notice look="warning" title="Your stories with others end">
-          <p>
-            Somebody who has your old key could write in them as you. So you leave the stories of
-            others, and yours are closed for everybody else and stay with you. Afterwards you can
-            open yours again, and everybody needs a new link.
-          </p>
-          {#if shared.some(({ book }) => book.now.role === "player")}
-            <p>Keep a copy of theirs or delete what you wrote there before you go on. Later you cannot.</p>
-          {/if}
-          <ul class="stories">
-            {#each shared as { book, name } (book.id)}
-              <li>
-                {#if book.now.role === "host"}
-                  <a href={address.together(book.now.chat)}>{name || "A story"}</a>, which you host
-                {:else}
-                  <a href={address.joined(book.id)}>{name || "A story"}</a>, with {book.now.by}
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        </Notice>
-      {/if}
       {#if keys.length > 0}
         <p>
           You use each of your passkeys once on the way. <b>Any that you do not use is removed</b>,
@@ -352,9 +321,6 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-  .stories {
-    margin-top: 8px;
   }
   li span {
     color: var(--mut);
