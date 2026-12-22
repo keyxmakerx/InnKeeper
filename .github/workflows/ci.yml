@@ -25,6 +25,9 @@ jobs:
     name: What to check
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-changes-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 5
     outputs:
       code: ${{ steps.files.outputs.code }}
@@ -41,11 +44,12 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
-  # "not false": if the job above fails, everything runs.
+  # "not false": if the job above fails, everything runs. If it was cancelled, there
+  # is a newer commit, and jobs started late here would stop that one's.
   rust:
     name: Rust and dependency audit
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     concurrency:
       group: ci-rust-${{ github.ref }}
@@ -76,7 +80,7 @@ jobs:
   web-units:
     name: Web types and unit tests
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     concurrency:
       group: ci-web-units-${{ github.ref }}
@@ -107,7 +111,7 @@ jobs:
   web-browser:
     name: Browser tests (${{ matrix.part }} of 3)
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.result != 'cancelled' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     concurrency:
       group: ci-web-browser-${{ matrix.part }}-${{ github.ref }}
