@@ -333,17 +333,19 @@ docker compose run --rm -T innkeeper restore - --replace < ~/innkeeper-backup.db
 docker compose up -d
 ```
 
-Everybody has to sign in again, and open invites stop working. Browsers that
-have newer things than the backup notice it and offer to send them again. A
-backup from an older version works in a newer one, but not the other way round.
+Everybody has to sign in again, and open invites and emailed links stop working.
+Browsers that have newer things than the backup notice it and offer to send them
+again. A backup from an older version works in a newer one, but not the other way
+round.
 
 Everything else is again as it was on the day of the backup. So before you let
 others in:
 
 - Look through the people and admins in `/admin`. Whoever you removed or switched
   off since then is back.
-- Tell people that their password, passkeys and codes from that day count again.
-  Whoever changed theirs because somebody else knew it must change it again.
+- Tell people that their password, passkeys, codes and email address from that day
+  count again. Whoever changed one because somebody else could use it must change
+  it again.
 - Things that people deleted since then are back on the server. So are library
   items that you took down or their creators withdrew.
 

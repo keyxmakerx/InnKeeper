@@ -47,7 +47,8 @@ fn refuses(output: Output, why: &str) {
     assert!(!output.status.success() && said.contains(why), "{said}");
 }
 
-/// A server with one person, one record, one admin and an open setup code.
+/// A server with one person, one record, one admin, an open setup code and an
+/// open link to reset a password.
 async fn used() -> Inn {
     let inn = inn(true).await;
     let person = user(&inn).await;
@@ -57,6 +58,15 @@ async fn used() -> Inn {
     )
     .bind(person.id)
     .bind(Uuid::new_v4())
+    .execute(&inn.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO email_links (token_hash, user_id, purpose, email, created_at, expires_at)
+         VALUES (?, ?, 'reset', 'guest@inn.example', 0, 1)",
+    )
+    .bind(vec![7; 32])
+    .bind(person.id)
     .execute(&inn.db)
     .await
     .unwrap();
@@ -265,6 +275,8 @@ async fn every_table_is_either_kept_or_forgotten() {
         "library_stopped",
         "library_taken_down",
         "library_withdrawn",
+        "mail_settings",
+        "notices",
         "passkeys",
         "passwords",
         "records",
