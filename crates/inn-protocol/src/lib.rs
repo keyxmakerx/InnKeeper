@@ -16,6 +16,7 @@ mod relay;
 mod roleplay;
 mod server;
 mod settings;
+mod shares;
 mod story;
 pub mod text;
 
@@ -32,4 +33,5 @@ pub use relay::*;
 pub use roleplay::*;
 pub use server::*;
 pub use settings::*;
+pub use shares::*;
 pub use story::*;

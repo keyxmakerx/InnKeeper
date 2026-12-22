@@ -21,10 +21,12 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
     Browser, Inn, ORIGIN, blob, inn, key, service, set_up_admin, sign_up_body, totp, user,
 };
+use hkdf::Hkdf;
 use http_body_util::BodyExt;
-use inn_protocol::SEALED_OVERHEAD;
+use inn_protocol::{SEALED_OVERHEAD, SHARE_FORMAT, SHARE_OVERHEAD};
 use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -156,6 +158,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     refused_account_calls(&mut from_afar(Browser::new(&inn))).await;
     real_account_calls(&inn).await;
     library_calls(&inn).await;
+    share_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
     real_admin_calls(&inn).await;
 
@@ -489,6 +492,58 @@ async fn library_calls(inn: &Inn) {
         let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
         assert!((200..300).contains(&status), "{path} answered {status}");
     }
+}
+
+/// Every share route, first refused and then for real. The secret, what is made
+/// from it and the token all carry the content mark.
+async fn share_calls(inn: &Inn) {
+    let app = inn.signed_in().await;
+    let send = async |method: &str, path: &str, hash: &str, body: Vec<u8>| {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api/shares{path}"))
+            .header(header::ORIGIN, ORIGIN)
+            .header("x-find-hash", hash)
+            .body(Body::from(body))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, body.to_vec())
+    };
+    let marked = json!({ "id": MARK, "find": MARK, "token": MARK }).to_string();
+    for path in ["", "/stop", "/open", "/done", "/report"] {
+        let body = marked.clone().into_bytes();
+        assert_eq!(send("POST", path, MARK, body).await.0, 400, "{path}");
+    }
+
+    let mut secret = MARK.as_bytes().to_vec();
+    secret.resize(32, 0);
+    let mut copy = vec![0; SHARE_OVERHEAD + 256];
+    copy[0] = SHARE_FORMAT;
+    Hkdf::<Sha256>::new(None, &secret)
+        .expand(b"innkeeper/v1/share-check", &mut copy[1..33])
+        .unwrap();
+    let hash = BASE64_STANDARD.encode(Sha256::digest(&secret));
+    let text = MARK.repeat(20).into_bytes();
+    assert_eq!(send("POST", "", &hash, text).await.0, 400, "not locked");
+    assert_eq!(send("POST", "", &hash, copy.clone()).await.0, 200);
+    assert_eq!(send("GET", "", MARK, vec![]).await.0, 200);
+    let find = json!({
+        "find": BASE64_STANDARD.encode(&secret), "token": BASE64_STANDARD.encode(&secret),
+    });
+    let find = find.to_string().into_bytes();
+    assert_eq!(send("POST", "/open", MARK, find.clone()).await.0, 200);
+    assert_eq!(send("POST", "/done", MARK, find).await.0, 200);
+    let report = [&secret[..], &copy].concat();
+    assert_eq!(send("POST", "/report", MARK, report).await.0, 204);
+
+    copy[40] = 1;
+    let hash = BASE64_STANDARD.encode([4; 32]);
+    let (_, made) = send("POST", "", &hash, copy).await;
+    let made: Value = serde_json::from_slice(&made).unwrap();
+    let body = json!({ "id": made["id"], "note": MARK }).to_string();
+    assert_eq!(send("POST", "/stop", MARK, body.into()).await.0, 204);
 }
 
 /// Every admin route that reads a body, with the mark in each field.

@@ -14,6 +14,8 @@ pub mod relay;
 pub mod seal;
 pub mod secret;
 pub mod security;
+pub mod shares;
+mod storage;
 pub mod uploads;
 
 use std::path::Path;
@@ -106,6 +108,7 @@ fn app_api(state: &AppState) -> Router<AppState> {
         .nest("/library", library::api())
         .nest("/relay", relay::api())
         .merge(records::api())
+        .merge(shares::api())
         // A route and not a fallback: the page route would win over a fallback.
         .route("/{*rest}", any(api_not_found))
         .layer(middleware::from_fn_with_state(
