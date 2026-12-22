@@ -139,7 +139,7 @@ pub fn picture_of_the_moment(
     // The name on a message stays when the piece is renamed or gone.
     for message in &newest {
         if let Speaker::Persona(id) | Speaker::Character(id) = message.from {
-            unnamed.add(id, with_words(message.name.expose()));
+            unnamed.add(id, [one_line(message.name.expose())]);
         }
     }
     let mut parts = unnamed.in_place_of_names(&parts);
@@ -260,16 +260,15 @@ fn is_person(piece: &Piece) -> bool {
     piece.voice.is_some() || piece.kind == KindRef::BuiltIn(BuiltInKind::Person)
 }
 
-/// All that somebody is called: the name, the name that prompts use, and each word
-/// of both that can stand for all of it.
-fn names(piece: &Piece) -> Vec<String> {
+/// The name, and the name that prompts use.
+fn names(piece: &Piece) -> impl Iterator<Item = String> {
     let called = piece.voice.as_ref().map(|voice| &voice.called);
     let names = std::iter::once(&piece.name).chain(called);
-    names.flat_map(|name| with_words(name.expose())).collect()
+    names.map(|name| one_line(name.expose()))
 }
 
-fn with_words(name: &str) -> Vec<String> {
-    let name = one_line(name);
+/// A name and each word of it that can stand for all of it.
+fn with_words(name: String) -> Vec<String> {
     // Names in scripts without spaces have short words.
     let is_short = |word: &&str| word.chars().count() == 2 && word.chars().all(|c| c >= '\u{2e80}');
     let short = name.split_whitespace().filter(is_short);
@@ -284,7 +283,7 @@ fn with_words(name: &str) -> Vec<String> {
 /// share it, and so is "Martas" for Marta, as some languages write "Marta's".
 fn is_named(piece: &Piece, text: &str) -> bool {
     let text = text.to_lowercase();
-    names(piece).iter().any(|name| {
+    names(piece).flat_map(with_words).any(|name| {
         let name = name.to_lowercase();
         find_word(&text, &name).is_some() || find_word(&text, &format!("{name}s")).is_some()
     })
@@ -315,11 +314,20 @@ impl Unnamed {
         unnamed
     }
 
-    fn add(&mut self, id: Uuid, names: Vec<String>) {
+    fn add(&mut self, id: Uuid, names: impl IntoIterator<Item = String>) {
         let known = self.people.iter().position(|person| *person == id);
         let person = known.unwrap_or_else(|| {
             self.people.push(id);
             self.people.len() - 1
+        });
+        // "north" in "Ivo of the North" is him, in "Ivo of the north" it is a word.
+        let is_word =
+            |word: &str| word.contains(char::is_lowercase) && !word.contains(char::is_uppercase);
+        let names = names.into_iter().flat_map(|name| {
+            let has_capital = name.contains(char::is_uppercase);
+            let mut all = with_words(name);
+            all.retain(|name| !(has_capital && is_word(name)));
+            all
         });
         for name in names {
             let letters: Vec<char> = name.chars().map(small).collect();
@@ -662,6 +670,9 @@ mod tests {
             named(1, "Marta Quill", "Pip"),
             named(2, "Rose Quill", ""),
             named(3, "\u{7530}\u{4e2d} \u{592a}\u{90ce}", ""),
+            named(4, "The old Ferryman", ""),
+            named(5, "Ivo of the north", ""),
+            named(6, "mira cook", ""),
         ];
         for (text, seen) in [
             (
@@ -673,6 +684,15 @@ mod tests {
             ("The Quill house", "The somebody house"),
             ("A pipe, a Martagon lily", "A pipe, a Martagon lily"),
             ("\u{592a}\u{90ce}\u{306f}", "Person 3\u{306f}"),
+            (
+                "The boat is old. The north wind blows.",
+                "The boat is old. The north wind blows.",
+            ),
+            (
+                "Ivo and the old Ferryman nod.",
+                "Person 5 and the old Person 4 nod.",
+            ),
+            ("Mira is a cook.", "Person 6 is a Person 6."),
             ("\u{130}STANBUL, Marta", "\u{130}STANBUL, Person 1"),
         ] {
             let unnamed = Unnamed::of(&people);
@@ -681,6 +701,13 @@ mod tests {
         let found = |text| named_in_a_description(text, &people);
         assert_eq!(found("Martas Hut"), [id(1)]);
         assert_eq!(found("\u{592a}\u{90ce}\u{306f}"), [id(3)]);
+
+        assert!(found("A tall figure stands by the water.").is_empty());
+        let mut ferry = self::story();
+        ferry.characters[2].name = "The old Ferryman".to_owned().into();
+        ferry.characters[2].age = None;
+        ferry.branch[0].text = "The rope slips off the post.".to_owned().into();
+        assert!(picture_of_the_moment(&ferry, true).is_ok());
 
         // By the name on a message too, though the piece has another now.
         let mut story = story();
