@@ -82,11 +82,14 @@ export class Shelf {
   /** How many stories use a character or a lorebook. */
   async uses(id: string): Promise<number> {
     const chats = await this.data.list<SavedRoleplay>("chat");
+    // A lorebook also comes along with a character.
+    const through = this.characters.flatMap((one) => (one.voice?.books.includes(id) ? [one.id] : []));
+    const ids = new Set([id, ...through]);
     return chats.filter(({ state, ...chat }) => {
       if (state !== "open" || !("content" in chat)) return false;
       const { cast = [], books = [], personas = [] } = chat.content as SavedRoleplay;
-      return (
-        books.includes(id) || cast.some(({ piece }) => piece === id) || personas.some((one) => one.id === id)
+      return [...books, ...cast.map(({ piece }) => piece), ...personas.map((one) => one.id)].some((one) =>
+        ids.has(one),
       );
     }).length;
   }

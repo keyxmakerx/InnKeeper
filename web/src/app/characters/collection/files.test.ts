@@ -51,6 +51,12 @@ test("what is neither says why", async () => {
 test("characters that nobody can see are pointed out", async () => {
   const card = { name: "Wren", description: "Kind.\u{e0041}\u{e0042}", personality: "", scenario: "", first_mes: "", mes_example: "" };
   expect((await read("a.json", JSON.stringify(card))).hidden).toBe(true);
+  // Also where a name for prompts hides them.
+  const data = { ...card, description: "Kind.", nickname: "W\u{e0041}ren" };
+  const named = { spec: "chara_card_v3", spec_version: "3.0", data };
+  const { hidden, records } = await read("b.json", JSON.stringify(named));
+  expect((records.at(-1)!.content as Piece).voice!.called).toContain("\u{e0041}");
+  expect(hidden).toBe(true);
 });
 
 test("a file leaves out notes for no AI, unless they are picked", async () => {

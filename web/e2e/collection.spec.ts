@@ -95,6 +95,29 @@ test("a character that a story uses says so before it is deleted", async ({ page
   await expect(dialog(page)).toContainText("One story uses it and will go on without it.");
 });
 
+test("a file takes a lorebook and sections along only as ticked", async ({ page }) => {
+  await collection(page);
+  const book = { name: "Harbour", entries: [{ keys: ["tide"], content: "The tide is late.", enabled: true, insertion_order: 1, extensions: {} }] };
+  const data = { ...wren, description: "Keeps the lamps.", creator_notes: "", character_book: book };
+  await bringIn(page, text("wren.json", { spec: "chara_card_v2", spec_version: "2.0", data }) as never);
+  await button(page, "Done").click();
+  const save = async (withBook: boolean) => {
+    await list(page, "Characters").getByRole("button", { name: "Wren" }).click();
+    await button(page, "Save as a file").click();
+    const box = page.getByRole("checkbox", { name: "Put in their lorebook: Harbour" });
+    await expect(box).toBeChecked();
+    await expect(dialog(page)).toContainText("1 entry of lore");
+    await box.setChecked(withBook);
+    const download = page.waitForEvent("download");
+    await button(page, "Save the file").click();
+    return readFileSync(await (await download).path(), "utf8");
+  };
+  expect(await save(true)).toContain("The tide is late.");
+  const alone = await save(false);
+  expect(alone).toContain("Keeps the lamps.");
+  expect(alone).not.toMatch(/tide|Harbour/);
+});
+
 test("a card in a picture keeps its portrait, there and back", async ({ page }) => {
   await collection(page);
   // A picture without a character in it says so.

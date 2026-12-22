@@ -37,13 +37,14 @@ export class FileProblem extends Error {}
 /** Far more than any card. Reading a video would only freeze the page. */
 const LARGEST = 64 << 20;
 
-const textsOf = (piece: Piece) => [
-  piece.name,
-  piece.summary,
-  ...piece.sections.flatMap(({ title, text }) => [title, text]),
-  ...(piece.voice?.openings ?? []).flatMap(({ title, text }) => [title, text]),
-  piece.voice?.examples ?? "",
-];
+/** Whether any text holds characters that nobody can see. Looks at every one,
+    so that a field added later cannot be forgotten. */
+function hides(value: unknown): boolean {
+  if (typeof value === "string") return !showsEverything(value);
+  if (typeof value !== "object" || value === null) return false;
+  // `kept` is never sent to an AI.
+  return Object.entries(value).some(([field, inside]) => field !== "kept" && hides(inside));
+}
 
 const bookRecords = ({ book, pieces }: ImportedBook): NewRecord[] => [
   { id: book.id, collection: "lorebook", parent: null, content: book },
@@ -59,8 +60,6 @@ function check({ book, pieces }: ImportedBook): void {
   checkBook(book);
   pieces.forEach(checkPiece);
 }
-
-const hides = (pieces: Piece[]) => pieces.some((one) => !textsOf(one).every(showsEverything));
 
 const isPng = (bytes: Uint8Array) => bytes[0] === 0x89;
 
@@ -100,7 +99,7 @@ function readCard(bytes: Uint8Array): Brought | undefined {
     portrait: isPng(bytes)
       ? { record: piece.id, file: new Blob([bytes as BlobPart]) }
       : undefined,
-    hidden: hides([piece, ...(book?.pieces ?? [])]),
+    hidden: hides([piece, book]),
   };
 }
 
@@ -112,7 +111,7 @@ function readBook(bytes: Uint8Array, name: string): Brought {
     what: "lorebook",
     records: bookRecords(imported),
     lore: imported.pieces.length,
-    hidden: hides(imported.pieces),
+    hidden: hides(imported),
   };
 }
 
@@ -128,6 +127,12 @@ export interface Written {
 /** A name that every system takes. */
 const fileName = (name: string, end: string) =>
   `${name.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 80) || "export"}.${end}`;
+
+/** The same without some sections, as a copy to write into a file. */
+export const without = (piece: Piece, sections: readonly string[]): Piece => ({
+  ...piece,
+  sections: piece.sections.filter(({ id }) => !sections.includes(id)),
+});
 
 /** `picture` is a PNG to put the card in. `include`: see `characterToCard`. */
 export function writeCharacter(

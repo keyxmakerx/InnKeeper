@@ -12,7 +12,7 @@
   import type { Data } from "../../data";
   import { asPng } from "../pictures.svelte";
   import Shown from "../Shown.svelte";
-  import { download, writeBook, writeCharacter, type Written } from "./files";
+  import { download, writeBook, without, writeCharacter, type Written } from "./files";
 
   type Props = {
     data: Data;
@@ -29,11 +29,17 @@
   };
   let { data, piece, book, moreBooks, lore, src, uses, onclose }: Props = $props();
 
+  /** Who reads what an event waits for. */
+  const WATCHER = "Only the AI that watches for it, if you turn that on";
+
   // Closed before it goes away, so that focus returns to where it was.
   let open = $state(true);
   const close = () => (open = false);
   let doing = $state<"look" | "export" | "delete">("look");
+  /** Sections for no AI that go into the file, and others that stay out. */
   let include = $state<string[]>([]);
+  let exclude = $state<string[]>([]);
+  let withBook = $state(true);
   let format = $state<"png" | "json">("png");
   let busy = $state(false);
   let failed = $state("");
@@ -43,16 +49,24 @@
   const id = $derived(piece?.id ?? book!.book.id);
   const title = $derived({ look: name, export: `Save ${name} as a file`, delete: `Delete ${name}?` }[doing]);
 
-  function write(include: string[], picture?: Uint8Array): Written | undefined {
+  function write(
+    include: string[],
+    exclude: string[],
+    picture?: Uint8Array,
+  ): Written | undefined {
+    const cut = (one: Piece) => without(one, exclude);
+    const lorebook = book && { ...book, pieces: book.pieces.map(cut) };
     try {
-      return piece ? writeCharacter(piece, book, include, picture) : writeBook(book!, include);
+      return piece
+        ? writeCharacter(cut(piece), withBook ? lorebook : undefined, include, picture)
+        : writeBook(lorebook!, include);
     } catch (error) {
       if (error instanceof EngineError) return undefined;
       throw error;
     }
   }
-  const offered = $derived(doing === "export" ? write([]) : undefined);
-  const written = $derived(doing === "export" ? write(include) : undefined);
+  const offered = $derived(doing === "export" ? write([], []) : undefined);
+  const written = $derived(doing === "export" ? write(include, exclude) : undefined);
 
   const titles = $derived(
     new Map(
@@ -65,9 +79,8 @@
     ),
   );
 
-  function tick(section: string, on: boolean) {
-    include = on ? [...include, section] : include.filter((one) => one !== section);
-  }
+  const change = (list: string[], section: string, add: boolean) =>
+    add ? [...list, section] : list.filter((one) => one !== section);
 
   async function save() {
     busy = true;
@@ -75,7 +88,7 @@
     try {
       const withPicture = piece?.picture && format === "png";
       const picture = withPicture ? await asPng(await data.loadPicture(piece.picture!)) : undefined;
-      const file = write(include, picture);
+      const file = write(include, exclude, picture);
       if (!file) throw new Error();
       download(file);
       close();
@@ -127,12 +140,30 @@
         {#if piece.creator}<p class="note">Made by <Shown text={piece.creator} /></p>{/if}
       </div>
     </div>
+    {#if piece.voice?.called}
+      {@render section("Called", readerNames.everyone, piece.voice.called)}
+    {/if}
     {#each piece.sections as { id, title, reader, text } (id)}
       {@render section(title, readerNames[reader], text)}
     {/each}
     {#if piece.usage.words.any.length}
       {@render section("Comes in when one of these is said", "", piece.usage.words.any.join(", "))}
     {/if}
+    {#if piece.usage.words.also.length}
+      {@render section("Together with", "", piece.usage.words.also.join(", "))}
+    {/if}
+    {#each piece.plan?.starts ?? [] as start, at (at)}
+      {#if "reached" in start}
+        {@render section("Starts when this has happened", WATCHER, start.reached.point)}
+      {:else if "words" in start}
+        {@render section("Starts when one of these is said", "", [...start.words.any, ...start.words.also].join(", "))}
+      {/if}
+    {/each}
+    {#each piece.plan?.outcomes ?? [] as { id, point, fact, unnoticed } (id)}
+      {const reader = $derived(unnoticed ? readerNames.narrator : readerNames.everyone)}
+      {@render section("Can end like this", fact ? WATCHER : reader, point)}
+      {#if fact}{@render section("What is remembered then", reader, fact)}{/if}
+    {/each}
     {#if piece.voice?.examples}
       {@render section("Lines that show how they talk", readerNames.character, piece.voice.examples)}
     {/if}
@@ -156,21 +187,35 @@
       />
     {/if}
     <p>SillyTavern and other programs read this file. Whoever gets it can read all of it.</p>
+    {#if piece && book}
+      <Switch
+        look="box"
+        label="Put in their lorebook: {book.book.name}"
+        hint={book.pieces.length === 1 ? "1 entry of lore" : `${book.pieces.length} entries of lore`}
+        bind:checked={withBook}
+      />
+    {/if}
     {#if offered?.leftOut.length}
       <h3>Left out, because no AI may read it</h3>
       {#each offered.leftOut as section (section)}
         <Switch
           look="box"
           label="Put in: {titles.get(section) ?? 'a note'}"
-          bind:checked={() => include.includes(section), (on) => tick(section, on)}
+          bind:checked={() => include.includes(section), (on) => (include = change(include, section, on))}
         />
       {/each}
     {/if}
-    {#if written?.onlyHere.length}
-      <h3>In the file, but only InnKeeper finds it</h3>
-      <ul>
-        {#each written.onlyHere as section (section)}<li>{titles.get(section) ?? "A section"}</li>{/each}
-      </ul>
+    {#if offered?.onlyHere.length}
+      <h3>Other programs do not show these, but anyone can read them in the file</h3>
+      {#each offered.onlyHere as section (section)}
+        <Switch
+          look="box"
+          label="Put in: {titles.get(section) ?? 'a section'}"
+          bind:checked={
+            () => !exclude.includes(section), (on) => (exclude = change(exclude, section, !on))
+          }
+        />
+      {/each}
     {/if}
     {#if moreBooks}
       <Notice>They have more than one lorebook, and a file has room for one. Save the others by themselves.</Notice>

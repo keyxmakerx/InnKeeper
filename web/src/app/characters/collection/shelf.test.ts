@@ -71,6 +71,11 @@ test("it counts the stories that use something, and hears of changes", async () 
   expect(await shelf.uses(first.id)).toBe(1);
   expect(await shelf.uses(shelf.books[0]!.id)).toBe(1);
   expect(await shelf.uses(crypto.randomUUID())).toBe(0);
+  // A lorebook that comes along with a character.
+  const book = crypto.randomUUID();
+  const voice = { ...first.voice!, books: [book] };
+  await data.save({ id: first.id, collection: "character", content: { ...first, voice } });
+  await vi.waitFor(async () => expect(await shelf.uses(book)).toBe(1));
   await data.save({ id: first.id, collection: "character", content: { ...first, name: "Aaron" } });
   await vi.waitFor(() => expect(shelf.characters[0]!.name).toBe("Aaron"));
   shelf.close();
