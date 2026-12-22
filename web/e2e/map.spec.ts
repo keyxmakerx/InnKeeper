@@ -197,7 +197,7 @@ test("a brush lays a wood that one Undo takes away, and one tree of it can be ch
   await saved(page);
   await page.reload();
   await expect(mark(page, "New place")).toBeVisible();
-  expect(await things.count()).toBeGreaterThan(laid / 2);
+  await expect.poll(() => things.count()).toBeGreaterThan(laid / 2);
 });
 
 test("two places are joined in the list", async ({ page }) => {
