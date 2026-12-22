@@ -14,7 +14,7 @@
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
   import PictureSetup from "../../app/ai/PictureSetup.svelte";
-  import { decidesPictures } from "../../app/ai/service";
+  import { decidesPictures, purposesAt } from "../../app/ai/service";
   import Rows from "../Rows.svelte";
   import { type Found, PURPOSES, TROUBLE } from "./kinds";
 
@@ -35,7 +35,9 @@
   // svelte-ignore state_referenced_locally
   const before = model?.settings;
   // svelte-ignore state_referenced_locally
-  const purposes = PURPOSES[service.settings.kind];
+  const uses = purposesAt(service.settings.kind, service.settings.base_url);
+  // svelte-ignore state_referenced_locally
+  const purposes = PURPOSES[service.settings.kind].filter(({ value }) => uses.includes(value));
   const decides = $derived(
     decidesPictures(service.settings.kind, service.settings.base_url),
   );
@@ -55,7 +57,11 @@
   let enabled = $state(before?.enabled ?? true);
 
   const asking = new Sending();
-  const sending = new Sending({ conflict: "This service already has that model here." });
+  const sending = new Sending({
+    conflict: "This service already has that model here.",
+    bad_request:
+      "The server cannot use this. A NanoGPT or OpenRouter model whose name contains :memory or :online keeps the text or passes it on, and so does any Lebrel model whose name does not begin with lebrel/. They cannot be offered.",
+  });
   const matching = $derived.by(() => {
     const words = search.trim().toLowerCase().split(/\s+/);
     const taken = new Set(service.models.map(({ settings }) => settings.model));

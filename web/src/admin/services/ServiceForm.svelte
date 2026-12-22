@@ -34,7 +34,7 @@
   const chosen = $derived(PRESETS.find(({ value }) => value === preset) ?? PRESETS[0]);
   const sending = new Sending({
     bad_request:
-      "The server cannot use this. The address must start with https://, or with http:// if it is in your own network. After a new address the key must be entered again.",
+      "The server cannot use this. The address must start with https://, or with http:// if it is in your own network. After a new address the key must be entered again. OpenRouter, RedPill and NanoGPT work only in the OpenAI format, because InnKeeper cannot ask them to keep nothing in another one.",
   });
 
   function fill() {

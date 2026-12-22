@@ -18,6 +18,7 @@ mod macros;
 pub mod memory;
 mod model;
 mod picture;
+mod players;
 mod png;
 mod prompt;
 mod random;
@@ -36,7 +37,7 @@ pub use card::{Card, DepthNote, ImportedCard, NoteRole, SourceFormat};
 pub use chat::{ImportedChat, ImportedMessage, ImportedSpeaker};
 pub use error::ImportError;
 pub use inn_protocol::{TurnOrder, Turns, Wordiness};
-pub use lore::{ActiveEntry, LorePiece, LoreScan, LoreSource, Place, PlacedText, activate};
+pub use lore::{ActiveEntry, LorePiece, LoreScan, LoreSource, Place, PlacedText, Spot, activate};
 pub use lorebook::{Entry, Lorebook};
 pub use macros::Macros;
 pub use model::{
@@ -47,7 +48,7 @@ pub use picture::{
     picture_of_the_moment, picture_of_the_place, read_description,
 };
 pub use prompt::{
-    Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,
+    ADULTS, Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,
 };
 pub use reply::{ReplyEnd, ReplyReader};
 pub use roleplay::{

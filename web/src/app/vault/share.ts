@@ -169,7 +169,7 @@ function paddedLength(content: number): number {
   return length;
 }
 
-function pad(content: Uint8Array): Bytes {
+export function pad(content: Uint8Array): Bytes {
   const length = paddedLength(content.length);
   if (length > LARGEST) throw new VaultError("too_large");
   const padded = new Uint8Array(length);
@@ -178,7 +178,7 @@ function pad(content: Uint8Array): Bytes {
   return padded;
 }
 
-function unpad(padded: Bytes): Bytes {
+export function unpad(padded: Bytes): Bytes {
   const length = new DataView(padded.buffer).getUint32(0);
   if (paddedLength(length) !== padded.length) throw new VaultError("damaged");
   if (padded.subarray(4 + length).some((byte) => byte !== 0)) throw new VaultError("damaged");

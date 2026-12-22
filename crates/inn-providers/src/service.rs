@@ -1,6 +1,7 @@
 use base64::{Engine, prelude::BASE64_STANDARD};
-use inn_protocol::{Private, ProviderKind};
+use inn_protocol::{ModelPurpose, Private, ProviderKind};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 /// Where to send a request, and as whom. An address, a key and even a model
 /// name say something about their owner, so none of them print.
@@ -14,8 +15,8 @@ pub struct Service {
     pub key: Option<Private<String>>,
     pub model: Private<String>,
     /// Use only endpoints that promise to keep nothing, where the service
-    /// offers that choice (OpenRouter). It makes some models unavailable. The
-    /// relay always sets it.
+    /// offers that choice (OpenRouter, RedPill, NanoGPT, Lebrel). It makes some models
+    /// unavailable. The relay always sets it.
     pub no_retention: bool,
 }
 
@@ -83,6 +84,71 @@ impl Service {
             .collect()
     }
 
+    /// Whether its language is one that may be used there. The services that pass
+    /// text on read [`Service::routing`] in the OpenAI format only, so in another one
+    /// the wish would go unheard. Hemmingway describes no other format.
+    pub fn listens(&self) -> bool {
+        let one_format = [
+            "openrouter.ai",
+            "redpill.ai",
+            "nano-gpt.com",
+            "hemmingway.io",
+        ];
+        self.kind == ProviderKind::OpenaiCompatible
+            || !one_format.into_iter().any(|host| self.is_at(host))
+    }
+
+    /// Whether anything of this kind may be sent to the model. Every request with
+    /// a user's text is built only if so.
+    pub fn takes(&self, purpose: ModelPurpose) -> bool {
+        self.model_takes(self.model.expose(), purpose)
+    }
+
+    pub(crate) fn model_takes(&self, model: &str, purpose: ModelPurpose) -> bool {
+        if !self.kind.serves(purpose) || !self.listens() {
+            return false;
+        }
+        // NanoGPT says that its promises do not hold for pictures. The others do not
+        // say that they do.
+        let no_pictures = ["redpill.ai", "nano-gpt.com", "lebrel.ai", "hemmingway.io"];
+        if purpose == ModelPurpose::Pictures && no_pictures.into_iter().any(|host| self.is_at(host))
+        {
+            return false;
+        }
+        // Lebrel runs only these itself. Others go to companies that may store text,
+        // and no request can ask them not to.
+        if self.no_retention && self.is_at("lebrel.ai") {
+            return model.starts_with("lebrel/");
+        }
+        // These endings store the conversation, or send it to a search company.
+        let model = model.to_ascii_lowercase();
+        let shares = model.contains(":memory") || model.contains(":online");
+        let heeded = self.is_at("nano-gpt.com") || self.is_at("openrouter.ai");
+        !(self.no_retention && shares && heeded)
+    }
+
+    /// What a chat says about who may answer it, for the services that pass
+    /// text on to others. A service that has nobody who fits refuses, and nothing
+    /// may ask it again without this.
+    pub(crate) fn routing(&self) -> Option<Value> {
+        let keep_nothing = self.no_retention;
+        if self.is_at("openrouter.ai") {
+            keep_nothing.then(|| json!({ "zdr": true, "data_collection": "deny" }))
+        } else if self.is_at("redpill.ai") {
+            // Its protected hardware says nothing about what is kept, so it takes both.
+            Some(if keep_nothing {
+                json!({ "aci_verified": true, "zdr": true })
+            } else {
+                json!({ "aci_verified": true })
+            })
+        } else if self.is_at("nano-gpt.com") {
+            // Naming companies, or `data_collection` alone, would cost extra or fail.
+            keep_nothing.then(|| json!({ "zdr": true }))
+        } else {
+            None
+        }
+    }
+
     /// Whether the address is this host or a name below it.
     pub(crate) fn is_at(&self, host: &str) -> bool {
         let url = self.base_url.expose().trim().to_ascii_lowercase();
@@ -133,6 +199,67 @@ mod tests {
         ] {
             assert!(!at(no), "{no}");
         }
+    }
+
+    #[test]
+    fn nothing_goes_where_the_wish_to_keep_nothing_is_not_heard() {
+        use ModelPurpose::{Chat, Decisions, Pictures};
+        use ProviderKind::{Anthropic, Automatic1111, Comfyui, Gemini, OpenaiCompatible};
+        for url in [
+            "https://openrouter.ai/api",
+            "https://api.redpill.ai",
+            "https://api.nano-gpt.com/api",
+            "https://wise.hemmingway.io",
+        ] {
+            for kind in [Anthropic, Gemini, Automatic1111, Comfyui] {
+                for no_retention in [true, false] {
+                    let mut service = service(kind, url, "m");
+                    service.no_retention = no_retention;
+                    assert!(!service.listens(), "{url} {kind:?}");
+                    for purpose in [Chat, Pictures, Decisions] {
+                        assert!(!service.takes(purpose), "{url} {kind:?} {purpose:?}");
+                    }
+                }
+            }
+            let service = service(OpenaiCompatible, url, "m");
+            assert!(service.takes(Chat) && service.takes(Decisions), "{url}");
+            assert_eq!(service.takes(Pictures), url.contains("openrouter"), "{url}");
+        }
+        let claude = service(Anthropic, "https://api.anthropic.com", "m");
+        assert!(claude.takes(Chat) && !claude.takes(Pictures));
+    }
+
+    #[test]
+    fn models_that_share_the_text_need_the_switch_off() {
+        let takes = |url: &str, model: &str, no_retention| {
+            let mut service = service(ProviderKind::OpenaiCompatible, url, model);
+            service.no_retention = no_retention;
+            service.takes(ModelPurpose::Chat)
+        };
+        let nano = "https://api.nano-gpt.com/api/v1";
+        for model in [
+            "a/b:memory",
+            "a/b:Memory-7",
+            "a/b:online",
+            "a/b:online:memory",
+        ] {
+            assert!(!takes(nano, model, true), "{model}");
+            assert!(takes(nano, model, false), "{model}");
+        }
+        assert!(takes(nano, "a/memory:thinking", true));
+        let router = "https://openrouter.ai/api/v1";
+        for model in ["a/b:online", "a/b:Online", "a/b:free:online"] {
+            assert!(!takes(router, model, true), "{model}");
+            assert!(takes(router, model, false), "{model}");
+        }
+        assert!(takes(router, "a/b:free", true));
+        let lebrel = "https://attested.lebrel.ai/v1";
+        assert!(takes(lebrel, "lebrel/a", true));
+        for model in ["a/b", "a/lebrel/b", " lebrel/a", "lebrel", ""] {
+            assert!(!takes(lebrel, model, true), "{model}");
+            assert!(takes(lebrel, model, false), "{model}");
+        }
+        assert!(takes("https://llm.example/v1", "a/b:memory", true));
     }
 
     #[test]

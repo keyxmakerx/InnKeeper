@@ -295,7 +295,8 @@ with numbers.
 - The admin enters each address by exact host and port. A private address is
   fine there, because users can never supply one. Redirects are not followed.
 - No user id or email is sent to a service. Privacy switches are always on where
-  they exist, such as `store: false` and OpenRouter's `provider.zdr`.
+  they exist, such as `store: false` and the `provider.zdr` of OpenRouter,
+  RedPill and NanoGPT. Where one could not be heard, nothing is sent.
 - Streamed text is grouped into pieces of about 100 ms, which hides some of what
   the timing of an encrypted stream reveals.
 - Error text from a service can quote the prompt, so it goes to the user's
@@ -305,9 +306,10 @@ with numbers.
 
 **The user's own services.** The browser decrypts the address and key and calls
 the service itself. The content policy lists the services known to accept this:
-Anthropic, OpenAI, Google, OpenRouter, xAI, and any port on `localhost`. The
-admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. Each also counts for a
-socket, which ComfyUI needs. There is no relay for
+Anthropic, OpenAI, Google, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli
+AI, Infermatic, Lebrel, Hemmingway, and any port on `localhost`. The admin can add addresses with
+`INNKEEPER_EXTRA_AI_ORIGINS`. Each of those also counts for a socket, which
+ComfyUI needs. There is no relay for
 other services in version one, so users cannot make the server contact anything.
 
 Only the Google and Anthropic preflights were checked first hand, and

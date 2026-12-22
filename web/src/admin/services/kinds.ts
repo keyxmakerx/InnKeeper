@@ -38,6 +38,42 @@ export const PRESETS = [
       "InnKeeper asks it to use only companies that keep nothing. Your OpenRouter privacy settings decide too: turn off “Safety Retention” there.",
   },
   {
+    value: "redpill",
+    label: "RedPill",
+    name: "RedPill",
+    kind: "openai_compatible",
+    base_url: "https://api.redpill.ai/v1",
+    about:
+      "RedPill says it stores no text and that its models run in protected hardware. InnKeeper asks for that, and for companies that keep nothing, with every message. It does not check RedPill's proof. RedPill's terms also let it use content to improve its service. The monthly plans are for personal accounts.",
+  },
+  {
+    value: "nanogpt",
+    label: "NanoGPT",
+    name: "NanoGPT",
+    kind: "openai_compatible",
+    base_url: "https://api.nano-gpt.com/api/v1",
+    about:
+      "NanoGPT says it stores no text unless you turn that on there, except that an error message may quote some of it for a short time. It passes the text on to other companies. InnKeeper asks it to use only those that say they keep nothing, which NanoGPT cannot check. Its monthly plan is for personal use.",
+  },
+  {
+    value: "arliai",
+    label: "Arli AI",
+    name: "Arli AI",
+    kind: "openai_compatible",
+    base_url: "https://api.arliai.com/v1",
+    about:
+      "Arli AI says it does not log or store what people write. Its smaller plans answer one person at a time.",
+  },
+  {
+    value: "lebrel",
+    label: "Lebrel",
+    name: "Lebrel",
+    kind: "openai_compatible",
+    base_url: "https://attested.lebrel.ai/v1",
+    about:
+      "Lebrel says it runs its own models in protected hardware and does not store what people write. InnKeeper does not check its proof. Only those models, with names that begin with “lebrel/”, can be offered: the others belong to companies that may store the text.",
+  },
+  {
     value: "anthropic",
     label: "Anthropic (Claude)",
     name: "Anthropic",

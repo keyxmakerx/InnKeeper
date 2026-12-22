@@ -53,6 +53,59 @@ test("an own service is kept, and our server never gets its key or address", asy
   expect(ours.join()).not.toMatch(/walrus|127\.0\.0\.1:9/);
 });
 
+test("a service with a monthly price says what it promises, and is asked to keep nothing", async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  await page.route("https://api.redpill.ai/**", async (route) => {
+    asked.push(route.request().url());
+    const data = [{ id: "a/tale", name: "Tale", output_modalities: ["text"] }];
+    await route.fulfill({ json: { data }, headers: { "access-control-allow-origin": "*" } });
+  });
+  await join(page);
+  await open(page);
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("RedPill");
+  await expect(page.getByText("RedPill says it stores no text")).toBeVisible();
+  await expect(page.getByLabel("Only use companies that do not keep the text")).toBeChecked();
+  // In another language it would not hear the wish, so it cannot be saved.
+  const service = page.getByLabel("Service", { exact: true });
+  await service.selectOption("Another address");
+  await page.getByLabel("Speaks the language of").selectOption("Anthropic");
+  await page.getByLabel("Address").fill("https://api.redpill.ai");
+  await button(page, "Connect").click();
+  await expect(page.getByText("only in the language of OpenAI")).toBeVisible();
+  await expect(button(page, "Save anyway")).toHaveCount(0);
+  // Turning the switch off for one service does not carry over to the next.
+  const keeps = page.getByLabel("Only use companies that do not keep the text");
+  await service.selectOption("NanoGPT");
+  await keeps.uncheck();
+  await service.selectOption("RedPill");
+  await expect(keeps).toBeChecked();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByRole("checkbox", { name: "Tale" })).toBeVisible();
+  expect(asked).toEqual(["https://api.redpill.ai/v1/models?tee=true&zdr=true"]);
+});
+
+test("Lebrel shows the models it runs itself, and others only when asked", async ({ page }) => {
+  await page.route("https://attested.lebrel.ai/**", async (route) => {
+    // It lets no web page send a key with this question.
+    expect(route.request().headers()["authorization"]).toBeUndefined();
+    const data = [{ id: "lebrel/tale" }, { id: "other/tale" }];
+    await route.fulfill({ json: { data }, headers: { "access-control-allow-origin": "*" } });
+  });
+  await join(page);
+  await open(page);
+  await button(page, "Add a service").click();
+  await page.getByLabel("Service", { exact: true }).selectOption("Lebrel");
+  await expect(page.getByText("which may store the text")).toBeVisible();
+  await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
+  await button(page, "Connect").click();
+  await expect(page.getByRole("checkbox", { name: "lebrel/tale" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "other/tale" })).toHaveCount(0);
+});
+
 test("locking in another tab takes services and a half-typed key away", async ({ page, context }) => {
   await join(page);
   await open(page);

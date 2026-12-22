@@ -1514,6 +1514,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "inn-protocol",
+ "p256",
  "serde_json",
  "sha2",
  "uuid",
@@ -1575,6 +1576,7 @@ dependencies = [
  "uuid",
  "webauthn-rs",
  "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]

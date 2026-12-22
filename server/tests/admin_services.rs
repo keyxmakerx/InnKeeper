@@ -152,6 +152,63 @@ async fn what_cannot_work_is_refused() {
 }
 
 #[tokio::test]
+async fn nothing_is_offered_that_cannot_be_asked_to_keep_nothing() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    let nano = "https://api.nano-gpt.com/api/v1";
+    for address in ["https://openrouter.ai/api", "https://api.redpill.ai", nano] {
+        for kind in ["anthropic", "gemini"] {
+            let mut settings = settings(address);
+            settings["kind"] = kind.into();
+            let body = json!({ "settings": settings, "key": KEY });
+            assert_eq!(desk.post(SERVICES, body).await.0, 400, "{address} {kind}");
+        }
+    }
+    let id = add(&mut desk, nano).await;
+    let mut other = settings(nano);
+    other["kind"] = "anthropic".into();
+    let set = json!({ "type": "set", "key": KEY });
+    let body = json!({ "id": id, "settings": other, "key": set });
+    assert_eq!(desk.post(CHANGE, body).await.0, 400);
+
+    let mut pictures = model("a/b");
+    pictures["purpose"] = "pictures".into();
+    let refused = [pictures, model("a/b:memory"), model("a/b:online")];
+    for settings in &refused {
+        let body = json!({ "service": id, "settings": settings });
+        assert_eq!(desk.post(MODELS, body).await.0, 400, "{settings}");
+    }
+    let body = json!({ "service": id, "settings": model("a/b") });
+    let (status, added) = desk.post(MODELS, body).await;
+    assert_eq!(status, 200);
+    for settings in &refused {
+        let body = json!({ "id": added["id"], "settings": settings });
+        assert_eq!(desk.post(CHANGE_MODEL, body).await.0, 400, "{settings}");
+    }
+
+    let router = add(&mut desk, "https://openrouter.ai/api/v1").await;
+    let body = json!({ "service": router, "settings": model("a/b:online") });
+    assert_eq!(desk.post(MODELS, body).await.0, 400);
+
+    // One from before this was checked is not shown to anyone.
+    let mut guest = Browser::new(&inn);
+    let token = innkeeper_server::auth::invites::create(&inn.db, "")
+        .await
+        .unwrap();
+    let body = sign_up_body(token.expose(), "wren@inn.example");
+    assert_eq!(guest.post("/api/auth/sign-up", body).await.0, 200);
+    let shown = guest.get("/api/relay/models").await.1;
+    assert_eq!(shown.as_array().unwrap().len(), 1);
+    sqlx::query("UPDATE services SET kind = 'anthropic'")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let shown = guest.get("/api/relay/models").await.1;
+    assert_eq!(shown, json!([]));
+}
+
+#[tokio::test]
 async fn changing_a_service_takes_a_fresh_proof() {
     let inn = inn(true).await;
     let mut desk = Browser::admin(&inn);

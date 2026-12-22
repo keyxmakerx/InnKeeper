@@ -28,6 +28,10 @@ export type Problem =
   | "bad_picture"
   /** ComfyUI needs one before it can make anything. Nothing was sent. */
   | "needs_workflow"
+  /** This service could not be asked to keep nothing, so nothing was sent. */
+  | "keeps_text"
+  /** The same, whatever its model. Its address works only in the OpenAI format. */
+  | "wrong_language"
   /** The address is not one. */
   | "bad_address";
 
@@ -78,6 +82,10 @@ const WORDS: Record<Problem, string> = {
     "This is the address of InnKeeper itself. If your AI program uses the same one, give the program another port.",
   bad_picture: "The AI service sent no picture that can be shown. Try again.",
   needs_workflow: "ComfyUI needs a workflow first. Paste one where you set up this service.",
+  keeps_text:
+    "This service may keep or pass on what this model is sent, so InnKeeper sent nothing. Pick another model.",
+  wrong_language:
+    "InnKeeper uses this service only in the language of OpenAI. Pick that one.",
   bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
 };
 

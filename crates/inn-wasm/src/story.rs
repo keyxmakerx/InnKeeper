@@ -3,7 +3,7 @@
 use inn_engine::{Card, Lorebook, story};
 use inn_protocol::{
     Book, BuiltInKind, Kind, KindRef, Piece, PublicStory, Reader, SavedMessage, SavedRoleplay,
-    Scene, Share, text,
+    Scene, Section, Share, text,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -21,6 +21,12 @@ pub fn open_piece(saved: &str) -> Answer {
 #[wasm_bindgen(js_name = openBook)]
 pub fn open_book(saved: &str) -> Answer {
     write(&read::<Book>(saved)?)
+}
+
+/// A scene with only an id and a name is a new one.
+#[wasm_bindgen(js_name = openScene)]
+pub fn open_scene(saved: &str) -> Answer {
+    write(&read::<Scene>(saved)?)
 }
 
 #[wasm_bindgen(js_name = openKind)]
@@ -118,6 +124,12 @@ pub fn shows_everything(value: &str) -> bool {
 #[wasm_bindgen(js_name = checkBook)]
 pub fn check_book(book: &str) -> Result<(), String> {
     read::<Book>(book)?.check().map_err(failed)
+}
+
+/// Whether a scene may be saved.
+#[wasm_bindgen(js_name = checkScene)]
+pub fn check_scene(scene: &str) -> Result<(), String> {
+    read::<Scene>(scene)?.check().map_err(failed)
 }
 
 /// Whether a character, a piece of lore or a persona may be saved.
@@ -253,6 +265,15 @@ fn with_ids<T: Serialize>(
         return Err("\"bad_input\"".to_owned());
     }
     write(&made)
+}
+
+/// The sections with a new text in one of them. `edit` is a `SectionEdit`.
+/// Check what holds the sections before it is saved.
+#[wasm_bindgen(js_name = editSection)]
+pub fn edit_section(sections: &str, edit: &str) -> Answer {
+    let mut sections: Vec<Section> = read(sections)?;
+    story::edit_section(&mut sections, &read(edit)?).map_err(failed)?;
+    write(&sections)
 }
 
 /// `about` is an `AboutSection`.

@@ -63,12 +63,14 @@
 {/snippet}
 {#snippet care(line: LedgerLine)}
   {#if !("pieces" in line) && line.secret !== "always"}{@render secrecy({ secret: line.secret }, (secret) => onchange({ ...line, secret }))}{/if}
-  <Switch
-    label="Lock"
-    hint="The AI leaves this line as it is."
-    checked={line.locked ?? false}
-    onchange={(event) => onchange({ ...line, locked: event.currentTarget.checked })}
-  />
+  {#if !begins}
+    <Switch
+      label="Lock"
+      hint="The AI leaves this line as it is."
+      checked={line.locked ?? false}
+      onchange={(event) => onchange({ ...line, locked: event.currentTarget.checked })}
+    />
+  {/if}
   {#if !line.fixed}
     <div><Button small icon="remove" onclick={() => onremove(line)}>Remove {line.name.toLowerCase()}</Button></div>
   {/if}
@@ -107,9 +109,11 @@
           {/if}
         {/snippet}
         {#if "text" in line}
+          <!-- By itself, so that what is being typed stays when only something else changes. -->
+          {const saved = $derived(line.text)}
           <TextField
             label={line.name}
-            value={line.text}
+            value={saved}
             maxlength={longestValue}
             onchange={(event) => onchange({ ...line, text: cleanWords(event.currentTarget.value, longestValue), fresh: undefined, was: undefined })}
           />

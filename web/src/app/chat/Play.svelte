@@ -26,6 +26,8 @@
   import { orderNames } from "../../ui/TurnOrder.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
+  import { NAME } from "../assistant/name";
+  import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
@@ -488,6 +490,8 @@
     ontalk={playing.stretch ? undefined : talk}
     talk={counted}
     onpause={() => playing.hold()}
+    helper={NAME}
+    onhelper={() => (opener.open = true)}
     mine={{ next: playing.mine, onclick: () => (playing.mine = true) }}
     narrator={hasNarrator && saved?.narrator.style !== "voices_everyone"
       ? { name: "narrator", next: called === "narrator", onclick: () => call("narrator") }
