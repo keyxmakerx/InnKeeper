@@ -2,7 +2,10 @@ import { expect, type Page, test } from "@playwright/test";
 import { button, heading, join, leave, password, PASSWORD } from "./account/people";
 
 // The page for own AI services in the real app. What the page itself does is in
-// ai.spec.ts.
+// ai.spec.ts. The moving pictures behind the sign-in page cost a computer
+// without a graphics card half a second for each step.
+test.use({ contextOptions: { reducedMotion: "reduce" } });
+
 const open = (page: Page) =>
   page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AI services" }).click();
 
