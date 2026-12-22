@@ -49,9 +49,14 @@
 
   {#if Stories}<Stories {...inside} />{/if}
 
-  {#if screens.write}
-    <div>
-      <Button icon="edit" onclick={() => (writing = true)}>Write a story of your own</Button>
+  {#if screens.write || screens.bring}
+    <div class="more">
+      {#if screens.write}
+        <Button icon="edit" onclick={() => (writing = true)}>Write a story of your own</Button>
+      {/if}
+      {#if screens.bring}
+        <Button icon="scroll" href={address.bring}>Bring in a chat from SillyTavern</Button>
+      {/if}
     </div>
   {/if}
 
@@ -88,6 +93,11 @@
   }
   section {
     display: grid;
+    gap: 10px;
+  }
+  .more {
+    display: flex;
+    flex-wrap: wrap;
     gap: 10px;
   }
   p {

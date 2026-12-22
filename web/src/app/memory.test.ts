@@ -16,7 +16,7 @@ const pieces = [
   { id: "mara", name: "Mara" },
   { id: "ilse", name: "Ilse" },
 ];
-const settings = { on: true, every: 10, leave: 0 };
+const settings = { on: true, every: 10, leave: 0, begin: 0 };
 const chat: MemoryMessage[] = Array.from({ length: 10 }, (_, n) => ({
   id: `a${n}`,
   speaker: "mara",

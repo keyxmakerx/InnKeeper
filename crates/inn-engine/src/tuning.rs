@@ -53,15 +53,20 @@ pub fn settings_for(
     };
 
     let set = look.number(SettingKey::ContextTokens, |s| s.context_tokens);
-    let context = match (set, context) {
-        (Some(set), Some(context)) => set.min(context) as usize,
-        (Some(only), None) | (None, Some(only)) => only as usize,
-        (None, None) => UNKNOWN_CONTEXT,
+    let reads = context.map(|context| context as usize);
+    let mut room = match set.map(|set| set as usize) {
+        Some(set) => Room::of(reads.map_or(set, |reads| set.min(reads))),
+        None => Room::for_model(reads.unwrap_or(UNKNOWN_CONTEXT)),
     };
-    let mut room = Room::for_model(context);
     if let Some(most) = look.number(SettingKey::MaxTokens, |s| s.max_tokens) {
+        let most = most as usize;
+        if set.is_none() {
+            // The user's number holds, so a long reply gets more than the usual.
+            let reads = reads.unwrap_or(UNKNOWN_CONTEXT);
+            room.context = room.context.max(most.saturating_mul(2).min(reads));
+        }
         // Something must be left to read.
-        room.reply = (most as usize).min(context / 2);
+        room.reply = most.min(room.context / 2);
     }
     let params = ChatParams {
         max_tokens: Some(u32::try_from(room.reply).unwrap_or(u32::MAX)),
@@ -221,7 +226,11 @@ mod tests {
             (settings.room.context, settings.room.reply)
         };
         assert_eq!(room(None, None, None), (8_192, 1_500));
-        assert_eq!(room(None, None, Some(100_000)), (100_000, 1_500));
+        assert_eq!(room(None, None, Some(100_000)), (16_000, 1_500));
+        assert_eq!(room(None, None, Some(12_000)), (12_000, 1_500));
+        assert_eq!(room(Some(60_000), None, Some(100_000)), (60_000, 1_500));
+        assert_eq!(room(None, Some(3_000), Some(100_000)), (16_000, 3_000));
+        assert_eq!(room(None, Some(20_000), Some(100_000)), (40_000, 20_000));
         assert_eq!(room(Some(20_000), None, Some(100_000)), (20_000, 1_500));
         assert_eq!(room(Some(200_000), None, Some(4_000)), (4_000, 1_000));
         assert_eq!(room(Some(20_000), Some(3_000), None), (20_000, 3_000));
