@@ -168,6 +168,42 @@ test("the small question about who is next is read back", () => {
   expect(engine.readWhoIsNext(question, "Two")).toBeNull();
 });
 
+test("lore of somebody off stage offers to bring them in", () => {
+  const [wren, ilse] = [1, 2].map((n) => `00000000-0000-0000-0000-00000000000${n}`) as [string, string];
+  const story = {
+    roleplay: openRoleplay(
+      JSON.stringify({
+        id: wren,
+        name: "",
+        personas: [{ id: wren, kind: "persona" }],
+        playing: wren,
+        cast: [{ piece: ilse }],
+        seed: 7,
+      }),
+    ),
+    branch: [
+      openMessage(
+        JSON.stringify({
+          id: wren,
+          after: null,
+          written: 0,
+          from: { persona: wren },
+          text: "The bell rings.",
+          hidden: false,
+          present: { known: [] },
+          out_of_character: null,
+        }),
+      ),
+    ],
+    characters: [],
+    books: [],
+    fits: [],
+    turn_seed: 1,
+  };
+  // Whom the user plays is missing, so there is no scene yet.
+  expect(engine.arrivalsIn(story)).toEqual([]);
+});
+
 test("the scene director chooses, nudges and marks", () => {
   const id = "00000000-0000-0000-0000-000000000001";
   const story = openRoleplay(

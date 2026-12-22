@@ -825,7 +825,8 @@ pub enum ArrivalReason {
     Lore,
 }
 
-/// Members off stage whom the last message calls for, those named first. Lore
+/// Members off stage whom the last message calls for, those named first. For a
+/// story of pieces, call [`crate::arrivals_in`], which knows their lore. Lore
 /// keys are often everyday words, so that reason suits an offer better than an
 /// automatic entrance.
 pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {

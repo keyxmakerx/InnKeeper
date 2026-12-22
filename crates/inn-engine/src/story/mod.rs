@@ -4,6 +4,7 @@
 //! has no source of randomness.
 
 mod about;
+mod arrive;
 mod book;
 mod card;
 mod copy;
@@ -19,6 +20,7 @@ mod reading;
 mod scene;
 
 pub(crate) use about::REST as MOST_MORE;
+pub use arrive::arrivals_in;
 pub use book::{
     ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
 };

@@ -130,6 +130,13 @@ impl Words {
     }
 }
 
+/// Whether these words appear in this one message.
+pub(crate) fn calls(words: &Triggers, macros: &Macros, line: &str, work: &Work) -> bool {
+    let words = Words::new(words, macros, work);
+    let recent = Recent::new(&[line.to_owned()], words.depth);
+    words.appear(&recent, work)
+}
+
 /// The pieces to include, in prompt order. One brings in those it links to, but
 /// they bring in no others.
 /// Also gives all of them as parts, used or not.

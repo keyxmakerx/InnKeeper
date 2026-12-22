@@ -200,7 +200,15 @@ export const askTheDirector = (
 export const readTheDirector = (question: DirectorQuestion, answers: (number[] | null)[]) =>
   answer<Direction>(() => core.readTheDirector(json(question), json(answers)));
 
-/** Members off stage whom the last message calls for. */
+/**
+ * Members off stage whom the last message calls for, by name or because it came
+ * to their lore. Offer to bring in those of the second kind, and do not bring them
+ * in by themselves. Only for the user's screen.
+ */
+export const arrivalsIn = (story: Story) =>
+  answer<Arrival[]>(() => core.arrivalsIn(json(story)));
+
+/** The same for a scene of cards. */
 export const arrivals = (scene: Roleplay) => answer<Arrival[]>(() => core.arrivals(json(scene)));
 
 export const chooseModel = (settings: ModelSettings, available: ModelRef[]) =>

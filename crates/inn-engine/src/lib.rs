@@ -53,7 +53,9 @@ pub use roleplay::{
     Aim, Line, Member, MessageReader, NewLength, OutOfCharacter, Passage, Persona, Presence,
     Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
 };
-pub use story::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
+pub use story::{
+    KeptBack, Story, StoryBook, WhyKept, arrivals_in, kept_back, models_for, scene_for,
+};
 pub use text::estimate_tokens;
 pub use tuning::{SettingFrom, TurnSettings, settings_for};
 pub use turns::{

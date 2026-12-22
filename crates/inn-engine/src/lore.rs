@@ -16,7 +16,7 @@ use crate::{Entry, Lorebook, Macros, NoteRole, lenient, private_debug};
 mod pieces;
 
 pub use pieces::{LorePiece, PlacedText};
-pub(crate) use pieces::{PieceScan, activate_pieces};
+pub(crate) use pieces::{PieceScan, activate_pieces, calls};
 
 const DEFAULT_SCAN_DEPTH: usize = 4;
 /// Rounds in which one entry's text can bring in another.
