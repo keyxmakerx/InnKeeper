@@ -290,6 +290,15 @@
   opacity: 1;
 }
 
+/* Where a picture will be, while there is none: a dark room with one lamp lit. */
+.unlit {
+  background:
+    radial-gradient(70% 62% at 50% 112%, #f1cd864d, #f1cd8600 72%),
+    radial-gradient(120% 90% at 50% 120%, #b3552a59, #b3552a00 70%),
+    linear-gradient(180deg, #230912, var(--wine));
+  color: var(--onwine);
+}
+
 /* For screen readers only. */
 .unseen {
   position: absolute;

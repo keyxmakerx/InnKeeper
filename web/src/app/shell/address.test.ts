@@ -10,6 +10,7 @@ test("every address leads to its own screen", () => {
   expect(screenAt(address.play(story))).toEqual({ name: "play", story });
   expect(screenAt(address.write(story))).toEqual({ name: "write", story });
   expect(screenAt(address.collection)).toEqual({ name: "collection" });
+  expect(screenAt(address.change(story))).toEqual({ name: "change", thing: story });
   expect(screenAt(address.share("story", story))).toEqual({ name: "share", what: "story", id: story });
   const at = (hash: string) => screenAt(hash);
   expect(at(address.library)).toEqual({ name: "library", page: { at: "browse" } });
@@ -39,6 +40,8 @@ test("anything else leads nowhere, names included", () => {
     `#/story/${story}/read`,
     `#/story/${story}/write/more`,
     `#x/story/${story}`,
+    "#/collection/marta/change",
+    `#/collection/${story}/change/more`,
     `#/share/${story}`,
     `#/share/message/${story}`,
     `#/share/story/${story}/more`,

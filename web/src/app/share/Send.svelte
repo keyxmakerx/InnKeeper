@@ -10,7 +10,8 @@
   import { grown } from "../../ui/library";
   import LinkTicket from "../../ui/LinkTicket.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import Portrait from "../../ui/Portrait.svelte";
+  import Panel from "../../ui/Panel.svelte";
+  import Parcel from "../../ui/Parcel.svelte";
   import Segments from "../../ui/Segments.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
@@ -90,15 +91,29 @@
   });
   const count = (many: number, one: string, more: string) => (many === 1 ? `1 ${one}` : `${many} ${more}`);
   const names = { story: "The story", character: "The character", lorebook: "The lorebook" };
-  const about = $derived.by(() => {
-    if (!all) return "";
-    if (!story) return all.name || "No name";
-    const lore = all.books.flatMap(({ book, pieces }) => (books.includes(book.id) ? pieces : []));
-    return [
-      count(all.cast.length, "character", "characters"),
-      count(lore.length, "entry of lore", "entries of lore"),
-      count(story.openings.length, "way to begin", "ways to begin"),
-    ].join(", ");
+  const kinds = { story: "A story", character: "A character", lorebook: "A lorebook" };
+  $effect(() => faces.want(story?.picture ?? null));
+  /** What the copy holds as things stand, and what stays behind. */
+  const lines = $derived.by(() => {
+    if (!all) return [];
+    const lore = (pieces: readonly unknown[]) => count(pieces.length, "entry of lore", "entries of lore");
+    const its: { text: string; on: boolean }[] = [];
+    if (story) its.push({ text: count(all.cast.length, "character", "characters"), on: true });
+    if (what === "lorebook") its.push({ text: lore(all.pieces), on: true });
+    for (const { book, pieces } of offered) {
+      its.push({ text: `${book.name || "A lorebook"}, ${lore(pieces)}`, on: books.includes(book.id) });
+    }
+    if (story) {
+      its.push({ text: count(story.openings.length, "way to begin", "ways to begin"), on: true });
+      if (all.messages.length) {
+        its.push({ text: count(all.messages.length, "message so far", "messages so far"), on: messages });
+      }
+      if (story.note?.text || story.instructions || story.closing) {
+        its.push({ text: "Your notes to the AI", on: notes });
+      }
+      if (me) its.push({ text: `The name you play, ${me}`, on: !withoutName });
+    }
+    return its;
   });
 
   async function read() {
@@ -297,187 +312,212 @@
     (books = on ? [...books, id] : books.filter((one) => one !== id));
 </script>
 
+{#snippet parcel(again = false)}
+  {#if all}
+    <aside class={["side", { again }]} aria-label="The copy as it stands">
+      <Parcel
+        kind={kinds[what]}
+        title={all.name || "No name"}
+        src={faces.get(story?.picture ?? null)}
+        cast={shown.map(({ name, picture, accent }) => ({
+          name: name || "No name",
+          src: faces.get(picture),
+          accent: accent ?? undefined,
+        }))}
+        {lines}
+        facts={["Opens once", "Ends after 7 days"]}
+      />
+    </aside>
+  {/if}
+{/snippet}
+
 <div class="page" bind:this={form}>
   <a class="back" href={back}>
     <Icon name="back" size={18} />{what === "story" ? all?.name || "The story" : "Your collection"}
   </a>
   {#if step === "choose"}
     <h1 tabindex="-1" bind:this={top}>Share with one person</h1>
-    <p>
+    <p class="lead">
       They get a copy of their own, and need an account on this server. Nothing is published, and
       what either of you changes later stays separate.
     </p>
     {#if all}
-      <section>
-        <h2>What goes along</h2>
-        <div class="always">
-          {#if shown.length}
-            <span class="faces">
-              {#each shown.slice(0, 4) as { id, name, picture, accent } (id)}
-                <Portrait {name} src={faces.get(picture)} accent={accent ?? undefined} size="small" />
-              {/each}
-            </span>
-          {/if}
-          <p><b>{names[what]}</b><br /><span class="mut">{about}</span></p>
-          <Icon name="done" />
-        </div>
-        <div class="ticks">
-          {#each offered as { book, pieces } (book.id)}
-            <Switch
-              label="The lorebook {book.name}"
-              hint={count(pieces.length, "entry of lore", "entries of lore")}
-              bind:checked={() => books.includes(book.id), (on) => change(book.id, on)}
-            />
-          {/each}
-          {#if all.messages.length}
-            <Switch
-              label="What happened so far"
-              hint="{count(all.messages.length, 'message', 'messages')}, as you see them now. Not the ones you hid, and nothing said out of character."
-              bind:checked={messages}
-            />
-          {/if}
-          {#if story && (story.note?.text || story.instructions || story.closing)}
-            <Switch
-              label="My notes to the AI"
-              hint="Your note for this story and your own instructions."
-              bind:checked={notes}
-            />
-          {/if}
-          {#if me}
-            <Switch
-              label="Without the name you play"
-              hint="“{me}” becomes the name of whoever reads it."
-              bind:checked={withoutName}
-            />
-          {/if}
-        </div>
-      </section>
-      <section>
-        <h2>Is anything in it sexual?</h2>
-        <p class="mut">They are told before they see any of it. Nobody else is.</p>
-        <div data-explicit>
-          <Segments
-            label="Is anything in it sexual?"
-            options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes" }]}
-            bind:value={sexual}
-          />
-        </div>
-        <p class="missing" role="status">{unanswered && !sexual ? "Please answer this one." : ""}</p>
-        {#if explicit}
-          <div class="ages">
-            {#if people.length}
-              <AgesField
-                label="Then everyone has to be 18 or over"
-                {people}
-                onchange={(id, age) => (ages[id] = age)}
-              />
-              <p class="mut">What you type is saved with them, so you are asked only once.</p>
+      <div class="two">
+        {@render parcel()}
+        <div class="main">
+          <Panel title="What goes along" icon="box">
+            {#if offered.length || all.messages.length || me || (story && (story.note?.text || story.instructions || story.closing))}
+              <div class="ticks">
+                {#each offered as { book, pieces } (book.id)}
+                  <Switch
+                    label="The lorebook {book.name}"
+                    hint={count(pieces.length, "entry of lore", "entries of lore")}
+                    bind:checked={() => books.includes(book.id), (on) => change(book.id, on)}
+                  />
+                {/each}
+                {#if all.messages.length}
+                  <Switch
+                    label="What happened so far"
+                    hint="{count(all.messages.length, 'message', 'messages')}, as you see them now. Not the ones you hid, and nothing said out of character."
+                    bind:checked={messages}
+                  />
+                {/if}
+                {#if story && (story.note?.text || story.instructions || story.closing)}
+                  <Switch
+                    label="My notes to the AI"
+                    hint="Your note for this story and your own instructions."
+                    bind:checked={notes}
+                  />
+                {/if}
+                {#if me}
+                  <Switch
+                    label="Without the name you play"
+                    hint="“{me}” becomes the name of whoever reads it."
+                    bind:checked={withoutName}
+                  />
+                {/if}
+              </div>
+            {:else}
+              <p class="mut">All of {names[what].toLowerCase()} goes along. There is nothing to leave out.</p>
             {/if}
-            {#if messages}
-              <Switch
-                look="box"
-                label="So is everyone who appears only in the messages"
-                bind:checked={adults}
+          </Panel>
+          <Panel
+            title="Is anything in it sexual?"
+            icon="eye"
+            line="They are told before they see any of it. Nobody else is."
+          >
+            <div data-explicit>
+              <Segments
+                label="Is anything in it sexual?"
+                options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes" }]}
+                bind:value={sexual}
               />
+            </div>
+            <p class="missing" role="status">{unanswered && !sexual ? "Please answer this one." : ""}</p>
+            {#if explicit}
+              <div class="ages">
+                {#if people.length}
+                  <AgesField
+                    label="Then everyone has to be 18 or over"
+                    {people}
+                    onchange={(id, age) => (ages[id] = age)}
+                  />
+                  <p class="mut">What you type is saved with them, so you are asked only once.</p>
+                {/if}
+                {#if messages}
+                  <Switch
+                    look="box"
+                    label="So is everyone who appears only in the messages"
+                    bind:checked={adults}
+                  />
+                {/if}
+              </div>
             {/if}
-          </div>
-        {/if}
-      </section>
-      <section class="end">
-        <Notice>
-          The link works once and ends after 7 days. The person who gets the copy can report it for
-          90 days. If they do, whoever runs this server can read this one copy, and see that
-          it came from you.
-        </Notice>
-        {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-        <div><Button look="main" {busy} onclick={lookOver}>See what they get</Button></div>
-      </section>
+          </Panel>
+          <Notice>
+            The link works once and ends after 7 days. The person who gets the copy can report it for
+            90 days. If they do, whoever runs this server can read this one copy, and see that
+            it came from you.
+          </Notice>
+          {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+          <div><Button look="main" {busy} onclick={lookOver}>See what they get</Button></div>
+        </div>
+      </div>
     {:else if problem}<Notice look="problem">{problem}</Notice>
     {:else}<p role="status">Putting it together…</p>{/if}
   {:else if step === "look" && packed && shared}
     <h1 tabindex="-1" bind:this={top}>This is what they get</h1>
-    <p>
+    <p class="lead">
       Read it over. Everything here goes into the copy, and nothing else does.
       {#if story}<code>{"{{user}}"}</code> becomes the name of whoever opens it.{/if}
     </p>
-    <section>
-      <h2>Before you make the link</h2>
-      {#if places.length}
-        <Notice look="warning" title="Your name may still be in it">
-          <p>
-            InnKeeper looks for the name and its parts, not for nicknames. Go back to change a text,
-            or share it as it is.
-          </p>
-          <ul class="dots">
-            {#each places as { where, text }}
-              <li><strong><Shown text={where} /></strong> <Shown {text} /></li>
-            {/each}
-          </ul>
-        </Notice>
-      {:else if story && messages && withoutName && !shared.my_names.length}
-        <Notice look="warning">
-          InnKeeper does not know a name of yours in this story, so it took none out.
-        </Notice>
-      {/if}
-      {#if leftOut.length}
-        <Notice title="These notes of yours stay behind, because no AI reads them">
-          <ul class="dots">{#each leftOut as one}<li><Shown text={one} /></li>{/each}</ul>
-        </Notice>
-      {/if}
-      {#if beginWith}
-        <Notice title="Stays with you">
-          What characters begin a new story with in the Ledger, and their outfits. The copy does not hold it.
-        </Notice>
-      {/if}
-      <Drafted {data} {unread} onread={packAgain} />
-      <p>Whoever uses the link first gets the copy, and can pass on what they got.</p>
-      {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-      <div class="row">
-        <Button look="main" icon="share" {busy} disabled={unread.length > 0} onclick={send}>
-          Make the link
-        </Button>
-        <Button disabled={busy} onclick={() => go("choose")}>Change something</Button>
+    <div class="two">
+      {@render parcel(true)}
+      <div class="main">
+        <Panel title="Before you make the link" icon="share">
+          {#if places.length}
+            <Notice look="warning" title="Your name may still be in it">
+              <p>
+                InnKeeper looks for the name and its parts, not for nicknames. Go back to change a text,
+                or share it as it is.
+              </p>
+              <ul class="dots">
+                {#each places as { where, text }}
+                  <li><strong><Shown text={where} /></strong> <Shown {text} /></li>
+                {/each}
+              </ul>
+            </Notice>
+          {:else if story && messages && withoutName && !shared.my_names.length}
+            <Notice look="warning">
+              InnKeeper does not know a name of yours in this story, so it took none out.
+            </Notice>
+          {/if}
+          {#if leftOut.length}
+            <Notice title="These notes of yours stay behind, because no AI reads them">
+              <ul class="dots">{#each leftOut as one}<li><Shown text={one} /></li>{/each}</ul>
+            </Notice>
+          {/if}
+          {#if beginWith}
+            <Notice title="Stays with you">
+              What characters begin a new story with in the Ledger, and their outfits. The copy does not hold it.
+            </Notice>
+          {/if}
+          <Drafted {data} {unread} onread={packAgain} />
+          <p>Whoever uses the link first gets the copy, and can pass on what they got.</p>
+          {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+          <div class="row">
+            <Button look="main" icon="share" {busy} disabled={unread.length > 0} onclick={send}>
+              Make the link
+            </Button>
+            <Button disabled={busy} onclick={() => go("choose")}>Change something</Button>
+          </div>
+        </Panel>
+        <Panel title="Everything in it" icon="list">
+          <Contents share={packed.share} src={(number) => pictures?.get(number)} />
+        </Panel>
       </div>
-    </section>
-    <section>
-      <h2>Everything in it</h2>
-      <Contents share={packed.share} src={(number) => pictures?.get(number)} />
-    </section>
+    </div>
   {:else if made}
     <h1 tabindex="-1" bind:this={top}>Pass this on</h1>
-    <LinkTicket
-      title={all?.name || names[what]}
-      src={cover === undefined ? undefined : pictures?.get(cover)}
-      link="{location.host}/#share={secret.slice(0, 4)}…{secret.slice(-4)}"
-      ends="Ends on {dayText(made.last_day)}"
-      {stopped}
-    >
-      <Button look="main" icon={copied ? "done" : "copy"} onclick={copy}>{copied ? "Copied" : "Copy link"}</Button>
-      <Button {busy} onclick={stop}>Stop it</Button>
-    </LinkTicket>
-    {#if byHand && !stopped}
-      <div bind:this={field}>
-        <TextField
-          label="The link"
-          hint="Your browser did not let InnKeeper copy it. Copy it from here."
-          readonly
-          value={link}
-          onfocus={(event) => event.currentTarget.select()}
-        />
-      </div>
-    {/if}
-    {#if problem}<Notice look="problem">{problem}</Notice>{/if}
-    {#if !stopped}
-      <p>
-        Copy it now, because InnKeeper does not show it again. Send it only to the person it is for,
-        in a way you trust. Whoever opens it first gets the copy. Nobody who runs this server can
-        read it, unless the person who gets it reports it.
-      </p>
-    {/if}
-    <section>
-      <h2>What you have shared</h2>
-      {#key stopped}<Made {data} {api} />{/key}
-    </section>
+    <div class="last">
+      <LinkTicket
+        title={all?.name || names[what]}
+        src={cover === undefined ? undefined : pictures?.get(cover)}
+        link="{location.host}/#share={secret.slice(0, 4)}…{secret.slice(-4)}"
+        ends="Ends on {dayText(made.last_day)}"
+        cast={shown.map(({ name, picture, accent }) => ({
+          name: name || "No name",
+          src: faces.get(picture),
+          accent: accent ?? undefined,
+        }))}
+        {stopped}
+      >
+        <Button look="main" icon={copied ? "done" : "copy"} onclick={copy}>{copied ? "Copied" : "Copy link"}</Button>
+        <Button {busy} onclick={stop}>Stop it</Button>
+      </LinkTicket>
+      {#if byHand && !stopped}
+        <div bind:this={field}>
+          <TextField
+            label="The link"
+            hint="Your browser did not let InnKeeper copy it. Copy it from here."
+            readonly
+            value={link}
+            onfocus={(event) => event.currentTarget.select()}
+          />
+        </div>
+      {/if}
+      {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+      {#if !stopped}
+        <p>
+          Copy it now, because InnKeeper does not show it again. Send it only to the person it is for,
+          in a way you trust. Whoever opens it first gets the copy. Nobody who runs this server can
+          read it, unless the person who gets it reports it.
+        </p>
+      {/if}
+      <Panel title="What you have shared" icon="list">
+        {#key stopped}<Made {data} {api} />{/key}
+      </Panel>
+    </div>
   {/if}
 </div>
 
@@ -487,11 +527,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     justify-items: start;
-    max-width: 680px;
-  }
-  .page > :global(.ticket),
-  .page > :global(.notice) {
-    width: 100%;
+    max-width: 1080px;
   }
   .back {
     display: inline-flex;
@@ -505,41 +541,44 @@
   h1:focus-visible {
     outline: 0;
   }
-  section {
+  .lead {
+    max-width: 62ch;
+  }
+  /* The choices, and beside them the copy as it stands. */
+  .two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+    gap: 28px;
+    align-items: start;
+    width: 100%;
+    margin-top: 12px;
+  }
+  .main,
+  .last {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: 16px;
+    justify-items: start;
     width: 100%;
-    padding-top: 22px;
   }
-  .always {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 12px 14px;
-    border-radius: var(--r);
-    background: var(--panel);
+  .main > :global(.notice),
+  .last > :global(.notice),
+  .last > :global(.ticket) {
+    width: 100%;
   }
-  .always p {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
+  .last {
+    max-width: 720px;
+    margin-top: 6px;
   }
-  .always > :global(svg) {
-    flex: none;
-    color: var(--ok);
-  }
-  .faces {
-    display: flex;
-    flex: none;
-  }
-  .faces > :global(* + *) {
-    margin-left: -12px;
+  .side {
+    position: sticky;
+    top: 0;
+    grid-column: 2;
+    grid-row: 1;
   }
   .ticks {
     display: grid;
-    gap: 16px;
-    padding: 8px 0;
+    gap: 8px;
   }
   .ages {
     display: grid;
@@ -552,6 +591,10 @@
   .missing {
     color: var(--bad);
     font-weight: 600;
+  }
+  /* It stays on the page, to be read aloud when it is filled. */
+  .missing:empty {
+    margin-top: -12px;
   }
   .row {
     display: flex;
@@ -569,9 +612,19 @@
   code {
     font-size: 0.95em;
   }
-  @media (max-width: 640px) {
-    .always {
-      align-items: flex-start;
+  @media (max-width: 1020px) {
+    .two {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 18px;
+    }
+    .side {
+      position: static;
+      grid-column: 1;
+      max-width: 440px;
+    }
+    /* Seen a moment ago, and the button comes first on a small screen. */
+    .again {
+      display: none;
     }
   }
 </style>

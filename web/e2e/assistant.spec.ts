@@ -1,13 +1,17 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { button, join, someone } from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 const HOME = "http://localhost:8094";
 test.use({ baseURL: HOME, contextOptions: { reducedMotion: "reduce" } });
 
-type Request = { model: string; messages: { role: string; content: string }[] };
+/** One pixel. */
+const DOT =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkkAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==";
+
+type Request = { model: string; prompt?: string; messages: { role: string; content: string }[] };
 
 /** A pretend AI service on this computer. */
 let server: Server;
@@ -33,6 +37,11 @@ test.beforeEach(async () => {
     await answer.after;
     if (answer.status !== 200) {
       response.writeHead(answer.status).end("{}");
+      return;
+    }
+    if (request.url!.endsWith("/images/generations")) {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ data: [{ b64_json: DOT }] }));
       return;
     }
     const event = (content: object) => response.write(`data: ${JSON.stringify(content)}\n\n`);
@@ -176,5 +185,148 @@ for (const [name, size] of Object.entries(sizes)) {
     await expect(dialog(page)).toBeVisible();
     await expectAccessible(page);
     await picture("which-ai");
+  });
+}
+
+test("a story, its narrator and a character each get an AI model", async ({ page }) => {
+  await open(page);
+  const speaks = page.getByLabel("Speaks through");
+  const its = page.getByLabel("AI model of this story");
+  const label = (field: Locator) => field.evaluate((one: HTMLSelectElement) => one.selectedOptions[0]!.label);
+  expect(await label(speaks)).toBe("Your usual one: Small One");
+  await speaks.selectOption({ label: "Large One, The Attic" });
+  await expect(page.getByText("The Attic has not read anything of this story yet.")).toBeVisible();
+  await expectAccessible(page);
+  await page.locator('[data-part="people"]').getByRole("button", { name: /^Undo/ }).click();
+  expect(await label(speaks)).toBe("Your usual one: Small One");
+
+  await its.selectOption({ label: "Large One, The Attic" });
+  await expect.poll(() => label(speaks)).toBe("As the story: Large One");
+  const narrator = page.getByLabel("The narrator writes with");
+  expect(await label(narrator)).toBe("As the story: Large One");
+  await narrator.selectOption({ label: "Small One, The Attic" });
+  // Leaving for this page saves first.
+  await button(page, "Share privately").click();
+  await expect(page.getByRole("heading", { name: "Share with one person" })).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => label(its)).toBe("Large One, The Attic");
+  await expect.poll(() => label(narrator)).toBe("Small One, The Attic");
+  // Picking a model sends nothing to it.
+  expect(asked).toHaveLength(0);
+
+  await page.getByRole("radio", { name: "The narrator plays everyone" }).check();
+  await marta(page).click();
+  await expect(page.getByText("so its AI writes for them too")).toBeVisible();
+});
+
+const sheet = (page: Page) => page.getByRole("dialog", { name: "A picture for Marta Quill" });
+
+test("a portrait is described, painted and kept, and the painter gets only what is shown", async ({ page }) => {
+  await open(page);
+  await button(page, "Choose a picture").click();
+  const told = sheet(page).getByRole("textbox", { name: "What The Attic is told" });
+  await expect(sheet(page)).toContainText("Always added: “Anyone shown is an adult and wears clothes.");
+  await button(page, "Allow and paint with The Attic").click();
+  await expect(sheet(page)).toContainText("Write what the picture shows first.");
+  await expectAccessible(page);
+
+  answer.text = "Description: A woman in a grey coat, lamp light from the left.";
+  await told.fill("My own words.");
+  await button(page, "Describe it for me").click();
+  await expect(dialog(page)).toContainText("only what everyone may read");
+  await dialog(page).getByRole("button", { name: "Let it read" }).click();
+  await expect(told).toHaveValue("A woman in a grey coat, lamp light from the left.");
+  expect(asked).toHaveLength(1);
+  // Marta's secret is hers, and the narrator's notes are the narrator's.
+  const secrets = await page.locator("[data-open] select").evaluateAll((all: HTMLSelectElement[]) =>
+    all.filter(({ value }) => ["character", "narrator", "nobody"].includes(value)).length);
+  expect(secrets).toBeGreaterThan(0);
+  await button(page, "Put my words back").click();
+  await expect(told).toHaveValue("My own words.");
+  await told.fill("A woman in a grey coat. Rain.");
+
+  await button(page, "Paint it with The Attic").click();
+  await expect(button(page, "Keep this one")).toBeVisible();
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toMatchObject({ model: "brush" });
+  expect(asked[1]!.prompt).toMatch(/^A woman in a grey coat\. Rain\.\s+Anyone shown is an adult and wears clothes\./);
+  expect(JSON.stringify(asked[1])).not.toContain("Marta");
+  // A press beside it must not lose what was made.
+  await page.mouse.click(4, 4);
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toBeVisible();
+  await button(page, "Another").click();
+  await expect(sheet(page).getByRole("button", { name: "Number 2" })).toHaveAttribute("aria-pressed", "true");
+  await expectAccessible(page);
+  await button(page, "Keep this one").click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.locator("[data-open] img").first()).toHaveAttribute("src", /^blob:/);
+});
+
+test("a picture is never asked to be intimate, whatever age is stated", async ({ page }) => {
+  await open(page);
+  const age = page.getByRole("textbox", { name: "Age" });
+  await age.fill("41");
+  await age.press("Tab");
+  await button(page, "Choose a picture").click();
+  await expect(sheet(page)).toContainText("Always added: “");
+  await expect(sheet(page).getByRole("switch")).toHaveCount(0);
+  await button(page, "Close").first().click();
+
+  await page.locator('[data-part="front"]').getByRole("button", { name: /picture/i }).click();
+  const front = page.getByRole("dialog", { name: "A picture for the story" });
+  await expect(front.getByRole("textbox", { name: "What The Attic is told" })).toBeVisible();
+  await expect(front.getByRole("switch")).toHaveCount(0);
+});
+
+test("outside of a story an AI may read until the page is left", async ({ page }) => {
+  await open(page);
+  const change = async () => {
+    await page.goto("/#/collection");
+    await page.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Marta Quill" }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "Change" }).click();
+    await first(page).getByRole("button", { name: "Adjust with AI" }).click();
+    await first(page).getByRole("button", { name: "Shorter" }).click();
+    await expect(dialog(page)).toContainText(
+      "The Attic will be able to read what you ask about here, until you leave this page.",
+    );
+  };
+  await change();
+  expect(asked).toHaveLength(0);
+  await dialog(page).getByRole("button", { name: "Let it read" }).click();
+  await expect(first(page).getByRole("group", { name: /^New wording/ })).toContainText("A short new text.");
+  expect(asked).toHaveLength(1);
+  // It asks again, and the story that she is in allows nothing by this.
+  await change();
+  expect(asked).toHaveLength(1);
+});
+
+test("a picture that fails says why, and one can be stopped", async ({ page }) => {
+  await open(page);
+  await button(page, "Choose a picture").click();
+  await sheet(page).getByRole("textbox", { name: "What The Attic is told" }).fill("A lamp.");
+  answer = { ...answer, status: 500 };
+  await button(page, "Allow and paint with The Attic").click();
+  await expect(sheet(page)).toContainText("The AI service could not answer.");
+  let go = () => {};
+  answer = { ...answer, status: 200, after: new Promise((resolve) => (go = resolve)) };
+  await button(page, "Paint it with The Attic").click();
+  await sheet(page).getByRole("button", { name: "Stop" }).click();
+  await expect(button(page, "Paint it with The Attic")).toBeEnabled();
+  go();
+  await expect(button(page, "Keep this one")).toHaveCount(0);
+});
+
+for (const [name, viewport] of Object.entries(sizes)) {
+  test(`painting fits: ${name}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await open(page);
+    await button(page, "Choose a picture").click();
+    await sheet(page).getByRole("textbox", { name: "What The Attic is told" }).fill("A lamp.");
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/paint-${name}.png` });
+    await button(page, "Allow and paint with The Attic").click();
+    await expect(button(page, "Keep this one")).toBeVisible();
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/painted-${name}.png` });
   });
 }

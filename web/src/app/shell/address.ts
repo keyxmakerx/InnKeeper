@@ -12,6 +12,8 @@ export type Screen =
   /** What was changed in two places. */
   | { name: "changed" }
   | { name: "collection" }
+  /** A character, a persona or a lorebook, changed outside of any story. */
+  | { name: "change"; thing: string }
   | { name: "share"; what: Shareable; id: string }
   | { name: "library"; page: LibraryPage }
   | { name: "services" }
@@ -35,6 +37,7 @@ export const address = {
   write: (story: string) => `#/story/${story}/write`,
   changed: "#/changed",
   collection: "#/collection",
+  change: (thing: string) => `#/collection/${thing}/change`,
   share: (what: Shareable, id: string) => `#/share/${what}/${id}`,
   library: "#/library",
   libraryItem: (item: string) => `#/library/item/${item}`,
@@ -69,6 +72,7 @@ export function screenAt(hash: string): Screen {
   if (start === "#" && id && ID.test(id) && more.length === 0) {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };
     if (kind === "story" && page === undefined) return { name: "play", story: id };
+    if (kind === "collection" && page === "change") return { name: "change", thing: id };
     if (kind === "story" && page === "write") return { name: "write", story: id };
   }
   return { name: "missing" };

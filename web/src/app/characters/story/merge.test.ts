@@ -62,6 +62,12 @@ test("lists keep what either side added, took out or moved", () => {
   expect(merge([section("a", "x")], [], [changed])).toEqual([changed]);
 });
 
+test("a model is never put together from two services", () => {
+  const model = (service: string, model: string) => ({ voice: { model: { service: { own: service }, model } } });
+  const merged = merge(model("a", "small"), model("a", "large"), model("b", "other"));
+  expect(merged).toEqual(model("a", "large"));
+});
+
 test("values of another shape are not mixed", () => {
   type Kind = { built_in: string } | { own: string };
   expect(merge<Kind>({ built_in: "a" }, { own: "b" }, { built_in: "c" })).toEqual({ own: "b" });
