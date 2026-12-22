@@ -268,11 +268,23 @@ test("only who may write something is believed", async () => {
   await expect(
     openRecord(shared, table, "message", theirs, theirs.blob),
   ).rejects.toMatchObject(damaged);
-  // An author who knows more than this browser.
-  const later = await write(asTom, link, "Hello", number + 1);
-  await expect(
-    openRecord(shared, table, "message", later, later.blob),
-  ).rejects.toMatchObject({ code: "newer_list" });
+  // An author who knows more than this browser, or says so. Who it was is told only if
+  // they signed it.
+  for (const [me, author] of [
+    [asTom, tom.player],
+    [asHost, host.player],
+    [asAnn, undefined],
+  ] as const) {
+    const later = await write(me, link, "Hello", number + 1);
+    await expect(
+      openRecord(shared, table, "message", later, later.blob),
+    ).rejects.toMatchObject({ code: "newer_list", author });
+  }
+  const loud = { ...(await ownId(asHost)), version: 1 };
+  const forged = await Me.from({ ...ann, player: host.player }, example.ann.secrets, own);
+  const said = { own: loud, version: 1, link, number: number + 1 };
+  const blob = await sealRecord(shared, forged, story, "message", said, bytes("Hello"));
+  await expect(openRecord(shared, table, "message", loud, blob)).rejects.toMatchObject(damaged);
 
   // One player cannot remove what another wrote. The host can, and the author.
   const remove = (me: Me, random?: string) =>
@@ -365,14 +377,16 @@ test("the list of players only goes forward", async () => {
   expect(nextNumber(9, 5)).toBe(10);
 });
 
-test("a yes counts for one list and one service", () => {
-  const asked = { number, service: "A model on this server", holds: false };
-  const yes = yesTo(asked);
-  expect(saysYesTo(yes, asked)).toBe(true);
-  expect(saysYesTo(yes, { ...asked, number: number + 1 })).toBe(false);
-  expect(saysYesTo(yes, { ...asked, service: "Another one" })).toBe(false);
-  expect(saysYesTo(yes, { ...asked, holds: true })).toBe(false);
-  expect(() => saysYesTo(bytes('{"number":1}'), asked)).toThrow("damaged");
+test("a yes counts for one service and statement, and not from before they were asked", () => {
+  const said = { service: "A model on this server", holds: false };
+  const yes = yesTo({ number, ...said });
+  // It stays good when somebody comes in and the list gets a higher number.
+  expect(saysYesTo(yes, { since: number, ...said })).toBe(true);
+  expect(saysYesTo(yesTo({ number: number + 5, ...said }), { since: number, ...said })).toBe(true);
+  expect(saysYesTo(yes, { since: number + 1, ...said })).toBe(false);
+  expect(saysYesTo(yes, { since: number, ...said, service: "Another one" })).toBe(false);
+  expect(saysYesTo(yes, { since: number, ...said, holds: true })).toBe(false);
+  expect(() => saysYesTo(bytes('{"number":1}'), { since: 1, ...said })).toThrow("damaged");
 });
 
 test("the chain tells what is missing from what is wrong", async () => {
@@ -394,25 +408,68 @@ test("the chain tells what is missing from what is wrong", async () => {
   expect(await followChain(start, unread, link)).toEqual({ link, ...fine });
 
   const without = (gone: number) => messages.filter((_, at) => at !== gone);
-  expect(await followChain(start, without(2), link)).toEqual({ link, ...fine, gaps: [ids[3]] });
-  // While the newest one is in doubt, one goes on with one's own chain. Otherwise
-  // somebody's nonsense would spread to everybody who writes after it.
-  const unsure = await followChain(start, without(4));
-  expect(unsure).toMatchObject({ gaps: [ids[5]], odd: [] });
-  expect(unsure.link).not.toBe(link);
-  expect(await followChain(start, without(0), link)).toEqual({ link, ...fine, gaps: [ids[1]] });
-  expect(await followChain(start, without(5), link)).toMatchObject({ cut: true });
+  for (const gone of [0, 2, 4]) {
+    const followed = await followChain(start, without(gone), link);
+    expect(followed).toMatchObject({ ...fine, gaps: [ids[gone + 1]] });
+    // One goes on with what one has, so that the others notice too.
+    expect(followed.link).not.toBe(link);
+  }
+  expect(await followChain(start, without(4))).toMatchObject({ ...fine, gaps: [ids[5]] });
+  expect(await followChain(start, without(5), link)).toMatchObject({ ...fine, cut: true });
   // Nobody can tell yet without a closing.
   expect(await followChain(start, without(5))).toMatchObject(fine);
+  // Two gaps are two marks.
+  const twice = messages.filter((_, at) => at !== 1 && at !== 3);
+  expect((await followChain(start, twice, link)).gaps).toEqual([ids[2], ids[4]]);
 
   // One player's nonsense is marked at that one, and worries nobody else.
   const wrong = messages.map((one, at) => (at === 3 ? { id: one.id, link: start } : one));
   expect(await followChain(start, wrong, link)).toEqual({ link, ...fine, odd: [ids[3]] });
   const atTheEnd = messages.map((one, at) => (at === 5 ? { id: one.id, link: start } : one));
   expect(await followChain(start, atTheEnd, link)).toEqual({ link, ...fine, odd: [ids[5]] });
+  // The same where something is missing before it.
+  const both = wrong.filter((_, at) => at !== 1);
+  expect(await followChain(start, both, link)).toMatchObject({ gaps: [ids[2]], odd: [ids[3]] });
 
   const swapped = [messages[0]!, messages[2]!, messages[1]!, ...messages.slice(3)];
   expect((await followChain(start, swapped, link)).gaps).not.toEqual([]);
+});
+
+test("two messages that agree cannot hide a third", async () => {
+  const start = await firstLink(story, key.vault);
+  const all: { id: string; link: string }[] = [];
+  const add = async (seen = all) => {
+    const { link } = await followChain(start, seen);
+    all.push({ id: crypto.randomUUID(), link });
+  };
+  await add();
+  await add();
+  await add();
+  const hidden = all[2]!;
+  const annSees = () => all.filter((one) => one !== hidden);
+  // The server keeps the third from Ann, and Tom writes twice as if it did not exist.
+  await add(annSees());
+  await add(annSees());
+  expect(await followChain(start, annSees())).toMatchObject({ gaps: [], odd: [] });
+  // Whoever has all of them goes on with all of them, so Ann learns of it.
+  await add();
+  const honest = all[5]!;
+  expect((await followChain(start, annSees())).gaps).toEqual([honest.id]);
+  const { link: end } = await followChain(start, all);
+  expect(await followChain(start, all, end)).toMatchObject({ link: end, cut: false });
+  const ann = await followChain(start, annSees(), end);
+  expect(ann.cut || ann.gaps.length > 0).toBe(true);
+  // And before anybody writes after it, the closing tells her.
+  const five = all.slice(0, 5);
+  const { link: then } = await followChain(start, five);
+  const early = five.filter((one) => one !== hidden);
+  expect(await followChain(start, early, then)).toMatchObject({ cut: true });
+
+  // Changing the links of old messages changes nothing for those who write now.
+  const changed = all.map((one, at) =>
+    at === 3 || at === 4 ? { ...one, link: hidden.link } : one,
+  );
+  expect((await followChain(start, changed)).link).toBe(end);
 });
 
 test("after the end of a vault nothing comes into it", async () => {
@@ -429,6 +486,8 @@ test("after the end of a vault nothing comes into it", async () => {
   const read = (one: { id: string; version: number; blob: Bytes }) =>
     openRecord(shared, closing.table, "message", one, one.blob);
   expect(await closing.holds(kept, kept.blob, await read(kept))).toBe(true);
+  expect(closing.missing([kept.id])).toEqual([]);
+  expect(closing.missing([])).toEqual([kept.id]);
   // Tom still has the key, and somebody puts this into the database for him.
   const late = await write(asTom, next, "Tom is still here");
   expect(await closing.holds(late, late.blob, await read(late))).toBe(false);

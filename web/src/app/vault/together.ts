@@ -190,7 +190,7 @@ export async function sealRemoval(
 
 /**
  * Throws `damaged` unless somebody in the story who may write this signed it for
- * exactly this place, and `newer_list` if the author knew a newer list of players.
+ * exactly this place, and a `NewerList` if it names a newer list of players.
  */
 export async function openRecord(
   shared: OpenVault,
@@ -204,6 +204,22 @@ export async function openRecord(
   return readRecord(table, PURPOSE.record, context, place.id, content, (_, host) =>
     (host ? FROM_HOST : FROM_PLAYERS).some((one) => one === kind),
   );
+}
+
+/**
+ * A record names a newer list of players than this browser has. Fetch the list and
+ * try once more. If it does not come and the **host** says so, the server holds it
+ * back: stop writing and tell the person. From anybody else, or from somebody
+ * unknown, the record counts as one that cannot be read.
+ */
+export class NewerList extends VaultError {
+  /** Player id, if somebody on the list that one has signed the record. */
+  readonly author: string | undefined;
+
+  constructor(author: string | undefined) {
+    super("newer_list");
+    this.author = author;
+  }
 }
 
 async function readRecord(
@@ -221,10 +237,11 @@ async function readRecord(
   const random = body.slice(17, 33);
   const link = toBase64(body.subarray(33, 65));
   const number = readNumber(body, 65);
-  if (number > newest) throw new VaultError("newer_list");
   const author = players.find((one) => one.player === player);
+  // Checked first, so that the host's word can be told from anybody's nonsense.
+  if (author) await verify(author.signing, purpose, context, content);
+  if (number > newest) throw new NewerList(author?.player);
   if (!author) throw new VaultError("damaged");
-  await verify(author.signing, purpose, context, content);
 
   const isHost = samePlayer(author, host);
   const removed = what === REMOVED;
@@ -358,8 +375,9 @@ export interface InOrder {
 
 export interface Followed {
   /**
-   * For the next message that one writes. While the newest message is in doubt this
-   * is one's own reckoning, so that nobody's nonsense spreads to those after it.
+   * For the next message that one writes, and for a closing. Always one's own reckoning
+   * from all ids in their order, never what others name. Otherwise two false messages
+   * could hide a third from somebody for good.
    */
   link: string;
   /** Something is missing right before these. */
@@ -385,27 +403,31 @@ export async function followChain(
   // One that does not fit is either wrong itself or has a gap before it. The next one
   // that opens tells which.
   let doubt: { id: string; other: string } | undefined;
-  const settle = (named: string) => {
-    if (!doubt) return;
-    if (named === link) {
-      odd.push(doubt.id);
-    } else {
+  // The chain of those who have what is missing here. It only keeps one gap from being
+  // marked again at every message after it.
+  let theirs: string | undefined;
+  const fits = (named: string): boolean => {
+    if (named === link || named === theirs) {
+      if (doubt) odd.push(doubt.id);
+    } else if (doubt) {
       gaps.push(doubt.id);
-      if (named === doubt.other) link = named;
+      theirs = doubt.other;
+      if (named !== theirs) return false;
+    } else {
+      return false;
     }
     doubt = undefined;
+    return true;
   };
-  for (const message of messages) {
-    if (message.link !== undefined) {
-      settle(message.link);
-      if (message.link !== link) doubt = { id: message.id, other: message.link };
-    }
-    link = await nextLink(link, message.id);
-    if (doubt) doubt.other = await nextLink(doubt.other, message.id);
+  for (const { id, link: named } of messages) {
+    if (named !== undefined && !fits(named)) doubt = { id, other: named };
+    link = await nextLink(link, id);
+    if (theirs !== undefined) theirs = await nextLink(theirs, id);
+    if (doubt) doubt.other = await nextLink(doubt.other, id);
   }
-  if (end !== undefined) settle(end);
-  if (doubt) gaps.push(doubt.id);
-  return { link, gaps, odd, cut: end !== undefined && end !== link };
+  const cut = end !== undefined && !fits(end);
+  if (end === undefined && doubt) gaps.push(doubt.id);
+  return { link, gaps, odd, cut };
 }
 
 /** What the host signs about who plays, with which AI service. */
@@ -497,20 +519,30 @@ function readList(body: Uint8Array, host: Player): PlayerList {
   return list;
 }
 
-/** What a player says yes to. A yes to an earlier list or another service is none. */
+/** What a player says yes to, with the number of the list they had. */
 export type Agreed = Pick<PlayerList, "number" | "service" | "holds">;
 
 /** The content of a `yes`. */
 export const yesTo = ({ number, service, holds }: Agreed): Bytes =>
   text(JSON.stringify({ number, service, holds }));
 
-export function saysYesTo(content: Uint8Array, { number, service, holds }: Agreed): boolean {
+/**
+ * `since` is the number of the list that was in use when the host asked. The host keeps
+ * it. A yes from before that, or to another service or statement, is none. It stays
+ * good when the list changes only because somebody came or left.
+ */
+export function saysYesTo(
+  content: Uint8Array,
+  { since, service, holds }: Omit<Agreed, "number"> & { since: number },
+): boolean {
   const said = readJson(content, {
     number: isNumber,
     service: isText,
     holds: (value) => typeof value === "boolean",
   });
-  return said.number === number && said.service === service && said.holds === holds;
+  return (
+    (said.number as number) >= since && said.service === service && said.holds === holds
+  );
 }
 
 /** How a vault ended. After it only what stands here counts, and removals. */
@@ -523,6 +555,8 @@ export interface Closing {
   before: string | null;
   /** Whether this exact record was there at the end, or is a removal. */
   holds(place: RecordPlace, blob: Uint8Array, read: Read): Promise<boolean>;
+  /** Ids that were there at the end and are not among these: something is held back. */
+  missing(ids: Iterable<string>): string[];
 }
 
 interface ClosingPart {
@@ -647,6 +681,10 @@ export async function openClosing(
         entry !== undefined &&
         same(entry, join(idBytes(id), versionBytes(version), await sha256(blob)))
       );
+    },
+    missing(ids) {
+      const here = new Set(ids);
+      return [...listed.keys()].filter((id) => !here.has(id));
     },
   };
 }

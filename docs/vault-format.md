@@ -360,9 +360,12 @@ In the order of `place`, which starts at 1 in each vault and never changes. The 
 message holds link(n-1), in every later version too. The host's other records hold the
 newest link they know. An unreadable or removed message has its place, because only the
 id counts.
-If a message does not fit and the one after it does, that one message is marked.
-Otherwise "Something is missing here". Browsers show "A message could not be read"
-without a name.
+If a message does not fit and the one after it does, that one message is marked. Otherwise
+"Something is missing here". Browsers show "A message could not be read" without a name.
+The link that a browser writes, also into a closing, is always its own reckoning from all
+ids in their order, whatever the messages name. So whoever lacks one is noticed at the
+next message of somebody who has it. A browser that saw two versions of a message keeps
+the link of the first.
 
 #### Closing a vault
 
@@ -393,7 +396,11 @@ a rightly signed "removed"**.
   number and `hash("list", body)` in its own store and in its record of the story,
   refuses a lower number, and stops at the same number with another hash. A record that
   names a higher number means: fetch the list first.
-- **A yes** (purpose 3, for the host alone): `{number, service, holds}`.
+- When a record names a higher number, its signature is checked first. If the host says so
+  and the list does not come, the server holds it back: stop writing and say so.
+- **A yes** (purpose 3, for the host alone): `{number, service, holds}`. It counts for the
+  same service and statement, unless its number is lower than that of the list that was in
+  use when the host asked.
 
 ### The link and the invite, `0x42`
 
@@ -406,7 +413,8 @@ a rightly signed "removed"**.
 Layout: `0x42`, check value 32, nonce 12, padded content and tag. Bound data:
 `innkeeper/invite`, `0x42`, check value. Purpose 5, body: `{story, host: {player,
 signing, receiving}, until, about}`. Refused unless the host's key fits the fingerprint.
-The host's browser keeps its open links itself and ignores an ask for any other.
+The host's browser keeps its open links itself and ignores an ask for any other. It also
+refuses a player id that this story has had before.
 
 ### A box for one person, `0x43`
 
@@ -466,6 +474,8 @@ key is `Private`.
   changed or removed since, shown in its older version to a browser that never saw the
   newer one, until the closing. A Ledger line or an entry of the cast held back
   altogether.
+- Somebody who was taken out can still remove what they wrote themselves, with the
+  operator's help.
 - An old list on a new device while the host is away.
 - An author who, together with the operator, shows two players two texts under one id
   and version. Found at the closing at the latest.
