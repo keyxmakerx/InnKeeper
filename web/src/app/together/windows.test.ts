@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
+import type { StartTogether } from "../../protocol/StartTogether";
 import { initSync } from "../../wasm/inn_wasm";
 import { Things } from "../assistant/things";
 import { StoryPage } from "../characters/story/page.svelte";
 import { Bookmark, type HostBook, NoKeys } from "./book";
+import { openTable } from "./desk";
 import { HostStore } from "./host";
-import { sharedAs } from "./room.svelte";
+import { sharedAs, sharedOnce } from "./room.svelte";
 import { Shared } from "./shared";
 import { asIs, type Inn, openInn } from "./testing";
 
@@ -109,4 +111,24 @@ test("what two windows change in the same moment is all kept", async () => {
   const add = (label: string) => (now: HostBook) => ({ ...now, links: [...now.links, { id: label, label, link: "", last_day: 0, state: "open" as const }] });
   await Promise.all(labels.map((label, at) => (at % 2 ? second : inn).book.change(add(label))));
   expect((await inn.book.read()).links.map(({ label }) => label).toSorted()).toEqual(labels);
+});
+
+test("another window waits for a story that is being opened to others", async () => {
+  const { data, server, vault } = await openInn();
+  const slow = { ...server.as("host"), start: async (what: StartTogether) => {
+      await new Promise((done) => setTimeout(done, 500));
+      return server.as("host").start(what);
+    } };
+  const what = { chat: crypto.randomUUID(), from: null, opened: null, so_far: "", explicit: false, called: "Robin" };
+  const opening = openTable(data, slow, vault, what);
+  let mark: Bookmark<HostBook> | undefined;
+  while (!mark) {
+    await new Promise((done) => setTimeout(done));
+    mark = await sharedAs(data, what.chat);
+  }
+  const seen = await sharedOnce(server.as("host"), mark, vault);
+  expect(seen.seat.story).toBe((await opening).now.story);
+  // One that has been open before and is not there any more has ended.
+  server.stories.delete(seen.seat.story);
+  await expect(sharedOnce(server.as("host"), mark, vault)).rejects.toMatchObject({ code: "not_found" });
 });

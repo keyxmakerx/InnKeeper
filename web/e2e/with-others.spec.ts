@@ -391,12 +391,13 @@ test("the host keeps somebody out of sight, and asks for another AI and for ages
   const other = await host.context().newPage();
   await other.goto(host.url());
   await expect(box(other)).toBeVisible();
-  await expect(button(other, "Play it here")).toHaveCount(0);
+  await expect(other.getByRole("button", { name: /^Who plays/ })).toHaveCount(0);
   await toInvites(host);
   await host.getByLabel("What the others call you").fill("Robin");
   await host.getByRole("radio", { name: "No", exact: true }).check();
   const code = await knock(tom, await linkFrom(host, "Tom"), "Tom", "Tam");
-  await expect(button(other, "Play it here")).toBeVisible();
+  // It knows now that others are in it. Which of the two plays is a matter of moments.
+  await expect(other.getByRole("button", { name: /^Who plays/ })).toBeVisible({ timeout: 15_000 });
   await other.close();
   await letIn(host, "Tom", code);
   await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();

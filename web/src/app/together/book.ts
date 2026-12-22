@@ -50,6 +50,8 @@ export interface HostBook extends Seat {
   called: string;
   /** The host's own story. */
   chat: string;
+  /** When it was opened to others. Its keys are here a moment before the server has it. */
+  begun: number;
   /** The last message that stays with the host, because it was there before. */
   from: string | null;
   /** What happened until then, as the others read it. */

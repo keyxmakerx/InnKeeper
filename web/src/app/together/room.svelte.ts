@@ -39,6 +39,25 @@ export async function sharedAs(data: Data, chat: string): Promise<Bookmark<HostB
   return found as Bookmark<HostBook> | undefined;
 }
 
+/** What the server may take to have a story that is being opened to others. */
+const BEGINS_MS = 30_000;
+const AGAIN_MS = 300;
+
+/** Another window or device may have opened it to others in this moment. Then the server
+ * has it soon, and nobody may take that for its end. */
+export async function sharedOnce(server: Server, book: Bookmark<HostBook>, vault: OpenVault): Promise<Shared> {
+  for (;;) {
+    try {
+      return await Shared.open(server, book.now, vault, book.remember);
+    } catch (error) {
+      const isNew = Math.abs(Date.now() - book.now.begun) < BEGINS_MS && book.now.seen === null;
+      if (!isNew || !(error instanceof ApiError && error.code === "not_found")) throw error;
+      await new Promise((done) => setTimeout(done, AGAIN_MS));
+      await book.read();
+    }
+  }
+}
+
 /**
  * Opens a story as its host. `models` have to be read already: what the others are told
  * about a service must not change because it is not known yet. Throws `not_found` if the
@@ -46,7 +65,7 @@ export async function sharedAs(data: Data, chat: string): Promise<Bookmark<HostB
  */
 export async function openAsHost({ data, vault }: Home, book: Bookmark<HostBook>, models: Pick<Models, "services" | "offered">): Promise<HostRoom> {
   const server = togetherApi(vault);
-  const shared = await Shared.open(server, book.now, vault, book.remember);
+  const shared = await sharedOnce(server, book, vault);
   const desk = new Desk(server, vault, book, shared);
   let table: HostTable;
   const store: HostStore = new HostStore({ data, book, shared, describe: (service) => describe(models, service), plays: () => table.plays });

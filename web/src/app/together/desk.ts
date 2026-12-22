@@ -53,6 +53,7 @@ export async function openTable(data: Data, server: Server, own: OpenVault, what
     ...rest,
     role: "host",
     story,
+    begun: Date.now(),
     me: player,
     secrets,
     host: player,
