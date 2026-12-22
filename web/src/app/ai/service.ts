@@ -18,8 +18,8 @@ export interface OwnService {
   key: string | null;
   model: string;
   /**
-   * OpenRouter only: use nothing that keeps the text. On by default. It hides
-   * some models.
+   * For the services in `KEEPS_NOTHING`: use nothing that keeps the text. On by
+   * default. It hides some models.
    */
   no_retention: boolean;
   /** How a program at home makes its pictures. */
@@ -31,6 +31,35 @@ export const GOOGLE_READS =
   "With a free key, Google may use what is sent to improve its products, and people there may " +
   "read it. Google says it does neither once billing is turned on for the key.";
 
+/**
+ * What a service says about itself, by its origin. We checked none of it, so each
+ * line names who says it. The pages are listed in docs/ai-services.md.
+ */
+export const SAYS: Record<string, string> = {
+  "https://api.redpill.ai":
+    "RedPill says it stores no text and that its models run in protected hardware. InnKeeper " +
+    "asks for that hardware every time, but does not check RedPill's proof of it. Its terms also " +
+    "let it use content to improve its service.",
+  "https://api.nano-gpt.com":
+    "NanoGPT says it stores no text unless you turn that on there, except that an error message " +
+    "may quote some of it for a short time. It passes the text on to other companies, and some of " +
+    "those keep it or train on it. You will see the models its monthly plan covers.",
+  "https://api.featherless.ai":
+    "Featherless says it does not collect or store what you write. Its Chat plan is for one person.",
+  "https://api.arliai.com": "Arli AI says it does not log or store what you write.",
+  "https://api.totalgpt.ai":
+    "Infermatic says it does not store what you write. Its personal plans are for one person.",
+};
+
+/** Services that can be asked, with every message, to use nobody who keeps the text. */
+export const KEEPS_NOTHING: Record<string, string> = {
+  "https://openrouter.ai": "Hides some models. OpenRouter's own account settings count as well.",
+  "https://api.redpill.ai":
+    "Can hide some models. RedPill goes by what each company promises, not by proof.",
+  "https://api.nano-gpt.com":
+    "Some models may not answer. NanoGPT goes by what each company says and cannot check it.",
+};
+
 /** What the models of each kind of service can be for. The first is usual. */
 export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
   openai_compatible: ["chat", "pictures", "decisions"],
@@ -39,6 +68,29 @@ export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
   automatic1111: ["pictures"],
   comfyui: ["pictures"],
 };
+
+/**
+ * Whether the service at this address can be told in this language to use nobody
+ * who keeps the text. `Service::listens` in Rust decides. This is for the screen.
+ */
+export function listens(kind: ProviderKind, address: string): boolean {
+  return kind === "openai_compatible" || !isAt(address, [...NO_PICTURES, "openrouter.ai"]);
+}
+
+/** Those that do not promise to keep nothing of a picture's description. Nothing is sent. */
+const NO_PICTURES = ["redpill.ai", "nano-gpt.com"];
+
+/** Whether the address is one of these hosts or a name below it. */
+function isAt(address: string, hosts: string[]): boolean {
+  const host = `.${URL.parse(address)?.hostname ?? ""}`.replace(/\.$/, "");
+  return hosts.some((name) => host.endsWith(`.${name}`));
+}
+
+/** What the models of the service at this address can be for. The first is usual. */
+export function purposesAt(kind: ProviderKind, address: string): readonly ModelPurpose[] {
+  const none = isAt(address, NO_PICTURES);
+  return PURPOSES[kind].filter((purpose) => !none || purpose !== "pictures");
+}
 
 /** Whether the service at this address decides itself how to make a picture. */
 export function decidesPictures(kind: ProviderKind, address: string): boolean {
@@ -58,6 +110,11 @@ export interface Preset {
 /** Services whose address nobody should have to look up. */
 export const PRESETS: readonly Preset[] = [
   ["OpenRouter", "openai_compatible", "https://openrouter.ai/api/v1", false],
+  ["RedPill", "openai_compatible", "https://api.redpill.ai/v1", false],
+  ["NanoGPT", "openai_compatible", "https://api.nano-gpt.com/api/v1", false],
+  ["Featherless", "openai_compatible", "https://api.featherless.ai/v1", false],
+  ["Arli AI", "openai_compatible", "https://api.arliai.com/v1", false],
+  ["Infermatic", "openai_compatible", "https://api.totalgpt.ai/v1", false],
   ["Anthropic", "anthropic", "https://api.anthropic.com", false],
   ["OpenAI", "openai_compatible", "https://api.openai.com/v1", false],
   ["Google Gemini", "gemini", "https://generativelanguage.googleapis.com/v1beta", false],

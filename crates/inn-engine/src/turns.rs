@@ -120,8 +120,9 @@ pub enum StopReason {
     Number,
     /// Somebody spoke to the user, or waits for them.
     User,
-    /// Somebody spoke to this persona of the user's, or waits for them. The user
-    /// plays another now, so offer to answer as this one.
+    /// Somebody spoke to this persona, or waits for them. If it is the user's, who
+    /// plays another now, offer to answer as this one. If another person plays them,
+    /// that one is asked.
     StandsBy(Uuid),
     /// The model said that the scene has come to rest.
     Rest,
@@ -262,6 +263,10 @@ fn decide(
             Speaker::User => NextTurn::Stop(StopReason::User),
             Speaker::Outside => NextTurn::Stop(StopReason::NoSpeaker),
             // The prompt says whom it is about.
+            // The screen says that they are asked.
+            Speaker::Character(id) if scene.players().any(|member| member.id == id) => {
+                NextTurn::Stop(StopReason::StandsBy(id))
+            }
             _ if scene.one_voice() => speak(Speaker::Narrator),
             Speaker::Narrator if scene.beside().is_some() => speak(chosen),
             Speaker::Character(id) if scene.is_on_stage(id) => speak(chosen),
@@ -699,7 +704,7 @@ impl Roleplay {
     /// Members on stage who may take turns.
     pub(crate) fn who_can_speak(&self) -> impl Iterator<Item = &Member> {
         let stage = self.cast.iter().filter(|member| member.on_stage());
-        stage.filter(|member| !member.muted)
+        stage.filter(|member| !member.muted && !member.player)
     }
 
     /// Whether the characters can talk without the user.
@@ -869,16 +874,15 @@ pub fn arrivals(scene: &Roleplay) -> Vec<Arrival> {
     };
     let named = named_in(&line.text, &scene.cast);
     let away = |id: &Uuid| {
-        scene
-            .cast
-            .iter()
-            .any(|member| member.id == *id && !member.on_stage() && !member.persona)
+        scene.cast.iter().any(|member| {
+            member.id == *id && !member.on_stage() && !member.persona && !member.player
+        })
     };
     let work = Work::new();
     let by_lore = scene
         .cast
         .iter()
-        .filter(|member| !member.on_stage() && !member.persona)
+        .filter(|member| !member.on_stage() && !member.persona && !member.player)
         .filter(|member| !named.contains(&member.id))
         .filter(|member| {
             member.card.character_book.as_ref().is_some_and(|book| {

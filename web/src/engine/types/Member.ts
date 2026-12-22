@@ -26,6 +26,11 @@ muted?: boolean,
  */
 persona?: boolean, 
 /**
+ * Played by another person. No AI ever writes for them, also if they are not
+ * muted or the user picks them. `persona` is then false.
+ */
+player?: boolean, 
+/**
  * This character in this roleplay. None follows the roleplay.
  */
 length?: ReplyLength | null, 

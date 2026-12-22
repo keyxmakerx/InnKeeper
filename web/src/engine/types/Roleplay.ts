@@ -22,6 +22,12 @@ export type Roleplay = {
  */
 made_for?: Audience | null, 
 /**
+ * Only for the voice outside the story: the persona of another person who has
+ * asked it something. Everybody reads the answer, so it knows only what
+ * everyone may know, and of the messages those that this persona was there for.
+ */
+asked_by?: string | null, 
+/**
  * Whether a narrator writes everyone, stands beside the cast with a model
  * of their own each, or is not there.
  */
