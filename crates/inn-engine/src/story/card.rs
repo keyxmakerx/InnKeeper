@@ -551,6 +551,19 @@ mod tests {
     }
 
     #[test]
+    fn a_starting_page_and_outfits_stay_out() {
+        let mut character = made_here();
+        let before = export(&character).card.to_json();
+        let ledger = json!({
+            "lines": [{"line": {"other": "PRIVATE"}, "now": "PRIVATE", "secret": true}],
+            "outfits": [{"id": id(30), "name": "PRIVATE", "pieces": []}],
+        });
+        character.piece.voice.as_mut().unwrap().ledger = serde_json::from_value(ledger).unwrap();
+        character.piece.check().unwrap();
+        assert!(export(&character).card.to_json() == before);
+    }
+
+    #[test]
     fn creators_notes_go_along_only_if_picked() {
         let character = import(&odd());
         let exported = export(&character);
