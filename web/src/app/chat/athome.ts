@@ -12,6 +12,8 @@ export const quiet = { ms: 20_000 };
  */
 export function isAtHome({ target }: Choice): boolean {
   if ("global" in target) return target.global.local;
+  // Its models run at Maple, which answers more than one at a time.
+  if (target.own.through) return false;
   return isHomeAddress(target.own.base_url ?? "");
 }
 

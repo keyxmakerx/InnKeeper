@@ -245,10 +245,14 @@ function serviceIn(content: unknown): Omit<Service, "id"> | undefined {
 }
 
 /** Roleplays allow a service by its id alone, so another address under the same id
- * would get what they wrote without asking. An honest file never has that. */
+ * would get what they wrote without asking. The same goes for one that only passes
+ * the text on, see `OwnService`. An honest file never has that. */
 function addressDiffers(content: unknown, now: unknown): boolean {
-  const [a, b] = [content, now].map((one) => (one ?? {}) as { base_url?: unknown; kind?: unknown });
-  return a!.base_url !== b!.base_url || a!.kind !== b!.kind;
+  const parts = (one: unknown) => {
+    const { base_url, kind, through } = (one ?? {}) as Record<string, unknown>;
+    return JSON.stringify([base_url, kind, through]);
+  };
+  return parts(content) !== parts(now);
 }
 
 /**

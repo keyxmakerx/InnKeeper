@@ -11,7 +11,10 @@ use axum::{
 use inn_protocol::{ModelPurpose, OfferedModel, ProviderKind};
 use innkeeper_server::{
     error::ApiError,
-    relay::services::{self, ModelSettings, Purpose, ServiceSettings},
+    relay::{
+        services::{self, ModelSettings, Purpose, ServiceSettings},
+        usage,
+    },
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -196,4 +199,16 @@ pub fn request_to(path: &str, user: &User, body: String) -> Request<Body> {
         .header(header::COOKIE, &user.cookie)
         .body(Body::from(body))
         .unwrap()
+}
+
+/// Gives everybody a daily limit that no test reaches. Without one, nothing says
+/// who used how much.
+pub async fn count_everyone(inn: &Inn) {
+    let mut db = inn.state.db.acquire().await.unwrap();
+    usage::set_allowance(&mut db, None, Some(u32::MAX))
+        .await
+        .unwrap();
+    usage::set_picture_allowance(&mut db, None, Some(u32::MAX))
+        .await
+        .unwrap();
 }

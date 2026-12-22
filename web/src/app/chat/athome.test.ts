@@ -25,6 +25,11 @@ test("a computer at home is told from a service on the internet", () => {
   }
 });
 
+test("a program at home that hands the text on to a company is not at home", () => {
+  const own = { base_url: "http://127.0.0.1:8080/v1", through: "maple" };
+  expect(isAtHome({ target: { own } } as Choice)).toBe(false);
+});
+
 const home = { base_url: "http://localhost:11434/v1" };
 async function say(inn: Awaited<ReturnType<typeof playInn>>, text: string) {
   inn.playing.draft = text;

@@ -23,7 +23,7 @@ use innkeeper_server::{
     error::ApiError,
     files, library, logging,
     mail::Mail,
-    relay::Relay,
+    relay::{Relay, usage},
     restart::Restart,
     restore::{Restore, bring_in},
     routers,
@@ -156,6 +156,7 @@ async fn purge_hourly(pool: SqlitePool) {
         // A failure is logged where it happens. The next round tries again.
         let _ = auth::purge(&pool).await;
         let _ = shares::purge(&pool).await;
+        let _ = usage::purge(&pool).await;
         let _ = together::purge(&pool).await;
     }
 }
