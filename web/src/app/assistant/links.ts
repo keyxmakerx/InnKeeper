@@ -9,9 +9,7 @@ export function placeOf(
 ): string {
   if (thing.collection === "chat") return address[has("play") ? "play" : "write"](thing.id);
   if (thing.collection === "scene") return has("begin") ? address.begin(thing.id) : address.collection;
-  // The collection does not show whom the person plays.
-  if (thing.collection === "persona") return address.start;
-  return address.thing(thing.id);
+  return address.change(thing.id);
 }
 
 /** Something to ask, with a sign beside it. */
@@ -44,6 +42,13 @@ export function ideasFor({ name }: Screen): readonly Idea[] {
         { icon: "search", text: "Show me what is new here" },
         { icon: "copy", text: "How do I play something from here?" },
         { icon: "show", text: "Who sees my name if I publish?" },
+        make,
+      ];
+    case "change":
+      return [
+        { icon: "idea", text: "What is missing here?" },
+        { icon: "quill", text: "Write the empty sections with me" },
+        { icon: "show", text: "Who reads which section?" },
         make,
       ];
     case "services":

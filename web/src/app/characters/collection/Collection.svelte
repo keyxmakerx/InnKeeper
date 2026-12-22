@@ -27,7 +27,7 @@
   import Results from "./Results.svelte";
   import { Shelf } from "./shelf.svelte";
 
-  let { data, thing }: Inside & { thing?: string } = $props();
+  let { data }: Inside = $props();
 
   // The shell makes a new screen for another store.
   // svelte-ignore state_referenced_locally
@@ -53,10 +53,6 @@
   let tag = $state("");
   let book = $state("");
   let opened = $state<string>();
-  // From a link, such as one of the assistant's.
-  $effect(() => {
-    if (thing) opened = thing;
-  });
 
   // Finding
 
@@ -351,11 +347,7 @@
       {...looked}
       src={pictures.get(looked.piece?.picture ?? null)}
       uses={() => shelf.uses(id)}
-      onclose={() => {
-        opened = undefined;
-        // The same link has to work again.
-        if (thing) location.hash = address.collection;
-      }}
+      onclose={() => (opened = undefined)}
     />
   {/key}
 {/if}

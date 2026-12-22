@@ -10,7 +10,7 @@ export const TOPICS = {
   playing:
     "Write in the box at the bottom. The characters on stage answer in turn. Tapping a portrait makes that character speak next. “Let them talk” lets the characters talk among themselves until the scene comes to rest. OOC beside the box says something outside the story.",
   characters:
-    "A character is made of sections, each with a title and a text. For each section the person chooses who reads it: everyone, this character and the narrator, only the narrator, or no AI. A locked section cannot be changed by an AI. A change to a character shows in every story that uses it.",
+    "A character is made of sections, each with a title and a text. For each section the person chooses who reads it: everyone, this character and the narrator, only the narrator, or no AI. A locked section cannot be changed by an AI. A change to a character shows in every story that uses it. A character is changed on the page of a story, or on a page of its own: open it in the collection and press “Change”.",
   lore:
     "Lore is places, groups, things, rules, plots and events, kept in lorebooks. A piece is used always, when one of its trigger words comes up, or when another piece that links to it is used. Importance decides what is left out first when there is not enough room.",
   events:
@@ -18,7 +18,11 @@ export const TOPICS = {
   ledger:
     "The Ledger is a page for each character with what is true right now: what they do, what they wear, how they feel. It fills in by itself. The person can correct, lock and remove lines.",
   collection:
-    "The collection holds every character, lorebook and scene of the person. Character cards (PNG or JSON) and lorebooks from other programs are brought in and saved as files there.",
+    "The collection holds every character, lorebook and scene of the person, and under “You play” whom they play. “New character” and “New lorebook” make one there, and “Change” in what is open changes it outside of any story. Character cards (PNG or JSON) and lorebooks from other programs are brought in and saved as files there.",
+  sharing:
+    "“Share privately” gives a copy of a character, a lorebook or a story to one person with an account on this server. The person sees everything that goes along first, and sends the link themselves. The link works once and ends after 7 days. If whoever gets it reports it, whoever runs the server can read that one copy.",
+  pictures:
+    "Every character, piece of lore and story can have a picture. The person takes one of their own, or has an AI paint one, if they have a service that makes pictures. This assistant makes no pictures.",
   library:
     "The library holds characters, lorebooks and scenes that people on this server published for each other. “Make it mine” puts a copy into the person's collection. Everyone starts with SFW, and turns on NSFW and Edge or hides single themes in the library itself. What is hidden there is not found here either. When this assistant searches the library, the chosen AI is told the names and lines it finds. To publish something of their own, the person presses “Publish something” in the library, picks a pen name and sees everything that will be readable first. Other people see the pen name, and whoever runs the server can see the account behind it. Published things can be read by the server, unlike private ones, and copies that were taken stay after it is withdrawn.",
   ai_services:

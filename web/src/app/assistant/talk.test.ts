@@ -198,6 +198,21 @@ test("the open page has no name until the person agrees, and a no holds", async 
   expect(await readersOf(saved.id)).toEqual([{ own: HOME }]);
 });
 
+test("on the page of a character \"this\" is that character, unless it is a spoiler", async () => {
+  const wren = person("Wren");
+  const heir = person("Heir", { spoiler: true });
+  store.put("character", wren);
+  store.put("character", heir);
+  const talk = begin();
+  screen = { name: "change", thing: wren.id };
+  ai.moves = [{ read: { ref: "character-1" } }, "Everything."];
+  await talk.send("What is missing here?");
+  expect(ai.results[0]).toMatchObject({ name: "Wren" });
+  screen = { name: "change", thing: heir.id };
+  await talk.send("And here?");
+  expect(ai.asked.at(-1)!.messages.at(-1)!.content).toBe("[Open page: change]\nAnd here?");
+});
+
 test("after a stranger's text every other private thing needs a press", async () => {
   store.put("character", person("Stranger", { creator: "Gull", sections: [section("About", TRICK)] }));
   store.put("character", person("Wren", { summary: "SECRET LINE", sections: [section("Fear", "DEEP WATER")] }));

@@ -46,13 +46,9 @@ test("it reads the open story only after a press, and stays while the pages chan
   expect(ai.sent).toContain("Greywether Pass");
 
   await panel(page).getByRole("link", { name: /Marta Quill/ }).click();
-  const look = page.getByRole("dialog", { name: "Marta Quill" });
-  await expect(look).toBeVisible();
-  await look.getByRole("button", { name: "Close" }).last().click();
+  await expect(page).toHaveURL(/#\/collection\/[^/]+\/change$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Marta Quill" })).toBeVisible();
   await expect(panel(page)).toContainText("Snow closed the road.");
-  await panel(page).getByRole("link", { name: /Marta Quill/ }).click();
-  await expect(look).toBeVisible();
-  await look.getByRole("button", { name: "Close" }).last().click();
 
   await panel(page).getByRole("button", { name: "Start over" }).click();
   await expect(panel(page)).not.toContainText("Snow closed the road.");
@@ -94,10 +90,24 @@ test("a character is made by answering, kept part by part, and joins the open st
   await expect(page.locator("main")).toContainText("Sister Odile");
 
   await draft.getByRole("link", { name: "Open it" }).click();
-  const look = page.getByRole("dialog", { name: "Sister Odile" });
-  await expect(look).toContainText("Brings bread.");
-  await expect(look).toContainText("flour on a grey habit");
-  await expect(look).not.toContainText("reads every letter");
+  await expect(page.getByRole("heading", { level: 1, name: "Sister Odile" })).toBeVisible();
+  const main = page.locator("main");
+  // Every text there is in a field.
+  const texts = () =>
+    main.getByRole("textbox").evaluateAll((all) =>
+      all.map((one) => ("value" in one ? String(one.value) : one.textContent)).join("\n"),
+    );
+  await expect.poll(texts).toContain("flour on a grey habit");
+  expect(await texts()).toContain("Brings bread.");
+  expect(await texts()).not.toContain("reads every letter");
+  // What is kept now shows on the open page.
+  ai.moves = [{ draft: { ref: "draft-1", age: 50, line: "Bakes for the inn." } }, "Changed."];
+  await ask(page, "She bakes it herself");
+  // She is in a story by now that this service was never allowed to read.
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  await draft.getByRole("button", { name: "Keep In one line" }).click();
+  await expect.poll(texts).toContain("Bakes for the inn.");
+  expect(await texts()).not.toContain("Brings bread.");
 });
 
 test("after somebody else's text each part of a draft is decided by itself", async ({ page }) => {

@@ -231,11 +231,11 @@ export class Desk {
   }
 
   private async page(screen: Screen): Promise<string> {
-    const id = "story" in screen ? screen.story : "scene" in screen ? screen.scene : undefined;
+    const id = "story" in screen ? screen.story : "scene" in screen ? screen.scene : "thing" in screen ? screen.thing : undefined;
     if (!id) return `Open page: ${screen.name}`;
     await this.options.things.ready();
     const thing = this.options.things.get(id);
-    return thing ? `Open page: ${screen.name}, ref ${this.refOf(thing)}` : `Open page: ${screen.name}`;
+    return thing && !this.options.things.isSpoiler(thing) ? `Open page: ${screen.name}, ref ${this.refOf(thing)}` : `Open page: ${screen.name}`;
   }
 
   /**
