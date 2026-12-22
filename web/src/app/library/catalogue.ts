@@ -17,7 +17,7 @@ export interface Catalogue {
 export const EMPTY: Catalogue = { entries: new Map(), latest: 0 };
 
 /** Fetches what changed. The whole catalogue comes down, so that no search or
-    choice ever has to go up. */
+    choice goes up. The server still sees which items and pictures are fetched. */
 export async function follow(api: Pick<LibraryApi, "catalogue">, known: Catalogue): Promise<Catalogue> {
   const entries = new Map(known.entries);
   let since = known.latest;

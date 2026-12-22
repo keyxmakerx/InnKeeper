@@ -24,7 +24,11 @@ export interface Line {
   /** The same in the next revision, as far as one can tell. */
   key: string;
   label: string;
+  /** What someone wrote as its title. Otherwise the label is the app's own word. */
+  title?: string;
   text: string;
+  /** Holds a text to read, in which a name can give way to whoever plays. */
+  prose?: true;
   /** Who is told, for a text that an AI reads. */
   reader?: string;
   /** Would spoil the story for someone who wants to play it. */
@@ -88,8 +92,22 @@ class Lines {
     this.used.set(name, n + 1);
     this.all.push({ key: n ? `${name} ${n + 1}` : name, ...line });
   }
-  words(label: string, text: string, reader?: string, secret = false) {
-    if (text) this.add(label, { label, text, secret, setting: false, ...(reader && { reader }) });
+  words(label: string, text: string, reader?: string, secret = false, title = "") {
+    if (text) {
+      this.add(label, { label, text, secret, setting: false, ...(title && { title }), ...(reader && { reader }) });
+    }
+  }
+  prose(label: string, text: string, reader?: string, secret = false, title = "") {
+    if (!text && !title) return;
+    this.add(label, {
+      label,
+      text: text || "Empty",
+      secret,
+      setting: false,
+      prose: true,
+      ...(title && { title }),
+      ...(reader && { reader }),
+    });
   }
   setting(label: string, text: string | number | null) {
     if (text !== null && text !== "") {
@@ -98,6 +116,9 @@ class Lines {
   }
   picture(label: string, picture: number | null, text = "") {
     if (picture !== null) this.add(label, { label, text, secret: false, setting: false, picture });
+  }
+  described(label: string, picture: number, text: string) {
+    this.add(label, { label, text, secret: false, setting: false, prose: true, picture });
   }
 }
 
@@ -113,7 +134,7 @@ function sections(out: Lines, all: readonly PublicSection[], inScene: boolean, o
     nothingElse(rest);
     const label = title || "Untitled";
     const who = reader === "character" && own ? own : readers[reader];
-    out.words(label, text || "Empty", who, reader === "narrator" || (inScene && reader === "character"));
+    out.prose(label, text || "Empty", who, reader === "narrator" || (inScene && reader === "character"), title);
     if (at !== null) out.setting(`Where "${label}" stands`, place(at));
   }
 }
@@ -165,7 +186,7 @@ function plan(out: Lines, value: Plan<number>, nameOf: Names, outcomeOf: Names) 
     } else {
       const { point, watched, ...rest } = start.reached;
       nothingElse(rest);
-      out.words("Starts when this has happened", point, WATCHER, true);
+      out.prose("Starts when this has happened", point, WATCHER, true);
       out.setting("An AI watches for that", yes(watched));
     }
   }
@@ -173,8 +194,8 @@ function plan(out: Lines, value: Plan<number>, nameOf: Names, outcomeOf: Names) 
   for (const { id: _, point, watched, fact, unnoticed, ...rest } of outcomes) {
     nothingElse(rest);
     const reader = unnoticed ? readers.narrator : readers.everyone;
-    out.words("Can end like this", point, fact ? WATCHER : reader, true);
-    out.words("What is remembered then", fact, reader, true);
+    out.prose("Can end like this", point, fact ? WATCHER : reader, true);
+    out.prose("What is remembered then", fact, reader, true);
     out.setting("An AI watches for that end", yes(watched));
     out.setting("Nobody notices that end", yes(unnoticed));
   }
@@ -191,11 +212,11 @@ function voice(out: Lines, value: PublicVoice) {
   for (const { title, text, group, stamp: at, ...rest } of openings) {
     nothingElse(rest);
     const label = title || "First message";
-    out.words(label, text, "Shown when a story begins");
+    out.prose(label, text, "Shown when a story begins", false, title);
     stamp(out, label, at);
     out.setting(`"${label}" is for a group`, yes(group));
   }
-  out.words("Lines that show how they talk", examples, readers.character);
+  out.prose("Lines that show how they talk", examples, readers.character);
   out.setting("Speaks up, out of 100", talkativeness);
   out.setting("How long they speak", sentence(wordiness));
   out.setting("Can be played", yes(playable));
@@ -223,7 +244,7 @@ function pieceLines(out: Lines, piece: PublicPiece, nameOf: Names, outcomeOf: Na
   } = piece;
   nothingElse(rest);
   out.picture("Portrait", picture, name);
-  out.words("In one line", summary, spoiler ? readers.narrator : readers.everyone);
+  out.prose("In one line", summary, spoiler ? readers.narrator : readers.everyone);
   out.words("Tags", tags.join(", "));
   out.words("Age", age === null ? "" : String(age));
   if (speaks) voice(out, speaks);
@@ -242,20 +263,20 @@ function sceneLines(out: Lines, scene: PublicScene, nameOf: Names) {
     scene;
   nothingElse(rest);
   out.picture("Picture", picture, name);
-  out.words("In one line", summary);
+  out.prose("In one line", summary);
   out.words("Tags", tags.join(", "));
   sections(out, parts, true, readers.narrator);
   for (const { title, text, speaker, stage, stamp: at, ...rest } of openings) {
     nothingElse(rest);
     const label = title || "Opening";
-    out.words(label, text, "Shown when a story begins");
+    out.prose(label, text, "Shown when a story begins", false, title);
     out.words(`${label}: who says it`, speaker === null ? "" : nameOf(speaker));
     out.words(`${label}: on stage`, stage.map(nameOf).join(", "));
     stamp(out, label, at);
   }
   const { style, instructions, ...more } = narrator;
   nothingElse(more);
-  out.words("For the narrator", instructions, readers.narrator, true);
+  out.prose("For the narrator", instructions, readers.narrator, true);
   out.setting(
     "Narrator",
     typeof style === "string"
@@ -272,7 +293,7 @@ function sceneLines(out: Lines, scene: PublicScene, nameOf: Names) {
   for (const { number, name, ...rest } of groups) {
     nothingElse(rest);
     const members = cast.filter(({ group }) => group === number).map(({ piece }) => piece.name);
-    out.words(`Group "${name || "Untitled"}"`, members.join(", ") || "Nobody");
+    out.words(`Group "${name || "Untitled"}"`, members.join(", ") || "Nobody", undefined, false, name);
   }
   const { accent, blocks, ...last } = page;
   nothingElse(last);
@@ -285,13 +306,13 @@ function block(out: Lines, one: Block<number>) {
   if ("picture" in one) {
     const { picture, description, ...rest } = one.picture;
     nothingElse(rest);
-    return out.picture("Picture on its page", picture, description);
+    return out.described("Picture on its page", picture, description);
   }
   const heading = "heading" in one;
   const { text, accent, ...rest } = heading ? one.heading : one.text;
   nothingElse(rest);
   const label = heading ? "Heading on its page" : "Text on its page";
-  out.words(label, text);
+  out.prose(label, text);
   out.setting(`${label}: colour`, accent && sentence(accent));
 }
 
@@ -354,7 +375,7 @@ export function partsOf(story: PublicStory): Part[] {
     parts.push(
       part("book", `book ${at}`, name || "Untitled", "Lorebook", false, (out) => {
         out.picture("Picture", picture, name);
-        out.words("In one line", summary);
+        out.prose("In one line", summary);
         out.words("Tags", tags.join(", "));
         out.setting("Messages searched", look_back);
         out.setting("Belongs to", owner === null ? null : nameOf(owner));

@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
+import type { PublicStory } from "../../protocol/PublicStory";
 import type { Data } from "../data";
 import { partsOf } from "./lines";
 import { findPrivate, Passages, readMine, withPlayer } from "./private";
-import { piece } from "./testing";
+import { replaceNames } from "./publish";
+import { full, piece } from "./testing";
 
 const story = (text: string) => {
   const character = piece(1, "Wren");
@@ -68,12 +70,74 @@ test("the opening of a chat is what gets published, and is not pointed out", asy
   expect(await look(text, [], [{ text }])).toHaveLength(1);
 });
 
+test("titles are looked through as well", async () => {
+  const story = full();
+  if (story.body === "lorebook" || !("scene" in story.body)) throw new Error("no scene");
+  const { scene } = story.body;
+  scene.sections[0]!.title = "What Robin did";
+  scene.openings[0]!.title = "Robin at the door";
+  scene.openings[0]!.text = "";
+  scene.groups[0]!.name = "Friends of Robin";
+  scene.cast[0]!.piece.voice!.openings[0]!.title = "Ask sam.fenwick@inn.example";
+  const mine = await readMine(store(["Robin"], []));
+  const found = await findPrivate(mine, "sam.fenwick@inn.example", partsOf(story));
+  expect(found.filter(({ what }) => what === "persona")).toHaveLength(3);
+  expect(found.filter(({ what }) => what === "email")).toHaveLength(2);
+  expect(found.some(({ canGive }) => canGive)).toBe(false);
+});
+
+/** Every text that someone wrote, as the way to it. */
+function* written(at: unknown, path: string[] = []): Iterable<string[]> {
+  if (typeof at === "string") {
+    const keys = path.join(".");
+    if (/(name|title|text|summary|examples|called|instructions|description|point|fact|time)$/.test(keys)) yield path;
+    else if (/(stamp\.place|(any|also|tags)\.\d+)$/.test(keys)) yield path;
+  } else if (typeof at === "object" && at !== null) {
+    for (const [key, inside] of Object.entries(at)) yield* written(inside, [...path, key]);
+  }
+}
+
+test("a name is found wherever someone can write, and the button is there only where it helps", async () => {
+  const mine = await readMine(store(["Zorble"], []));
+  const find = (story: PublicStory) => findPrivate(mine, "sam.fenwick@inn.example", partsOf(story));
+  let looked = 0;
+  for (const path of written(full())) {
+    // The made-up words are shared between its pieces.
+    const story = JSON.parse(JSON.stringify(full())) as PublicStory;
+    const holder = path.slice(0, -1).reduce<any>((inside, step) => inside[step], story);
+    holder[path.at(-1)!] = "Ask Zorble";
+    const found = await find(story);
+    expect(found.length, path.join(".")).toBeGreaterThan(0);
+    replaceNames(story, ["Zorble"]);
+    const after = await find(story);
+    expect(after.length === 0, path.join(".")).toBe(found.some(({ canGive }) => canGive));
+    looked += 1;
+  }
+  expect(looked).toBeGreaterThan(40);
+});
+
+test("it is said if something could not be searched", async () => {
+  const missed = async (collection: string) => {
+    const whole = store(["Robin"], [{ text: "Hello." }]);
+    const list = async (name: string) =>
+      name === collection ? [{ id: "x", state: "damaged" }] : whole.list(name as "chat");
+    return (await readMine({ list } as unknown as Pick<Data, "list">)).missed;
+  };
+  for (const one of ["persona", "chat", "message"]) expect(await missed(one)).toBe(true);
+  expect(await missed("none")).toBe(false);
+});
+
+test("every spelling of a name is found, and only that one gives way", async () => {
+  expect((await look("He will ask Will.", ["Will"])).map(([, words]) => words)).toEqual(["will", "Will"]);
+  expect(withPlayer("He will ask Will.", "Will")).toBe("He will ask {{user}}.");
+});
+
 test("a name gives way to whoever plays, and other words stay", () => {
-  expect(withPlayer("Robin saw robin's robins.", "Robin")).toBe("{{user}} saw {{user}}'s robins.");
+  expect(withPlayer("Robin saw robin's robins.", "Robin")).toBe("{{user}} saw robin's robins.");
 });
 
 test("a text and a chat that repeat themselves take no time", () => {
   const long = "la ".repeat(50_000);
-  const found = new Passages([{ at: "x", text: long }]).in(long);
+  const found = new Passages([{ at: "x", text: long, prose: true }]).in(long);
   expect(found.length).toBeGreaterThan(0);
 });

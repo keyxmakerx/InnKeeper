@@ -108,7 +108,7 @@ export const frontOf = ({ body, books }: PublicStory) =>
 /** The texts that an AI or a reader gets as prose. Titles and trigger words stay. */
 const PROSE = new Set(["summary", "text", "examples", "instructions", "description", "point", "fact"]);
 
-function replaceNames(at: object, names: readonly string[]): void {
+export function replaceNames(at: object, names: readonly string[]): void {
   for (const [key, value] of Object.entries(at)) {
     if (typeof value === "string" && PROSE.has(key)) {
       (at as Record<string, unknown>)[key] = names.reduce(withPlayer, value);

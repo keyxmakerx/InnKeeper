@@ -215,6 +215,8 @@
   let current = $state(false);
   let found = $state.raw<Found[]>();
   let couldNotLook = $state(false);
+  /** Some personas or chats did not open. */
+  let missed = $state(false);
   let sure = $state(false);
   let problem = $state("");
   let drawn = $state.raw<ReadonlyMap<string, Uint8Array<ArrayBuffer>>>(new Map());
@@ -255,8 +257,12 @@
       current = true;
       try {
         mineToFind ??= readMine(library.data);
-        const all = await findPrivate(await mineToFind, email, partsOf(next.story));
-        if (run === runs) found = all;
+        const own = await mineToFind;
+        const all = await findPrivate(own, email, partsOf(next.story));
+        if (run === runs) {
+          found = all;
+          missed = own.missed;
+        }
       } catch {
         mineToFind = undefined;
         if (run === runs) couldNotLook = true;
@@ -291,6 +297,7 @@
   );
   const young = $derived(needAges && !people.every(({ age }) => grown(age)));
   const undecided = $derived(found?.filter((one) => !left.includes(keyOf(one))) ?? []);
+  const listed = $derived(undecided.slice(0, 20));
 
   const ready = $derived<Ready | undefined>(
     made && level && creator
@@ -625,14 +632,14 @@
       {:else if !found}
         <p role="status">{problem ? "Not looked at yet." : "Looking for your private things in it…"}</p>
       {:else if undecided.length}
-        {#each undecided.slice(0, 20) as one (keyOf(one))}
+        {#each listed as one (keyOf(one))}
           <div class="found">
             <p><b>{foundWords[one.what]}</b> in <Shown text={one.at} />:</p>
             <blockquote>
               <Shown text={one.around[0]} /><mark><Shown text={one.words} /></mark><Shown text={one.around[1]} />
             </blockquote>
             <div class="row">
-              {#if one.what === "persona"}
+              {#if one.canGive}
                 <Button small look="main" onclick={() => (without = [...without, one.words])}>
                   Name whoever plays instead
                 </Button>
@@ -641,19 +648,29 @@
             </div>
           </div>
         {/each}
-        {#if undecided.length > 1}
+        {#if listed.length > 1}
           <div>
-            <Button small onclick={() => (left = [...left, ...undecided.map(keyOf)])}>
-              Leave all {undecided.length}
+            <Button small onclick={() => (left = [...left, ...listed.map(keyOf)])}>
+              {listed.length < undecided.length ? "Leave these" : "Leave all"} {listed.length}
             </Button>
           </div>
+        {/if}
+        {#if listed.length < undecided.length}
+          <p class="mut">{undecided.length - listed.length} more come after these.</p>
         {/if}
         <p class="mut">To change it in another way, change your own first and come back.</p>
       {:else}
         <p class="fine">
-          <Icon name="done" size={18} />Nothing {found.length ? "else " : ""}of yours was found: no email,
-          no names you play, nothing copied from your chats.
+          <Icon name="done" size={18} />Nothing {found.length ? "else " : ""}of yours was found{missed
+            ? " in what could be searched."
+            : ": no email, no names you play, nothing copied from your chats."}
         </p>
+      {/if}
+      {#if found && missed}
+        <Notice look="warning">
+          Some of your personas or chats could not be opened, so they were not searched. Look for
+          private things from them yourself.
+        </Notice>
       {/if}
       {#if without.length}
         <div class="row">
