@@ -141,9 +141,12 @@ impl Words {
 ///   but none inside it, because their weights are multiplied. A backslash would
 ///   make a `)` close nothing.
 /// - `(x:1000)` makes everything else count next to nothing. Numbers up to 2 stand.
+/// - `#` takes away the rest of its line, before the brackets are read.
+/// - Python skips some control characters around a number.
 /// - `AND` begins another picture, and what follows would belong only to that.
 fn plain(text: &str) -> String {
-    let text = text.trim().replace(['<', '>', '[', ']', '\\'], " ");
+    let means = |sign: char| "<>[]\\#".contains(sign) || (sign.is_control() && sign != '\n');
+    let text = text.trim().replace(means, " ");
     let mut open = Vec::new();
     let mut pairs = BTreeMap::new();
     for (at, sign) in text.char_indices() {
@@ -168,42 +171,43 @@ fn plain(text: &str) -> String {
             _ => sign,
         })
         .collect();
-    let text: String = text.split_inclusive(')').map(without_weight).collect();
-    text.split_inclusive(|sign: char| !(sign.is_alphanumeric() || sign == '_'))
-        .map(|word| match word.strip_prefix("AND") {
-            Some(end) if !end.starts_with(|sign: char| sign.is_alphanumeric() || sign == '_') => {
-                format!("and{end}")
-            }
-            _ => word.to_owned(),
-        })
-        .collect()
+    let mut text: String = text.split_inclusive(')').map(without_weight).collect();
+    // Only a letter that every program takes for one keeps the word together.
+    let joins = |sign: u8| sign.is_ascii_alphanumeric() || sign == b'_';
+    let words: Vec<usize> = text.match_indices("AND").map(|(at, _)| at).collect();
+    for at in words {
+        let before = text.as_bytes()[..at].last().copied();
+        let after = text.as_bytes().get(at + 3).copied();
+        if !before.is_some_and(joins) && !after.is_some_and(joins) {
+            text.replace_range(at..at + 3, "and");
+        }
+    }
+    text
 }
 
-/// Takes the `:` away from in front of a weight that counts too much. Then the one
-/// before it can be read as the last, as in `(x:1000:)`, so that is looked at too.
+/// Takes away each `:` in front of the `)` that has no small weight behind it. Then
+/// the one before it can be read as the last, as in `(x:1000:)`, so that is looked at
+/// too.
 fn without_weight(part: &str) -> String {
     let mut part = part.to_owned();
-    while let Some(at) = part.rfind([':', '('])
+    while part.ends_with(')')
+        && let Some(at) = part.rfind([':', '('])
         && part[at..].starts_with(':')
-        && part[at + 1..].strip_suffix(')').is_some_and(weighs_much)
+        && !is_small_weight(&part[at + 1..part.len() - 1])
     {
         part.replace_range(at..=at, " ");
     }
     part
 }
 
-/// Whether some program could read this, from between a `:` and a `)`, as a number
-/// that is not from 0 to 2. Python takes `1_000`, `1e3`, `inf` and digits of every
-/// script.
-fn weighs_much(text: &str) -> bool {
-    let text = text.trim().replace('_', "");
-    match text.parse::<f64>() {
-        Ok(number) => !(0.0..=2.0).contains(&number),
-        Err(_) => {
-            let foreign = |sign: char| sign.is_numeric() && !sign.is_ascii();
-            !text.contains(char::is_alphabetic) || text.contains(foreign)
-        }
-    }
+/// Whether this is a number from 0 to 2 that every program reads in the same way.
+/// Python also takes `1_000`, `1e3`, `inf` and digits of every script.
+fn is_small_weight(text: &str) -> bool {
+    let number = text.trim_matches(' ');
+    number
+        .bytes()
+        .all(|sign| sign.is_ascii_digit() || sign == b'.')
+        && number.parse().is_ok_and(|number: f64| number <= 2.0)
 }
 
 fn openai(service: &Service, setup: &PictureSetup, words: Words) -> Value {
@@ -607,15 +611,23 @@ mod tests {
                 "(a:1_000) (b:1<0) (c:\u{ff11}e\u{ff13})",
                 "(a 1_000) (b 1 0) (c \u{ff11}e\u{ff13})",
             ),
-            ("((a):9) (a:9(b:9))", "( a  9) (a:9 b 9 )"),
+            ("((a):9) (a:9(b:9))", "( a  9) (a 9 b 9 )"),
             ("(x:1000:) (x:9: :) (x:2:)", "(x 1000 ) (x 9   ) (x:2 )"),
             ("((x:2):2) ((x:2)", "( x:2 :2)  (x:2)"),
             ("((x:10)00) (a (b) (c))", "( x 10 00) (a  b   c )"),
             (
                 "(sign: open), 9:30 (at 9:30 pm)",
-                "(sign: open), 9:30 (at 9:30 pm)",
+                "(sign  open), 9:30 (at 9 30 pm)",
             ),
-            ("SAND ANDY AND_1 éAND 1AND", "SAND ANDY AND_1 éAND 1AND"),
+            ("SAND ANDY AND_1 éAND 1AND", "SAND ANDY AND_1 éand 1AND"),
+            // A vowel sign that Rust takes for a letter and Python does not.
+            ("x\u{93e}AND y AND\u{93e}", "x\u{93e}and y and\u{93e}"),
+            ("(a:9 #:1)\n)", "(a:9  :1)\n "),
+            ("(a:1e3\u{1c}) (b:1\u{1f})", "(a 1e3 ) (b:1 )"),
+            (
+                "(a:1\n) (b:+1) (c:.) (d:0) (e:2.0)",
+                "(a 1\n) (b +1) (c .) (d:0) (e:2.0)",
+            ),
         ] {
             assert_eq!(plain(text), expected, "{text}");
         }

@@ -181,10 +181,15 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
   AUTOMATIC1111 loads files named by `<lora:…>`.
 - **Nothing in a description may reach past its end**, where our words stand. In
   AUTOMATIC1111 and the like, a `[` or `(` that nothing closes changes how much everything
-  after it counts, and `AND` begins another picture. `plain` takes out `[`, `]`, `\` and
-  every `(` or `)` without a partner, and writes `AND` small. `(rain:1.3)` still works, with
-  numbers up to 2, because `(x:1000)` would drown everything else. Of brackets inside
-  brackets only the outermost pair stays, because their weights are multiplied.
+  after it counts, `#` hides the rest of a line from the brackets, and `AND` begins
+  another picture. `plain` takes out `[`, `]`, `\`, `#`, control characters and every
+  `(` or `)` without a partner, and writes `AND` small. `(rain:1.3)` still works, with
+  plain numbers up to 2, because `(x:1000)` would drown everything else. Every other `:`
+  at the end of a bracket goes, so it never matters what a program takes for a number.
+  Of brackets inside brackets only the outermost pair stays, because their weights are
+  multiplied.
+  Not covered: what an owner switches on or adds, such as `compel` in SD.Next, or an
+  extension that reads `{a|b}`.
 - **AUTOMATIC1111 writes the last description to `params.txt`** unless it was started
   with `--no-prompt-history`. `GET /sdapi/v1/cmd-flags` tells, and we ask before every
   picture. A global service that writes gets nothing (`keeps_record`). Users can go on
