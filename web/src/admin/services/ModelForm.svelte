@@ -60,7 +60,7 @@
   const sending = new Sending({
     conflict: "This service already has that model here.",
     bad_request:
-      "The server cannot use this. A NanoGPT model whose name contains :memory or :online keeps the text or passes it on, and so does any Lebrel model whose name does not begin with lebrel/. They cannot be offered.",
+      "The server cannot use this. A NanoGPT or OpenRouter model whose name contains :memory or :online keeps the text or passes it on, and so does any Lebrel model whose name does not begin with lebrel/. They cannot be offered.",
   });
   const matching = $derived.by(() => {
     const words = search.trim().toLowerCase().split(/\s+/);

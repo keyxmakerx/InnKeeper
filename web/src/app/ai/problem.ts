@@ -85,7 +85,7 @@ const WORDS: Record<Problem, string> = {
   keeps_text:
     "This service may keep or pass on what this model is sent, so InnKeeper sent nothing. Pick another model.",
   wrong_language:
-    "InnKeeper can ask this service to keep nothing only in the language of OpenAI. Pick that one.",
+    "InnKeeper uses this service only in the language of OpenAI. Pick that one.",
   bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
 };
 

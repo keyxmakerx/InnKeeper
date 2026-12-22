@@ -252,6 +252,8 @@ mod tests {
             models.into_iter().map(|model| model.id).collect()
         };
         assert_eq!(ids("https://api.nano-gpt.com/api/v1"), ["a/b"]);
+        assert_eq!(ids("https://openrouter.ai/api/v1"), ["a/b", "a-image"]);
+        assert_eq!(ids("https://wise.hemmingway.io/v1"), ["a/b", "a/b:online"]);
         assert_eq!(ids("https://api.redpill.ai/v1"), ["a/b", "a/b:online"]);
         assert_eq!(ids("https://llm.example/v1").len(), 3);
         assert!(ids("https://attested.lebrel.ai/v1").is_empty());

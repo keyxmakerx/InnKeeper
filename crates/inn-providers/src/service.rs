@@ -84,13 +84,18 @@ impl Service {
             .collect()
     }
 
-    /// Whether its language is one in which it can be told who may answer. The
-    /// services that pass text on read [`Service::routing`] in the OpenAI format
-    /// only, so in another one the wish would go unheard.
+    /// Whether its language is one that may be used there. The services that pass
+    /// text on read [`Service::routing`] in the OpenAI format only, so in another one
+    /// the wish would go unheard. Hemmingway describes no other format.
     pub fn listens(&self) -> bool {
-        let passes_on = ["openrouter.ai", "redpill.ai", "nano-gpt.com"];
+        let one_format = [
+            "openrouter.ai",
+            "redpill.ai",
+            "nano-gpt.com",
+            "hemmingway.io",
+        ];
         self.kind == ProviderKind::OpenaiCompatible
-            || !passes_on.into_iter().any(|host| self.is_at(host))
+            || !one_format.into_iter().any(|host| self.is_at(host))
     }
 
     /// Whether anything of this kind may be sent to the model. Every request with
@@ -105,7 +110,7 @@ impl Service {
         }
         // NanoGPT says that its promises do not hold for pictures. The others do not
         // say that they do.
-        let no_pictures = ["redpill.ai", "nano-gpt.com", "lebrel.ai"];
+        let no_pictures = ["redpill.ai", "nano-gpt.com", "lebrel.ai", "hemmingway.io"];
         if purpose == ModelPurpose::Pictures && no_pictures.into_iter().any(|host| self.is_at(host))
         {
             return false;
@@ -118,7 +123,8 @@ impl Service {
         // These endings store the conversation, or send it to a search company.
         let model = model.to_ascii_lowercase();
         let shares = model.contains(":memory") || model.contains(":online");
-        !(self.no_retention && shares && self.is_at("nano-gpt.com"))
+        let heeded = self.is_at("nano-gpt.com") || self.is_at("openrouter.ai");
+        !(self.no_retention && shares && heeded)
     }
 
     /// What a chat says about who may answer it, for the services that pass
@@ -203,6 +209,7 @@ mod tests {
             "https://openrouter.ai/api",
             "https://api.redpill.ai",
             "https://api.nano-gpt.com/api",
+            "https://wise.hemmingway.io",
         ] {
             for kind in [Anthropic, Gemini, Automatic1111, Comfyui] {
                 for no_retention in [true, false] {
@@ -240,6 +247,12 @@ mod tests {
             assert!(takes(nano, model, false), "{model}");
         }
         assert!(takes(nano, "a/memory:thinking", true));
+        let router = "https://openrouter.ai/api/v1";
+        for model in ["a/b:online", "a/b:Online", "a/b:free:online"] {
+            assert!(!takes(router, model, true), "{model}");
+            assert!(takes(router, model, false), "{model}");
+        }
+        assert!(takes(router, "a/b:free", true));
         let lebrel = "https://attested.lebrel.ai/v1";
         assert!(takes(lebrel, "lebrel/a", true));
         for model in ["a/b", "a/lebrel/b", "lebrel", ""] {

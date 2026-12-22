@@ -575,7 +575,8 @@ test("nothing is sent where the wish to keep nothing is not heard", async () => 
   const sent = vi.fn();
   vi.stubGlobal("fetch", sent);
   const picture = { description: "A lamp", unwanted: "", shape: "square", intimate: false } as const;
-  for (const address of ["https://api.redpill.ai", "https://api.nano-gpt.com/api"]) {
+  const hosts = ["api.redpill.ai", "api.nano-gpt.com/api", "wise.hemmingway.io"];
+  for (const address of hosts.map((host) => `https://${host}`)) {
     const other = own(address, "anthropic");
     expect(await problem(collect(ask({ own: other })))).toEqual(["keeps_text", null]);
     expect(await problem(listOwnModels(other))).toEqual(["wrong_language", null]);
@@ -587,6 +588,8 @@ test("nothing is sent where the wish to keep nothing is not heard", async () => 
   }
   const memory = { own: { ...own("https://api.nano-gpt.com/api/v1"), model: "a/b:memory" } };
   expect(await problem(collect(ask(memory)))).toEqual(["keeps_text", null]);
+  const search = { own: { ...own("https://openrouter.ai/api/v1"), model: "a/b:online" } };
+  expect(await problem(collect(ask(search)))).toEqual(["keeps_text", null]);
   const passedOn = { own: { ...own("https://attested.lebrel.ai/v1"), model: "a/b" } };
   expect(await problem(collect(ask(passedOn)))).toEqual(["keeps_text", null]);
   expect(sent).not.toHaveBeenCalled();
