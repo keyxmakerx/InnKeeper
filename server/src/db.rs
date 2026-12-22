@@ -5,8 +5,12 @@ use std::{
 
 use sqlx::{
     ConnectOptions, Connection, SqliteConnection, SqlitePool,
+    migrate::Migrator,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
+
+/// Everything the database went through, in order.
+pub static MIGRATIONS: Migrator = sqlx::migrate!();
 
 const FILE: &str = "innkeeper.db";
 
@@ -45,7 +49,7 @@ pub async fn open_file(file: &Path) -> Result<SqlitePool, sqlx::Error> {
         .max_connections(8)
         .connect_with(options)
         .await?;
-    sqlx::migrate!().run(&pool).await?;
+    MIGRATIONS.run(&pool).await?;
     Ok(pool)
 }
 

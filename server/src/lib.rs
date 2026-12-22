@@ -4,15 +4,19 @@ pub mod admin;
 pub mod auth;
 pub mod backup;
 pub mod config;
+pub mod copies;
 pub mod db;
 pub mod error;
 pub mod files;
 pub mod input;
 pub mod library;
+pub mod locked;
 pub mod logging;
 pub mod mail;
 pub mod records;
 pub mod relay;
+pub mod restart;
+pub mod restore;
 pub mod seal;
 pub mod secret;
 pub mod security;
@@ -39,9 +43,12 @@ use tower_http::{
 use crate::{
     auth::Auth,
     config::Config,
+    copies::Copies,
     error::ApiError,
     mail::Mail,
     relay::Relay,
+    restart::Restart,
+    restore::Restore,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
     uploads::Uploads,
@@ -57,6 +64,9 @@ pub struct AppState {
     /// How many bytes each user may store.
     pub user_storage: u64,
     pub mail: Mail,
+    pub restart: Restart,
+    pub copies: Copies,
+    pub restore: Restore,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.
@@ -78,7 +88,7 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
     }
     let app = finish(
         app,
-        &config.origin,
+        Some(&config.origin),
         &app_policy(&config.extra_ai_origins),
         &state,
     );
@@ -86,7 +96,7 @@ pub fn routers(config: &Config, state: AppState) -> Routers {
         Router::new()
             .nest("/admin/api", admin::api(&state))
             .merge(pages(&config.web_dir.join("admin"), "/admin")),
-        &config.admin_origin,
+        Some(&config.admin_origin),
         ADMIN_POLICY,
         &state,
     );
@@ -123,7 +133,7 @@ fn app_api(state: &AppState) -> Router<AppState> {
 
 /// Serves one built web app below `base`. Unknown addresses get its page, so
 /// that links into the app work. Missing asset files stay 404.
-fn pages(dir: &Path, base: &str) -> Router<AppState> {
+fn pages<S: Clone + Send + Sync + 'static>(dir: &Path, base: &str) -> Router<S> {
     let page = ServeFile::new(dir.join("index.html"));
     let router = Router::new()
         .nest_service(&format!("{base}/assets"), ServeDir::new(dir.join("assets")))
@@ -137,9 +147,14 @@ fn pages(dir: &Path, base: &str) -> Router<AppState> {
     }
 }
 
-fn finish(router: Router<AppState>, origin: &str, policy: &str, state: &AppState) -> Router {
+fn finish<S: Clone + Send + Sync + 'static>(
+    router: Router<S>,
+    origin: Option<&str>,
+    policy: &str,
+    state: &S,
+) -> Router {
     let site = Site {
-        origin: origin.to_owned(),
+        origin: origin.map(str::to_owned),
         policy: HeaderValue::from_str(policy).expect("origins are checked when loaded"),
     };
     router

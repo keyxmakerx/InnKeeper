@@ -25,6 +25,8 @@ COPY --from=rust /src/web/src/wasm ./src/wasm
 COPY --from=rust /licences /licences
 COPY --from=rust /usr/local/cargo/registry/src /usr/local/cargo/registry/src
 COPY scripts/licences.mjs ../scripts/
+# The admin pages show it.
+COPY compose.director.yaml ../
 RUN npm run build \
  && node ../scripts/licences.mjs /licences/server.json /licences/wasm.json /licences/rust \
     > /licences/list.txt \
@@ -36,15 +38,15 @@ COPY --from=web /src/web/dist /srv/web
 COPY --from=web /licences/list.txt /usr/share/doc/innkeeper/licences.txt
 COPY --from=rust --chown=nonroot:nonroot /empty /data
 COPY --from=rust --chown=nonroot:nonroot /empty /secret
-# /admin answers only on its own port, so a proxy that sends everything to 8080
-# does not expose it by accident.
+COPY --from=rust --chown=nonroot:nonroot /empty /backups
+# With INNKEEPER_ADMIN_ORIGIN, /admin leaves port 8080 and answers only at 8081.
 ENV INNKEEPER_BIND=0.0.0.0:8080 \
-    INNKEEPER_ADMIN_BIND=0.0.0.0:8081 \
     INNKEEPER_DATA_DIR=/data \
     INNKEEPER_SECRET_FILE=/secret/server.secret \
+    INNKEEPER_BACKUP_DIR=/backups \
     INNKEEPER_WEB_DIR=/srv/web
 USER nonroot
-VOLUME /data /secret
+VOLUME /data /secret /backups
 EXPOSE 8080 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["/usr/local/bin/innkeeper", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/innkeeper"]
