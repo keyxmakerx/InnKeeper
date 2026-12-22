@@ -49,7 +49,7 @@ export interface HostOptions {
  */
 export class HostStore implements StoryStore {
   /** Why the others do not see the newest yet. */
-  behind: "offline" | "failed" | undefined;
+  behind: "offline" | "failed" | "age" | undefined;
 
   private readonly data: Data;
   private readonly book: Bookmark<HostBook>;
@@ -346,7 +346,8 @@ export class HostStore implements StoryStore {
         this.behind = undefined;
       } catch (error) {
         if (this.closed) return;
-        this.behind = error instanceof ApiError && error.code === "offline" ? "offline" : "failed";
+        const code = error instanceof ApiError ? error.code : undefined;
+        this.behind = code === "offline" ? "offline" : code === "forbidden" ? "age" : "failed";
       } finally {
         this.working = undefined;
         for (const listener of [...this.listeners]) listener();
