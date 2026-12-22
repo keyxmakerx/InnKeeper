@@ -26,6 +26,12 @@ books: Array<StoryBook>,
  */
 fits: Array<string>, 
 /**
+ * Only with other people in the story: whom they have met, without those who
+ * are not shown yet. When one of them asks the AI beside the story something,
+ * it is told of nobody else.
+ */
+met?: Array<string>, 
+/**
  * New for every turn and every regeneration.
  */
 turn_seed: number, };

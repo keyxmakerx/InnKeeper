@@ -11,8 +11,4 @@ explicit: boolean,
 /**
  * See [`TogetherStory::so_far`]. The host has read it over.
  */
-so_far: string, 
-/**
- * The last message that stays behind. None if the whole branch goes along.
- */
-after: string | null, };
+so_far: string, };

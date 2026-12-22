@@ -87,6 +87,7 @@ fn story() -> Story {
         ],
         books: Vec::new(),
         fits: Vec::new(),
+        met: Vec::new(),
         turn_seed: 1,
     }
 }
@@ -870,13 +871,18 @@ fn everybody_reads_what_a_player_is_answered() {
     ask(&mut story, inn_protocol::Speaker::Persona(id(4)));
     let text = sent(&story, Audience::Outside);
     lacks(&text, &secrets);
-    let open = [
-        "Wren-Everyone",
-        "Tom-Everyone",
-        "Scene-Everyone",
-        "Lamp-Everyone",
-    ];
-    holds(&text, &open);
+    // Those whom the host has not said to be met are not mentioned.
+    lacks(&text, &["Lamp", "Wren-Everyone", "Teodor"]);
+    story.met = vec![id(1)];
+    let text = sent(&story, Audience::Outside);
+    lacks(&text, &secrets);
+    lacks(&text, &["Lamp", "Teodor"]);
+    holds(&text, &["Wren-Everyone", "Tom-Everyone", "Scene-Everyone"]);
+    let kept = kept_back(&story, Audience::Outside);
+    assert!(
+        kept.iter()
+            .any(|one| one.piece == id(20) && one.section.is_none())
+    );
     holds(
         &text,
         &[
@@ -894,6 +900,17 @@ fn everybody_reads_what_a_player_is_answered() {
     let prompt = build_prompt(&scene, Speaker::Outside, Aim::Answer, ROOM).unwrap();
     let text = serde_json::to_string(&prompt.messages).unwrap();
     lacks(&text, &["Private-Memory", "Private-Line"]);
+    // Whoever has left is told nothing, and nothing old counts as open.
+    let mut without = story.clone();
+    without.roleplay.cast.retain(|member| member.piece != id(4));
+    let gone = scene_for(&without, Audience::Outside).unwrap();
+    assert!(
+        gone.branch
+            .iter()
+            .all(|line| !line.text.contains("Private"))
+    );
+    let prompt = build_prompt(&gone, Speaker::Outside, Aim::Answer, ROOM);
+    assert_eq!(prompt.err(), Some(PromptError::NothingToAnswer));
     // One that was made for the user's own questions.
     scene.asked_by = None;
     let prompt = build_prompt(&scene, Speaker::Outside, Aim::Answer, ROOM);

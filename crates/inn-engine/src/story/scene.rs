@@ -11,7 +11,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::about::{About, Open, about};
-use super::together::{met_in, open_messages};
+use super::together::open_messages;
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
@@ -40,6 +40,12 @@ pub struct Story {
     /// What the "when it fits" request chose for this turn.
     #[serde(default)]
     pub fits: Vec<Uuid>,
+    /// Only with other people in the story: whom they have met, without those who
+    /// are not shown yet. When one of them asks the AI beside the story something,
+    /// it is told of nobody else.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<Uuid>>", optional)]
+    pub met: Vec<Uuid>,
     /// New for every turn and every regeneration.
     pub turn_seed: u32,
 }
@@ -72,10 +78,8 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
 
     let persona = telling.persona()?;
     // Nobody else is mentioned to a player.
-    let met = asked_by.map(|_| met_in(saved, &story.branch));
     let is_known = |member: &RoleplayMember| {
-        let known = met.as_ref().is_none_or(|met| met.contains(&member.piece));
-        known || is_player(saved, member.piece)
+        asked_by.is_none() || story.met.contains(&member.piece) || is_player(saved, member.piece)
     };
     let cast: Vec<Member> = saved
         .cast
@@ -283,6 +287,7 @@ pub fn kept_back(story: &Story, voice: Audience) -> Vec<KeptBack> {
                 continue;
             }
             match telling.use_of(piece, &states) {
+                Ok(_) if telling.for_a_player => keep(piece.id, None, WhyKept::NotForThisVoice),
                 Ok(_) => {
                     let owner = owner_of(piece, owner);
                     for section in &piece.sections {
@@ -412,6 +417,8 @@ struct Telling<'a> {
     voice: Audience,
     /// The last messages that this voice has read, the newest first.
     newest: Vec<&'a str>,
+    /// Another person has asked, and everybody reads the answer.
+    for_a_player: bool,
 }
 
 /// Whoever has no secret of their own. No piece has this id.
@@ -427,7 +434,7 @@ impl<'a> Telling<'a> {
         let saved = &story.roleplay;
         let asked_by = asking_player(story).filter(|_| voice == Audience::Outside);
         let branch: Vec<&'a SavedMessage> = match asked_by {
-            Some(_) => open_messages(saved, &story.branch),
+            Some(asker) => open_messages(saved, &story.branch, asker),
             None => story.branch.iter().collect(),
         };
         let lines: Vec<Line> = branch.iter().map(|message| line(saved, message)).collect();
@@ -436,6 +443,7 @@ impl<'a> Telling<'a> {
         let telling = Self {
             story,
             voice: if asked_by.is_some() { ANYBODY } else { voice },
+            for_a_player: asked_by.is_some(),
             newest: read
                 .take(NEWEST)
                 .map(|(message, _)| message.text.expose().as_str())
@@ -748,6 +756,10 @@ impl<'a> Telling<'a> {
 
     fn lore(&self, states: &HashMap<Uuid, EventState>) -> Vec<LorePiece> {
         let mut lore = Vec::new();
+        // "Everyone" means every character there. The players have never seen it.
+        if self.for_a_player {
+            return lore;
+        }
         for (from, owner) in self.books_here() {
             for piece in &from.pieces {
                 lore.extend(self.lore_piece(piece, &from.book, owner, states));
