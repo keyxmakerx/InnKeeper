@@ -22,6 +22,11 @@ talk?: number | null,
  */
 waited?: Over | null, 
 /**
+ * The number, from 1, of the last reply before the newest one that came out as
+ * [`Over::Rest`]. One more sign of rest soon after it ends the talk.
+ */
+rested?: number | null, 
+/**
  * The nudge that the scene director gave the newest reply. It gives none twice
  * in a row, so that a scene does not only ever get tenser.
  */

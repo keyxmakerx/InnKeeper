@@ -199,12 +199,12 @@ pub fn arrivals(scene: &str) -> Answer {
     write(&inn_engine::arrivals(&read::<Roleplay>(scene)?))
 }
 
-/// `available` lists the models that can be used now.
 #[wasm_bindgen(js_name = arrivalsIn)]
 pub fn arrivals_in(story: &str) -> Answer {
     write(&inn_engine::arrivals_in(&read::<Story>(story)?))
 }
 
+/// `available` lists the models that can be used now.
 #[wasm_bindgen(js_name = chooseModel)]
 pub fn choose_model(settings: &str, available: &str) -> Answer {
     let available: Vec<ModelRef> = read(available)?;

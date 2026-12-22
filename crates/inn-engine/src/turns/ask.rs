@@ -216,6 +216,7 @@ mod tests {
             replies,
             talk: Some(30),
             waited: None,
+            rested: None,
             nudged: None,
         }
     }
@@ -346,6 +347,7 @@ mod tests {
                     replies: 1,
                     talk: None,
                     waited: None,
+                    rested: None,
                     nudged: None,
                 },
             ),
@@ -355,6 +357,7 @@ mod tests {
                     replies: 0,
                     talk: Some(1),
                     waited: None,
+                    rested: None,
                     nudged: None,
                 },
             ),

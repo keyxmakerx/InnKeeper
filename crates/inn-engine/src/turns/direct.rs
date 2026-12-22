@@ -44,7 +44,7 @@ const SURE_IT_ENDED: f32 = 0.5;
 const SURE_OF_A_NUDGE: f32 = 0.4;
 /// Ending too early is worse than any other push.
 const SURE_OF_THE_END: f32 = 0.5;
-/// In the trials this found 11 of 14 messages worth remembering, and marked 4 of
+/// In our trials this found 10 of 14 messages worth remembering, and marked 6 of
 /// 44 for nothing.
 const SURE_OF_A_MARK: f32 = 0.7;
 

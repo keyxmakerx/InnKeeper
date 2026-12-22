@@ -33,6 +33,9 @@ const LONGEST_ROUND: u32 = 30;
 const REST_COUNTS_FROM: u32 = 3;
 /// How many earlier replies a new one is compared with.
 const COMPARED: usize = 6;
+/// One speaker says that it is over and the other always names somebody, so two
+/// signs hardly ever stand in a row. The second may come so many replies later.
+const REST_LASTS: u32 = 3;
 /// So many replies in a row by the same two leave the others out.
 const HELD: usize = 6;
 
@@ -54,6 +57,11 @@ pub struct Stretch {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub waited: Option<Over>,
+    /// The number, from 1, of the last reply before the newest one that came out as
+    /// [`Over::Rest`]. One more sign of rest soon after it ends the talk.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub rested: Option<u32>,
     /// The nudge that the scene director gave the newest reply. It gives none twice
     /// in a row, so that a scene does not only ever get tenser.
     #[serde(default)]
@@ -477,8 +485,13 @@ impl<'a> Choice<'a> {
         }
         match over {
             Over::User => asks_the_user(self.scene).is_some(),
-            // The last ones were asked to bring the scene to a close.
-            Over::Rest => self.newest.is_some_and(Left::is_near_the_end),
+            Over::Rest => {
+                let since = |rested| self.stretch.replies.checked_sub(rested);
+                let before = self.stretch.rested.and_then(since);
+                before.is_some_and(|before| (1..=REST_LASTS).contains(&before))
+                    // The last ones were asked to bring the scene to a close.
+                    || self.newest.is_some_and(Left::is_near_the_end)
+            }
         }
     }
 
@@ -941,6 +954,7 @@ mod tests {
                 replies: spoken.len() as u32,
                 talk,
                 waited: None,
+                rested: None,
                 nudged: None,
             };
             match next_turn(&scene, turns, stretch, None) {
@@ -964,6 +978,7 @@ mod tests {
             replies: 1,
             talk: None,
             waited: None,
+            rested: None,
             nudged: None,
         };
         next_turn(&scene, turns(TurnOrder::Natural, 9), stretch, said)
@@ -1092,6 +1107,7 @@ mod tests {
             replies: 3,
             talk: None,
             waited: None,
+            rested: None,
             nudged: None,
         };
         let next = next_turn(&scene, natural(3), stretch, Some("Teodor"));
@@ -1100,6 +1116,7 @@ mod tests {
             replies: 2,
             talk: None,
             waited: None,
+            rested: None,
             nudged: None,
         };
         let next = next_turn(&scene, natural(3), last, Some("Teodor"));
@@ -1158,6 +1175,7 @@ mod tests {
                 replies: 1,
                 talk: None,
                 waited: None,
+                rested: None,
                 nudged: None,
             };
             let next = next_turn(&scene, list, stretch, Some(said));
@@ -1184,6 +1202,7 @@ mod tests {
                 replies,
                 talk: Some(30),
                 waited: None,
+                rested: None,
                 nudged: None,
             };
             next_turn(&scene, turns(order, 3), stretch, said)
@@ -1234,10 +1253,57 @@ mod tests {
             replies: 1,
             talk: Some(30),
             waited: None,
+            rested: None,
             nudged: None,
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, Some("user"));
         assert_eq!(next, NextTurn::Stop(StopReason::User));
+    }
+
+    #[test]
+    fn a_talk_that_is_over_ends_though_one_of_two_goes_on() {
+        // They are off to bed. One leaves the line out and is asked, the other
+        // always names somebody.
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        let say = |n: u128, text: &str| line(Speaker::Character(id(n)), text);
+        let ends = |scene: &mut Roleplay, over: Over, said_at: &[u32]| {
+            scene.branch.clear();
+            let mut stretch = Stretch {
+                talk: Some(30),
+                ..Stretch::default()
+            };
+            let mut before = None;
+            for (n, text) in (1..).zip(["One", "Two", "Three", "Four", "Five", "Six", "Seven"]) {
+                let speaker = u128::from(2 - n % 2);
+                scene.branch.push(say(speaker, text));
+                stretch.replies = n;
+                stretch.waited = before;
+                if before == Some(Over::Rest) {
+                    stretch.rested = Some(n - 1);
+                }
+                let said = match (said_at.contains(&n), over) {
+                    (true, Over::Rest) => "nobody",
+                    (true, Over::User) => "user",
+                    (false, _) if speaker == 1 => "Teodor",
+                    (false, _) => "Ilse",
+                };
+                let next = next_turn(scene, turns(TurnOrder::Natural, 3), stretch, Some(said));
+                if let NextTurn::Stop(_) = next {
+                    return Some(n);
+                }
+                before = came_out(scene, said);
+            }
+            None
+        };
+        assert_eq!(ends(&mut scene, Over::Rest, &[3, 5]), Some(5));
+        assert_eq!(ends(&mut scene, Over::Rest, &[3, 6]), Some(6));
+        assert_eq!(ends(&mut scene, Over::Rest, &[3, 7]), None);
+        assert_eq!(ends(&mut scene, Over::Rest, &[5]), None);
+        // Not before the third reply, though that one counts as a sign.
+        assert_eq!(ends(&mut scene, Over::Rest, &[1, 2, 4]), Some(4));
+        // Turning to the user still has to come twice in a row.
+        assert_eq!(ends(&mut scene, Over::User, &[3, 5]), None);
+        assert_eq!(ends(&mut scene, Over::User, &[3, 4]), Some(4));
     }
 
     #[test]
@@ -1249,6 +1315,7 @@ mod tests {
             replies: 3,
             talk: Some(30),
             waited: None,
+            rested: None,
             nudged: None,
         };
         let natural = turns(TurnOrder::Natural, 3);
@@ -1304,6 +1371,7 @@ mod tests {
             replies: 1,
             talk: None,
             waited: None,
+            rested: None,
             nudged: None,
         };
         assert_eq!(next_turn(&scene, natural, stretch, Some("user")), stop);
@@ -1327,6 +1395,7 @@ mod tests {
                     replies: 0,
                     talk,
                     waited: None,
+                    rested: None,
                     nudged: None,
                 };
                 let said = Some("Ilse");
@@ -1374,6 +1443,7 @@ mod tests {
             replies: 3,
             talk: Some(30),
             waited: None,
+            rested: None,
             nudged: None,
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
@@ -1396,6 +1466,7 @@ mod tests {
                 replies: scene.branch.len() as u32,
                 talk: Some(30),
                 waited: None,
+                rested: None,
                 nudged: None,
             };
             match next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, said) {
@@ -1445,6 +1516,7 @@ mod tests {
                 replies: 0,
                 talk,
                 waited: None,
+                rested: None,
                 nudged: None,
             };
             let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
@@ -1602,6 +1674,7 @@ mod tests {
             replies: 1,
             talk: None,
             waited: None,
+            rested: None,
             nudged: None,
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), one, Some("narrator"));
@@ -1632,6 +1705,7 @@ mod tests {
             replies,
             talk,
             waited: None,
+            rested: None,
             nudged: None,
         };
         for order in [
@@ -1719,6 +1793,7 @@ mod tests {
             replies: 3,
             talk: Some(30),
             waited: None,
+            rested: None,
             nudged: None,
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
@@ -1796,6 +1871,7 @@ mod tests {
             replies: 4,
             talk: Some(30),
             waited: Some(Over::User),
+            rested: None,
             nudged: None,
         };
         let after = |scene: &mut Roleplay, text: &str, stretch, said| {

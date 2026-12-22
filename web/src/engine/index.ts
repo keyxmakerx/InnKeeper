@@ -118,7 +118,8 @@ export const nextTurn = (
 /**
  * Whether the last reply was over, by what `nextTurn` got as `said`: the user is
  * next, or nobody. Keep it, and give it as `waited` in the stretch once one more
- * reply has come. Null if it goes on.
+ * reply has come. If it was `rest`, that reply's number in the stretch then goes
+ * into `rested` too, which stays until a later one takes its place. Null if it goes on.
  */
 export const cameOut = (scene: Roleplay, said: string | null) =>
   said === null ? null : answer<Over | null>(() => core.cameOut(json(scene), said));
