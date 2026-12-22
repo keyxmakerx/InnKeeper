@@ -1,6 +1,6 @@
 <script lang="ts">
   import "./control.css";
-  import { onDestroy, type Snippet, tick } from "svelte";
+  import { onDestroy, type Snippet, tick, untrack } from "svelte";
   import Button from "./Button.svelte";
   import Choice from "./Choice.svelte";
   import Icon from "./Icon.svelte";
@@ -90,6 +90,15 @@
     asking = false;
     draft = undefined;
     failed = undefined;
+  });
+
+  // A new text may hold what only the reader of that moment may know. So it goes
+  // with any change of the reader, also from Undo or another device.
+  const reader = $derived(section.reader);
+  $effect(() => {
+    void reader;
+    untrack(stop); // not when a request starts
+    draft = undefined;
   });
 </script>
 
