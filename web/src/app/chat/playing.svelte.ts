@@ -44,6 +44,7 @@ import { StoryPlaces } from "./places.svelte";
 import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
 import { seam } from "./seam";
 import { isDeleted, isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
+import { unsentIn } from "./unsent";
 
 /** After this long without a word, the screen says that the AI is still busy. */
 const SLOW_MS = 15_000;
@@ -208,6 +209,10 @@ export class Playing {
   readonly places: StoryPlaces;
   /** The message box. Kept here so that closing takes it off the screen too. */
   draft = $state("");
+  /** What is in it is about the story, and not part of it. */
+  aside = $state(false);
+  /** Who else reads that, once the user has picked. */
+  picked = $state<string>();
   writing = $state<Writing>();
   /** Who is about to write. There is still time to cut in. */
   soon = $state.raw<Audience>();
@@ -272,6 +277,7 @@ export class Playing {
 
   async open(): Promise<void> {
     await this.story.open();
+    this.takeUp();
     await Promise.all([this.memory.open(), this.places.open()]);
   }
 
@@ -279,7 +285,29 @@ export class Playing {
     this.story.close();
   }
 
+  /** Puts back what the user had typed when they left the story. */
+  private takeUp(): void {
+    const { data, id } = this.options;
+    const unsent = this.story.saved && unsentIn(data).get(id);
+    if (!unsent) return;
+    unsentIn(data).delete(id);
+    ({ text: this.draft, aside: this.aside, picked: this.picked, going: this.places.going } = {
+      picked: undefined,
+      going: undefined,
+      ...unsent,
+    });
+  }
+
+  private leaveUnsent(): void {
+    const { data, id } = this.options;
+    const { draft: text, aside, picked, places } = this;
+    if (!text.trim() || data.problem === "closed") return;
+    const { going } = places;
+    unsentIn(data).set(id, { text, aside, ...(picked && { picked }), ...(going && { going }) });
+  }
+
   private letGo(): void {
+    this.leaveUnsent();
     this.stretch?.stopping.abort();
     this.stretch = undefined;
     clearTimeout(this.later);
@@ -290,6 +318,8 @@ export class Playing {
     this.clear();
     this.writing = this.soon = this.chosen = this.push = undefined;
     this.draft = "";
+    this.aside = false;
+    this.picked = undefined;
   }
 
   private clear(): void {
@@ -368,6 +398,8 @@ export class Playing {
       newest: message.id,
     }));
     if (!saved) return;
+    // The user left while it was being saved, so it is not unsent after all.
+    if (story.isClosed()) return void unsentIn(this.options.data).delete(this.options.id);
     this.places.news = [];
     if (going) this.places.going = undefined;
     await this.places.follow(message, true);

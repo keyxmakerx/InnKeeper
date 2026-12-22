@@ -91,9 +91,6 @@
   });
 
   let reading = $state(false);
-  let aside = $state(false);
-  /** Who else reads what is said out of character, once the user has picked. */
-  let picked = $state<string>();
   /** The moment on stage, while it is not the newest. */
   let where = $state<string>();
   let active = $state<string>();
@@ -306,11 +303,11 @@
 
   function send() {
     where = undefined;
-    void playing.send(aside ? readerOf(picked ?? usual) : undefined);
+    void playing.send(playing.aside ? readerOf(playing.picked ?? usual) : undefined);
   }
   /** Puts it in the message box. The scene moves once that is sent. */
   function goTo(place: string) {
-    aside = false;
+    playing.aside = false;
     where = undefined;
     playing.draft = places.goTo(place, playing.draft);
   }
@@ -540,7 +537,7 @@
       onanswer={() => void story.trySave([], (now) => playAs(now, asked.id))}
     />
   {/if}
-  {#if places.going && !aside}
+  {#if places.going && !playing.aside}
     {const { place, stays } = $derived(places.going)}
     <GoingTo
       place={placeInWords(place)}
@@ -554,8 +551,8 @@
   {/if}
   <Compose
     bind:text={playing.draft}
-    bind:aside
-    bind:reader={() => picked ?? usual, (to) => (picked = to)}
+    bind:aside={playing.aside}
+    bind:reader={() => playing.picked ?? usual, (to) => (playing.picked = to)}
     {readers}
     next={playing.chosen && playing.soon !== playing.chosen ? shown(playing.chosen).name : undefined}
     onanyone={() => playing.chosen && playing.call(playing.chosen)}
