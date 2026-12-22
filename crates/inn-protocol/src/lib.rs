@@ -6,6 +6,7 @@
 mod accounts;
 mod admin_accounts;
 mod error;
+mod ledger;
 mod private;
 mod records;
 mod relay;
@@ -17,6 +18,7 @@ pub mod text;
 pub use accounts::*;
 pub use admin_accounts::*;
 pub use error::*;
+pub use ledger::*;
 pub use private::*;
 pub use records::*;
 pub use relay::*;
