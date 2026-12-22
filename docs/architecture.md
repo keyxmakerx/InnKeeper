@@ -542,7 +542,8 @@ the prompt says whom the reply is about.
    refusal is not stored as anybody's words;
 6. the next speaker's service was never allowed to read this roleplay. The app
    asks, and does not go on alone;
-7. a reply says almost the same as one just before it;
+7. a reply says almost the same as one just before it. In "Let them talk" the same
+   speaker first gets one more try, which takes its place;
 8. no words come back, also when asked again.
 
 Turn by turn, 2 and 3 never cut a round short. After a message the user's turn
@@ -582,13 +583,15 @@ forget it.
   on, it is asked instead.
 - The prompt says that the user is listening and wants the others to talk. "User"
   and "nobody" count from the third reply on, so that a model cannot end the
-  scene as soon as it starts. With only one character on stage, "user" counts at
+  scene as soon as it starts. With only one character on stage, both count at
   once.
-- From then on "user" needs a second sign, because small models write it far too
-  often: the last question names the persona and nobody else on stage, the reply
-  before said "user" too, or the short question above says so as well. That
-  question is asked when neither of the first two holds. If it names somebody
-  else, they speak, and without a usable answer the turn order decides.
+- From then on both need **two signs**, because small models write them far too
+  often. A sign is the line of this reply, the answer to the short question about
+  it, or that the reply before came out the same. For "user" it is also a sign
+  that the last question names the persona and nobody else on stage. The short
+  question is asked when the line is the only sign. If it names somebody else,
+  they speak, and if there is still only one sign the turn order decides. In the
+  closing replies described below, "nobody" counts at once.
 - When two people have held the last 6 replies and others could speak, the prompt
   names those who have been quiet. It is an offer: two people may be having a
   private talk, so a `[Next: ...]` line still counts. A name in the text alone
