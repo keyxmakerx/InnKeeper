@@ -366,6 +366,23 @@
   animation-delay: calc(min(sibling-index() - 1, 9) * 45ms);
 }
 
+/* A thin line in somebody's colour, all the way around their portrait. It is
+   half see-through and thins out inwards, so that it frames without cutting. */
+.framed {
+  position: relative;
+}
+.framed::after {
+  --line-of: color-mix(in srgb, var(--rim, var(--voice)) var(--rim-of, 55%), #0000);
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 var(--rim-wide, 1.5px) var(--line-of),
+    inset 0 0 7px color-mix(in srgb, var(--line-of) 45%, #0000);
+  pointer-events: none;
+}
+
 /* A picture that fades into the page, never cut off. */
 .melts {
   mask-image: linear-gradient(#000 calc(100% - var(--melt, 90px)), #0000);

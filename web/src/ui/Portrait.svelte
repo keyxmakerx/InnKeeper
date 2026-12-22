@@ -15,7 +15,7 @@
 </script>
 
 <!-- A doorway. The name is always written beside it, so it is not read twice. -->
-<span class={["arch", size, voiceClass(accent)]} aria-hidden="true">
+<span class={["arch framed", size, voiceClass(accent)]} aria-hidden="true">
   {#if src}
     <img {src} alt="" loading="lazy" decoding="async" />
   {:else}
@@ -28,19 +28,15 @@
     display: grid;
     flex: none;
     place-items: center;
-    position: relative;
     overflow: hidden;
     border-radius: 50% 50% var(--foot, 10px) var(--foot, 10px) / 46% 46% var(--foot, 10px) var(--foot, 10px);
     background: linear-gradient(color-mix(in srgb, var(--voice) 7%, var(--panel)), color-mix(in srgb, var(--voice) 20%, var(--panel)));
     color: color-mix(in srgb, var(--voice) 72%, var(--ink));
     font: 700 20px/1 var(--head);
   }
-  /* Their colour rises from the floor and fades, under whatever the picture shows. */
+  /* A breath of their colour at the foot of the picture. */
   .arch:has(img)::after {
-    content: "";
-    position: absolute;
-    inset: 58% 0 0;
-    background: linear-gradient(#0000, color-mix(in srgb, var(--voice) 82%, #0000));
+    background: linear-gradient(#0000 66%, color-mix(in srgb, var(--voice) 30%, #0000));
   }
   .tiny {
     width: 30px;

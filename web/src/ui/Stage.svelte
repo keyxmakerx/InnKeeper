@@ -82,7 +82,7 @@
     <StoryTop {title} {back} {stamp} {menu} />
     <ul aria-label="In the scene">
       {#each shown as who (who.id)}
-        <li class={[voiceClass(who.accent ?? "gray"), { lit: who.id === lit, soon: who.id === soon }]}>
+        <li class={["framed", voiceClass(who.accent ?? "gray"), { called: who.id === called,  lit: who.id === lit, soon: who.id === soon }]}>
           <button
             type="button"
             data-turn={order ? order.indexOf(who.id) + 1 || undefined : undefined}
@@ -154,14 +154,21 @@
     align-items: flex-end;
     justify-content: center;
     min-height: 0;
+    margin-bottom: 8px;
     padding: 10px 6px 0;
+    /* They stand in front of the mist, whole. */
+    position: relative;
+    z-index: 1;
   }
   li {
-    position: relative;
+    /* On a picture, so the light one of their colours */
+    --rim: var(--voice-lit);
+    --rim-of: 45%;
     flex: 0 1 150px;
     min-width: 0;
     height: min(190px, 100%);
-    margin: 0 -8px;
+    margin: 0 -6px;
+    border-radius: 50% 50% 16px 16px / 38% 38% 16px 16px;
     font-size: 26px;
     /* The next speaker steps forward while the last one steps back. */
     transition:
@@ -181,21 +188,18 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    border: 0 solid var(--voice);
-    border-bottom: 0;
-    border-radius: 200px 200px 0 0;
-    /* They stand in the dusk below, not on an edge. */
-    mask-image: linear-gradient(#000 72%, #0000);
-    transition:
-      filter 0.45s ease,
-      border-width 0.45s ease;
+    border-radius: inherit;
+    transition: filter 0.45s ease;
+  }
+  li::after {
+    transition: box-shadow 0.45s ease;
   }
   /* The speaker's light on the wall behind them. */
   li:not(.more)::before {
     content: "";
     position: absolute;
-    inset: -16% -34% 0;
-    background: radial-gradient(50% 50% at 50% 50%, color-mix(in srgb, var(--voice) 62%, #0000), #0000);
+    inset: -9% -20% 0;
+    background: radial-gradient(50% 50% at 50% 50%, color-mix(in srgb, var(--voice) 24%, #0000), #0000);
     opacity: 0;
     transition: opacity 0.7s ease;
   }
@@ -203,30 +207,32 @@
     opacity: 1;
   }
   .soon:not(.lit, .more)::before {
-    opacity: 0.55;
+    opacity: 0.5;
   }
   li:not(.lit, .more) button:not([aria-pressed="true"]) {
     filter: brightness(0.5);
   }
   li.soon:not(.lit) button:not([aria-pressed="true"]) {
-    border-width: 3px 3px 0;
     filter: brightness(0.9);
+  }
+  .soon:not(.lit) {
+    --rim-of: 70%;
   }
   li:not(.lit, .more) button:is(:hover, :focus-visible) {
     filter: brightness(0.85);
   }
   .lit {
+    --rim-of: 66%;
+    --rim-wide: 2px;
     z-index: 1;
     flex: 0 0 230px;
     height: min(300px, 100%);
     font-size: 48px;
   }
-  .lit button {
-    border-width: 3px 3px 0;
-  }
-  li [aria-pressed="true"] {
-    border: 4px solid var(--lamplight);
-    border-bottom: 0;
+  .called {
+    --rim: var(--lamplight);
+    --rim-of: 100%;
+    --rim-wide: 3px;
   }
   li button:focus-visible {
     outline: 3px solid #fff;

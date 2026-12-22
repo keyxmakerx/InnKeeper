@@ -61,7 +61,7 @@
               title="{who.name} answers next"
               onclick={() => oncall(who.id)}
             >
-              <span class="arch"><Doorway {who} /></span><span class="name">{who.name}</span>
+              <span class="arch framed"><Doorway {who} /></span><span class="name">{who.name}</span>
             </button>
             {#if who.model}
               <span class="tag">
@@ -152,12 +152,13 @@
     width: 100%;
   }
   .arch {
+    --rim: var(--voice-lit);
     display: block;
     overflow: hidden;
     width: 76px;
     height: 86px;
     margin: 0 auto;
-    border-radius: 60px 60px 8px 8px;
+    border-radius: 50% 50% 10px 10px / 44% 44% 10px 10px;
     font-size: 17px;
   }
   .add {

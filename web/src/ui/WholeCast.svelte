@@ -27,7 +27,7 @@
         aria-pressed={who.id === called}
         onclick={() => oncall(who.id)}
       >
-        <span class="arch"><Doorway {who} /></span>
+        <span class="arch framed"><Doorway {who} /></span>
         <span class="name">{who.name} <span class="unseen">answers next</span></span>
         {#if who.model}<span class="model">{who.model}</span>{/if}
       </button>
@@ -62,13 +62,12 @@
     display: block;
     height: 112px;
     overflow: hidden;
-    border: 2px solid transparent;
-    border-bottom: 0;
-    border-radius: 60px 60px 12px 12px;
+    border-radius: 50% 50% 10px 10px / 44% 44% 10px 10px;
     font-size: 20px;
   }
   .lit .arch {
-    border-color: var(--voice);
+    --rim-of: 90%;
+    --rim-wide: 2.5px;
   }
   [aria-pressed="true"] {
     outline: 3px solid var(--acc);
