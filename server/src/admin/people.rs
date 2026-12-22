@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     auth::{
+        self,
         admin::{ConfirmedAdmin, CurrentAdmin},
         invites, links, notices, second, sessions,
     },
@@ -133,14 +134,7 @@ async fn remove_user(
     Input(input): Input<UserId>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = admin.write(&state.db).await?;
-    let removed = sqlx::query("DELETE FROM users WHERE id = ?")
-        .bind(input.id)
-        .execute(&mut *db)
-        .await?
-        .rows_affected();
-    if removed != 1 {
-        return Err(ApiError(ErrorCode::NotFound));
-    }
+    auth::remove_user(&mut db, input.id).await?;
     db.commit().await?;
     tracing::warn!("a user was removed");
     Ok(StatusCode::NO_CONTENT)
