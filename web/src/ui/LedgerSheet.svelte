@@ -63,12 +63,14 @@
 {/snippet}
 {#snippet care(line: LedgerLine)}
   {#if !("pieces" in line) && line.secret !== "always"}{@render secrecy({ secret: line.secret }, (secret) => onchange({ ...line, secret }))}{/if}
-  <Switch
-    label="Lock"
-    hint="The AI leaves this line as it is."
-    checked={line.locked ?? false}
-    onchange={(event) => onchange({ ...line, locked: event.currentTarget.checked })}
-  />
+  {#if !begins}
+    <Switch
+      label="Lock"
+      hint="The AI leaves this line as it is."
+      checked={line.locked ?? false}
+      onchange={(event) => onchange({ ...line, locked: event.currentTarget.checked })}
+    />
+  {/if}
   {#if !line.fixed}
     <div><Button small icon="remove" onclick={() => onremove(line)}>Remove {line.name.toLowerCase()}</Button></div>
   {/if}

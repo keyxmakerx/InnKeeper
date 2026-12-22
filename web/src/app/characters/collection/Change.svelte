@@ -16,7 +16,6 @@
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
-  import type { Conflict } from "../../data";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
@@ -30,7 +29,7 @@
   import FromCollection from "../story/FromCollection.svelte";
   import GoesTo from "../story/GoesTo.svelte";
   import OpenThing from "../story/OpenThing.svelte";
-  import { isPerson, linkableOf, rowOf } from "../story/values";
+  import { isPerson, linkableOf, peopleIn, rowOf } from "../story/values";
   import { ThingPage } from "../thing.svelte";
   import { Shelf } from "./shelf.svelte";
 
@@ -42,6 +41,7 @@
   /** What can be linked, and the names of lorebooks. */
   // svelte-ignore state_referenced_locally
   const shelf = new Shelf(data);
+  let shelved: Promise<void> | undefined;
   // svelte-ignore state_referenced_locally
   const pictures = new Pictures(data);
   // svelte-ignore state_referenced_locally
@@ -52,7 +52,7 @@
 
   onMount(() => {
     void page.open();
-    void shelf.open();
+    shelved = shelf.open();
     return data.subscribe(() => (problem = data.problem));
   });
   onDestroy(() => {
@@ -166,6 +166,10 @@
 
   let painting = $state<string>();
 
+  const people = $derived(
+    peopleIn([...shelf.characters, ...shelf.personas, ...shelf.lore], page.kinds),
+  );
+
   function subjectOf(of: string): Subject {
     const piece = page.piece(of);
     const person = !!piece && (piece.voice !== null || isPerson(piece, page.kinds));
@@ -173,7 +177,12 @@
       title: `A picture for ${piece?.name || "this"}`,
       shape: person ? "arch" : "wide",
       now: pictures.get(piece?.picture ?? null),
-      describe: (signal) => assistant.describe(of, signal),
+      describe: async (signal) => {
+        // Before that it is not known who has to stay out of it.
+        await shelved;
+        return assistant.describe(of, people, signal);
+      },
+      people,
     };
   }
 
@@ -181,9 +190,6 @@
     await page.savePicture(of, picture);
     pictures.want(page.piece(of)?.picture ?? null);
   }
-
-  const nameOf = ({ id }: Conflict) =>
-    page.piece(id)?.name || (id === book?.id && book.name) || "Something here";
 </script>
 
 <svelte:document onvisibilitychange={hidden} />
@@ -269,7 +275,7 @@
       <h1>{(person ?? book)?.name || "No name"}</h1>
       {#if book}<SavedNote waiting={page.waiting()} />{/if}
     </div>
-    <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} {nameOf} />
+    <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} />
 
     {#if person}
       <h2 class="unseen">About them</h2>
