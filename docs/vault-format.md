@@ -175,7 +175,7 @@ kind, four for the length (big-endian) and the content:
 | 4, last | The end, sealed by the vault like a `settings` record with the file's id and version 1: `{about: "copy", made, records, pictures, whole}`. `whole` is the SHA-256 of the joined SHA-256 of every entry before it (kind and content) |
 
 - A copy holds what this browser has not sent yet, and waits until conflicts are
-  settled. What no longer opens is left out, and pictures that do not open are counted.
+  settled. What does not open is left out, and the page says how much that is.
 - "Old key" records are in it, because pictures from before a changed lock need them.
 - The file opens with the password and code of the day it was made. Changing them
   later does not change the file, and changing the lock does not either.
@@ -189,7 +189,15 @@ which model is the usual one. Names of devices and old keys stay behind. If the 
 missing or does not fit, the page says that the file is not whole, and what still
 opens can come back all the same. Doing it twice makes nothing twice.
 
-Known limit: someone who has the key can make a file that opens and holds things of
+What is locked here, from before a fresh start, is never replaced, because it could be
+newer than the file. Open it first.
+
+What was deleted since from a story or lorebook that is still here stays deleted unless
+the person asks. An AI service that is here never gets another address or kind from a
+file, because roleplays allow it by its id. A record that cannot be saved is left out
+and counted.
+
+Known limits: someone who has the key can make a file that opens and holds things of
 their own. An old file can be passed off as the newest one: the page shows its date.
 
 ## A private share

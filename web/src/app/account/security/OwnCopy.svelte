@@ -2,7 +2,7 @@
   import { onDestroy, untrack } from "svelte";
   import Button from "../../../ui/Button.svelte";
   import Notice from "../../../ui/Notice.svelte";
-  import { makeCopy } from "../../backup/save";
+  import { makeCopy, type Missing } from "../../backup/save";
   import type { Data } from "../../data";
   import type { OpenVault } from "../../vault";
   import { orSignedOut } from "../account.svelte";
@@ -26,7 +26,7 @@
 
   let step = $state<"what" | "who" | "done" | "back">("what");
   let progress = $state("");
-  let made = $state.raw<{ url: string; name: string; password: boolean; what: string; missing: number }>();
+  let made = $state.raw<{ url: string; name: string; password: boolean; what: string; missing: Missing }>();
   const who = new Who(untrack(() => account));
   const sending = new Sending(() => proofWords(who, account.authenticator));
   const gone = new AbortController();
@@ -96,16 +96,25 @@
 {:else if made}
   <div class="lines">
     <p role="status"><b>Your copy is ready.</b> {made.what}.</p>
-    {#if made.missing > 0}
-      <Notice look="warning">
-        {made.missing === 1 ? "One picture does" : `${made.missing} pictures do`} not open any more and
-        {made.missing === 1 ? "is" : "are"} not in it.
+    {#if made.missing.locked > 0}
+      <Notice look="warning" title="What is locked is not in it">
+        {amount(made.missing.locked, 0)} from before you started fresh. Use "Open what is locked" on this
+        page, and then save a new copy.
+      </Notice>
+    {/if}
+    {#if made.missing.damaged + made.missing.pictures > 0}
+      <Notice look="warning" title="Not everything is in it">
+        Damaged, so that nobody can open it: {amount(made.missing.damaged, made.missing.pictures)}.
       </Notice>
     {/if}
     <p>
       It opens with {made.password ? "your password or your recovery code of today" : "your recovery code of today"},
-      also after you change {made.password ? "them" : "it"}. So keep {made.password ? "one of them" : "the code"} too,
-      but in another place than the file.
+      also after you change {made.password ? "them" : "it"} here. That is true for anybody who has the file,
+      so keep {made.password ? "one of them" : "the code"} too, but in another place.
+    </p>
+    <p>
+      Try your code once: choose "Bring one back" with this file, and stop when you see what is in it.
+      Nothing changes until then.
     </p>
     <div class="row">
       <Button look="main" href={made.url} download={made.name}>Save the file</Button>

@@ -25,6 +25,7 @@
   let seen = $state.raw<Seen>();
   let mine = $state(false);
   let over = $state<"here" | "file">("here");
+  let deleted = $state(false);
   let progress = $state("");
   let notOurs = $state(false);
   let result = $state.raw<Awaited<ReturnType<OpenCopy["bringBack"]>>>();
@@ -73,8 +74,9 @@
   async function bringBack() {
     if (!copy || !seen) return;
     const services = mine ? seen.services.map(({ id }) => id) : [];
-    const choice = { services, over: over === "file" };
-    result = await copy.bringBack(
+    const choice = { services, over: over === "file", deleted };
+    const now = copy;
+    const work = now.bringBack(
       data,
       choice,
       ({ records, pictures }) => {
@@ -82,6 +84,13 @@
       },
       gone.signal,
     );
+    try {
+      result = await work;
+    } catch (error) {
+      // Part of it is here by now.
+      if (!gone.signal.aborted) seen = await now.look(data).catch(() => seen);
+      throw error;
+    }
     copy = undefined;
     step = "done";
   }
@@ -109,22 +118,35 @@
       Choose your file
       <input type="file" accept=".innkeeper" onchange={choose} />
     </label>
-    <p>Its name ends in .innkeeper. Nothing changes until you have seen what is in it.</p>
+    <p>
+      Its name ends in .innkeeper. Only bring back a file that you saved yourself. Nothing changes until
+      you have seen what is in it.
+    </p>
     <div><Button onclick={onclose}>Cancel</Button></div>
   </div>
 {:else if step === "done" && result}
   <div class="lines">
     <p role="status">
       <b>It is back.</b>
-      {amount(result.saved, result.pictures)} came from your file.
+      {amount(result.saved + result.replaced, result.pictures)} came from your file.
       {#if result.same > 0}{result.same.toLocaleString()} were here already.{/if}
+      {#if result.deleted > 0}{result.deleted.toLocaleString()} that you deleted since stay deleted.{/if}
       {#if result.kept > 0}{result.kept.toLocaleString()} are different here and stay as they are.{/if}
     </p>
+    {#if result.locked > 0}
+      <Notice look="warning">
+        {result.locked.toLocaleString()} are locked here from before you started fresh, and stay so.
+        Use "Open what is locked" on this page. Whatever then is missing, bring back again.
+      </Notice>
+    {/if}
     {#if result.alone > 0}
       <p>
         {result.alone.toLocaleString()} could not come back, because the story or lorebook they belong to
         is not in the file.
       </p>
+    {/if}
+    {#if result.unfit > 0}
+      <p>{result.unfit.toLocaleString()} could not be saved, because they are too large or damaged.</p>
     {/if}
     <div><Button look="main" onclick={onclose}>Done</Button></div>
   </div>
@@ -144,6 +166,13 @@
           It was cut short, or somebody changed it. What still opens can come back all the same.
         </Notice>
       {/if}
+      {#if seen.locked > 0}
+        <Notice look="warning" title="Some of it is still here, but locked">
+          {seen.locked.toLocaleString()} {seen.locked === 1 ? "entry is" : "entries are"} locked from
+          before you started fresh, and could be newer than in the file. They stay as they are. "Open
+          what is locked" on this page opens them, and is best done first.
+        </Notice>
+      {/if}
       {#if seen.services.length > 0}
         <div>
           <p>These AI services are in it too:</p>
@@ -156,6 +185,21 @@
           label="These are all mine, take them along"
           hint="Without this they stay in the file, and you can add yours again by hand."
           bind:checked={mine}
+        />
+      {/if}
+      {#if seen.otherAddress > 0}
+        <p>
+          {seen.otherAddress === 1 ? "One AI service has" : `${seen.otherAddress} AI services have`} another
+          address in the file than here. {seen.otherAddress === 1 ? "Yours stays" : "Yours stay"} as
+          {seen.otherAddress === 1 ? "it is" : "they are"}.
+        </p>
+      {/if}
+      {#if seen.deleted > 0}
+        <Switch
+          look="box"
+          label="Also bring back what you deleted"
+          hint="{amount(seen.deleted, 0)} from stories and lorebooks that are still here. Without this they stay deleted."
+          bind:checked={deleted}
         />
       {/if}
       {#if seen.differ > 0}

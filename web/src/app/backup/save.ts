@@ -10,6 +10,14 @@ export interface Progress {
   pictures: number;
 }
 
+/** What did not open, and is not in the file. */
+export interface Missing {
+  /** Records from before a fresh start. */
+  locked: number;
+  damaged: number;
+  pictures: number;
+}
+
 /**
  * Puts everything into one file. `copies` are the ways in that it gets. Stops
  * without a result once `signal` says so.
@@ -20,17 +28,19 @@ export async function makeCopy(
   copies: readonly WrappedCopy[],
   onprogress: (progress: Progress) => void,
   signal: AbortSignal,
-): Promise<{ file: Blob; missing: number } & Progress> {
+): Promise<{ file: Blob; missing: Missing } & Progress> {
   const writer = await CopyWriter.begin(vault.id, copies);
   const there = new Set<string>();
   const tell = () => onprogress({ records: writer.records, pictures: writer.pictures });
-  for await (const records of data.forCopy()) {
+  const missing: Missing = { locked: 0, damaged: 0, pictures: 0 };
+  for await (const { records, locked, damaged } of data.forCopy()) {
     signal.throwIfAborted();
     await writer.addRecords(records);
     for (const { id } of records) there.add(id);
+    missing.locked += locked;
+    missing.damaged += damaged;
     tell();
   }
-  let missing = 0;
   for await (const page of data.pictures()) {
     const wanted = page.filter(({ record }) => there.has(record));
     for (let at = 0; at < wanted.length; at += PICTURES_AT_ONCE) {
@@ -40,7 +50,7 @@ export async function makeCopy(
       for (const [n, { id, record }] of some.entries()) {
         const blob = blobs[n];
         if (blob) await writer.addPicture({ id, record, blob });
-        else missing += 1;
+        else missing.pictures += 1;
       }
       tell();
     }

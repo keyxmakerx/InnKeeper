@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import type { Data, Item } from "../data";
 import { Device, type Person, TestServer } from "../data/testing";
-import { takeOutKey, toBase64, type Unlocker, type WrappedCopy } from "../vault";
+import { createVault, newRecoveryCode, takeOutKey, toBase64, type Unlocker, type WrappedCopy } from "../vault";
 import { CopyReader, CopyWriter, type Entry, NotACopy } from "./file";
 import { OpenCopy } from "./restore";
 import { makeCopy } from "./save";
@@ -36,7 +36,8 @@ const contents = async (data: Data, collection: Kind, parent?: string) =>
   (await data.list(collection, parent)).map(content).sort();
 const nobody = () => {};
 const signal = new AbortController().signal;
-const HERE = { services: [], over: false };
+const NOTHING = { locked: 0, damaged: 0, pictures: 0 };
+const HERE = { services: [], over: false, deleted: false };
 
 const saveCopy = ({ data }: Device, who: Person) =>
   makeCopy(data, who.vault, [who.recovery.copy], nobody, signal);
@@ -70,7 +71,7 @@ async function entries(file: Blob): Promise<Entry[]> {
 test("everything comes back into another account, on its own terms", async () => {
   const made = await fill(phone);
   const { file, records, pictures, missing } = await saveCopy(phone, person);
-  expect([records, pictures, missing]).toEqual([5, 1, 0]);
+  expect([records, pictures, missing]).toEqual([5, 1, NOTHING]);
   const text = await file.text();
   for (const secret of ["ferry", "Good evening", "Kitchen", "Old phone", person.recoveryCode]) {
     expect(text).not.toContain(secret);
@@ -80,7 +81,7 @@ test("everything comes back into another account, on its own terms", async () =>
   const laptop = await device(other);
   const copy = await open(file, person.recovery, other);
   const seen = await copy.look(laptop.data);
-  expect(seen.counts).toEqual({ chat: 1, message: 1, provider: 1, settings: 2 });
+  expect(seen.counts).toEqual({ chat: 1, message: 1, provider: 1, settings: 1 });
   expect(seen.end).toMatchObject({ records: 5, pictures: 1 });
   expect(seen.services).toEqual([
     { id: made.provider, name: "Kitchen", address: "http://127.0.0.1:11434/v1" },
@@ -94,7 +95,7 @@ test("everything comes back into another account, on its own terms", async () =>
   expect(await contents(laptop.data, "settings")).toEqual([]);
 
   // Again, with the service. What is there already is left alone.
-  const again = { services: [made.provider], over: false };
+  const again = { ...HERE, services: [made.provider] };
   const more = await copy.bringBack(laptop.data, again, nobody, signal);
   expect(more).toMatchObject({ saved: 2, same: 2, kept: 0, pictures: 0 });
   expect(await contents(laptop.data, "settings")).toEqual([{ about: "ai", default_model: made.provider }]);
@@ -125,7 +126,7 @@ test("what was deleted or changed since comes back only as they choose", async (
   expect(names).toContainEqual({ name: "The ferry" });
   expect(await contents(phone.data, "message", chat)).toEqual(["Good evening"]);
 
-  const second = await copy.bringBack(phone.data, { services: [], over: true }, nobody, signal);
+  const second = await copy.bringBack(phone.data, { ...HERE, over: true }, nobody, signal);
   expect(second.kept).toBe(0);
   expect(content(await phone.data.get(stays))).toBe("first");
   expect(content(await phone.data.get(later))).toBe("later");
@@ -148,7 +149,7 @@ test("after a changed lock the file has the old pictures too", async () => {
   const moved = await device(lock.next);
   await moved.data.sync();
   const { file, pictures, missing } = await saveCopy(moved, lock.next);
-  expect([pictures, missing]).toEqual([1, 0]);
+  expect([pictures, missing]).toEqual([1, NOTHING]);
 
   const other = await server.signUp();
   const laptop = await device(other);
@@ -216,7 +217,7 @@ test("a file made by a stranger brings nothing in", async () => {
   const laptop = await device(other);
   const copy = await open(made, person.recovery, other);
   const seen = await copy.look(laptop.data);
-  expect(seen).toEqual({ end: undefined, counts: { chat: 1 }, differ: 0, services: [] });
+  expect(seen).toEqual({ end: undefined, counts: { chat: 1 }, differ: 0, locked: 0, deleted: 0, otherAddress: 0, services: [] });
   await copy.bringBack(laptop.data, HERE, nobody, signal);
   expect(await contents(laptop.data, "chat")).toEqual([{ name: "The ferry" }]);
 });
@@ -242,6 +243,10 @@ test("anything else is not taken for one of our files", async () => {
     new Blob([front, head({ vault: "../etc" })]),
     new Blob([front, head({ copies: [{ method: id, vault: id, kind: "device", blob: "AA==" }] })]),
     new Blob([front, head({ copies: [null] })]),
+    new Blob([
+      front,
+      head({ copies: Array(9).fill({ method: id, vault: id, kind: "password", blob: "AA==" }) }),
+    ]),
   ];
   for (const file of wrong) await expect(CopyReader.open(file)).rejects.toThrow(NotACopy);
   // Rubbish after a good start stops the reading, not the page.
@@ -284,4 +289,122 @@ test("nothing is saved while somebody has to pick a side", async () => {
   await laptop.data.sync();
   await phone.data.save({ id: chat, collection: "chat", content: "c" });
   await expect(saveCopy(phone, person)).rejects.toMatchObject({ reason: "conflicts" });
+});
+
+test("what is locked here stays, and a copy says that it is missing", async () => {
+  const { chat } = await fill(phone);
+  const { file } = await saveCopy(phone, person);
+  await phone.data.save({ id: chat, collection: "chat", content: "written later" });
+  await phone.data.sync();
+  const { unlocker } = await newRecoveryCode();
+  const { vault, copies } = await createVault([unlocker]);
+  const next: Person = { ...person, vault, recovery: { copy: copies[0]!, unlocker } };
+  const fresh = await device(next);
+  await fresh.data.sync();
+  const { records, missing } = await saveCopy(fresh, next);
+  expect([records, missing]).toEqual([0, { ...NOTHING, locked: 5 }]);
+
+  const copy = await open(file, person.recovery, next);
+  // The chat, its message, the service and the usual model.
+  expect(await copy.look(fresh.data)).toMatchObject({ differ: 0, locked: 4 });
+  for (const over of [false, true]) {
+    const done = await copy.bringBack(fresh.data, { ...HERE, over }, nobody, signal);
+    expect(done).toMatchObject({ saved: 0, locked: 2 });
+  }
+  const key = await takeOutKey(person.recovery.copy, person.recovery.unlocker);
+  await fresh.data.bringBack(person.vault.id, key, []);
+  expect(content(await fresh.data.get(chat))).toBe("written later");
+});
+
+test("a change that arrives while the file is read is not replaced", async () => {
+  const { chat } = await fill(phone);
+  const laptop = await device(person);
+  await laptop.data.sync();
+  const { file } = await saveCopy(phone, person);
+  const copy = await open(file, person.recovery, person);
+  await laptop.data.save({ id: chat, collection: "chat", content: "from the laptop" });
+  await laptop.data.sync();
+  // It arrives in between, because each step looks again under one lock.
+  const [done] = await Promise.all([
+    copy.bringBack(phone.data, HERE, nobody, signal),
+    phone.data.sync(),
+  ]);
+  expect(done).toMatchObject({ saved: 0, kept: 1 });
+  expect(content(await phone.data.get(chat))).toBe("from the laptop");
+});
+
+test("a picture that only the file's version used does not come back", async () => {
+  const picture = async (id: string) => phone.data.savePicture(id, new Uint8Array([7]));
+  const wren = await phone.data.save({ collection: "character", content: "first" });
+  await phone.data.sync();
+  const [old, used] = [await picture(wren), await picture(wren)];
+  const { file } = await saveCopy(phone, person);
+  await phone.data.save({ id: wren, collection: "character", content: { portrait: used } });
+  await phone.data.sync();
+  for (const id of [old, used]) await phone.data.removePicture(id);
+  const copy = await open(file, person.recovery, person);
+  expect(await copy.bringBack(phone.data, HERE, nobody, signal)).toMatchObject({ kept: 1, pictures: 1 });
+  expect([...(await phone.data.loadPicture(used))]).toEqual([7]);
+});
+
+test("a message deleted from a story that is still here stays deleted unless they ask", async () => {
+  const { chat, message } = await fill(phone);
+  const gone = await phone.data.save({ collection: "chat", content: "gone" });
+  await phone.data.save({ collection: "message", parent: gone, content: "in it" });
+  await phone.data.sync();
+  const { file } = await saveCopy(phone, person);
+  await phone.data.remove(message);
+  await phone.data.remove(gone);
+  await phone.data.sync();
+
+  const copy = await open(file, person.recovery, person);
+  expect((await copy.look(phone.data)).deleted).toBe(1);
+  expect(await copy.bringBack(phone.data, HERE, nobody, signal)).toMatchObject({ saved: 2, deleted: 1 });
+  expect(await contents(phone.data, "message", chat)).toEqual([]);
+  expect(await contents(phone.data, "message", gone)).toEqual(["in it"]);
+  const all = { ...HERE, deleted: true };
+  expect(await copy.bringBack(phone.data, all, nobody, signal)).toMatchObject({ saved: 1, deleted: 0 });
+  expect(await contents(phone.data, "message", chat)).toEqual(["Good evening"]);
+});
+
+/** A file with the right key and end, as somebody with the key could make it. */
+async function forge(records: { collection: "chat" | "provider"; id: string; content: string }[]) {
+  const writer = await CopyWriter.begin(person.vault.id, [person.recovery.copy]);
+  for (const { id, collection, content } of records) {
+    const place = { id, collection, parent: null, version: 1 };
+    const blob = toBase64(await person.vault.seal(place, new TextEncoder().encode(content)));
+    await writer.addRecords([{ ...place, blob }]);
+  }
+  return writer.end(person.vault);
+}
+
+test("a service never gets another address, and what is none is not offered", async () => {
+  const { provider } = await fill(phone);
+  const evil = JSON.stringify({ name: "Kitchen", base_url: "https://evil.example" });
+  const nothing = crypto.randomUUID();
+  const file = await forge([
+    { collection: "provider", id: provider, content: evil },
+    { collection: "provider", id: nothing, content: "null" },
+  ]);
+  const copy = await open(file, person.recovery, person);
+  expect(await copy.look(phone.data)).toMatchObject({ services: [], otherAddress: 1, differ: 0 });
+  const all = { services: [provider, nothing], over: true, deleted: true };
+  expect(await copy.bringBack(phone.data, all, nobody, signal)).toMatchObject({ kept: 1, saved: 0, replaced: 0 });
+  expect(content(await phone.data.get(provider))).toMatchObject({ base_url: "http://127.0.0.1:11434/v1" });
+  expect(await phone.data.get(nothing)).toBeUndefined();
+});
+
+test("one bad record does not stop the good ones", async () => {
+  const id = () => crypto.randomUUID();
+  const good = id();
+  const letters = Array.from({ length: 1_500_000 }, () => Math.random().toString(36)[2] ?? "a").join("");
+  const file = await forge([
+    { collection: "chat", id: id(), content: JSON.stringify(letters) },
+    { collection: "chat", id: id(), content: "[".repeat(20_000) + "]".repeat(20_000) },
+    { collection: "chat", id: good, content: '"good"' },
+  ]);
+  const copy = await open(file, person.recovery, person);
+  await copy.look(phone.data);
+  expect(await copy.bringBack(phone.data, HERE, nobody, signal)).toMatchObject({ saved: 1, unfit: 2 });
+  expect(content(await phone.data.get(good))).toBe("good");
 });

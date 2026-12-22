@@ -16,6 +16,8 @@ const ENTRY = { head: 1, records: 2, picture: 3, end: 4 } as const;
 /** One byte for the kind and four for the length. */
 const FRONT = 5;
 const ID_BYTES = 16;
+/** We write two at most, and each costs a slow hash of the password. */
+const MOST_COPIES = 8;
 /** A sealed picture is the largest thing there is. */
 const MOST = (16 << 20) + (1 << 16);
 
@@ -243,7 +245,8 @@ function headFrom(value: unknown): Head {
   const { id, vault, copies } = isObject(value) ? value : ({} as Loose);
   const isCopy = (one: unknown): one is WrappedCopy =>
     isObject(one) && isId(one.method) && isId(one.vault) && KINDS.includes(one.kind) && isBase64(one.blob);
-  if (!isId(id) || !isId(vault) || !Array.isArray(copies) || !copies.every(isCopy)) {
+  if (!isId(id) || !isId(vault) || !Array.isArray(copies)) throw new NotACopy();
+  if (copies.length > MOST_COPIES || !copies.every(isCopy)) {
     throw new NotACopy();
   }
   return { id, vault, copies: copies.filter((copy) => copy.vault === vault) };

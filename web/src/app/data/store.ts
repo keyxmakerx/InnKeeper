@@ -77,16 +77,47 @@ export interface SealedRecord {
   blob: string;
 }
 
-/** How many records of a copy went where. */
-export interface PutBack {
-  saved: number;
-  /** Nothing to do. */
-  same: number;
-  /** Something else was here, and stays. */
-  kept: number;
-  /** What it belongs to is not here. */
-  alone: number;
+/** Some of the records for a copy, and how many could not go into it. */
+export interface ForCopy {
+  records: SealedRecord[];
+  /** From before a fresh start. */
+  locked: number;
+  damaged: number;
 }
+
+/** Where the records of a copy went, by id. */
+export interface PutBack {
+  saved: string[];
+  /** Something else was here, or something damaged, and the copy took its place. */
+  replaced: string[];
+  /** Nothing to do. */
+  same: string[];
+  /** Something else was here, and stays. */
+  kept: string[];
+  /** What is here is locked, and could be newer. It stays, whatever was asked. */
+  locked: string[];
+  /** Deleted here since, from a story or lorebook that is still here. */
+  deleted: string[];
+  /** What it belongs to is not here. */
+  alone: string[];
+  /** Too large to save, or no content that can be written down. */
+  unfit: string[];
+}
+
+export interface PutBackChoice {
+  /** Where something else is here now, the copy counts. */
+  over: boolean;
+  /** Also what was deleted since from something that is still here. */
+  deleted: boolean;
+  /** What came back whole a moment ago, so that everything below it does too. */
+  revived: ReadonlySet<string>;
+  /** Whether what is here stays in any case. Its content is undefined if it is damaged. */
+  mustStay: (record: Draft, now: unknown) => boolean;
+  /** Only say where they would go, as if what is in `revived` were here. */
+  dry?: boolean;
+}
+
+type ForPutBack = Draft & { id: string; parent: string | null };
 
 export interface Draft {
   /** Leave out to create a record. */
@@ -243,42 +274,44 @@ export class Data {
    */
   async saveAll(drafts: Draft[]): Promise<string[]> {
     const ids = drafts.map((draft) => draft.id ?? crypto.randomUUID());
-    const pending = await this.locally(async () => {
-      const parents = drafts.flatMap((draft) => draft.parent ?? []);
-      const found = await this.local.findAll([...ids, ...parents]);
-      let order = (await this.local.meta("order")) ?? 0;
-      const pending = await Promise.all(
-        drafts.map(async ({ collection, parent, content }, n): Promise<Pending> => {
-          const id = ids[n]!;
-          const { pending: before, confirmed: known } = found.get(id)!;
-          if (known?.blob && !before && (await this.problemWith(known)) === "unsupported") {
-            throw new VaultError("unsupported");
-          }
-          const base = before?.base ?? known?.version ?? 0;
-          const above =
-            parent === undefined ? ((before ?? known)?.parent ?? "") : (parent ?? "");
-          // An unchanged parent was checked before.
-          if (parent !== undefined || above === "") {
-            checkParent({ collection, parent: above }, found);
-          }
-          return {
-            id,
-            collection,
-            parent: above,
-            base,
-            sent: before?.sent ?? [],
-            conflict: before?.conflict ?? 0,
-            ...(before?.common && { common: before.common }),
-            order: before?.order ?? ++order,
-            blob: await this.seal(collection, id, above, base + 1, encode(content)),
-          };
-        }),
-      );
-      await this.local.edit({ pending, order });
-      return pending;
-    });
-    this.changed(pending);
+    this.changed(await this.locally(() => this.write(drafts, ids)));
     return ids;
+  }
+
+  /** Call it inside `locally`. */
+  private async write(drafts: readonly Draft[], ids: readonly string[]): Promise<Pending[]> {
+    const parents = drafts.flatMap((draft) => draft.parent ?? []);
+    const found = await this.local.findAll([...ids, ...parents]);
+    let order = (await this.local.meta("order")) ?? 0;
+    const pending = await Promise.all(
+      drafts.map(async ({ collection, parent, content }, n): Promise<Pending> => {
+        const id = ids[n]!;
+        const { pending: before, confirmed: known } = found.get(id)!;
+        if (known?.blob && !before && (await this.problemWith(known)) === "unsupported") {
+          throw new VaultError("unsupported");
+        }
+        const base = before?.base ?? known?.version ?? 0;
+        const above =
+          parent === undefined ? ((before ?? known)?.parent ?? "") : (parent ?? "");
+        // An unchanged parent was checked before.
+        if (parent !== undefined || above === "") {
+          checkParent({ collection, parent: above }, found);
+        }
+        return {
+          id,
+          collection,
+          parent: above,
+          base,
+          sent: before?.sent ?? [],
+          conflict: before?.conflict ?? 0,
+          ...(before?.common && { common: before.common }),
+          order: before?.order ?? ++order,
+          blob: await this.seal(collection, id, above, base + 1, encode(content)),
+        };
+      }),
+    );
+    await this.local.edit({ pending, order });
+    return pending;
   }
 
   /** Deletes a record, everything below it and all their pictures. */
@@ -474,10 +507,10 @@ export class Data {
 
   /**
    * Every record of this account, as it is sealed, with those first that others
-   * belong to. Leaves out what no longer opens, unless this browser still has the
-   * version before. Throws `NotReady` if somebody has to pick a side first.
+   * belong to. Leaves out and counts what does not open, unless this browser still
+   * has the version before. Throws `NotReady` if somebody has to pick a side first.
    */
-  async *forCopy(): AsyncGenerator<SealedRecord[]> {
+  async *forCopy(): AsyncGenerator<ForCopy> {
     await this.sync().catch((error) => {
       // What is only here goes into the copy all the same.
       if (!(error instanceof ApiError) || error.code !== "storage_full") throw error;
@@ -486,7 +519,12 @@ export class Data {
     for (const below of [false, true]) {
       const pick = async (rows: readonly (Confirmed | Pending)[]) => {
         const some = rows.filter((row) => row.blob !== null && (row.parent !== "") === below);
-        return (await Promise.all(some.map((row) => this.sealedForCopy(row)))).flat();
+        const all = await Promise.all(some.map((row) => this.sealedForCopy(row)));
+        return {
+          records: all.filter((one) => typeof one === "object"),
+          locked: all.filter((one) => one === "locked").length,
+          damaged: all.filter((one) => one === "damaged").length,
+        };
       };
       for await (const some of this.local.all(RESEND_AT_ONCE)) {
         yield pick(some.flatMap(({ confirmed, pending }) => pending ?? confirmed ?? []));
@@ -495,17 +533,19 @@ export class Data {
     }
   }
 
-  private async sealedForCopy(row: Confirmed | Pending): Promise<SealedRecord[]> {
+  private async sealedForCopy(
+    row: Confirmed | Pending,
+  ): Promise<SealedRecord | "locked" | "damaged"> {
     const { id, collection, parent } = row;
     const { version } = place(row);
-    const as = (blob: string) => [{ id, collection, parent: parent || null, version, blob }];
+    const as = (blob: string) => ({ id, collection, parent: parent || null, version, blob });
     const problem = await this.problemWith(row);
     // A newer InnKeeper can open its own.
     if (!problem || problem === "unsupported") {
       return as(("base" in row ? await this.freshSeal(row) : row.blob)!);
     }
     const content = "base" in row || !row.opened ? undefined : await this.contentOf(row.opened);
-    if (content === undefined) return [];
+    if (content === undefined) return problem === "other_vault" ? "locked" : "damaged";
     return as(await this.seal(collection, id, parent, version, encode(content)));
   }
 
@@ -534,39 +574,66 @@ export class Data {
 
   /**
    * Saves records of a copy under the ids they had, also where they were deleted
-   * since. What others belong to has to come first. `over`: where something else
-   * is here now, the copy counts. Does not send them: call `sync` afterwards.
+   * since. What others belong to has to come first. Does not send them: call
+   * `sync` afterwards.
    */
-  async putBack(
-    records: readonly (Draft & { id: string; parent: string | null })[],
-    over: boolean,
-  ): Promise<PutBack> {
-    const found = await this.local.findAll(records.flatMap(({ id, parent }) => [id, parent ?? ""]));
-    const done: PutBack = { saved: 0, same: 0, kept: 0, alone: 0 };
-    const drafts: Draft[] = [];
-    for (const record of records) {
-      const { id, collection, parent, content } = record;
-      const { confirmed, pending } = found.get(id)!;
-      const row = pending ?? confirmed;
-      const now = row?.blob ? await this.contentOf(row) : undefined;
-      const newer = row?.blob && (await this.problemWith(row)) === "unsupported";
-      const above = parent === null ? undefined : found.get(parent);
-      if (!fits(collection, parent, above)) done.alone += 1;
-      else if (now !== undefined && JSON.stringify(now) === JSON.stringify(content)) done.same += 1;
-      else if (
-        (row && row.collection !== collection) ||
-        newer ||
-        pending?.conflict ||
-        (now !== undefined && !over)
-      ) {
-        done.kept += 1;
-      } else {
-        done.saved += 1;
-        drafts.push(record);
+  async putBack(records: readonly ForPutBack[], choice: PutBackChoice): Promise<PutBack> {
+    const done: PutBack = {
+      saved: [], replaced: [], same: [], kept: [], locked: [], deleted: [], alone: [], unfit: [],
+    };
+    // Under one lock, so that nothing arrives between the look and the change.
+    const rows = await this.locally(async () => {
+      const found = await this.local.findAll(records.flatMap(({ id, parent }) => [id, parent ?? ""]));
+      const drafts: ForPutBack[] = [];
+      for (const record of records) {
+        const where = await this.placeInCopy(record, found, choice);
+        done[where].push(record.id);
+        if (where === "saved" || where === "replaced") drafts.push(record);
       }
-    }
-    if (drafts.length > 0) await this.saveAll(drafts);
+      if (choice.dry || drafts.length === 0) return [];
+      return this.write(drafts, drafts.map(({ id }) => id));
+    });
+    if (rows.length > 0) this.changed(rows);
     return done;
+  }
+
+  private async placeInCopy(
+    record: ForPutBack,
+    found: Map<string, Found>,
+    { over, deleted, revived, mustStay, dry }: PutBackChoice,
+  ): Promise<keyof PutBack> {
+    const { id, collection, parent, content } = record;
+    const comes = parent !== null && revived.has(parent);
+    const above = parent === null ? undefined : found.get(parent);
+    if (!(dry && comes) && !fits(collection, parent, above)) return "alone";
+    const { confirmed, pending } = found.get(id)!;
+    const row = pending ?? confirmed;
+    if (row && (row.collection !== collection || pending?.conflict)) return "kept";
+    if (row?.blob === null && parent !== null && !comes && !deleted) return "deleted";
+    if (!(await this.canSave(record))) return "unfit";
+    if (!row || row.blob === null) return "saved";
+    const problem = await this.problemWith(row);
+    if (problem === "other_vault") return "locked";
+    if (problem === "unsupported") return "kept";
+    const now = await this.contentOf(row);
+    if (now !== undefined && JSON.stringify(now) === JSON.stringify(content)) return "same";
+    if (mustStay(record, now)) return "kept";
+    return now === undefined || over ? "replaced" : "kept";
+  }
+
+  /** Anyone can have written a file. One bad record must not stop the others. */
+  private async canSave({ id, collection, parent, content }: ForPutBack): Promise<boolean> {
+    try {
+      const bytes = encode(content);
+      // Sealed once more only where it could be too large.
+      if (bytes.length > MAX_RECORD / 2) await this.seal(collection, id, parent ?? "", 1, bytes);
+      return true;
+    } catch (error) {
+      // Nested too deeply.
+      if (error instanceof RangeError) return false;
+      if (error instanceof ApiError && error.code === "too_large") return false;
+      throw error;
+    }
   }
 
   /** The same for a picture that is not here. Its record has to be on the server. */
