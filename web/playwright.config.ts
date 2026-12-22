@@ -21,6 +21,18 @@ export default defineConfig({
       env: { INNKEEPER_DATA_DIR: "target/e2e-data", INNKEEPER_WEB_DIR: "web/dist" },
     },
     {
+      // The same server with the vault test page in place of the app.
+      ...server,
+      command: `npm --prefix web exec -- vite build --config web/e2e/vault/vite.config.ts && ${server.command}`,
+      url: "http://localhost:8090/api/health",
+      env: {
+        INNKEEPER_BIND: "127.0.0.1:8090",
+        INNKEEPER_ORIGIN: "http://localhost:8090",
+        INNKEEPER_DATA_DIR: "target/e2e-vault-data",
+        INNKEEPER_WEB_DIR: "target/e2e-vault-web",
+      },
+    },
+    {
       // The same server with the parts gallery in place of the app.
       ...server,
       command: `npm --prefix web exec -- vite build --config web/e2e/gallery/vite.config.ts && ${server.command}`,

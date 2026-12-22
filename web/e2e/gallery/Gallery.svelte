@@ -14,8 +14,14 @@
   import Switch from "../../src/ui/Switch.svelte";
   import TextArea from "../../src/ui/TextArea.svelte";
   import TextField from "../../src/ui/TextField.svelte";
-  import { showTheme, type Theme, type Tint, tintClass, tints, voiceClass, voices } from "../../src/ui/theme";
+  import { type Accent, accentNames, accents, showTheme, type Theme, tintClass, voiceClass } from "../../src/ui/theme";
+  import Helper from "../../src/ui/Helper.svelte";
+  import Toasts from "../../src/ui/Toasts.svelte";
+  import { toast } from "../../src/ui/toasts.svelte.ts";
   import TopFrame from "../../src/ui/TopFrame.svelte";
+  import Everyone from "./Everyone.svelte";
+  import Pieces from "./Pieces.svelte";
+  import Whole from "./Whole.svelte";
 
   const nav: NavItem[] = [
     { id: "home", label: "Home", icon: "home", href: "#home" },
@@ -34,11 +40,11 @@
     { value: "light", label: "Light" },
     { value: "dark", label: "Dark" },
   ] as const;
-  const tintNames = tints.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }));
+  const accentChoices = accents.map((value) => ({ value, label: accentNames[value] }));
 
   let page = $state(location.hash.slice(1) || "home");
   let theme = $state<Theme>("system");
-  let tint = $state<Tint>("ember");
+  let tint = $state<Accent>("orange");
   let slim = $state(false);
 
   let name = $state("Wren Aldous");
@@ -57,6 +63,8 @@
   let renaming = $state(false);
   let reading = $state(false);
   let answering = $state(false);
+  let helping = $state(false);
+  let question = $state("");
 </script>
 
 <svelte:window onhashchange={() => (page = location.hash.slice(1) || "home")} />
@@ -67,7 +75,7 @@
     <p>The frame for /admin: a bar along the top and a page that scrolls.</p>
   </TopFrame>
 {:else}
-  <Frame items={nav} current={page} {slim}>
+  <Frame items={nav} current={page} slim={slim || page === "stories"} bare={page === "stories"}>
     {#snippet aside()}
       <div class="aside">
         <h2>Open stories</h2>
@@ -75,6 +83,17 @@
       </div>
     {/snippet}
 
+    {#snippet helper()}
+      <Helper title="Keeper" bind:open={helping}>
+        <p>Ask me to find someone, or to draft something for you to keep or leave.</p>
+        {#snippet foot()}<TextField label="Ask" bind:value={question} />{/snippet}
+      </Helper>
+    {/snippet}
+
+    {#if page === "stories"}<Whole />
+    {:else if page === "library"}<Pieces />
+    {:else if page === "browse"}<Everyone />
+    {:else}
     <div class={["page", tintClass(tint)]}>
       <header>
         <h1>Parts</h1>
@@ -83,7 +102,7 @@
 
       <section class="row">
         <Segments label="Theme" options={themes} bind:value={theme} onchange={showTheme} />
-        <Segments label="Accent" options={tintNames} bind:value={tint} />
+        <Segments label="Accent" options={accentChoices} bind:value={tint} />
       </section>
       <Switch label="Slim navigation" bind:checked={slim} />
 
@@ -97,7 +116,7 @@
           <Button look="main" busy={saving} onclick={() => ((saving = true), presses++)}>Save</Button>
         </div>
         <div class="row">
-          <Button small icon="add">Add</Button>
+          <Button small icon="add" onclick={() => toast("Added Wren Aldous", () => presses--)}>Add</Button>
           <Button small look="main">Follow</Button>
           <Button small href="#library">Open library</Button>
           <Button small onclick={() => (reading = true)}>House rules</Button>
@@ -163,8 +182,8 @@
       <section>
         <h2>Character colours</h2>
         <ul class="row">
-          {#each voices as voice (voice)}
-            <li class={["voice", voiceClass(voice)]}>Speaker {voice + 1}</li>
+          {#each accents as accent (accent)}
+            <li class={["voice", voiceClass(accent)]}>{accentNames[accent]}</li>
           {/each}
         </ul>
       </section>
@@ -178,8 +197,11 @@
         </ul>
       </section>
     </div>
+    {/if}
   </Frame>
 {/if}
+
+<Toasts />
 
 <Dialog title="Rename character" bind:open={renaming}>
   <TextField label="New name" bind:value={name} />
