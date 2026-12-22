@@ -1,15 +1,18 @@
 //! Writes the request that asks an AI what to remember.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use inn_protocol::{Importance, Stamp};
+use inn_protocol::{Importance, MemoryMark, Stamp};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use super::book::{Kind, Knowers, MessageRef, Wording};
 use super::choose::{Moment, told_text};
+use super::recall::terms;
 use super::text::{one_line, without_asides};
-use super::view::{Cue, Mark, View};
+use super::view::{Cue, View};
 use crate::private_debug;
 
 /// Tries for one round. Each asks about half as many messages as the one
@@ -84,41 +87,49 @@ Answer with one JSON object and nothing else:
 /// What memory needs to know about a character, the user's persona, or a piece
 /// of lore. It has no room for their sections, so a memory request cannot give
 /// away one that is meant for fewer readers.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "MemoryPiece", export_to = "../engine/types/")]
 pub struct PieceRef {
     /// The persona needs a fixed id too.
     pub id: String,
     pub name: String,
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub other_names: Vec<String>,
     /// As set for this roleplay.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub importance: Importance,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "MemoryMessage", export_to = "../engine/types/")]
 pub struct Message {
     #[serde(flatten)]
     pub at: MessageRef,
     /// `None` for narration.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub speaker: Option<String>,
     pub text: String,
     /// An AI wrote it. What stands in `((double brackets))` in a message of the
     /// user's is out of character and left out. In a reply it is ordinary text.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub by_ai: bool,
     /// The whole message is out of character. It is never sent.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub out_of_character: bool,
     /// When and where the story is at this message. It is AI text.
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub stamp: Option<Stamp>,
     #[serde(default)]
-    pub mark: Option<Mark>,
-    /// Ids of everyone who was there, the persona included. Without this, a
-    /// character knows only what was said in their own messages.
-    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub mark: Option<MemoryMark>,
+    /// Ids of everyone who was there, the persona included. Someone
+    /// who is left out never learns what it says.
     pub present: Vec<String>,
 }
 
@@ -140,6 +151,13 @@ impl Message {
         self.speaker.as_deref() == Some(who) || self.present.iter().any(|id| id == who)
     }
 
+    /// Everyone who was there, the speaker included.
+    pub(super) fn witnesses(&self) -> impl Iterator<Item = String> {
+        let speaker = self.speaker.iter();
+        let speaker = speaker.filter(|id| !self.present.contains(id));
+        speaker.chain(&self.present).cloned()
+    }
+
     /// For [`View::due`].
     pub fn cue(&self) -> Cue<'_> {
         Cue {
@@ -157,7 +175,8 @@ pub struct Limits<'a> {
     pub count: &'a dyn Fn(&str) -> usize,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, rename = "MemoryRequest", export_to = "../engine/types/")]
 pub struct Request {
     pub system: String,
     pub user: String,
@@ -166,8 +185,8 @@ pub struct Request {
     pub send: bool,
 }
 
-/// What is needed to read the answer. It holds names of
-/// times and places from the story, so store it encrypted or not at all.
+/// What is needed to read the answer. It holds words, times and places from the
+/// story, so store it encrypted or not at all.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pending {
     /// Id for the run the answer becomes.
@@ -175,12 +194,19 @@ pub struct Pending {
     pub(super) messages: Vec<MessageRef>,
     /// Who witnessed each message. `None` if it was not sent.
     pub(super) present: Vec<Option<Vec<String>>>,
+    /// Who wrote each message. `None` for narration.
+    #[serde(default)]
+    pub(super) speakers: Vec<Option<String>>,
     /// When and where each message happened, if known.
     pub(super) stamps: Vec<Option<Stamp>>,
+    /// The words of each message, to notice when the answer mixes them up.
+    pub(super) said: Vec<BTreeSet<String>>,
     /// The memory behind m1, m2 and so on.
     pub(super) listed: Vec<String>,
     /// The runs on this branch, and whether they counted in full.
     pub(super) runs: Vec<(String, bool)>,
+    /// How many of those come before these messages.
+    pub(super) earlier: usize,
     pub(super) condense: Option<Condense>,
     pub(super) last_try: bool,
 }
@@ -188,6 +214,7 @@ pub struct Pending {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Condense {
     pub level: u8,
+    pub side: bool,
     pub parts: Vec<String>,
     pub built_on: Vec<String>,
     pub known_by: Knowers,
@@ -218,6 +245,11 @@ impl Pending {
 
     pub fn is_empty(&self) -> bool {
         self.messages.is_empty()
+    }
+
+    /// Whether [`MAX_TRIES`] is reached with this one.
+    pub fn is_last_try(&self) -> bool {
+        self.last_try
     }
 }
 
@@ -251,16 +283,18 @@ pub(super) fn ends(mut stamps: Vec<Stamp>) -> Vec<Stamp> {
 }
 
 /// `None` for a mark that says nothing about the message itself.
-fn reason(mark: Mark) -> Option<&'static str> {
+fn reason(mark: MemoryMark) -> Option<&'static str> {
     Some(match mark {
-        Mark::Promise => "a promise",
-        Mark::Decision => "a decision",
-        Mark::SecretOut => "a secret came out",
-        Mark::Hurt => "someone was hurt",
-        Mark::Feelings => "feelings changed",
-        Mark::Item => "something was found, lost or given",
-        Mark::Other => "worth remembering",
-        Mark::Rest => return None,
+        MemoryMark::Promise => "a promise",
+        MemoryMark::Decision => "a decision",
+        MemoryMark::SecretOut => "a secret came out",
+        MemoryMark::Hurt => "someone was hurt",
+        MemoryMark::Feelings => "feelings changed",
+        MemoryMark::Item => "something was found, lost or given",
+        MemoryMark::Parting => "somebody came or left for good",
+        MemoryMark::Past => "something of somebody's past came out",
+        MemoryMark::Other => "worth remembering",
+        MemoryMark::Rest => return None,
     })
 }
 
@@ -285,7 +319,7 @@ impl View<'_> {
         tries: usize,
     ) -> Option<(Request, Pending)> {
         let refs: Vec<MessageRef> = messages.iter().map(|m| m.at.clone()).collect();
-        if !self.branch.holds(&refs) || tries >= MAX_TRIES {
+        if refs.is_empty() || !self.branch.holds(&refs) || tries >= MAX_TRIES {
             return None;
         }
 
@@ -300,9 +334,14 @@ impl View<'_> {
         let mut stamped: Option<Stamp> = None;
         let mut witnessed = Vec::new();
         let mut stamps = Vec::new();
+        let mut said = Vec::new();
         for (at, message) in messages.iter().take(most).enumerate() {
             let stamp = message.stamp.as_ref().and_then(clean);
             let sent = message.story();
+            let told = stamp
+                .iter()
+                .flat_map(|s| [s.time.expose(), s.place.expose()]);
+            let words = terms(sent.iter().chain(told).map(String::as_str));
             let is_sent = sent.is_some();
             if let Some(mut text) = sent {
                 let mut lines = String::new();
@@ -342,8 +381,9 @@ impl View<'_> {
                 let _ = writeln!(story, "{lines}{text}");
             }
             taken = at + 1;
-            witnessed.push(is_sent.then(|| witnesses(message).collect::<Vec<_>>()));
+            witnessed.push(is_sent.then(|| message.witnesses().collect::<Vec<_>>()));
             stamps.push(stamp);
+            said.push(words);
         }
         let mut present: Vec<String> = Vec::new();
         for id in witnessed.iter().flatten().flatten() {
@@ -391,7 +431,7 @@ impl View<'_> {
             (version.kind != Kind::Summary && is_open).then_some(version)
         });
         for (_, memory, version) in facts.into_iter().take(MOST_LISTED) {
-            let wording = version.wording;
+            let wording = &version.wording;
             let mut line = format!(
                 "m{} [{}{}] {}{}",
                 listed.len() + 1,
@@ -431,30 +471,39 @@ impl View<'_> {
             run,
             messages: refs[..taken].to_vec(),
             present: witnessed,
+            speakers: messages[..taken]
+                .iter()
+                .map(|m| m.speaker.clone())
+                .collect(),
             stamps,
+            said,
             listed,
             runs: self
                 .runs
                 .iter()
                 .map(|(id, whole)| ((*id).to_owned(), *whole))
                 .collect(),
+            earlier: self.runs_before(&refs[0]),
             condense: None,
             last_try: tries + 1 == MAX_TRIES,
         };
         Some((request, pending))
     }
 
-    /// Asks for one summary in place of several from [`View::condense_due`].
+    /// Asks for one summary in place of several from [`View::condense_due`], or
+    /// with `side` from [`View::condense_due_for`].
     pub fn ask_to_condense(
         &self,
         run: String,
         summaries: &[&str],
+        side: bool,
         limits: Limits,
     ) -> Option<(Request, Pending)> {
         let mut left = limits.tokens.saturating_sub((limits.count)(CONDENSE_TASK));
         let mut story = String::new();
         let mut condense = Condense {
             level: 0,
+            side,
             parts: Vec::new(),
             built_on: Vec::new(),
             known_by: Knowers::Everyone,
@@ -477,7 +526,7 @@ impl View<'_> {
             condense.level = condense.level.max(version.level.saturating_add(1));
             condense.stamps.extend_from_slice(version.stamps);
             condense.parts.push((*id).to_owned());
-            condense.fingerprints.push(fingerprint(version.wording));
+            condense.fingerprints.push(fingerprint(&version.wording));
             let run = version.run?.to_owned();
             if !condense.built_on.contains(&run) {
                 condense.built_on.push(run);
@@ -505,20 +554,17 @@ impl View<'_> {
             run,
             messages: Vec::new(),
             present: Vec::new(),
+            speakers: Vec::new(),
             stamps: Vec::new(),
+            said: Vec::new(),
             listed: Vec::new(),
             runs: Vec::new(),
+            earlier: 0,
             condense: Some(condense),
             last_try: false,
         };
         Some((request, pending))
     }
-}
-
-fn witnesses(message: &Message) -> impl Iterator<Item = String> {
-    let speaker = message.speaker.iter();
-    let speaker = speaker.filter(|id| !message.present.contains(id));
-    speaker.chain(&message.present).cloned()
 }
 
 fn kind_name(kind: Kind) -> &'static str {
