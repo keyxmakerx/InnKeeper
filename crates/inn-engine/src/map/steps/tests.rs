@@ -1,7 +1,7 @@
 use inn_protocol::MapHome;
 
 use super::*;
-use crate::map::{KnownPlace, draw};
+use crate::map::{KnownPlace, draw_to_change};
 
 const STORY: Uuid = Uuid::from_u128(1);
 
@@ -41,7 +41,7 @@ impl Page {
     }
 
     fn seen(&self) -> Atlas {
-        draw(STORY, 7, &self.maps, &self.known, &[])
+        draw_to_change(STORY, 7, &self.maps, &self.known, &[])
     }
 
     fn change(&mut self, steps: &[MapStep]) -> Vec<(u32, MapRefusal)> {

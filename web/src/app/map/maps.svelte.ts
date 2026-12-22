@@ -48,6 +48,8 @@ export class Maps {
   state = $state<State>("opening");
   /** The browser would not store the last change. It is tried again with the next. */
   failed = $state(false);
+  /** Somebody changes the maps now, and sees what they just made, however blank. */
+  changing = $state(false);
 
   private kept = $state.raw<Kept>(new Map());
   /** Set until the story has them. */
@@ -88,7 +90,8 @@ export class Maps {
     if (!this.settings || this.state === "opening" || this.state === "closed") {
       return { maps: [], own: [] };
     }
-    return drawMaps(this.story, this.settings.seed, [...this.kept.values()], this.knowing);
+    const { settings, knowing, changing } = this;
+    return drawMaps(this.story, settings.seed, [...this.kept.values()], knowing, changing);
   });
 
   get canUndo(): boolean {

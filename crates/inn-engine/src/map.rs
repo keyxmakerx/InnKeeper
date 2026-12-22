@@ -5,7 +5,9 @@ mod paint;
 mod room;
 mod steps;
 
-pub use ground::{Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw};
+pub use ground::{
+    Atlas, Ground, GroundShape, GroundWay, KnownPlace, Leg, Route, Standing, draw, draw_to_change,
+};
 pub use steps::{
     Changed, MapItem, MapLooks, MapPaint, MapRefusal, MapSide, MapSize, MapStep, MapWhere, change,
 };

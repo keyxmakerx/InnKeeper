@@ -30,9 +30,17 @@ export const firstMap = (story: string): string => answer(() => core.firstMap(js
 
 const pair = ({ places, ways }: Knowing) => json([places, ways]);
 
-/** `maps` are all of the story's that are stored, in any order. */
-export const drawMaps = (story: string, seed: number, maps: StoryMap[], knowing: Knowing): Atlas =>
-  answer(() => core.drawMaps(json(story), seed, json(maps), pair(knowing)));
+/**
+ * `maps` are all of the story's that are stored, in any order. With
+ * `changing`, a floor or a map on which there is nothing yet shows too.
+ */
+export const drawMaps = (
+  story: string,
+  seed: number,
+  maps: StoryMap[],
+  knowing: Knowing,
+  changing = false,
+): Atlas => answer(() => core.drawMaps(json(story), seed, json(maps), pair(knowing), changing));
 
 /**
  * Takes the steps on the map with this id, which need not be stored yet. `knowing`

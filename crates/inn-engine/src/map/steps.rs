@@ -1128,7 +1128,11 @@ impl Desk {
             let middle = self.find(new, (wide, high), to, floor, &moved)?;
             let area = Area::around(middle, wide, high);
             // Walls stay on the map. A spot may be at its very edge.
-            let area = if walls.is_some() { area.on_the_map() } else { area };
+            let area = if walls.is_some() {
+                area.on_the_map()
+            } else {
+                area
+            };
             let floor = Floor {
                 map: &map,
                 id: floor,
