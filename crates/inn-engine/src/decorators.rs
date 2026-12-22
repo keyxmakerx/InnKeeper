@@ -18,6 +18,43 @@ pub fn split(content: &str) -> (Vec<&str>, &str) {
     }
 }
 
+/// The decorators this app acts on. The rest are skipped, as the
+/// specification asks.
+const KNOWN: [&str; 12] = [
+    "activate",
+    "dont_activate",
+    "activate_only_after",
+    "activate_only_every",
+    "additional_keys",
+    "exclude_keys",
+    "depth",
+    "role",
+    "position",
+    "scan_depth",
+    "is_greeting",
+    "ignore_on_max_context",
+];
+
+/// Names and values, with each unknown decorator replaced by the first of its
+/// fallbacks that is known.
+pub fn parse<'a>(lines: &[&'a str]) -> Vec<(&'a str, &'a str)> {
+    let mut found = Vec::new();
+    let mut settled = false;
+    for line in lines {
+        let name = line.trim_start_matches('@');
+        let fallback = line.len() - name.len() > 2;
+        if fallback && settled {
+            continue;
+        }
+        let (name, value) = name.split_once(' ').unwrap_or((name, ""));
+        settled = KNOWN.contains(&name);
+        if settled {
+            found.push((name, value.trim()));
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
