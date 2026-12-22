@@ -207,11 +207,13 @@ test("a failure waits for the next round, and what no model reads is passed by",
 
 test("it reads by itself after enough messages, and not when switched off", async () => {
   const evening = await inn();
+  // Short messages would wait until more has come together.
+  const long = "Marta, go on and tell me about the mill. ".repeat(12);
   await evening.change((now) => ({ ...now, memory: { ...now.memory, on: false, every: 10 } }));
-  for (let count = 0; count < 8; count += 1) await evening.say("Marta, go on.");
+  for (let count = 0; count < 8; count += 1) await evening.say(long);
   expect(evening.remembering).toEqual([]);
   await evening.change((now) => ({ ...now, memory: { ...now.memory, on: true } }));
-  await evening.say("Marta, go on.");
+  await evening.say(long);
   expect(evening.remembering).toHaveLength(1);
 });
 

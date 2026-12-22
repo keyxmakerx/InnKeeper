@@ -49,7 +49,7 @@ export class PretendKeeping implements Keeping {
   remember = async () => {
     // Everything at once, however little it is.
     for (let every = this.story.branch.length; every > 0; every -= 1) {
-      const due = this.current().due({ on: true, every, leave: 0, begin: 0 }, 0);
+      const due = this.current().due({ on: true, every, leave: 0, begin: 0 }, this.story.branch.length);
       if (!due) continue;
       const run = crypto.randomUUID();
       this.core.ask(run, due, this.pieces, 8000, 0);

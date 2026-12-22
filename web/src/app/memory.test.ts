@@ -17,10 +17,11 @@ const pieces = [
   { id: "ilse", name: "Ilse", by_player: false },
 ];
 const settings = { on: true, every: 10, leave: 0, begin: 0 };
+// Long enough for a round. Shorter ones wait until more has come together.
 const chat: MemoryMessage[] = Array.from({ length: 10 }, (_, n) => ({
   id: `a${n}`,
   speaker: "mara",
-  text: n === 1 ? "The blue key is lost. ((slower please))" : "Mara waits by the mill.",
+  text: n === 1 ? "The blue key is lost. ((slower please))" : "Mara waits by the mill, and nobody comes. ".repeat(7),
   present: ["mara"],
   stamp: { time: "Day 1", place: "The mill" },
 }));
