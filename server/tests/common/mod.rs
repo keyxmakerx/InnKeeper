@@ -1,5 +1,8 @@
 //! A whole server on a temporary folder.
 
+#![allow(clippy::disallowed_methods)]
+
+pub mod entries;
 pub mod leaks;
 pub mod passkey;
 pub mod routes;

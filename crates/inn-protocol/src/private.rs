@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// It travels over the wire as its plain contents, but `Debug` prints
 /// `[private]` and there is deliberately no `Display`. Reading it takes an
 /// explicit call to [`Private::expose`], which is easy to find in review.
-#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Private<T>(T);
 
