@@ -10,7 +10,7 @@ use inn_providers::{
     Caller, Chance, Chat, ComfyJob, Decisions, Heard, Service, chat_call, check_version,
     choices_fit, decide_call, decision_fits, failure, keeps_record, models_call, parse_models,
     picture_call, picture_fits, picture_words, read_choices, read_decisions, read_picture,
-    read_workflow, record_call, setup_fits, workflow_writes,
+    read_usage, read_workflow, record_call, setup_fits, usage_call, workflow_writes,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
@@ -89,6 +89,24 @@ pub fn read_models(service: &str, body: &[u8]) -> Result<Option<String>, JsValue
         check_version(body).map_err(failed)?;
     }
     parse_models(&service, body).as_ref().map(write).transpose()
+}
+
+/// Asks how much of the account was used. Nothing if the service does not say.
+#[wasm_bindgen(js_name = usageCall)]
+pub fn usage(service: &str) -> Result<Option<String>, JsValue> {
+    usage_call(&read(service)?, Caller::Browser)
+        .as_ref()
+        .map(write)
+        .transpose()
+}
+
+/// A `ServiceUsage`, or nothing if this is something else.
+#[wasm_bindgen(js_name = readUsage)]
+pub fn read_service_usage(service: &str, body: &[u8]) -> Result<Option<String>, JsValue> {
+    read_usage(&read(service)?, body)
+        .as_ref()
+        .map(write)
+        .transpose()
 }
 
 /// The table that settings screens are drawn from, a list of `Setting`.
