@@ -51,11 +51,15 @@ fn code(status: u16, error: &Value, message: &str) -> RelayErrorCode {
     {
         return RelayErrorCode::ContextTooLong;
     }
+    if matches!(status, 0 | 400 | 404) && says_no_tools(message) {
+        return RelayErrorCode::NoTools;
+    }
     if named(&["authentication_error", "API_KEY_INVALID", "invalid_api_key"]) {
         return RelayErrorCode::BadCredentials;
     }
     // A flagged message says nothing about the key.
     if named(&[
+        "content_filter",
         "content_policy_violation",
         "refusal",
         "misalignment_policy_violation",
@@ -100,6 +104,14 @@ fn says_too_long(message: &str) -> bool {
     .any(|words| message.contains(words))
 }
 
+/// Ollama, OpenRouter and OpenAI, in that order. They have no code for it.
+fn says_no_tools(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    message.contains("does not support tools")
+        || message.contains("support tool use")
+        || (message.contains("function tools") && message.contains("not supported"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +120,21 @@ mod tests {
     fn each_service_s_errors_become_the_same_few_codes() {
         use RelayErrorCode::*;
         for (status, body, expected) in [
+            (
+                400,
+                r#"{"error":{"message":"registry.ollama.ai/library/small:latest does not support tools"}}"#,
+                NoTools,
+            ),
+            (
+                404,
+                r#"{"error":{"message":"No endpoints found that support tool use.","code":404}}"#,
+                NoTools,
+            ),
+            (
+                400,
+                r#"{"error":{"message":"Function tools with reasoning_effort are not supported in /v1/chat/completions. Please use /v1/responses instead."}}"#,
+                NoTools,
+            ),
             (
                 401,
                 r#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}"#,

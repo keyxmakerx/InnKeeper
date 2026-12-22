@@ -16,10 +16,13 @@ documentation and are not recordings.
 
 ## Choices that are easy to undo by accident
 
-- **Sampling settings are left out for models that refuse them.** Claude after
-  4.6 and OpenAI's reasoning models answer 400 to `temperature` and `top_p`.
-  `Service::accepts` tells the screens, so they can say so. Unknown names from
-  these two companies count as new models.
+- **Settings are left out for models that do not use them.**
+  `crates/inn-providers/src/settings.rs` has one answer for each setting and
+  model, with the page and day it was read. Unknown names from OpenAI, Anthropic
+  and Google count as new models, and those decide most things by themselves.
+- **Every message keeps a block of its own** in the Anthropic and Gemini formats.
+  Joined to the next one, it would read differently a turn later, and the opening
+  of the chat would no longer repeat.
 - **Anthropic and Gemini requests start and end with the user.** A greeting gets
   a short user turn before it. A request that ends on the character's reply gets
   one after it that asks to continue, because current Claude models refuse to
@@ -51,6 +54,19 @@ People see a service's own words only for their own services. For a global one
 they get the code alone, because the words can name the admin's organisation,
 credit, email address, network or part of the key.
 
+Two errors come from watching the reply itself, the same way on the server and in
+the browser:
+
+- **`silent`**: nothing came for 5 minutes before the first word, or for one
+  minute after it. Thinking counts as words. Any byte starts the time again, also
+  a comment such as OpenRouter's `: OPENROUTER PROCESSING`. The server also ends
+  every reply after 15 minutes, with `timed_out`.
+- **`refused`**: the service marked the answer as a refusal or blocked it. OpenAI
+  has the field `refusal` and the reason `content_filter`, Anthropic the reason
+  `refusal`, and Gemini a `blockReason` and several reasons to finish. The words
+  of a marked refusal are dropped. Part of a reply can come before the error. We
+  never judge the words: a model that declines in plain text has replied.
+
 ## Tool calls
 
 Nothing here or on the server runs a tool. A finished call comes out as one
@@ -67,6 +83,12 @@ event, and the browser decides what to do with it.
 - **Every call needs an answer** right after it, or Anthropic and OpenAI refuse
   the request. Whoever shortens a chat must cut before the call, not after it.
 - Some local servers number every call 0 or end with `stop`. Both are handled.
+
+**Some OpenAI models take tools only in the Responses format**, which we do not
+speak: GPT-6 Astra and GPT-6.1 Sol according to
+[OpenAI](https://developers.openai.com/api/docs/guides/reasoning), and there are
+reports about GPT-5.6. `Accepts::tools` says no for the first two. For any other
+model a refusal comes back as the error `no_tools`.
 
 ## Privacy switches
 
@@ -89,12 +111,15 @@ from a short-lived cache in memory." More would not be true:
 ## Who may read a roleplay
 
 Every roleplay lists the services allowed to read it, and the app's one sending
-function refuses all others. A user's own service is named by the origin of its
-address. A global one is named by `OfferedModel.reader`, which changes when the
-admin points the service at another computer, so the user is asked again. The
-server compares it once more before it sends anything.
+function refuses all others. The list holds random ids only, never an address. A
+user's own service gets a new id whenever its address changes. A global one is
+named by `OfferedModel.reader`, which changes when the admin points the service at
+another computer. Either way the user is asked again. A `ServiceRef`
+says which kind an id is, and the browser decides that from where the service came
+from, so the server cannot offer a model under the name of a user's own service. For a global one the server
+compares it once more before it sends anything.
 
-The path is not part of the origin. If a gateway picks the company by its path,
+The path of a global address does not change its reader. If a gateway picks the company by its path,
 the admin should enter each path as a service of its own, and the admin screen
 should say so.
 
@@ -103,19 +128,27 @@ the text on to somebody else.
 
 ## Prompt caching
 
-Not used yet. From the documentation of
+`ChatRequest::repeats` says how many messages, from the first, will likely come
+back unchanged. From the documentation of
 [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
 and [OpenRouter](https://openrouter.ai/docs/guides/best-practices/prompt-caching.md),
 not measured:
 
-- **Anthropic** caches only what is marked. Reading a repeated opening costs 5%
-  of the input price on Opus and Sonnet 5.5 and 5.6, 10% on most older models.
-  Storing it costs 125% for 5 minutes or 200% for an hour. It keeps a hash of the
+- **Anthropic** caches only what is marked. We mark the end of the repeated
+  instructions and of the repeated messages, always for 5 minutes. Reading a
+  repeated opening costs 5% of the input price on Opus and Sonnet 5.5 and 5.6,
+  10% on most older models. Storing it costs 125%. Anthropic keeps a hash of the
   opening for that time, apart for each organisation, and lists the feature as
-  eligible for zero retention.
+  eligible for zero retention. The one-hour kind costs 200% and is never used.
 - **OpenRouter**: OpenAI, Gemini 2.5 and later, DeepSeek and Grok cache by
-  themselves. Claude and Qwen need a mark. Its page on retention speaks only of
-  the first kind. It also remembers for 10 minutes which provider served a chat,
-  by a hash of its first messages.
+  themselves. Claude and Qwen need a mark, which we do not send yet: its page on
+  retention speaks only of the first kind, so a real request has to show first
+  that a mark works with `zdr` on. OpenRouter also remembers for 10 minutes which
+  provider served a chat, by a hash of its first messages.
+- With `repeats` at 0 nothing is marked, because storing without reading only
+  costs more.
 - The opening must stay the same to the letter. Lore placed near the top breaks
   it, and then storing costs more than it saves.
+- Everyone who uses the admin's key shares its cache. Whoever sends exactly the same
+  opening as somebody else within 5 minutes could notice from the speed. We accept
+  that, because the whole opening has to match.

@@ -251,6 +251,7 @@ pub async fn offered(
         kind: String,
         base_url: String,
         id: Uuid,
+        model: String,
         name: String,
         context_tokens: Option<u32>,
         explicit_allowed: bool,
@@ -258,7 +259,7 @@ pub async fn offered(
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT service_id, s.name AS service_name, kind, base_url, \
-         m.id, m.name, context_tokens, explicit_allowed, tools \
+         m.id, model, m.name, context_tokens, explicit_allowed, tools \
          FROM service_models m JOIN services s ON s.id = service_id \
          WHERE enabled = 1 ORDER BY m.name",
     )
@@ -268,6 +269,18 @@ pub async fn offered(
         .map(|row| {
             let kind = kind_from(&row.kind)?;
             let url = stored(&row.base_url)?;
+            let service = Service {
+                kind,
+                base_url: row.base_url.into(),
+                key: None,
+                model: row.model.into(),
+                no_retention: true,
+            };
+            let mut accepts = service.accepts();
+            if !row.tools && accepts.tools {
+                accepts.tools = false;
+                accepts.tools_note = Some("The admin says this model has no tools.".into());
+            }
             Ok(OfferedModel {
                 id: row.id,
                 reader: reader(secret, row.service_id, kind, &url),
@@ -276,7 +289,7 @@ pub async fn offered(
                 name: row.name,
                 context_tokens: row.context_tokens,
                 explicit_allowed: row.explicit_allowed,
-                tools: row.tools,
+                accepts,
             })
         })
         .collect()
@@ -436,7 +449,7 @@ fn is_nearby(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use inn_protocol::{ChatMessage, ChatParams, ChatRole};
-    use inn_providers::{Caller, chat_call};
+    use inn_providers::{Caller, Chat, chat_call};
 
     use super::*;
 
@@ -458,8 +471,13 @@ mod tests {
             let id = add(&db, &secret, settings, None).await.unwrap();
             let service = load(&db, &secret, id, "small".into()).await.unwrap();
             let messages = [ChatMessage::new(ChatRole::User, "Any rooms?")];
-            let params = ChatParams::default();
-            let call = chat_call(&service, &messages, &params, &[], Caller::Server);
+            let chat = Chat {
+                messages: &messages,
+                params: &ChatParams::default(),
+                tools: &[],
+                repeats: 0,
+            };
+            let call = chat_call(&service, &chat, Caller::Server);
             let body: serde_json::Value =
                 serde_json::from_str(call.body.unwrap().expose()).unwrap();
             assert_eq!(body["provider"]["zdr"], true, "{base_url}");

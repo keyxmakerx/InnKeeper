@@ -11,6 +11,7 @@ mod private;
 mod records;
 mod relay;
 mod server;
+mod settings;
 mod story;
 pub mod text;
 
@@ -22,4 +23,5 @@ pub use private::*;
 pub use records::*;
 pub use relay::*;
 pub use server::*;
+pub use settings::*;
 pub use story::*;
