@@ -7,7 +7,8 @@
   import Switch from "../../../ui/Switch.svelte";
   import type { SavedService } from "../../ai/mine.svelte";
   import { type Data, NotReady } from "../../data";
-  import { dropUnlocker, newPassword, type Unlocker } from "../../vault";
+  import { togetherApi } from "../../together/api";
+  import { dropUnlocker, newPassword, type OpenVault, type Unlocker } from "../../vault";
   import {
     accountChanged,
     type NewLock,
@@ -22,6 +23,7 @@
   import NewPassword from "../NewPassword.svelte";
   import { usePasskey } from "../passkeys";
   import type { FormProps } from "./form";
+  import { giveUpPlaces, type Places, placesOf } from "./places";
   import { dropProof, keyFrom, type Proof, prove, proving, Who } from "./proof.svelte";
   import WhoFields from "./WhoFields.svelte";
   import { proofWords } from "./words";
@@ -29,12 +31,13 @@
 
   type Props = FormProps & {
     data: Data;
+    vault: OpenVault;
     keys: readonly PasskeyInfo[];
     /** The server's id of the passkey that the browser calls so. */
     which: (credential: string) => string | undefined;
   };
 
-  let { account, names, passkey, onclose, data, keys, which }: Props = $props();
+  let { account, names, passkey, onclose, data, vault, keys, which }: Props = $props();
 
   /** A passkey that was used here. */
   interface Used {
@@ -50,9 +53,11 @@
 
   let step = $state<"why" | "who" | "passkeys" | "code">("why");
   /** Missing until the newest state is here. Without it, nobody could say what is theirs. */
-  let seen = $state.raw<{ services: Service[]; print: string; email: string; codes: boolean }>();
+  let seen = $state.raw<{ services: Service[]; print: string; email: string; codes: boolean; places: Places }>();
   let unread = $state<string>();
   let known = $state(false);
+  /** Takes along what they wrote in the stories of others. */
+  let erase = $state(false);
   let next = $state("");
   let used = $state.raw<Used[]>([]);
   let lock = $state.raw<NewLock>();
@@ -62,6 +67,7 @@
   /** Something was changed while they were at it. */
   let changed = $state(false);
   let key = "";
+  const others = untrack(() => togetherApi(vault));
   const who = new Who(untrack(() => account));
   const sending = new Sending(() => ({
     ...proofWords(who, account.authenticator),
@@ -69,6 +75,7 @@
   }));
 
   const done = $derived(new Set(used.map(({ credential }) => which(credential))));
+  const places = $derived(seen?.places);
   const left = $derived(used.length >= keys.length ? 0 : keys.length - used.length);
 
   async function look() {
@@ -84,7 +91,8 @@
         const content = item.state === "open" ? item.content : item.last;
         return content ? [{ id: item.id, name: content.name, address: content.base_url }] : [];
       });
-      seen = { services, print, email: account.email, codes: account.authenticator };
+      const places = await placesOf(others, data);
+      seen = { services, print, email: account.email, codes: account.authenticator, places };
     } catch (error) {
       unread = words(error);
     }
@@ -132,7 +140,7 @@
     const password = account.password ? await newPassword(next, [account.email]) : undefined;
     if (!seen) throw new Error("Nothing was looked at");
     const checked = { email: seen.email, authenticator: seen.codes, services: seen.print };
-    lock = await newLock(account, data, key, { password, passkeys: used }, checked);
+    lock = await newLock(account, data, key, { password, passkeys: used }, checked, () => giveUpPlaces(others, data, erase));
     key = "";
     step = "code";
   }
@@ -177,6 +185,12 @@
 
   onDestroy(forget);
 </script>
+
+{#snippet named(stories: Places["joined"])}
+  {#each stories as { name, host }, n (n)}
+    {n === 0 ? "" : n === stories.length - 1 ? " and " : ", "}<b>{name || "a story"}</b>{host && ` with ${host}`}
+  {/each}
+{/snippet}
 
 {#if step === "why"}
   <div class="lines">
@@ -223,6 +237,33 @@
         hint="If something is not, change it first: the email and the codes above on this page, AI services in the settings."
         bind:checked={known}
       />
+      {#if places && (places.hosted.length > 0 || places.joined.length > 0 || places.wrote)}
+        {const { hosted, joined, wrote } = $derived(places)}
+        <Notice title="Your stories with other people">
+          <div class="lines">
+            {#if hosted.length > 0}
+              <p>
+                {@render named(hosted.map((name) => ({ name, host: "" })))}
+                {hosted.length === 1 ? "ends" : "end"} for the others. They can read it and keep a copy for 30
+                days. You keep yours, and can open it to them again with new links.
+              </p>
+            {/if}
+            {#if joined.length > 0}
+              <p>
+                You leave {@render named(joined)}. You come back only by a new link. If you want a copy, keep
+                one before you change your lock.
+              </p>
+            {/if}
+            {#if wrote}
+              <p>
+                What you wrote in the stories of others stays there. After the change you can no longer
+                delete it yourself. Copies, and what the AI remembered, keep it either way.
+              </p>
+              <Switch look="box" label="Delete what I wrote in the stories of others" bind:checked={erase} />
+            {/if}
+          </div>
+        </Notice>
+      {/if}
       <div><Button look="main" disabled={!known} onclick={() => (step = "who")}>Change my lock</Button></div>
     {/if}
   </div>

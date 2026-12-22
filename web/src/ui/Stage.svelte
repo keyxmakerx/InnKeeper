@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import type { Speaker } from "./cast";
+  import { asks, type Speaker } from "./cast";
   import Doorway from "./Doorway.svelte";
   import { places } from "./places";
   import StoryTop from "./StoryTop.svelte";
@@ -79,8 +79,8 @@
             type="button"
             data-turn={order ? order.indexOf(who.id) + 1 || undefined : undefined}
             aria-pressed={who.id === called}
-            aria-label="{who.name} answers next"
-            title="{who.name} answers next"
+            aria-label={asks(who)}
+            title={asks(who)}
             onclick={() => oncall(who.id)}><Doorway {who} /></button
           >
         </li>

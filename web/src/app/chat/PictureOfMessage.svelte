@@ -11,6 +11,7 @@
   import { makePicture, pictureWords, stream } from "../ai";
   import type { Models } from "../ai/mine.svelte";
   import type { Data } from "../data";
+  import type { Asks } from "../together/gate";
   import { modelKey } from "./models";
   import { Painting } from "./painting.svelte";
   import type { Pictures } from "./pictures.svelte";
@@ -22,9 +23,11 @@
     models: Models;
     pictures: Pictures;
     message: SavedMessage;
+    /** In a shared story, where everybody has to agree. */
+    asks?: Pick<Asks, "stream" | "makePicture">;
     onclose: () => void;
   };
-  let { data, playing, models, pictures, message, onclose }: Props = $props();
+  let { data, playing, models, pictures, message, asks = { stream, makePicture }, onclose }: Props = $props();
   const { story } = $derived(playing);
 
   let another = $state(false);
@@ -40,8 +43,7 @@
         id: message.id,
         models: () => models.choices,
         fallback: () => models.default,
-        stream,
-        makePicture,
+        ...asks,
       }),
   );
   onDestroy(() => painting.close());

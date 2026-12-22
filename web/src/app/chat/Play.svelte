@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, type Snippet, untrack } from "svelte";
   import type { Audience } from "../../protocol/Audience";
   import type { MessageReader } from "../../protocol/MessageReader";
   import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -29,6 +29,7 @@
   import { NAME } from "../assistant/name";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
+  import type { Asks } from "../together/gate";
   import { address } from "../shell/address";
   import { screens } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
@@ -52,8 +53,25 @@
   import StorySettings from "./StorySettings.svelte";
   import { turnsOf, whyEnded } from "./turns";
 
-  type Props = { data: Data; story: string };
-  let { data, story: id }: Props = $props();
+  /** Other people in the story, who play along from their own browsers. */
+  type Others = {
+    /** The first button at the top, such as who plays. */
+    menu: Snippet;
+    /** Over the message box: what they are doing. */
+    now: Snippet;
+    /** Who writes for somebody, if that is one of them. */
+    playedBy: (piece: string) => string | undefined;
+    /** Whether they are still writing. */
+    waits: () => boolean;
+    /** Whom they have met. */
+    met: () => readonly string[];
+    /** What asks an AI, once everybody has agreed to it. */
+    asks: Asks;
+    /** Called while the screen is being made, with what plays the story. */
+    onopen: (playing: Playing) => void;
+  };
+  type Props = { data: Data; story: string; others?: Others };
+  let { data, story: id, others }: Props = $props();
 
   const models = untrack(() => new Models(data));
   const pictures = untrack(() => new Pictures(data));
@@ -66,9 +84,12 @@
         deciders: () => models.deciders,
         fallback: () => models.default,
         tuningOf: (model) => models.tuningOf(model),
+        waits: () => others?.waits() ?? false,
+        ...(others && { met: () => others.met(), stream: others.asks.stream, decide: others.asks.decide }),
       }),
   );
   const { story, ledger, memory } = playing;
+  untrack(() => others?.onopen(playing));
 
   const opened = playing.open();
   let problem = $state.raw(untrack(() => data.problem));
@@ -142,10 +163,11 @@
       accent: piece?.accent ?? undefined,
       src: pictures.src(piece?.picture),
       model,
+      player: others?.playedBy(speakerId(from)),
     };
   }
   /** Several of the user's own are in the story, so the words need their name. */
-  const several = $derived((saved?.personas.length ?? 0) > 1);
+  const several = $derived((saved?.personas ?? []).filter(({ kind }) => kind !== "player").length > 1);
   const writer = ({ from, model, name }: SavedMessage): Shown | undefined => {
     if (isPerson(from)) {
       // Whoever else the user played stands there like one of the others.
@@ -226,6 +248,8 @@
   const asked = $derived.by(() => {
     const why = playing.ended?.why;
     if (typeof why !== "object" || why.stands_by === saved?.playing) return undefined;
+    // Whoever plays them sees it on their own screen.
+    if (others?.playedBy(why.stands_by)) return undefined;
     const from = story.branch.findLast((line) => !line.hidden && !line.out_of_character)?.from;
     return from && { id: why.stands_by, from: story.nameOf(from) };
   });
@@ -319,6 +343,7 @@
 {/snippet}
 
 {#snippet menu()}
+  {@render others?.menu()}
   {#if !several}
     <IconButton
       icon="person"
@@ -477,6 +502,7 @@
       onanswer={() => void story.trySave([], (now) => playAs(now, asked.id))}
     />
   {/if}
+  {@render others?.now()}
   <Compose
     bind:text={playing.draft}
     bind:aside
@@ -659,6 +685,9 @@
       {#if screens.write}
         <Button icon="edit" href={address.write(story.id)}>Change the story and its people</Button>
       {/if}
+      {#if screens.together}
+        <Button icon="people" href={address.together(story.id)}>Play it with others</Button>
+      {/if}
       <Button
         icon="show"
         onclick={() => {
@@ -686,6 +715,7 @@
     {models}
     {pictures}
     message={picturing}
+    asks={others?.asks}
     onclose={() => (pictured = undefined)}
   />
 {/if}

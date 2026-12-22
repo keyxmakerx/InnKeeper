@@ -129,6 +129,19 @@ export default defineConfig({
         INNKEEPER_WEB_DIR: "target/e2e-chat-web",
       },
     },
+    {
+      // The same server, with a page that opens a story to others.
+      ...server,
+      command: `npm --prefix web exec -- vite build --config web/e2e/together/vite.config.ts && ${server.command}`,
+      url: "http://localhost:8096/api/health",
+      env: {
+        INNKEEPER_BIND: "127.0.0.1:8096",
+        INNKEEPER_ORIGIN: "http://localhost:8096",
+        INNKEEPER_DATA_DIR: "target/e2e-together-data",
+        ...known,
+        INNKEEPER_WEB_DIR: "target/e2e-together-web",
+      },
+    },
     newServer(8098, "target/e2e-new-data"),
     newServer(8099, "target/e2e-restored-data"),
   ],

@@ -26,7 +26,7 @@
     });
   });
 
-  const { stories: Stories, services } = screens;
+  const { stories: Stories, joinedStories: JoinedStories, services } = screens;
   // An example leads to its beginning.
   const Examples = screens.begin && screens.examples;
 </script>
@@ -46,6 +46,7 @@
   {/if}
 
   {#if Stories}<Stories {...inside} />{/if}
+  {#if JoinedStories}<JoinedStories {...inside} />{/if}
 
   {#if Examples}
     <section aria-labelledby="examples">

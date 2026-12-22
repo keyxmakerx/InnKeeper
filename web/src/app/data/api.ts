@@ -93,13 +93,28 @@ export class RecordApi {
    * Replacing and deleting takes a session that has shown the key of what is
    * there. `vault_unproven` after that means that no key here fits.
    */
-  private async change(path: string, init: RequestInit): Promise<void> {
+  private async change(path: string, init: RequestInit): Promise<Response> {
     try {
-      await this.call(path, init);
+      return await this.call(path, init);
     } catch (error) {
       if (!isUnproven(error) || !(await this.showKeys())) throw error;
-      await this.call(path, init);
+      return this.call(path, init);
     }
+  }
+
+  look(path: string): Promise<Response> {
+    return this.call(path);
+  }
+
+  /** For the other parts whose changes the server takes only from whoever has shown
+   * the key. */
+  send(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+    return this.change(path, { ...post(body), ...(signal && { signal }) });
+  }
+
+  /** The same for bytes that are not JSON. */
+  put(path: string, headers: Record<string, string>, body: Uint8Array<ArrayBuffer>): Promise<Response> {
+    return this.change(path, { method: "PUT", headers, body });
   }
 
   /** Shows each key once. True if the server took any. */

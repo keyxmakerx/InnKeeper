@@ -17,6 +17,8 @@ export interface Moment {
   /** The cast and the personas, by id. */
   pieces: ReadonlyMap<string, Piece>;
   books: readonly StoryBook[];
+  /** Whom other people in the story have met, without those who are kept out of sight. */
+  met?: readonly string[] | undefined;
 }
 
 /** A new one for every turn, also when a reply is written again. */
@@ -37,12 +39,13 @@ export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay
 export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
   keptBack(storyOf(moment, 0), voice);
 
-const storyOf = ({ roleplay, branch, pieces, books }: Moment, seed: number): Story => ({
+const storyOf = ({ roleplay, branch, pieces, books, met }: Moment, seed: number): Story => ({
   roleplay,
   branch,
   characters: [...pieces.values()],
   books: [...books],
   fits: [],
+  ...(met && { met: [...met] }),
   turn_seed: seed,
 });
 
