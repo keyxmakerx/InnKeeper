@@ -485,7 +485,7 @@ impl Aim {
 }
 
 /// Right and down.
-fn towards(side: MapSide) -> (i32, i32) {
+pub(super) fn towards(side: MapSide) -> (i32, i32) {
     match side {
         MapSide::Middle => (0, 0),
         MapSide::North => (0, -1),

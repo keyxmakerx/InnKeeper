@@ -120,8 +120,10 @@ fn paint(number: u128, ground: Option<MapGround>, colour: &str, points: &[(u16, 
             colour: colour.to_owned(),
             wipe: false,
         },
-        points: points.iter().map(|(x, y)| MapPoint(*x, *y)).collect(),
-        width: 300,
+        area: MapArea::Stroke {
+            points: points.iter().map(|(x, y)| MapPoint(*x, *y)).collect(),
+            width: 300,
+        },
         floor: Uuid::nil(),
         belongs: None,
     }
@@ -132,8 +134,7 @@ fn wiped(step: MapStep) -> MapStep {
         MapStep::Paint {
             id,
             paint,
-            points,
-            width,
+            area: MapArea::Stroke { points, width },
             floor,
             belongs,
         } => MapStep::Paint {
@@ -142,8 +143,10 @@ fn wiped(step: MapStep) -> MapStep {
                 wipe: true,
                 ..paint
             },
-            points,
-            width: width * 2,
+            area: MapArea::Stroke {
+                points,
+                width: width * 2,
+            },
             floor,
             belongs,
         },
@@ -406,8 +409,10 @@ fn strokes_become_one_wood_and_can_be_wiped() {
             colour: String::new(),
             wipe: false,
         },
-        points: vec![MapPoint(1, 1)],
-        width: 100,
+        area: MapArea::Stroke {
+            points: vec![MapPoint(1, 1)],
+            width: 100,
+        },
         floor: Uuid::nil(),
         belongs: None,
     };
@@ -714,4 +719,249 @@ fn a_platform_is_as_square_as_the_room_it_stands_in() {
     ]);
     let shapes = &page.stored().shapes;
     assert_eq!((shapes[1].id, shapes[1].points.len()), (id(2), 4));
+}
+
+fn mix(thing: MapThingKind, many: bool) -> MapMix {
+    MapMix {
+        thing,
+        form: Private::default(),
+        colour: Private::default(),
+        many,
+    }
+}
+
+fn scatter(number: u128, area: MapArea) -> MapStep {
+    MapStep::Scatter {
+        id: id(number),
+        mix: vec![
+            mix(MapThingKind::TallPlant, true),
+            mix(MapThingKind::Rock, false),
+        ],
+        area,
+        apart: MapApart::Usual,
+        alike: false,
+        floor: Uuid::nil(),
+        belongs: None,
+    }
+}
+
+fn stroke(points: &[(u16, u16)], width: u16) -> MapArea {
+    MapArea::Stroke {
+        points: points.iter().map(|(x, y)| MapPoint(*x, *y)).collect(),
+        width,
+    }
+}
+
+fn laid(page: &Page) -> Vec<MapPoint> {
+    let sown = page.stored().sown.iter();
+    sown.flat_map(|one| one.laid.iter().map(|one| one.at()))
+        .collect()
+}
+
+fn apart(one: MapPoint, other: MapPoint) -> i64 {
+    super::super::paint::squared(one, other).isqrt()
+}
+
+#[test]
+fn a_brush_lays_things_with_room_between_them_and_the_same_ones_again() {
+    let mut page = Page::new(&["mill"]);
+    let line = [(500, 500), (2000, 500)];
+    page.done(&[scatter(1, stroke(&line, 600))]);
+    let wood = laid(&page);
+    assert!(wood.len() > 12, "{}", wood.len());
+    for (at, one) in wood.iter().enumerate() {
+        assert!(one.1 <= 802 && one.0 <= 2302);
+        for other in &wood[at + 1..] {
+            assert!(apart(*one, *other) >= 150, "{one:?} {other:?}");
+        }
+    }
+    let rocks = page.stored().sown[0].laid.iter().filter(|one| one.2 == 1);
+    let rocks = rocks.count();
+    assert!(rocks > 0 && rocks * 2 < wood.len());
+
+    // A longer stroke begins with the same things, so that nothing jumps.
+    let mut longer = Page::new(&["mill"]);
+    let line = [(500, 500), (2000, 500), (2000, 2000)];
+    longer.done(&[scatter(1, stroke(&line, 600))]);
+    assert_eq!(laid(&longer)[..wood.len()], wood);
+
+    // Painting on fills gaps and piles nothing up. The wood stays one patch.
+    page.done(&[scatter(2, stroke(&[(500, 500), (2000, 500)], 600))]);
+    let more = laid(&page);
+    assert_eq!(more[..wood.len()], wood);
+    assert!(more.len() < wood.len() * 3 / 2);
+    assert_eq!(page.stored().sown.len(), 1);
+
+    // A tap lays one thing under the finger.
+    page.done(&[scatter(3, stroke(&[(3500, 3500)], 100))]);
+    assert_eq!(laid(&page).last(), Some(&MapPoint(3500, 3500)));
+}
+
+#[test]
+fn the_rubber_takes_only_what_was_laid_and_one_thing_can_be_lifted_out() {
+    let mut page = Page::new(&["mill"]);
+    let tree = MapStep::Thing {
+        id: id(9),
+        thing: MapThingKind::TallPlant,
+        form: String::new(),
+        at: MapWhere::Exactly(MapPoint(1000, 1000)),
+        floor: Uuid::nil(),
+    };
+    page.done(&[tree, scatter(1, stroke(&[(600, 1000), (3000, 1000)], 500))]);
+    // Not on top of the tree that was there.
+    assert!(
+        laid(&page)
+            .iter()
+            .all(|at| apart(*at, MapPoint(1000, 1000)) > 150)
+    );
+
+    let one = laid(&page)[0];
+    page.done(&[MapStep::Lift {
+        sown: id(1),
+        at: one,
+        id: id(5),
+    }]);
+    let lifted = page.stored().things.iter().find(|thing| thing.id == id(5));
+    assert_eq!(lifted.unwrap().at, one);
+    assert!(!laid(&page).contains(&one));
+
+    page.done(&[MapStep::Clear {
+        area: stroke(&[(0, 1000), (4000, 1000)], 1000),
+        floor: Uuid::nil(),
+    }]);
+    assert_eq!(laid(&page), []);
+    assert_eq!(page.stored().things.len(), 2);
+}
+
+#[test]
+fn a_brush_goes_where_words_say() {
+    let mut page = Page::new(&["mill", "harbour"]);
+    let river = MapStep::Line {
+        id: id(1),
+        ground: MapGround::Water,
+        from: MapWhere::Part(MapSide::North),
+        to: MapWhere::Part(MapSide::South),
+        width: 160,
+        floor: Uuid::nil(),
+    };
+    page.done(&[river]);
+    let river = MapItem::Shape(id(1));
+    let shape = page.stored().shapes[0].clone();
+    assert!(shape.line && shape.points.len() == 4);
+
+    page.done(&[scatter(2, MapArea::Around(river.clone()))]);
+    let bank = laid(&page);
+    assert!(bank.len() > 10);
+    let water = Cells::of(&shape);
+    assert!(bank.iter().all(|at| !water.holds(*at)));
+    assert!(bank.iter().all(|at| water.wider(420).holds(*at)));
+
+    let clear = MapStep::Clear {
+        area: MapArea::All,
+        floor: Uuid::nil(),
+    };
+    page.done(&[clear.clone(), scatter(3, MapArea::In(river))]);
+    let mut wet = laid(&page).into_iter();
+    assert!(wet.all(|at| water.wider(30).holds(at)));
+
+    let [mill, harbour] = ["mill", "harbour"].map(|name| MapItem::Place(place(name)));
+    page.done(&[
+        clear.clone(),
+        scatter(4, MapArea::Between(mill.clone(), harbour)),
+    ]);
+    let (from, to) = (page.at("mill"), page.at("harbour"));
+    let mut between = laid(&page).into_iter();
+    assert!(between.all(|at| super::super::paint::beside(from, to, at) < 340 * 340));
+
+    page.done(&[clear.clone(), scatter(5, MapArea::Part(MapSide::East))]);
+    let least = laid(&page).iter().map(|at| at.0).min().unwrap();
+    assert!(least > from.0.min(to.0));
+
+    // A way is one only while it is there.
+    let along = |number| scatter(number, MapArea::Along(place("mill"), place("harbour")));
+    assert_eq!(page.change(&[along(6)]), [(0, MapRefusal::Unknown)]);
+    let join = MapStep::Join {
+        from: place("mill"),
+        to: place("harbour"),
+        bends: Vec::new(),
+    };
+    page.done(&[clear, join, along(7)]);
+    assert!(!laid(&page).is_empty());
+
+    let ground = MapStep::Paint {
+        id: id(8),
+        paint: MapPaint {
+            ground: Some(MapGround::Growth),
+            form: String::new(),
+            colour: String::new(),
+            wipe: false,
+        },
+        area: MapArea::Around(mill),
+        floor: Uuid::nil(),
+        belongs: None,
+    };
+    page.done(&[ground]);
+    assert_eq!(page.stored().shapes.len(), 2);
+}
+
+#[test]
+fn a_brush_neither_finds_nor_touches_what_is_hidden() {
+    let mut page = Page::new(&["mill", "crypt"]);
+    let mut secret = scatter(1, stroke(&[(1000, 1000), (2000, 1000)], 500));
+    if let MapStep::Scatter { belongs, .. } = &mut secret {
+        *belongs = Some(place("crypt"));
+    }
+    page.done(&[secret]);
+    let hidden = laid(&page);
+    page.known = known(&["mill"]);
+
+    // The same wood as if there were none, and in a patch of its own.
+    let again = scatter(2, stroke(&[(1000, 1000), (2000, 1000)], 500));
+    page.done(&[again.clone()]);
+    let mut fresh = Page::new(&["mill"]);
+    fresh.done(&[again]);
+    assert_eq!(laid(&page)[hidden.len()..], laid(&fresh));
+
+    let all = |area| MapStep::Clear {
+        area,
+        floor: Uuid::nil(),
+    };
+    page.done(&[all(MapArea::All)]);
+    assert_eq!(laid(&page), hidden);
+    let lift = MapStep::Lift {
+        sown: id(1),
+        at: hidden[0],
+        id: id(3),
+    };
+    let around = scatter(4, MapArea::Around(MapItem::Place(place("crypt"))));
+    let unknown = |number| (number, MapRefusal::Unknown);
+    assert_eq!(page.change(&[lift, around]), [unknown(0), unknown(1)]);
+}
+
+#[test]
+fn a_large_wood_is_kept_in_several_patches_and_a_mix_can_be_kept() {
+    let mut page = Page::new(&["mill"]);
+    for number in 0..10 {
+        let mut step = scatter(100 + number, MapArea::Part(MapSide::Middle));
+        if let MapStep::Scatter { area, apart, .. } = &mut step {
+            let y = 200 + 400 * number as u16;
+            *area = stroke(&[(100, y), (4000, y)], 400);
+            *apart = MapApart::Close;
+        }
+        page.change(&[step]);
+    }
+    let count = laid(&page).len();
+    assert!(count > 500, "{count}");
+    assert_eq!(page.stored().sown.len(), 2);
+    assert_eq!(page.stored().sown[0].laid.len(), 500);
+
+    let wood = MapBrush {
+        id: id(1),
+        name: "Old wood".to_owned().into(),
+        mix: vec![mix(MapThingKind::TallPlant, true)],
+    };
+    page.done(&[MapStep::Brush(wood.clone())]);
+    assert_eq!(page.stored().brushes, [wood]);
+    page.done(&[MapStep::TakeOffBrush(id(1))]);
+    assert_eq!(page.stored().brushes, []);
 }
