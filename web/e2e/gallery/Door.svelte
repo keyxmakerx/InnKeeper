@@ -2,6 +2,7 @@
   import Brand from "../../src/ui/Brand.svelte";
   import Button from "../../src/ui/Button.svelte";
   import SceneShow from "../../src/ui/SceneShow.svelte";
+  import SourceLink from "../../src/ui/SourceLink.svelte";
   import TextField from "../../src/ui/TextField.svelte";
 </script>
 
@@ -18,6 +19,7 @@
     <TextField label="Email" type="email" />
     <TextField label="Password" type="password" />
     <p><Button look="main" href="#home">Back to parts</Button></p>
+    <SourceLink />
   </main>
 </div>
 

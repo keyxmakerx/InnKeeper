@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
+  import { unfold } from "./motion";
   import Portrait from "./Portrait.svelte";
   import type { Accent } from "./theme";
 
@@ -31,12 +32,15 @@
       <Icon name="next" />
     </button>
   </h3>
-  <div id="{id}-in">{#if open}{@render children()}{/if}</div>
+  <div id="{id}-in">
+    {#if open}<div class="in" transition:unfold>{@render children()}</div>{/if}
+  </div>
 </div>
 
 <style>
   .fold {
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   button {
     display: flex;
@@ -64,12 +68,12 @@
   }
   button > :global(svg) {
     color: var(--mut);
-    transition: rotate 0.15s;
+    transition: rotate 0.28s var(--ease);
   }
   .open button > :global(svg) {
     rotate: 90deg;
   }
-  .open > div {
+  .in {
     padding-bottom: 12px;
   }
   @media (max-width: 640px) {

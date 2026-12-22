@@ -48,7 +48,7 @@ pub struct HighestLevel {
     pub level: LibraryLevel,
 }
 
-/// Names the report of a share.
+/// Names the report of a share or of messages, or one reported message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ReportId {
@@ -68,7 +68,8 @@ pub struct StopUser {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum StopFrom {
-    /// Sending private links. Those nobody has opened yet are deleted.
+    /// Sending private links and inviting to shared stories. Links that nobody has
+    /// used yet are deleted.
     Sharing,
     /// Publishing in the library. What is already there stays.
     Publishing,

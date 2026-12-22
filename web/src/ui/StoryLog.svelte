@@ -152,10 +152,10 @@
     height: 40px;
     margin-top: -48px;
     padding: 0 14px 0 10px;
-    border: 1.5px solid var(--edge);
-    border-radius: var(--r);
-    background: var(--panel);
-    box-shadow: 0 3px 10px #0004;
+    border-radius: 99px;
+    background: var(--knob);
+    box-shadow: var(--low);
+    animation: come 0.3s var(--ease);
     font-size: 14px;
     font-weight: 600;
   }
