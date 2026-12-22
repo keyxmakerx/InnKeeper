@@ -174,6 +174,19 @@ test("the user's own words are known to those they chose", async () => {
   });
 });
 
+test("while the group is at several places, the page says what counts where", async () => {
+  const { story, osric } = await show();
+  expect(text()).not.toContain("at several places");
+  const [lena, inn] = [crypto.randomUUID(), crypto.randomUUID()];
+  const saved = await story.trySave([], (now) => ({
+    ...now,
+    personas: [...now.personas, { id: lena, kind: "player" }],
+    elsewhere: [{ id: inn, people: [lena, osric] }],
+  }));
+  expect(saved).toBe(true);
+  await vi.waitFor(() => expect(text()).toContain("What you write yourself counts at every one"));
+});
+
 test("the first look marks nothing, and later rounds are news until looked at", async () => {
   const { story, memory, marta, sam } = await show();
   await vi.waitFor(() => expect(story.saved!.memory.seen).toBe(story.branch.at(-1)!.id));

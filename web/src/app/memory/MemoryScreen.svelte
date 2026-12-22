@@ -342,6 +342,12 @@
   {/if}
 
   <div class="gap"><Button icon="add" onclick={() => (writing = true)}>Write one yourself</Button></div>
+  {#if saved.elsewhere.length > 0}
+    <p class="none">
+      The group is at several places. What you write yourself counts at every one of them. What
+      happens at one is told only there until they meet.
+    </p>
+  {/if}
 
   <section class="who">
     <h2>Who does the remembering</h2>
