@@ -5,9 +5,9 @@
   import type { IconName } from "./icons";
   import type { Brush, Mix, Sowable } from "./map";
   import { grounds, type MapTheme, paintOf, paints, styleOf } from "./map-themes";
-  import MapThing from "./MapThing.svelte";
   import Segments from "./Segments.svelte";
   import Switch from "./Switch.svelte";
+  import ThingPicture from "./ThingPicture.svelte";
 
   type Props = {
     brush: Brush;
@@ -73,7 +73,7 @@
 
 <!-- While one paints on a map: everything in one row, and the choice only when it is asked for. -->
 {#snippet drawing({ kind, form, colour, made }: Sowable)}
-  <svg viewBox="-36 -30 72 56" aria-hidden="true"><MapThing {kind} {form} {colour} {made} tree={theme.tree} house={theme.house} /></svg>
+  <span class="drawing"><ThingPicture {kind} {form} {colour} {made} {theme} /></span>
 {/snippet}
 
 <div class="brush" style={styleOf(theme)}>
@@ -212,8 +212,11 @@
     border-radius: 14px;
     background: var(--m-land);
   }
-  .holds svg {
-    width: 46px;
+  .drawing {
+    display: block;
+  }
+  .holds .drawing {
+    width: 50px;
   }
   .holds small {
     position: absolute;
@@ -284,13 +287,14 @@
     font-weight: 600;
   }
   .few {
+    --under: none;
     display: flex;
   }
-  .few svg {
-    width: 34px;
+  .few .drawing {
+    width: 42px;
   }
-  .few svg + svg {
-    margin-left: -14px;
+  .few .drawing + .drawing {
+    margin-left: -20px;
   }
   .last,
   form {
@@ -333,9 +337,8 @@
     font-weight: 600;
     line-height: 1.2;
   }
-  .many svg {
-    width: 54px;
-    height: 42px;
+  .many .drawing {
+    width: 58px;
   }
   .many small {
     min-height: 16px;

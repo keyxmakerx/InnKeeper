@@ -21,9 +21,8 @@ test("every theme has a mix to begin with, of things that can be laid", () => {
 test("the theme's own tree is on offer once, and changes along with the theme", () => {
   const { mixes, stored, things } = at("country");
   const labels = things.map(({ label }) => label);
-  expect(labels).toContain("Tree");
-  expect(labels).not.toContain("Leafy tree");
-  expect(labels).toContain("Pine");
+  expect(labels.filter((label) => label === "Leafy trees")).toHaveLength(1);
+  expect(labels).toContain("Pines");
   const wood = mixes.find(({ name }) => name === "Wood")!;
   expect(stored(wood.mix)[0]).toEqual({ thing: "tall_plant", form: "", colour: "", many: true });
 });
@@ -37,6 +36,6 @@ test("a kept mix comes first and is stored again as it was", () => {
   const { mixes, stored, things } = at("country", [{ id: "kept", name: "Red wood", mix }]);
   expect(mixes[0]).toMatchObject({ id: "kept", name: "Red wood", own: true });
   expect(stored(mixes[0]!.mix)).toEqual(mix);
-  expect(things.find(({ colour }) => colour)).toMatchObject({ label: "Leafy tree", colour: "#aa3344" });
+  expect(things.find(({ colour }) => colour)).toMatchObject({ label: "Leafy trees", colour: "#aa3344" });
   expect(stored([{ id: "nothing", many: true }])).toEqual([]);
 });

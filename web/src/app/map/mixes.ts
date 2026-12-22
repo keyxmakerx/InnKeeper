@@ -3,7 +3,7 @@ import type { MapMix } from "../../protocol/MapMix";
 import { kindOf } from "../../ui/ground";
 import type { Brush, Mix, Sowable } from "../../ui/map";
 import type { MapTheme, ThemeId } from "../../ui/map-themes";
-import { type ThingOffer, things } from "./things";
+import { inTheme, type ThingOffer, things } from "./things";
 
 /** The same thing in another colour is another one for a brush. */
 const idOf = ({ thing, form, colour = "" }: Pick<MapMix, "thing" | "form"> & { colour?: string }) =>
@@ -12,16 +12,18 @@ const partOf = ({ thing, form }: ThingOffer): MapMix => ({ thing, form, colour: 
 
 /** A few to begin with, made of things that the app has. */
 const starters: readonly { name: string; themes: readonly ThemeId[]; mix: readonly (readonly [string, "some" | "many"])[] }[] = [
-  { name: "Wood", themes: ["plain", "country"], mix: [["Leafy tree", "many"], ["Bush", "some"], ["Rock", "some"]] },
-  { name: "Village", themes: ["plain", "country"], mix: [["Cottage", "many"], ["Leafy tree", "some"], ["Lamp", "some"]] },
-  { name: "Pine wood", themes: ["snow", "country"], mix: [["Pine", "many"], ["Rock", "some"]] },
-  { name: "Oasis", themes: ["desert"], mix: [["Palm", "many"], ["Bush", "some"]] },
+  { name: "Wood", themes: ["plain", "country"], mix: [["Leafy trees", "many"], ["Bush", "some"], ["Rock", "some"]] },
+  { name: "Meadow", themes: ["plain", "country"], mix: [["Flowers", "many"], ["Bush", "some"]] },
+  { name: "Village", themes: ["plain", "country"], mix: [["House", "many"], ["Leafy trees", "some"], ["Street lamp", "some"]] },
+  { name: "Farm", themes: ["country"], mix: [["Haystack", "many"], ["Fence", "some"], ["Cart", "some"]] },
+  { name: "Pine wood", themes: ["snow", "country"], mix: [["Pines", "many"], ["Rock", "some"]] },
+  { name: "Oasis", themes: ["desert"], mix: [["Palms", "many"], ["Bush", "some"]] },
   { name: "Dry land", themes: ["desert"], mix: [["Cactus", "some"], ["Rock", "many"]] },
-  { name: "Desert town", themes: ["desert"], mix: [["Flat roof", "many"], ["Palm", "some"]] },
-  { name: "Streets", themes: ["city"], mix: [["Tower block", "many"], ["Round tree", "some"], ["Lamp", "some"]] },
-  { name: "Park", themes: ["city"], mix: [["Round tree", "many"], ["Bush", "some"], ["Lamp", "some"]] },
+  { name: "Desert town", themes: ["desert"], mix: [["Flat roof", "many"], ["Palms", "some"]] },
+  { name: "Streets", themes: ["city"], mix: [["Tower block", "many"], ["Shop", "some"], ["Round trees", "some"], ["Street lamp", "some"]] },
+  { name: "Park", themes: ["city"], mix: [["Round trees", "many"], ["Bush", "some"], ["Bench", "some"]] },
   { name: "Reef", themes: ["sea"], mix: [["Coral", "many"], ["Rock", "some"]] },
-  { name: "Colony", themes: ["space"], mix: [["Dome", "many"], ["Plants under glass", "some"], ["Lamp", "some"]] },
+  { name: "Colony", themes: ["space"], mix: [["Dome", "many"], ["Plants under glass", "some"], ["Street lamp", "some"]] },
 ];
 
 export interface Sowing {
@@ -46,13 +48,9 @@ export function sowing(theme: MapTheme, from: ThemeId, kept: readonly MapBrush[]
     list.push({ id, label, kind, ...(form ? { form } : {}), ...(colour ? { colour } : {}) });
     return id;
   };
-  /** The one that looks like this in the map's theme is there already, without a form. */
-  const isUsual = ({ thing, form }: ThingOffer) =>
-    (thing === "tall_plant" && form === theme.tree) || (thing === "dwelling" && form === theme.house);
-  const called = (label: string) => {
-    const offer = things.find((one) => one.label === label);
-    return offer && isUsual(offer) ? things.find(({ thing, form }) => thing === offer.thing && !form) : offer;
-  };
+  // Nobody strews ways out.
+  const offered = inTheme(things, theme).filter(({ thing }) => thing !== "way_out");
+  const called = (label: string) => offered.find((one) => one.label === label);
   const own = kept.map(({ id, name, mix }): Mix => ({
     id,
     name,
@@ -69,8 +67,6 @@ export function sowing(theme: MapTheme, from: ThemeId, kept: readonly MapBrush[]
         return offer ? [{ id: add(partOf(offer), offer.label), many: often === "many" }] : [];
       }),
     }));
-  // Nobody strews ways out.
-  const offered = things.filter((offer) => offer.thing !== "way_out" && !isUsual(offer));
   for (const offer of offered) add(partOf(offer), offer.label);
   for (const part of kept.flatMap(({ mix }) => mix)) {
     const usual = things.find(({ thing, form }) => thing === part.thing && form === part.form);

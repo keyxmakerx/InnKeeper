@@ -1,7 +1,7 @@
 import type { IconName } from "./icons";
 import type { Kind, Made, MapPerson, MapPlace, Painted, Pin, Room, Scenery, Spot, Stairs, Way } from "./map";
 import { buildings, colourOf, type MapTheme, type OwnTheme, type Paint, paints, type ThemeId, themeOf, themes, trees } from "./map-themes";
-import type { Solid } from "./map-things";
+import { entryOf, type Solid, usualFor } from "./map-things";
 
 /** A place as the stored map names it. */
 type Name = `piece:${string}` | `loose:${string}`;
@@ -135,13 +135,17 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     made.set(id, look);
     return look;
   };
-  const scene = (thing: ThingKind, form: string, colour: string): Pick<Scenery, "kind"> & Partial<Scenery> => ({
-    kind: typeof thing === "string" ? kindOf(thing, form) : "other",
-    ...(form ? { form } : {}), ...(colourOf(colour) ? { colour } : {}), ...(typeof thing === "string" ? {} : ownLook(thing.own)),
-  });
+  const theme = themeOf(themeCalled(ground.theme.from), ownOf(ground.theme));
+  const scene = (thing: ThingKind, word: string, colour: string): Pick<Scenery, "kind"> & Partial<Scenery> => {
+    const own = typeof thing === "string" ? undefined : ownLook(thing.own);
+    const kind = typeof thing === "string" ? kindOf(thing, word) : "other";
+    const isKnown = own || kind !== "other" || entryOf(word);
+    const form = isKnown ? word : (usualFor(thing as string, theme.house === "block") ?? word);
+    return { kind, ...(form ? { form } : {}), ...(colourOf(colour) ? { colour } : {}), ...own };
+  };
   const turned = (degrees: number) => (degrees ? { turn: (degrees * Math.PI) / 180 } : {});
   return {
-    theme: themeOf(themeCalled(ground.theme.from), ownOf(ground.theme)),
+    theme,
     indoors,
     places: places.filter((one) => spots.has(one.id)).map((one) => ({ ...one, ...on(spots.get(one.id)!.floor) })),
     moved: Object.fromEntries(ground.spots.map((one) => [one.place, toSpot(one.at)])),

@@ -89,3 +89,11 @@ test("one tree of a wood is picked by where it stands, because its number change
   expect(idOf(second, [])).toBeUndefined();
   expect(itemOf(ground, "a:b:2")).toBeUndefined();
 });
+
+test("a thing whose form nobody knows shows as the usual one of its kind", () => {
+  const thing = (thing: Ground["things"][number]["thing"], form: string) => ({ id: form, thing, form, colour: "", at: [1, 1], size: 100, turn: 0, floor: zero, belongs: null }) as Ground["things"][number];
+  const things = [thing("seat", "ottoman"), thing("vehicle", ""), thing("vehicle", "bus"), thing("landmark", "constructor")];
+  const forms = (from: string) => drawnFrom({ ...empty, theme: { ...empty.theme, from }, things }, [], []).scenery.map(({ form }) => form);
+  expect(forms("plain")).toEqual(["bench", "cart", "bus", "fountain"]);
+  expect(forms("city")).toEqual(["bench", "car", "bus", "fountain"]);
+});

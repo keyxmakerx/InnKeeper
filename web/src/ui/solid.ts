@@ -1,5 +1,5 @@
-import { recipes, sides, type Solid as Part } from "./map-things";
-import { blend, colourOf, type MapTheme, paintIn, themes } from "./map-themes";
+import { recipeFor, recipes, sides, type Solid as Part } from "./map-things";
+import { blend, buildings, colourOf, type MapTheme, paintIn, themes, trees } from "./map-themes";
 import { inside, outlines, type Painted, type Room, type Scenery, type Spot, type Stairs, walled, walls } from "./map";
 
 /**
@@ -143,16 +143,16 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
       solid(x, y, high * Math.sin(a), high * Math.sin(b), wide * Math.cos(a), i === rings - 1 ? 0 : wide * Math.cos(b), large ? 7 : 16, colour);
     }
   };
-  const house = (x: number, y: number, size: number, turn: number, one = false) => {
+  const house = (x: number, y: number, size: number, turn: number, one = false, form = theme.house) => {
     shade(x + size * 0.12, y + size * 0.16, size * 0.92);
-    if (theme.house === "dome") return dome(x, y, size * 0.62, size * 0.85, one ? paint.roof : paint.wall);
-    if (theme.house === "block") {
+    if (form === "dome") return dome(x, y, size * 0.62, size * 0.85, one ? paint.roof : paint.wall);
+    if (form === "block") {
       const tall = size * (one ? 2.1 : 1.5 + ((Math.abs(x * 7 + y * 13) * 10) % 10) / 6);
       box(x - size * 0.5, y - size * 0.42, size, size * 0.84, 0, tall, one ? paint.roof : paint.wall);
       if (!plain) for (let h = 0.12; h < tall - 0.06; h += 0.11) for (const u of [-0.3, 0, 0.3]) face([[x + (u - 0.09) * size, y + size * 0.43, h], [x + (u + 0.09) * size, y + size * 0.43, h], [x + (u + 0.09) * size, y + size * 0.43, h + 0.05], [x + (u - 0.09) * size, y + size * 0.43, h + 0.05]], paint.lamp);
       return;
     }
-    if (theme.house === "flat") {
+    if (form === "flat") {
       box(x - size * 0.7, y - size * 0.5, size * 1.4, size, 0, size * 0.6, paint.wall, one ? paint.roof : paint.wall);
       if (!plain) box(x - size * 0.45, y - size * 0.4, size * 0.7, size * 0.6, size * 0.6, size * 1.05, paint.wall, paint.roof);
       return;
@@ -263,15 +263,16 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
     drafts(id);
     const luck = luckOf(id);
     if (kind === "trees") {
+      const tree = trees.find((each) => each === one.form) ?? theme.tree;
       for (const [u, v, size] of [[-0.14, -0.06, 1], [0.13, -0.1, 0.8], [0.02, 0.13, 0.9]] as const) {
         const tall = size * (0.85 + luck * 0.3);
         shade(x + u + 0.03, y + v + 0.04, 0.13 * tall);
-        if (theme.tree === "round" || theme.tree === "glass") {
+        if (tree === "glass") {
           solid(x + u, y + v, 0, 0.16 * tall, 0.02, 0.02, 5, paint.trunk);
           for (const [low, high, wide, top] of [[0.13, 0.22, 0.06, 0.12], [0.22, 0.32, 0.12, 0.11], [0.32, 0.4, 0.11, 0]] as const) solid(x + u, y + v, low * tall, high * tall, wide * tall, top * tall, large ? 5 : 10, paint.leaf);
           continue;
         }
-        if (theme.tree === "palm") {
+        if (tree === "palm") {
           solid(x + u, y + v, 0, 0.36 * tall, 0.028, 0.02, 5, paint.trunk);
           for (let i = 0; i < 6; i++) {
             const [c, s] = [Math.cos(i * 1.047 + luck * 6), Math.sin(i * 1.047 + luck * 6)];
@@ -280,22 +281,12 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
           }
           continue;
         }
-        if (theme.tree === "cactus") {
+        if (tree === "cactus") {
           solid(x + u, y + v, 0, 0.32 * tall, 0.045, 0.04, 7, paint.dark);
           for (const way of [-1, 1]) solid(x + u + way * 0.075, y + v, 0.12, 0.24 * tall, 0.028, 0.026, 6, paint.dark);
           continue;
         }
-        if (theme.tree === "coral") {
-          for (const [a, b] of [[0, 0], [0.06, 0.03], [-0.05, 0.05]] as const) solid(x + u + a, y + v + b, 0, (0.3 - Math.abs(a)) * tall, 0.02, 0.05, 6, a ? paint.dark : paint.leaf);
-          continue;
-        }
-        if (plain) {
-          solid(x + u, y + v, 0, 0.5 * tall, 0.15 * tall, 0, large ? 5 : 12, paint.dark);
-          continue;
-        }
-        solid(x + u, y + v, 0, 0.1, 0.03, 0.03, 5, paint.trunk);
-        solid(x + u, y + v, 0.08, 0.34 * tall, 0.15 * tall, 0.05, 7, paint.dark, paint.dark, luck * 3);
-        solid(x + u, y + v, 0.24 * tall, 0.52 * tall, 0.11 * tall, 0, 7, paint.leaf, paint.leaf, luck * 5);
+        for (const [a, b] of [[0, 0], [0.06, 0.03], [-0.05, 0.05]] as const) solid(x + u + a, y + v + b, 0, (0.3 - Math.abs(a)) * tall, 0.02, 0.05, 6, a ? paint.dark : paint.leaf);
       }
     } else if (kind === "hill") {
       if (plain) {
@@ -306,19 +297,8 @@ export function shape({ places, ways, scenery, rooms = [], stairs = [], below = 
       solid(x + 0.03, y - 0.02, 0.18, 0.36, 0.23, 0.05, 9, paint.hill, paint.hill, luck * 4);
     } else if (kind === "water") {
       solid(x, y, 0, 0.006, 0.36, 0.35, 20, paint.water, paint.water, 0, 0.75);
-    } else if (kind === "fire") {
-      solid(x, y, 0, 0.03, 0.12, 0.12, 8, paint.stone);
-      solid(x, y, 0.03, 0.2, 0.07, 0, 6, paint.lamp);
-    } else if (kind === "well") {
-      solid(x, y, 0, 0.12, 0.11, 0.11, 12, paint.stone, paint.water);
-      if (!plain) solid(x, y, 0.24, 0.34, 0.15, 0, 4, paint.roof, paint.roof, Math.PI / 4);
-    } else if (kind === "boat") {
-      solid(x, y, 0, 0.09, 0.13, 0.2, 10, paint.trunk, paint.way, 0, 0.5);
-      if (!plain) solid(x, y, 0.09, 0.36, 0.09, 0, 3, paint.wall);
-    } else if (kind === "rock") dome(x, y, 0.13, 0.11, paint.stone);
-    else if (kind === "bush") dome(x, y, 0.12, 0.13, paint.leaf);
-    else if (kind === "other") box(x - 0.08, y - 0.08, 0.16, 0.16, 0, 0.14, paint.stone);
-    else house(x, y, 0.19, luck * 1.2 - 0.6);
+    } else if (kind === "other") box(x - 0.08, y - 0.08, 0.16, 0.16, 0, 0.14, paint.stone);
+    else house(x, y, 0.19, luck * 1.2 - 0.6, false, buildings.find((each) => each === one.form));
   }
   return new Float32Array(out);
 }
@@ -415,12 +395,9 @@ function sheetOf({ rooms = [], painted = [], theme = themes.plain }: World, dark
 /** The solids that a thing is drawn from. The others have a shape of their own above. */
 function solidsOf({ kind, form, made }: Scenery, theme: MapTheme): readonly Part[] | undefined {
   if (made) return "solids" in made ? made.solids : [];
-  if (kind === "lamp") return recipes.lamp;
-  if (kind === "trees" && (form ?? theme.tree) === "leafy") return recipes.leafy;
-  return kind === "house" && (form ?? theme.house) === "house" ? recipes.house : undefined;
+  const entry = recipeFor({ kind, form }, theme);
+  return entry && recipes[entry.id];
 }
-/** Which colour of a thing changes when it gets another. */
-const main: Partial<Record<Scenery["kind"], string>> = { trees: "leaf", house: "roof", lamp: "lamp" };
 /** Steps for a hundredth of a thing. */
 const small = 0.003;
 
@@ -434,17 +411,19 @@ export function batches({ scenery, rich = false, proposed = {}, theme = themes.p
     if (!solids?.length) continue;
     const luck = luckOf(id);
     const kinds = groups.get(solids) ?? groups.set(solids, new Map()).get(solids)!;
-    const word = made ? "" : `${main[kind] ?? ""} ${colour}`;
+    const word = made ? "" : `${recipeFor(one, theme)?.tint ?? ""} ${colour}`;
     const list = kinds.get(word) ?? kinds.set(word, []).get(word)!;
     const draft = proposed[id] ? 1 : 0;
     if (kind === "trees" && !made) for (const [u, v, large] of grove) list.push(x + u * size, y + v * size, large * size * (0.85 + luck * 0.3), luck * 6, draft);
-    else list.push(x, y, size, turn ?? (kind === "house" && !made ? luck * 1.2 - 0.6 : 0), draft);
+    else list.push(x, y, kind === "house" && !made ? size * (0.9 + luck * 0.25) : size, turn ?? (kind === "house" && !made ? luck * 1.2 - 0.6 : 0), draft);
   }
   return [...groups].flatMap(([solids, kinds]) => [...kinds].map(([word, list]) => {
     const [role, colour] = word.split(" ") as [string, string];
     const tint = (name: string): Rgb => {
       const shown = name === role && colour ? colour : name;
-      return hex(paintIn(theme, dark, { colour: colourOf(shown) ? shown : "wall" }).slice(1));
+      const known = (word: string) => paintIn(theme, dark, { colour: colourOf(word) ? word : "wall" });
+      if (role === "leaf" && name === "dark" && colour) return hex(blend(known(colour), "#000000", 0.22).slice(1));
+      return hex(known(shown).slice(1));
     };
     const out: number[] = [];
     for (const { corners, colour: name } of sides(solids, rich)) {
