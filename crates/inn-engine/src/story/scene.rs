@@ -1232,10 +1232,6 @@ impl<'a> Telling<'a> {
 const MOST_WAYS: usize = 8;
 const WAYS_TOKENS: usize = 60;
 
-/// The words that bring a piece in. Without any it comes in by its name.
-///
-/// Not if it was imported: there an entry without keys never comes in by itself,
-/// and its name is often only a note for whoever wrote it.
 /// When it is used in this story.
 pub(super) fn usage_in<'a>(saved: &'a SavedRoleplay, piece: &'a Piece) -> &'a Usage {
     let mut adjusted = saved.adjusted.iter();
@@ -1244,6 +1240,10 @@ pub(super) fn usage_in<'a>(saved: &'a SavedRoleplay, piece: &'a Piece) -> &'a Us
     usage.unwrap_or(&piece.usage)
 }
 
+/// The words that bring a piece in. Without any it comes in by its name.
+///
+/// Not if it was imported: there an entry without keys never comes in by itself,
+/// and its name is often only a note for whoever wrote it.
 pub(super) fn words_of(piece: &Piece, usage: &Usage) -> Triggers {
     let mut words = usage.words.clone();
     let name = piece.name.expose().trim();
