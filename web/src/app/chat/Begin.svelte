@@ -71,7 +71,8 @@
       const pieces = new Map(cast.map((one) => [one.id, one]));
       const made = beginFrom(scene, played, chosen, pieces);
       await data.saveAll(draftsOf(made));
-      location.hash = address.play(made.roleplay.id);
+      // Whoever has left meanwhile stays where they are. The story is in their list.
+      if (!closed) location.hash = address.play(made.roleplay.id);
     } catch {
       failed = true;
     } finally {
