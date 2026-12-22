@@ -314,6 +314,34 @@ fn a_choice_tells_nobody_of_a_talk_they_missed() {
     assert_eq!(sent(&story, WREN), before);
 }
 
+/// Sam and Wren are on the ferry, and Ilse has gone up the hill.
+#[test]
+fn a_choice_made_from_another_groups_talk_does_not_count() {
+    let mut story = story();
+    let on_the_hill = said(59, Speaker::Character(id(ILSE)), "Up here at last.");
+    story.branch.insert(0, on_the_hill);
+    story.branch[0].present = Present::Known(vec![id(ILSE)]);
+    story.branch[1].present = Present::Known(vec![id(SAM), id(WREN)]);
+    story.roleplay.elsewhere = vec![Elsewhere {
+        id: id(90),
+        people: vec![id(ILSE)],
+    }];
+    let before = sent(&story, WREN);
+    let mut choose = |from| {
+        story.chosen = Some(ChosenLore {
+            pieces: vec![id(24)],
+            from,
+        });
+        sent(&story, WREN)
+    };
+    assert_eq!(choose(vec![id(59)]), before);
+    assert_eq!(choose(vec![id(59), id(60)]), before);
+    assert_eq!(
+        choose(vec![id(60)]),
+        [(FERRY, Sent::Fits), (24, Sent::Fits)]
+    );
+}
+
 #[test]
 fn reads_only_an_answer_that_makes_sense() {
     let story = story();
