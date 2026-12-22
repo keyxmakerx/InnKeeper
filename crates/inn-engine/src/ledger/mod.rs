@@ -26,6 +26,7 @@
 //! all of them know, so the answer cannot pass on anything else.
 
 mod answer;
+mod open;
 mod page;
 mod request;
 mod tell;
@@ -39,6 +40,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 pub use answer::{LedgerError, Noted};
+pub(crate) use open::{open_notes, open_starts, own_notes};
 pub use page::{LedgerFresh, LedgerPage, LedgerReader, PageLine};
 pub use request::{LedgerDue, LedgerRequest};
 

@@ -585,6 +585,7 @@ mod tests {
             ],
             books: Vec::new(),
             fits: Vec::new(),
+            met: Vec::new(),
             turn_seed: 1,
         }
     }

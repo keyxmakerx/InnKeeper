@@ -9,6 +9,7 @@ mod picture;
 mod providers;
 mod saved;
 mod story;
+mod together;
 mod vault;
 
 use wasm_bindgen::prelude::wasm_bindgen;

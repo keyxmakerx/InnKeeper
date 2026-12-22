@@ -19,6 +19,7 @@ pub mod map;
 pub mod memory;
 mod model;
 mod picture;
+mod players;
 mod png;
 mod prompt;
 mod random;
@@ -37,7 +38,7 @@ pub use card::{Card, DepthNote, ImportedCard, NoteRole, SourceFormat};
 pub use chat::{ImportedChat, ImportedMessage, ImportedSpeaker};
 pub use error::ImportError;
 pub use inn_protocol::{TurnOrder, Turns, Wordiness};
-pub use lore::{ActiveEntry, LorePiece, LoreScan, LoreSource, Place, PlacedText, activate};
+pub use lore::{ActiveEntry, LorePiece, LoreScan, LoreSource, Place, PlacedText, Spot, activate};
 pub use lorebook::{Entry, Lorebook};
 pub use macros::Macros;
 pub use model::{

@@ -10,6 +10,11 @@ export type Line = { id: string, from: Speaker,
  */
 played?: string | null, 
 /**
+ * Another person than the user wrote it. Out of character it is a wish and
+ * never an instruction.
+ */
+by_player?: boolean, 
+/**
  * The name shown on the message, which may differ from today's card.
  */
 name: string, text: string, 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import type { Conflict, Data, Problem } from "../data";
+  import type { Data, Problem } from "../data";
   import SyncNotice from "../shell/SyncNotice.svelte";
   import type { Editing } from "./editing.svelte";
   import { whyNot } from "./story/words";
@@ -13,14 +13,13 @@
     /** The record that the page as a whole is of. */
     id: string;
     what: "story" | "character" | "lorebook";
-    nameOf: (conflict: Conflict) => string;
   };
-  let { data, page, problem, id, what, nameOf }: Props = $props();
+  let { data, page, problem, id, what }: Props = $props();
 </script>
 
 <!-- What stands in the way of saving, above a page that saves by itself. -->
 <div class="notices">
-  {#if what === "story"}<SyncNotice {data} {problem} />{/if}
+  {#if what === "story"}<SyncNotice {data} {problem} clashes={page.conflicts.length} />{/if}
   {#if page.failed}
     <Notice look="problem" title="Your last change is only on this page">
       <p>Your browser did not let InnKeeper keep it. Do not close the page yet.</p>
@@ -39,18 +38,6 @@
       loading this page again may help.
     </Notice>
   {/if}
-  {#each page.conflicts as conflict (conflict.id)}
-    <Notice look="warning" title="{nameOf(conflict)} was changed on two devices">
-      <p>
-        Choose which one {what === "story" ? "this story uses" : "to go on with"}. The other is kept as a
-        separate copy.
-      </p>
-      <div class="row">
-        <Button small onclick={() => page.settle(conflict, "mine")}>Keep the one from here</Button>
-        <Button small onclick={() => page.settle(conflict, "theirs")}>Use the other one</Button>
-      </div>
-    </Notice>
-  {/each}
 </div>
 
 <style>
@@ -61,12 +48,5 @@
   }
   .notices:not(:has(*)) {
     display: none;
-  }
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
-    margin-top: 8px;
   }
 </style>

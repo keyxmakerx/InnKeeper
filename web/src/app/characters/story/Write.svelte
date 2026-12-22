@@ -22,7 +22,6 @@
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WaysIn from "../../../ui/WaysIn.svelte";
   import { Models } from "../../ai/mine.svelte";
-  import type { Conflict } from "../../data";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
@@ -46,6 +45,7 @@
     isPerson,
     linkableOf,
     partOf,
+    peopleIn,
     placeOf,
     rowOf,
     toSections,
@@ -195,6 +195,10 @@
   /** Whose picture is being chosen: the story itself, or a piece. */
   let painting = $state<string>();
 
+  const everybody = $derived(
+    peopleIn([...page.cast.map(({ piece }) => piece), ...page.personas, ...page.lore], page.kinds),
+  );
+
   function subjectOf(of: string): Subject {
     const piece = page.piece(of);
     if (!piece) {
@@ -202,7 +206,8 @@
         title: "A picture for the story",
         shape: "wide",
         now: pictures.get(page.story?.picture ?? null),
-        describe: (signal) => assistant.describe(undefined, signal),
+        describe: (signal) => assistant.describe(undefined, everybody, signal),
+        people: everybody,
       };
     }
     const person = piece.voice !== null || isPerson(piece, page.kinds);
@@ -210,7 +215,8 @@
       title: `A picture for ${piece.name || "this"}`,
       shape: person ? "arch" : "wide",
       now: pictures.get(piece.picture),
-      describe: (signal) => assistant.describe(of, signal),
+      describe: (signal) => assistant.describe(of, everybody, signal),
+      people: everybody,
     };
   }
 
@@ -257,9 +263,6 @@
     const style = name === "beside_cast" ? { beside_cast: { speaks } } : name;
     page.edit("narrator", { narrator: { ...story!.narrator, style } });
   }
-
-  const nameOf = ({ id: one }: Conflict) =>
-    one === id ? "The story itself" : page.piece(one)?.name || "A lorebook";
 </script>
 
 <svelte:document onvisibilitychange={hidden} />
@@ -317,7 +320,7 @@
       {/if}
     {/snippet}
 
-    <PageNotices {data} {page} {problem} {id} what="story" {nameOf} />
+    <PageNotices {data} {page} {problem} {id} what="story" />
 
     <StoryFront
       title={story.name}

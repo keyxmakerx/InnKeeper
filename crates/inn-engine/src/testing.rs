@@ -21,6 +21,7 @@ pub fn member(id: u128, name: &str) -> Member {
         place: Presence::Stage,
         muted: false,
         persona: false,
+        player: false,
         length: None,
         wordiness: Wordiness::Usual,
         importance: Importance::Standard,
@@ -31,6 +32,7 @@ pub fn member(id: u128, name: &str) -> Member {
 pub fn scene(names: &[&str]) -> Roleplay {
     Roleplay {
         made_for: None,
+        asked_by: None,
         narrator: Narrator {
             style: NarratorStyle::None,
             instructions: Private::default(),
@@ -78,6 +80,7 @@ pub fn line(from: Speaker, text: &str) -> Line {
         id: Uuid::nil(),
         from,
         played: None,
+        by_player: false,
         name: match from {
             Speaker::User => "Sam".into(),
             Speaker::Character(id) => format!("Character {}", id.as_u128()),
