@@ -1,6 +1,6 @@
 # Work split
 
-Status: draft 7, 2026-12-22. Read `architecture.md` and `SIGNOFF.md` first.
+Status: draft 8, 2026-12-22. Read `architecture.md` and `SIGNOFF.md` first.
 
 Each piece owns its paths. Changing a path another piece owns, or anything in
 `inn-protocol`, goes through the director. One piece is one branch at a time and
@@ -28,9 +28,11 @@ wasm build, Docker image and CI.
 A and B agree on the wrapped-key format first. A leads. C, D and E do not depend
 on them: tests put a `CurrentUser` on the request directly.
 
-## First try: a small version for the owner's own server
+## First try: what everything else stands on
 
-It comes before the rest of stage 2, and everything in it is kept. The owner
+It merges before the rest of stage 2, and everything in it is kept. The owner
+decided on 2026-12-22 not to stop here: all of stage 2 is built, and then the
+whole first version is handed over. With this part alone, the owner
 sets up the server, invites a person, adds an AI service, opens an example story
 and plays it. The start page says that this is a trial and that its stories may
 be lost, because a vault format that turns out wrong would still be changed.
@@ -52,7 +54,7 @@ the story editor, import, pictures, the library, sharing, the assistant and the
 scene director. A long story therefore loses its oldest messages from the
 prompt, and the chat says so when that begins.
 
-Before the owner tries it: the prompts have been tried on a small free model
+It is done when the prompts have been tried on a small free model
 with made-up scenes, a refusal or a silent service never ends up as story, and
 one browser test goes the whole way from the first-start code to a second reply.
 
@@ -77,6 +79,8 @@ calls.
 | O. Memory screens: view, edit, pin, lock, undo | `web/src/app/memory` | C, D, F, M |
 | I. Admin: users, invites, global services, allowances, email, library reports | `server/src/admin`, `web/src/admin` | B, D, F |
 | S. Sharing: make, open, stop and report a share (architecture section 13) | Format: A. `server/src/shares`: C. Its type and `web/src/app/share`: P. Reports: B | The published types, H |
+| Q. Installing: backup command, guide, upgrade test, ready image, licences | `Dockerfile`, `compose.yaml`, `scripts/`, `.github/workflows/`, `docs/install.md`, `server/src/backup.rs` | |
+| R. The scene director's container and its download step | Its part of `compose.yaml` | D |
 | J. Account and the app's shell: navigation, settings and the start page, sign-up, unlock, recovery, security settings, encrypted backup. Remembers the current vault id and warns if a sign-in opens another (`vault-format.md`). "Start fresh" asks for a new password | `web/src/app/account`, `web/src/app/App.svelte` | A, B, F |
 
 What the plan leaves to a screen:
@@ -115,10 +119,12 @@ What the plan leaves to a screen:
 ## Stage 3: before anyone else is invited
 
 Independent security review of vault, accounts, relay and admin. Passkey tests
-on real phones and Windows. Install guide, backup and restore, upgrade test,
-signed images, and a list of third-party licences in the image that says where
-to get the source of the MPL-2.0 crates. The guide says that a proxy must not
-remove or change the security headers (`vault-format.md`).
+on real phones and Windows. One browser test goes the whole way, from the
+first-start code to a published item and a second device. The guide says that a
+proxy must not remove or change the security headers (`vault-format.md`), and
+the image holds a list of third-party licences that says where to get the source
+of the MPL-2.0 crates. Then the vault's format is final, and the notice that
+stories may be lost goes.
 
 ## Later
 
@@ -129,9 +135,9 @@ out-of-character messages and the time and place stamp (E and G). Pictures by AI
 are in it too: D connects the services, E writes the descriptions, and H and G
 have the buttons (architecture section 7).
 
-Soon after the chat works: a small AI as the scene's director, with nudges that
-the user can also press (E builds the request, D the "one of a list" answers, G
-the screen). It does not hold up the first version.
+So is a small AI as the scene's director, with nudges that the user can also
+press (E builds the request, D the "one of a list" answers, G the screen, R the
+container), and several personas in one story (E, G, F).
 
 Second version: subscribing to creators, suggested replies,
 chat search, saved messages, read aloud,
@@ -160,6 +166,9 @@ written while the user is away, because only an open browser can read the chat.
   cannot start, so compare it with main and with the open ones before a merge.
 - No inline scripts, inline styles or outside files in the web code. The content
   policy blocks them.
+- A secret field that is not the password of the account gets
+  `autocomplete="new-password"`, never `off`. Browsers ignore `off` and fill in
+  the saved password.
 - No new dependency for something small. Name new ones in the pull request.
 - Privacy-related changes need a reviewer who did not write them (SIGNOFF gate
   2).

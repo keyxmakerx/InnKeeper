@@ -1340,6 +1340,8 @@ same assistant with the open card in view.
   - a draft made after reading private content is marked, and the publishing
     screen repeats the warning.
   These rules live in the tool code and are tested with trick cards.
+- A conversation with it is not stored. It is gone when the tab closes or the
+  vault locks. **[default]**
 - Steps and tokens per request are limited.
 - It works with models that cannot call tools, with fewer abilities.
 
