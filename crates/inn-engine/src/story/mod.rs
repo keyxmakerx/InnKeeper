@@ -20,6 +20,7 @@ mod publish;
 mod reading;
 mod scene;
 mod share;
+mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
 pub use arrive::arrivals_in;
@@ -40,6 +41,8 @@ pub use share::{
     CopiedPlay, CopiedShare, Receiver, ShareChoice, Shared, WholeStory, copy_share, share_item,
     share_story,
 };
+
+pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
 #[cfg(test)]
 pub(crate) mod testing {

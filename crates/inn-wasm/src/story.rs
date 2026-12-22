@@ -244,3 +244,17 @@ fn with_ids<T: Serialize>(
     }
     write(&made)
 }
+
+/// `about` is an `AboutSection`.
+#[wasm_bindgen(js_name = askForWording)]
+pub fn ask_for_wording(about: &str, section: &str, wish: &str) -> Answer {
+    let about: story::AboutSection = read(about)?;
+    let request = story::ask_for_wording(&about, read(section)?, wish);
+    write(&request.map_err(|error| failed(error))?)
+}
+
+/// The new text, or undefined if the answer holds none.
+#[wasm_bindgen(js_name = readWording)]
+pub fn read_wording(answer: &str) -> Option<String> {
+    story::read_wording(answer)
+}
