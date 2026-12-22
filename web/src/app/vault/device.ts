@@ -1,5 +1,5 @@
 import { VaultError } from "./error";
-import { lockAllTabs, lockCount } from "./lock";
+import { lockAllTabs, onLock } from "./lock";
 import type { Unlocker } from "./unlocker";
 import {
   type DeviceKeys,
@@ -19,22 +19,29 @@ const DATABASE = "innkeeper-vault";
 const STORE = "devices";
 const HOUR = 60 * 60 * 1000;
 
+/** Idle limits, the same as for the server's sessions. */
+const USUAL_IDLE = 12 * HOUR;
+export const TRUSTED_IDLE = 30 * 24 * HOUR;
+
 interface Entry extends DeviceKeys {
   /** Milliseconds without use before this entry is worthless. */
   idle: number;
   usedAt: number;
 }
 
+/** The vaults that this tab kept or reopened. */
+const inUse = new Set<string>();
+
 const expired = (entry: Entry) => Date.now() - entry.usedAt > entry.idle;
 
 /**
  * Returns the blob for the session, in base64. The browser's half is stored
- * first. For a device the person trusts, pass `Infinity`.
+ * first. For a device the person trusts, pass `TRUSTED_IDLE`.
  */
 export async function keepOnDevice(
   copy: WrappedCopy,
   using: Unlocker,
-  idle = 12 * HOUR,
+  idle = USUAL_IDLE,
 ): Promise<string> {
   const under = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
     "wrapKey",
@@ -44,6 +51,7 @@ export async function keepOnDevice(
   const { vault, browser, blob } = await splitForDevice(copy, using, id, under);
   const entry: Entry = { id, browser, under, idle, usedAt: Date.now() };
   await run("readwrite", (store) => store.put(entry, vault));
+  watch(vault);
   return blob;
 }
 
@@ -53,20 +61,21 @@ export async function keepOnDevice(
  */
 export async function reopenOnDevice(blob: string): Promise<OpenVault | undefined> {
   await clearExpired();
-  const before = lockCount();
-  let vault: OpenVault | undefined;
   try {
-    vault = await openWithDevice(blob, (id) =>
+    const vault = await openWithDevice(blob, (id) =>
       run<Entry | undefined>("readonly", (store) => store.get(id)),
     );
+    if (vault) {
+      watch(vault.id);
+      await touch();
+    }
+    return vault;
   } catch (error) {
-    if (error instanceof VaultError && error.code === "wrong_unlock") return undefined;
+    // Not this browser's half, or another tab locked in the meantime.
+    const again = error instanceof VaultError && ["wrong_unlock", "locked"].includes(error.code);
+    if (again) return undefined;
     throw error;
   }
-  // Another tab locked while this one was opening.
-  if (lockCount() !== before) return undefined;
-  if (vault) await touch();
-  return vault;
 }
 
 /**
@@ -81,6 +90,33 @@ export async function lockVault(): Promise<void> {
   }
 }
 
+const CHECK_EVERY = 60_000;
+let timer: ReturnType<typeof setInterval> | undefined;
+
+/** Locks tabs that nobody touches, or all of them if the time cannot be read. */
+function check(): void {
+  clearExpired().catch(() => lockAllTabs());
+}
+
+/** From here on, this tab locks by itself once the vault goes unused. */
+function watch(vault: string): void {
+  inUse.add(vault);
+  if (timer !== undefined) return;
+  timer = setInterval(check, CHECK_EVERY);
+  // Timers stop while a computer sleeps or a tab is frozen.
+  document.addEventListener("visibilitychange", check);
+}
+
+if (typeof document !== "undefined") {
+  onLock((vaults) => {
+    for (const id of vaults ?? [...inUse]) inUse.delete(id);
+    if (inUse.size > 0) return;
+    clearInterval(timer);
+    timer = undefined;
+    document.removeEventListener("visibilitychange", check);
+  });
+}
+
 let noted = 0;
 
 /**
@@ -88,7 +124,7 @@ let noted = 0;
  * the idle time, or locks if that has already run out, such as after sleep.
  */
 export async function noteActivity(): Promise<void> {
-  if (Date.now() - noted < 60_000) return;
+  if (Date.now() - noted < CHECK_EVERY) return;
   noted = Date.now();
   await clearExpired();
   await touch();
@@ -96,18 +132,20 @@ export async function noteActivity(): Promise<void> {
 
 async function touch(): Promise<void> {
   await each((cursor) => {
+    // Another person's vault in the same browser keeps its own time.
+    if (!inUse.has(cursor.key as string)) return;
     cursor.update({ ...(cursor.value as Entry), usedAt: Date.now() } satisfies Entry);
   });
 }
 
 async function clearExpired(): Promise<void> {
-  let found = false;
+  const found: string[] = [];
   await each((cursor) => {
     if (!expired(cursor.value as Entry)) return;
-    found = true;
+    found.push(cursor.key as string);
     cursor.delete();
   });
-  if (found) lockAllTabs();
+  if (found.length > 0) lockAllTabs(found);
 }
 
 // The server's half goes when the session ends, but only the browser can drop

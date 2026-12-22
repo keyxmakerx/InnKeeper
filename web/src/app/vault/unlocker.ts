@@ -12,7 +12,8 @@ export const KIND_BYTE = { password: 1, passkey: 2, recovery: 3, device: 4 } as 
  */
 export interface Unlocker {
   readonly kind: UnlockKind;
-  readonly secret: CryptoKey;
+  /** Gone after `dropUnlocker`. */
+  secret: CryptoKey | undefined;
   /** Only a password has one: its slow hash is tied to this salt. */
   readonly salt?: Bytes;
 }
@@ -29,9 +30,19 @@ export async function unlocker(
   return { kind, secret: key, salt };
 }
 
+/**
+ * Call this as soon as the vault is open and any copies are made. An unlocker
+ * can produce the key that opens a copy of the vault key, so one left lying
+ * around gives script in the page everything, later records included.
+ */
+export function dropUnlocker(unlocker: Unlocker): void {
+  unlocker.secret = undefined;
+}
+
 /** The key that encrypts one copy of the vault key. */
 export async function wrappingKey(from: Unlocker, salt: Bytes): Promise<CryptoKey> {
   const label = checkedLabel(await core(), from.kind);
+  if (!from.secret) throw new VaultError("locked");
   return crypto.subtle.deriveKey(
     { name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode(label) },
     from.secret,

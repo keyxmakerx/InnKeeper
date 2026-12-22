@@ -203,18 +203,12 @@ impl Fact {
         present: &[String],
         memory: Option<String>,
     ) -> Self {
-        let fact = outcome.fact.expose();
-        let text = if fact.trim().is_empty() {
-            outcome.point.expose()
-        } else {
-            fact
-        };
         Self {
             memory,
             kind: Kind::Event,
             wording: Wording {
                 title: String::new(),
-                text: text.clone(),
+                text: crate::story::remembered(outcome).to_owned(),
                 about: Vec::new(),
                 pieces: vec![event.to_string()],
                 keywords: Vec::new(),

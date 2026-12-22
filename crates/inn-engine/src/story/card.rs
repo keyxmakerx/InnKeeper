@@ -91,7 +91,8 @@ pub fn character_to_card(
         let carried = json!(Carried::new(&fresh[0]));
         card.extensions.insert(EXTENSION.to_owned(), carried);
     }
-    card.character_book = book.map(|(book, _)| write_book(book, &pieces, &fresh[1..]));
+    card.character_book =
+        book.map(|(book, _)| write_book(book, &pieces, &fresh[1..], Reader::Character));
     only_here.extend(pieces.iter().flat_map(super::book::only_here));
     ExportedCard {
         card,
@@ -302,6 +303,12 @@ fn write_card(piece: &Piece) -> (Card, Vec<Uuid>) {
         fields.iter().find(|(field, _)| *field == Field::Note),
     ) {
         write_note(&mut card, &kept.write(Field::Note, sections, ""), depth);
+    }
+
+    // The translations of notes that stay out stay out too.
+    let notes = kept.whole.get(&Field::CreatorNotes);
+    if notes.is_some_and(|id| piece.sections.iter().all(|section| section.id != *id)) {
+        card.other.remove("creator_notes_multilingual");
     }
 
     card.name = piece.name.expose().clone();
@@ -542,6 +549,14 @@ mod tests {
         let mut expected = odd();
         expected.creator_notes.clear();
         assert!(exported.card == expected);
+
+        let card = read(V3);
+        assert!(card.other.contains_key("creator_notes_multilingual"));
+        let exported = export(&import(&card)).card;
+        assert!(!exported.other.contains_key("creator_notes_multilingual"));
+        // Nor do they come back through another round.
+        let again = export(&import(&exported));
+        assert!(again.card == exported && again.left_out.is_empty());
     }
 
     #[test]

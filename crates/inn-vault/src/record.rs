@@ -31,7 +31,8 @@ pub struct Place<'a> {
 pub enum Part {
     /// The record's own random key, under the session key.
     Key = 1,
-    /// The result of that, under the browser key.
+    /// The result of that, under a key made for this record alone. See
+    /// [`Place::outer_key_input`].
     Outer = 2,
     /// The padded content, under the record's key.
     Body = 3,
@@ -52,6 +53,19 @@ impl Place<'_> {
             parent.as_bytes(),
             &self.version.to_be_bytes(),
             self.collection.as_bytes(),
+        ]
+        .concat()
+    }
+}
+
+impl Place<'_> {
+    /// HMAC-SHA-256 of this with the browser key gives the key for the outer
+    /// layer. It ties that key to one nonce and one place.
+    pub fn outer_key_input(&self, outer_nonce: &[u8; NONCE_LEN]) -> Vec<u8> {
+        [
+            b"innkeeper/v1/outer-key".as_slice(),
+            outer_nonce,
+            &self.binding(Part::Outer),
         ]
         .concat()
     }
