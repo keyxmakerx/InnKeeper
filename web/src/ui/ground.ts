@@ -33,7 +33,9 @@ export type OwnThing = {
   made: { form: { form: string; colours: readonly Usual[]; size: number } } | { solids: readonly Solid[] } | { outline: { points: readonly Point[]; colour: string } } | { picture: string };
 };
 /** Something that can be picked, as the stored map names it. */
-export type Item = { place: Name } | { shape: string } | { thing: string } | { stairs: string } | { marker: string };
+export type Item = { place: Name } | { shape: string } | { thing: string } | { stairs: string } | { marker: string } | { laid: Laid };
+/** One of the many that a brush laid. It has no name of its own. */
+export type Laid = { sown: string; at: Point };
 
 /** One step on the screen, in numbers of the stored map. */
 export const STEP = 500;
@@ -150,7 +152,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     scenery: [
       ...ground.sown.flatMap(({ id, mix, laid, floor }) => laid.flatMap(([x, y, which, size, turn], index): Scenery[] => {
         const one = mix[which];
-        return one ? [{ ...toSpot([x, y]), id: `${id}:${index}`, sown: true, fixed: true, size: size / 100, ...scene(one.thing, one.form, one.colour), ...turned(turn), ...on(floor) }] : [];
+        return one ? [{ ...toSpot([x, y]), id: `${id}:${index}`, sown: true, size: size / 100, ...scene(one.thing, one.form, one.colour), ...turned(turn), ...on(floor) }] : [];
       })),
       ...ground.things.filter((one) => one.thing !== "door").map((one): Scenery => {
         const look = scene(one.thing, one.form, one.colour);
@@ -187,9 +189,20 @@ export function itemOf(ground: Ground, id: string | undefined): Item | undefined
   if (ground.shapes.some((one) => one.id === id)) return { shape: id };
   if (ground.things.some((one) => one.id === id)) return { thing: id };
   if (ground.stairs.some((one) => one.id === id)) return { stairs: id };
-  return ground.markers.some((one) => one.id === id) ? { marker: id } : undefined;
+  if (ground.markers.some((one) => one.id === id)) return { marker: id };
+  const end = id.lastIndexOf(":");
+  const sown = id.slice(0, end);
+  const laid = ground.sown.find((one) => one.id === sown)?.laid[Number(id.slice(end + 1))];
+  return laid && { laid: { sown, at: [laid[0], laid[1]] } };
 }
-export const idOf = (item: Item | undefined): string | undefined => (item ? Object.values(item)[0] : undefined);
-/** One stroke of a finger, while it is not stored yet. */
+/** The id that `StoryMap` has for it. */
+export function idOf(item: Item | undefined, laid: Ground["sown"] = []): string | undefined {
+  if (!item) return undefined;
+  if (!("laid" in item)) return Object.values(item)[0];
+  const { sown, at } = item.laid;
+  const index = laid.find((one) => one.id === sown)?.laid.findIndex(([x, y]) => x === at[0] && y === at[1]) ?? -1;
+  return index < 0 ? undefined : `${sown}:${index}`;
+}
+/** One stroke of a finger, while it is not stored yet. Things show themselves as they are laid. */
 export const strokeOf = (line: readonly Spot[], brush: { hold: string; ground: NonNullable<Painted["ground"]>; colour: string; wide: number; wipe: boolean }): Painted | undefined =>
-  line.length ? { id: "stroke", wide: brush.wide, line, ...(brush.wipe || brush.hold === "things" ? { colour: "back" } : brush.hold === "ground" ? { ground: brush.ground } : { colour: brush.colour }) } : undefined;
+  line.length && brush.hold !== "things" ? { id: "stroke", wide: brush.wide, line, ...(brush.wipe ? { colour: "back" } : brush.hold === "ground" ? { ground: brush.ground } : { colour: brush.colour }) } : undefined;

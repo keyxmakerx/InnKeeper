@@ -24,6 +24,7 @@
   import SyncNotice from "../shell/SyncNotice.svelte";
   import ItemLook from "./ItemLook.svelte";
   import MapSettings from "./MapSettings.svelte";
+  import PaintWhere from "./PaintWhere.svelte";
   import { MapPage } from "./page.svelte";
   import Things from "./Things.svelte";
 
@@ -68,14 +69,22 @@
   let painting = $state(false);
   let moving = $state(false);
   let brush = $state.raw<Brush>({
-    hold: "ground",
+    hold: "things",
     mix: [],
-    apart: 0.45,
+    apart: "usual",
+    alike: false,
     ground: "growth",
     colour: "leaf",
     wide: 0.6,
     wipe: false,
   });
+
+  /** The brush holds the first mix of the theme until somebody chooses. */
+  function paint() {
+    page.beginPainting();
+    if (!brush.mix.length) brush = { ...brush, mix: page.sowing.mixes[0]?.mix ?? [] };
+    painting = true;
+  }
 
   // Why something was not done. The page goes on as before.
   $effect(() => {
@@ -169,13 +178,17 @@
       icon: "edit",
       label: "Look",
       onpick: () => {
-        page.picked = item;
-        looking = true;
+        looking = page.lift(item) !== undefined;
       },
     };
     const copy: Action = { icon: "copy", label: "One more", onpick: () => page.copy(item) };
     if ("stairs" in item) return [off];
-    if (!("place" in item)) return "marker" in item ? [look, off] : [look, copy, off];
+    if ("marker" in item) return [look, off];
+    if ("shape" in item) return [look, copy, off];
+    if (!("place" in item)) {
+      const place: Action = { icon: "place", label: "Place", onpick: () => page.makePlace(item) };
+      return [look, copy, place, off];
+    }
     const { place } = item;
     const call: Action = {
       icon: "quill",
@@ -331,7 +344,8 @@
             bind:picked={() => page.picked, pick}
             onmove={(item, to) => page.move(item, to)}
             onsize={(shape, wide, high) => page.stretch(shape, wide, high)}
-            onpaint={(points, width) => page.paint(points, width, brush)}
+            onpaint={(points, width, stroke) => page.paint(points, width, brush, stroke)}
+            ondrop={(key) => maps.drop(key)}
             onfloor={(where) => page.addFloor(where)}
             onopen={(place) => visit(page.mapIn(place.id as Place)?.map ?? ground.map)}
             onmake={maps.canChange
@@ -349,12 +363,28 @@
       </div>
       {#if maps.changing && painting}
         <div class="tools">
+          {#if view === "list"}
+            <PaintWhere
+              {ground}
+              floor={page.floor}
+              {brush}
+              nameOf={(place) => page.nameOf(place)}
+              onpaint={(area) => {
+                const isDone = page.paintThere(area, brush);
+                if (!page.problem) toast(isDone ? "It is done." : "Nothing changed there.");
+              }}
+            />
+          {/if}
           <MapBrush
             bind:brush
             bind:moving
             {theme}
             {used}
-            offers={["ground", "colour"]}
+            things={page.sowing.things}
+            mixes={page.sowing.mixes}
+            onkeep={(name) => page.keepMix(name, brush.mix)}
+            onforget={(id) => page.forgetMix(id)}
+            note={page.belongs && `This belongs to ${page.nameOf(page.belongs)}, and is as hidden.`}
             onundo={maps.canUndo ? () => page.undo() : undefined}
             ondone={() => (painting = moving = false)}
           />
@@ -363,11 +393,7 @@
         <div class="tools">
           <MapBar
             {offers}
-            onpaint={() => {
-              page.picked = undefined;
-              view = "map";
-              painting = true;
-            }}
+            onpaint={paint}
             onthing={() => (choosing = true)}
             onadd={add}
             onundo={maps.canUndo ? () => page.undo() : undefined}
@@ -399,7 +425,7 @@
     onthing={({ thing, form }) => page.addThing(thing, form)}
     onsign={(sign) => page.addMarker(sign)}
   />
-  {#if looking && page.picked}
+  {#if looking && page.picked && !("laid" in page.picked)}
     {#key idOf(page.picked)}
       <ItemLook {page} item={page.picked} {theme} onclose={() => (looking = false)} />
     {/key}

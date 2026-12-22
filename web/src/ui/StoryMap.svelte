@@ -57,8 +57,8 @@
     brush?: Brush;
     /** `begins` with each new stroke, so that one step back takes away all of it. */
     onpaint?: (spot: Spot, begins: boolean) => void;
-    /** The finger is lifted, and a stroke is whole. */
-    onpainted?: () => void;
+    /** The finger is lifted, and a stroke is whole. `dropped` if it was only the first of two fingers. */
+    onpainted?: (dropped?: boolean) => void;
     onmove?: (id: string, spot: Spot) => void;
     onsize?: (id: string, wide: number, deep: number) => void;
     onfloor?: (where: "above" | "below") => void;
@@ -138,10 +138,16 @@
     const every = Math.ceil(laid / 260);
     return seen.filter((one, index) => !one.sown || index % every === 0).sort((a, b) => a.y - b.y);
   });
-  /** Those that bring a piece of land with them. A few of a wood are enough for all of it. */
+  /** Those that bring a piece of land with them. One of several that stand close together is enough. */
   const grounded = $derived.by(() => {
-    const every = Math.ceil(visible.filter((one) => one.sown).length / 40);
-    return visible.filter((one, index) => one.kind !== "exit" && (!one.sown || index % every === 0));
+    const taken = new Set<string>();
+    return visible.flatMap((one) => {
+      const near = `${Math.round(one.x / 0.35)} ${Math.round(one.y / 0.35)}`;
+      if (one.kind === "exit" || (one.sown && taken.has(near))) return [];
+      taken.add(near);
+      const { x, y } = drawn(one);
+      return [`M${x} ${y}h.1`];
+    }).join("");
   });
   /** Of a large map only the places in sight and close to it, or an older phone could not move it. The list has them all. */
   const marks = $derived.by(() => {
@@ -431,6 +437,9 @@
   const fingers = new Map<number, Spot>();
   let dragged = false;
   let from: Spot | undefined;
+  /** The finger that paints now, and since when. */
+  let painter: number | undefined;
+  let began = 0;
   let strewn: Spot | undefined;
   const neat = (value: number) => Math.round(value * 10) / 10;
   const fingerAt = (event: MouseEvent): Spot => {
@@ -438,9 +447,16 @@
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
   function down(event: PointerEvent) {
-    if (event.button || (event.target as Element).closest(".still")) return;
+    // The middle button of a mouse always moves the map.
+    const moves = event.button === 1;
+    if ((event.button && !moves) || (event.target as Element).closest(".still")) return;
+    // Phones go back when a finger comes in from the side.
+    if (brush && event.pointerType === "touch" && Math.min(event.clientX, innerWidth - event.clientX) < 14) return;
+    if (moves) event.preventDefault();
     fingers.set(event.pointerId, fingerAt(event));
     dragged = fingers.size > 1;
+    if (painter !== undefined) finish(performance.now() - began < 400);
+    if (brush && !dragged && !moves) [painter, began] = [event.pointerId, performance.now()];
     from = fingerAt(event);
     strewn = undefined;
     held = undefined;
@@ -451,6 +467,12 @@
     if (!grip || (grip.corner ?? grip.mark) !== picked && room?.place !== picked) return;
     if (grip.corner && room) held = { id: room.id, spot: { x: room.x + room.wide, y: room.y + room.deep }, corner: true };
     else if (grip.mark) held = { id: grip.mark, spot: (room && middleOf(room)) ?? spots.get(grip.mark) ?? [...scenery, ...stairs, ...pins].find((one) => one.id === grip.mark)! };
+  }
+  /** The end of a stroke, if there is one. */
+  function finish(dropped: boolean) {
+    painter = undefined;
+    if (strewn) onpainted?.(dropped);
+    strewn = undefined;
   }
   function colour(spot: Spot) {
     if (!brush || (strewn && Math.hypot(spot.x - strewn.x, spot.y - strewn.y) < Math.min(0.24, brush.wide / 2.4))) return;
@@ -463,7 +485,7 @@
     const now = fingerAt(event);
     // A tap is never quite still.
     if (!dragged && Math.hypot(now.x - from.x, now.y - from.y) < 6) return;
-    if (!dragged) colour(ground(from));
+    if (!dragged && painter === event.pointerId) colour(ground(from));
     dragged = true;
     if (!view!.hasPointerCapture(event.pointerId)) view!.setPointerCapture(event.pointerId);
     const other = [...fingers].find(([one]) => one !== event.pointerId)?.[1];
@@ -476,7 +498,7 @@
       const turned = Math.atan2(Math.sin(angle), Math.cos(angle));
       change(Math.hypot(now.x - other.x, now.y - other.y) / before, solid ? turned : 0, { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 });
     } else if (held) held = { ...held, spot: { x: held.spot.x + b.x - a.x, y: held.spot.y + b.y - a.y } };
-    else if (brush) colour(b);
+    else if (painter === event.pointerId) colour(b);
     else {
       middle = { x: middle.x + a.x - b.x, y: middle.y + a.y - b.y };
       keep();
@@ -484,10 +506,10 @@
   }
   function up(event: PointerEvent) {
     if (!fingers.delete(event.pointerId)) return;
+    if (painter === event.pointerId) finish(event.type !== "pointerup");
     if (dragged && event.type === "pointerup") {
       const room = held?.corner && known.find((one) => one.id === held!.id);
-      if (brush) onpainted?.();
-      else if (room) onsize?.(room.id, neat(room.wide), neat(room.deep));
+      if (room) onsize?.(room.id, neat(room.wide), neat(room.deep));
       else if (held) onmove?.(held.id, held.spot);
     }
     held = undefined;
@@ -498,10 +520,9 @@
     const spot = ground({ x: event.clientX - rect.left, y: event.clientY - rect.top });
     if (brush) {
       colour(spot);
-      onpainted?.();
-      return;
+      return finish(false);
     }
-    const laid = under(things.filter((one) => one.sown && !one.fixed), fingerAt(event), (one) => px(one, 0.12));
+    const laid = under(things.filter((one) => one.sown), fingerAt(event), (one) => px(one, 0.12));
     if (laid) return void (picked = laid.id);
     const room = here.findLast((one) => inside(one, spot));
     picked = room?.place ?? room?.id;
@@ -681,7 +702,7 @@
                   {#each here.filter((one) => one.ground && one.ground !== "colour") as one (one.id)}<path class={{ whole: one.line === undefined }} d={outlines(one).map((edge) => lineOf(edge) + (one.line === undefined ? "z" : "")).join("")} style:stroke-width="{(one.line ?? 0.1) * scale + (layer === 'land' ? 0 : 26)}px" />{/each}
                   {#each roads as road, index (index)}<path d={road} />{/each}
                   {#each land as { x, y }, index (index)}<ellipse cx={x} cy={y + 6} rx={Math.max(scale * 0.62, 66)} ry={Math.max(scale * 0.5, 56)} />{/each}
-                  {#each grounded as one (one.id)}<circle cx={drawn(one).x} cy={drawn(one).y} r={scale * 0.42} />{/each}
+                  <path class="dots" d={grounded} style:--wide="{scale * 0.84}px" />
                 </g>
               {/each}
               {/if}

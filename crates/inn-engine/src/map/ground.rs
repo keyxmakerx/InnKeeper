@@ -787,7 +787,8 @@ impl Ground {
     /// Takes away the laid things that stand where something is that is shown, so
     /// that no tree grows out of a roof.
     fn clear_the_way(&mut self) {
-        const PLACE: i64 = 110;
+        /// To each side of a place, above it, and below it, where its name stands.
+        const PLACE: (i64, i64, i64) = (200, 110, 240);
         const WAY: i64 = 60;
         let built: Vec<&GroundShape> = self
             .shapes
@@ -818,9 +819,12 @@ impl Ground {
             let ways = self.ways.iter().filter(|way| way.floor == sown.floor);
             sown.laid.retain(|one| {
                 let at = one.at();
-                !spots
-                    .clone()
-                    .any(|spot| squared(spot.at, at) < PLACE * PLACE)
+                let under = |spot: &MapSpot| {
+                    let aside = i64::from(at.0) - i64::from(spot.at.0);
+                    let below = i64::from(at.1) - i64::from(spot.at.1);
+                    aside.abs() < PLACE.0 && below > -PLACE.1 && below < PLACE.2
+                };
+                !spots.clone().any(under)
                     && !ways.clone().any(|way| near(&way.points, at, WAY))
                     && !walls.clone().any(|shape| is_in(shape, at))
             });

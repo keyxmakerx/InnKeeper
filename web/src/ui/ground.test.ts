@@ -77,3 +77,15 @@ test("what is picked keeps its kind", () => {
   expect(itemOf(ground, "gone")).toBeUndefined();
   expect(idOf({ marker: "m" })).toBe("m");
 });
+
+test("one tree of a wood is picked by where it stands, because its number changes", () => {
+  const laid = [[10, 10, 0, 100, 0], [20, 30, 0, 100, 0]] satisfies Ground["sown"][number]["laid"];
+  const wood = { id: "a:b", mix: [], laid, floor: zero, belongs: null };
+  const ground: Ground = { ...empty, sown: [wood] };
+  const second = itemOf(ground, "a:b:1");
+  expect(second).toEqual({ laid: { sown: "a:b", at: [20, 30] } });
+  expect(idOf(second, ground.sown)).toBe("a:b:1");
+  expect(idOf(second, [{ ...wood, laid: laid.slice(1) }])).toBe("a:b:0");
+  expect(idOf(second, [])).toBeUndefined();
+  expect(itemOf(ground, "a:b:2")).toBeUndefined();
+});

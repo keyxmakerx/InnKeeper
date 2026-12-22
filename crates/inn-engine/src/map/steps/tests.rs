@@ -1004,7 +1004,7 @@ fn a_brush_lays_things_with_room_between_them_and_the_same_ones_again() {
     for (at, one) in wood.iter().enumerate() {
         assert!(one.1 <= 802 && one.0 <= 2302);
         for other in &wood[at + 1..] {
-            assert!(apart(*one, *other) >= 150, "{one:?} {other:?}");
+            assert!(apart(*one, *other) >= 110, "{one:?} {other:?}");
         }
     }
     let rocks = page.stored().sown[0].laid.iter().filter(|one| one.2 == 1);

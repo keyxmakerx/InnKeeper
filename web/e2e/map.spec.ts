@@ -110,6 +110,7 @@ test("a finger paints ground and wipes it off again", async ({ page }) => {
   await change(page);
   await add(page, "Paint");
   await page.getByRole("button", { name: /^Paints/ }).click();
+  await page.getByRole("radio", { name: "Ground" }).check();
   await button(page, "Water").click();
   const map = (await page.locator(".hold").boundingBox())!;
   const stroke = async () => {
@@ -128,6 +129,79 @@ test("a finger paints ground and wipes it off again", async ({ page }) => {
   await stroke();
   await page.getByRole("radio", { name: "List" }).check();
   await expect(page.getByRole("heading", { name: "Water" })).toHaveCount(0);
+});
+
+test("a brush lays a wood that one Undo takes away, and one tree of it can be changed", async ({ page }) => {
+  await openMap(page);
+  await change(page);
+  await add(page, "Paint");
+  const map = (await page.locator(".hold").boundingBox())!;
+  const things = page.locator(".thing");
+  const from = { x: map.x + map.width / 2 - 170, y: map.y + 110 };
+  const down = async () => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 340, from.y + 20, { steps: 15 });
+  };
+  await down();
+  // They come while the finger moves.
+  await expect.poll(() => things.count()).toBeGreaterThan(3);
+  await page.mouse.up();
+  const laid = await things.count();
+  await down();
+  await page.mouse.up();
+  expect(await things.count()).toBeGreaterThanOrEqual(laid);
+  await button(page, "Undo").click();
+  await expect(things).toHaveCount(laid);
+
+  // A mix of one's own, by a name.
+  await page.getByRole("button", { name: /^Paints/ }).click();
+  await page.getByRole("button", { name: /^Well/ }).click();
+  await button(page, "Keep this mix").click();
+  await page.getByRole("textbox", { name: "Name of this mix" }).fill("Old wood");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "Mixes" }).getByRole("button", { name: "Old wood" })).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Close the choice").click();
+
+  // The rubber takes off what the brush laid.
+  await button(page, "Rubber").click();
+  await button(page, "Wide").click();
+  await down();
+  await page.mouse.up();
+  await expect.poll(() => things.count()).toBeLessThan(laid / 2);
+  await button(page, "Undo").click();
+  await expect(things).toHaveCount(laid);
+  await button(page, "Finished painting").click();
+
+  // One of them becomes a thing of its own with the first change.
+  const tree = await middle(things.nth(Math.floor(laid / 2)));
+  await page.mouse.click(tree.x, tree.y);
+  await beside(page, "What is picked").getByRole("button", { name: "Take off" }).click();
+  await expect(things).toHaveCount(laid - 1);
+  await page.locator(".tools").getByRole("button", { name: "Undo" }).click();
+  await expect(things).toHaveCount(laid);
+  await page.mouse.click(tree.x, tree.y);
+  await beside(page, "What is picked").getByRole("button", { name: "Place" }).click();
+  await expect(mark(page, "New place")).toBeVisible();
+  await button(page, "Done").click();
+  await saved(page);
+  await page.reload();
+  await expect(mark(page, "New place")).toBeVisible();
+  expect(await things.count()).toBeGreaterThan(laid / 2);
+});
+
+test("the list paints without a finger", async ({ page }) => {
+  await openMap(page);
+  await change(page);
+  await page.getByRole("radio", { name: "List" }).check();
+  await add(page, "Paint");
+  await page.getByRole("combobox", { name: "Where" }).selectOption("Around The Lantern Inn");
+  await button(page, "Lay them there").click();
+  await expect(page.getByText("It is done.")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("radio", { name: "Map" }).check();
+  await expect.poll(() => page.locator(".thing").count()).toBeGreaterThan(5);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/around.png` });
 });
 
 for (const [size, viewport] of Object.entries(sizes)) {

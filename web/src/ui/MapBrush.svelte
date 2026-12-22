@@ -1,44 +1,69 @@
 <script lang="ts">
+  import Button from "./Button.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import type { IconName } from "./icons";
-  import type { Brush, Scenery } from "./map";
+  import type { Brush, Mix, Sowable } from "./map";
   import { grounds, type MapTheme, paintOf, paints, styleOf } from "./map-themes";
   import MapThing from "./MapThing.svelte";
   import Segments from "./Segments.svelte";
+  import Switch from "./Switch.svelte";
 
   type Props = {
     brush: Brush;
     theme: MapTheme;
     /** What it can lay down. */
     offers?: readonly Brush["hold"][];
+    /** Every thing that can be laid, the likeliest first. */
+    things?: readonly Sowable[];
+    /** Several things together, to begin with. */
+    mixes?: readonly Mix[];
+    /** Keeps the mix under a name. */
+    onkeep?: (name: string) => void;
+    onforget?: (id: string) => void;
     /** Colours that this map already has, besides those of the theme. */
     used?: readonly string[];
     /** One finger moves the map again, for whoever uses one hand. */
     moving?: boolean;
+    /** Something to know about all that is painted now. */
+    note?: string | undefined;
     onundo?: () => void;
     ondone: () => void;
   };
-  let { brush = $bindable(), theme, offers = ["things", "ground", "colour"], used = [], moving = $bindable(false), onundo, ondone }: Props = $props();
+  let {
+    brush = $bindable(), theme, offers = ["things", "ground", "colour"], things = [], mixes = [], onkeep, onforget, used = [], moving = $bindable(false), note, onundo, ondone,
+  }: Props = $props();
   let choosing = $state(false);
-  const things: { kind: Scenery["kind"]; label: string }[] = [
-    { kind: "trees", label: "Trees" }, { kind: "hill", label: "Hills" }, { kind: "house", label: "Houses" },
-    { kind: "fire", label: "Fires" }, { kind: "well", label: "Wells" }, { kind: "lamp", label: "Lamps" },
-  ];
+  let naming = $state(false);
+  let name = $state("");
+  /** So many kinds go into one mix. */
+  const most = 6;
   const colourNames: Record<(typeof paints)[number], string> = { back: "Around it", land: "Ground", shore: "Shore", way: "Ways", wall: "Walls", roof: "Roofs", leaf: "Leaves", dark: "Dark leaves", hill: "Hills", water: "Water", trunk: "Wood", stone: "Stone", lamp: "Lamp" };
   const holdNames = { things: "Things", ground: "Ground", colour: "Colour" };
   const widths = [["Thin", 0.25], ["Medium", 0.6], ["Wide", 1.1]] as const;
+  const thing = (id: string) => things.find((one) => one.id === id);
+  const held = $derived(brush.mix.flatMap(({ id }) => thing(id) ?? []));
   const holds = $derived(
-    brush.hold === "colour" ? (colourNames[brush.colour as "land"] ?? "a colour of your own") : brush.hold === "ground" ? grounds[brush.ground].name : brush.mix.map((one) => things.find((each) => each.kind === one.kind)!.label).join(", "),
+    brush.hold === "colour" ? (colourNames[brush.colour as "land"] ?? "a colour of your own") : brush.hold === "ground" ? grounds[brush.ground].name : held.map(({ label }) => label).join(", ") || "nothing",
   );
+  const word = (mix: Brush["mix"]) => mix.map(({ id, many }) => `${id} ${many}`).sort().join("\n");
+  /** The one that the brush holds just now. */
+  const mixed = $derived(mixes.find(({ mix }) => word(mix) === word(brush.mix)));
   /** Not there, some, many, and round again. */
-  function step(kind: Scenery["kind"]) {
-    const has = brush.mix.find((one) => one.kind === kind);
-    const rest = brush.mix.filter((one) => one.kind !== kind);
-    if (!has) brush = { ...brush, mix: [...brush.mix, { kind, many: false }] };
-    else if (!has.many) brush = { ...brush, mix: brush.mix.map((one) => (one === has ? { kind, many: true } : one)) };
-    else if (rest.length) brush = { ...brush, mix: rest };
-    else brush = { ...brush, mix: [{ kind, many: false }] };
+  function step(id: string) {
+    const { mix } = brush;
+    const has = mix.find((one) => one.id === id);
+    const rest = mix.filter((one) => one !== has);
+    if (!has && mix.length >= most) return;
+    if (!has) brush = { ...brush, mix: [...mix, { id, many: false }] };
+    else if (!has.many) brush = { ...brush, mix: mix.map((one) => (one === has ? { id, many: true } : one)) };
+    else brush = { ...brush, mix: rest.length ? rest : [{ id, many: false }] };
+  }
+  function keep() {
+    if (!name.trim()) return;
+    onkeep?.(name.trim());
+    naming = false;
+    name = "";
   }
 </script>
 
@@ -47,6 +72,10 @@
 {/snippet}
 
 <!-- While one paints on a map: everything in one row, and the choice only when it is asked for. -->
+{#snippet drawing({ kind, form, colour, made }: Sowable)}
+  <svg viewBox="-36 -30 72 56" aria-hidden="true"><MapThing {kind} {form} {colour} {made} tree={theme.tree} house={theme.house} /></svg>
+{/snippet}
+
 <div class="brush" style={styleOf(theme)}>
   {#if choosing}
     <div class="choice">
@@ -55,16 +84,38 @@
         <IconButton icon="close" label="Close the choice" onclick={() => (choosing = false)} />
       </div>
       {#if brush.hold === "things"}
-        <div class="many">
-          {#each things as { kind, label } (kind)}
-            {const has = $derived(brush.mix.find((one) => one.kind === kind))}
-            <button type="button" aria-pressed={!!has} onclick={() => step(kind)}>
-              <svg viewBox="-36 -30 72 56" aria-hidden="true"><MapThing {kind} tree={theme.tree} house={theme.house} /></svg>
-              <span>{label}</span><small>{#if has}{has.many ? "many" : "some"}{:else}<span class="unseen">none</span>&nbsp;{/if}</small>
+        {#if mixes.length}
+          <div class="mixes" role="group" aria-label="Mixes">
+            {#each mixes as { id, name, mix } (id)}
+              <button type="button" aria-pressed={mixed?.id === id} onclick={() => (brush = { ...brush, mix })}>
+                <span class="few">{#each mix.slice(0, 3).flatMap((one) => thing(one.id) ?? []) as one (one.id)}{@render drawing(one)}{/each}</span>{name}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <!-- It scrolls by itself, and its buttons can be reached from the keyboard. -->
+        <div class="many scrolls" role="group" aria-label="Things in the brush, {most} at most">
+          {#each things as one (one.id)}
+            {const has = $derived(brush.mix.find(({ id }) => id === one.id))}
+            <button type="button" aria-pressed={!!has} disabled={!has && brush.mix.length >= most} onclick={() => step(one.id)}>
+              {@render drawing(one)}
+              <span>{one.label}</span><small>{#if has}{has.many ? "many" : "some"}{:else}<span class="unseen">none</span>&nbsp;{/if}</small>
             </button>
           {/each}
         </div>
-        <Segments label="How close together" options={[{ value: "0.75", label: "Loose" }, { value: "0.45", label: "Usual" }, { value: "0.28", label: "Close" }]} bind:value={() => String(brush.apart) as "0.45", (apart) => (brush = { ...brush, apart: Number(apart) })} />
+        <Segments label="How close together" options={[{ value: "loose", label: "Loose" }, { value: "usual", label: "Usual" }, { value: "close", label: "Close" }]} bind:value={() => brush.apart, (apart) => (brush = { ...brush, apart })} />
+        <div class="last">
+          <Switch label="All alike" bind:checked={() => brush.alike, (alike) => (brush = { ...brush, alike })} />
+          {#if mixed?.own && onforget}<Button small icon="remove" onclick={() => onforget(mixed.id)}>Forget this mix</Button>
+          {:else if !mixed && onkeep && !naming}<Button small icon="star" onclick={() => (naming = true)}>Keep this mix</Button>{/if}
+        </div>
+        {#if naming && !mixed}
+          <form onsubmit={(event) => { event.preventDefault(); keep(); }}>
+            <!-- svelte-ignore a11y_autofocus -->
+            <input class="name" bind:value={name} aria-label="Name of this mix" placeholder="What is it called?" maxlength={100} autofocus />
+            <Button small type="submit" look="main" disabled={!name.trim()}>Keep</Button>
+          </form>
+        {/if}
       {:else if brush.hold === "ground"}
         <div class="many">
           {#each Object.entries(grounds) as [id, { name }] (id)}
@@ -84,9 +135,11 @@
       {/if}
     </div>
   {/if}
+  {#if note}<p class="note"><Icon name="eye" size={18} />{note}</p>{/if}
   <div class="row" role="group" aria-label="Paint">
-    <button type="button" class="holds" aria-label="Paints {holds}. Choose something else" aria-expanded={choosing} onclick={() => (choosing = !choosing)}>
-      {#if brush.hold === "things"}<svg viewBox="-36 -30 72 56" aria-hidden="true"><MapThing kind={brush.mix[0]!.kind} tree={theme.tree} house={theme.house} /></svg>{#if brush.mix.length > 1}<small>+{brush.mix.length - 1}</small>{/if}
+    <button type="button" class="holds" aria-expanded={choosing} onclick={() => (choosing = !choosing)}>
+      <span class="unseen">Paints {holds}. Choose something else</span>
+      {#if brush.hold === "things"}{#if held[0]}{@render drawing(held[0])}{/if}{#if held.length > 1}<small aria-hidden="true">+{held.length - 1}</small>{/if}
       {:else}<i style:background={paintOf(brush.hold === "colour" ? { colour: brush.colour } : { ground: brush.ground })}></i>{/if}
     </button>
     <span class="widths" role="group" aria-label="How wide">
@@ -197,8 +250,75 @@
   }
   .many {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
     gap: 8px;
+  }
+  .scrolls {
+    max-height: min(236px, 30vh);
+    padding: 3px;
+    margin: -3px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .many button:disabled {
+    opacity: 0.45;
+  }
+  .mixes {
+    display: flex;
+    gap: 8px;
+    padding: 3px;
+    margin: -3px;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+  }
+  .mixes button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 2px 14px 2px 8px;
+    border: 2px solid #0000;
+    border-radius: 14px;
+    background: var(--soft);
+    font-weight: 600;
+  }
+  .few {
+    display: flex;
+  }
+  .few svg {
+    width: 34px;
+  }
+  .few svg + svg {
+    margin-left: -14px;
+  }
+  .last,
+  form {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 44px;
+  }
+  .name {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    height: 44px;
+    padding: 0 14px;
+    border: 1.5px solid var(--edge);
+    border-radius: 12px;
+    color: var(--ink);
+    font-size: 17px;
+  }
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 6px;
+    color: var(--mut);
+    font-size: 15px;
+    line-height: 1.3;
   }
   .many button {
     display: grid;
@@ -209,18 +329,21 @@
     border: 2px solid #0000;
     border-radius: 14px;
     background: var(--soft);
+    font-size: 15px;
     font-weight: 600;
-    line-height: 1.25;
+    line-height: 1.2;
   }
   .many svg {
     width: 54px;
+    height: 42px;
   }
   .many small {
     min-height: 16px;
     color: var(--mut);
     font-size: 13px;
   }
-  .many [aria-pressed="true"] {
+  .many [aria-pressed="true"],
+  .mixes [aria-pressed="true"] {
     border-color: var(--acc);
     background: color-mix(in srgb, var(--acc) 13%, var(--panel));
   }

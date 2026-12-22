@@ -4,6 +4,7 @@ import { newPiece } from "../../engine";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
+import type { Brush } from "../../ui/map";
 import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
@@ -138,4 +139,70 @@ test("without a map nothing is drawn, and turning it on again brings it back", a
   expect(page.maps.settings?.on).toBe(false);
   await page.turn(true);
   expect(page.ground.spots).toHaveLength(2);
+});
+
+const wood = (page: MapPage): Brush => ({
+  hold: "things",
+  mix: page.sowing.mixes[0]!.mix,
+  apart: "usual",
+  alike: false,
+  ground: "growth",
+  colour: "land",
+  wide: 0.6,
+  wipe: false,
+});
+const trees = (page: MapPage) => page.maps.saved(page.ground.map)?.sown.flatMap(({ laid }) => laid) ?? [];
+
+test("a stroke lays things while it goes on, and one Undo takes all of them away", async () => {
+  const { page } = await open();
+  page.begin();
+  page.beginPainting();
+  const [key, brush] = [crypto.randomUUID(), wood(page)];
+  page.paint([[300, 3400]], 300, brush, { key, done: false });
+  const first = trees(page);
+  expect(first.length).toBeGreaterThan(0);
+  page.paint([[300, 3400], [3000, 3400]], 300, brush, { key, done: true });
+  const all = trees(page);
+  expect(all.length).toBeGreaterThan(first.length);
+  expect(all.slice(0, first.length)).toEqual(first);
+  page.maps.undo();
+  expect(trees(page)).toEqual([]);
+});
+
+test("a stroke that a second finger ends leaves nothing, also nothing to undo", async () => {
+  const { page } = await open();
+  page.begin();
+  const key = crypto.randomUUID();
+  page.paint([[300, 3400]], 300, wood(page), { key, done: false });
+  expect(trees(page).length).toBeGreaterThan(0);
+  page.maps.drop(key);
+  expect(trees(page)).toEqual([]);
+  expect(page.maps.canUndo).toBe(false);
+});
+
+test("one tree of a wood can be moved, and the others stay", async () => {
+  const { page } = await open();
+  page.begin();
+  page.paintThere("all", wood(page));
+  const { id: sown, laid } = page.ground.sown[0]!;
+  const count = trees(page).length;
+  const [x, y] = laid[0]!;
+  page.move({ laid: { sown, at: [x, y] } }, [2000, 3900]);
+  expect(trees(page)).toHaveLength(count - 1);
+  const [tree] = page.ground.things;
+  expect(tree?.at).toEqual([2000, 3900]);
+  expect(page.picked).toEqual({ thing: tree?.id });
+  page.maps.undo();
+  expect(trees(page)).toHaveLength(count);
+  expect(page.ground.things).toEqual([]);
+});
+
+test("a mix is kept with the story's map, and can be forgotten", async () => {
+  const { page } = await open();
+  page.begin();
+  const { mix } = wood(page);
+  page.keepMix("  My   wood ", mix);
+  expect(page.sowing.mixes[0]).toMatchObject({ name: "My wood", own: true, mix });
+  page.forgetMix(page.sowing.mixes[0]!.id);
+  expect(page.sowing.mixes.some(({ own }) => own)).toBe(false);
 });

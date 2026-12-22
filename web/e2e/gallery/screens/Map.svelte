@@ -4,7 +4,7 @@
   import Dialog from "../../../src/ui/Dialog.svelte";
   import Icon from "../../../src/ui/Icon.svelte";
   import IconButton from "../../../src/ui/IconButton.svelte";
-  import type { Brush, MapPerson, MapPlace, Painted, Room, Scenery, Spot, Way } from "../../../src/ui/map";
+  import type { Brush, MapPerson, MapPlace, Mix, Painted, Room, Scenery, Sowable, Spot, Way } from "../../../src/ui/map";
   import { type OwnTheme, type ThemeId, themeOf, themes } from "../../../src/ui/map-themes";
   import MapActions from "../../../src/ui/MapActions.svelte";
   import MapBar from "../../../src/ui/MapBar.svelte";
@@ -59,7 +59,7 @@
   let floor = $state<string>();
   let editing = $state(untrack(() => edits));
   let picked = $state<string>();
-  let brush = $state.raw<Brush>({ hold: "things", mix: [{ kind: "trees", many: true }], apart: 0.45, ground: "water", colour: "leaf", wide: 0.6, wipe: false });
+  let brush = $state.raw<Brush>({ hold: "things", mix: [{ id: "trees", many: true }], apart: "usual", alike: false, ground: "water", colour: "leaf", wide: 0.6, wipe: false });
   let painting = $state(untrack(() => paints));
   let moving = $state(false);
   let settings = $state(false);
@@ -210,6 +210,15 @@
     floor = made.id;
     picked = undefined;
   }
+  const far = { loose: 0.75, usual: 0.45, close: 0.28 };
+  const sowable: Sowable[] = [
+    { id: "trees", kind: "trees", label: "Trees" }, { id: "hill", kind: "hill", label: "Hills" }, { id: "house", kind: "house", label: "Houses" },
+    { id: "fire", kind: "fire", label: "Fires" }, { id: "well", kind: "well", label: "Wells" }, { id: "lamp", kind: "lamp", label: "Lamps" },
+  ];
+  const mixes: Mix[] = [
+    { id: "village", name: "Village", mix: [{ id: "house", many: true }, { id: "trees", many: false }, { id: "lamp", many: false }] },
+    { id: "wood", name: "Old wood", own: true, mix: [{ id: "trees", many: true }, { id: "well", many: false }] },
+  ];
   let laid: Painted | undefined;
   function paint(spot: Spot, begins: boolean) {
     const { hold, wide, wipe, mix, apart, ground, colour } = brush;
@@ -218,12 +227,12 @@
     if (hold === "things") {
       // The rubber takes only what a brush laid.
       if (wipe) return change({ scenery: kept.scenery.filter((one) => !one.sown || !near(one)) }, !begins);
-      const often = mix.flatMap((one) => (one.many ? [one.kind, one.kind, one.kind] : [one.kind]));
+      const often = mix.flatMap((one) => (one.many ? [one.id, one.id, one.id] : [one.id]) as Scenery["kind"][]);
       const fresh: Scenery[] = [];
       for (let tries = 0; tries < 1 + wide * 10; tries++) {
-        const [turn, far] = [Math.random() * Math.PI * 2, (Math.sqrt(Math.random()) * wide) / 2];
-        const at = { x: spot.x + far * Math.cos(turn), y: spot.y + far * Math.sin(turn) };
-        if ([...kept.scenery, ...fresh].every((one) => Math.hypot(one.x - at.x, one.y - at.y) > apart)) fresh.push({ id: crypto.randomUUID(), kind: often[Math.floor(Math.random() * often.length)]!, sown: true, size: 0.85 + Math.random() * 0.3, ...at });
+        const [turn, off] = [Math.random() * Math.PI * 2, (Math.sqrt(Math.random()) * wide) / 2];
+        const at = { x: spot.x + off * Math.cos(turn), y: spot.y + off * Math.sin(turn) };
+        if ([...kept.scenery, ...fresh].every((one) => Math.hypot(one.x - at.x, one.y - at.y) > far[apart])) fresh.push({ id: crypto.randomUUID(), kind: often[Math.floor(Math.random() * often.length)]!, sown: true, size: 0.85 + Math.random() * 0.3, ...at });
       }
       return change({ scenery: [...kept.scenery, ...fresh] }, !begins);
     }
@@ -374,7 +383,7 @@
   {#if draft}
     <div class="tools"><MapDraft asked={draft.asked} bind:steps={draft.steps} onkeep={keepIt} onundo={() => { draft = undefined; floor = undefined; }} onchange={() => { draft = undefined; floor = undefined; bar += 1; }} /></div>
   {:else if editing && painting}
-    <div class="tools"><MapBrush bind:brush bind:moving theme={themeOf(kept.theme, kept.own)} used={[...new Set((kept.painted ?? []).flatMap((one) => (one.colour?.startsWith("#") ? [one.colour] : [])))].slice(0, 6)} onundo={before.length ? undo : undefined} ondone={() => (painting = moving = false)} /></div>
+    <div class="tools"><MapBrush bind:brush bind:moving things={sowable} {mixes} onkeep={() => {}} onforget={() => {}} theme={themeOf(kept.theme, kept.own)} used={[...new Set((kept.painted ?? []).flatMap((one) => (one.colour?.startsWith("#") ? [one.colour] : [])))].slice(0, 6)} onundo={before.length ? undo : undefined} ondone={() => (painting = moving = false)} /></div>
   {:else if editing}
     <div class="tools">{#key bar}<MapBar offers={kept.indoors ? ["room", "part", "thing", "stairs", "floor"] : ["place", "paint", "thing"]} onthing={() => add("trees", 1)} onpaint={() => { picked = undefined; painting = true; }} onadd={add} onundo={before.length ? undo : undefined} ondone={() => { editing = false; picked = joining = undefined; }} onsay={say} {asking} {ideas} saying={bar > 0} />{/key}</div>
   {:else if list === "map" && !open && going[at]}

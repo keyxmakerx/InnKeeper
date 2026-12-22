@@ -231,6 +231,12 @@ export class Maps {
     return refused;
   }
 
+  /** That stroke was none. */
+  drop(stroke: string): void {
+    if (this.stroke?.key === stroke && this.stroke.done) this.undo();
+    this.stroke = undefined;
+  }
+
   undo(): void {
     this.stroke = undefined;
     const before = this.canChange ? this.history.undo() : undefined;

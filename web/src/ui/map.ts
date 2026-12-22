@@ -77,9 +77,11 @@ export type Pin = Spot & { id: string; icon: IconName; note?: string; colour?: s
 /** What a finger lays down. It keeps what each of the three was, for going back to it. */
 export type Brush = {
   hold: "things" | "ground" | "colour";
-  mix: { kind: Scenery["kind"]; many: boolean }[];
-  /** How far apart things lie, in steps. */
-  apart: number;
+  /** Up to six things, by their id in the list of those that can be laid. */
+  mix: readonly { id: string; many: boolean }[];
+  apart: "loose" | "usual" | "close";
+  /** All of one size and turned the same way. */
+  alike: boolean;
   ground: "growth" | "water" | "paved" | "open";
   /** The name of one of the theme's colours, or any as "#rrggbb". */
   colour: string;
@@ -87,6 +89,10 @@ export type Brush = {
   /** The rubber: takes off what it holds. */
   wipe: boolean;
 };
+/** A thing that a brush can lay. */
+export type Sowable = Pick<Scenery, "kind" | "form" | "colour" | "made"> & { id: string; label: string };
+/** Several of them together. */
+export type Mix = { id: string; name: string; mix: Brush["mix"]; /** Kept by the person themselves. */ own?: boolean };
 /** Ground or colour that was painted. The later ones lie on top. */
 export type Painted = { id: string; ground?: Brush["ground"]; colour?: string; wide: number; line: readonly Spot[] };
 

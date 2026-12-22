@@ -63,9 +63,9 @@ private_debug!(MapArea);
 fn room_of(thing: MapThingKind, size: u16, apart: MapApart) -> i64 {
     use MapThingKind::{Dwelling, Landmark, Light, LowPlant, Machine, Rock, Seat, TallPlant};
     let usual = match apart {
-        MapApart::Loose => 375,
-        MapApart::Usual => 225,
-        MapApart::Close => 140,
+        MapApart::Loose => 300,
+        MapApart::Usual => 170,
+        MapApart::Close => 110,
     };
     let wide = match thing {
         Dwelling | Landmark | Machine => 140,
