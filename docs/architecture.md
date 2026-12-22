@@ -211,6 +211,9 @@ parallel.
   out of use 30 days ago can be deleted by any session, never replaced, so that
   nobody is stuck with a full account. Everything stored has to name a vault that
   the account has had.
+- When the server refuses such a change, the browser shows every key it has and
+  tries once more. What is still refused does not hold up the rest: a deletion is
+  taken back and the person is told why, and a replacement waits as a conflict.
 - Each user has a storage limit, `INNKEEPER_USER_STORAGE_MB`, for records and
   pictures together. Deleting always works.
 - Answers carry the user's highest `seq`. If it is lower than what a browser has

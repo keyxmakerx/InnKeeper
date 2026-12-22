@@ -166,6 +166,11 @@ export class OldVaults {
     }
   }
 
+  /** Every key, to show the server that it is here. */
+  *keys(): Generator<OpenVault> {
+    for (const known of this.open.values()) yield* known.values();
+  }
+
   /** Whether the vault in use has a key for this one. */
   knows(vault: string): boolean {
     return this.open.has(vault);

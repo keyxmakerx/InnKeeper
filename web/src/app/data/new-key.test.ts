@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import type { Collection } from "../../protocol/Collection";
-import { newRecoveryCode, createVault, type OpenVault, takeOutKey, toBase64 } from "../vault";
+import { type OpenVault, takeOutKey, toBase64 } from "../vault";
 import { lockAllTabs } from "../vault/lock";
 import { RecordApi } from "./api";
 import type { Item } from "./index";
@@ -135,12 +135,12 @@ const rowsOfVault = async ({ vault }: Person, id: string) =>
   opens(vault, (await onServer(person)).find((record) => record.id === id)!);
 
 test("a key and a list planted before the change open nothing after it", async () => {
-  const { unlocker } = await newRecoveryCode();
-  const theirs = await createVault([unlocker]);
+  // The server takes only what names a vault of the account.
+  const { next: theirs } = await server.newLock(person);
   const prepared = crypto.randomUUID();
   const place = { collection: "chat" as const, id: prepared, parent: null, version: 1 };
   const blob = toBase64(await theirs.vault.seal(place, new TextEncoder().encode('"planted"')));
-  const key = await takeOutKey(theirs.copies[0]!, unlocker);
+  const key = await takeOutKey(theirs.recovery.copy, theirs.recovery.unlocker);
   const vault = theirs.vault.id;
   await plant(person.vault, "settings", { about: "old key", vault, key });
   const records = [[prepared, await hashOf(blob)]];
@@ -498,7 +498,7 @@ test("a service that arrives while something is mended stops the change too", as
   const id = await phone.data.save({ collection: "chat", content: "The ferry" });
   await phone.data.sync();
   // It no longer opens, but this browser still has the version before.
-  const stranger = await server.signUp();
+  const { next: stranger } = await server.newLock(person);
   await plant(stranger.vault, "chat", "unreadable", id);
   await phone.data.sync();
   expect(await phone.data.get(id)).toMatchObject({ state: "locked", last: "The ferry" });

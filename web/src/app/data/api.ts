@@ -10,6 +10,8 @@ import type { RecordBatch } from "../../protocol/RecordBatch";
 import type { RecordPage } from "../../protocol/RecordPage";
 import type { RecordQuery } from "../../protocol/RecordQuery";
 import type { RecordWrite } from "../../protocol/RecordWrite";
+import type { ShowVaultKey } from "../../protocol/ShowVaultKey";
+import type { OpenVault } from "../vault";
 
 /**
  * `restored` means the server went back to an older backup: see `Data.resend`.
@@ -26,13 +28,20 @@ export class ApiError extends Error {
   }
 }
 
+export type Key = Pick<OpenVault, "id" | "proof">;
+
 /** The record store's calls. Everything passed in is already encrypted. */
 export class RecordApi {
+  /** What was shown, and whether the server took it. */
+  private readonly shown = new Map<string, boolean>();
+
   constructor(
     private readonly fetch: typeof globalThis.fetch,
     /** For requests the page makes by itself. They do not count as use, so an
      * open tab still locks after a while. */
     private readonly background = false,
+    /** The keys that this page has, for when the server asks for one. */
+    private readonly keys: () => Iterable<Key> = () => [],
   ) {}
 
   async changes(since: number): Promise<RecordPage> {
@@ -45,7 +54,7 @@ export class RecordApi {
   }
 
   async write(writes: RecordWrite[]): Promise<void> {
-    await this.call("/api/records/batch", post({ writes } satisfies RecordBatch));
+    await this.change("/api/records/batch", post({ writes } satisfies RecordBatch));
   }
 
   async putPicture(id: string, record: string, blob: Uint8Array<ArrayBuffer>): Promise<void> {
@@ -63,11 +72,52 @@ export class RecordApi {
   }
 
   async deletePicture(id: string): Promise<void> {
-    await this.call("/api/blobs/delete", post({ id } satisfies PictureId));
+    await this.change("/api/blobs/delete", post({ id } satisfies PictureId));
   }
 
   async keepPictures(pictures: KeepPictures): Promise<void> {
-    await this.call("/api/blobs/keep", post(pictures));
+    await this.change("/api/blobs/keep", post(pictures));
+  }
+
+  /** So that each sync shows the keys again if the server asks for one. */
+  forgetShown(): void {
+    this.shown.clear();
+  }
+
+  /** Whether the server knows that this session holds the key. */
+  hasShown({ proof }: Key): boolean {
+    return proof !== undefined && this.shown.get(proof) === true;
+  }
+
+  /**
+   * Replacing and deleting takes a session that has shown the key of what is
+   * there. `vault_unproven` after that means that no key here fits.
+   */
+  private async change(path: string, init: RequestInit): Promise<void> {
+    try {
+      await this.call(path, init);
+    } catch (error) {
+      if (!isUnproven(error) || !(await this.showKeys())) throw error;
+      await this.call(path, init);
+    }
+  }
+
+  /** Shows each key once. True if the server took any. */
+  private async showKeys(): Promise<boolean> {
+    let any = false;
+    for (const { id: vault, proof } of [...this.keys()]) {
+      if (!proof || this.shown.has(proof)) continue;
+      const good = await this.call("/api/auth/vault/show", post({ vault, proof } satisfies ShowVaultKey)).then(
+        () => true,
+        (error) => {
+          if (isUnproven(error)) return false;
+          throw error;
+        },
+      );
+      this.shown.set(proof, good);
+      any ||= good;
+    }
+    return any;
   }
 
   /** The vault that the account uses now. */
@@ -89,6 +139,10 @@ export class RecordApi {
     const body = (await response.json().catch(() => null)) as ErrorBody | null;
     throw new ApiError(body?.code ?? (response.status >= 502 ? "offline" : "internal"));
   }
+}
+
+function isUnproven(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "vault_unproven";
 }
 
 /** Ids go in the body, because proxies write addresses into their logs. */

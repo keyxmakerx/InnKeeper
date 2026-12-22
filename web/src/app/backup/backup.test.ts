@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import type { Data, Item } from "../data";
 import { Device, type Person, TestServer } from "../data/testing";
-import { createVault, newRecoveryCode, takeOutKey, toBase64, type Unlocker, type WrappedCopy } from "../vault";
+import { takeOutKey, toBase64, type Unlocker, type WrappedCopy } from "../vault";
 import { CopyReader, CopyWriter, type Entry, NotACopy } from "./file";
 import { OpenCopy } from "./restore";
 import { makeCopy } from "./save";
@@ -296,9 +296,7 @@ test("what is locked here stays, and a copy says that it is missing", async () =
   const { file } = await saveCopy(phone, person);
   await phone.data.save({ id: chat, collection: "chat", content: "written later" });
   await phone.data.sync();
-  const { unlocker } = await newRecoveryCode();
-  const { vault, copies } = await createVault([unlocker]);
-  const next: Person = { ...person, vault, recovery: { copy: copies[0]!, unlocker } };
+  const next = await server.startFresh(person);
   const fresh = await device(next);
   await fresh.data.sync();
   const { records, missing } = await saveCopy(fresh, next);

@@ -721,3 +721,117 @@ test("the common version is forgotten after a restored backup", async () => {
   // Both do not know "newer" as their last common version: the server is older.
   expect(conflict?.common).toBeUndefined();
 });
+
+/** The owner and somebody who got into the account, whose key opens nothing of the
+ * owner's. Both in new sessions, and only the stranger has shown a key. */
+async function intruded() {
+  const stranger = await server.startFresh(await server.signInAgain(person));
+  const owner = await server.signInAgain(person);
+  return { stranger: await Device.open(stranger), owner: await Device.open(owner) };
+}
+
+/** Counts the calls to one address. */
+function count(device: Device, address: string): { calls: number } {
+  const counter = { calls: 0 };
+  device.network = (send, _, path) => {
+    if (path === address) counter.calls += 1;
+    return send();
+  };
+  return counter;
+}
+
+test("a session that has not shown its key does so when the server asks", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "The ferry" });
+  await phone.data.sync();
+  const { owner } = await intruded();
+  await owner.data.sync();
+  const shown = count(owner, "/api/auth/vault/show");
+  await owner.data.save({ id: chat, collection: "chat", content: "The late ferry" });
+  await owner.data.sync();
+  expect(shown.calls).toBe(1);
+  expect(owner.data.problem).toBeNull();
+  expect(await owner.data.unsent()).toBe(0);
+  await owner.data.remove(chat);
+  await owner.data.sync();
+  expect(shown.calls).toBe(1);
+  expect(await owner.data.get(chat)).toBeUndefined();
+});
+
+test("a story with a stranger's message in it stays, and nothing waits for it", async () => {
+  const [chat, other] = await phone.data.saveAll([
+    { collection: "chat", content: "The ferry" },
+    { collection: "chat", content: "The mill" },
+  ]);
+  const message = await phone.data.save({ collection: "message", parent: chat!, content: "Hello" });
+  await phone.data.sync();
+  const { stranger, owner } = await intruded();
+  await stranger.data.sync();
+  await stranger.data.save({ collection: "message", parent: chat!, content: "rubbish" });
+  await stranger.data.sync();
+
+  await owner.data.sync();
+  await owner.data.remove(chat!);
+  await owner.data.save({ id: other!, collection: "chat", content: "The old mill" });
+  await owner.data.sync();
+  expect(owner.data.problem).toBeNull();
+  expect(await owner.data.unsent()).toBe(0);
+  expect(await owner.data.undeletable()).toEqual([chat]);
+  expect(await owner.data.get(chat!)).toMatchObject({ state: "open", content: "The ferry" });
+  expect(await owner.data.get(message)).toMatchObject({ state: "open", content: "Hello" });
+  const again = await Device.open(await server.signInAgain(person));
+  await again.data.sync();
+  expect(await again.data.get(other!)).toMatchObject({ content: "The old mill" });
+  await owner.data.forgetUndeletable();
+  expect(await owner.data.undeletable()).toEqual([]);
+});
+
+test("what is written over something locked waits for the person", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "The ferry" });
+  await phone.data.sync();
+  const { stranger } = await intruded();
+  await stranger.data.sync();
+  await stranger.data.save({ id: chat, collection: "chat", content: "mine" });
+  const own = await stranger.data.save({ collection: "chat", content: "my own" });
+  await stranger.data.sync();
+  expect(stranger.data.problem).toBeNull();
+  expect(await stranger.data.conflicts()).toMatchObject([{ mine: { id: chat, content: "mine" } }]);
+  expect(await stranger.data.get(own)).toMatchObject({ synced: true });
+});
+
+test("without the key of the vault in use, nothing is given up", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "The ferry" });
+  await phone.data.sync();
+  const { owner } = await intruded();
+  await owner.data.sync();
+  // As after a reload, when showing it had failed before.
+  Object.defineProperty(person.vault, "proof", { get: () => undefined, configurable: true });
+  await owner.data.save({ id: chat, collection: "chat", content: "changed" });
+  await expect(owner.data.sync()).rejects.toMatchObject({ code: "vault_unproven" });
+  expect(await owner.data.conflicts()).toEqual([]);
+  expect(await owner.data.unsent()).toBe(1);
+  Reflect.deleteProperty(person.vault, "proof");
+  await owner.data.sync();
+  expect(await owner.data.unsent()).toBe(0);
+});
+
+test("another device seals everything again after the lock was changed", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "The ferry" });
+  await phone.data.sync();
+  const lock = await server.newLock(person);
+  const seq = await phone.data.prepare(lock.next.vault, lock.key, await phone.data.servicesNow());
+  expect(await lock.change(seq)).toBe(204);
+  phone.data.close();
+  // It has shown neither key. The new vault's password is the one of the change.
+  const other = await Device.open(await server.signInAgain(lock.next));
+  const shown = count(other, "/api/auth/vault/show");
+  await expect
+    .poll(async () => {
+      await other.data.sync();
+      const settings = await other.data.list<{ about: string }>("settings");
+      return settings.map((item) => item.state === "open" && item.content.about);
+    }, { timeout: 20_000 })
+    .toEqual(["old key"]);
+  expect(shown.calls).toBe(2);
+  expect(other.data.problem).toBeNull();
+  expect(await other.data.get(chat)).toMatchObject({ state: "open", content: "The ferry" });
+}, 60_000);

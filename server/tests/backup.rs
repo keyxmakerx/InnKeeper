@@ -302,6 +302,7 @@ async fn every_table_is_either_kept_or_forgotten() {
         "token_allowances",
         "token_usage",
         "users",
+        "vaults",
         "wrapped_keys",
     ];
     let inn = inn(true).await;

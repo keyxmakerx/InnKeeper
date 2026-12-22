@@ -19,6 +19,7 @@
   let data = $state.raw<Data>();
   let conflicts = $state.raw<Conflicts>();
   let problem = $state.raw<Problem | null>(null);
+  let undeletable = $state(0);
   let failed = $state(false);
   let slow = $state(false);
 
@@ -28,8 +29,16 @@
     Data.open({ user: account.user, vault }).then(
       (opened) => {
         if (gone) return opened.close();
+        // The page can close in between.
+        const count = () =>
+          void opened.undeletable().then(
+            (ids) => (undeletable = ids.length),
+            () => {},
+          );
+        count();
         opened.subscribe(() => {
           problem = opened.problem;
+          count();
           if (problem === "unauthorized") void sessionEnded();
           if (problem === "conflict") void vaultMoved();
         });
@@ -109,6 +118,7 @@
       <SyncNotice
         {data}
         {problem}
+        {undeletable}
         clashes={screen.name === "changed" ? 0 : (conflicts?.list.length ?? 0)}
       />
       <AccountNews {account} security={address.security} />
