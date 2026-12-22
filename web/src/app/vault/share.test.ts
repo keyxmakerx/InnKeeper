@@ -101,6 +101,10 @@ test("the secret leaves the address bar without a new entry in the history", () 
   expect(history.length).toBe(before);
   expect(takeShareFromAddress()).toBeUndefined();
 
+  history.replaceState(null, "", `${location.origin}//name/x#share=${secret}`);
+  expect(takeShareFromAddress()).toBe(secret);
+  expect(location.href).toBe(`${location.origin}//name/x`);
+
   history.replaceState(null, "", "/#share=broken");
   expect(takeShareFromAddress()).toBeUndefined();
   expect(location.hash).toBe("");

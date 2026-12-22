@@ -850,6 +850,7 @@ dependencies = [
  "argon2",
  "hkdf",
  "hmac",
+ "inn-protocol",
  "serde_json",
  "sha2",
  "uuid",

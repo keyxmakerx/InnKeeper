@@ -1,5 +1,5 @@
 import { VaultError } from "./error";
-import { lockAllTabs, onLock, onOpen } from "./lock";
+import { lockAllTabs, lockCount, onLock, onOpen } from "./lock";
 import type { Unlocker } from "./unlocker";
 import {
   type DeviceKeys,
@@ -55,6 +55,9 @@ export async function keepOnDevice(
   using: Unlocker,
   idle = USUAL_IDLE,
 ): Promise<string> {
+  // The count in this tab also notices a lock that was stored just before the
+  // next line reads the count of all tabs.
+  const beforeHere = lockCount();
   const before = await run<number | undefined>("readonly", (store) => store.get(LOCKS));
   const under = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
     "wrapKey",
@@ -67,7 +70,7 @@ export async function keepOnDevice(
   await run("readwrite", (store) => {
     const locks = store.get(LOCKS) as IDBRequest<number | undefined>;
     locks.onsuccess = () => {
-      if (locks.result !== before) return;
+      if (locks.result !== before || lockCount() !== beforeHere) return;
       stored = true;
       store.put(entry, vault);
     };
@@ -115,6 +118,10 @@ export async function lockVault(): Promise<void> {
       };
       return locks;
     });
+  } catch {
+    // The count takes space, and there may be none left. Without it, nothing was
+    // cleared either. Clearing alone needs no space.
+    await run("readwrite", (store) => store.clear());
   } finally {
     lockAllTabs();
   }
@@ -169,8 +176,11 @@ async function lockUnused(): Promise<void> {
   const open = [...inUse];
   const left = await clearExpired().catch(() => new Set<string>());
   const unused = open.filter(
-    ([id, { kept, usedAt }]) =>
-      !left.has(id) && (kept || expired({ idle: USUAL_IDLE, usedAt })),
+    ([id, use]) =>
+      // Locked or opened anew since. Locking again could hit what opens next.
+      inUse.get(id) === use &&
+      !left.has(id) &&
+      (use.kept || expired({ idle: USUAL_IDLE, usedAt: use.usedAt })),
   );
   if (unused.length > 0) lockAllTabs(unused.map(([id]) => id));
 }

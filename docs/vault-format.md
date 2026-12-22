@@ -128,11 +128,14 @@ reported shares with the same code. That page must import the file itself and no
 - **Making one.** `sealShare` returns the `secret`, the `findHash` and the `blob`.
   Send only the last two. `shareLink` makes the link.
 - **Opening one.** Call `takeShareFromAddress` before anything else on the page
-  runs, or `readShareLink` on a pasted link. Keep the secret in memory only.
+  runs, and again on every `hashchange`, because a link opened in a running page
+  loads nothing. For a pasted link use `readShareLink`. Keep the secret in memory
+  only.
   After the person presses the button, send `shareFinder(secret)` to fetch the
   copy and pass the bytes to `openShare`.
 - `openShare` returns bytes and does not know what is in them. The code that reads
   them has to refuse unknown fields and anything after the end.
+- The format does not prove who sent a copy, so no screen may claim it.
 
 ## Using it
 
