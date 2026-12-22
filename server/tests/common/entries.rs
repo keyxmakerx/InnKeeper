@@ -26,7 +26,7 @@ const SHAPES: [&str; 14] = [
     "stopped error=<text>",
     "listening address=<address>",
     // The one secret that may be logged.
-    "no admin yet. Open this link to set one up: <link>",
+    "this server is new. Open its address in a browser and enter this setup code: <setup code>",
     "works once, for a day: <link>",
 ];
 
@@ -105,6 +105,7 @@ impl Known {
                 let host = host.and_then(|at| at.strip_prefix("://"));
                 host.is_some_and(|host| only(host, ".-:[]")) && code.len() == 43 && only(code, "-_")
             }),
+            "setup code" => value.len() == 23 && only(value, "-"),
             "text" => true,
             _ => panic!("say what <{name}> may be"),
         }
@@ -195,7 +196,10 @@ fn sentence(call: &str) -> Option<String> {
         return Some(message);
     }
     let known = SHAPES.iter().any(|shape| match message.strip_suffix("{}") {
-        Some(message) => names.is_empty() && shape.strip_prefix(message) == Some("<link>"),
+        Some(message) => {
+            let secret = shape.strip_prefix(message);
+            names.is_empty() && matches!(secret, Some("<link>" | "<setup code>"))
+        }
         None => shape
             .strip_prefix(message.as_str())
             .is_some_and(|rest| alone && !message.contains('{') && names_in(rest) == names),

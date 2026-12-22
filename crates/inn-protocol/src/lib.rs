@@ -5,6 +5,7 @@
 
 mod accounts;
 mod admin_accounts;
+mod admin_backups;
 mod admin_director;
 mod admin_people;
 mod admin_reports;
@@ -22,6 +23,7 @@ mod relay;
 mod roleplay;
 mod server;
 mod settings;
+mod setup;
 mod shares;
 mod story;
 pub mod text;
@@ -30,6 +32,7 @@ mod tuning;
 
 pub use accounts::*;
 pub use admin_accounts::*;
+pub use admin_backups::*;
 pub use admin_director::*;
 pub use admin_people::*;
 pub use admin_reports::*;
@@ -47,6 +50,7 @@ pub use relay::*;
 pub use roleplay::*;
 pub use server::*;
 pub use settings::*;
+pub use setup::*;
 pub use shares::*;
 pub use story::*;
 pub use together::*;

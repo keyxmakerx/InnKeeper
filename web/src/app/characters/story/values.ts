@@ -14,7 +14,9 @@ import type { Section } from "../../../protocol/Section";
 import type { Start } from "../../../protocol/Start";
 import type { Triggers } from "../../../protocol/Triggers";
 import type { Usage } from "../../../protocol/Usage";
+import type { Linkable } from "../../../ui/LinkPicker.svelte";
 import type { PlanValue, StartValue } from "../../../ui/plan";
+import type { PieceLine } from "../../../ui/PieceList.svelte";
 import type { SectionValue } from "../../../ui/readers";
 import type { UsageValue } from "../../../ui/UsageField.svelte";
 
@@ -55,6 +57,28 @@ export const isPerson = ({ kind }: Piece, kinds: readonly Kind[]) =>
   "built_in" in kind
     ? kind.built_in === "person"
     : (kinds.find(({ id }) => id === kind.own)?.people ?? false);
+
+/** A closed row, with what the piece says of itself. */
+export function rowOf(piece: Piece, kinds: readonly Kind[], src: string | undefined): PieceLine {
+  const look = lookOf(piece, kinds);
+  const person = isPerson(piece, kinds) || piece.voice !== null;
+  return {
+    id: piece.id,
+    name: piece.name,
+    line: piece.summary,
+    accent: piece.accent ?? look.accent,
+    person,
+    src,
+    kind: person ? undefined : look,
+    importance: piece.importance,
+  };
+}
+
+/** What a piece can be linked to. */
+export function linkableOf(piece: Piece, kinds: readonly Kind[]): Linkable {
+  const look = lookOf(piece, kinds);
+  return { id: piece.id, name: piece.name, kind: { ...look, accent: piece.accent ?? look.accent } };
+}
 
 /** The part of the page where a piece of lore stands. */
 export function partOf(piece: Piece): "world" | "events" | "rules" {

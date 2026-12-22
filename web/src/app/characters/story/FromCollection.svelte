@@ -14,7 +14,7 @@
   type Props = {
     data: Data;
     what: "character" | "lorebook";
-    /** Ids of those that the story has. */
+    /** Ids of those that are there already. */
     have: readonly string[];
     onclose: () => void;
     onpick: (ids: string[]) => Promise<unknown>;

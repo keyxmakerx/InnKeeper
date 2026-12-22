@@ -9,7 +9,6 @@ mod common;
 use std::{
     fs,
     io::{self, Write},
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -23,10 +22,10 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
     Browser, Inn, ORIGIN, blob,
     comfy::{self, Mood},
-    inn, key, lock,
+    inn, key, lock, new_inn,
     passkey::{self, SoftPasskey},
     post::Post,
-    service, set_up_admin, sign_up_body, signed, totp, user,
+    service, set_up_admin, set_up_server, sign_up_body, signed, totp, user,
 };
 use hkdf::Hkdf;
 use http_body_util::BodyExt;
@@ -260,8 +259,12 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     share_calls(&inn).await;
     together_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
-    real_admin_calls(&inn).await;
-    let tokens = use_email(&inn).await;
+    let (code, backup) = real_admin_calls(&inn).await;
+    let moved = move_to_a_new_server(&code, &backup).await;
+    let mut tokens = use_email(&inn).await;
+    tokens.push(code);
+    let (new, secrets) = set_up_new_servers().await;
+    tokens.extend(secrets);
 
     // The record store, as a signed-in user. Text that skipped the vault must be
     // turned away, and ids must stay out of the log.
@@ -430,14 +433,20 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     common::routes::assert_all_answered(&logged);
     common::entries::assert_all_known(&logged);
     // The one secret that may be logged, and only once.
-    let links: Vec<_> = logged.lines().filter(|l| l.contains("#setup=")).collect();
-    assert_eq!(links.len(), 1, "only the first start may log a setup link");
-    let code = links[0].split("#setup=").nth(1).unwrap().trim();
-    assert_eq!(code.len(), 43);
+    assert!(
+        !logged.contains("#setup="),
+        "links are only for the terminal"
+    );
+    let codes: Vec<_> = logged
+        .lines()
+        .filter(|l| l.contains("setup code: "))
+        .collect();
+    assert_eq!(codes.len(), 1, "only a code that the server made is logged");
+    let code = codes[0].split("setup code: ").nth(1).unwrap().trim();
     assert_eq!(logged.matches(code).count(), 1);
 
-    let data: PathBuf = inn.dir.path().join("data");
-    for entry in fs::read_dir(data).unwrap() {
+    let data = |inn: &Inn| fs::read_dir(inn.dir.path().join("data")).unwrap();
+    for entry in data(&inn).chain(data(&new)).chain(data(&moved)) {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap();
         // An email may be stored. What someone writes may not, and neither may
@@ -448,6 +457,86 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             common::leaks::assert_absent(&path.display().to_string(), &bytes, mark);
         }
     }
+}
+
+/// Sets up a server with a code of the owner's, and starts one that has to make
+/// its own. Returns the first with what must not be found in it or in the log.
+async fn set_up_new_servers() -> (Inn, Vec<String>) {
+    let code = format!("{MARK} seven brass kettles");
+    let new = new_inn(false, |config| {
+        config.setup_code = Some(code.clone().into())
+    })
+    .await;
+    let mut page = from_afar(Browser::new(&new));
+    assert_eq!(page.get("/admin/api/setup").await.0, 200);
+    let begin = "/admin/api/setup/begin";
+    let wrong = page.post(begin, json!({ "code": MARK })).await;
+    assert_eq!(wrong.0, 401);
+    page.setup = Some(MARK.into());
+    for step in ["start", "finish"] {
+        let path = format!("/admin/api/setup/account/{step}");
+        let body = json!({ "email": MARK, "password": MARK, "totp": MARK });
+        assert_eq!(page.post(&path, body).await.0, 404);
+    }
+    bring_back(&mut page, &code).await;
+    let email = format!("{EMAIL_MARK}@desk.example");
+    let (status, _) = set_up_server(&mut page, &code, &email).await;
+    assert_eq!(status, 200);
+    new_inn(false, |config| config.setup_code = None).await;
+    (new, vec![code, page.setup.unwrap()])
+}
+
+/// Hands over something that is not a backup, with a code that is none.
+async fn bring_back(page: &mut Browser, code: &str) {
+    let begun = page.post("/admin/api/setup/begin", json!({ "code": code }));
+    page.setup = Some(begun.await.1["token"].as_str().unwrap().into());
+    let restore = "/admin/api/setup/restore";
+    let start = json!({ "bytes": MARK.len() });
+    let step = |name: &str| format!("{restore}/{name}");
+    assert_eq!(page.post(&step("start"), start).await.0, 204);
+    for (offset, expected) in [(MARK, 400), ("0", 204)] {
+        let piece = step(&format!("piece/{offset}"));
+        let sent = page.send_bytes(Method::PUT, &piece, MARK.into()).await;
+        assert_eq!(sent.0, expected);
+    }
+    let open = page.post(&step("open"), json!({ "code": MARK })).await;
+    assert!(open.0 >= 400, "{open:?}");
+    assert_eq!(page.get(restore).await.0, 200);
+    assert_eq!(page.post(&step("use"), json!({})).await.0, 409);
+    assert_eq!(page.post(&step("cancel"), json!({})).await.0, 204);
+}
+
+/// Brings back a backup that holds everything the calls before it left.
+async fn move_to_a_new_server(restore_code: &str, file: &[u8]) -> Inn {
+    let new = new_inn(false, |_| {}).await;
+    let mut page = from_afar(Browser::new(&new));
+    let begun = page.post(
+        "/admin/api/setup/begin",
+        json!({ "code": common::SETUP_CODE }),
+    );
+    page.setup = Some(begun.await.1["token"].as_str().unwrap().into());
+    let restore = "/admin/api/setup/restore";
+    let step = |name: &str| format!("{restore}/{name}");
+    let start = json!({ "bytes": file.len(), "note": MARK });
+    assert_eq!(page.post(&step("start"), start).await.0, 204);
+    for (number, part) in file.chunks(1 << 20).enumerate() {
+        let piece = step(&format!("piece/{}", number << 20));
+        let sent = page.send_bytes(Method::PUT, &piece, part.to_vec()).await;
+        assert_eq!(sent.0, 204);
+    }
+    let right = json!({ "code": restore_code, "note": MARK });
+    assert_eq!(page.post(&step("open"), right).await.0, 202);
+    loop {
+        let now = page.get(restore).await.1;
+        if now["state"] != "checking" {
+            assert_eq!(now["state"], "ready", "{now}");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let used = page.post(&step("use"), json!({ "note": MARK })).await;
+    assert_eq!(used.0, 204);
+    new
 }
 
 /// A browser whose address the proxy reports, so that the server knows it.
@@ -981,8 +1070,9 @@ async fn refused_admin_calls(desk: &mut Browser) {
 }
 
 /// Every admin route used for real. The server does see an admin's password,
-/// so that is marked too.
-async fn real_admin_calls(inn: &Inn) {
+/// so that is marked too. Answers with a restore code, which must not be found
+/// anywhere later.
+async fn real_admin_calls(inn: &Inn) -> (String, Vec<u8>) {
     let email = format!("{EMAIL_MARK}@desk.example");
     let password = format!("{PROOF_MARK} in the window");
     let post = async |desk: &mut Browser, path: &str, mut body: Value| {
@@ -991,10 +1081,6 @@ async fn real_admin_calls(inn: &Inn) {
         assert!((200..300).contains(&status), "{path} answered {status}");
         answer
     };
-    // This is the link that may be logged. The next code replaces it.
-    admin::announce_setup(&inn.state, "https://desk.example")
-        .await
-        .unwrap();
     let code = admin::new_setup_code(&inn.state).await.unwrap();
     let mut desk = from_afar(Browser::admin(inn));
     let start = json!({ "code": code.expose() });
@@ -1046,12 +1132,14 @@ async fn real_admin_calls(inn: &Inn) {
     decide_reports(&mut desk).await;
     use_people(inn, &mut desk).await;
     use_services(&mut desk).await;
+    let backup = use_backups(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
     post(&mut desk, "password/change", change).await;
     post(&mut desk, "sessions/end-others", json!({})).await;
     sign_in["totp"] = "000000".into();
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
+    backup
 }
 
 /// What people reported in `library_calls` and `share_calls`.
@@ -1249,6 +1337,47 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
         let path = format!("/admin/api/users/{path}");
         assert_eq!(desk.post(&path, body).await.0, 204, "{path}");
     }
+}
+
+/// The restore code must stay out of the log and the database like a password.
+async fn use_backups(desk: &mut Browser) -> (String, Vec<u8>) {
+    let post = async |desk: &mut Browser, path: &str, body: Value| {
+        let (status, answer) = desk.post(&format!("/admin/api/backups{path}"), body).await;
+        (status, answer)
+    };
+    for (path, body) in [
+        ("/code/confirm", json!({ "code": MARK })),
+        ("/settings", json!({ "nightly": MARK })),
+    ] {
+        assert_eq!(post(desk, path, body).await.0, 400, "{path}");
+    }
+    assert_eq!(post(desk, "/remove", json!({ "name": MARK })).await.0, 404);
+    let missing = desk.get(&format!("/admin/api/backups/{MARK}")).await;
+    assert_eq!(missing.0, 404);
+
+    let (status, made) = post(desk, "/code", json!({ "note": MARK })).await;
+    assert_eq!(status, 200);
+    let code = made["code"].as_str().unwrap().to_owned();
+    assert_eq!(post(desk, "/code/confirm", made).await.0, 204);
+    let settings = json!({ "nightly": false, "hour": 3, "keep_days": 14, "note": MARK });
+    assert_eq!(post(desk, "/settings", settings).await.0, 204);
+    assert_eq!(post(desk, "/make", json!({ "note": MARK })).await.0, 202);
+    let copy = loop {
+        let (status, now) = desk.get("/admin/api/backups").await;
+        assert_eq!((status, &now["failed"]), (200, &Value::Null));
+        if now["working"] == false {
+            break now["copies"][0].clone();
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let path = format!("/admin/api/backups/{}", copy["name"].as_str().unwrap());
+    let (status, file) = desk.send_bytes(Method::GET, &path, vec![]).await;
+    assert_eq!(
+        (status, file.len() as u64),
+        (200, copy["bytes"].as_u64().unwrap())
+    );
+    assert_eq!(post(desk, "/remove", copy).await.0, 204);
+    (code, file)
 }
 
 /// Joining with only a passkey.

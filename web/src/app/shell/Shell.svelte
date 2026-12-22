@@ -65,6 +65,7 @@
     play: Play,
     write: Write,
     collection: Collection,
+    change: Change,
     followed: Followed,
     library: Library,
     services: Services,
@@ -98,6 +99,7 @@
     write: "Story",
     changed: "Changed in two places",
     collection: "Your collection",
+    change: "Your collection",
     share: "Share with one person",
     library: "Library",
     services: "AI services",
@@ -111,6 +113,7 @@
   const writing = $derived(Write !== undefined && screen.name === "write" && !arrived);
   const current = $derived.by(() => {
     if (arrived) return "";
+    if (screen.name === "change") return "collection";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
     if (playing || writing || screen.name === "begin" || screen.name === "changed") return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
@@ -166,6 +169,8 @@
   {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
   {:else if screen.name === "library" && Library}<Library {...inside} page={screen.page} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
+  {:else if screen.name === "change" && Change}
+    {#key screen.thing}<Change {...inside} thing={screen.thing} />{/key}
   {:else if screen.name === "share" && Share}
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}

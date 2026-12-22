@@ -26,7 +26,6 @@ async fn run(inn: &Inn, sql: &'static str) {
 #[tokio::test]
 async fn the_setup_code_makes_one_admin() {
     let inn = inn(true).await;
-    assert!(!admin::any_exist(&inn.db).await.unwrap());
     let first = admin::new_setup_code(&inn.state).await.unwrap();
     let code = admin::new_setup_code(&inn.state).await.unwrap();
     let mut desk = Browser::admin(&inn);
@@ -58,7 +57,6 @@ async fn the_setup_code_makes_one_admin() {
         desk.get(SESSION).await,
         (200, json!({ "email": KEEPER, "notices": [] }))
     );
-    assert!(admin::any_exist(&inn.db).await.unwrap());
 
     let mut again = good;
     again["email"] = "second@desk.example".into();
@@ -253,14 +251,6 @@ async fn a_new_setup_link_leaves_admins_working_and_tells_them() {
     let inn = inn(true).await;
     let mut desk = Browser::admin(&inn);
     let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
-    // With an admin in place, a restart makes no link.
-    let before = "SELECT COUNT(*) FROM admin_setup";
-    admin::announce_setup(&inn.state, "https://desk.example")
-        .await
-        .unwrap();
-    let links: i64 = sqlx::query_scalar(before).fetch_one(&inn.db).await.unwrap();
-    assert_eq!(links, 0);
-
     let mut second = Browser::admin(&inn);
     assert_eq!(
         set_up_admin(&inn, &mut second, "second@desk.example")
