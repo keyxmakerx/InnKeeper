@@ -146,15 +146,19 @@ nothing opens. "Open what is locked" on the security page brings them back with 
 recovery code, password or passkey from then:
 
 1. The person proves who they are, which gives the wrapped copies. Only copies count
-   whose vault still has records here and that the vault in use has no key for.
-   What still has the seal of a vault it does know was put there by somebody else.
+   whose vault still has records that no key here opens. What one of our keys does
+   open and is still locked was put there by somebody else, or left out on purpose.
 2. The old key opens the records. The person sees how much it is, and says whether
-   the AI services among them are theirs. Without that they stay locked.
+   the AI services among them are theirs. Each goes along only with the hash it had
+   when they looked. Settings stay locked, so that they do not stand beside today's.
 3. `Data.bringBack` writes the same two kinds of records as above, for the vault in
    use, and the browser seals everything again. If the earlier vault had just changed
    its own key, its lists say what may be read with the key before that.
 
 If it stops halfway, the browser deletes those records at its next start.
+
+Known limit: with a recovery code from before a changed lock, which works for 30
+days, what somebody else wrote with that key since comes back too. The page says so.
 
 ## A private share
 

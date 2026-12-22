@@ -8,4 +8,5 @@ export {
   type FoundBefore,
   type Item,
   NotReady,
+  type SeenService,
 } from "./store";

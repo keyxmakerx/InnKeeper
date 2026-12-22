@@ -6,7 +6,7 @@
   import TextField from "../../../ui/TextField.svelte";
   import { toast } from "../../../ui/toasts.svelte.ts";
   import type { SavedService } from "../../ai/mine.svelte";
-  import type { Data, FoundBefore } from "../../data";
+  import { type Data, type FoundBefore, NotReady } from "../../data";
   import {
     dropUnlocker,
     oldPasswordUnlocker,
@@ -40,6 +40,8 @@
   let copies = $state.raw<WrappedCopy[]>([]);
   let opened = $state.raw<{ vault: string; key: string; found: FoundBefore }>();
   let mine = $state(false);
+  /** A service was changed while they were looking at it. */
+  let changed = $state(false);
   const who = new Who(untrack(() => account));
   const sending = new Sending(() => ({
     ...(step === "who" ? proofWords(who, account.authenticator) : {}),
@@ -53,9 +55,11 @@
 
   const passwords = $derived(copies.filter(({ kind }) => kind === "password"));
   const services = $derived(
-    (opened?.found.services ?? []).map(({ id, content }) => {
-      const { name, base_url } = content as SavedService;
-      return { id, name: String(name), address: String(base_url) };
+    (opened?.found.services ?? []).flatMap(({ id, seal, content }) => {
+      const { name, base_url } = (content ?? {}) as Partial<SavedService>;
+      // Not a service at all. It stays locked.
+      if (typeof name !== "string" || typeof base_url !== "string") return [];
+      return [{ id, seal, name, address: base_url }];
     }),
   );
 
@@ -104,7 +108,16 @@
   async function bringBack() {
     if (!opened) return;
     const { vault, key } = opened;
-    await data.bringBack(vault, key, mine ? services.map(({ id }) => id) : []);
+    changed = false;
+    try {
+      await data.bringBack(vault, key, mine ? services.map(({ id, seal }) => ({ id, seal })) : []);
+    } catch (error) {
+      if (!(error instanceof NotReady) || error.reason !== "services") throw error;
+      mine = false;
+      opened = { vault, key, found: await data.lookBefore(vault, key) };
+      changed = true;
+      return;
+    }
     opened = undefined;
     toast("Your old stories are back");
     onclose();
@@ -180,6 +193,15 @@
       {/if}
     {:else}
       <p><b>It opens.</b> {what}.</p>
+      <p>
+        Somebody who had this {by} too may have added things of their own. If you changed your lock
+        before you started fresh, use the recovery code from after that.
+      </p>
+      {#if changed}
+        <Notice look="warning" title="One of these services has just changed">
+          If that was not you, somebody else is in your account right now. Look at the list once more.
+        </Notice>
+      {/if}
       {#if services.length > 0}
         <div>
           <p>These AI services were there too:</p>

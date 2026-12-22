@@ -7,6 +7,7 @@ import { type Confirmed, done, type Found, LocalRecords, type Pending, type Prep
 import { withLock } from "./lock";
 import {
   claimsOldKeys,
+  hashOf,
   isAboutOldKeys,
   Listing,
   type OldKey,
@@ -54,7 +55,14 @@ export interface Conflict {
 export interface FoundBefore {
   counts: Partial<Record<Collection, number>>;
   /** Somebody else may have added one, so the person says which to take along. */
-  services: { id: string; content: unknown }[];
+  services: (SeenService & { content: unknown })[];
+}
+
+/** An AI service exactly as the person saw it. */
+export interface SeenService {
+  id: string;
+  /** The hash of its sealed record. */
+  seal: string;
 }
 
 export interface Draft {
@@ -582,23 +590,25 @@ export class Data {
   // Opening what a fresh start locked away
 
   /**
-   * The vaults from before a fresh start that records here still belong to, and
-   * that nothing here opens. One that the vault in use has a key for is not
-   * among them: what still has its seal was put there by somebody else.
+   * The vaults from before a fresh start whose records no key here opens. What
+   * one of our keys does open and is still locked was put there by somebody else,
+   * or left out on purpose. Having a key that only says it is for that vault is
+   * not enough, because somebody else could have written that down.
    * `collection` looks only there, at what has no parent.
    */
   async lockedAway(collection?: Collection): Promise<Set<string>> {
     const vaults = new Set<string>();
-    const look = async (blob: string | null | undefined) => {
-      const vault = await sealedFor(blob);
-      if (vault && vault !== this.vault.id && !this.old.knows(vault)) vaults.add(vault);
+    const look = async (row: Confirmed | Pending | undefined) => {
+      const vault = await sealedFor(row?.blob);
+      if (!row?.blob || !vault || vault === this.vault.id || vaults.has(vault)) return;
+      if ((await contentIn(this.old, row, true)) === undefined) vaults.add(vault);
     };
     if (collection) {
-      for (const { blob } of await this.local.in(collection, "")) await look(blob);
+      for (const row of await this.local.in(collection, "")) await look(row);
       return vaults;
     }
     for await (const some of this.local.all(RESEND_AT_ONCE)) {
-      for (const { confirmed } of some) await look(confirmed?.blob);
+      for (const { confirmed } of some) await look(confirmed);
     }
     return vaults;
   }
@@ -615,9 +625,10 @@ export class Data {
   /**
    * Lets the vault in use read what the key of an earlier one opens, and seals it
    * again in the background, as after "change my vault key". `services` are the
-   * ids of the AI services to take along. The others stay locked.
+   * AI services to take along. The others stay locked. Throws `NotReady` if one of
+   * them is not what the person saw any more: `lookBefore` and ask again.
    */
-  async bringBack(vault: string, key: string, services: readonly string[]): Promise<void> {
+  async bringBack(vault: string, key: string, services: readonly SeenService[]): Promise<void> {
     await withLock(`${this.name}-sync`, async () => {
       // From a try that stopped halfway.
       this.leftover = (await this.local.meta("prepared")) ?? undefined;
@@ -645,7 +656,7 @@ export class Data {
   }
 
   /** Without `services`, all of them count. */
-  private async openBefore(vault: string, key: string, services?: readonly string[]) {
+  private async openBefore(vault: string, key: string, services?: readonly SeenService[]) {
     const before = new OldVaults(this.vault);
     const known: OldKey[] = [];
     const learn = async (id: string, content: OldKey | OldRecords) => {
@@ -671,15 +682,20 @@ export class Data {
         if (!row?.blob || !from || !before.knows(from)) continue;
         const content = await contentIn(before, row, from === vault);
         if (content === undefined) continue;
+        // The usual model and the names of devices would stand beside today's.
+        if (row.collection === "settings" && !claimsOldKeys(content)) continue;
         if (row.collection === "provider") {
-          if (services && !services.includes(row.id)) continue;
-          found.services.push({ id: row.id, content });
+          const { id } = row;
+          const seal = await hashOf(row.blob);
+          if (services && !services.some((one) => one.id === id && one.seal === seal)) continue;
+          found.services.push({ id, seal, content });
         }
         found.counts[row.collection] = (found.counts[row.collection] ?? 0) + 1;
         await lists.add(from, row.id, row.blob);
       }
     }
     if (this.vault.locked) throw new VaultError("locked");
+    if (services && services.length !== found.services.length) throw new NotReady("services");
     return { ...found, known, lists };
   }
 
@@ -1446,7 +1462,11 @@ async function sealedFor(blob: string | null | undefined): Promise<string | unde
 }
 
 /** Undefined if it does not open. `own`: it needs to stand on no list. */
-async function contentIn(vaults: OldVaults, row: Confirmed, own: boolean): Promise<unknown> {
+async function contentIn(
+  vaults: OldVaults,
+  row: Confirmed | Pending,
+  own: boolean,
+): Promise<unknown> {
   try {
     return decode(await vaults.read(place(row), row.blob!, own));
   } catch (error) {

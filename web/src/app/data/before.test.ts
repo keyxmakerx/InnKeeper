@@ -90,7 +90,8 @@ test("what a fresh start locked away opens again on every device", async () => {
   // Nothing has changed yet.
   expect(content(await again.data.get(chat))).toBe("locked");
 
-  await again.data.bringBack(vault, key, [mine!]);
+  const wanted = found.services.filter((one) => one.content === "mine");
+  await again.data.bringBack(vault, key, wanted);
   for (const { data } of [again, laptop]) {
     await data.sync();
     expect(content(await data.get(chat))).toBe("The ferry");
@@ -166,4 +167,47 @@ test("a wrong key opens nothing", async () => {
   const fresh = await device(await startFresh());
   const wrong = toBase64(crypto.getRandomValues(new Uint8Array(32)));
   expect(await fresh.data.lookBefore(person.vault.id, wrong)).toEqual({ counts: {}, services: [] });
+}, 60_000);
+
+test("a service that changed since the person looked is not taken along", async () => {
+  const id = await phone.data.save({ collection: "provider", content: "https://mine.example" });
+  await phone.data.save({ collection: "settings", content: { about: "ai", default_model: null } });
+  await phone.data.sync();
+  const fresh = await device(await startFresh());
+  const { id: vault } = person.vault;
+  const key = await keyOf(person);
+  const { services } = await fresh.data.lookBefore(vault, key);
+  await phone.data.save({ id, collection: "provider", content: "https://evil.example" });
+  await phone.data.sync();
+  const change = fresh.data.bringBack(vault, key, services);
+  await expect(change).rejects.toMatchObject({ reason: "services" });
+  expect(content(await fresh.data.get(id))).toBe("locked");
+  const again = await fresh.data.lookBefore(vault, key);
+  await fresh.data.bringBack(vault, key, again.services);
+  expect(content(await fresh.data.get(id))).toBe("https://evil.example");
+  // What stood beside today's settings stays away.
+  const settings = await fresh.data.list<{ about: string }>("settings");
+  const abouts = settings.flatMap((item) => (item.state === "open" ? item.content.about : []));
+  expect(abouts).not.toContain("ai");
+}, 60_000);
+
+test("a wrong key for an even earlier vault does not hide its stories", async () => {
+  const chat = await phone.data.save({ collection: "chat", content: "The ferry" });
+  await phone.data.sync();
+  const second = await startFresh();
+  const between = await device(second);
+  await between.data.save({ collection: "chat", content: "The mill" });
+  const wrong = toBase64(crypto.getRandomValues(new Uint8Array(32)));
+  const planted = { about: "old key", vault: person.vault.id, key: wrong };
+  await between.data.save({ collection: "settings", content: planted });
+  await between.data.sync();
+
+  const fresh = await device(await startFresh());
+  await fresh.data.sync();
+  expect(await fresh.data.lockedAway()).toEqual(new Set([person.vault.id, second.vault.id]));
+  await fresh.data.bringBack(second.vault.id, await keyOf(second), []);
+  expect(await fresh.data.lockedAway("chat")).toEqual(new Set([person.vault.id]));
+  await fresh.data.bringBack(person.vault.id, await keyOf(person), []);
+  expect(content(await fresh.data.get(chat))).toBe("The ferry");
+  expect(await fresh.data.lockedAway()).toEqual(new Set());
 }, 60_000);
