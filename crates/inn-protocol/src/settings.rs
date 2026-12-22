@@ -90,6 +90,9 @@ pub struct Accepts {
     /// Why it may not, in words for the screen.
     #[ts(as = "Option<String>")]
     pub tools_note: Option<std::borrow::Cow<'static, str>>,
+    /// Asking for little thinking makes it think less than it would by itself.
+    /// False where we do not know that: some think even less when not asked.
+    pub low_saves: bool,
 }
 
 /// Whether one model uses one setting.

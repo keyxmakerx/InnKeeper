@@ -67,6 +67,7 @@
   const inside = $derived(data && { account, vault, data });
   const {
     begin: Begin,
+    bring: Bring,
     play: Play,
     write: Write,
     collection: Collection,
@@ -100,6 +101,7 @@
   const titles = {
     start: "Your stories",
     begin: "Begin a story",
+    bring: "Bring in a chat",
     play: "Story",
     write: "Story",
     changed: "Changed in two places",
@@ -120,7 +122,7 @@
     if (arrived) return "";
     if (screen.name === "change") return "collection";
     if (screen.name === "share") return screen.what === "story" ? "start" : "collection";
-    if (playing || writing || screen.name === "begin" || screen.name === "changed") return "start";
+    if (playing || writing || ["begin", "bring", "changed"].includes(screen.name)) return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
@@ -182,6 +184,8 @@
     {#key screen.id}<Share {...inside} what={screen.what} id={screen.id} />{/key}
   {:else if screen.name === "begin" && Begin}
     {#key screen.scene}<Begin {...inside} scene={screen.scene} />{/key}
+  {:else if screen.name === "bring" && Bring}
+    <Bring {...inside} />
   {:else if screen.name === "play" && Play}
     {#key screen.story}<Play {...inside} story={screen.story} />{/key}
   {:else if screen.name === "write" && Write}
