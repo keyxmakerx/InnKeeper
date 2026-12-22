@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import * as engine from "../engine";
-import { openMessage, openRoleplay, saveMessage, saveRoleplay } from "../engine/saved";
+import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../engine/saved";
 import type { Roleplay } from "../engine/types/Roleplay";
 import { initSync } from "../wasm/inn_wasm";
 
@@ -81,10 +81,13 @@ test("a saved roleplay and message come back whole, and faults are codes", () =>
       from: { persona: id },
       name: "Sam",
       text: "When does the tide turn?",
+      hidden: false,
       present: { known: [id] },
+      out_of_character: null,
     }),
   );
-  expect(message).toMatchObject({ hidden: false, revision: 0, ended: "complete" });
+  expect(message).toMatchObject({ revision: 0, ended: "complete" });
   expect(openMessage(saveMessage(message))).toEqual(message);
+  expect(emptyMessage(message)).toMatchObject({ id, name: "", text: "", hidden: true });
   expect(() => saveMessage({ ...message, text: "a".repeat(100_001) })).toThrow("too_long");
 });

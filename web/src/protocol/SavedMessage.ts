@@ -15,8 +15,8 @@ import type { Speaker } from "./Speaker";
  * of the same moment: another try at a reply, or the first message of another
  * branch. The older [`written`](Self::written) comes first.
  *
- * Deleting one message keeps the record, so that the branch stays whole. It
- * becomes hidden, and its text and the text of every other version is emptied.
+ * Deleting one message keeps the record, so that the branch stays whole. Call
+ * [`empty`](Self::empty) on it and on every other version of it.
  */
 export type SavedMessage = { 
 /**
@@ -47,7 +47,8 @@ text: string,
  */
 revision: number, 
 /**
- * Shown to the user but never sent to an AI.
+ * Shown to the user but never sent to an AI. Never left out of the data, or
+ * it would be sent.
  */
 hidden: boolean, 
 /**
@@ -60,7 +61,8 @@ present: Present,
  */
 stamp: MessageStamp | null, 
 /**
- * Set if it is not part of the story.
+ * Set if it is not part of the story. Never left out of the data, or
+ * everyone would read it as story.
  */
 out_of_character: OutOfCharacter | null, 
 /**

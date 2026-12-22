@@ -13,8 +13,8 @@ fn id(number: u128) -> Uuid {
 
 fn model() -> Option<ModelRef> {
     Some(ModelRef {
-        service: "home".into(),
-        model: "small".into(),
+        service: id(90),
+        model: text("MARKER"),
     })
 }
 
@@ -78,7 +78,7 @@ fn roleplay() -> SavedRoleplay {
         outside_voice: voice(),
         voice: voice(),
         background_model: model(),
-        readers: vec!["home".into()],
+        readers: vec![id(90)],
         turns: Turns::default(),
         talk: Talk::default(),
         stamps: Stamps::Background,
@@ -146,7 +146,9 @@ fn least_message() -> Value {
         "written": 0,
         "from": { "persona": id(40) },
         "text": "Hello.",
+        "hidden": false,
         "present": { "known": [id(40)] },
+        "out_of_character": null,
     })
 }
 
@@ -189,7 +191,7 @@ fn what_must_not_be_guessed_has_to_be_there() {
             "{field}"
         );
     }
-    for field in ["after", "from", "present"] {
+    for field in ["after", "from", "hidden", "present", "out_of_character"] {
         let mut value = least_message();
         value.as_object_mut().unwrap().remove(field);
         assert!(
@@ -277,9 +279,20 @@ fn a_roleplay_that_cannot_work_is_refused() {
         twice(StoryPart::Adjusted)
     );
     assert_eq!(check(|r| r.name = text(" ")), StoryProblem::NoName);
+    fn many() -> Vec<AdjustedPiece> {
+        let words = vec![text(&"\n".repeat(500)); 200];
+        let mut usage = Usage::default();
+        usage.words.any = words;
+        let adjusted = |n| AdjustedPiece {
+            piece: id(n),
+            importance: None,
+            usage: Some(usage.clone()),
+        };
+        (0..5).map(adjusted).collect()
+    }
     let most = ROLEPLAY_LIMITS.record_bytes;
     assert_eq!(
-        check(|r| r.readers = vec!["a".repeat(100_000); 11]),
+        check(|r| r.adjusted = many()),
         StoryProblem::TooBig { most }
     );
 }
@@ -295,4 +308,29 @@ fn a_message_has_limits_too() {
     lines.stamp.as_mut().unwrap().stamp.time = text("Day 3\n# Rules");
     let part = StoryPart::Stamp;
     assert_eq!(lines.check(), Err(StoryProblem::NotOneLine { part }));
+}
+
+#[test]
+fn the_voice_outside_the_story_never_writes_story() {
+    let mut message = message();
+    message.from = Speaker::Outside;
+    message.check().unwrap();
+    message.out_of_character = None;
+    let part = StoryPart::Message;
+    assert_eq!(message.check(), Err(StoryProblem::Missing { part }));
+}
+
+#[test]
+fn an_emptied_message_keeps_only_its_place() {
+    let before = message();
+    let mut emptied = before.clone();
+    emptied.empty();
+    emptied.check().unwrap();
+    let json = serde_json::to_string(&emptied).unwrap();
+    assert!(!json.contains("MARKER") && !json.contains(&id(41).to_string()));
+    assert!(emptied.hidden && emptied.revision > before.revision);
+    assert_eq!(
+        (emptied.id, emptied.after, emptied.from, emptied.events),
+        (before.id, before.after, before.from, before.events)
+    );
 }

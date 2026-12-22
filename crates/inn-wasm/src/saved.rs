@@ -41,3 +41,11 @@ pub fn open_message(saved: &str) -> Answer {
 pub fn save_message(message: &str) -> Answer {
     save(message, SavedMessage::check)
 }
+
+/// Deletes what a message says and leaves its place in the tree.
+#[wasm_bindgen(js_name = emptyMessage)]
+pub fn empty_message(message: &str) -> Answer {
+    let mut message: SavedMessage = read(message)?;
+    message.empty();
+    write(&message)
+}

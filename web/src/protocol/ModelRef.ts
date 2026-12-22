@@ -6,6 +6,12 @@
  */
 export type ModelRef = { 
 /**
- * Stands for the AI service that reads the text.
+ * Stands for the AI service that reads the text. An id that InnKeeper made,
+ * for the user's own services and for those of the admin. A service with
+ * another address gets another id.
  */
-service: string, model: string, };
+service: string, 
+/**
+ * As the service or InnKeeper names it. The user may have typed it.
+ */
+model: string, };

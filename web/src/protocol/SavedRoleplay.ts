@@ -74,7 +74,8 @@ voice: VoiceSettings,
 background_model: ModelRef | null, 
 /**
  * The AI services that the user has allowed to read this roleplay, by
- * [`ModelRef::service`]. Ask before any other gets a word of it.
+ * [`ModelRef::service`]. Ask before any other gets a word of it. This holds
+ * only because a service with another address has another id.
  */
 readers: Array<string>, turns: Turns, talk: Talk, stamps: Stamps, 
 /**

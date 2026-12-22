@@ -39,3 +39,10 @@ export const openMessage = (saved: string) =>
 /** The text to encrypt. Throws if something is too long or missing. */
 export const saveMessage = (message: SavedMessage) =>
   run(() => core.saveMessage(JSON.stringify(message)));
+
+/**
+ * For deleting one message: what it says is gone, and its place in the tree
+ * stays. Do the same with every other version of it, then save them.
+ */
+export const emptyMessage = (message: SavedMessage) =>
+  JSON.parse(run(() => core.emptyMessage(JSON.stringify(message)))) as SavedMessage;

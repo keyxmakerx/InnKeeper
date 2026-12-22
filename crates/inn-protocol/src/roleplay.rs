@@ -104,9 +104,10 @@ pub struct SavedRoleplay {
     #[serde(default)]
     pub background_model: Option<ModelRef>,
     /// The AI services that the user has allowed to read this roleplay, by
-    /// [`ModelRef::service`]. Ask before any other gets a word of it.
+    /// [`ModelRef::service`]. Ask before any other gets a word of it. This holds
+    /// only because a service with another address has another id.
     #[serde(default)]
-    pub readers: Vec<String>,
+    pub readers: Vec<Uuid>,
     #[serde(default)]
     pub turns: Turns,
     #[serde(default)]
@@ -225,9 +226,13 @@ pub struct VoiceSettings {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ModelRef {
-    /// Stands for the AI service that reads the text.
-    pub service: String,
-    pub model: String,
+    /// Stands for the AI service that reads the text. An id that InnKeeper made,
+    /// for the user's own services and for those of the admin. A service with
+    /// another address gets another id.
+    pub service: Uuid,
+    /// As the service or InnKeeper names it. The user may have typed it.
+    #[ts(as = "String")]
+    pub model: Private<String>,
 }
 
 /// How long a reply should be.
@@ -294,8 +299,8 @@ pub struct AuthorNote {
 /// of the same moment: another try at a reply, or the first message of another
 /// branch. The older [`written`](Self::written) comes first.
 ///
-/// Deleting one message keeps the record, so that the branch stays whole. It
-/// becomes hidden, and its text and the text of every other version is emptied.
+/// Deleting one message keeps the record, so that the branch stays whole. Call
+/// [`empty`](Self::empty) on it and on every other version of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
@@ -322,8 +327,8 @@ pub struct SavedMessage {
     /// made from the old text can be spotted.
     #[serde(default)]
     pub revision: u32,
-    /// Shown to the user but never sent to an AI.
-    #[serde(default)]
+    /// Shown to the user but never sent to an AI. Never left out of the data, or
+    /// it would be sent.
     pub hidden: bool,
     /// Never left out of the data, because the wrong guess would tell a secret.
     pub present: Present,
@@ -331,8 +336,9 @@ pub struct SavedMessage {
     /// change here.
     #[serde(default)]
     pub stamp: Option<MessageStamp>,
-    /// Set if it is not part of the story.
-    #[serde(default)]
+    /// Set if it is not part of the story. Never left out of the data, or
+    /// everyone would read it as story.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub out_of_character: Option<OutOfCharacter>,
     /// What events did here.
     #[serde(default)]
@@ -533,8 +539,28 @@ impl SavedMessage {
         matches!(self.from, Speaker::Persona(_))
     }
 
+    /// Deletes what it says and leaves its place in the tree. What events did
+    /// here stays, because later messages build on it.
+    pub fn empty(&mut self) {
+        self.name = Private::default();
+        self.text = Private::default();
+        self.revision = self.revision.saturating_add(1);
+        self.hidden = true;
+        self.present = Present::Known(Vec::new());
+        self.stamp = None;
+        self.mark = None;
+        self.model = None;
+        self.ended = ReplyEnd::Complete;
+        self.opening = None;
+    }
+
     /// Call before saving.
     pub fn check(&self) -> Result<(), StoryProblem> {
+        // That voice reads every secret, so what it writes must not become story.
+        if self.from == Speaker::Outside && self.out_of_character.is_none() {
+            let part = StoryPart::Message;
+            return Err(StoryProblem::Missing { part });
+        }
         let mut meter = Meter::new(STORY_LIMITS.record_bytes);
         meter.text(StoryPart::Name, &self.name, STORY_LIMITS.name)?;
         meter.text(StoryPart::Message, &self.text, STORY_LIMITS.text)?;
