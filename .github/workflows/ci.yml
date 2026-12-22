@@ -1,8 +1,13 @@
 name: CI
 
+# Three workflows check a change: this one, `image.yml` and `secrets.yml`. Which
+# of them a pull request needs is decided by the paths below, before any machine
+# is asked for. On main all three always run.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    # Nothing here reads these. A change to anything else as well runs it all.
+    paths-ignore: ["docs/**", "*.md"]
   push:
     branches: [main]
 
@@ -10,39 +15,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
+# A draft gets only the secret scan. The rest runs once it is marked ready.
 jobs:
-  # A draft gets only the secret scan. The rest runs once it is marked ready, and
-  # is skipped if a pull request changes nothing but documents. If this job
-  # itself fails, everything runs.
-  scope:
-    name: What to check
-    if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      code: ${{ steps.changes.outputs.code }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, fetch-depth: 2 }
-      - id: changes
-        run: |
-          code=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            files=$(git diff --name-only HEAD^1 HEAD)
-            if ! grep -qvE '^(docs/.*|[^/]*\.md)$' <<< "$files"; then code=false; fi
-          fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-
   rust:
-    name: Rust
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    name: Rust and dependency audit
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -56,11 +39,20 @@ jobs:
         run: |
           git add --intent-to-add web/src/protocol web/src/engine/types
           git diff --exit-code -- web/src/protocol web/src/engine/types
+      # Here and not in a job of its own, which would wait for a machine for
+      # minutes to work for seconds. Runs even if a step above failed.
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        if: ${{ !cancelled() }}
+        with: { tool: "cargo-deny@0.22.3" }
+      - run: cargo deny --locked check
+        if: ${{ !cancelled() }}
+      - run: npm audit --audit-level=moderate
+        if: ${{ !cancelled() }}
+        working-directory: web
 
   web:
     name: Web
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -88,54 +80,3 @@ jobs:
         working-directory: web
       - run: npm run e2e
         working-directory: web
-
-  dependencies:
-    name: Dependency audit
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
-        with: { tool: "cargo-deny@0.22.3" }
-      - run: cargo deny --locked check
-      - run: npm audit --audit-level=moderate
-        working-directory: web
-
-  secrets:
-    name: Secret scan
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, fetch-depth: 0 }
-      - name: Install gitleaks
-        env:
-          VERSION: 8.30.1
-          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-        run: |
-          curl -sSfLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
-          echo "${SHA256}  gitleaks.tar.gz" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf gitleaks.tar.gz -C "$RUNNER_TEMP/bin" gitleaks
-          rm gitleaks.tar.gz
-      - run: '"$RUNNER_TEMP/bin/gitleaks" git --redact --verbose'
-
-  docker:
-    name: Docker image
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' && !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          load: true
-          tags: innkeeper:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - run: scripts/smoke-image.sh innkeeper:ci
