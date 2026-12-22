@@ -21,7 +21,7 @@ export { limitsUsed, listGlobalModels } from "./global";
 export { askUsage, keepsRecord, listOwnModels, type ModelInfo } from "./own";
 export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
 export { isLocal, type OwnService, PRESETS, type Preset, staysHere } from "./service";
-export { askAgain, checkWorks } from "./spent";
+export { askAgain, checkWorks, lasts } from "./spent";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
 
 /** A service of the user's own, or a model the admin offers. */

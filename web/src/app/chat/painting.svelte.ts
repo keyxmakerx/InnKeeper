@@ -18,6 +18,7 @@ export interface PaintingOptions {
   id: string;
   models: () => readonly Choice[];
   fallback: () => ModelRef | null;
+  background?: () => ModelRef | null;
   stream: typeof stream;
   makePicture: typeof makePicture;
   redraw?: typeof redraw;
@@ -62,8 +63,8 @@ export class Painting {
 
   /** What can describe the moment. */
   get writer(): Choice | undefined {
-    const { story, models, fallback } = this.options;
-    return story.saved && backgroundModel(story.saved, models(), fallback());
+    const { story, models, fallback, background } = this.options;
+    return story.saved && backgroundModel(story.saved, models(), fallback(), background?.());
   }
 
   allowed(model: Choice): boolean {

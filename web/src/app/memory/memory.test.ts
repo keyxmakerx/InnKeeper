@@ -173,6 +173,23 @@ test("a failure waits for the next round, and what no model reads is passed by",
   expect(evening.memory.skipped()).toEqual([]);
 });
 
+test("it waits for the one that was picked, and says why, and no other reads instead", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  evening.usual.background = { service: { own: crypto.randomUUID() }, model: "gone" };
+  await evening.memory.remember();
+  expect(evening.remembering).toHaveLength(0);
+  expect(evening.memory.waits).toContain("is not there");
+  // The story's own choice goes first.
+  await evening.story.save([], (now) => ({ ...now, background_model: evening.model.ref }));
+  evening.finds.push(new AiError("out_of_credit", null, "small"));
+  await evening.memory.remember();
+  expect(evening.memory.waits).toContain("wants to be paid");
+  await evening.memory.remember();
+  expect(evening.memory.waits).toBeUndefined();
+  expect(evening.memory.shown().length).toBeGreaterThan(0);
+});
+
 test("it reads by itself after enough messages, and not when switched off", async () => {
   const evening = await inn();
   await evening.change((now) => ({ ...now, memory: { ...now.memory, on: false, every: 10 } }));

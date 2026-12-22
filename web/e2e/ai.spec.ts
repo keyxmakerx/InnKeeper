@@ -180,7 +180,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await expectAccessible(page);
     await service.getByRole("button", { name: "Done" }).click();
 
-    const picker = page.getByLabel("Default model");
+    const picker = page.getByRole("combobox", { name: "Writes the story" });
     await expect(picker.locator("option:checked")).toHaveText("large, Ollama");
     await picker.selectOption({ label: "small, Ollama" });
     // The test before counts, also after a reload. The rest is folded away.
@@ -221,7 +221,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
 
     // A default that is gone is asked for again and not replaced.
     await service.getByRole("button", { name: "Stop using small" }).click();
-    await expect(picker.locator("option:checked")).toHaveText("Pick a model");
+    await expect(picker.locator("option:checked")).toHaveText("Not there any more");
     await service.getByRole("button", { name: "Remove" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
     await expect(service).toHaveCount(0);
@@ -336,7 +336,7 @@ test("a picture program that writes things down is told apart", async ({ page })
   await expect(service.getByLabel("Size it was made for")).toHaveValue("512");
   await expect(service.getByLabel("Steps")).toHaveValue("150");
   // It writes nothing, so it is no default for stories.
-  await expect(page.getByLabel("Default model")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Writes the story" })).toHaveCount(0);
 });
 
 test("ComfyUI is set up with a workflow and sends its picture over a socket", async ({ page }) => {
@@ -434,7 +434,7 @@ test("a key stays with the address it was entered for", async ({ page }) => {
 
 test("the page says what to do when a service does not answer", async ({ page }) => {
   await openPage(page, [offered]);
-  await expect(page.getByLabel("Default model").locator("option:checked")).toHaveText(
+  await expect(page.getByRole("combobox", { name: "Writes the story" }).locator("option:checked")).toHaveText(
     "House model, Home server",
   );
   welcome = "http://somewhere-else.example";

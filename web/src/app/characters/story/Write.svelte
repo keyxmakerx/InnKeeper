@@ -21,6 +21,7 @@
   import TextField from "../../../ui/TextField.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WaysIn from "../../../ui/WaysIn.svelte";
+  import { SCRIBE } from "../../ai/jobs";
   import { Models } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
@@ -562,7 +563,8 @@
         <ModelField
           {page}
           {models}
-          label="Works in the background"
+          label={SCRIBE}
+          job="background"
           about="Writes memories and keeps the Ledger. A small and cheap one is often enough."
           voice="narrator"
           value={story.background_model}

@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { OwnUse } from "../../protocol/OwnUse";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import Panel from "../../ui/Panel.svelte";
-  import Select from "../../ui/Select.svelte";
   import Usage from "../../ui/Usage.svelte";
-  import { NAME } from "../assistant/name";
   import HowItWrites from "./HowItWrites.svelte";
+  import Jobs from "./Jobs.svelte";
   import type { Models, MyService } from "./mine.svelte";
   import { limitsUsed } from "./index";
   import { clockAt, limitsHere, unitOf } from "./meter";
@@ -49,21 +48,13 @@
     if (shared) void untrack(askLimits);
   });
 
-  // A model's name can hold anything, so its place in the list is the value.
-  const current = $derived(models.choices.findIndex(({ ref }) => ref === models.default));
-  const options = $derived([
-    ...(current < 0 ? [{ value: "-1", label: "Pick a model", disabled: true }] : []),
-    ...models.choices.map(({ name, service }, at) => ({
-      value: String(at),
-      label: `${name}, ${service}`,
-    })),
-  ]);
-
-  const forKeeper = $derived(models.choices.findIndex(({ ref }) => ref === models.keeper));
-  const keeperOptions = $derived([
-    { value: "-1", label: "The default model" },
-    ...options.filter(({ value }) => value !== "-1"),
-  ]);
+  let own = $state<HTMLElement>();
+  async function addOwn() {
+    adding = true;
+    await tick();
+    own?.scrollIntoView({ block: "start" });
+    own?.querySelector<HTMLElement>("select, input")?.focus({ preventScroll: true });
+  }
 
   function add(service: MyService, seen: ModelInfo[]) {
     // With a single model there is nothing to pick.
@@ -85,29 +76,7 @@
     <Notice look="problem">The last change could not be saved. Reload the page and try again.</Notice>
   {/if}
 
-  {#if models.choices.length > 0}
-    <div class="default">
-      <Select
-        label="Default model"
-        hint="Used wherever you have not picked another."
-        {options}
-        value={String(current)}
-        onchange={(event) => {
-          const choice = models.choices[Number(event.currentTarget.value)];
-          if (choice) models.setDefault(choice.ref);
-        }}
-      />
-      {#if models.choices.length > 1}
-        <Select
-          label="{NAME}’s model"
-          hint="For the assistant behind the lamp. You can also change it in its window."
-          options={keeperOptions}
-          value={String(forKeeper)}
-          onchange={(event) => models.setKeeper(models.choices[Number(event.currentTarget.value)]?.ref ?? null)}
-        />
-      {/if}
-    </div>
-  {/if}
+  <Jobs {models} onadd={addOwn} />
 
   <Panel
     title="Your own"
@@ -140,7 +109,7 @@
       </div>
     {/if}
     {#if adding}
-      <div class="new">
+      <div class="new" bind:this={own}>
         <h3>Add a service</h3>
         <ServiceForm onsave={add} oncancel={() => (adding = false)} />
       </div>
@@ -241,11 +210,6 @@
   .intro {
     max-width: 62ch;
     margin-top: -10px;
-  }
-  .default {
-    display: grid;
-    gap: 20px;
-    max-width: 480px;
   }
   .new {
     display: grid;

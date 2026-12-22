@@ -13,9 +13,9 @@ import type { Window } from "../../engine/types/Window";
 import type { Audience } from "../../protocol/Audience";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
-import { askAgain, checkWorks, type stream } from "../ai";
+import { askAgain, checkWorks, explain, lasts, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
-import { backgroundModel, mayRead, SMALL_CONTEXT } from "../chat/models";
+import { backgroundModel, mayRead, NOT_THERE, SMALL_CONTEXT, stillStuck, type Stuck, wantedInBackground } from "../chat/models";
 import type { Moment } from "../chat/scene";
 import type { Story } from "../chat/story.svelte";
 import type { Change, Data, Item } from "../data";
@@ -41,6 +41,8 @@ interface Options {
   story: Story;
   models: () => readonly Choice[];
   fallback: () => ModelRef | null;
+  /** What the user picked for this work in all stories. */
+  background?: () => ModelRef | null;
   stream: typeof stream;
   /** Whether a reply would have to wait for a request now. */
   busy?: () => boolean;
@@ -55,6 +57,16 @@ export class StoryMemory {
   reading = $state(false);
   /** Why something was not remembered or not saved. Never quotes the story. */
   problem = $state<string>();
+
+  /** Why nothing is read until somebody does something about it. */
+  get waits(): string | undefined {
+    const { story, models, fallback, background } = this.options;
+    const { saved } = story;
+    if (!saved || !this.stuck) return undefined;
+    const own = wantedInBackground(saved, background?.());
+    return stillStuck(this.stuck, own ?? backgroundModel(saved, models(), fallback())?.ref);
+  }
+  private stuck = $state.raw<Stuck>();
 
   private wanted = $state.raw<Choice>();
   private core: RoleplayMemory | undefined;
@@ -100,7 +112,7 @@ export class StoryMemory {
     this.core?.close();
     this.core = undefined;
     this.known = [];
-    this.wanted = this.problem = undefined;
+    this.wanted = this.problem = this.stuck = undefined;
     this.reading = false;
     this.version += 1;
   }
@@ -250,9 +262,9 @@ export class StoryMemory {
   /** Whether messages that nobody has read no longer fit in the prompt, and an
    * AI may read them. */
   get isBehind(): boolean {
-    const { story, models, fallback } = this.options;
+    const { story, models, fallback, background } = this.options;
     const { saved } = story;
-    const model = saved && backgroundModel(saved, models(), fallback());
+    const model = saved && backgroundModel(saved, models(), fallback(), background?.());
     return model !== undefined && mayRead(saved!, model.ref) && this.forgotten() !== undefined;
   }
 
@@ -289,7 +301,10 @@ export class StoryMemory {
       if (this.isClosed || !this.options.story.saved) return;
       try {
         await work();
-      } catch {
+      } catch (error) {
+        if (lasts(error) && this.wanted && !this.isClosed) {
+          this.stuck = { ref: this.wanted.ref, why: explain(error) };
+        }
         // A service that cannot be reached, or that is not allowed any more.
         // The messages wait for the next round.
       } finally {
@@ -363,11 +378,13 @@ export class StoryMemory {
     write: (core: RoleplayMemory, tokens: number) => MemoryAsked | null,
     ahead?: AbortSignal,
   ): Promise<{ text: string } | "nothing" | "stop"> {
-    const { story, models, fallback } = this.options;
+    const { story, models, fallback, background } = this.options;
     const core = this.current();
     const { saved } = story;
     if (!core || !saved || (!ahead && this.options.busy?.())) return "stop";
-    const model = backgroundModel(saved, models(), fallback());
+    const model = backgroundModel(saved, models(), fallback(), background?.());
+    const gone = model ? null : wantedInBackground(saved, background?.());
+    this.stuck = gone ? { ref: gone, why: NOT_THERE } : undefined;
     if (!model) return "stop";
     const context = model.context_tokens ?? SMALL_CONTEXT;
     const most = Math.min(MOST_ASKED, context - Math.min(MOST_REMEMBERED, context / 2));

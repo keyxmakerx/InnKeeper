@@ -16,5 +16,7 @@ export interface Keeping {
   /** An AI service that would have to be allowed first. Nothing was sent to it. */
   readonly asking: Choice | undefined;
   allow(): Promise<void>;
+  /** Why nothing is read until somebody does something about it. */
+  readonly waits: string | undefined;
   readonly problem: string | undefined;
 }

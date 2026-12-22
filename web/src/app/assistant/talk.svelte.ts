@@ -5,7 +5,7 @@ import type { FinishReason } from "../../protocol/FinishReason";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { ToolCall } from "../../protocol/ToolCall";
-import { accepts, AiError, type Chat, explain, readerOf, stream } from "../ai";
+import { accepts, AiError, type Chat, explain, lasts, readerOf, stream } from "../ai";
 import { type Choice, type Models, sameModel } from "../ai/mine.svelte";
 import type { Data } from "../data";
 import { type LibraryApi, LibraryError } from "../library/api";
@@ -101,7 +101,7 @@ export class Talk {
   readonly choice: Choice | undefined = $derived.by(() => {
     if (this.running) return this.running;
     const { models } = this.options;
-    const ref = models.keeper ?? models.default;
+    const ref = models.wantedFor("keeper") ?? models.default;
     return ref ? models.find(ref) : undefined;
   });
   /** This model can only talk. */
@@ -251,12 +251,13 @@ export class Talk {
   }
 
   /** The person pressed an answer. The AI wrote it, so what they refused stays refused. */
-  press(answer: string): Promise<void> {
-    return this.send(answer, undefined, true);
+  async press(answer: string): Promise<void> {
+    await this.send(answer, undefined, true);
   }
 
-  /** `ref` is something that the text is about. */
-  async send(text: string, ref?: string, pressed = false): Promise<void> {
+  /** Asks. Gives the text back if its AI cannot work for now, so that another one can be
+   * picked for it. `ref` is something that the text is about. */
+  async send(text: string, ref?: string, pressed = false): Promise<string | undefined> {
     const { choice } = this;
     const words = text.trim();
     if (!words || !choice || this.busy || this.closed) return;
@@ -284,6 +285,10 @@ export class Talk {
       else if (error instanceof AiError) {
         this.problem = explain(error);
         if (error.problem === "signed_out") this.options.onsignedout();
+        if (lasts(error) && !this.said.at(-1)?.text) {
+          this.said = this.said.slice(0, -2);
+          return words;
+        }
       } else if (error instanceof LibraryError) {
         // It is thrown this far only if the session ended.
         this.problem = explainLibrary(error);

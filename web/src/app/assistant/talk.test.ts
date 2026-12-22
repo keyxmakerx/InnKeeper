@@ -595,6 +595,17 @@ test("a model without tools can still talk", async () => {
   expect(ai.asked[1]!.messages[0]!.content).toContain(TOPICS.privacy);
 });
 
+test("a question is given back if the AI wants to be paid first", async () => {
+  const talk = begin();
+  ai.moves = [{ status: 402, body: "{}" }, "Hello."];
+  expect(await talk.send("  Who is Wren? ")).toBe("Who is Wren?");
+  expect(talk.problem).toContain("wants to be paid");
+  expect(talk.said).toEqual([]);
+  expect(await talk.send("Who is Wren?")).toBeUndefined();
+  expect(talk.said).toHaveLength(2);
+  expect(ai.asked[1]!.messages.filter(({ role }) => role === "user")).toHaveLength(1);
+});
+
 test("stopping, starting over and locking leave nothing behind", async () => {
   store.put("character", person("Stranger", { creator: "Gull" }));
   const talk = begin();

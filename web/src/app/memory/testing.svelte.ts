@@ -18,6 +18,7 @@ const forMemory = (message: SavedMessage): MemoryMessage => ({
 export class PretendKeeping implements Keeping {
   answers: object[] = [];
   asking: Keeping["asking"] = $state.raw();
+  waits: string | undefined = $state();
   problem: string | undefined = $state();
   reading = $state(false);
   /** Whether saving works. */

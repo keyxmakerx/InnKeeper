@@ -36,6 +36,7 @@ import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
 import type { ServiceMeter } from "../protocol/ServiceMeter";
 import type { SetAllowance } from "../protocol/SetAllowance";
+import type { SetStartingModel } from "../protocol/SetStartingModel";
 import type { SetupBegun } from "../protocol/SetupBegun";
 import type { SetupState } from "../protocol/SetupState";
 import type { StopUser } from "../protocol/StopUser";
@@ -268,6 +269,8 @@ export const services = () => read<ServiceInfo[]>("services");
 export const addService = (service: AddService) => send<ServiceId>("services", service);
 export const changeService = (change: ChangeService) => tell("services/change", change);
 export const removeService = (id: string) => tell("services/remove", { id });
+/** Which model a job begins with, for whoever has picked none. */
+export const setStartingModel = (start: SetStartingModel) => tell("services/starting", start);
 /** What the service says about the account that pays for it. */
 export const serviceMeter = (id: string) => send<ServiceMeter>("services/usage", { id });
 /** Asks the service itself, so this can take up to 20 seconds. */

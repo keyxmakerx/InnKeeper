@@ -9,6 +9,7 @@
   import Panel from "../../ui/Panel.svelte";
   import Portrait from "../../ui/Portrait.svelte";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
+  import { Models } from "../ai/mine.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
   import { beginFrom, draftsOf, copyPicture } from "./begin";
@@ -27,6 +28,7 @@
   /** Why there is no scene to show. */
   let missing = $state<"unknown" | "newer" | "damaged" | "gone">("gone");
   const pictures = untrack(() => new Pictures(data));
+  const models = untrack(() => new Models(data));
 
   async function load() {
     let found = await data.get<Scene>(id);
@@ -68,6 +70,7 @@
     forget();
     close();
     pictures.close();
+    models.close();
   });
 
   async function add(one: Piece) {
@@ -76,20 +79,25 @@
   }
 
   async function begin() {
+    // Whoever leaves meanwhile takes these from the page.
+    const from = scene;
     const played = personas.find((one) => one.id === persona);
-    if (!scene || !played) return;
+    if (!from || !played) return;
+    const pieces = new Map(cast.map((one) => [one.id, one]));
+    const chosen = from.openings.find((one) => one.id === opening);
     busy = true;
     failed = false;
     try {
-      const chosen = scene.openings.find((one) => one.id === opening);
-      const pieces = new Map(cast.map((one) => [one.id, one]));
-      const made = beginFrom(scene, played, chosen, pieces);
+      // Whether a scene director comes along. Without a connection the story begins without
+      // the admin's, and one can be picked there.
+      await Promise.race([models.settled(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+      const made = beginFrom(from, played, chosen, pieces, models.wantedFor("director"));
       await data.saveAll(draftsOf(made));
       // The story begins with the scene's picture. It is worth a short wait, not a long one.
-      if (scene.picture) {
+      if (from.picture) {
         const wait = new AbortController();
         const waited = new Promise((resolve) => setTimeout(resolve, 4000));
-        await Promise.race([copyPicture(data, scene.picture, made.roleplay, wait.signal), waited]);
+        await Promise.race([copyPicture(data, from.picture, made.roleplay, wait.signal), waited]);
         // From here on the story's own page saves it.
         wait.abort();
       }

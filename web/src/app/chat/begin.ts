@@ -1,5 +1,6 @@
 import { fillPlaceholders, tidyReply } from "../../engine";
 import { openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
+import type { ModelRef } from "../../protocol/ModelRef";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
@@ -16,14 +17,15 @@ const nobodySet = () => ({ model: null, length: null, settings: {} });
 
 /**
  * A new roleplay from a scene. Takes over a copy of what the scene says, so that
- * the scene can change or go later. No model is chosen here, and nobody is
- * allowed to read it yet.
+ * the scene can change or go later. Nobody is allowed to read it yet, also not the
+ * scene director, which is copied in so that the story says whether one reads along.
  */
 export function beginFrom(
   scene: Scene,
   persona: Piece,
   opening: SceneOpening | undefined,
   cast: ReadonlyMap<string, Piece>,
+  director: ModelRef | null = null,
 ): { roleplay: SavedRoleplay; first: SavedMessage | undefined } {
   const members = scene.cast.map(({ piece }) => piece);
   const named = opening?.stage.filter((id) => members.includes(id)) ?? [];
@@ -55,7 +57,9 @@ export function beginFrom(
     seed: newSeed(),
   };
   const joining = members.flatMap((id) => cast.get(id) ?? []);
-  const roleplay = withStarts(openRoleplay(JSON.stringify(settled)), [persona, ...joining]);
+  const opened = openRoleplay(JSON.stringify(settled));
+  const directed = { ...opened, director: { ...opened.director, model: director } };
+  const roleplay = withStarts(directed, [persona, ...joining]);
   if (!opening?.text.trim()) return { roleplay, first: undefined };
 
   // Whoever has left the cast says nothing, and the narrator does instead.

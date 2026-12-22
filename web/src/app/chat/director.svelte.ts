@@ -3,9 +3,9 @@ import type { Direction } from "../../engine/types/Direction";
 import type { Stretch } from "../../engine/types/Stretch";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Turns } from "../../protocol/Turns";
-import { AiError, checkWorks, type decide, explain } from "../ai";
+import { AiError, checkWorks, type decide, explain, lasts } from "../ai";
 import { type Choice, sameModel } from "../ai/mine.svelte";
-import { mayRead } from "./models";
+import { mayRead, NOT_THERE, stillStuck, type Stuck } from "./models";
 import { type Moment, sceneOf } from "./scene";
 import type { Story } from "./story.svelte";
 
@@ -33,6 +33,8 @@ export interface Look {
 export class StoryDirector {
   /** Why it did not answer the last time. */
   problem = $state<string>();
+  /** The same, if only the user can do something about it. */
+  private stuck = $state.raw<Stuck>();
   private closed = false;
   private looking: AbortController | undefined;
 
@@ -42,6 +44,13 @@ export class StoryDirector {
     this.closed = true;
     this.looking?.abort();
     this.problem = undefined;
+    this.stuck = undefined;
+  }
+
+  /** Why the turn order decides instead, until somebody does something about it. */
+  get waits(): string | undefined {
+    const ref = this.options.story.saved?.director.model;
+    return ref && !this.model ? NOT_THERE : stillStuck(this.stuck, ref);
   }
 
   /** The model chosen for this story, if it is still there. */
@@ -102,12 +111,16 @@ export class StoryDirector {
       const readers = this.options.story.saved?.readers ?? [];
       const { state, questions } = question;
       const answers = await this.options.decide(model.target, state, questions, readers, signal);
-      if (!this.closed) this.problem = undefined;
+      if (!this.closed) {
+        this.problem = undefined;
+        this.stuck = undefined;
+      }
       return readTheDirector(question, answers);
     } catch (error) {
       // Its own words are never shown or kept. They could quote the story.
       if (error instanceof AiError && !signal.aborted && !this.closed) {
         this.problem = explain(error);
+        this.stuck = lasts(error) ? { ref: model.ref, why: this.problem } : undefined;
       }
       return null;
     }

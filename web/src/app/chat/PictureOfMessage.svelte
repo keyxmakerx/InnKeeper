@@ -40,6 +40,7 @@
         id: message.id,
         models: () => models.choices,
         fallback: () => models.default,
+        background: () => models.wantedFor("background"),
         stream,
         makePicture,
       }),
@@ -47,8 +48,10 @@
   onDestroy(() => painting.close());
 
   let key = $state<string>();
+  // One that was picked and is gone is not replaced by another.
+  const usual = $derived(models.wantedFor("pictures") ? models.forJob("pictures") : models.painters[0]);
   const painter = $derived(
-    models.painters.find(({ ref }) => modelKey(ref) === key) ?? models.painters[0],
+    models.painters.find(({ ref }) => modelKey(ref) === key) ?? usual,
   );
   const { writer } = $derived(painting);
   let ownWords = $state("");
@@ -174,6 +177,19 @@
               >
             </div>
           {/if}
+        {:else if models.painters.length > 0}
+          <Select
+            label="Painted by"
+            hint="The one that usually paints is not there. Nothing goes to another by itself."
+            options={[
+              { value: "", label: "Pick another", disabled: true },
+              ...models.painters.map(({ ref, name, service }) => ({
+                value: modelKey(ref),
+                label: `${name}, run by ${service}`,
+              })),
+            ]}
+            bind:value={() => "", (to) => (key = to)}
+          />
         {:else}
           <p class="mut">
             No AI service here makes pictures yet. You can add one with your AI services, and use a

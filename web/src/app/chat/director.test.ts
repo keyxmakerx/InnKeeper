@@ -80,6 +80,22 @@ test("the story goes on without it when it fails, and its page says so", async (
   await stop(inn);
 });
 
+test("it says that it waits only if somebody has to do something about it", async () => {
+  const inn = await open();
+  await inn.direct();
+  const { director } = inn.playing;
+  inn.directions.push(new AiError("unreachable"));
+  inn.playing.talk();
+  await later(2000);
+  expect(director.waits).toBeUndefined();
+  inn.directions.push(new AiError("out_of_credit", null, "tiny"));
+  await later(4000);
+  expect(director.waits).toContain("“tiny”");
+  await stop(inn);
+  await inn.direct({ model: { service: { own: crypto.randomUUID() }, model: "gone" } });
+  expect(director.waits).toContain("not there");
+});
+
 test("it is asked nothing before the user allows it, or after they take that back", async () => {
   const inn = await open();
   await inn.direct();
