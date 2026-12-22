@@ -25,6 +25,7 @@ const page = (): LedgerPage => ({
   place: "The hall",
   lines: [
     { id: "doing", name: "Doing", text: "" },
+    { id: "health", name: "Health", now: 50, most: 60 },
     { id: "clothing", name: "Clothing", pieces: [{ id: "b", name: "", state: "worn" }] },
   ],
 });
@@ -40,6 +41,27 @@ test("what is typed in the Ledger stays when the page is drawn again", async () 
     flushSync();
     expect(field(label).value).toBe("Apron");
   }
+  await unmount(sheet);
+});
+
+test("so does a number", async () => {
+  const props = $state({ page: page(), onchange: none, onremove: none, onallow: none });
+  const sheet = mount(LedgerSheet, { target: document.body, props });
+  flushSync();
+  press(/^\s*Health/);
+  for (const [label, typed] of [["Health now", "4"], ["Most health", "7"]] as const) {
+    const input = document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+    input.value = typed;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    props.page = page();
+    flushSync();
+    expect(input.value).toBe(typed);
+  }
+  // News from elsewhere still shows.
+  const next = page();
+  props.page = { ...next, lines: next.lines.map((line) => ("now" in line ? { ...line, now: 45 } : line)) };
+  flushSync();
+  expect(document.querySelector<HTMLInputElement>('[aria-label="Health now"]')!.value).toBe("45");
   await unmount(sheet);
 });
 
