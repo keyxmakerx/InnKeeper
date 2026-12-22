@@ -18,15 +18,15 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Browser, Inn, ORIGIN, blob, inn, key, sign_up_body};
-use innkeeper_server::auth::invites;
+use common::{Browser, Inn, ORIGIN, blob, inn, key, sign_up_body, totp};
+use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 const MARK: &str = "zebra-marker-7731";
 const EMAIL_MARK: &str = "heron-marker-5502";
-/// Inside the sign-in half of a password.
+/// Inside the sign-in half of a password, and inside an admin's password.
 const PROOF_MARK: &str = "otter-marker-4410";
 
 /// Collects everything written to the log.
@@ -92,6 +92,8 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     }
     refused_account_calls(&mut Browser::new(&inn)).await;
     real_account_calls(&inn).await;
+    refused_admin_calls(&mut Browser::admin(&inn)).await;
+    real_admin_calls(&inn).await;
 
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
@@ -99,6 +101,12 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         common::leaks::assert_absent("the log", logged.as_bytes(), mark);
     }
     common::routes::assert_all_answered(&logged);
+    // The one secret that may be logged, and only once.
+    let links: Vec<_> = logged.lines().filter(|l| l.contains("#setup=")).collect();
+    assert_eq!(links.len(), 1, "only the first start may log a setup link");
+    let code = links[0].split("#setup=").nth(1).unwrap().trim();
+    assert_eq!(code.len(), 43);
+    assert_eq!(logged.matches(code).count(), 1);
 
     let data: PathBuf = inn.dir.path().join("data");
     for entry in fs::read_dir(data).unwrap() {
@@ -203,4 +211,70 @@ async fn real_account_calls(inn: &Inn) {
     let invite = invites::create(&inn.db).await.unwrap();
     let taken = sign_up_body(invite.expose(), &email);
     assert_eq!(browser.post("/api/auth/sign-up", taken).await.0, 409);
+}
+
+/// Every admin route that reads a body, with the mark in each field.
+async fn refused_admin_calls(desk: &mut Browser) {
+    for route in [
+        "setup/start",
+        "setup/finish",
+        "sign-in",
+        "confirm",
+        "notices/read",
+    ] {
+        // The second email gets further before it is refused.
+        for email in [MARK, "nobody@desk.example"] {
+            let body = json!({
+                "code": MARK, "email": email, "password": format!("{MARK}-password"),
+                "totp": MARK, "up_to": MARK,
+            });
+            let path = format!("/admin/api/auth/{route}");
+            let status = desk.post(&path, body).await.0;
+            assert!((400..500).contains(&status), "{path}");
+        }
+    }
+}
+
+/// Every admin route used for real. The server does see an admin's password,
+/// so that is marked too.
+async fn real_admin_calls(inn: &Inn) {
+    let email = format!("{EMAIL_MARK}@desk.example");
+    let password = format!("{PROOF_MARK} in the window");
+    let post = async |desk: &mut Browser, path: &str, mut body: Value| {
+        body["note"] = MARK.into();
+        let (status, answer) = desk.post(&format!("/admin/api/auth/{path}"), body).await;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+        answer
+    };
+    // This is the link that may be logged. The next code replaces it.
+    admin::announce_setup(&inn.state, "https://desk.example")
+        .await
+        .unwrap();
+    let code = admin::new_setup_code(&inn.state).await.unwrap();
+    let mut desk = Browser::admin(inn);
+    let start = json!({ "code": code.expose() });
+    let start = post(&mut desk, "setup/start", start).await;
+    let secret = start["secret"].as_str().unwrap();
+    let finish = json!({
+        "code": code.expose(), "email": email, "password": password, "totp": totp(secret, 0),
+    });
+    post(&mut desk, "setup/finish", finish).await;
+    refused_admin_calls(&mut desk).await;
+
+    assert_eq!(desk.get("/admin/api/auth/session").await.0, 200);
+    let confirm = json!({ "password": password, "totp": totp(secret, 30) });
+    post(&mut desk, "confirm", confirm).await;
+    post(&mut desk, "notices/read", json!({ "up_to": 0 })).await;
+    post(&mut desk, "sign-out", json!({})).await;
+
+    // Codes work once, so let the last one work again.
+    sqlx::query("UPDATE admins SET totp_step = 0")
+        .execute(&inn.db)
+        .await
+        .unwrap();
+    let mut sign_in = json!({ "email": email, "password": password, "totp": totp(secret, 0) });
+    post(&mut desk, "sign-in", sign_in.clone()).await;
+    sign_in["totp"] = "000000".into();
+    let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
+    assert_eq!(refused, 401);
 }

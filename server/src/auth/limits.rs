@@ -14,7 +14,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+use axum::{
+    http::header,
+    response::{IntoResponse, Response},
+};
+use inn_protocol::ErrorCode;
+
 use super::token::Hash;
+use crate::error::ApiError;
 
 /// Mistakes that cost no waiting.
 const FREE_ATTEMPTS: u32 = 5;
@@ -103,6 +110,16 @@ impl Limits {
             *used = used.saturating_sub(1);
         }
     }
+}
+
+/// The answer to an attempt that came too early. It says how long to wait.
+pub fn too_soon(wait: Duration) -> Response {
+    let seconds = wait.as_secs() + 1;
+    (
+        [(header::RETRY_AFTER, seconds.to_string())],
+        ApiError(ErrorCode::RateLimited),
+    )
+        .into_response()
 }
 
 impl Table {

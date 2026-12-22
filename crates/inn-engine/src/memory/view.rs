@@ -32,6 +32,10 @@ impl<'a> Branch<'a> {
         self.messages.is_empty()
     }
 
+    pub(super) fn place(&self, message: &str) -> Option<usize> {
+        self.at.get(message).copied()
+    }
+
     /// Whether these follow one another on this branch.
     pub(super) fn holds(&self, messages: &[MessageRef]) -> bool {
         messages

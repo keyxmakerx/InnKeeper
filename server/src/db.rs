@@ -1,7 +1,7 @@
 use std::{path::Path, time::Duration};
 
 use sqlx::{
-    SqlitePool,
+    Connection, SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
@@ -33,25 +33,41 @@ pub async fn open(data_dir: &Path) -> Result<SqlitePool, sqlx::Error> {
 /// How long deleted text can stay in the write-ahead file.
 const EMPTY_EVERY: Duration = Duration::from_secs(5 * 60);
 
-/// Empties the write-ahead file regularly, for as long as the server runs. Changes go there first, and SQLite leaves them in it long after
-/// they have reached the database, so it would still hold what a user deleted.
+/// Emptying holds up everyone who wants to write, so it gives up quickly when
+/// something else is reading.
+const EMPTY_WAIT: Duration = Duration::from_millis(200);
+
+/// Empties the write-ahead file regularly, for as long as the server runs.
+/// Changes go there first, and SQLite leaves them in it long after they have
+/// reached the database, so it would still hold what a user deleted.
 /// Closing the database removes the file.
 pub async fn keep_clean(db: SqlitePool) {
     let mut turns = tokio::time::interval(EMPTY_EVERY);
     loop {
         turns.tick().await;
-        // If the database is busy, SQLite leaves the rest for the next turn.
-        if let Err(error) = empty_write_ahead(&db).await {
-            tracing::warn!(kind = ?error.as_database_error().map(|e| e.kind()), "the write-ahead file was not emptied");
+        match empty_write_ahead(&db).await {
+            Ok(true) => {}
+            Ok(false) => tracing::warn!(
+                "the write-ahead file was not emptied, because something is reading the database"
+            ),
+            Err(error) => {
+                let kind = error.as_database_error().map(|e| e.kind());
+                tracing::warn!(?kind, "the write-ahead file was not emptied");
+            }
         }
     }
 }
 
-async fn empty_write_ahead(db: &SqlitePool) -> Result<(), sqlx::Error> {
-    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-        .execute(db)
+/// False if something was in the way. The next turn tries again.
+async fn empty_write_ahead(db: &SqlitePool) -> Result<bool, sqlx::Error> {
+    let options = (*db.connect_options()).clone().busy_timeout(EMPTY_WAIT);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    // SQLite reports this in the answer and not as an error.
+    let busy: i64 = sqlx::query_scalar("PRAGMA wal_checkpoint(TRUNCATE)")
+        .fetch_one(&mut connection)
         .await?;
-    Ok(())
+    connection.close().await?;
+    Ok(busy == 0)
 }
 
 #[cfg(test)]
@@ -102,6 +118,34 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         cleaning.abort();
+        assert!(files_with_mark(dir.path()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_long_read_is_noticed_and_holds_nobody_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = written_and_deleted(dir.path()).await;
+        let mut reading = db.begin().await.unwrap();
+        sqlx::query("SELECT * FROM notes")
+            .fetch_all(&mut *reading)
+            .await
+            .unwrap();
+        // The file can only be emptied up to where the reader is.
+        sqlx::query("INSERT INTO notes VALUES ('later')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let started = std::time::Instant::now();
+        let (emptied, written) = tokio::join!(
+            empty_write_ahead(&db),
+            sqlx::query("INSERT INTO notes VALUES ('meanwhile')").execute(&db),
+        );
+        assert!(!emptied.unwrap());
+        written.unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        reading.commit().await.unwrap();
+        assert!(empty_write_ahead(&db).await.unwrap());
         assert!(files_with_mark(dir.path()).is_empty());
     }
 

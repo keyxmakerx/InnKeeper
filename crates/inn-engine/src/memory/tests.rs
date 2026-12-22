@@ -1607,3 +1607,119 @@ fn a_story_of_ten_thousand_messages_and_150_characters() {
     }
     assert!(told_something > 1_000, "{told_something}");
 }
+
+fn recalled(book: &Book, chat: &[Message], who: &str, from: usize, tokens: usize) -> Vec<Passage> {
+    let refs = refs(chat);
+    let branch = Branch::new(&refs);
+    let viewer = match who {
+        "narrator" => Viewer::Narrator,
+        who => Viewer::Character(who),
+    };
+    let limits = Limits { tokens, ..PLENTY };
+    book.view(&branch).recall(chat, viewer, from, limits)
+}
+
+fn places(passages: &[Passage]) -> Vec<usize> {
+    passages.iter().map(|passage| passage.at).collect()
+}
+
+#[test]
+fn an_old_message_that_fits_the_moment_is_found_again() {
+    let mut chat = talk("a", 40);
+    chat[3].text = "The ferry cost seventeen\nfarthings.".into();
+    chat[9].text = "The ferry now costs twenty farthings.".into();
+    chat[38].text = "The ferry is late.".into();
+    chat[39].text = "What did the ferry cost?".into();
+    let found = recalled(&Book::default(), &chat, "teo", 30, 1_000);
+    // Oldest first, on one line, and not what the prompt holds already.
+    assert_eq!(places(&found), [3, 9]);
+    assert_eq!(found[0].text, "The ferry cost seventeen farthings.");
+
+    // Of two that fit as well, the newer one wins when there is room for one.
+    assert_eq!(
+        places(&recalled(&Book::default(), &chat, "teo", 30, 18)),
+        [9]
+    );
+    assert!(recalled(&Book::default(), &chat, "teo", 30, 2).is_empty());
+    assert!(recalled(&Book::default(), &chat, "teo", 0, 1_000).is_empty());
+
+    chat[39].text = "And then?".into();
+    chat[38].text = "Hm.".into();
+    assert!(recalled(&Book::default(), &chat, "teo", 30, 1_000).is_empty());
+}
+
+#[test]
+fn old_messages_are_shown_only_to_those_who_were_there() {
+    let mut chat = talk("a", 20);
+    for (at, message) in chat.iter_mut().enumerate().take(6) {
+        message.text = format!("The ledger is under oak {at}.");
+    }
+    chat[1].present.push("ilse".into());
+    chat[2].speaker = Some("ilse".into());
+    chat[3].at.hidden = true;
+    chat[4].out_of_character = true;
+    chat[5].text = "She waits. ((The ledger is under oak 5.))".into();
+    for message in &mut chat[6..] {
+        message.present.push("ilse".into());
+    }
+    chat[19].text = "Where is the ledger?".into();
+    let book = Book::default();
+    assert_eq!(places(&recalled(&book, &chat, "ilse", 10, 1_000)), [1, 2]);
+    assert_eq!(places(&recalled(&book, &chat, "teo", 10, 1_000)), [0, 1, 2]);
+    assert_eq!(
+        places(&recalled(&book, &chat, "narrator", 10, 1_000)),
+        [0, 1, 2]
+    );
+
+    // What someone did not hear does not decide what they are reminded of.
+    chat[19].present.retain(|id| id != "ilse");
+    assert!(recalled(&book, &chat, "ilse", 10, 1_000).is_empty());
+}
+
+#[test]
+fn a_memory_helps_to_find_the_message_it_came_from() {
+    let mut chat = talk("a", 20);
+    chat[4].text = "He never learned to swim.".into();
+    chat[19].text = "What are you afraid of?".into();
+    chat[19].present.push("ilse".into());
+    for message in &mut chat[..10] {
+        message.present.push("ilse".into());
+    }
+    let mut item = fact("Teodor's fear", "Teodor is afraid of water.");
+    item["messages"] = json!([5]);
+    item["known_by"] = json!(["Mara Venn", "Teodor"]);
+    let mut book = Book::default();
+    read(&mut book, "r", &chat[..10], 0, &answer(vec![item]));
+    assert_eq!(places(&recalled(&book, &chat, "teo", 10, 1_000)), [4]);
+    // Ilse was there too, but the memory is not hers.
+    assert!(recalled(&book, &chat, "ilse", 10, 1_000).is_empty());
+
+    book.undo_run("r", true);
+    assert!(recalled(&book, &chat, "teo", 10, 1_000).is_empty());
+}
+
+#[test]
+fn of_a_long_message_the_fitting_part_is_shown() {
+    let mut chat = talk("a", 20);
+    let padding = "Rain fell on the roofs and the gulls cried over the pier. ".repeat(40);
+    chat[2].text = format!("{padding}\"The password is marigold!\" he said. {padding}");
+    chat[19].text = "What was the password?".into();
+    let found = recalled(&Book::default(), &chat, "mara", 10, 1_000);
+    let text = &found[0].text;
+    assert!(text.contains("The password is marigold!"), "{text}");
+    assert!(text.starts_with("[...] \"The password") && text.ends_with("pier. [...]"));
+    assert!((PLENTY.count)(text) <= 220);
+    assert!(recalled(&Book::default(), &chat, "mara", 10, 10).is_empty());
+}
+
+#[test]
+fn recalls_text_without_spaces() {
+    let mut chat = talk("a", 20);
+    chat[2].text = "彼女は銀の鍵を井戸に落とした。".into();
+    chat[5].text = "雨が降っている。".into();
+    chat[19].text = "銀の鍵はどこ？".into();
+    assert_eq!(
+        places(&recalled(&Book::default(), &chat, "mara", 10, 1_000)),
+        [2]
+    );
+}

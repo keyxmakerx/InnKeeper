@@ -1,0 +1,79 @@
+//! Characters, lore, events and scenes, on the shared types of `inn-protocol`.
+//!
+//! Nothing here calls an AI. New ids come from the caller, because this crate
+//! has no source of randomness.
+
+mod book;
+mod card;
+mod edit;
+mod events;
+mod fits;
+mod headings;
+mod ids;
+mod kept;
+mod kinds;
+mod reading;
+
+pub use book::{
+    ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
+};
+pub use card::{ExportedCard, ImportedCharacter, character_from_card, character_to_card};
+pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
+pub use events::{EventTurn, advance_events, event_states, remembered};
+pub use fits::{FitChoice, FitRequest, ask_what_fits, read_what_fits};
+pub use ids::renew_ids;
+pub use kinds::{BuiltInStart, built_in_kind};
+pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
+
+#[cfg(test)]
+mod testing {
+    use inn_protocol::*;
+    use uuid::Uuid;
+
+    pub fn id(number: u128) -> Uuid {
+        Uuid::from_u128(number)
+    }
+
+    /// Ids that count up from a number no test uses itself.
+    pub fn counter() -> impl FnMut() -> Uuid {
+        let mut next = 1_000_000;
+        move || {
+            next += 1;
+            id(next)
+        }
+    }
+
+    pub fn piece(number: u128, name: &str) -> Piece {
+        Piece {
+            id: id(number),
+            kind: KindRef::BuiltIn(BuiltInKind::Other),
+            name: name.to_owned().into(),
+            summary: Private::default(),
+            picture: None,
+            accent: None,
+            tags: Vec::new(),
+            creator: Private::default(),
+            age: None,
+            sections: Vec::new(),
+            importance: Importance::default(),
+            usage: Usage::default(),
+            place: PromptPlace::default(),
+            links: Vec::new(),
+            spoiler: false,
+            voice: None,
+            plan: None,
+            kept: Private::default(),
+        }
+    }
+
+    pub fn section(number: u128, title: &str, text: &str, reader: Reader) -> Section {
+        Section {
+            id: id(number),
+            title: title.to_owned().into(),
+            text: text.to_owned().into(),
+            reader,
+            locked: false,
+            place: None,
+        }
+    }
+}
