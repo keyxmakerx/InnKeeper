@@ -35,9 +35,22 @@ pub fn is_tag(tag: &str, max: usize) -> bool {
 /// Each is allowed only where it has work to do. Anywhere else, one after each
 /// letter could spell a message.
 pub fn shows_everything(text: &str) -> bool {
+    fitting(text).all(|(_, fits)| fits)
+}
+
+/// The text without what [`shows_everything`] refuses.
+pub fn only_what_shows(text: &str) -> String {
+    fitting(text)
+        .filter_map(|(c, fits)| fits.then_some(c))
+        .collect()
+}
+
+/// Each character, and whether it shows or has work to do where it stands.
+fn fitting(text: &str) -> impl Iterator<Item = (char, bool)> {
     let mut chars = text.chars().peekable();
     let mut before = None;
-    while let Some(c) = chars.next() {
+    std::iter::from_fn(move || {
+        let c = chars.next()?;
         let after = chars.peek().copied();
         let fits = match c {
             '\n' | '\t' => true,
@@ -57,12 +70,9 @@ pub fn shows_everything(text: &str) -> bool {
             '\u{fe03}'..='\u{fe0d}' | '\u{e0120}'..='\u{e01ef}' => false,
             _ => !c.is_control() && !is_hidden(c),
         };
-        if !fits {
-            return false;
-        }
         before = Some(c);
-    }
-    true
+        Some((c, fits))
+    })
 }
 
 /// Whether there is anything to see at all.
@@ -213,6 +223,20 @@ mod tests {
             "1\u{fe0f}",
         ] {
             assert!(!shows_everything(repeated), "{repeated:?}");
+        }
+    }
+
+    #[test]
+    fn what_hides_can_be_taken_out() {
+        for (text, left) in [
+            ("a\u{200b}b\u{e0041}\r\n", "ab\n"),
+            ("❤\u{fe0f}\u{fe0f} 1\u{fe0f}", "❤\u{fe0f} 1"),
+            ("\u{fe0f}\u{200d}\u{fe0f}", ""),
+            ("👩\u{200d}🚀 葛\u{e0100}", "👩\u{200d}🚀 葛\u{e0100}"),
+            ("👩\u{200d}\u{200b}🚀 👩\u{200b}\u{200d}🚀", "👩🚀 👩🚀"),
+        ] {
+            assert_eq!(only_what_shows(text), left);
+            assert!(shows_everything(left));
         }
     }
 

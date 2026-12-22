@@ -222,7 +222,7 @@ test("a setting shows where it comes from and can go back", async ({ page }) => 
   await expect(slider).toHaveAttribute("aria-valuetext", "0.80");
   await slider.press("ArrowRight");
   await expect(slider).toHaveAttribute("aria-valuetext", "0.85");
-  await page.getByRole("button", { name: "Use the temperature from this story" }).click();
+  await page.getByRole("button", { name: "Use this story: Temperature" }).click();
   await expect(slider).toHaveAttribute("aria-valuetext", "0.80");
   await expect(page.getByRole("slider", { name: "Top K" })).toBeDisabled();
   await expect(page.getByText("Not used by this model.")).toBeVisible();

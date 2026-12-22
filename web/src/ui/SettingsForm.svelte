@@ -69,7 +69,7 @@
           {#if inherited[row.id]}
             <Button
               small
-              aria-label="Use the {row.label.toLowerCase()} from {inherited[row.id]!.from}"
+              aria-label="Use {inherited[row.id]!.from}: {row.label}"
               onclick={() => set(row.id, undefined)}>Use {inherited[row.id]!.from}</Button
             >
           {/if}

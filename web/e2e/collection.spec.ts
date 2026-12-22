@@ -1,0 +1,250 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { button, join, password, someone } from "./account/people";
+import { expectAccessible, sizes } from "./gallery/checks";
+
+// The server of the story tests.
+test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
+
+const fixture = (name: string) =>
+  resolve(import.meta.dirname, "../../crates/inn-engine/tests/fixtures", name);
+const dialog = (page: Page) => page.getByRole("dialog");
+const list = (page: Page, name: string) => page.getByRole("list", { name, exact: true });
+
+async function collection(page: Page, crowded = false) {
+  await join(page, someone(), "e2e-story-data");
+  if (crowded) await button(page, "Fill the collection").click();
+  else await page.goto("/#/collection");
+  await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
+}
+
+async function bringIn(page: Page, ...files: Parameters<Page["setInputFiles"]>[1][]) {
+  await page.locator("input[type=file]").setInputFiles(files.flat() as string[]);
+  await expect(dialog(page).getByText(/brought in\.$/)).toBeVisible();
+}
+
+const text = (name: string, content: object | string) => ({
+  name,
+  mimeType: "application/json",
+  buffer: Buffer.from(typeof content === "string" ? content : JSON.stringify(content)),
+});
+
+const wren = {
+  name: "Wren",
+  description: "Keeps the lamps.\u{e0041} <b>Loud</b> <img src=x onerror=alert(1)>",
+  personality: "Calm",
+  scenario: "",
+  first_mes: "Come in!",
+  mes_example: "",
+};
+
+test("a card is brought in, looked at, saved as a file and brought in again", async ({ page }) => {
+  await collection(page);
+  await expect(page.getByText("No characters yet.")).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles(
+    [text("wren.json", wren), text("notes.json", "{}")] as never,
+  );
+  await expect(dialog(page)).toContainText("1 of 2 files brought in.");
+  await expect(dialog(page)).toContainText("It holds neither a character nor a lorebook.");
+  await expect(dialog(page)).toContainText("characters that nobody can see");
+  await button(page, "Done").click();
+
+  await list(page, "Characters").getByRole("button", { name: "Wren" }).click();
+  // Never as HTML, and with what nobody can see.
+  await expect(dialog(page)).toContainText("Keeps the lamps.[U+E0041] <b>Loud</b> <img src=x");
+  await expect(dialog(page).locator("b, img")).toHaveCount(0);
+  await expect(dialog(page)).toContainText("Only this character and the narrator");
+  await button(page, "Save as a file").click();
+  const download = page.waitForEvent("download");
+  await button(page, "Save the file").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Wren.json");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(list(page, "Characters").getByRole("button", { name: "Wren" })).toBeFocused();
+
+  await bringIn(page, text("again.json", readFileSync(await file.path(), "utf8")) as never);
+  await button(page, "Done").click();
+  await expect(page.getByText("2 in all")).toBeVisible();
+
+});
+
+test("a lorebook is brought in, filtered and deleted with its lore", async ({ page }) => {
+  await collection(page);
+  await bringIn(page, fixture("world_info.json"));
+  await button(page, "Done").click();
+  await page.getByRole("radio", { name: "Lore" }).check();
+  const rows = list(page, "Lore").getByRole("button");
+  await expect(rows.first()).toBeVisible();
+  await page.getByRole("combobox", { name: "Lorebook" }).selectOption({ index: 1 });
+  await button(page, "Open the lorebook").click();
+  await button(page, "Delete").click();
+  await expect(dialog(page)).toContainText("No story uses it.");
+  await button(page, "Back").click();
+  await button(page, "Delete").click();
+  await button(page, "Delete for good").click();
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByText("No lore yet.")).toBeVisible();
+});
+
+test("a character that a story uses says so before it is deleted", async ({ page }) => {
+  await collection(page, true);
+  await page.getByRole("searchbox").fill("marta");
+  await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
+  await button(page, "Delete").click();
+  await expect(dialog(page)).toContainText("One story uses it and will go on without it.");
+});
+
+test("a file takes a lorebook and sections along only as ticked", async ({ page }) => {
+  await collection(page);
+  const book = { name: "Harbour", entries: [{ keys: ["tide"], content: "The tide is late.", enabled: true, insertion_order: 1, extensions: {} }] };
+  const data = { ...wren, description: "Keeps the lamps.", creator_notes: "", character_book: book };
+  await bringIn(page, text("wren.json", { spec: "chara_card_v2", spec_version: "2.0", data }) as never);
+  await button(page, "Done").click();
+  const save = async (withBook: boolean) => {
+    await list(page, "Characters").getByRole("button", { name: "Wren" }).click();
+    await button(page, "Save as a file").click();
+    const box = page.getByRole("checkbox", { name: "Put in their lorebook: Harbour" });
+    await expect(box).toBeChecked();
+    await expect(dialog(page)).toContainText("1 entry of lore");
+    await box.setChecked(withBook);
+    const download = page.waitForEvent("download");
+    await button(page, "Save the file").click();
+    return readFileSync(await (await download).path(), "utf8");
+  };
+  expect(await save(true)).toContain("The tide is late.");
+  const alone = await save(false);
+  expect(alone).toContain("Keeps the lamps.");
+  expect(alone).not.toMatch(/tide|Harbour/);
+});
+
+test("a card in a picture keeps its portrait, there and back", async ({ page }) => {
+  await collection(page);
+  // A picture without a character in it says so.
+  const plain = Buffer.from(
+    await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(60, 90);
+      canvas.getContext("2d")!.fillRect(0, 0, 30, 90);
+      return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())];
+    }),
+  );
+  const picture = (buffer: Buffer) => ({ name: "wren.png", mimeType: "image/png", buffer });
+  await bringIn(page, picture(plain) as never);
+  await expect(dialog(page)).toContainText("There is no character in this picture.");
+  await button(page, "Done").click();
+
+  await bringIn(page, picture(withCard(plain, wren)) as never);
+  await button(page, "Done").click();
+  const portrait = list(page, "Characters").locator("img");
+  await expect(portrait).toHaveAttribute("src", /^blob:/);
+  await list(page, "Characters").getByRole("button").click();
+  await button(page, "Save as a file").click();
+  const download = page.waitForEvent("download");
+  await button(page, "Save the file").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Wren.png");
+  await bringIn(page, picture(readFileSync(await file.path())) as never);
+  await expect(dialog(page)).toContainText("1 of 1 file brought in.");
+  await button(page, "Done").click();
+  await expect(portrait).toHaveCount(2);
+});
+
+test("without the server a card still comes in, and its picture is said to be missing", async ({ page }) => {
+  await collection(page);
+  await page.route("**/api/**", (route) => route.abort());
+  await bringIn(page, text("wren.json", wren) as never);
+  await expect(dialog(page)).toContainText("1 of 1 file brought in.");
+  await button(page, "Done").click();
+  await expect(list(page, "Characters").getByRole("button", { name: "Wren" })).toBeVisible();
+  await expect(page.getByText("No connection.")).toBeVisible();
+});
+
+test("150 characters and 1,000 entries of lore on a phone", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: sizes.phone })).newPage();
+  await collection(page, true);
+  await expect(page.getByText(/^15\d in all$/)).toBeVisible();
+  expect(await list(page, "Characters").getByRole("button").count()).toBeLessThan(60);
+  await page.getByRole("searchbox").fill("guest 77");
+  await expect(page.getByText(/^1 of 15\d found$/)).toBeVisible();
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("radio", { name: "Lore" }).check();
+  await expect(page.getByText(/^10\d\d in all$/)).toBeVisible();
+  await page.getByRole("searchbox").fill("room 1000");
+  await list(page, "Lore").getByRole("button", { name: "Room 1000" }).click();
+  await expect(dialog(page).getByRole("heading", { name: "Room 1000" })).toBeVisible();
+});
+
+test("locking takes the collection off the screen", async ({ page, context }) => {
+  await collection(page, true);
+  const first = list(page, "Characters").getByRole("button").first();
+  await first.click();
+  await expect(dialog(page)).toBeVisible();
+  const settings = await context.newPage();
+  await settings.goto("http://localhost:8094/#/settings");
+  await button(settings, "Lock").click();
+  await expect(password(page)).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByText("Came in from the snow.")).toHaveCount(0);
+});
+
+/** Puts a card into a PNG, as other programs do: as a text part before the end. */
+function withCard(png: Buffer, card: object): Buffer {
+  const content = Buffer.concat([
+    Buffer.from("tEXtchara\0"),
+    Buffer.from(Buffer.from(JSON.stringify(card)).toString("base64")),
+  ]);
+  let sum = 0xffffffff;
+  for (const byte of content) {
+    sum ^= byte;
+    for (let bit = 0; bit < 8; bit++) sum = (sum >>> 1) ^ (sum & 1 ? 0xedb88320 : 0);
+  }
+  const number = (value: number) => {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32BE(value >>> 0);
+    return bytes;
+  };
+  const end = png.length - 12;
+  const part = [number(content.length - 4), content, number(~sum)];
+  return Buffer.concat([png.subarray(0, end), ...part, png.subarray(end)]);
+}
+
+async function lookAt(browser: Browser, size: keyof typeof sizes, colorScheme: "light" | "dark") {
+  const context = await browser.newContext({
+    viewport: sizes[size],
+    colorScheme,
+    reducedMotion: "reduce",
+    deviceScaleFactor: process.env.PICTURES ? 2 : 1,
+  });
+  const page = await context.newPage();
+  const look = async (name: string) => {
+    await expectAccessible(page);
+    if (process.env.PICTURES) {
+      await page.screenshot({ path: `${process.env.PICTURES}/${name}-${size}-${colorScheme}.png` });
+    }
+  };
+  await collection(page, true);
+  await look("characters");
+  await page.getByRole("searchbox").fill("marta");
+  await list(page, "Characters").getByRole("button", { name: "Marta Quill" }).click();
+  await look("one-character");
+  await button(page, "Save as a file").click();
+  await look("export");
+  await page.keyboard.press("Escape");
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("radio", { name: "Lore" }).check();
+  await look("lore");
+  await page.getByRole("radio", { name: "Scenes" }).check();
+  await look("scenes");
+  await bringIn(page, [text("wren.json", wren), text("notes.json", "{}")] as never);
+  await look("results");
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(wide).toBeLessThanOrEqual(0);
+  await context.close();
+}
+
+for (const size of ["computer", "phone"] as const) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`the collection is easy to use: ${size}, ${colorScheme}`, ({ browser }) =>
+      lookAt(browser, size, colorScheme));
+  }
+}

@@ -58,8 +58,12 @@ const LONGEST = 140;
 /** One line about a persona, for a list. */
 export function personaLine(persona: Piece): string {
   const about = persona.summary || persona.sections.find((s) => s.text.trim())?.text || "";
-  const line = about.trim().replace(/\s+/g, " ");
-  if (!line) return "No description";
+  return shortened(about, LONGEST) || "No description";
+}
+
+/** The beginning of a text, as one line of at most this many characters. */
+export function shortened(text: string, most: number): string {
+  const line = text.trim().replace(/\s+/g, " ");
   const letters = [...line];
-  return letters.length > LONGEST ? `${letters.slice(0, LONGEST).join("").trimEnd()}…` : line;
+  return letters.length > most ? `${letters.slice(0, most).join("").trimEnd()}…` : line;
 }

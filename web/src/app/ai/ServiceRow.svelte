@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import type { ModelPurpose } from "../../protocol/ModelPurpose";
+  import type { Tuning } from "../../protocol/Tuning";
   import Button from "../../ui/Button.svelte";
   import Choice from "../../ui/Choice.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import IconButton from "../../ui/IconButton.svelte";
+  import HowItWrites from "./HowItWrites.svelte";
   import { decide, keepsRecord, readerOf, stream } from "./index";
   import { type MyService, ownTarget } from "./mine.svelte";
   import PictureSetup from "./PictureSetup.svelte";
@@ -19,11 +21,14 @@
     service: MyService;
     /** Its models as just seen while connecting. Opens the list to pick from. */
     seen?: ModelInfo[];
+    /** What the user has set for one of its models. */
+    tuning: (model: string) => Tuning | null;
+    ontune: (model: string, tuning: Tuning) => void;
     onchange: (service: MyService) => void;
     onremove: () => void;
   };
 
-  let { service, seen, onchange, onremove }: Props = $props();
+  let { service, seen, tuning, ontune, onchange, onremove }: Props = $props();
 
   // Only the first value matters: it opens the list right after adding.
   // svelte-ignore state_referenced_locally
@@ -63,7 +68,7 @@
     decisions: "Only directs scenes",
   };
   const purposes = $derived(PURPOSES[service.kind].map((value) => ({ value, label: DOES[value] })));
-  /** The model whose pictures are being set up. */
+  /** The model that is being set up. */
   let setting = $state<string>();
 
   function change(model: string, part: Partial<ModelInfo>) {
@@ -172,6 +177,16 @@
                 Set up
               </Button>
             {/if}
+            {#if (model.purpose ?? "chat") === "chat"}
+              <Button
+                small
+                aria-label="How it writes: {model.name}"
+                aria-expanded={setting === model.id}
+                onclick={() => (setting = setting === model.id ? undefined : model.id)}
+              >
+                How it writes
+              </Button>
+            {/if}
             <Button
               small
               busy={test?.model === model.id && !test.outcome}
@@ -199,6 +214,15 @@
                   read={readWorkflow}
                   shared={false}
                   onchange={(picture_setup) => change(model.id, { picture_setup })}
+                />
+              </div>
+            {:else if setting === model.id && (model.purpose ?? "chat") === "chat"}
+              <div class="setup">
+                <HowItWrites
+                  target={{ own: ownTarget(service, model.id) }}
+                  context={model.context_tokens}
+                  tuning={tuning(model.id)}
+                  onchange={(next) => ontune(model.id, next)}
                 />
               </div>
             {/if}

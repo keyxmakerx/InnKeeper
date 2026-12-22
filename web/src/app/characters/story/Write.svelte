@@ -1,0 +1,620 @@
+<script lang="ts">
+  import { onDestroy, onMount } from "svelte";
+  import type { KindRef } from "../../../protocol/KindRef";
+  import type { NarratorTurn } from "../../../protocol/NarratorTurn";
+  import type { Piece } from "../../../protocol/Piece";
+  import type { SceneOpening } from "../../../protocol/SceneOpening";
+  import Button from "../../../ui/Button.svelte";
+  import Fold from "../../../ui/Fold.svelte";
+  import type { Linkable } from "../../../ui/LinkPicker.svelte";
+  import Notice from "../../../ui/Notice.svelte";
+  import OnePage, { type PageLink } from "../../../ui/OnePage.svelte";
+  import OptionCards from "../../../ui/OptionCards.svelte";
+  import PagePart from "../../../ui/PagePart.svelte";
+  import PieceList, { type PieceLine } from "../../../ui/PieceList.svelte";
+  import SavedNote from "../../../ui/SavedNote.svelte";
+  import SectionEditor from "../../../ui/SectionEditor.svelte";
+  import Segments from "../../../ui/Segments.svelte";
+  import Select from "../../../ui/Select.svelte";
+  import SettingsForm from "../../../ui/SettingsForm.svelte";
+  import StoryFront from "../../../ui/StoryFront.svelte";
+  import TextArea from "../../../ui/TextArea.svelte";
+  import TextField from "../../../ui/TextField.svelte";
+  import { toast } from "../../../ui/toasts.svelte.ts";
+  import UndoButton from "../../../ui/UndoButton.svelte";
+  import WaysIn from "../../../ui/WaysIn.svelte";
+  import { Models } from "../../ai/mine.svelte";
+  import type { Conflict } from "../../data";
+  import { address } from "../../shell/address";
+  import type { Inside } from "../../shell/screens";
+  import SyncNotice from "../../shell/SyncNotice.svelte";
+  import { personaLine, shortened } from "../personas";
+  import AskAi from "./AskAi.svelte";
+  import { Assistant } from "./assistant.svelte";
+  import GoesTo from "./GoesTo.svelte";
+  import OpenThing from "./OpenThing.svelte";
+  import { StoryPage } from "./page.svelte";
+  import { NotAPicture, Pictures, redraw } from "../pictures.svelte";
+  import { inherited, rows, settingsOf, toSettings } from "./settings";
+  import {
+    adjust,
+    importanceIn,
+    isPerson,
+    lookOf,
+    partOf,
+    placeOf,
+    toSections,
+    usageIn,
+  } from "./values";
+  import { whyNot } from "./words";
+
+  let { data, story: id }: Inside & { story: string } = $props();
+
+  // The shell makes a new screen for another story.
+  // svelte-ignore state_referenced_locally
+  const page = new StoryPage(data, id);
+  // svelte-ignore state_referenced_locally
+  const pictures = new Pictures(data);
+  // svelte-ignore state_referenced_locally
+  const models = new Models(data);
+  const assistant = new Assistant(page, models);
+  onDestroy(() => {
+    assistant.close();
+    models.close();
+  });
+  // svelte-ignore state_referenced_locally
+  let problem = $state.raw(data.problem);
+
+  onMount(() => {
+    void page.open();
+    return data.subscribe(() => (problem = data.problem));
+  });
+  onDestroy(() => {
+    page.close();
+    pictures.close();
+  });
+
+  // What was just typed goes into the store before the page can be closed.
+  const hidden = () => document.visibilityState === "hidden" && void page.flush();
+  const leaving = (event: BeforeUnloadEvent) => {
+    if (!page.isAtRisk()) return;
+    event.preventDefault();
+    void page.flush();
+  };
+
+  const story = $derived(page.story);
+  let query = $state("");
+  let open = $state<string>();
+  let way = $state<string>();
+  let unfolded = $state<Record<string, boolean>>({});
+
+  $effect(() => pictures.want(story?.picture ?? null));
+
+  // Rows
+
+  function lineOf(piece: Piece): PieceLine {
+    const look = lookOf(piece, page.kinds);
+    const person = isPerson(piece, page.kinds) || piece.voice !== null;
+    return {
+      id: piece.id,
+      name: piece.name,
+      line: piece.summary,
+      accent: piece.accent ?? look.accent,
+      person,
+      src: pictures.get(piece.picture),
+      kind: person ? undefined : look,
+      importance: story ? importanceIn(story, piece) : piece.importance,
+    };
+  }
+  const withSwitch = (piece: Piece): PieceLine => ({
+    ...lineOf(piece),
+    on: story && usageIn(story, piece).enabled,
+  });
+  const loreIn = (part: "world" | "events" | "rules") =>
+    page.lore.filter((piece) => partOf(piece) === part);
+
+  const people = $derived(
+    page.cast.map(({ member, piece }) => ({
+      line: lineOf(piece),
+      folded: story && placeOf(member, story),
+    })),
+  );
+  const onStage = $derived(people.flatMap(({ line, folded }) => (folded ? [] : [line])));
+  const folds = $derived(
+    [...new Set(people.flatMap(({ folded }) => folded ?? []))].map(
+      (name) =>
+        [name, people.flatMap(({ line, folded }) => (folded === name ? [line] : []))] as const,
+    ),
+  );
+  const world = $derived(loreIn("world").map(withSwitch));
+  const events = $derived(loreIn("events").map(withSwitch));
+  const rules = $derived(loreIn("rules").map(withSwitch));
+  const you = $derived(
+    page.personas.map((piece) => ({ ...lineOf(piece), line: piece.summary || personaLine(piece) })),
+  );
+  const all = $derived([...people.map(({ line }) => line), ...you, ...world, ...events, ...rules]);
+
+  const parts = $derived<PageLink[]>([
+    { id: "front", label: "Front page", icon: "door" },
+    { id: "you", label: "You", icon: "person", count: you.length },
+    { id: "people", label: "People", icon: "people", count: people.length },
+    { id: "situation", label: "Situation", icon: "scroll" },
+    { id: "world", label: "World", icon: "browse", count: world.length },
+    { id: "events", label: "Events", icon: "bell", count: events.length },
+    { id: "rules", label: "Rules", icon: "rule", count: rules.length },
+    { id: "narrator", label: "Narrator", icon: "quill" },
+    { id: "writes", label: "How it writes", icon: "settings" },
+  ]);
+
+  const MOST = 60;
+  const results = $derived.by(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return all.filter((one) => {
+      const text = `${one.name} ${one.line ?? ""} ${one.kind?.label ?? ""}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  });
+
+  const linkable = $derived<Linkable[]>(
+    [...page.cast.map(({ piece }) => piece), ...page.lore].map((piece) => {
+      const look = lookOf(piece, page.kinds);
+      const accent = piece.accent ?? look.accent;
+      return { id: piece.id, name: piece.name, kind: { ...look, accent } };
+    }),
+  );
+
+  function visit(id: string | undefined) {
+    const folded = people.find(({ line }) => line.id === id)?.folded;
+    if (folded) unfolded[folded] = true;
+    open = id;
+  }
+
+  function add(part: "world" | "events" | "rules", kind: KindRef, name: string) {
+    open = page.addLore(part, kind, name);
+  }
+
+  function use(id: string, enabled: boolean) {
+    const piece = page.piece(id);
+    if (!story || !piece) return;
+    page.edit(partOf(piece), adjust(story, id, { usage: { ...usageIn(story, piece), enabled } }));
+  }
+
+  // Pictures
+
+  let chooser: HTMLInputElement;
+  let choosingFor = "";
+  let uploading = $state(false);
+
+  function choose(id: string) {
+    choosingFor = id;
+    chooser.value = "";
+    chooser.click();
+  }
+
+  async function chosen() {
+    const [file] = chooser.files ?? [];
+    if (!file) return;
+    uploading = true;
+    try {
+      await page.savePicture(choosingFor, await redraw(file));
+      pictures.want(page.piece(choosingFor)?.picture ?? null);
+    } catch (error) {
+      toast(
+        error instanceof NotAPicture
+          ? "This file is not a picture that your browser can open."
+          : "The picture could not be saved. It needs a connection.",
+      );
+    } finally {
+      uploading = false;
+    }
+  }
+
+  // Ways in
+
+  const ways = $derived(
+    (story?.openings ?? []).map(({ id, title, text }) => ({
+      id,
+      name: title,
+      line: shortened(text, 90),
+    })),
+  );
+
+  function setWay(id: string, part: Partial<SceneOpening>, typing = false) {
+    const openings = story!.openings.map((one) => (one.id === id ? { ...one, ...part } : one));
+    page.edit("ways", { openings }, typing);
+  }
+
+  function addWay() {
+    const opening: SceneOpening = {
+      id: crypto.randomUUID(),
+      title: "",
+      text: "",
+      speaker: null,
+      stage: story!.cast.flatMap(({ piece, place }) => (place === "stage" ? [piece] : [])),
+      stamp: null,
+    };
+    page.edit("ways", { openings: [...story!.openings, opening] });
+    way = opening.id;
+  }
+
+  // Narrator
+
+  const style = $derived(story?.narrator.style);
+  const styleName = $derived(typeof style === "object" ? "beside_cast" : (style ?? "none"));
+  const speaks = $derived(typeof style === "object" ? style.beside_cast.speaks : "when_needed");
+
+  function setStyle(name: "none" | "beside_cast" | "voices_everyone", speaks: NarratorTurn) {
+    const style = name === "beside_cast" ? { beside_cast: { speaks } } : name;
+    page.edit("narrator", { narrator: { ...story!.narrator, style } });
+  }
+
+  const nameOf = ({ id: one }: Conflict) =>
+    one === id ? "The story itself" : page.piece(one)?.name || "A lorebook";
+</script>
+
+<svelte:document onvisibilitychange={hidden} />
+<svelte:window onbeforeunload={leaving} />
+
+{#snippet back(at: string, what: string)}
+  <UndoButton {at} last={page.changedAt} {what} onclick={() => page.undo()} />
+{/snippet}
+
+{#snippet unfold(line: PieceLine)}
+  {const piece = $derived(page.piece(line.id))}
+  {#if piece}
+    <OpenThing
+      {page}
+      {assistant}
+      {piece}
+      {line}
+      member={story?.cast.find((one) => one.piece === line.id)}
+      persona={you.some((one) => one.id === line.id)}
+      {linkable}
+      onpicture={choose}
+      onvisit={visit}
+      onopen={visit}
+    />
+  {/if}
+{/snippet}
+
+{#snippet list(label: string, items: readonly PieceLine[])}
+  <PieceList
+    {label}
+    {items}
+    bind:open
+    onnear={(id) => pictures.want(page.piece(id)?.picture ?? null)}
+    onswitch={use}
+    opened={unfold}
+  />
+{/snippet}
+
+<input
+  bind:this={chooser}
+  type="file"
+  accept="image/png,image/jpeg,image/webp"
+  hidden
+  onchange={chosen}
+/>
+
+{#if page.state === "opening"}
+  <p class="unseen" role="status">Opening the story…</p>
+{:else if page.state === "open" && story}
+  <OnePage
+    title={story.name || "A story with no name"}
+    {parts}
+    bind:query
+    back={{ label: "Your stories", href: address.start }}
+  >
+    {#snippet action()}<Button look="main" href={address.play(id)}>Play</Button>{/snippet}
+    {#snippet note()}<SavedNote waiting={page.waiting()} />{/snippet}
+    {#snippet found()}
+      <h2 class="results" role="status">{results.length.toLocaleString()} found on this page</h2>
+      {@render list("Found", results.slice(0, MOST))}
+      {#if results.length > MOST}
+        <p class="mut">Showing the first {MOST}. Type more to narrow it.</p>
+      {/if}
+    {/snippet}
+
+    <div class="notices">
+      <SyncNotice {data} {problem} />
+      {#if page.failed}
+        <Notice look="problem" title="Your last change is only on this page">
+          <p>Your browser did not let InnKeeper keep it. Do not close the page yet.</p>
+          <Button small onclick={() => page.flush()}>Try again</Button>
+        </Notice>
+      {/if}
+      {#if page.refused.has(id)}
+        <Notice look="warning" title="Changes to the story itself are not saved">
+          {whyNot(page.refused.get(id)!)}
+        </Notice>
+      {/if}
+      {#if page.unreadable}
+        <Notice look="warning">
+          {page.unreadable === 1 ? "One thing" : `${page.unreadable} things`} in this story could not be
+          opened and {page.unreadable === 1 ? "is" : "are"} not shown. If InnKeeper was just updated,
+          loading this page again may help.
+        </Notice>
+      {/if}
+      {#each page.conflicts as conflict (conflict.id)}
+        <Notice look="warning" title="{nameOf(conflict)} was changed on two devices">
+          <p>Choose which one this story uses. The other is kept as a separate copy.</p>
+          <div class="row">
+            <Button small onclick={() => page.settle(conflict, "mine")}>Keep the one from here</Button>
+            <Button small onclick={() => page.settle(conflict, "theirs")}>Use the other one</Button>
+          </div>
+        </Notice>
+      {/each}
+    </div>
+    {#if uploading}<p class="unseen" role="status">Saving the picture…</p>{/if}
+
+    <StoryFront
+      title={story.name}
+      line={story.summary}
+      src={pictures.get(story.picture)}
+      ontitle={(name) => page.edit("front", { name }, true)}
+      online={(summary) => page.edit("front", { summary }, true)}
+      onpicture={() => choose(id)}
+    >
+      {#snippet undo()}{@render back("front", "the front page")}{/snippet}
+      <Button look="main" href={address.play(id)}>
+        {story.newest ? "Continue the story" : "Start the story"}
+      </Button>
+    </StoryFront>
+    <WaysIn {ways} bind:open={way} onadd={addWay}>
+      {#snippet opened(line)}
+        {const one = $derived(story.openings.find((opening) => opening.id === line.id))}
+        {#if one}
+          <div class="way">
+            <TextField
+              label="Name"
+              bind:value={() => one.title, (title) => setWay(one.id, { title }, true)}
+            />
+            <Select
+              label="Who says it"
+              options={[
+                { value: "", label: "The narrator" },
+                ...page.cast.map(({ piece }) => ({ value: piece.id, label: piece.name })),
+              ]}
+              bind:value={
+                () => one.speaker ?? "", (speaker) => setWay(one.id, { speaker: speaker || null })
+              }
+            />
+            <TextArea
+              label="How it begins"
+              bind:value={() => one.text, (text) => setWay(one.id, { text }, true)}
+            />
+            <div class="row">
+              <Button look="main" onclick={() => (way = undefined)}>Done</Button>
+              <Button
+                onclick={() => {
+                  way = undefined;
+                  page.edit("ways", { openings: story.openings.filter(({ id }) => id !== one.id) });
+                }}>Remove</Button
+              >
+              {@render back("ways", "this way in")}
+            </div>
+          </div>
+        {/if}
+      {/snippet}
+    </WaysIn>
+    {#if !way}{@render back("ways", "the ways in")}{/if}
+
+    <PagePart id="you" title="You" count={you.length}>
+      {@render list("You", you)}
+    </PagePart>
+    <PagePart id="people" title="People" count={people.length}>
+      {#snippet action()}
+        {@render back("people", "the people")}
+        <Button small icon="add" onclick={() => (open = page.addPerson("New person"))}>
+          New person
+        </Button>
+      {/snippet}
+      <h3 class="now">In the scene now</h3>
+      {@render list("In the scene now", onStage)}
+      {#each folds as [name, inside] (name)}
+        <Fold
+          title={name}
+          count={inside.length}
+          faces={inside}
+          bind:open={() => unfolded[name] ?? false, (on) => (unfolded[name] = on)}
+        >
+          {@render list(name, inside)}
+        </Fold>
+      {/each}
+    </PagePart>
+    <PagePart id="situation" title="Situation">
+      <p class="mut first">What is going on when the story begins.</p>
+      <SectionEditor
+        sections={story.sections}
+        adjust={assistant.adjust(
+          () => page.story && { name: page.story.name, line: null, spoiler: false, sections: page.story.sections },
+        )}
+        readers={["everyone", "narrator", "nobody"]}
+        start="everyone"
+        onchange={(sections, at, typing) =>
+          page.edit(`situation/${at}`, { sections: toSections(sections, story.sections) }, typing)}
+      >
+        {#snippet asks()}<GoesTo {assistant} />{/snippet}
+        {#snippet undo(at, name)}{@render back(`situation/${at}`, name)}{/snippet}
+      </SectionEditor>
+    </PagePart>
+    <PagePart id="world" title="World" count={world.length}>
+      {#snippet action()}
+        {@render back("world", "the world")}
+        <Button small icon="add" onclick={() => add("world", { built_in: "place" }, "New place")}>
+          New place
+        </Button>
+        <Button small icon="add" onclick={() => add("world", { built_in: "other" }, "Something new")}>
+          Something else
+        </Button>
+      {/snippet}
+      {@render list("World", world)}
+    </PagePart>
+    <PagePart id="events" title="Events" count={events.length}>
+      {#snippet action()}
+        {@render back("events", "the events")}
+        <Button small icon="add" onclick={() => add("events", { built_in: "event" }, "New event")}>
+          New event
+        </Button>
+      {/snippet}
+      {@render list("Events", events)}
+    </PagePart>
+    <PagePart id="rules" title="Rules" count={rules.length}>
+      {#snippet action()}
+        {@render back("rules", "the rules")}
+        <Button small icon="add" onclick={() => add("rules", { built_in: "rule" }, "New rule")}>
+          New rule
+        </Button>
+      {/snippet}
+      {@render list("Rules", rules)}
+    </PagePart>
+    <PagePart id="narrator" title="Narrator">
+      {#snippet action()}{@render back("narrator", "the narrator")}{/snippet}
+      <OptionCards
+        label="Who tells the story"
+        options={[
+          {
+            value: "beside_cast",
+            label: "A narrator beside the cast",
+            about: "Describes the world. Each character speaks for themselves.",
+          },
+          {
+            value: "voices_everyone",
+            label: "The narrator plays everyone",
+            about: "One model writes the whole scene. Cheaper with a large cast.",
+          },
+          { value: "none", label: "No narrator", about: "Only the characters speak." },
+        ]}
+        bind:value={() => styleName, (name) => setStyle(name, speaks)}
+      />
+      {#if styleName === "beside_cast"}
+        <div class="row steps">
+          <h3>Speaks</h3>
+          <Segments
+            label="When the narrator speaks"
+            options={[
+              { value: "when_needed", label: "When needed" },
+              { value: "first_each_round", label: "First" },
+              { value: "last_each_round", label: "Last" },
+              { value: "when_asked", label: "When asked" },
+            ]}
+            bind:value={() => speaks, (speaks) => setStyle("beside_cast", speaks)}
+          />
+        </div>
+      {/if}
+      {#if styleName !== "none"}
+        <div class="steps">
+          <TextArea
+            label="How the narrator tells it"
+            hint="Added to InnKeeper's own instructions. Only the narrator reads it."
+            bind:value={
+              () => story.narrator.instructions,
+              (instructions) =>
+                page.edit("narrator", { narrator: { ...story.narrator, instructions } }, true)
+            }
+          />
+        </div>
+      {/if}
+    </PagePart>
+    <PagePart id="writes" title="How it writes">
+      {#snippet action()}{@render back("writes", "how it writes")}{/snippet}
+      <div class="writes">
+        <SettingsForm
+          {rows}
+          {inherited}
+          bind:values={
+            () => settingsOf(story), (values) => page.edit("writes", toSettings(values, story))
+          }
+        />
+        <TextArea
+          label="Author's note"
+          hint="Every AI in the scene reads this, just before the newest messages."
+          bind:value={
+            () => story.note?.text ?? "",
+            (text) =>
+              page.edit("writes", { note: text ? { below: 4, ...story.note, text } : null }, true)
+          }
+        />
+      </div>
+    </PagePart>
+  </OnePage>
+  <AskAi {assistant} {page} />
+{:else if page.state !== "closed"}
+  <div class="nothing">
+    <h1>
+      {#if page.state === "gone"}This story is gone
+      {:else if page.state === "absent"}This story is not on this device yet
+      {:else}This story does not open{/if}
+    </h1>
+    <p>
+      {#if page.state === "gone"}It was deleted, or the link is from another account.
+      {:else if page.state === "absent"}
+        The server does not answer. The story opens here by itself once it arrives.
+      {:else if page.state === "newer"}
+        A newer InnKeeper wrote it. Load this page again to get the new version.
+      {:else}What the server sent could not be opened. It may have been changed or damaged.{/if}
+    </p>
+    <div class="row">
+      {#if page.state === "newer"}
+        <Button look="main" onclick={() => location.reload()}>Load again</Button>
+      {/if}
+      <Button href={address.start}>Your stories</Button>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .notices {
+    display: grid;
+    gap: 10px;
+    padding-top: 10px;
+  }
+  .notices:not(:has(*)) {
+    display: none;
+  }
+  .now {
+    margin-bottom: 2px;
+    color: var(--mut);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .results {
+    padding: 26px 0 10px;
+  }
+  .mut {
+    margin-top: 14px;
+    color: var(--mut);
+  }
+  .first {
+    margin: 0 0 12px;
+  }
+  .way {
+    display: grid;
+    gap: 16px;
+    max-width: 620px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+  }
+  .notices .row {
+    margin-top: 8px;
+  }
+  .steps {
+    margin-top: 18px;
+    max-width: 620px;
+  }
+  .writes {
+    display: grid;
+    gap: 22px;
+    max-width: 560px;
+  }
+  .nothing {
+    display: grid;
+    gap: 16px;
+    max-width: 620px;
+    padding: 34px;
+  }
+</style>

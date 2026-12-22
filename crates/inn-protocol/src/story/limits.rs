@@ -224,17 +224,6 @@ impl Meter {
             .try_for_each(|word| self.text(part, word, STORY_LIMITS.word))
     }
 
-    pub fn stamp(&mut self, stamp: Option<&Stamp>) -> Checked {
-        let part = StoryPart::Stamp;
-        for text in stamp.into_iter().flat_map(|s| [&s.time, &s.place]) {
-            if text.expose().contains(['\n', '\r']) {
-                return Err(StoryProblem::NotOneLine { part });
-            }
-            self.text(part, text, STORY_LIMITS.stamp)?;
-        }
-        Ok(())
-    }
-
     pub fn scene_openings(&mut self, openings: &[SceneOpening]) -> Checked {
         count(StoryPart::Openings, openings.len(), STORY_LIMITS.openings)?;
         unique(StoryPart::Openings, openings.iter().map(|o| &o.id))?;
@@ -242,6 +231,17 @@ impl Meter {
             self.titled(StoryPart::Openings, &opening.title, &opening.text)?;
             self.stamp(opening.stamp.as_ref())?;
             count(StoryPart::Cast, opening.stage.len(), STORY_LIMITS.cast)?;
+        }
+        Ok(())
+    }
+
+    pub fn stamp(&mut self, stamp: Option<&Stamp>) -> Checked {
+        let part = StoryPart::Stamp;
+        for text in stamp.into_iter().flat_map(|s| [&s.time, &s.place]) {
+            if text.expose().contains(['\n', '\r']) {
+                return Err(StoryProblem::NotOneLine { part });
+            }
+            self.text(part, text, STORY_LIMITS.stamp)?;
         }
         Ok(())
     }

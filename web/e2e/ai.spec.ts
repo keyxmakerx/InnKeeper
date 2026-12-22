@@ -184,6 +184,23 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await page.reload();
     await expect(picker.locator("option:checked")).toHaveText("small, Ollama");
 
+    const tune = service.getByRole("button", { name: "How it writes: small" });
+    await tune.click();
+    const temperature = service.getByRole("slider", { name: "Temperature" });
+    await expect(temperature).toHaveValue("1");
+    await temperature.press("ArrowLeft");
+    await temperature.press("ArrowLeft");
+    await expect(service).toContainText("Set here.");
+    await expectAccessible(page);
+    // Closing it saves at once.
+    await tune.click();
+    await page.reload();
+    await tune.click();
+    await expect(temperature).toHaveValue("0.9");
+    await service.getByRole("button", { name: "Use the usual setting: Temperature" }).click();
+    await expect(temperature).toHaveValue("1");
+    await tune.click();
+
     // One that only directs scenes writes nothing, so it is no default.
     await service.getByLabel("What large does").selectOption("Only directs scenes");
     await expect(picker.locator("option")).toHaveText(["small, Ollama"]);
