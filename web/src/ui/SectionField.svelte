@@ -1,17 +1,19 @@
 <script lang="ts">
   import "./control.css";
-  import { onDestroy, type Snippet, tick } from "svelte";
+  import { onDestroy, type Snippet, tick, untrack } from "svelte";
   import Button from "./Button.svelte";
   import Choice from "./Choice.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
-  import { type Adjust, type Reader, readerNames, type SectionValue } from "./readers";
+  import { type Adjust, NotAdjusted, type Reader, readerNames, type SectionValue } from "./readers";
 
   type Props = {
     section: SectionValue;
     first: boolean;
     last: boolean;
     adjust?: Adjust;
+    /** One line in the opened question, such as which AI will read the section. */
+    asks?: Snippet<[section: SectionValue]>;
     readers: readonly Reader[];
     /** Beside the reader, for an `UndoButton`. */
     undo?: Snippet;
@@ -20,7 +22,7 @@
     onremove: () => void;
   };
 
-  let { section, first, last, adjust, readers, undo, onchange, onmove, onremove }: Props = $props();
+  let { section, first, last, adjust, asks, readers, undo, onchange, onmove, onremove }: Props = $props();
 
   const id = $props.id();
   const wishes = ["Shorter", "Darker", "Funnier", "More detail"];
@@ -33,7 +35,8 @@
   let wish = $state("");
   let asked = "";
   let running = $state<AbortController>();
-  let failed = $state(false);
+  /** Why the last one did not work. */
+  let failed = $state<string>();
   let draft = $state<{ text: string; from: string }>();
   let asker = $state<HTMLInputElement>();
   let answer = $state<HTMLElement>();
@@ -50,12 +53,12 @@
   }
 
   async function ask(what: string) {
-    if (!adjust || !what.trim()) return;
+    if (!adjust || !adjustable || !what.trim()) return;
     running?.abort();
     const mine = new AbortController();
     running = mine;
     asked = what;
-    failed = false;
+    failed = undefined;
     const from = section.text;
     try {
       const text = await adjust($state.snapshot(section), what, mine.signal);
@@ -66,10 +69,10 @@
       running = undefined;
       await tick();
       answer?.focus();
-    } catch {
+    } catch (error) {
       if (running !== mine) return;
       running = undefined;
-      failed = true;
+      failed = error instanceof NotAdjusted ? error.message : "That did not work.";
     }
   }
 
@@ -78,11 +81,23 @@
     running = undefined;
   }
 
+  // A note for no AI is not sent to one either.
+  const adjustable = $derived(!!adjust && !section.locked && section.reader !== "nobody");
   // Also when Undo or another device locks it.
   $effect(() => {
-    if (!section.locked) return;
+    if (adjustable) return;
     stop();
     asking = false;
+    draft = undefined;
+    failed = undefined;
+  });
+
+  // A new text may hold what only the reader of that moment may know. So it goes
+  // with any change of the reader, also from Undo or another device.
+  const reader = $derived(section.reader);
+  $effect(() => {
+    void reader;
+    untrack(stop); // not when a request starts
     draft = undefined;
   });
 </script>
@@ -97,7 +112,7 @@
       readonly={section.locked}
       oninput={(event) => change({ title: event.currentTarget.value }, true)}
     />
-    {#if adjust && !section.locked}
+    {#if adjustable}
       <button type="button" class="adjust" aria-expanded={asking} onclick={toggleAsking}>
         Adjust with AI<Icon name="down" size={13} />
       </button>
@@ -120,6 +135,7 @@
         ask(wish);
       }}
     >
+      {#if asks}<div class="asks" id="{id}-asks">{@render asks(section)}</div>{/if}
       <div class="row">
         {#each wishes as one (one)}
           <Button small busy={!!running} onclick={() => ask(one)}>{one}</Button>
@@ -130,6 +146,7 @@
           bind:this={asker}
           class="control wish"
           aria-label="What should change"
+          aria-describedby={asks && `${id}-asks`}
           placeholder="Or say what should change"
           bind:value={wish}
         />
@@ -140,7 +157,7 @@
         {/if}
       </div>
       <p role="status" class="state">
-        {#if running}Writing…{:else if failed}That did not work. Your text has not changed.{/if}
+        {#if running}Writing…{:else if failed}{failed} Your text has not changed.{/if}
       </p>
     </form>
   {/if}
@@ -177,7 +194,7 @@
         >
       </div>
       <p role="status" class="state">
-        {#if running}Writing…{:else if failed}That did not work.{/if}
+        {#if running}Writing…{:else if failed}{failed}{/if}
       </p>
     </div>
   {/if}
@@ -242,6 +259,10 @@
   .top,
   .foot {
     gap: 2px 4px;
+  }
+  .asks {
+    color: var(--mut);
+    font-size: 14px;
   }
   .title {
     flex: 1 1 120px;

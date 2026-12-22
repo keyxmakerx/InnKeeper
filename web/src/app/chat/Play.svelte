@@ -286,7 +286,7 @@
   {:else if playing.ended && saved}
     {const { ids, talk: talked } = $derived(playing.ended)}
     <StoryNote
-      text={whyEnded(playing.ended, saved.turns.order)}
+      text={whyEnded(playing.ended, saved.turns.order, (persona) => story.nameOf({ persona }))}
       action={talked ? { label: "Keep going", onclick: talk } : undefined}
       also={ids.length > 0
         ? {

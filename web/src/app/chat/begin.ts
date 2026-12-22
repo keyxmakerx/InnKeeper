@@ -11,7 +11,7 @@ import { newSeed } from "./scene";
 /** How many are on stage when nothing says who. */
 const USUAL_STAGE = 4;
 
-const nobodySet = () => ({ model: null, length: null });
+const nobodySet = () => ({ model: null, length: null, settings: {} });
 
 /**
  * A new roleplay from a scene. Takes over a copy of what the scene says, so that

@@ -14,18 +14,18 @@ use innkeeper_server::{
     config::Config,
     db,
     error::ApiError,
-    files, logging,
+    files, library, logging,
+    mail::Mail,
     relay::Relay,
     routers,
     secret::ServerSecret,
+    uploads::Uploads,
 };
 use tokio::net::TcpListener;
-use tracing::Level;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    // Fixed at INFO: libraries can print addresses and values at lower levels.
-    tracing_subscriber::fmt().with_max_level(Level::INFO).init();
+    logging::start_on_stdout();
     logging::install_panic_hook();
 
     let result = match env::args().nth(1).as_deref() {
@@ -51,6 +51,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         .map_err(failed)?;
     let pool = state.db.clone();
     tokio::spawn(db::keep_clean(pool.clone()));
+    tokio::spawn(library::keep_clean(pool.clone()));
     let routers = routers(&config, state);
     let cleaned = pool.clone();
     tokio::spawn(async move {
@@ -95,6 +96,8 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
     Ok(AppState {
         db: db::open(&config.data_dir).await?,
         auth: Auth::new(config, &secret),
+        mail: Mail::new(config, &secret),
+        uploads: Uploads::default(),
         secret,
         relay: Relay::new()?,
         user_storage: config.user_storage,

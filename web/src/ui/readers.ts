@@ -18,5 +18,11 @@ export type SectionValue = {
   locked: boolean;
 };
 
-/** Asks the assistant for a new text. Rejects when it could not. */
+/**
+ * Why there is no new text, in a sentence for the person. An empty message
+ * means that they said no themselves, so nothing is shown.
+ */
+export class NotAdjusted extends Error {}
+
+/** Asks the assistant for a new text. Rejects when it could not, with `NotAdjusted` if the reason helps. */
 export type Adjust = (section: SectionValue, wish: string, signal: AbortSignal) => Promise<string>;

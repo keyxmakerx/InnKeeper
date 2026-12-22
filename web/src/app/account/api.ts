@@ -104,6 +104,7 @@ export async function signUp(details: {
     email: details.email,
     adult: true,
     password: passwordBody(details.password),
+    passkey: null,
     keys: details.copies.map(copyBody),
     trust_device: details.trusted,
   };

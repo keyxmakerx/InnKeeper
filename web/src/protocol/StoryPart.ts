@@ -3,4 +3,4 @@
 /**
  * Which part of a story a problem is about.
  */
-export type StoryPart = "name" | "summary" | "creator" | "tags" | "sections" | "triggers" | "links" | "openings" | "examples" | "starts" | "outcomes" | "books" | "cast" | "groups" | "narrator" | "page" | "pieces" | "kinds" | "plan" | "place" | "stamp" | "turns" | "pictures" | "adjusted" | "personas" | "readers" | "instructions" | "message" | "ledger";
+export type StoryPart = "name" | "summary" | "creator" | "tags" | "sections" | "triggers" | "links" | "openings" | "examples" | "starts" | "outcomes" | "books" | "cast" | "groups" | "narrator" | "page" | "pieces" | "kinds" | "plan" | "place" | "stamp" | "turns" | "pictures" | "adjusted" | "personas" | "readers" | "instructions" | "message" | "ledger" | "settings" | "nudges";

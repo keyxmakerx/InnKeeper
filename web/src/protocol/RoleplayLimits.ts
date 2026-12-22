@@ -25,6 +25,10 @@ readers: number,
  */
 events: number, 
 /**
+ * The user's own nudges, and the letters in one.
+ */
+nudges: number, nudge: number, 
+/**
  * Everything in one record, in bytes of JSON. A little less than the server
  * takes.
  */

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Private;
+use crate::{ConfirmPasskey, Notice, Private};
 
 /// What opens a wrapped copy of the vault key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -73,7 +73,7 @@ pub struct InviteCheck {
     pub invite: Private<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SignUp {
     #[ts(as = "String")]
@@ -82,9 +82,14 @@ pub struct SignUp {
     pub email: Private<String>,
     /// The person confirmed they are 18 or older. Must be true.
     pub adult: bool,
-    pub password: NewPassword,
-    /// Exactly one for the password and one for the recovery code, both holding
-    /// the same vault key.
+    /// A password, a passkey or both.
+    pub password: Option<NewPassword>,
+    /// The answer to the question from `passkey/join/made`.
+    pub passkey: Option<ConfirmPasskey>,
+    /// One for the recovery code, one for the password if there is one, and one
+    /// for the passkey if it can unlock. All hold the same vault key. Without a
+    /// password the passkey must be able to unlock: send this only after the
+    /// passkey has opened its copy.
     pub keys: Vec<WrappedKey>,
     /// Keep this device signed in for longer.
     pub trust_device: bool,
@@ -107,13 +112,82 @@ pub struct Account {
     pub user: Uuid,
     #[ts(as = "String")]
     pub email: Private<String>,
+    /// Without this the password cannot be reset by email.
+    pub email_confirmed: bool,
+    /// The user allows emailed resets.
+    pub email_reset: bool,
     /// The vault key that new records use.
     pub vault: Uuid,
+    /// There is a password. Without one, a passkey confirms changes.
+    pub password: bool,
+    /// Signing in with the password also takes a code.
+    pub authenticator: bool,
+    /// Those of the last 30 days that this session has not read, oldest first.
+    pub notices: Vec<Notice>,
     /// This session's own copy, if the browser has saved one.
     pub session_key: Option<SessionKey>,
 }
 
-/// Answers sign-up and sign-in.
+/// Answers sign-up and every way of signing in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+#[ts(export)]
+pub enum SignInAnswer {
+    SignedIn(SignedIn),
+    /// The password was right. Send the ticket back with a code, within five
+    /// minutes.
+    CodeNeeded {
+        #[ts(as = "String")]
+        ticket: Private<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SecondFactor {
+    #[ts(as = "String")]
+    pub ticket: Private<String>,
+    /// Six digits from the authenticator app, or a backup code.
+    #[ts(as = "String")]
+    pub code: Private<String>,
+}
+
+/// What to put into the authenticator app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AuthenticatorStart {
+    #[ts(as = "String")]
+    pub ticket: Private<String>,
+    /// For typing in by hand.
+    #[ts(as = "String")]
+    pub secret: Private<String>,
+    /// An `otpauth://` address, to show as a QR code.
+    #[ts(as = "String")]
+    pub address: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FinishAuthenticator {
+    #[ts(as = "String")]
+    pub ticket: Private<String>,
+    /// Proves that the app was set up.
+    #[ts(as = "String")]
+    pub code: Private<String>,
+}
+
+/// Shown once. Each code works once, for a lost authenticator. They do not
+/// unlock content: that takes the recovery code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AuthenticatorTurnedOn {
+    #[ts(as = "Vec<String>")]
+    pub backup_codes: Vec<Private<String>>,
+}
+
+/// The account and its wrapped keys, those in use first. After an emailed reset
+/// there can be several of one kind, because replaced ones stay for a while. Try
+/// each. Compare `account.vault` with the vault this browser knew.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SignedIn {
@@ -155,6 +229,9 @@ pub struct SaveSessionKey {
 pub struct ConfirmPassword {
     #[ts(as = "String")]
     pub proof: Private<String>,
+    /// Needed when the account uses an authenticator.
+    #[ts(as = "Option<String>")]
+    pub code: Option<Private<String>>,
 }
 
 /// Replaces the password and its wrapped key, and ends all other sessions.

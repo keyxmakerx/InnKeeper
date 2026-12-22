@@ -7,12 +7,15 @@ pub mod db;
 pub mod error;
 pub mod files;
 pub mod input;
+pub mod library;
 pub mod logging;
+pub mod mail;
 pub mod records;
 pub mod relay;
 pub mod seal;
 pub mod secret;
 pub mod security;
+pub mod uploads;
 
 use std::path::Path;
 
@@ -34,9 +37,11 @@ use crate::{
     auth::Auth,
     config::Config,
     error::ApiError,
+    mail::Mail,
     relay::Relay,
     secret::ServerSecret,
     security::{ADMIN_POLICY, Site, app_policy},
+    uploads::Uploads,
 };
 
 #[derive(Debug, Clone)]
@@ -44,9 +49,11 @@ pub struct AppState {
     pub db: SqlitePool,
     pub secret: ServerSecret,
     pub auth: Auth,
+    pub uploads: Uploads,
     pub relay: Relay,
     /// How many bytes each user may store.
     pub user_storage: u64,
+    pub mail: Mail,
 }
 
 /// The routers to serve: the app, and `/admin` if it has its own listener.
@@ -99,6 +106,7 @@ fn app_api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .nest("/auth", auth::api())
+        .nest("/library", library::api())
         .nest("/relay", relay::api())
         .merge(records::api())
         // A route and not a fallback: the page route would win over a fallback.

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
   import type { Accent } from "./theme";
   import Portrait from "./Portrait.svelte";
 
@@ -10,12 +12,17 @@
     cast?: readonly { name: string; src?: string; accent?: Accent }[];
     href?: string;
     onclick?: () => void;
+    /** Kept at the front. */
+    pinned?: boolean;
+    /** On the picture, at the top right: one `IconButton`, such as for more. */
+    corner?: Snippet;
   };
 
-  let { title, line, src, cast = [], href, onclick }: Props = $props();
+  let { title, line, src, cast = [], href, onclick, pinned = false, corner }: Props = $props();
   const shown = $derived(cast.slice(0, 4));
 </script>
 
+<div class="card">
 <svelte:element
   this={href === undefined ? "button" : "a"}
   class="window"
@@ -32,15 +39,39 @@
       {/each}
     </span>
   </span>
-  <span class="title">{title}</span>
+  <span class="title">{#if pinned}<Icon name="pin" size={17} /><span class="unseen">Pinned. </span>{/if}{title}</span>
   {#if line || cast.length}
     <span class="line">
       {[line, cast.length && `cast of ${cast.length}`].filter(Boolean).join(", ")}
     </span>
   {/if}
 </svelte:element>
+{#if corner}<div class="corner darkroom">{@render corner()}</div>{/if}
+</div>
 
 <style>
+  .card {
+    position: relative;
+    min-width: 0;
+  }
+  .corner {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    border-radius: var(--r);
+    background: #1a0a10e0;
+  }
+  .corner :global(button) {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    color: #fff;
+  }
+  .title > :global(svg) {
+    margin-right: 6px;
+    vertical-align: -2px;
+    color: var(--gold);
+  }
   .window {
     display: block;
     width: 100%;

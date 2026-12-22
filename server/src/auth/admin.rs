@@ -2,7 +2,8 @@
 //!
 //! Nothing is shared with user accounts. Admins have their own tables, their
 //! own cookie and their own request types, so neither kind of session can
-//! stand in for the other. An admin always needs an authenticator code.
+//! stand in for the other. An admin signs in with a password and an
+//! authenticator code, or with a passkey.
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use axum::{
@@ -19,13 +20,13 @@ use inn_protocol::{
     AdminSetupCode, AdminSetupStart, AdminSignIn, ErrorCode, Private,
 };
 use sha2::{Digest, Sha256};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::{
-    Auth, Side, admin_care,
+    Auth, Side, admin_care, admin_passkeys,
     caller::Caller,
-    email, limits, now,
+    conflict_if_taken, email, limits, now,
     sessions::{build_cookie, cookie, in_background},
     token, totp,
 };
@@ -49,7 +50,7 @@ const MAX_PASSWORD: usize = 1024;
 #[derive(Debug, Clone, Copy)]
 pub struct CurrentAdmin {
     pub id: Uuid,
-    session: Uuid,
+    pub(super) session: Uuid,
     confirmed_at: i64,
 }
 
@@ -65,8 +66,43 @@ impl<S: Sync> FromRequestParts<S> for CurrentAdmin {
     }
 }
 
+impl CurrentAdmin {
+    /// Opens a transaction for a change, after looking again whether the session
+    /// is still there: it may have ended while the request waited.
+    pub(crate) async fn write(
+        &self,
+        db: &SqlitePool,
+    ) -> Result<Transaction<'static, Sqlite>, ApiError> {
+        Ok(write(db, self.session).await?.0)
+    }
+}
+
+/// Returns when the session was last confirmed, too.
+async fn write(
+    db: &SqlitePool,
+    session: Uuid,
+) -> Result<(Transaction<'static, Sqlite>, i64), ApiError> {
+    let mut db = db.begin_with("BEGIN IMMEDIATE").await?;
+    let confirmed_at: Option<i64> =
+        sqlx::query_scalar("SELECT confirmed_at FROM admin_sessions WHERE id = ?")
+            .bind(session)
+            .fetch_optional(&mut *db)
+            .await?;
+    let confirmed_at = confirmed_at.ok_or(ApiError(ErrorCode::Unauthorized))?;
+    Ok((db, confirmed_at))
+}
+
+const fn recent(confirmed_at: i64, now: i64) -> Result<(), ApiError> {
+    if now - confirmed_at < CONFIRMED_FOR {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::ConfirmNeeded))
+    }
+}
+
 /// An admin who proved who they are within the last few minutes. Risky actions
-/// take this.
+/// take this, and make their change in a transaction from
+/// [`ConfirmedAdmin::write`].
 #[derive(Debug, Clone, Copy)]
 pub struct ConfirmedAdmin {
     pub id: Uuid,
@@ -78,14 +114,23 @@ impl<S: Sync> FromRequestParts<S> for ConfirmedAdmin {
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
         let admin = CurrentAdmin::from_request_parts(parts, state).await?;
-        if now() - admin.confirmed_at < CONFIRMED_FOR {
-            Ok(Self {
-                id: admin.id,
-                session: admin.session,
-            })
-        } else {
-            Err(ApiError(ErrorCode::ConfirmNeeded))
-        }
+        recent(admin.confirmed_at, now())?;
+        Ok(Self {
+            id: admin.id,
+            session: admin.session,
+        })
+    }
+}
+
+impl ConfirmedAdmin {
+    /// Like [`CurrentAdmin::write`], and the proof must still be recent.
+    pub(crate) async fn write(
+        &self,
+        db: &SqlitePool,
+    ) -> Result<Transaction<'static, Sqlite>, ApiError> {
+        let (db, confirmed_at) = write(db, self.session).await?;
+        recent(confirmed_at, now())?;
+        Ok(db)
     }
 }
 
@@ -100,6 +145,7 @@ pub fn api() -> Router<AppState> {
         .route("/notices/read", post(notices_read))
         .route("/sign-out", post(sign_out))
         .merge(admin_care::api())
+        .merge(admin_passkeys::api())
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
@@ -160,12 +206,7 @@ pub(super) async fn notify(
         "INSERT INTO admin_notices (admin_id, kind, created_at)
          SELECT id, ?, ? FROM admins WHERE id <> ?",
     )
-    .bind(match kind {
-        AdminNoticeKind::SetupLinkMade => "setup_link_made",
-        AdminNoticeKind::AdminAdded => "admin_added",
-        AdminNoticeKind::WrongCodes => "wrong_codes",
-        AdminNoticeKind::AdminRemoved => "admin_removed",
-    })
+    .bind(name(kind))
     .bind(now())
     .bind(except)
     .execute(db)
@@ -173,21 +214,41 @@ pub(super) async fn notify(
     Ok(())
 }
 
+const fn name(kind: AdminNoticeKind) -> &'static str {
+    match kind {
+        AdminNoticeKind::SetupLinkMade => "setup_link_made",
+        AdminNoticeKind::AdminAdded => "admin_added",
+        AdminNoticeKind::WrongCodes => "wrong_codes",
+        AdminNoticeKind::AdminRemoved => "admin_removed",
+        AdminNoticeKind::PasskeyAdded => "passkey_added",
+    }
+}
+
+/// Leaves a notice for one admin, in place of the last one of its kind.
+pub(super) async fn tell(
+    db: &mut SqliteConnection,
+    admin: Uuid,
+    kind: AdminNoticeKind,
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM admin_notices WHERE admin_id = ? AND kind = ?")
+        .bind(admin)
+        .bind(name(kind))
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("INSERT INTO admin_notices (admin_id, kind, created_at) VALUES (?, ?, ?)")
+        .bind(admin)
+        .bind(name(kind))
+        .bind(now())
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Tells an admin that someone has their password but not their code. One such
 /// notice is enough, so a new one takes the place of the last.
 async fn wrong_codes(db: &SqlitePool, admin: Uuid) -> Result<(), ApiError> {
     let mut db = db.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("DELETE FROM admin_notices WHERE admin_id = ? AND kind = 'wrong_codes'")
-        .bind(admin)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(
-        "INSERT INTO admin_notices (admin_id, kind, created_at) VALUES (?, 'wrong_codes', ?)",
-    )
-    .bind(admin)
-    .bind(now())
-    .execute(&mut *db)
-    .await?;
+    tell(&mut db, admin, AdminNoticeKind::WrongCodes).await?;
     db.commit().await?;
     Ok(())
 }
@@ -221,6 +282,7 @@ async fn account(db: &SqlitePool, admin: Uuid) -> Result<AdminAccount, ApiError>
             kind: match kind.as_str() {
                 "admin_added" => AdminNoticeKind::AdminAdded,
                 "wrong_codes" => AdminNoticeKind::WrongCodes,
+                "passkey_added" => AdminNoticeKind::PasskeyAdded,
                 "admin_removed" => AdminNoticeKind::AdminRemoved,
                 _ => AdminNoticeKind::SetupLinkMade,
             },
@@ -313,10 +375,7 @@ async fn setup_finish(
     .bind(step)
     .execute(&mut *db)
     .await
-    .map_err(|error| match error.as_database_error() {
-        Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
-        _ => error.into(),
-    })?;
+    .map_err(conflict_if_taken)?;
     notify(&mut db, AdminNoticeKind::AdminAdded, id).await?;
     let token = start(&mut db, id).await?;
     db.commit().await?;
@@ -332,28 +391,65 @@ async fn sign_in(
     let email = email::parse(input.email.expose())?;
     match check(&state, &caller, &email, input.password, input.totp).await? {
         Checked::Right(admin, verifier) => {
-            let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
-            // The password may have changed since it was checked, which ended
-            // all sessions there were.
-            let still: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM admins WHERE id = ? AND verifier = ?)",
-            )
-            .bind(admin)
-            .bind(verifier)
-            .fetch_one(&mut *db)
-            .await?;
-            if !still {
-                return Err(ApiError(ErrorCode::Unauthorized));
-            }
-            // A browser that signs in again leaves no old session behind.
-            end(&mut db, &state.auth, &caller.headers).await?;
-            let token = start(&mut db, admin).await?;
-            db.commit().await?;
-            tracing::info!("admin signed in");
-            signed_in(&state, &email, admin, &token).await
+            let proof = Proof::Password(verifier);
+            open_session(&state, &caller, &email, admin, proof).await
         }
         Checked::Wrong => Err(ApiError(ErrorCode::Unauthorized)),
         Checked::TooSoon(answer) => Ok(answer),
+    }
+}
+
+/// How an admin has just proved who they are.
+pub(super) enum Proof {
+    /// The verifier that the password was compared with.
+    Password(Vec<u8>),
+    /// The passkey's id.
+    Passkey(Uuid),
+}
+
+pub(super) async fn open_session(
+    state: &AppState,
+    caller: &Caller,
+    email: &str,
+    admin: Uuid,
+    proof: Proof,
+) -> Result<Response, ApiError> {
+    let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    // The password may have changed or the passkey gone since it was checked,
+    // which ended all other sessions there were.
+    let holds = match proof {
+        Proof::Password(verifier) => {
+            let sql = "SELECT EXISTS (SELECT 1 FROM admins WHERE id = ? AND verifier = ?)";
+            sqlx::query_scalar(sql).bind(admin).bind(verifier)
+        }
+        Proof::Passkey(id) => {
+            let sql = "SELECT EXISTS (SELECT 1 FROM admin_passkeys WHERE admin_id = ? AND id = ?)";
+            sqlx::query_scalar(sql).bind(admin).bind(id)
+        }
+    };
+    if !holds.fetch_one(&mut *db).await? {
+        return Err(ApiError(ErrorCode::Unauthorized));
+    }
+    // A browser that signs in again leaves no old session behind.
+    end(&mut db, &state.auth, &caller.headers).await?;
+    let token = start(&mut db, admin).await?;
+    db.commit().await?;
+    tracing::info!("admin signed in");
+    signed_in(state, email, admin, &token).await
+}
+
+/// Fails if the session has ended since.
+pub(super) async fn confirm_session(db: &SqlitePool, session: Uuid) -> Result<(), ApiError> {
+    let confirmed = sqlx::query("UPDATE admin_sessions SET confirmed_at = ? WHERE id = ?")
+        .bind(now())
+        .bind(session)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if confirmed == 1 {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::Unauthorized))
     }
 }
 
@@ -366,11 +462,7 @@ async fn confirm(
     let email = email_of(&state.db, admin.id).await?;
     match check(&state, &caller, &email, input.password, input.totp).await? {
         Checked::Right(id, _) if id == admin.id => {
-            sqlx::query("UPDATE admin_sessions SET confirmed_at = ? WHERE id = ?")
-                .bind(now())
-                .bind(admin.session)
-                .execute(&state.db)
-                .await?;
+            confirm_session(&state.db, admin.session).await?;
             Ok(StatusCode::NO_CONTENT.into_response())
         }
         // Not 401, which would tell the browser that the session has ended.
@@ -397,7 +489,7 @@ async fn sign_out(State(state): State<AppState>, headers: HeaderMap) -> Result<R
         .into_response())
 }
 
-async fn email_of(db: &SqlitePool, admin: Uuid) -> Result<String, ApiError> {
+pub(crate) async fn email_of(db: &SqlitePool, admin: Uuid) -> Result<String, ApiError> {
     sqlx::query_scalar("SELECT email FROM admins WHERE id = ?")
         .bind(admin)
         .fetch_optional(db)

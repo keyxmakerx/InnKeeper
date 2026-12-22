@@ -21,8 +21,13 @@ export function inOrder(cast: readonly RoleplayMember[], ids: readonly string[])
 }
 
 /** Why they stopped, in plain words. */
-export function whyEnded({ why, talk, ids }: Ended, order: TurnOrder): string {
+export function whyEnded(
+  { why, talk, ids }: Ended,
+  order: TurnOrder,
+  nameOf: (id: string) => string,
+): string {
   const count = ids.length;
+  if (typeof why === "object") return `They are waiting for ${nameOf(why.stands_by)}.`;
   switch (why) {
     case "stopped":
       return "You stopped them.";

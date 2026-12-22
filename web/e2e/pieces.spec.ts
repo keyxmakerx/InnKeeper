@@ -116,6 +116,70 @@ test("a failed adjustment says so and changes nothing", async ({ page }) => {
   await page.keyboard.type("fail");
   await page.keyboard.press("Enter");
   await expect(section.getByText("That did not work. Your text has not changed.")).toBeVisible();
+
+  const wish = section.getByRole("textbox", { name: "What should change" });
+  await wish.fill("refuse");
+  await wish.press("Enter");
+  await expect(section.getByText("Lantern 12B declined to write this. Your text has not changed.")).toBeVisible();
+  await wish.fill("say no");
+  await wish.press("Enter");
+  await expect(section.getByText("Your text has not changed.")).toHaveCount(0);
+  await expect(section.getByRole("button", { name: "Adjust", exact: true })).toBeVisible();
+});
+
+test("a new text written for one reader is not kept for another", async ({ page }) => {
+  await open(page, "/#library");
+  const section = page.getByRole("region", { name: "Appearance" });
+  const text = section.getByRole("textbox", { name: "Appearance, text" });
+  const reader = section.getByRole("combobox", { name: "Read by" });
+  const keep = section.getByRole("button", { name: "Keep" });
+  await reader.selectOption("narrator");
+  const before = await text.inputValue();
+  const adjust = section.getByRole("button", { name: "Adjust with AI" });
+  await adjust.click();
+  await section.getByRole("button", { name: "Darker" }).click();
+  await expect(keep).toBeVisible();
+  // Writing on does not take it away, a new reader does.
+  await text.fill(`${before} More.`);
+  await expect(keep).toBeVisible();
+  await reader.selectOption("everyone");
+  await expect(keep).toHaveCount(0);
+
+  // One that is still being written, and a change that comes from Undo.
+  await adjust.click();
+  const wish = section.getByRole("textbox", { name: "What should change" });
+  await wish.fill("late");
+  await wish.press("Enter");
+  await expect(section.getByRole("button", { name: "Stop" })).toBeVisible();
+  await section.getByRole("button", { name: /^Undo/ }).click();
+  await expect(reader).toHaveValue("narrator");
+  await expect(section.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await expect(keep).toHaveCount(0);
+  await expect(text).toHaveValue(`${before} More.`);
+});
+
+test("which AI will read a section is said before it is asked", async ({ page }) => {
+  await open(page, "/#library");
+  const section = page.getByRole("region", { name: "Appearance" });
+  await section.getByRole("button", { name: "Adjust with AI" }).click();
+  await expect(section.getByRole("textbox", { name: "What should change" })).toHaveAccessibleDescription(/^Goes to Lantern 12B/);
+  await expectAccessible(page);
+});
+
+test("a note for no AI cannot be adjusted by one", async ({ page }) => {
+  await open(page, "/#library");
+  const section = page.getByRole("region", { name: "Appearance" });
+  const adjust = section.getByRole("button", { name: "Adjust with AI" });
+  await adjust.click();
+  await section.getByRole("button", { name: "Darker" }).click();
+  await expect(section.getByRole("button", { name: "Keep" })).toBeVisible();
+  const reader = section.getByRole("combobox", { name: "Read by" });
+  const before = await reader.inputValue();
+  await reader.selectOption("nobody");
+  await expect(adjust).toHaveCount(0);
+  await expect(section.getByRole("button", { name: "Keep" })).toHaveCount(0);
+  await reader.selectOption(before);
+  await expect(adjust).toHaveAttribute("aria-expanded", "false");
 });
 
 test("importance is chosen with the arrow keys", async ({ page }) => {
