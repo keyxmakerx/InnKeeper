@@ -234,6 +234,8 @@ test("three people play one story, one leaves with a copy, and the host ends it"
   await button(host, "End it").click();
   await expect(button(host, "Make a link")).toBeVisible({ timeout: 15_000 });
   await una.getByRole("link", { name: "Keep a copy" }).click({ timeout: 20_000 });
+  // The screen before says it too.
+  await expect(button(una, "Keep a copy")).toBeVisible();
   await expect(main(una)).toContainText("Robin has ended this story.");
   await picture(una, "ended-phone");
   await expectAccessible(una);
