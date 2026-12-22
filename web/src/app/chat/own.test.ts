@@ -134,17 +134,74 @@ test("two who turn out to be the same are one from then on", async () => {
   expect(story.nameOf(who.Pim)).toBe("Marta Quill");
 });
 
-test("a version that does not open keeps the original from every AI", async () => {
-  const { story, store, data, who } = await playInn();
-  await story.changeHere(who.Marta.character, (now) => ({ ...now, name: "Marta the Bold" }));
+/** Puts a version of the story there as one that does not open on this device. */
+function shut({ story, store }: Awaited<ReturnType<typeof playInn>>, last?: Partial<OwnPiece>) {
   const item = store.items.get(story.own[0]!.id)!;
   if (item.state !== "open") throw new Error("not open");
   const { content, ...rest } = item;
-  store.items.set(item.id, { ...rest, state: "damaged", last: content });
-  const again = new Story(data, story.id);
+  const known = last && { last: { ...(content as OwnPiece), ...last } };
+  store.items.set(item.id, { ...rest, state: "damaged", ...known });
+}
+
+test.each([
+  ["that held", {}],
+  ["that waited for a yes, which may have come since", { state: "waits" as const }],
+])("a version %s and does not open keeps the original from every AI", async (_, last) => {
+  const inn = await playInn();
+  const { character: id } = inn.who.Marta;
+  await inn.story.changeHere(id, (now) => ({ ...now, name: "Marta the Bold" }));
+  shut(inn, last);
+  const again = new Story(inn.data, inn.story.id);
   await again.open();
   expect(again.damaged).toEqual(["Marta the Bold"]);
-  expect(again.pieces.has(who.Marta.character)).toBe(false);
+  expect(again.unsure).toBe(false);
+  expect(again.pieces.has(id)).toBe(false);
+});
+
+test("no AI is asked while nobody knows what a version changes, until the person says so", async () => {
+  const inn = await playInn(["Come in.\n[Next: Sam]"]);
+  const { story, playing, store, data, who } = inn;
+  await story.changeHere(who.Marta.character, (now) => ({ ...now, name: "Marta the Bold" }));
+  const { id } = story.own[0]!;
+  const item = store.items.get(id)!;
+  shut(inn);
+  store.tell([item]);
+  await vi.waitFor(() => expect(story.unsure).toBe(true));
+  playing.draft = "Good evening.";
+  await playing.send(undefined);
+  await vi.waitFor(() => expect(playing.failure?.problem).toBe("unsure"));
+  await playing.ledger.read();
+  await playing.memory.remember();
+  expect([...inn.asked, ...inn.read, ...inn.remembering, ...inn.questions]).toEqual([]);
+  await expect(gather(data, "story", story.id)).rejects.toThrow();
+  expect(await storiesIn(data)).toEqual([]);
+
+  story.goOnWithout();
+  playing.retry();
+  await vi.waitFor(() => expect(inn.asked.length).toBeGreaterThan(0));
+});
+
+test("a reply that is written again hears no name from later, in no part of the request", async () => {
+  const inn = await playInn(["She tears her apron.", "She tears it."]);
+  const { story, playing, who } = inn;
+  playing.draft = "Careful, the nail!";
+  await playing.send(undefined);
+  await vi.waitFor(() => expect(playing.ended).toBeTruthy());
+  const { character: id } = who.Marta;
+  const now = { piece: { ...story.pieces.get(id)!, picture: null, name: "Nobody's Heir", drafted_from_private: true } };
+  const last = story.branch.at(-1)!;
+  const before = story.moment(last.after)!;
+  const line = { whose: id, line: "doing" as const, now: "sewing", secret: false, by_hand: true };
+  await story.trySave([], (saved) => ({ ...saved, ledger: { ...saved.ledger, starts: [line] } }) as typeof saved);
+  await story.writeOwn([version(story, now, id, "character")]);
+  const reader = who.Osric;
+  expect(playing.ledger.tell(reader, 900).join()).toContain("Nobody's Heir");
+  const then = playing.ledger.tell(reader, 900, story.moment(before.branch.at(-1)!.id)!).join();
+  expect(then).not.toContain("Nobody's Heir");
+  const count = inn.asked.length;
+  await playing.rewrite(last);
+  await vi.waitFor(() => expect(inn.asked.length).toBeGreaterThan(count));
+  expect(inn.asked[count]).not.toContain("Nobody's Heir");
 });
 
 test("a short form is kept beside a text and changes nothing on screen", async () => {

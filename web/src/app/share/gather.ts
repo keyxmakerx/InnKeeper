@@ -86,7 +86,7 @@ export async function gather(data: Data, what: Shareable, id: string): Promise<G
   const story = await read(id, (saved) => openRoleplay(JSON.stringify(saved)));
   if (!story) throw new Incomplete();
   const sources = await sourcesOf(data, story);
-  if (sources.damaged.length > 0) throw new Incomplete();
+  if (sources.damaged.length + sources.unknown.length > 0) throw new Incomplete();
   const messages = branch(
     (await data.list("message", story.id)).flatMap((one) =>
       one.state === "open" ? [openMessage(JSON.stringify(one.content))] : [],

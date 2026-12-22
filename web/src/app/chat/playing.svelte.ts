@@ -837,6 +837,7 @@ export class Playing {
   private moment(newest: string | null, present?: Present): Moment {
     const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
+    if (this.story.unsure) throw new Unwritten("unsure");
     return moment;
   }
 
@@ -856,14 +857,15 @@ export class Playing {
     const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };
     const turn = { speaker, aim, room };
     const window = promptWindow(scene, turn);
-    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment.branch);
+    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment);
     this.memory.fill(scene, speaker, window, moment);
     return { scene, turn, params };
   }
 
   /** What would be sent if `speaker` wrote the next reply. Sends nothing. */
   preview(speaker: Audience): Preview | "no_model" {
-    const moment = this.moment(this.newest);
+    const moment = this.story.moment(this.newest);
+    if (!moment) throw new Unwritten("prompt");
     const { models, fallback } = this.options;
     const found = modelFor(moment.roleplay, speaker, models(), fallback());
     if (!found) return "no_model";
@@ -1085,4 +1087,5 @@ const UNWRITTEN = {
   empty: "No words came back. Try again, or use another model.",
   prompt: "This turn could not be put together. A character here may be too long for the model.",
   persona: "The persona you play here was deleted.",
+  unsure: "Something that you changed in this story does not open. Look at the note about it first.",
 };

@@ -35,7 +35,7 @@ import type { Stamp } from "../../protocol/Stamp";
 import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { mayRead } from "./models";
-import type { Moment } from "./scene";
+import { calledIn, type Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
 import { peopleOf, type Sources, sourcesOf, storyHere } from "./sources";
@@ -104,6 +104,11 @@ export class Story {
   holding = $state.raw<readonly Holding[]>([]);
   /** Names of pieces and books that do not open any more. No AI is told of them. */
   damaged = $state.raw<readonly string[]>([]);
+  /** Records of the story's own that do not open, without knowing what they change. */
+  private unknown = $state.raw<readonly string[]>([]);
+  private passed = $state.raw<ReadonlySet<string>>(new Set());
+  /** No AI is asked anything until the person has said to go on, see `goOnWithout`. */
+  readonly unsure = $derived.by(() => this.unknown.some((id) => !this.passed.has(id)));
   /** Why the last change could not be saved. */
   unsaved = $state<string>();
 
@@ -188,6 +193,13 @@ export class Story {
     if (this.isClosed()) return;
     this.sources = sources;
     this.damaged = sources.damaged;
+    this.unknown = sources.unknown;
+  }
+
+  /** The person has seen that something of this story does not open, and that the
+   * original may stand in for it. It holds until the story is opened again. */
+  goOnWithout(): void {
+    this.passed = new Set(this.unknown);
   }
 
   /** The messages as if whoever is the same had always been one. Only to read. */
@@ -222,6 +234,7 @@ export class Story {
     this.roleplay = undefined;
     this.same = this.holding = [];
     this.damaged = [];
+    this.unknown = [];
     this.unsaved = undefined;
   }
 
@@ -730,8 +743,7 @@ export class Story {
   nameOf(speaker: Speaker): string {
     if (speaker === "narrator") return "The narrator";
     if (speaker === "outside") return "The AI";
-    const piece = this.pieces.get(speakerId(speaker));
-    return piece?.voice?.called || piece?.name || "Someone";
+    return calledIn(this.pieces, speakerId(speaker)) ?? "Someone";
   }
 
   find(id: string): SavedMessage | undefined {
@@ -809,7 +821,7 @@ export const reworded = (now: SavedMessage, text: string): SavedMessage => ({
   mark: null,
 });
 
-const NOTHING: Sources = { characters: [], books: [], own: [], damaged: [], named: new Set() };
+const NOTHING: Sources = { characters: [], books: [], own: [], damaged: [], unknown: [], named: new Set() };
 
 /** A message that does not open any more shows what it last said. It counts as
  * hidden, so no AI is sent it until the user saves it again. */

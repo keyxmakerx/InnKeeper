@@ -76,6 +76,23 @@ test("without a connection nothing is deleted, and a second try makes no second 
   expect("piece" in now && pictures.has(now.piece.picture!)).toBe(true);
 });
 
+test("a second try keeps the original as it is by then", async () => {
+  const { store, data, id, online, pictures } = await inn();
+  online.is = false;
+  await expect(removeOriginal(data, id)).rejects.toThrow("offline");
+  const item = store.items.get(id)!;
+  if (item.state !== "open") throw new Error("not open");
+  store.items.set(id, { ...item, content: { ...(item.content as object), name: "Marta the Bold" } });
+  online.is = true;
+  await removeOriginal(data, id);
+  const versions = versionsIn(store.items);
+  expect(versions).toHaveLength(1);
+  const { now } = (versions[0] as unknown as { content: OwnPiece }).content;
+  if (!("piece" in now)) throw new Error("not a piece");
+  expect(now.piece.name).toBe("Marta the Bold");
+  expect(pictures.has(now.piece.picture!)).toBe(true);
+});
+
 test("a lorebook goes with its lore, and the story still has all of it", async () => {
   const { story, store, data } = await inn();
   const before = story.books.flatMap(({ pieces }) => pieces.map(({ name }) => name)).sort();

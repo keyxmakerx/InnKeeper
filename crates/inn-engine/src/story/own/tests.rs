@@ -304,6 +304,32 @@ fn rings_from_two_devices_do_no_harm() {
 }
 
 #[test]
+fn whoever_is_the_same_as_somebody_young_leaves_as_young() {
+    for (marta, osric) in [(15, 30), (30, 15)] {
+        let mut story = story();
+        story.giving = true;
+        story.characters[1].age = Some(marta);
+        story.characters[2].age = Some(osric);
+        story.own = vec![same(20, MARTA, OSRIC, OwnKind::Character, None)];
+        let here = pieces_here(&story);
+        let osric = here.characters.iter().find(|one| one.id == id(OSRIC));
+        assert_eq!(osric.unwrap().age, Some(15));
+    }
+    // The age that somebody had here before counts too.
+    let mut story = story();
+    story.giving = true;
+    story.characters[2].age = Some(30);
+    let mut young = piece(MARTA, "Marta");
+    young.age = Some(15);
+    let mut later = same(21, MARTA, OSRIC, OwnKind::Character, Some(102));
+    later.turn = 2;
+    story.own = vec![own(20, young, OwnKind::Character, None), later];
+    let here = pieces_here(&story);
+    let osric = here.characters.iter().find(|one| one.id == id(OSRIC));
+    assert_eq!(osric.unwrap().age, Some(15));
+}
+
+#[test]
 fn a_young_original_counts_when_something_leaves_the_story() {
     let mut story = story();
     let aged = |age| {
@@ -484,13 +510,23 @@ fn a_story_keeps_what_is_deleted() {
     assert_eq!(quay.name.expose(), "Burnt quay");
     assert_eq!(quay.picture, Some(id(60)));
 
-    let again = before(vec![ai, version.clone()]);
-    assert!(
-        keep_originals(&again, vec![leaving()], 6)
-            .unwrap()
-            .save
-            .is_empty()
-    );
+    let again = before(vec![ai.clone(), version.clone()]);
+    let twice = |leaving| keep_originals(&again, vec![leaving], 6).unwrap();
+    assert!(twice(leaving()).save.is_empty());
+
+    // The original has changed since that first try, which could not delete it.
+    let mut newer = leaving();
+    newer.piece.name = "New quay".to_owned().into();
+    newer.id = id(41);
+    let anew = twice(newer.clone());
+    assert_eq!((anew.save.len(), anew.save[0].id), (1, id(41)));
+    assert_eq!(anew.remove, [version.id]);
+
+    // What the person has changed in the copy is theirs.
+    let mut theirs = version.clone();
+    theirs.now = OwnContent::Piece(Box::new(piece(QUAY, "My quay")));
+    let mine = keep_originals(&before(vec![ai, theirs]), vec![newer], 6).unwrap();
+    assert!(mine.save.is_empty() && mine.remove.is_empty());
 }
 
 #[test]

@@ -1002,12 +1002,17 @@ original and every other story as they were.
   the browser everybody goes through `storyHere` in `web/src/app/chat/sources.ts`.
   Nobody else reads these records or takes the originals of a story directly.
 - **A version that does not open** takes its piece out of the story, with a notice.
-  The original does not stand in, because what changed may be a secret.
+  The original does not stand in, because what changed may be a secret. If this
+  device never knew which piece it is about, no AI is asked in that story until
+  the person has said to go on without it. It is never shared or published so.
+- **A reply that is written again** and what is told beside it (the Ledger, the
+  memory) take every name and piece from that moment, not from the newest one.
 - **What an AI did** stays in a list, with what stood there before. Each version is
   `holds`, `waits` (a suggestion without an answer) or `undone`, and only the first
   counts. A person's change stands above an AI's as a version of its own.
 - **Leaving the story:** what is shared or published is the version of the story.
-  If the original gives a younger age, that one counts. Short forms stay.
+  The youngest age below 18 counts, of the originals and versions of everybody who
+  is the same here. Short forms stay.
 - **Deleting an original** gives every story that uses it a copy first, with its
   picture (`web/src/app/characters/removing.ts`). It needs a connection.
 - **Limits** are in `OWN_LIMITS`. An AI's oldest version goes first, never what a

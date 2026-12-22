@@ -95,7 +95,8 @@ async function keepIn(data: Store, story: SavedRoleplay, going: Going[]): Promis
   // Those of an earlier try, whose picture may be missing.
   const ids = new Set(used.map(({ piece }) => piece.id));
   const isKept = (one: OwnPiece) => one.from === null && one.turn === 0 && one.own_picture;
-  return [...save, ...own.filter((one) => ids.has(one.piece) && isKept(one))];
+  const stay = own.filter((one) => ids.has(one.piece) && isKept(one) && !remove.includes(one.id));
+  return [...save, ...stay];
 }
 
 async function keepPicture(data: Store, { id, now, piece }: OwnPiece, going: Going[]) {

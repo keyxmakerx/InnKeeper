@@ -292,6 +292,11 @@
     where = undefined;
     void playing.send(aside ? readerOf(picked ?? usual) : undefined);
   }
+  function goOnWithout() {
+    story.goOnWithout();
+    if (playing.failure?.problem === "unsure") playing.retry();
+  }
+
   function talk() {
     where = undefined;
     playing.talk();
@@ -448,6 +453,15 @@
   {#if story.damaged.length > 0}
     <Notice look="warning" title="Something does not open any more">
       {story.damaged.join(", ")}. No AI is told about it.
+    </Notice>
+  {/if}
+  {#if story.unsure}
+    <Notice look="warning" title="A change of yours does not open">
+      <p>
+        Something is different in this story, and this device cannot read what. An AI could be told
+        what you have hidden here, so none is asked for now. Another device may still open it.
+      </p>
+      <Button small onclick={goOnWithout}>Go on without the change</Button>
     </Notice>
   {/if}
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}

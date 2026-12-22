@@ -23,6 +23,10 @@ export interface Sources {
   own: OwnPiece[];
   /** Names of what does not open any more. No AI is told of it. */
   damaged: string[];
+  /** Records of the story's own that do not open, and nobody here knows which piece
+   * they are about. The original may show what the person has hidden here, so no AI
+   * may be asked before they have said to go on. */
+  unknown: string[];
   /** The ids of everything that was looked for, whether it is here yet or not. */
   named: ReadonlySet<string>;
 }
@@ -85,7 +89,7 @@ export async function sourcesOf(
   saved: SavedRoleplay,
 ): Promise<Sources> {
   const damaged: string[] = [];
-  const { own, broken } = versionsIn(await data.list<OwnPiece>("own", saved.id), damaged);
+  const { own, broken, unknown } = versionsIn(await data.list<OwnPiece>("own", saved.id), damaged);
   const others = own.flatMap(({ now }) => ("same_as" in now ? [now.same_as] : []));
   const people = new Set([...peopleOf(saved), ...others]);
   const read = async <T extends { name: string }>(id: string) => {
@@ -108,25 +112,26 @@ export async function sourcesOf(
     }),
   );
   const named = new Set([...people, ...shelf]);
-  return { characters, books: books.flat(), own, damaged, named };
+  return { characters, books: books.flat(), own, damaged, unknown, named };
 }
 
 /**
  * The same for a story that is not open, on the branch on screen. Undefined if it
- * has nothing of its own, which takes only one look.
+ * has nothing of its own, which takes only one look. See `Sources` for `unknown`.
  */
 export async function changedHere(
   data: Pick<Data, "get" | "list">,
   saved: SavedRoleplay,
   giving = false,
-): Promise<Here | undefined> {
+): Promise<(Here & Pick<Sources, "unknown">) | undefined> {
   if ((await data.list("own", saved.id)).length === 0) return undefined;
   const items = await data.list<SavedMessage>("message", saved.id);
   const messages = items.flatMap((one) =>
     one.state === "open" ? [openMessage(JSON.stringify(one.content))] : [],
   );
   const { messages: branch } = new Tree(messages).branch(saved.newest);
-  return storyHere(saved, branch, await sourcesOf(data, saved), giving);
+  const sources = await sourcesOf(data, saved);
+  return { ...storyHere(saved, branch, sources, giving), unknown: sources.unknown };
 }
 
 /** What a record holds. If it was altered or does not open, its name goes into
@@ -140,14 +145,18 @@ function opened<T extends { name: string }>(item: Item<T>, damaged: string[]): T
 /** The versions that open, and the pieces of those that do not. */
 function versionsIn(items: Item<OwnPiece>[], damaged: string[]) {
   const broken = new Set<string>();
+  const unknown: string[] = [];
   const own = items.flatMap((item) => {
     if (item.state === "open") return [openOwn(item.content)];
+    const { last } = item;
+    if (!last) unknown.push(item.id);
     // A short form only stands in for a text, which is there.
-    const isBare = item.last && ("short" in item.last.now || item.last.state !== "holds");
-    if (isBare) return [];
-    if (item.last) broken.add(item.last.piece);
-    damaged.push((item.last && pieceIn(item.last)?.name) ?? "A change that was made in this story");
+    else if (!("short" in last.now)) {
+      // One that waited may have been accepted on another device since.
+      broken.add(last.piece);
+      damaged.push(pieceIn(last)?.name ?? "A change that was made in this story");
+    }
     return [];
   });
-  return { own: own.filter(({ piece }) => !broken.has(piece)), broken };
+  return { own: own.filter(({ piece }) => !broken.has(piece)), broken, unknown };
 }

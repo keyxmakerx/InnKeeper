@@ -319,7 +319,7 @@ export async function storiesIn(data: Pick<Data, "get" | "list">): Promise<OwnSt
     items.map(async (item): Promise<OwnStory[]> => {
       if (item.state !== "open") return [];
       try {
-        return [await storyIn(data, openRoleplay(JSON.stringify(item.content)))];
+        return [(await storyIn(data, openRoleplay(JSON.stringify(item.content)))) ?? []].flat();
       } catch (error) {
         if (error instanceof SavedError || error instanceof EngineError) return [];
         throw error;
@@ -332,12 +332,15 @@ export async function storiesIn(data: Pick<Data, "get" | "list">): Promise<OwnSt
 async function storyIn(
   data: Pick<Data, "get" | "list">,
   content: SavedRoleplay,
-): Promise<OwnStory> {
+): Promise<OwnStory | undefined> {
   const here = await changedHere(data, content, true);
   if (!here) return { content };
-  // A book that is only in this story, or that was deleted, has no name.
+  // The original could show what the person has hidden in the story.
+  if (here.unknown.length > 0) return undefined;
+  // A book that is only in this story, or that was deleted, has no name. What the
+  // person calls their story is not for others to see.
   const books = here.books.map(({ book, pieces }) => ({
-    book: { ...book, name: book.name || content.name },
+    book: { ...book, name: book.name || "Lore" },
     pieces,
   }));
   return {

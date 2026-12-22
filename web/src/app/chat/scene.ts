@@ -28,6 +28,18 @@ export const peopleIn = ({ pieces }: Pick<Moment, "pieces">): Piece[] => [
   ...new Set(pieces.values()),
 ];
 
+/** Who is there, whoever the user plays last. */
+export const hereIn = ({ cast, playing }: SavedRoleplay): string[] => [
+  ...cast.flatMap(({ place, piece }) => (place === "stage" && piece !== playing ? [piece] : [])),
+  playing,
+];
+
+/** What somebody is called, if they are here. */
+export function calledIn(pieces: Moment["pieces"], id: string): string | undefined {
+  const piece = pieces.get(id);
+  return piece?.voice?.called || piece?.name || undefined;
+}
+
 /** A new one for every turn, also when a reply is written again. */
 export const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 

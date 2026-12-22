@@ -101,6 +101,10 @@ export class Painting {
       const message = story.find(id);
       const moment = message && story.moment(id, message.present);
       if (!writer || !moment || !this.allowed(writer)) return;
+      if (story.unsure) {
+        this.problem = "Something that you changed in this story does not open. Look at the note in the story first.";
+        return;
+      }
       const { instructions, question } = pictureOfTheMoment(storyOf(moment, 0), false);
       const chat = {
         messages: [

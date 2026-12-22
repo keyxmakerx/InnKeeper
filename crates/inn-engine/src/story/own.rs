@@ -212,7 +212,7 @@ impl<'a> Ranked<'a> {
     }
 
     /// The piece as it is here. None if it is nowhere, or is another one.
-    fn piece(&self, id: Uuid, original: Option<&Piece>, giving: bool) -> Option<Piece> {
+    fn piece(&self, id: Uuid, original: Option<&Piece>) -> Option<Piece> {
         let versions = self.of(id);
         let mut piece = match versions.first() {
             None => return original.cloned(),
@@ -223,16 +223,22 @@ impl<'a> Ranked<'a> {
             Some(version) => version.picture,
             None => original.and_then(|original| original.picture),
         };
-        if giving {
-            // Of an original that was deleted, the copy from the beginning is left.
-            let first = versions.last().filter(|version| version.from.is_none());
-            let first = original.or_else(|| first.and_then(|version| version.piece_now()));
-            let young = first.and_then(|first| first.age).filter(|age| *age < 18);
-            if let Some(age) = young {
-                piece.age = Some(piece.age.map_or(age, |now| now.min(age)));
-            }
-        }
         Some(piece)
+    }
+
+    /// The youngest that somebody is below 18, as the original or here.
+    fn youth(&self, id: Uuid, original: Option<&Piece>) -> Option<u32> {
+        let versions = self.of(id);
+        // Of an original that was deleted, the copy from the beginning is left.
+        let first = versions.last().filter(|version| version.from.is_none());
+        let first = original.or_else(|| first.and_then(|version| version.piece_now()));
+        // Whoever is another one now had an age of their own before.
+        let last = versions.iter().find_map(|version| version.piece_now());
+        let ages = [first, last]
+            .into_iter()
+            .flatten()
+            .filter_map(|one| one.age);
+        ages.filter(|age| *age < 18).min()
     }
 }
 
@@ -245,7 +251,16 @@ pub fn pieces_here(story: &WithOwn) -> PiecesHere {
     let mut roleplay = joined(&story.roleplay, &is);
     let mut holding = Vec::new();
     let mut here = |id: Uuid, original: Option<&Piece>| {
-        let mut piece = ranked.piece(id, original, story.giving)?;
+        let mut piece = ranked.piece(id, original)?;
+        if story.giving {
+            let original_of = |id: Uuid| story.characters.iter().find(|one| one.id == id);
+            let others = same.iter().filter(|(_, is)| **is == id);
+            let others = others.filter_map(|(one, _)| ranked.youth(*one, original_of(*one)));
+            let young = others.chain(ranked.youth(id, original)).min();
+            if let Some(age) = young {
+                piece.age = Some(piece.age.map_or(age, |now| now.min(age)));
+            }
+        }
         if let Some(version) = ranked.holding(id) {
             holding.push(Holding {
                 piece: id,
@@ -932,16 +947,27 @@ pub fn keep_originals(
     let is_kept = |own: &OwnPiece| {
         own.from.is_none() && own.own_picture && own.by == OwnBy::Person && own.turn == 0
     };
-    let kept = before.own.iter().filter(|own| is_kept(own));
-    let kept: HashSet<Uuid> = kept.map(|own| own.piece).collect();
-    let left = leaving
-        .into_iter()
-        .filter(|one| !kept.contains(&one.piece.id));
-    let versions = left.map(|leaving| {
+    let mut before = before.clone();
+    let mut stale = Vec::new();
+    let mut versions = Vec::new();
+    for leaving in leaving {
         let mut piece = leaving.piece;
         let words = &mut piece.usage.words;
         words.look_back = words.look_back.or(leaving.look_back);
-        OwnPiece {
+        let print = Some(print_of(&piece));
+        // From an earlier try. The original may have changed since, unless the person
+        // has already changed the copy.
+        let is_older =
+            |own: &OwnPiece| own.original != print && own.piece_now().map(print_of) == own.original;
+        let kept = before.own.iter().filter(|own| is_kept(own));
+        let mut kept = kept.filter(|own| own.piece == piece.id).peekable();
+        if kept.peek().is_some() {
+            if !kept.clone().all(is_older) {
+                continue;
+            }
+            stale.extend(kept.map(|own| own.id));
+        }
+        versions.push(OwnPiece {
             id: leaving.id,
             piece: piece.id,
             what: leaving.what,
@@ -956,10 +982,13 @@ pub fn keep_originals(
             state: OwnState::Holds,
             did: None,
             because: Vec::new(),
-            original: None,
-        }
-    });
-    fit(before, versions.collect(), true)
+            original: print,
+        });
+    }
+    before.own.retain(|own| !stale.contains(&own.id));
+    let mut writes = fit(&before, versions, true)?;
+    writes.remove.extend(stale);
+    Ok(writes)
 }
 
 /// Tells one state of a piece from another. What is empty does not count, so that a

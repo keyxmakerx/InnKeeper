@@ -244,7 +244,10 @@ export class Things {
       next = message.after;
     }
     branch.reverse();
-    const { roleplay, pieces, books } = storyHere(story, branch, await sourcesOf(this.data, story));
+    const sources = await sourcesOf(this.data, story);
+    // What the person hid in this story may be in what does not open.
+    if (sources.unknown.length > 0) return [];
+    const { roleplay, pieces, books } = storyHere(story, branch, sources);
     const scene = sceneFor(storyOf({ roleplay, branch, pieces, books }, 0), "outside");
     return scene ? storyMessages(scene).map((at) => branch[at]!) : [];
   }
