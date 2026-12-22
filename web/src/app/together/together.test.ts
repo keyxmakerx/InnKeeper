@@ -314,6 +314,9 @@ test("everybody goes on writing while the host is away", async () => {
   await write(host, "I will be right back.");
   await store.meet();
   expect(store.behind).toBe("offline");
+  // Not even a second look takes it for sent.
+  await store.meet();
+  expect(store.behind).toBe("offline");
   await write(stories[0], "Is Sam gone?");
   await stories[1].open();
   server.offline.delete("host");

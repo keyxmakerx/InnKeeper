@@ -1,5 +1,6 @@
 import { castOf, EngineError, metIn, sharedMessages, sharedStory, takeMessage, takePersona } from "../../engine";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../../engine/saved";
+import type { Behind } from "../../engine/types/Behind";
 import type { Ids } from "../../engine/types/Ids";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -357,6 +358,8 @@ export class HostStore implements StoryStore {
             this.behind = undefined;
           } catch (error) {
             if (this.closed) return;
+            // What was made then may never have arrived.
+            this.compared.clear();
             const code = error instanceof ApiError ? error.code : undefined;
             this.behind = code === "offline" ? "offline" : code === "forbidden" ? "age" : "failed";
           }
@@ -596,10 +599,10 @@ export class HostStore implements StoryStore {
 
   /** Whom the others know by now. Somebody who was met stays known. */
   private async meetPeople(story: SavedRoleplay, messages: readonly SavedMessage[]): Promise<void> {
-    const { from, known: { met, unseen } } = this.book.now;
+    const { known: { met, unseen } } = this.book.now;
     // Whoever spoke while they were not shown yet did so in front of nobody. Only what
     // is new can change that.
-    const found = metIn(story, messages, { after: from, unseen });
+    const found = metIn(story, messages, this.keptBack(messages, unseen));
     await this.knowNow({ met: [...new Set([...met, ...found])], unseen: unseen.filter((one) => !found.includes(one)) });
   }
 
@@ -620,6 +623,14 @@ export class HostStore implements StoryStore {
     await this.putMessages(story, messages, branch, writes);
     await this.putStory(story, messages, branch, writes);
     return writes;
+  }
+
+  /** What stays with the host. `messages` are the branch on screen, which may have left
+   * the way that the story was on when it was opened. */
+  private keptBack(messages: readonly SavedMessage[], unseen: string[]): Behind {
+    const { from, opened } = this.book.now;
+    const past = new Set(opened === null ? [] : this.tree.branch(opened).messages.map(({ id }) => id));
+    return { after: messages.findLast(({ id }) => past.has(id))?.id ?? null, past: from === null, unseen };
   }
 
   /** Everybody's personas go along as soon as they are part of the story. */
@@ -657,8 +668,6 @@ export class HostStore implements StoryStore {
     const { vault } = shared;
     const { opened, earlier, known, by_hand } = book.now;
     const past = new Set(opened === null ? [] : this.tree.branch(opened).messages.map(({ id }) => id));
-    // Also if the past goes along: what was said out of character until then stays.
-    const after = messages.findLast(({ id }) => past.has(id))?.id ?? null;
     const line = new Map(shared.messages().map(({ id }, at) => [id, at]));
     /** What the others knew when that message left. */
     const knownAt = (name: string): Known => {
@@ -704,7 +713,7 @@ export class HostStore implements StoryStore {
         Object.assign(ids, await this.withPicture({}, message.picture?.picture ?? null));
       }
       const found = new Map(
-        sharedMessages(story, messages, { after, unseen: then.unseen }, by_hand, ids).map((one) => [one.of, one]),
+        sharedMessages(story, messages, this.keptBack(messages, then.unseen), by_hand, ids).map((one) => [one.of, one]),
       );
       for (const { message, entry } of some) {
         const one = found.get(message.id);
@@ -747,7 +756,7 @@ export class HostStore implements StoryStore {
     writes: Write[],
   ): Promise<void> {
     const { shared, book } = this;
-    const { from, so_far, explicit, wants_explicit, wanted, known } = book.now;
+    const { so_far, explicit, wants_explicit, wanted, known } = book.now;
     const ids = await this.idsOf(story, known);
     const shown = new Set(await Promise.all(branch.map((one) => this.nameOf(one))));
     const off: string[] = [];
@@ -757,10 +766,9 @@ export class HostStore implements StoryStore {
       // Under an old key it can only be taken away.
       else if (content !== null) writes.push({ kind: "message", id, content: vault === shared.vault ? null : undefined });
     }
-    const after = messages.some(({ id }) => id === from) ? from : null;
     const seed = `story/${shared.vault}`;
     const its = await this.withPicture(ids, story.picture);
-    const told = sharedStory(story, messages, { explicit, so_far }, { after, unseen: known.unseen }, its);
+    const told = sharedStory(story, messages, { explicit, so_far }, this.keptBack(messages, known.unseen), its);
     const content: StoryRecord = {
       story: { ...told, picture: await this.album.show(seed, told.picture && story.picture) },
       services: await Promise.all((await this.agreed(story.readers)).map((one) => this.show(one))),

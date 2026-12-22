@@ -73,6 +73,7 @@ test("a copy reads the same and names nothing of the shared story", async () => 
   expect(JSON.stringify(last!.content.present)).not.toContain(persona.id);
   const toms = made.find(({ state, ...one }) => state === "open" && (one as { content: Piece }).content.name === "Tom") as { content: Piece } | undefined;
   expect(new TextDecoder().decode(pictures.get(toms!.content.picture!)).trim()).toBe("Tom");
-  // No AI writes for Tom in it.
-  expect(copy!.content.personas.find(({ id }) => id === toms!.content.id)?.kind).toBe("player");
+  // He stands by until Una has an AI play him.
+  expect(copy!.content.personas.find(({ id }) => id === toms!.content.id)?.kind).toBe("character");
+  expect(copy!.content.cast.find(({ piece }) => piece === toms!.content.id)?.muted).toBe(true);
 });

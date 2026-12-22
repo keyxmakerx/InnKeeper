@@ -39,8 +39,10 @@ export async function keepCopy(
   const renamed = <T>(content: T): T =>
     JSON.parse(JSON.stringify(content), (_, value: unknown) => (typeof value === "string" ? (ids.get(value) ?? value) : value)) as T;
 
+  // Nobody else is in it any more. An AI may play the others once the user says so.
   let told = renamed(shown);
-  for (const { id } of told.personas) if (id !== told.playing) told = withMeanwhile(told, id, "leaves");
+  told = { ...told, personas: told.personas.map((one) => (one.id === told.playing ? one : { ...one, kind: "character" })) };
+  for (const { id } of told.personas) if (id !== told.playing) told = withMeanwhile(told, id, "stands_by");
   const start = Date.now() - messages.length;
   const kept: Kept[] = [
     ...others.map((one): Kept => {
