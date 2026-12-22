@@ -8,6 +8,7 @@ use std::fmt;
 
 use inn_protocol::*;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::book_owner;
@@ -19,7 +20,8 @@ use super::book_owner;
 /// It names private records, so it must never be part of a request. For a private
 /// share start with an empty one every time, or two receivers could see that
 /// they were given the same thing.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct Numbers {
     given: BTreeMap<Uuid, u16>,
     /// Never given again, even when a piece is taken out of the item.

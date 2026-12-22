@@ -1,0 +1,78 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeAll, describe, expect, test } from "vitest";
+import { checkStory, EngineError } from "../../../engine";
+import type { PublicStory } from "../../../protocol/PublicStory";
+import { initSync } from "../../../wasm/inn_wasm";
+import { copyExample, examples, readExample } from ".";
+
+beforeAll(() => {
+  const file = resolve(import.meta.dirname, "../../../wasm/inn_wasm_bg.wasm");
+  initSync({ module: readFileSync(file) });
+});
+
+function sceneOf(story: PublicStory) {
+  if (typeof story.body === "string" || !("scene" in story.body)) throw new Error("a scene");
+  return story.body.scene;
+}
+
+const all = (story: PublicStory) => [
+  ...sceneOf(story).cast.map((member) => member.piece),
+  ...story.books.flatMap((book) => book.pieces),
+];
+
+describe.each(examples)("$name", (example) => {
+  test("keeps to the rules, and the list says what it is", async () => {
+    // Reading it checks it.
+    const story = await readExample(example);
+    const scene = sceneOf(story);
+    const { name, summary, tags, cast } = example;
+    expect({ name, summary, tags }).toEqual({
+      name: scene.name,
+      summary: scene.summary,
+      tags: scene.tags,
+    });
+    expect(cast).toEqual(scene.cast.map((member) => member.piece.name));
+  });
+
+  test("shows what a story can hold", async () => {
+    const story = await readExample(example);
+    expect(sceneOf(story).cast.length).toBeGreaterThanOrEqual(3);
+    expect(sceneOf(story).openings.length).toBeGreaterThanOrEqual(2);
+    const kinds = story.books.flatMap((book) => book.pieces).map((piece) => piece.kind);
+    for (const kind of ["place", "event", "rule"]) {
+      expect(kinds).toContainEqual({ built_in: kind });
+    }
+    const readers = all(story).flatMap((piece) => piece.sections.map((s) => s.reader));
+    expect(new Set(readers)).toEqual(new Set(["everyone", "character", "narrator"]));
+  });
+
+  test("everyone real is an adult", async () => {
+    for (const piece of all(await readExample(example))) {
+      if (piece.age !== null) expect(piece.age, piece.name).toBeGreaterThanOrEqual(18);
+      const isPerson = "built_in" in piece.kind && piece.kind.built_in === "person";
+      if (isPerson && piece.voice) expect(piece.age, piece.name).not.toBeNull();
+    }
+  });
+
+  test("a copy is the user's own", async () => {
+    const [one, two] = [await copyExample(example, []), await copyExample(example, [])];
+    if (typeof one.subject === "string" || !("scene" in one.subject)) throw new Error("a scene");
+    const [scene, cast] = one.subject.scene;
+    expect(scene.name).toBe(example.name);
+    expect(scene.cast.map((member) => member.piece)).toEqual(cast.map((piece) => piece.id));
+    expect(scene.books).toEqual(one.books.map(({ book }) => book.id));
+    const ids = (copied: typeof one) =>
+      JSON.stringify(copied).match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g) ?? [];
+    expect(ids(one).length).toBeGreaterThan(0);
+    const others = new Set(ids(two));
+    expect(ids(one).filter((id) => others.has(id))).toEqual([]);
+  });
+});
+
+test("an item that breaks a rule is refused with a code", async () => {
+  const story = structuredClone(await readExample(examples[0]!));
+  sceneOf(story).name = "";
+  expect(() => checkStory(story, false, 0)).toThrow(EngineError);
+});
