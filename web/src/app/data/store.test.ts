@@ -270,7 +270,7 @@ test("one broken record does not hide the others", async () => {
     { blob: "not base64!" },
     { blob: "" },
     { blob: 7 },
-    ...[0, -1, 1.5, "9", null, 2 ** 32].map((version) => ({ version })),
+    ...[0, -1, 1.5, "9", null, 2 ** 32 - 1, 2 ** 32].map((version) => ({ version })),
     { parent: 7, blob: "" },
   ];
   const drafts = broken.map((_, content) => ({ collection: "chat" as const, content }));
@@ -336,6 +336,61 @@ test("our own version can be kept when the other one does not open", async () =>
   await phone.data.sync();
   expect(await laptop.data.unsent()).toBe(0);
   expect((await phone.data.list("chat")).map(content)).toEqual(["mine"]);
+});
+
+test("a version from a newer InnKeeper is never thrown away", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "first" });
+  await bothSync();
+  await phone.data.save({ id, collection: "chat", content: "elsewhere" });
+  await phone.data.sync();
+  await laptop.data.save({ id, collection: "chat", content: "mine" });
+  tamper(laptop, (records) => {
+    // Another format byte.
+    for (const record of records) record.blob = `/${record.blob!.slice(1)}`;
+  });
+  await laptop.data.sync();
+  const [conflict] = await laptop.data.conflicts();
+  expect(conflict?.theirs).toMatchObject({ state: "newer" });
+  await expect(laptop.data.pick(id, "mine")).rejects.toThrow("unsupported");
+  expect(await laptop.data.conflicts()).toHaveLength(1);
+});
+
+test("a version of our own that does not open can be discarded", async () => {
+  const id = await phone.data.save({ collection: "chat", content: "first" });
+  await bothSync();
+  const { vault } = await createVault([(await newRecoveryCode()).unlocker]);
+  await laptop.data.save({ id, collection: "chat", content: "mine" });
+  laptop.data.close();
+  // As after a fresh start with a new vault.
+  laptop = await Device.open({ ...person, vault }, laptop.storage);
+  await phone.data.save({ id, collection: "chat", content: "elsewhere" });
+  await phone.data.sync();
+  await laptop.data.sync();
+  await expect(laptop.data.pick(id, "theirs")).rejects.toThrow("other_vault");
+  await laptop.data.remove(id);
+  await laptop.data.pick(id, "theirs");
+  expect(await laptop.data.conflicts()).toEqual([]);
+  expect(await laptop.data.unsent()).toBe(0);
+});
+
+test("a broken version does not move a message out of its chat", async () => {
+  const [chat, other] = await phone.data.saveAll([
+    { collection: "chat", content: "chat" },
+    { collection: "chat", content: "other" },
+  ]);
+  const message = { collection: "message" as const, parent: chat! };
+  const id = await phone.data.save({ ...message, content: "good" });
+  await bothSync();
+  await phone.data.save({ ...message, id, content: "second" });
+  await phone.data.sync();
+  tamper(laptop, (records) => {
+    for (const record of records) Object.assign(record, { blob: "not base64!", parent: other });
+  });
+  await laptop.data.sync();
+  expect(await laptop.data.list("message", other)).toEqual([]);
+  expect(await laptop.data.list("message", chat)).toMatchObject([
+    { id, state: "damaged", last: "good" },
+  ]);
 });
 
 test("pictures travel encrypted and go when their record goes", async () => {

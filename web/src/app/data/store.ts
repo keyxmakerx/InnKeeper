@@ -254,6 +254,10 @@ export class Data {
    * is returned, because a wrong choice could not be undone otherwise. If the
    * chat it was written in has been deleted, a message is kept without one. If
    * you pick "mine" and the other version does not open, there is no copy.
+   * One from a newer InnKeeper is refused, because it opens after a reload.
+   *
+   * If "theirs" is refused because your own version does not open, `remove` the
+   * record first, which discards yours. Do not offer that for `newer`.
    *
    * Orphaned lore cannot stand alone. Pick "mine" with another lorebook as
    * `parent` to keep it. Picking "theirs" discards it for good.
@@ -290,7 +294,7 @@ export class Data {
   }
 
   /** What to keep of the version not picked. Theirs may be one that never opens,
-   * and must not stand in the way of ours. */
+   * and must not stand in the way of ours. A newer InnKeeper can open its own. */
   private async contentFor(
     side: "mine" | "theirs",
     other: Confirmed | Pending,
@@ -298,7 +302,7 @@ export class Data {
     try {
       return await this.unseal(other);
     } catch (error) {
-      if (side === "mine" && cannotOpen(error)) return undefined;
+      if (side === "mine" && cannotOpen(error) && error.code !== "unsupported") return undefined;
       throw error;
     }
   }
@@ -595,17 +599,22 @@ export class Data {
    * could otherwise erase this copy by sending rubbish. */
   private async keepOpened(known: Confirmed | undefined, news: Confirmed): Promise<Confirmed> {
     if (!known || known.blob === null || news.blob === null) return news;
-    if (await this.opens(news)) return news;
+    const problem = await this.problemWith(news);
+    if (!problem) return news;
     const opened = lastOpened(known);
-    return (await this.opens(opened)) ? { ...news, opened } : news;
+    if (await this.problemWith(opened)) return news;
+    if (problem !== "damaged") return { ...news, opened };
+    // Rubbish does not get to move a message out of its chat either.
+    const { collection, parent } = opened;
+    return { ...news, collection, parent, opened };
   }
 
-  private async opens(row: Confirmed): Promise<boolean> {
+  private async problemWith(row: Confirmed): Promise<keyof typeof STATES | undefined> {
     try {
       await this.unseal(row);
-      return true;
+      return undefined;
     } catch (error) {
-      if (cannotOpen(error)) return false;
+      if (cannotOpen(error)) return error.code;
       throw error;
     }
   }
@@ -806,7 +815,8 @@ function cannotOpen(error: unknown): error is VaultError & { code: keyof typeof 
 
 /** Stands for a version that is no version. The vault counts from 1. */
 const NO_VERSION = 0;
-const HIGHEST_VERSION = 2 ** 32 - 1;
+/** One less than the vault takes, so that a change on top of it can be sealed. */
+const HIGHEST_VERSION = 2 ** 32 - 2;
 
 /** Turns fields that make no sense into ones that show as damaged, so that one
  * broken record does not get in the way of the others. */

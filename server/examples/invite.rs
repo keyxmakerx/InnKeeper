@@ -8,6 +8,8 @@ use std::{env, error::Error, fs, path::Path};
 
 use innkeeper_server::{auth::invites, db};
 
+// The file goes where the test says, not into the data folder.
+#[allow(clippy::disallowed_methods)]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
