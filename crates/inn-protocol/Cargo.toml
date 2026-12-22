@@ -9,8 +9,10 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+unicode-normalization = "0.1"
 uuid.workspace = true
 ts-rs = { version = "12", features = ["no-serde-warnings", "uuid-impl"] }
+unicode-script = "0.5.9"
 
 [lints]
 workspace = true

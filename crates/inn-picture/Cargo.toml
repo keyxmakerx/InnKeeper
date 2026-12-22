@@ -1,0 +1,15 @@
+[package]
+name = "inn-picture"
+description = "Checks and cleans pictures that will be published"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+base64 = "0.22"
+
+[lints]
+workspace = true

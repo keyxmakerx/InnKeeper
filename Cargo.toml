@@ -9,6 +9,7 @@ rust-version = "1.97"
 publish = false
 
 [workspace.dependencies]
+inn-picture = { path = "crates/inn-picture" }
 inn-protocol = { path = "crates/inn-protocol" }
 inn-vault = { path = "crates/inn-vault" }
 inn-providers = { path = "crates/inn-providers" }
