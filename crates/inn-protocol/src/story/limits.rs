@@ -114,6 +114,11 @@ pub enum StoryPart {
     Stamp,
     Turns,
     Pictures,
+    Adjusted,
+    Personas,
+    Readers,
+    Instructions,
+    Message,
 }
 
 /// Why a story cannot be saved or published. Never quotes it.
@@ -150,7 +155,7 @@ pub enum StoryProblem {
 type Checked = Result<(), StoryProblem>;
 
 /// Checks each part and adds up the size.
-pub(super) struct Meter {
+pub(crate) struct Meter {
     bytes: usize,
     most: u32,
     public: bool,
@@ -300,7 +305,7 @@ impl Meter {
         self.text(part, text, STORY_LIMITS.text)
     }
 
-    fn sections(&mut self, sections: &[Section]) -> Checked {
+    pub fn sections(&mut self, sections: &[Section]) -> Checked {
         count(StoryPart::Sections, sections.len(), STORY_LIMITS.sections)?;
         unique(StoryPart::Sections, sections.iter().map(|s| &s.id))?;
         sections.iter().try_for_each(|s| {
@@ -319,14 +324,14 @@ impl Meter {
     }
 }
 
-pub(super) fn count(part: StoryPart, len: usize, most: u32) -> Checked {
+pub(crate) fn count(part: StoryPart, len: usize, most: u32) -> Checked {
     if len > most as usize {
         return Err(StoryProblem::TooMany { part, most });
     }
     Ok(())
 }
 
-fn within(part: StoryPart, value: u32, least: u32, most: u32) -> Checked {
+pub(crate) fn within(part: StoryPart, value: u32, least: u32, most: u32) -> Checked {
     if !(least..=most).contains(&value) {
         return Err(StoryProblem::OutOfRange { part });
     }
@@ -349,7 +354,7 @@ pub(super) fn look_back(value: Option<u32>) -> Checked {
     within(StoryPart::Triggers, value, 0, STORY_LIMITS.look_back)
 }
 
-pub(super) fn turns(turns: Turns) -> Checked {
+pub(crate) fn turns(turns: Turns) -> Checked {
     within(StoryPart::Turns, turns.most, 1, STORY_LIMITS.turns)
 }
 
@@ -360,7 +365,7 @@ pub(super) fn percent(part: StoryPart, value: u8) -> Checked {
     Ok(())
 }
 
-pub(super) fn unique<Id: Eq + Hash>(part: StoryPart, ids: impl Iterator<Item = Id>) -> Checked {
+pub(crate) fn unique<Id: Eq + Hash>(part: StoryPart, ids: impl Iterator<Item = Id>) -> Checked {
     let mut seen = HashSet::new();
     for id in ids {
         if !seen.insert(id) {

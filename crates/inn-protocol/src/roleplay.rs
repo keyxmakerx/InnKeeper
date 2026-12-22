@@ -1,0 +1,552 @@
+//! A roleplay and its messages, as the user's encrypted records hold them.
+//!
+//! The engine does not take these types as they are. It gets what one turn needs:
+//! the current branch, and the pieces with their sections.
+//!
+//! Unknown fields are refused, as in [`crate::Piece`]: they mean that the page
+//! is older than the record, and saving it would lose them. A new field needs a
+//! default, so that older records can still be read.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::story::{Meter, count, turns, unique, within};
+use crate::{
+    EventChange, Importance, Narrator, Private, STORY_LIMITS, Section, Stamp, StoryPart,
+    StoryProblem, Turns, Usage,
+};
+
+/// What fits in a roleplay, beside [`STORY_LIMITS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct RoleplayLimits {
+    pub personas: u32,
+    /// The safety limit of "Let them talk", in replies.
+    pub least_talk: u32,
+    pub most_talk: u32,
+    /// The longest pause before a character answers another, in seconds.
+    pub pause: u32,
+    /// Pieces whose settings differ in this roleplay.
+    pub adjusted: u32,
+    /// AI services allowed to read it.
+    pub readers: u32,
+    /// Changes to events at one message.
+    pub events: u32,
+    /// Everything in one record, in bytes of JSON. A little less than the server
+    /// takes.
+    pub record_bytes: u32,
+}
+
+pub const ROLEPLAY_LIMITS: RoleplayLimits = RoleplayLimits {
+    personas: 50,
+    least_talk: 5,
+    most_talk: 100,
+    pause: 15,
+    adjusted: 2_000,
+    readers: 100,
+    events: 500,
+    record_bytes: 1_000_000,
+};
+
+/// One roleplay. A record of the kind `chat`. Its messages are records below it.
+///
+/// Characters, personas and lorebooks are named by id, so a change to one shows
+/// up in every roleplay. What came from a scene is copied, because the scene may
+/// be changed or deleted.
+///
+/// Never publish or share this. It names AI services and private records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SavedRoleplay {
+    /// The same as the id of the record that holds it.
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    /// An encrypted picture that belongs to this record.
+    #[serde(default)]
+    pub picture: Option<Uuid>,
+    /// The scene it was started from, which may be gone.
+    #[serde(default)]
+    pub scene: Option<Uuid>,
+    /// The situation. A section for "this character" is the narrator's here.
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    /// Everyone in it, on stage or not. "Turn by turn" follows this order.
+    #[serde(default)]
+    pub cast: Vec<RoleplayMember>,
+    /// Lets members share settings, such as a model.
+    #[serde(default)]
+    pub groups: Vec<RoleplayGroup>,
+    #[serde(default)]
+    pub books: Vec<Uuid>,
+    /// Settings of characters and lore that differ here from the piece's own.
+    #[serde(default)]
+    pub adjusted: Vec<AdjustedPiece>,
+    /// Everyone a person has played here, never empty. Taking one out would
+    /// leave their messages without an owner, so they stay in the list.
+    pub personas: Vec<RoleplayPersona>,
+    /// The one of them who writes the user's next message.
+    pub playing: Uuid,
+    #[serde(default)]
+    pub narrator: Narrator,
+    #[serde(default)]
+    pub narrator_voice: VoiceSettings,
+    /// For the AI that answers out of character. Its length is not used.
+    #[serde(default)]
+    pub outside_voice: VoiceSettings,
+    /// For every voice that has no setting of its own.
+    #[serde(default)]
+    pub voice: VoiceSettings,
+    /// Writes memories and does other work in the background. None means the
+    /// roleplay's own.
+    #[serde(default)]
+    pub background_model: Option<ModelRef>,
+    /// The AI services that the user has allowed to read this roleplay, by
+    /// [`ModelRef::service`]. Ask before any other gets a word of it.
+    #[serde(default)]
+    pub readers: Vec<String>,
+    #[serde(default)]
+    pub turns: Turns,
+    #[serde(default)]
+    pub talk: Talk,
+    #[serde(default)]
+    pub stamps: Stamps,
+    /// The user's own main instructions, in place of the app's. Empty means the
+    /// app's.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub instructions: Private<String>,
+    /// The user's own last word, placed after the messages.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub closing: Private<String>,
+    /// Stands among the newest messages.
+    #[serde(default)]
+    pub note: Option<AuthorNote>,
+    /// Chosen when it begins and never changed. Decides the random picks in text
+    /// that opens every prompt.
+    pub seed: u32,
+    /// The last message of the branch on screen. The branch is the way from there
+    /// to the first message. None while there are no messages.
+    #[serde(default)]
+    pub newest: Option<Uuid>,
+}
+
+/// A character in a roleplay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RoleplayMember {
+    pub piece: Uuid,
+    #[serde(default)]
+    pub place: Presence,
+    /// Speaks only when the user picks them.
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub group: Option<Uuid>,
+    #[serde(default)]
+    pub voice: VoiceSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RoleplayGroup {
+    pub id: Uuid,
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    #[serde(default)]
+    pub voice: VoiceSettings,
+}
+
+/// Where a member is, seen from the current scene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Presence {
+    /// In the scene. Only these take turns.
+    Stage,
+    /// Could walk in. Gets one line in the prompt.
+    Nearby,
+    /// Not mentioned in the prompt, unless somebody just spoke of them.
+    #[default]
+    Away,
+}
+
+/// Everything else about a piece is the same wherever it is used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct AdjustedPiece {
+    pub piece: Uuid,
+    /// None means the piece's own.
+    #[serde(default)]
+    pub importance: Option<Importance>,
+    /// None means the piece's own.
+    #[serde(default)]
+    pub usage: Option<Usage>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RoleplayPersona {
+    /// The id of the record.
+    pub id: Uuid,
+    pub kind: PersonaKind,
+}
+
+/// Which kind of record a persona is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum PersonaKind {
+    Persona,
+    /// The user plays one of the characters.
+    Character,
+}
+
+/// What can be set for one voice. None means the next setting that applies: the
+/// member's, the group's, the roleplay's, then the user's own.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct VoiceSettings {
+    pub model: Option<ModelRef>,
+    pub length: Option<ReplyLength>,
+}
+
+/// A model the user has chosen in InnKeeper. Never taken from an imported card
+/// or a library item: only the user decides where text goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ModelRef {
+    /// Stands for the AI service that reads the text.
+    pub service: String,
+    pub model: String,
+}
+
+/// How long a reply should be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ReplyLength {
+    #[default]
+    FitsTheMoment,
+    /// One to three sentences.
+    Short,
+    /// One or two paragraphs.
+    Medium,
+    /// Three to five paragraphs.
+    Long,
+}
+
+/// How characters talk among themselves, beside [`Turns`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Talk {
+    /// The most replies of "Let them talk", from 5 to 100.
+    pub limit: u32,
+    /// Seconds before a character answers another, from 0 to 15.
+    pub pause: u32,
+}
+
+impl Default for Talk {
+    fn default() -> Self {
+        Self {
+            limit: 30,
+            pause: 3,
+        }
+    }
+}
+
+/// Whether the story keeps track of its time and place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Stamps {
+    /// On screen, above each message.
+    #[default]
+    Shown,
+    /// Only in the prompt.
+    Background,
+    Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct AuthorNote {
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// How many messages stand below it.
+    pub below: u32,
+}
+
+/// One message. A record of the kind `message` below its roleplay.
+///
+/// Messages form a tree. Those with the same [`after`](Self::after) are versions
+/// of the same moment: another try at a reply, or the first message of another
+/// branch. The older [`written`](Self::written) comes first.
+///
+/// Deleting one message keeps the record, so that the branch stays whole. It
+/// becomes hidden, and its text and the text of every other version is emptied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SavedMessage {
+    /// The same as the id of the record that holds it.
+    pub id: Uuid,
+    /// The message before it. None opens the roleplay. Never left out of the
+    /// data, because without it the rest of the branch would be lost.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub after: Option<Uuid>,
+    /// Milliseconds since 1970, by the clock of the browser that wrote it.
+    #[ts(type = "number")]
+    pub written: u64,
+    pub from: Speaker,
+    /// The name shown on it, which stays when the piece is renamed. Empty for the
+    /// narrator and the voice outside the story.
+    #[serde(default)]
+    #[ts(as = "String")]
+    pub name: Private<String>,
+    /// As shown: without the lines that carry the stamp and the next speaker.
+    #[ts(as = "String")]
+    pub text: Private<String>,
+    /// Goes up by one each time the text is edited in place, so that anything
+    /// made from the old text can be spotted.
+    #[serde(default)]
+    pub revision: u32,
+    /// Shown to the user but never sent to an AI.
+    #[serde(default)]
+    pub hidden: bool,
+    /// Never left out of the data, because the wrong guess would tell a secret.
+    pub present: Present,
+    /// Where and when the story is as of this message. None if that did not
+    /// change here.
+    #[serde(default)]
+    pub stamp: Option<MessageStamp>,
+    /// Set if it is not part of the story.
+    #[serde(default)]
+    pub out_of_character: Option<OutOfCharacter>,
+    /// What events did here.
+    #[serde(default)]
+    pub events: Vec<EventChange>,
+    /// Worth remembering. An edit of the text removes it.
+    #[serde(default)]
+    pub mark: Option<MemoryMark>,
+    /// What wrote it. None if a person did, or if it is an opening or an import.
+    #[serde(default)]
+    pub model: Option<ModelRef>,
+    #[serde(default)]
+    pub ended: ReplyEnd,
+    /// The opening it was made from, by the opening's id.
+    #[serde(default)]
+    pub opening: Option<Uuid>,
+    /// The first reply of a "Let them talk" or of a tap on a portrait. A stretch
+    /// of replies begins here or after a person's message, whichever is newer.
+    #[serde(default)]
+    pub begins_stretch: bool,
+}
+
+/// Who wrote a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Speaker {
+    /// A person, as this one of the roleplay's personas.
+    Persona(Uuid),
+    /// The AI, as this member of the cast.
+    Character(Uuid),
+    Narrator,
+    /// The AI that answers out of character. It is nobody in the story, and what
+    /// it writes is never story.
+    Outside,
+}
+
+/// Who was there when a message was written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Present {
+    /// The ids of the persona and of the cast on stage, and of whoever the
+    /// message brings on stage. Moving somebody later does not change it.
+    Known(Vec<Uuid>),
+    /// Every character reads the message, also one who joins later. Only for
+    /// messages from an imported chat.
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MessageStamp {
+    pub stamp: Stamp,
+    /// The user wrote it, so nothing but the user may change it.
+    #[serde(default)]
+    pub by_hand: bool,
+}
+
+/// A message between the user and an AI, outside the story.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct OutOfCharacter {
+    pub reader: MessageReader,
+    /// Stays in the prompt after the message has scrolled out of it. Counts only
+    /// on a person's own messages.
+    #[serde(default)]
+    pub standing: bool,
+}
+
+/// Which models may read a message that is out of character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MessageReader {
+    Everyone,
+    /// This voice and the one outside the story, which reads them all. If it is
+    /// not in the roleplay, only the latter.
+    Only(Audience),
+}
+
+/// One voice whose model reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Audience {
+    Character(Uuid),
+    Narrator,
+    /// The AI that answers out of character.
+    Outside,
+}
+
+/// Why a message is worth remembering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MemoryMark {
+    Promise,
+    Decision,
+    SecretOut,
+    Hurt,
+    Feelings,
+    Item,
+    /// The scene has come to rest.
+    Rest,
+    /// The user gave no reason.
+    Other,
+}
+
+/// How the writing of a reply came to its end. A reply of which nothing arrived,
+/// or that the service marked as a refusal, is never stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ReplyEnd {
+    /// Also for everything that no AI wrote.
+    #[default]
+    Complete,
+    /// It reached the safety limit, so the screen offers to finish it.
+    TooLong,
+    /// The user stopped it or wrote before it was done.
+    Interrupted,
+    /// The service failed on the way, or the page was closed.
+    Broken,
+}
+
+/// A long list of ids and settings can fill a record without much text.
+fn fits(record: &impl Serialize) -> Result<(), StoryProblem> {
+    let most = ROLEPLAY_LIMITS.record_bytes;
+    let bytes = serde_json::to_vec(record).map_or(usize::MAX, |json| json.len());
+    if bytes > most as usize {
+        return Err(StoryProblem::TooBig { most });
+    }
+    Ok(())
+}
+
+impl SavedRoleplay {
+    /// Call before saving.
+    pub fn check(&self) -> Result<(), StoryProblem> {
+        let mut meter = Meter::new(STORY_LIMITS.record_bytes);
+        meter.heading(&self.name, &Private::default(), &[])?;
+        meter.sections(&self.sections)?;
+
+        count(StoryPart::Cast, self.cast.len(), STORY_LIMITS.cast)?;
+        unique(StoryPart::Cast, self.cast.iter().map(|m| m.piece))?;
+        count(StoryPart::Groups, self.groups.len(), STORY_LIMITS.groups)?;
+        unique(StoryPart::Groups, self.groups.iter().map(|g| g.id))?;
+        for group in &self.groups {
+            meter.text(StoryPart::Groups, &group.name, STORY_LIMITS.title)?;
+        }
+        count(StoryPart::Books, self.books.len(), STORY_LIMITS.books)?;
+
+        let part = StoryPart::Adjusted;
+        count(part, self.adjusted.len(), ROLEPLAY_LIMITS.adjusted)?;
+        unique(part, self.adjusted.iter().map(|a| a.piece))?;
+        for usage in self.adjusted.iter().filter_map(|a| a.usage.as_ref()) {
+            meter.usage(usage)?;
+        }
+
+        let part = StoryPart::Personas;
+        count(part, self.personas.len(), ROLEPLAY_LIMITS.personas)?;
+        unique(part, self.personas.iter().map(|p| p.id))?;
+        if !self.personas.iter().any(|p| p.id == self.playing) {
+            return Err(StoryProblem::Missing { part });
+        }
+
+        let readers = self.readers.len();
+        count(StoryPart::Readers, readers, ROLEPLAY_LIMITS.readers)?;
+        turns(self.turns)?;
+        let limits = ROLEPLAY_LIMITS;
+        let talk = self.talk;
+        within(
+            StoryPart::Turns,
+            talk.limit,
+            limits.least_talk,
+            limits.most_talk,
+        )?;
+        within(StoryPart::Turns, talk.pause, 0, limits.pause)?;
+
+        let narrator = &self.narrator.instructions;
+        meter.text(StoryPart::Narrator, narrator, STORY_LIMITS.text)?;
+        let part = StoryPart::Instructions;
+        for text in [&self.instructions, &self.closing] {
+            meter.text(part, text, STORY_LIMITS.text)?;
+        }
+        if let Some(note) = &self.note {
+            within(part, note.below, 0, STORY_LIMITS.messages)?;
+            meter.text(part, &note.text, STORY_LIMITS.text)?;
+        }
+        fits(self)
+    }
+}
+
+impl SavedMessage {
+    /// Whether a person wrote it. An AI may only have helped them.
+    pub fn by_a_person(&self) -> bool {
+        matches!(self.from, Speaker::Persona(_))
+    }
+
+    /// Call before saving.
+    pub fn check(&self) -> Result<(), StoryProblem> {
+        let mut meter = Meter::new(STORY_LIMITS.record_bytes);
+        meter.text(StoryPart::Name, &self.name, STORY_LIMITS.name)?;
+        meter.text(StoryPart::Message, &self.text, STORY_LIMITS.text)?;
+        meter.stamp(self.stamp.as_ref().map(|s| &s.stamp))?;
+        if let Present::Known(ids) = &self.present {
+            let most = STORY_LIMITS.cast + ROLEPLAY_LIMITS.personas;
+            count(StoryPart::Cast, ids.len(), most)?;
+        }
+        count(StoryPart::Plan, self.events.len(), ROLEPLAY_LIMITS.events)?;
+        fits(self)
+    }
+}
+
+#[cfg(test)]
+mod tests;

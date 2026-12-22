@@ -861,6 +861,7 @@ name = "inn-wasm"
 version = "0.1.0"
 dependencies = [
  "inn-engine",
+ "inn-protocol",
  "inn-vault",
  "js-sys",
  "serde",
