@@ -296,7 +296,7 @@ with numbers.
   fine there, because users can never supply one. Redirects are not followed.
 - No user id or email is sent to a service. Privacy switches are always on where
   they exist, such as `store: false` and the `provider.zdr` of OpenRouter,
-  RedPill and NanoGPT.
+  RedPill and NanoGPT. Where one could not be heard, nothing is sent.
 - Streamed text is grouped into pieces of about 100 ms, which hides some of what
   the timing of an encrypted stream reveals.
 - Error text from a service can quote the prompt, so it goes to the user's

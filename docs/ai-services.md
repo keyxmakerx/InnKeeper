@@ -13,7 +13,6 @@ documentation and are not recordings.
 | llama.cpp | [Server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) |
 | Anthropic | [Streaming](https://platform.claude.com/docs/en/api/messages-streaming), [stop reasons](https://platform.claude.com/docs/en/api/handling-stop-reasons.md) |
 | Gemini | [Generate content](https://ai.google.dev/api/generate-content), [errors](https://aistudio.google.com/docs/api-errors?generate-content=true), [tools](https://ai.google.dev/gemini-api/docs/generate-content/function-calling.md.txt), [signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures) |
-
 | RedPill | [Chat](https://docs.redpill.ai/api-reference/chat/create-a-chat-completion.md), [keeping nothing](https://docs.redpill.ai/guides/zero-data-retention.md), [protected hardware](https://docs.redpill.ai/confidential-ai/trust-boundary) |
 | NanoGPT | [Overview](https://docs.nano-gpt.com/introduction), [choosing companies](https://docs.nano-gpt.com/api-reference/miscellaneous/provider-selection), [models](https://docs.nano-gpt.com/api-reference/endpoint/models) |
 | Featherless | [Overview](https://featherless.ai/docs/api-overview-and-common-options), [models](https://featherless.ai/docs/api-reference-models) |
@@ -80,6 +79,14 @@ each says about itself, and names who says it.
   `only`, is billed beside the monthly plan. `zdr` is not among those, but nobody has seen
   a bill. The list we ask for has only what the plan covers. Its terms forbid sexual
   content with Anthropic models.
+- These two and OpenRouter read `provider` in the OpenAI format, so `Service::takes`
+  lets nothing go to them in another one. NanoGPT also takes it at `/v1/messages`, which
+  nobody has tried.
+- `Service::takes` also keeps pictures away from both. NanoGPT says that `zdr`
+  ["does not cover image generation or editing"](https://docs.nano-gpt.com/api-reference/image-generation),
+  and RedPill's page on keeping nothing does not name making pictures. At NanoGPT, a model
+  name with `:memory` stores the conversation and `:online` searches the web with it, so
+  both need a person's own key and the switch off.
 - **Featherless** and **Infermatic** sell their personal plans for one person, so `/admin`
   does not suggest them. Featherless has tens of thousands of models, and we ask only for
   what the key's plan can use, at most 1,000.
@@ -211,6 +218,7 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
 |---|---|---|
 | [OpenAI](https://developers.openai.com/api/reference/resources/images/methods/generate) | `POST /images/generations` | Refuses `response_format`. Keeps requests for up to 30 days to look for abuse, unless the account has another agreement |
 | [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) | The same, with `aspect_ratio` and `provider` | Without `response_format: "b64_json"` it may store the picture and send its address. We send `zdr`, but nobody has seen it work for pictures, so no screen may promise it |
+| RedPill, NanoGPT | None. `Service::takes` refuses | See "Services with a monthly price" |
 | stable-diffusion.cpp, LocalAI and others | The same, with `size` | |
 | [Gemini](https://ai.google.dev/gemini-api/docs/generate-content/image-generation) | `:generateContent` with `responseModalities: ["IMAGE"]` | Never tried for real. Google's page shows `responseFormat` in one place and its libraries send `imageConfig`, so we do. Drafts carry `thought: true` and are skipped. A refusal comes as a good answer without a picture. Each picture carries Google's invisible SynthID mark |
 | [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) | `POST /api/prompt`, and the picture over `/ws` | See "ComfyUI" below |

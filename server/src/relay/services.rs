@@ -127,7 +127,7 @@ pub async fn add(
     key: Option<Private<String>>,
 ) -> Result<Uuid, ApiError> {
     let id = Uuid::new_v4();
-    let base_url = address(&settings.base_url)?;
+    let base_url = usable_address(&settings)?;
     let sealed = key
         .map(|key| seal::seal(secret, &owner(id, settings.kind, &base_url), &key))
         .transpose()?;
@@ -151,7 +151,7 @@ pub async fn update(
     settings: ServiceSettings,
     key: KeyChange,
 ) -> Result<(), ApiError> {
-    let base_url = address(&settings.base_url)?;
+    let base_url = usable_address(&settings)?;
     let kind = kind_name(settings.kind);
     let sealed = match key {
         KeyChange::Set(key) => Some(seal::seal(
@@ -218,12 +218,54 @@ pub async fn list_models(db: &SqlitePool) -> Result<Vec<ModelRow>, ApiError> {
     .await?)
 }
 
+/// The address as it is stored, if the service can be used in this language. See
+/// [`Service::listens`].
+fn usable_address(settings: &ServiceSettings) -> Result<String, ApiError> {
+    let base_url = address(&settings.base_url)?;
+    if !global(settings.kind, base_url.clone(), String::new()).listens() {
+        return Err(ApiError(ErrorCode::BadRequest));
+    }
+    Ok(base_url)
+}
+
+/// As it is asked for everyone, without its key.
+fn global(kind: ProviderKind, base_url: String, model: String) -> Service {
+    Service {
+        kind,
+        base_url: base_url.into(),
+        key: None,
+        model: model.into(),
+        no_retention: true,
+    }
+}
+
+/// Refuses a model that nobody could use. See [`Service::takes`].
+async fn check_model(
+    db: &mut SqliteConnection,
+    service_id: Uuid,
+    model: &ModelSettings,
+) -> Result<(), ApiError> {
+    let found: Option<(String, String)> =
+        sqlx::query_as("SELECT kind, base_url FROM services WHERE id = ?")
+            .bind(service_id)
+            .fetch_optional(db)
+            .await?;
+    let (kind, base_url) = found.ok_or(ApiError(ErrorCode::NotFound))?;
+    let service = global(kind_from(&kind)?, base_url, model.model.clone());
+    if service.takes(model.purpose.0) {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::BadRequest))
+    }
+}
+
 /// Answers `Conflict` if the service already has this model.
 pub async fn add_model(
     db: &mut SqliteConnection,
     service_id: Uuid,
     model: ModelSettings,
 ) -> Result<Uuid, ApiError> {
+    check_model(db, service_id, &model).await?;
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO service_models \
@@ -251,6 +293,13 @@ pub async fn update_model(
     id: Uuid,
     model: ModelSettings,
 ) -> Result<(), ApiError> {
+    let service_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT service_id FROM service_models WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&mut *db)
+            .await?;
+    let service_id = service_id.ok_or(ApiError(ErrorCode::NotFound))?;
+    check_model(db, service_id, &model).await?;
     let changed = sqlx::query(
         "UPDATE service_models SET model = ?, name = ?, purpose = ?, context_tokens = ?, \
          explicit_allowed = ?, tools = ?, enabled = ?, picture_setup = ? WHERE id = ?",
@@ -307,16 +356,18 @@ pub async fn offered(
     .fetch_all(db)
     .await?;
     rows.into_iter()
-        .map(|row| {
-            let kind = kind_from(&row.kind)?;
-            let url = stored(&row.base_url)?;
-            let service = Service {
-                kind,
-                base_url: row.base_url.into(),
-                key: None,
-                model: row.model.into(),
-                no_retention: true,
+        .filter_map(|row| {
+            let kind = match kind_from(&row.kind) {
+                Ok(kind) => kind,
+                Err(error) => return Some(Err(error)),
             };
+            let service = global(kind, row.base_url.clone(), row.model.clone());
+            // One that was added before this was checked.
+            service.takes(row.purpose.0).then_some(Ok((row, service)))
+        })
+        .map(|found| {
+            let (row, service) = found?;
+            let url = stored(&row.base_url)?;
             let mut accepts = service.accepts();
             if !row.tools && accepts.tools {
                 accepts.tools = false;
@@ -324,7 +375,7 @@ pub async fn offered(
             }
             Ok(OfferedModel {
                 id: row.id,
-                reader: reader(secret, row.service_id, kind, &url),
+                reader: reader(secret, row.service_id, service.kind, &url),
                 service_name: row.service_name,
                 local: is_nearby(&url),
                 name: row.name,
@@ -418,7 +469,7 @@ pub(super) async fn for_model(
     if reader(secret, service_id, service.kind, &url) != agreed {
         return Err(ApiError(ErrorCode::Conflict));
     }
-    if !service.kind.serves(purpose) {
+    if !service.takes(purpose) {
         return Err(ApiError(ErrorCode::BadRequest));
     }
     Ok(Chosen {
@@ -586,7 +637,7 @@ mod tests {
                 repeats: 0,
                 choices: &[],
             };
-            let call = chat_call(&service, &chat, Caller::Server);
+            let call = chat_call(&service, &chat, Caller::Server).unwrap();
             let body: serde_json::Value =
                 serde_json::from_str(call.body.unwrap().expose()).unwrap();
             assert_eq!(body["provider"]["zdr"], true, "{base_url}");

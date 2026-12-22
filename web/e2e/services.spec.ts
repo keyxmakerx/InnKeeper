@@ -68,6 +68,20 @@ test("a service with a monthly price says what it promises, and is asked to keep
   await page.getByLabel("Service", { exact: true }).selectOption("RedPill");
   await expect(page.getByText("RedPill says it stores no text")).toBeVisible();
   await expect(page.getByLabel("Only use companies that do not keep the text")).toBeChecked();
+  // In another language it would not hear the wish, so it cannot be saved.
+  const service = page.getByLabel("Service", { exact: true });
+  await service.selectOption("Another address");
+  await page.getByLabel("Speaks the language of").selectOption("Anthropic");
+  await page.getByLabel("Address").fill("https://api.redpill.ai");
+  await button(page, "Connect").click();
+  await expect(page.getByText("only in the language of OpenAI")).toBeVisible();
+  await expect(button(page, "Save anyway")).toHaveCount(0);
+  // Turning the switch off for one service does not carry over to the next.
+  const keeps = page.getByLabel("Only use companies that do not keep the text");
+  await service.selectOption("NanoGPT");
+  await keeps.uncheck();
+  await service.selectOption("RedPill");
+  await expect(keeps).toBeChecked();
   await page.getByRole("textbox", { name: "Key" }).fill("sk-walrus");
   await button(page, "Connect").click();
   await expect(page.getByRole("checkbox", { name: "Tale" })).toBeVisible();

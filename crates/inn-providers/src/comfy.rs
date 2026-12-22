@@ -7,8 +7,8 @@
 use std::collections::BTreeSet;
 
 use inn_protocol::{
-    OpenPlace, Picture, PictureSetup, Place, Private, ProviderKind, RelayErrorCode, Workflow,
-    WorkflowParts,
+    ModelPurpose, OpenPlace, Picture, PictureSetup, Place, Private, ProviderKind, RelayErrorCode,
+    Workflow, WorkflowParts,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -285,7 +285,8 @@ impl ComfyJob {
         caller: Caller,
     ) -> Option<Self> {
         let flow = setup.workflow.as_ref()?;
-        if service.kind != ProviderKind::Comfyui || !workflow_fits(flow) {
+        let ours = service.kind == ProviderKind::Comfyui && service.takes(ModelPurpose::Pictures);
+        if !ours || !workflow_fits(flow) {
             return None;
         }
         let mut graph = Graph::read(flow.graph.expose())?;

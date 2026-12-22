@@ -64,8 +64,10 @@ pub fn models_call(service: &Service, caller: Caller) -> HttpCall {
 
 /// Reads the answer to [`models_call`]. `None` means it was not a model list,
 /// which usually points to a wrong address. A model that is listed twice comes
-/// back once, because the id names it everywhere.
-pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
+/// back once, because the id names it everywhere. One that this service may not be
+/// asked for is left out.
+pub fn parse_models(service: &Service, body: &[u8]) -> Option<Vec<ModelInfo>> {
+    let kind = service.kind;
     let body: Value = serde_json::from_slice(body).ok()?;
     let only = |id: &str, name: &str| {
         vec![ModelInfo {
@@ -105,10 +107,12 @@ pub fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
                     ProviderKind::Gemini => model["name"].as_str()?.strip_prefix("models/")?,
                     _ => model["id"].as_str()?,
                 };
-                seen.insert(id).then(|| ModelInfo {
+                let purpose = purpose(id, model);
+                let fits = service.model_takes(id, purpose);
+                (fits && seen.insert(id)).then(|| ModelInfo {
                     id: id.to_owned(),
                     name: model[name].as_str().unwrap_or(id).to_owned(),
-                    purpose: purpose(id, model),
+                    purpose,
                     context_tokens: model[context].as_u64().and_then(|n| n.try_into().ok()),
                 })
             })
@@ -158,6 +162,10 @@ mod tests {
             purpose: ModelPurpose::Chat,
             context_tokens,
         }
+    }
+
+    fn parse_models(kind: ProviderKind, body: &[u8]) -> Option<Vec<ModelInfo>> {
+        super::parse_models(&service(kind, "https://llm.example/v1", ""), body)
     }
 
     #[test]
@@ -227,6 +235,19 @@ mod tests {
         let list = br#"[{"title":"a","filename":"/home/wren/a.safetensors"}]"#;
         let models = parse_models(ProviderKind::Automatic1111, list).unwrap();
         assert_eq!((models.len(), models[0].id.as_str()), (1, "loaded"));
+    }
+
+    #[test]
+    fn what_may_not_be_asked_for_is_not_listed() {
+        let list = br#"{"data":[{"id":"a/b"},{"id":"a/b:online"},{"id":"a-image"}]}"#;
+        let ids = |url: &str| -> Vec<String> {
+            let service = service(ProviderKind::OpenaiCompatible, url, "");
+            let models = super::parse_models(&service, list).unwrap();
+            models.into_iter().map(|model| model.id).collect()
+        };
+        assert_eq!(ids("https://api.nano-gpt.com/api/v1"), ["a/b"]);
+        assert_eq!(ids("https://api.redpill.ai/v1"), ["a/b", "a/b:online"]);
+        assert_eq!(ids("https://llm.example/v1").len(), 3);
     }
 
     #[test]

@@ -8,7 +8,7 @@ import type { ProviderKind } from "../../protocol/ProviderKind";
 import { initSync } from "../../wasm/inn_wasm";
 import { FakeComfy, WORKFLOW } from "./comfy.fake";
 import { readWorkflow } from "./own";
-import { isOurs, KEEPS_NOTHING, originOf, PRESETS, SAYS } from "./service";
+import { isOurs, KEEPS_NOTHING, listens, originOf, PRESETS, purposesAt, SAYS } from "./service";
 import {
   AiError,
   accepts,
@@ -569,6 +569,26 @@ test("a service that finds nobody who keeps nothing is not asked again without t
   expect(sent).toHaveBeenCalledTimes(1);
   const body = JSON.parse(String(sent.mock.calls[0]![1].body));
   expect(body.provider).toEqual({ aci_verified: true, zdr: true });
+});
+
+test("nothing is sent where the wish to keep nothing is not heard", async () => {
+  const sent = vi.fn();
+  vi.stubGlobal("fetch", sent);
+  const picture = { description: "A lamp", unwanted: "", shape: "square", intimate: false } as const;
+  for (const address of ["https://api.redpill.ai", "https://api.nano-gpt.com/api"]) {
+    const other = own(address, "anthropic");
+    expect(await problem(collect(ask({ own: other })))).toEqual(["keeps_text", null]);
+    expect(await problem(listOwnModels(other))).toEqual(["wrong_language", null]);
+    expect(listens("anthropic", address)).toBe(false);
+    const mine = { own: own(`${address}/v1`) };
+    const making = makePicture(mine, picture, [readerOf(mine)]);
+    expect(await problem(making)).toEqual(["keeps_text", null]);
+    expect(purposesAt("openai_compatible", `${address}/v1`)).toEqual(["chat", "decisions"]);
+  }
+  const memory = { own: { ...own("https://api.nano-gpt.com/api/v1"), model: "a/b:memory" } };
+  expect(await problem(collect(ask(memory)))).toEqual(["keeps_text", null]);
+  expect(sent).not.toHaveBeenCalled();
+  expect(purposesAt("openai_compatible", "https://notredpill.ai/v1")).toContain("pictures");
 });
 
 test("the page may contact every service it suggests", () => {

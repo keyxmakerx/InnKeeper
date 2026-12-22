@@ -69,6 +69,29 @@ export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
   comfyui: ["pictures"],
 };
 
+/**
+ * Whether the service at this address can be told in this language to use nobody
+ * who keeps the text. `Service::listens` in Rust decides. This is for the screen.
+ */
+export function listens(kind: ProviderKind, address: string): boolean {
+  return kind === "openai_compatible" || !isAt(address, [...NO_PICTURES, "openrouter.ai"]);
+}
+
+/** Those that do not promise to keep nothing of a picture's description. Nothing is sent. */
+const NO_PICTURES = ["redpill.ai", "nano-gpt.com"];
+
+/** Whether the address is one of these hosts or a name below it. */
+function isAt(address: string, hosts: string[]): boolean {
+  const host = `.${URL.parse(address)?.hostname ?? ""}`.replace(/\.$/, "");
+  return hosts.some((name) => host.endsWith(`.${name}`));
+}
+
+/** What the models of the service at this address can be for. The first is usual. */
+export function purposesAt(kind: ProviderKind, address: string): readonly ModelPurpose[] {
+  const none = isAt(address, NO_PICTURES);
+  return PURPOSES[kind].filter((purpose) => !none || purpose !== "pictures");
+}
+
 /** Whether the service at this address decides itself how to make a picture. */
 export function decidesPictures(kind: ProviderKind, address: string): boolean {
   if (kind === "gemini") return true;
