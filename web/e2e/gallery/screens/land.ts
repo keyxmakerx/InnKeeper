@@ -41,13 +41,13 @@ const saltmarsh: Kept = {
     { id: "ferry", name: "The old ferry", loose: true, icon: "banner" },
   ],
   ways: [["lantern", "market"], ["lantern", "harbour"], ["lantern", "chapel"], ["market", "wood"], ["harbour", "light"], ["market", "mill"], ["lantern", "stones"], ["wood", "ferry"]],
-  moved: { lantern: { x: 0, y: 0 }, market: { x: 1.05, y: -0.35 }, harbour: { x: -1.2, y: 0.35 }, wood: { x: 1.35, y: 0.8 }, chapel: { x: -0.3, y: 1.3 }, light: { x: -2.35, y: -0.35 }, mill: { x: 2.45, y: -0.75 }, stones: { x: 0.2, y: -1.25 }, ferry: { x: 2.55, y: 0.95 } },
+  moved: { lantern: { x: 0, y: 0 }, market: { x: -0.35, y: 1.05 }, harbour: { x: 0.35, y: -1.2 }, wood: { x: 0.8, y: 1.35 }, chapel: { x: 1.3, y: -0.3 }, light: { x: -0.35, y: -2.35 }, mill: { x: -0.75, y: 2.45 }, stones: { x: -1.25, y: 0.2 }, ferry: { x: 0.95, y: 2.55 } },
   scenery: ([
-    ["trees", 0.8, 0.98], ["trees", 1.8, 0.42], ["trees", 1.95, 1.05], ["trees", 1.1, 1.35], ["trees", 1.68, 1.45], ["trees", 0.72, 0.5],
-    ["hill", -0.5, -1.35], ["hill", 0.85, -1.4], ["hill", 1.45, -1.15], ["trees", -0.35, -0.75], ["trees", 2.95, -1.05], ["trees", -1.75, -0.45],
-    ["house", 0.6, -0.62], ["house", 1.42, -0.78], ["house", 1.6, -0.1], ["house", -0.75, -0.2], ["house", -1.5, 0.75],
-    ["water", -1.05, 1.12], ["water", -1.95, 0.42], ["water", 0.42, 1.75], ["water", -2.85, 0.05],
-    ["boat", -1.72, 1.2], ["stall", 1.42, -0.42], ["flowers", 0.42, 0.28], ["sign", -0.62, 0.42], ["bench", 0.5, -0.3], ["barrel", -0.92, 0.62],
+    ["trees", 0.98, 0.8], ["trees", 0.42, 1.8], ["trees", 1.05, 1.95], ["trees", 1.35, 1.1], ["trees", 1.45, 1.68], ["trees", 0.5, 0.72],
+    ["hill", -1.35, -0.5], ["hill", -1.4, 0.85], ["hill", -1.15, 1.45], ["trees", -0.75, -0.35], ["trees", -1.05, 2.95], ["trees", -0.45, -1.75],
+    ["house", -0.62, 0.6], ["house", -0.78, 1.42], ["house", -0.1, 1.6], ["house", -0.2, -0.75], ["house", 0.75, -1.5],
+    ["water", 1.12, -1.05], ["water", 0.42, -1.95], ["water", 1.75, 0.42], ["water", 0.05, -2.85],
+    ["boat", 1.2, -1.72], ["stall", -0.42, 1.42], ["flowers", 0.28, 0.42], ["sign", 0.42, -0.62], ["bench", -0.3, 0.5], ["barrel", 0.62, -0.92],
   ] as const).map(([what, x, y], index) => ({ id: `s${index}`, ...(what === "trees" || what === "hill" || what === "house" || what === "water" ? { kind: what } : { kind: "other" as const, form: what }), x, y })),
 };
 
@@ -77,6 +77,8 @@ const inn = building("inn", "The Lantern", "saltmarsh", "country", {
 }, [{ id: "inn-stairs", x: 1.15, y: 0.45, floors: ["Ground floor", "Upstairs"] }, { id: "cellar-stairs", x: -0.95, y: 0, floors: ["Cellar", "Ground floor"] }]);
 
 export const maps: Record<string, Kept> = { world, saltmarsh, inn, school };
+/** Where the places of Saltmarsh lie on its painted picture, which is wider than a phone. */
+export const onPicture: Kept["moved"] = { lantern: { x: 0, y: 0 }, market: { x: 1.05, y: -0.35 }, harbour: { x: -1.2, y: 0.35 }, wood: { x: 1.35, y: 0.8 }, chapel: { x: -0.3, y: 1.3 }, light: { x: -2.35, y: -0.35 }, mill: { x: 2.45, y: -0.75 }, stones: { x: 0.2, y: -1.25 }, ferry: { x: 2.55, y: 0.95 } };
 /** Which place holds which map. */
 export const holds: Record<string, string> = { lantern: "inn", saltmarsh: "saltmarsh", school: "school" };
 export const start = saltmarsh;

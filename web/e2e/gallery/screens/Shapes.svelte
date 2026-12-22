@@ -35,7 +35,6 @@
 
 <div class="all">
   <h1>Things for a map</h1>
-  <p>Each is made once, from a few solid shapes, and every look is drawn from that. These are the first {catalogue.length}.</p>
   <Segments label="Theme" options={[{ value: "country", label: "Countryside" }, { value: "city", label: "Modern city" }]} bind:value={look} />
   <Segments label="How they are drawn" options={[{ value: "flat", label: "Drawn" }, { value: "plain", label: "3D" }, { value: "rich", label: "Detailed 3D" }]} bind:value={kind} />
   {#if kind === "flat"}

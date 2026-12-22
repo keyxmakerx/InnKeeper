@@ -352,6 +352,13 @@
 
   /** Everything in view, if it can still be read. Otherwise the persona's own place in the middle. */
   function fit() {
+    frame();
+    fitted = { middle, scale, turn };
+  }
+  /** As the map stood when it was last put into view. While it still does, there is no way back to offer. */
+  let fitted = $state.raw<{ middle: Spot; scale: number; turn: number }>();
+  const strayed = $derived(!!fitted && (fitted.scale !== scale || fitted.turn !== turn || Math.hypot(fitted.middle.x - middle.x, fitted.middle.y - middle.y) * scale > 40));
+  function frame() {
     if (!width || !height) return;
     turn = 0;
     if (self && floors.length) floor = floorOf(self.place);
@@ -370,7 +377,7 @@
     const high = Math.max(0.01, (box.bottom - box.top) * (solid ? 0.8 : 1));
     const all = Math.min((width - edge * 2) / wide, (height - edge * 2) / high);
     // Closer on a phone, where the marks would stand on each other.
-    const enough = width < 640 ? 132 : 92;
+    const enough = width < 640 ? 96 : 92;
     scale = Math.max(Math.min(all, 180), enough);
     middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
     if (all < enough) goTo(self?.place ?? places[0]?.id);
@@ -424,7 +431,7 @@
   $effect(() => {
     const [was, now] = [stood, height];
     stood = height;
-    if (was && now && seenOnce && !solid) untrack(() => (middle = { x: middle.x, y: middle.y + (now - was) / 2 / scale }));
+    if (was && now && seenOnce && !solid && !shown) untrack(() => (middle = { x: middle.x, y: middle.y + (now - was) / 2 / scale }));
   });
 
   // Fingers. One moves the map or a mark, two zoom and turn.
@@ -505,6 +512,12 @@
     if (laid) return void (picked = laid.id);
     const room = here.findLast((one) => inside(one, spot));
     picked = room?.place ?? room?.id;
+  }
+  /** Closer with one finger, and all the way out again. */
+  function twice(event: MouseEvent) {
+    if (editing || (event.target as Element).closest("button, .still")) return;
+    if (scale >= 250) fit();
+    else change(1.6, 0, fingerAt(event));
   }
   function wheel(event: WheelEvent) {
     event.preventDefault();
@@ -615,7 +628,7 @@
 {/snippet}
 
 {#snippet own(place: MapPlace)}
-  {#if place.map}<span class="own" aria-hidden="true"><Icon name="map" size={14} />{place.map.inside || ""}</span>{/if}
+  {#if place.map}<span class="own" aria-hidden="true"><Icon name="map" size={14} /></span>{/if}
 {/snippet}
 
 {#if list}
@@ -653,6 +666,7 @@
       onpointerup={up}
       onpointercancel={up}
       onclick={tapped}
+      ondblclick={twice}
     >
       <div class={["earth", { stars: paint.stars && !solid, themed: !picture }]}>
         {#if picture}
@@ -758,8 +772,8 @@
             <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
             <span class="room"></span>
           {:else}
-            {#if !indoors}<span class="sign">
-              {#if place.src}<img src={place.src} alt="" draggable="false" />{:else}<Icon name={place.icon ?? "place"} size={22} />{/if}
+            {#if !indoors}<span class={["sign", { bare: !place.src }]}>
+              {#if place.src}<img src={place.src} alt="" draggable="false" />{:else}<Icon name={place.icon ?? "place"} size={19} />{/if}
             </span>{/if}
             <span class="name">{place.name}{@render own(place)}<span class="unseen">{place.map ? `, with a map of its own${place.map.inside ? `, ${place.map.inside} inside` : ""}` : ""}{told(place) ? `. ${told(place)}` : ""}</span></span>
           {/if}
@@ -791,10 +805,13 @@
       {#if indoors && !here.length}<p class="none">Nothing is on this floor yet.{editing ? " “Add” puts the first room here." : " The pencil lets you draw rooms."}</p>{/if}
       {#if level && !peek}<div class="lifts still"><Lift {floors} bind:floor={() => level!, (to) => (floor = to)} self={self && floorOf(self.place)} people={crowds} onadd={editing ? onfloor : undefined} /></div>{/if}
       {#if !peek}<div class="zoom still">
+        <!-- Fingers do these three themselves: two of them, or two taps to come closer. -->
+        <div class="hands">
         <IconButton icon="add" label="Closer" disabled={scale >= most} onclick={() => change(1.35)} />
         <IconButton icon="less" label="Further away" disabled={scale <= least} onclick={() => change(1 / 1.35)} />
         {#if solid}<IconButton icon="retry" label="Turn it" onclick={() => change(1, Math.PI / 6)} />{/if}
-        <IconButton icon="home" label="Back to where you are" onclick={fit} />
+        </div>
+        {#if !shown && (strayed || (self && !lit))}<button type="button" class="me" onclick={fit}><Icon name="place" size={19} />Find me</button>{/if}
       </div>{/if}
     </div>
     {#if shown}
@@ -1024,7 +1041,7 @@
     left: 12px;
     z-index: 3000;
     display: flex;
-    gap: 8px;
+    max-width: calc(100% - 24px);
     cursor: default;
   }
   .none {
@@ -1228,6 +1245,13 @@
     border-color: var(--brass);
     box-shadow: 0 0 22px 4px color-mix(in srgb, var(--lamplight) 60%, #0000);
   }
+  /* A place without a picture is a small sign, so that the pictures and faces stand out. */
+  .sign.bare {
+    width: 36px;
+    height: 36px;
+    margin-top: 7px;
+    border-radius: 50%;
+  }
   .loose .sign {
     border: 2px dashed var(--edge);
     background: var(--soft);
@@ -1284,12 +1308,33 @@
     position: absolute;
     right: 12px;
     bottom: 12px;
-    display: grid;
+    display: flex;
     z-index: 3000;
     border-radius: 12px;
     background: var(--panel);
     box-shadow: 0 2px 14px #0003;
     cursor: default;
+  }
+  .hands {
+    display: flex;
+  }
+  .me {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px 0 11px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .me:hover {
+    background: var(--soft);
+  }
+  @media (hover: none) and (pointer: coarse) {
+    .hands {
+      display: none;
+    }
   }
   .note {
     flex: none;

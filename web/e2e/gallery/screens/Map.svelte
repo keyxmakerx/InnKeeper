@@ -14,7 +14,6 @@
   import MapBrush from "../../../src/ui/MapBrush.svelte";
   import MapDraft from "../../../src/ui/MapDraft.svelte";
   import MapLook from "../../../src/ui/MapLook.svelte";
-  import MapTrail from "../../../src/ui/MapTrail.svelte";
   import Notice from "../../../src/ui/Notice.svelte";
   import OptionCards from "../../../src/ui/OptionCards.svelte";
   import Segments from "../../../src/ui/Segments.svelte";
@@ -24,14 +23,14 @@
   import { toast } from "../../../src/ui/toasts.svelte.ts";
   import painted from "./art/map.webp";
   import { faces } from "./data";
-  import { addRooms, big, holds, type Kept, laid as crowded, maps, usual, walkIn, withDoors } from "./land";
+  import { addRooms, big, holds, type Kept, laid as crowded, maps, onPicture, usual, walkIn, withDoors } from "./land";
   import { personas } from "./players";
 
   type Look = "picture" | "drawn" | "solid";
   type Props = { look?: Look; on?: string; editing?: boolean; everyone?: boolean; large?: "big" | "laid" | "usual"; theme?: ThemeId; painting?: boolean };
   let { look: begins = "drawn", on = "saltmarsh", editing: edits = false, everyone: shows = false, large, theme: dressed, painting: paints = false }: Props = $props();
 
-  let all = $state.raw<Record<string, Kept>>(untrack(() => (dressed ? { ...maps, [on]: { ...maps[on]!, theme: dressed } } : maps)));
+  let all = $state.raw<Record<string, Kept>>(untrack(() => (dressed ? { ...maps, [on]: { ...maps[on]!, theme: dressed } } : begins === "picture" ? { ...maps, saltmarsh: { ...maps["saltmarsh"]!, moved: onPicture } } : maps)));
   let at = $state(untrack(() => on));
   const kept = $derived(large ? { big, laid: crowded, usual }[large] : all[at]!);
   let before = $state.raw<Kept[]>([]);
@@ -46,15 +45,15 @@
     before = before.slice(0, -1);
     picked = undefined;
   }
-  const trail = $derived.by(() => {
-    const line: Kept[] = [];
-    for (let one: Kept | undefined = kept; one; one = one.inside ? all[one.inside] : undefined) line.unshift(one);
-    return line;
-  });
 
   let map = $state<StoryMap>();
   let look = $state<Look>(untrack(() => begins));
   let rich = $state(false);
+  /** The town stands upright for a phone, and its picture lies on its side. */
+  function lookAs(next: Look) {
+    if ((next === "picture") !== (look === "picture")) all = { ...all, saltmarsh: { ...all["saltmarsh"]!, moved: next === "picture" ? onPicture : maps["saltmarsh"]!.moved } };
+    look = next;
+  }
   let list = $state<"map" | "list">("map");
   let everyone = $state(untrack(() => shows));
   let walks = $state(true);
@@ -98,7 +97,6 @@
     school: { wren: ["canteen", "library"], tam: ["canteen", "music-room", "observatory"], ivo: ["classroom", "office", "assembly-hall"] },
   };
   const turns: Record<string, number> = { wren: 0, tam: 1, osric: 1, ivo: 1 };
-  let news = $state(untrack(() => (on === "school" ? "Ivo is heading to the classroom" : "Tam is heading to the harbour")));
   const nameOf = (id: string) => kept.places.find((one) => one.id === id)?.name.replace(/^The /, "the ") ?? "";
   const ivo = { ...faces.ivo, id: "ivo", name: "Ivo", accent: "purple" as const };
   const wren = { ...faces.wren, id: "wren", name: "Wren" };
@@ -136,7 +134,6 @@
         turns[id]! += 1;
         if (to === one.at) continue;
         Object.assign(one, { to, done: 0, of: 2 + Math.floor(Math.random() * 2) });
-        if (id !== "osric") news = `${id[0]!.toUpperCase()}${id.slice(1)} is heading to ${nameOf(to).replace(/^(?!the )/, "the ")}`;
       }
     }
   }
@@ -353,16 +350,14 @@
 <div class="page">
   <header>
     <a href="#together" aria-label="Back to the story"><Icon name="back" size={20} /></a>
-    <div class="title"><h1>{editing ? "Change the map" : "Map"}</h1><p>{editing ? "It saves by itself" : everyone ? "Everyone is shown" : "As Mara knows it"}</p></div>
+    <div class="title"><h1>{editing ? "Change the map" : kept.name}</h1><p>{#if editing}It saves by itself{:else}{#if kept.inside}In <button type="button" onclick={() => visit(kept.inside!)}>{all[kept.inside]!.name}</button>,{" "}{/if}{everyone ? "with everyone shown" : "as Mara knows it"}{/if}</p></div>
     {#if !editing}
       <div class="end">
-        <Segments label="How to look at it" options={[{ value: "map", label: "Map" }, { value: "list", label: "List" }]} bind:value={list} />
         <IconButton icon="edit" label="Change the map" onclick={() => { list = "map"; open = undefined; editing = true; }} />
         <IconButton icon="more" label="Settings of the map" aria-haspopup="dialog" onclick={() => (settings = true)} />
       </div>
     {/if}
   </header>
-  {#if !editing}<div class="trail"><MapTrail maps={trail} onpick={visit} /></div>{/if}
   <div class="hold">
     {#key at}
       <StoryMap bind:this={map} {...seen} theme={themeOf(kept.theme === seen.theme ? kept.theme : seen.theme, seen.own)} {people} {look} {rich} src={painted} list={list === "list" && !editing} {editing} brush={painting && !moving ? brush : undefined} {proposed} bind:open bind:floor bind:picked
@@ -383,18 +378,17 @@
     <div class="tools"><MapBrush bind:brush bind:moving theme={themeOf(kept.theme, kept.own)} used={[...new Set((kept.painted ?? []).flatMap((one) => (one.colour?.startsWith("#") ? [one.colour] : [])))].slice(0, 6)} onundo={before.length ? undo : undefined} ondone={() => (painting = moving = false)} /></div>
   {:else if editing}
     <div class="tools">{#key bar}<MapBar offers={kept.indoors ? ["room", "part", "thing", "stairs", "floor"] : ["place", "paint", "thing"]} onthing={() => (choosing = true)} onpaint={() => { picked = undefined; painting = true; }} onadd={add} onundo={before.length ? undo : undefined} ondone={() => { editing = false; picked = joining = undefined; }} onsay={say} {asking} {ideas} saying={bar > 0} />{/key}</div>
-  {:else if list === "map" && !open && going[at]}
-    <p class="news"><Icon name="book" size={16} /><b>Ledger</b> {news}</p>
   {/if}
 </div>
 
 <Dialog title="The map" side bind:open={settings}>
   <div class="stack">
+    <Segments label="How to look at it" options={[{ value: "map", label: "Map" }, { value: "list", label: "List" }]} bind:value={list} />
     <OptionCards label="How it is drawn" options={[
       { value: "drawn", label: "Drawn", about: "Flat, from above. Draws itself from the story." },
       { value: "solid", label: "3D", about: "The same map in plain shapes. Turn it with two fingers." },
       { value: "picture", label: "Painted", about: "On a picture from your picture AI, or your own." },
-    ]} bind:value={look} />
+    ]} bind:value={() => look, lookAs} />
     {#if look === "solid"}<Switch label="More detail" hint="Roofs, windows and trunks. An older phone may prefer it off." bind:checked={rich} />{/if}
     {#if look === "picture"}
       <div><Button icon="picture" onclick={() => toast("The easel opens here. Only places that Mara knows are described.")}>Another picture</Button><p>The AI doesn’t know where your places are. Move them on the picture yourself.</p></div>
@@ -426,8 +420,8 @@
   .end { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .hold { flex: 1; min-height: 0; }
   .tools { position: relative; z-index: 1; padding: 0 12px 12px; }
-  .trail { padding: 0 8px; margin-bottom: -8px; }
-  .news { position: absolute; bottom: 14px; left: 14px; display: flex; align-items: center; gap: 7px; width: max-content; max-width: calc(100% - 92px); padding: 5px 14px; border-radius: 16px; background: var(--panel); box-shadow: 0 2px 14px #0003; font-size: 14px; }
+  .title button { position: relative; padding: 0; color: inherit; font: inherit; text-decoration: underline 1px; text-underline-offset: 3px; }
+  .title button::after { position: absolute; inset: -14px -8px; content: ""; }
   .stack { display: grid; gap: 20px; }
   .stack div p { margin-top: 6px; color: var(--mut); font-size: 15px; }
   @media (max-width: 640px) { header { padding: 4px 10px; } .tools { padding: 0; } }
