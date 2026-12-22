@@ -3,6 +3,7 @@
 //! Nothing here calls an AI. New ids come from the caller, because this crate
 //! has no source of randomness.
 
+mod about;
 mod book;
 mod card;
 mod copy;
@@ -17,6 +18,7 @@ mod publish;
 mod reading;
 mod scene;
 
+pub(crate) use about::REST as MOST_MORE;
 pub use book::{
     ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
 };

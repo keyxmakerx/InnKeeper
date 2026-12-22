@@ -523,7 +523,10 @@ fn a_persona_keeps_their_own_secrets() {
     story.roleplay.playing = id(2);
     assert_eq!(ids(&story), [id(1), id(3), id(9)]);
     let text = sent(&story, wren());
-    holds(&text, &["- Sam: Sam-Summary\nSam-Everyone"]);
+    holds(
+        &text,
+        &["- Sam (also the user's, only standing by): Sam-Summary\nSam-Everyone"],
+    );
     lacks(&text, &["Sam-Character"]);
     let text = sent(&story, Audience::Character(id(9)));
     holds(&text, &["# Sam\n", "Sam-Character"]);

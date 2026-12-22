@@ -10,9 +10,11 @@ use serde::Deserialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::about::{Open, about};
 use super::{
     Audience, book_owner, event_states, may_read, owner_of, readable_sections, readable_summary,
 };
+use crate::memory::recall::NEWEST;
 use crate::text::find_word;
 use crate::{
     Card, DepthNote, Line, LorePiece, Macros, Member, ModelRef, ModelSettings, NoteRole, Persona,
@@ -64,7 +66,8 @@ private_debug!(Story, StoryBook);
 pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
     let saved = &story.roleplay;
     let find = |id: Uuid| story.characters.iter().find(|piece| piece.id == id);
-    let telling = Telling { story, voice };
+    let branch: Vec<Line> = story.branch.iter().map(line).collect();
+    let telling = Telling::new(story, voice, &branch);
 
     let persona = telling.persona()?;
     let cast: Vec<Member> = saved
@@ -79,12 +82,15 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
                 .iter()
                 .find(|group| Some(group.id) == member.group);
             let own = member.voice.length;
+            let (brief, more) = telling.brief(piece, member.place);
             Some(Member {
                 id: piece.id,
                 card: telling.card(piece),
-                brief: telling.brief(piece, member.place),
+                brief,
+                more,
                 place: member.place,
                 muted: member.muted,
+                persona: saved.personas.iter().any(|p| p.id == member.piece),
                 length: own.or(group.and_then(|group| group.voice.length)),
                 wordiness: piece
                     .voice
@@ -130,7 +136,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         lorebooks: Vec::new(),
         lore,
         links,
-        branch: story.branch.iter().map(line).collect(),
+        branch: branch.clone(),
         greeting: None,
         memories: Vec::new(),
         ledger: (saved.ledger.runs != LedgerRuns::Off).then(Vec::new),
@@ -159,8 +165,7 @@ pub fn scene_for(story: &Story, voice: Audience) -> Option<Roleplay> {
         find(member.id).is_none_or(|piece| telling.may_name(piece)) || {
             let name = member.name().trim().to_lowercase();
             scene.messages_for(voice).any(|(_, line)| {
-                line.from == Speaker::Character(member.id)
-                    || find_word(&line.text.to_lowercase(), &name).is_some()
+                line.is_by(member.id) || find_word(&line.text.to_lowercase(), &name).is_some()
             })
         }
     });
@@ -230,6 +235,10 @@ fn line(message: &SavedMessage) -> Line {
             inn_protocol::Speaker::Narrator => Speaker::Narrator,
             inn_protocol::Speaker::Outside => Speaker::Outside,
         },
+        played: match message.from {
+            inn_protocol::Speaker::Persona(id) => Some(id),
+            _ => None,
+        },
         name: message.name.expose().clone(),
         text: message.text.expose().clone(),
         hidden: message.hidden,
@@ -248,9 +257,20 @@ const SECRET_SO_FAR: &str = " (a secret so far)";
 struct Telling<'a> {
     story: &'a Story,
     voice: Audience,
+    /// The last messages that this voice has read, the newest first.
+    newest: Vec<&'a str>,
 }
 
-impl Telling<'_> {
+impl<'a> Telling<'a> {
+    fn new(story: &'a Story, voice: Audience, branch: &'a [Line]) -> Self {
+        let read = branch.iter().rev().filter(|line| line.is_story_for(voice));
+        Self {
+            story,
+            voice,
+            newest: read.take(NEWEST).map(|line| line.text.as_str()).collect(),
+        }
+    }
+
     fn adjusted(&self, piece: &Piece) -> Option<&inn_protocol::AdjustedPiece> {
         let mut adjusted = self.story.roleplay.adjusted.iter();
         adjusted.find(|adjusted| adjusted.piece == piece.id)
@@ -275,16 +295,23 @@ impl Telling<'_> {
         let id = self.story.roleplay.playing;
         let piece = self.story.characters.iter().find(|piece| piece.id == id)?;
         let summary = readable_summary(piece, self.voice).map(str::to_owned);
-        let told = self.told(piece, Some(piece.id), |_| true);
-        let about: Vec<String> = summary.into_iter().chain(told).collect();
+        let (description, more) = if self.knows_all() {
+            let told = self.told(piece, Some(piece.id), |_| true);
+            let about: Vec<String> = summary.into_iter().chain(told).collect();
+            (about.join("\n"), None)
+        } else {
+            let about = about(summary, open_sections(piece), &self.newest);
+            (about.core, about.rest)
+        };
         Some(Persona {
             id,
             name: called(piece).to_owned(),
-            description: about.join("\n"),
+            description,
+            more,
         })
     }
 
-    fn owner<'a>(&'a self, piece: &'a Piece, book_of: Option<Uuid>) -> Option<&'a Piece> {
+    fn owner<'b>(&'b self, piece: &'b Piece, book_of: Option<Uuid>) -> Option<&'b Piece> {
         let id = owner_of(piece, book_of)?;
         if id == piece.id {
             return Some(piece);
@@ -391,9 +418,9 @@ impl Telling<'_> {
         card
     }
 
-    /// What another character's model is told about this one. The first line is
-    /// for when they are not in the scene.
-    fn brief(&self, piece: &Piece, place: Presence) -> Option<String> {
+    /// What another character's model is told about this one, and what comes and
+    /// goes with the moment. The first line is for when they are not in the scene.
+    fn brief(&self, piece: &Piece, place: Presence) -> (Option<String>, Option<String>) {
         let mut summary = readable_summary(piece, self.voice).map(one_line);
         if let Some(summary) = summary.as_mut().filter(|_| piece.spoiler) {
             summary.push_str(SECRET_SO_FAR);
@@ -401,15 +428,10 @@ impl Telling<'_> {
         // Whoever is not on stage gets the first line only, and without a summary
         // that would be a piece of a section.
         if place != Presence::Stage || self.importance(piece) == Importance::Minor {
-            return summary;
+            return (summary, None);
         }
-        let open = self.told(piece, Some(piece.id), |section| {
-            section.reader == Reader::Everyone
-        });
-        match (summary, open) {
-            (Some(summary), Some(open)) => Some(format!("{summary}\n{open}")),
-            (summary, open) => summary.or(open),
-        }
+        let about = about(summary, open_sections(piece), &self.newest);
+        ((!about.core.is_empty()).then_some(about.core), about.rest)
     }
 
     /// The speaker's own sections that stand with the scenario or among the
@@ -638,6 +660,26 @@ impl Telling<'_> {
             now,
         })
     }
+}
+
+/// What anyone may know of them. Without titles if there is only one section,
+/// because they are often just "Description".
+fn open_sections(piece: &Piece) -> Vec<Open> {
+    let mut open: Vec<Open> = piece
+        .sections
+        .iter()
+        .filter(|section| section.reader == Reader::Everyone)
+        .filter(|section| !section.text.expose().trim().is_empty())
+        .map(|section| Open {
+            id: section.id,
+            heading: one_line(section.title.expose()),
+            text: section.text.expose().trim().to_owned(),
+        })
+        .collect();
+    if let [only] = open.as_mut_slice() {
+        only.heading.clear();
+    }
+    open
 }
 
 /// The name that prompts use.
