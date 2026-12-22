@@ -6,7 +6,10 @@
   type Props = {
     text: string;
     onsend: () => void;
-    /** A reply is arriving. The send button stops it instead. */
+    /**
+     * A reply is arriving, or they are talking among themselves. Send is there
+     * too as soon as something is written, and `onsend` then ends the reply.
+     */
     onstop?: () => void;
     /** Opens the assistant. */
     onhelper?: () => void;
@@ -14,14 +17,25 @@
     helper?: string;
     /** Out of character: about the story and not part of it. */
     aside: boolean;
-    /** Whether everyone in the scene reads it, or only who answers. */
-    everyone: boolean;
     /** Who answers next. Empty while anyone may. */
     next?: string;
-    /** Who would answer something out of character. */
+    /** Who else reads something out of character. The AI that answers it always does. */
     reader: string;
+    readers: readonly { value: string; label: string }[];
     /** Lets anyone answer again. */
     onanyone: () => void;
+    /** Lets the characters talk among themselves until the scene comes to rest. Leave out while they cannot. */
+    ontalk?: () => void;
+    /** While they do. `of` only after a message, where it says how many follow. `busy` while a reply is arriving. */
+    talk?: { at: number; of?: number; paused: boolean; busy: boolean };
+    /** Holds them after the reply being written, and lets them go on. */
+    onpause?: () => void;
+    /** Holds them there too, for the person to say something. */
+    mine?: { next: boolean; onclick: () => void };
+    /** A narrator who stands beside the cast. Leave out where one voices everyone. */
+    narrator?: { name: string; next: boolean; onclick: () => void };
+    /** Who speaks after whom, such as "Turn by turn", and where to change it. */
+    turns?: { label: string; onclick: () => void };
   };
 
   let {
@@ -31,18 +45,29 @@
     onhelper,
     helper = "the assistant",
     aside = $bindable(),
-    everyone = $bindable(),
     next,
-    reader,
+    reader = $bindable(),
+    readers,
     onanyone,
+    ontalk,
+    talk,
+    onpause,
+    mine,
+    narrator,
+    turns,
   }: Props = $props();
 
   // With a keyboard on screen, Enter is for a new line.
   const typing = new MediaQuery("(hover: hover) and (pointer: fine)");
   let box: HTMLTextAreaElement;
 
+  // The button that was pressed goes away. On a phone this would bring up the keyboard.
+  function back() {
+    if (typing.current) box.focus();
+  }
+
   function send() {
-    if (onstop || !text.trim()) return;
+    if (!text.trim()) return;
     onsend();
     box.focus();
   }
@@ -58,15 +83,61 @@
   <p class="about" role="status">
     {#if aside}
       <Icon name="stories" size={15} />
-      Not part of the story. {everyone ? "Everyone in the scene reads it." : `Only ${reader} reads it.`}
-    {:else if next}{next} answers next.{/if}
+      Not part of the story. An AI outside it answers.
+    {:else if next}{next} speaks next.{/if}
   </p>
   {#if aside}
-    <button type="button" class="switch" onclick={() => (everyone = !everyone)}>
-      {everyone ? `Only ${reader}` : "Let everyone read it"}
-    </button>
+    <label class="readers">
+      Also read by
+      <select bind:value={reader}>
+        {#each readers as { value, label } (value)}<option {value}>{label}</option>{/each}
+      </select>
+    </label>
   {:else if next}
-    <button type="button" class="switch" onclick={onanyone}>Anyone</button>
+    <button type="button" class="switch" onclick={onanyone}>Undo</button>
+  {/if}
+  {#if !aside || talk}
+    <div class="bar">
+      {#if ontalk && !talk}
+        <button
+          type="button"
+          onclick={() => {
+            ontalk();
+            back();
+          }}>Let them talk</button
+        >
+      {/if}
+      <!-- These go away once asked. A line in words says what happens next, so nothing here looks switched on. -->
+      {#if narrator && !narrator.next}
+        <button
+          type="button"
+          onclick={() => {
+            narrator.onclick();
+            back();
+          }}><Icon name="quill" size={16} />Ask {narrator.name}</button
+        >
+      {/if}
+      {#if talk && mine && !mine.next}
+        <button
+          type="button"
+          onclick={() => {
+            mine.onclick();
+            box.focus();
+          }}>My turn</button
+        >
+      {/if}
+      <span class="held">
+        <span role="status">{talk?.paused ? (talk.busy ? "Pausing…" : mine?.next ? "Your turn" : "Paused") : ""}</span>
+        {#if talk && !talk.paused}{talk.of ? `${talk.at} of ${talk.of}` : `Reply ${talk.at}`}{/if}
+      </span>
+      {#if talk && onpause}
+        <button type="button" class="hold" onclick={onpause}>
+          <Icon name={talk.paused ? "play" : "pause"} size={16} />{talk.paused ? "Continue" : "Pause"}
+        </button>
+      {:else if turns}
+        <button type="button" onclick={turns.onclick}><span class="unseen">Who speaks next: </span>{turns.label}</button>
+      {/if}
+    </div>
   {/if}
   <div class="box">
     {#if onhelper}
@@ -98,10 +169,16 @@
       {#if aside}<Icon name="done" size={13} />{/if}OOC
     </button>
     {#if onstop}
-      <button type="button" class="go" aria-label="Stop writing" onclick={onstop}>
+      <button
+        type="button"
+        class={["go", { quiet: text.trim() }]}
+        aria-label="Stop"
+        onclick={onstop}
+      >
         <Icon name="stop" />
       </button>
-    {:else}
+    {/if}
+    {#if !onstop || text.trim()}
       <button type="submit" class="go" aria-label="Send" aria-disabled={!text.trim()}>
         <Icon name="send" />
       </button>
@@ -133,6 +210,24 @@
     font-weight: 600;
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+  .readers {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    color: var(--about, var(--mut));
+    font-size: 14px;
+  }
+  select {
+    min-height: 34px;
+    max-width: 200px;
+    padding: 0 8px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--r);
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 600;
   }
   .box {
     display: flex;
@@ -210,7 +305,48 @@
   .go:hover {
     background: color-mix(in srgb, var(--acc) 88%, var(--ink));
   }
+  .quiet,
+  .quiet:hover {
+    background: var(--soft);
+    color: var(--ink);
+  }
+  .bar {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 7px;
+  }
+  .bar button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 11px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--r);
+    background: var(--glass);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .bar button:hover {
+    background: var(--panel);
+  }
+  .held {
+    flex: 1;
+    color: var(--about, var(--mut));
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
   @media (max-width: 640px) {
+    select,
+    .bar button {
+      min-height: 44px;
+    }
     .ooc,
     .switch {
       min-height: 44px;
