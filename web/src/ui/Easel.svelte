@@ -64,7 +64,9 @@
     {#if busy}
       <div class="under">
         <p role="status">Being made</p>
-        {#if working === "waiting"}<progress aria-label="Being made"></progress>
+        {#if working === "waiting"}
+          <progress aria-label="Being made"></progress>
+          <p class="long">This can take a few minutes. You can stop at any time.</p>
         {:else}<progress value={working} max="1" aria-label="Being made"></progress>{/if}
         <Button small onclick={onstop}>Stop</Button>
       </div>
@@ -144,6 +146,11 @@
     width: 60%;
     height: 6px;
     accent-color: var(--lamplight);
+  }
+  .long {
+    max-width: 210px;
+    font-size: 14px;
+    text-align: center;
   }
   label {
     gap: 4px;

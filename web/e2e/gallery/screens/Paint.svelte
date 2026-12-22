@@ -29,28 +29,25 @@
   let intimate = $state(false);
   let made = $state<string[]>([]);
   let shown = $state<string>();
-  let done = $state<number>();
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let done = $state<"waiting">();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const names: Record<string, string> = { home: "Painter at home", server: "Harbour Pictures" };
 
   function change(next: What) {
-    clearInterval(timer);
+    clearTimeout(timer);
     [text, made, shown, done] = [words[next], [], undefined, undefined];
   }
   function make() {
-    done = 0;
-    clearInterval(timer);
-    timer = setInterval(() => {
-      done = (done ?? 0) + 0.07;
-      if (done < 1) return;
-      clearInterval(timer);
+    done = "waiting";
+    clearTimeout(timer);
+    timer = setTimeout(() => {
       done = undefined;
       const next = pictures[what][made.length % pictures[what].length]!;
       made.push(next);
       shown = next;
-    }, 130);
+    }, 2500);
   }
-  $effect(() => () => clearInterval(timer));
+  $effect(() => () => clearTimeout(timer));
 </script>
 
 <div class="page">
@@ -58,11 +55,11 @@
   <div class="kinds"><Segments label="What it shows" options={whats} bind:value={what} onchange={change} /></div>
   <div class={["cols", what]}>
     <Easel shape={what === "face" ? "arch" : "wide"} {made} {shown} working={done} onshow={(src) => (shown = src)}
-      onstop={() => { clearInterval(timer); done = undefined; }} onkeep={() => toast(what === "moment" ? "Added to the story" : "Kept", () => {})} onagain={make}
+      onstop={() => { clearTimeout(timer); done = undefined; }} onkeep={() => toast(what === "moment" ? "Added to the story" : "Kept", () => {})} onagain={make}
       onfile={() => toast("In the app, your picture stands here now")} />
     <div class="words">
       <TextArea label="What {names[service]} is told" rows={6} bind:value={text} hint={what === "moment" ? "Quill 70B wrote this from what is on your screen. Change it before it goes anywhere." : "From the sections that everyone may read. Change what you like."} />
-      <Select label="Painted by" bind:value={service} options={[{ value: "home", label: "Painter, on your own computer" }, { value: "server", label: "Harbour Pictures, offered here" }]} hint={service === "home" ? "It stays on your computer." : "Harbour Pictures gets this text, and nothing else of the story. 12 of 20 left today."} />
+      <Select label="Painted by" bind:value={service} options={[{ value: "home", label: "Painter, on your own computer" }, { value: "server", label: "Harbour Pictures, offered here" }]} hint={service === "home" ? "It stays on your computer." : "Harbour Pictures gets this text, and nothing else of the story."} />
       <Switch label="May be intimate" hint="Needs an age of 18 or over for everyone in it." bind:checked={intimate} />
       <p class="added"><Icon name="lock" size={16} /><span>Always added: “Everyone shown is an adult.{intimate ? "" : " Nothing intimate."}”</span></p>
       {#if !shown || done !== undefined}<div><Button look="main" busy={done !== undefined} onclick={make}>Paint it with {names[service]}</Button></div>{/if}
