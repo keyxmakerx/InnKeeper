@@ -15,9 +15,12 @@ mod headings;
 mod ids;
 mod kept;
 mod kinds;
+mod names;
 mod publish;
 mod reading;
 mod scene;
+mod share;
+mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
 pub use arrive::arrivals_in;
@@ -30,10 +33,16 @@ pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
 pub use events::{EventTurn, advance_events, event_states, remembered};
 pub use fits::{FitChoice, FitRequest, ask_what_fits, read_what_fits};
 pub use ids::renew_ids;
-pub use kinds::{BuiltInStart, built_in_kind};
+pub use kinds::{BuiltInStart, built_in_kind, new_piece};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
 pub use scene::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
+pub use share::{
+    CopiedPlay, CopiedShare, Receiver, ShareChoice, Shared, WholeStory, copy_share, share_item,
+    share_story,
+};
+
+pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
 #[cfg(test)]
 pub(crate) mod testing {

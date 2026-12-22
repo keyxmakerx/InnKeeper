@@ -78,7 +78,8 @@ pub struct RecordWrite {
     pub blob: Option<String>,
 }
 
-/// Applied together or not at all.
+/// Applied together or not at all. `vault_unproven`: show the key of the vault that
+/// locks what this replaces or deletes, or something below it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct RecordBatch {
@@ -112,9 +113,45 @@ pub struct RecordPage {
     pub latest: u64,
 }
 
+/// Deletes the pictures of a record that it no longer uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct KeepPictures {
+    pub record: Uuid,
+    /// The version in which only `keep` are used. Refused if it is not the newest.
+    pub version: u32,
+    /// Pictures of other records may be in here. At most 1000.
+    pub keep: Vec<Uuid>,
+}
+
 /// Names one picture, to fetch or delete it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct PictureId {
     pub id: Uuid,
+}
+
+/// Asks for the pictures a person has, to put them into their own copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PictureQuery {
+    /// `next` of the page before. None begins at the start.
+    pub after: Option<Uuid>,
+}
+
+/// Pictures in no particular order, without their contents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PicturePage {
+    pub pictures: Vec<PictureInfo>,
+    /// None on the last page.
+    pub next: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PictureInfo {
+    pub id: Uuid,
+    /// The record it belongs to and is deleted with.
+    pub record: Uuid,
 }

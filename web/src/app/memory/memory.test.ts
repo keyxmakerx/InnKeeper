@@ -1,0 +1,257 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+import { initSync } from "../../wasm/inn_wasm";
+import { AiError } from "../ai";
+import { playInn } from "../chat/testing";
+import { StoryMemory } from "./memory.svelte";
+
+beforeAll(() => {
+  const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
+  initSync({ module: readFileSync(file) });
+});
+beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+afterEach(() => void vi.useRealTimers());
+
+const later = (ms = 3000) => vi.advanceTimersByTimeAsync(ms);
+type Inn = Awaited<ReturnType<typeof inn>>;
+
+/** One reply for each message, and nothing is read until a test says so. */
+async function inn() {
+  const inn = await playInn();
+  const change = (to: (now: SavedRoleplay) => SavedRoleplay) => inn.story.trySave([], to);
+  await change((now) => ({
+    ...now,
+    turns: { ...now.turns, most: 1 },
+    ledger: { ...now.ledger, runs: "off" },
+    memory: { ...now.memory, every: 100 },
+  }));
+  const place = (who: { character: string }, where: "stage" | "away") =>
+    change((now) => ({
+      ...now,
+      cast: now.cast.map((one) => (one.piece === who.character ? { ...one, place: where } : one)),
+    }));
+  const say = async (text: string) => {
+    inn.playing.draft = text;
+    const sent = inn.playing.send(undefined);
+    await later();
+    await sent;
+  };
+  /** Has someone write, and gives what their AI was told. */
+  const told = async (who: Parameters<typeof inn.playing.call>[0]) => {
+    inn.playing.call(who);
+    await later();
+    return inn.asked.at(-1)!;
+  };
+  const { memory } = inn.playing;
+  return { ...inn, memory, change, place, say, told };
+}
+/** An answer about the message that holds `words`. */
+const about = ({ story }: Inn, words: string, text: string) => {
+  const at = story.branch.findIndex((message) => message.text.includes(words)) + 1;
+  return {
+    scenes: [{ text: "They talked." }],
+    memories: [{ title: "The ring", kind: "item", text, about: ["Marta Quill"], known_by: ["Marta Quill", "Osric Vane"], messages: [at] }],
+  };
+};
+const RING = "The silver ring lies under the third stair.";
+/** The memories, without the summaries of what happened. */
+const facts = (memory: StoryMemory) =>
+  memory.shown().filter(({ versions }) => versions.at(-1)!.kind !== "summary");
+const records = ({ store }: Inn) =>
+  [...store.items.values()].filter(({ collection }) => collection === "memory");
+
+/** So much is said after it that the first messages no longer fit in a prompt. */
+async function long({ say, place, who }: Inn) {
+  await place(who.Osric, "stage");
+  for (let count = 0; count < 7; count += 1) await say(`Marta, look. ${"Snow falls. ".repeat(400)}`);
+}
+/** Osric is away while Sam tells Marta of the ring. */
+async function secret() {
+  const evening = await inn();
+  await evening.place(evening.who.Osric, "away");
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  evening.finds.push(about(evening, "I hid the silver ring", RING));
+  await evening.memory.remember();
+  await long(evening);
+  return evening;
+}
+
+test("whoever was not there is never told what was remembered", async () => {
+  const evening = await secret();
+  expect(evening.remembering.join()).toContain("I hid the silver ring");
+  expect(facts(evening.memory)).toHaveLength(1);
+  expect(await evening.told(evening.who.Marta)).toContain(RING);
+  expect(await evening.told("narrator")).toContain(RING);
+  const osric = await evening.told(evening.who.Osric);
+  expect(osric).not.toMatch(/ring|third stair/);
+  // The AI claims that they know. Only the user can say so.
+  const [ring] = facts(evening.memory);
+  const { run } = ring!.versions[0]!;
+  const who = evening.who.Osric.character;
+  expect(
+    await evening.memory.act({ type: "tell", memory: ring!.id, run: run!, who, knows: true }),
+  ).toBe(true);
+  expect(await evening.told(evening.who.Osric)).toContain(RING);
+});
+
+test("what came from a hidden or deleted message is not told any more", async () => {
+  const evening = await secret();
+  const message = evening.story.branch.find(({ text }) => text.includes("I hid the silver ring"))!;
+  await evening.story.hide(message.id, true);
+  expect(await evening.told(evening.who.Marta)).not.toContain(RING);
+  await evening.story.hide(message.id, false);
+  expect(await evening.told(evening.who.Marta)).toContain(RING);
+  await evening.playing.delete(evening.story.find(message.id)!);
+  expect(await evening.told(evening.who.Marta)).not.toContain(RING);
+});
+
+test("going back before it was said takes the memory away, and going on brings it back", async () => {
+  const evening = await secret();
+  const { story, memory } = evening;
+  const last = story.branch.at(-1)!.id;
+  await story.goTo(story.branch[0]!.id);
+  expect(memory.shown()).toEqual([]);
+  await story.goTo(last);
+  expect(facts(memory)).toHaveLength(1);
+});
+
+test("a service that was not allowed is sent nothing, also when that changes on the way", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  const { readers } = evening.story.saved!;
+  await evening.change((now) => ({ ...now, readers: [] }));
+  await evening.memory.remember();
+  expect(evening.remembering).toEqual([]);
+  expect(evening.memory.asking?.name).toBe("small");
+  // The first answer is no use, and before the second try the permission goes.
+  await evening.change((now) => ({ ...now, readers }));
+  expect(evening.memory.asking).toBeUndefined();
+  const { stream } = evening.memory["options"];
+  evening.memory["options"].stream = async function* (...given) {
+    yield* stream(...given);
+    await evening.change((now) => ({ ...now, readers: [] }));
+  };
+  evening.finds.push("I cannot do that.");
+  await evening.memory.remember();
+  expect(evening.remembering).toHaveLength(1);
+  expect(records(evening)).toEqual([]);
+});
+
+test("an answer about words that were edited in the meantime is not used", async () => {
+  const evening = await inn();
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  const message = evening.story.branch.find(({ text }) => text.includes("silver ring"))!;
+  const { stream } = evening.memory["options"];
+  evening.memory["options"].stream = async function* (...given) {
+    yield* stream(...given);
+    const { text } = evening.story.find(message.id)!;
+    const now = "Marta, I hid nothing.";
+    if (text !== now) await evening.story.edit(message.id, now);
+  };
+  evening.finds.push(about(evening, "silver ring", RING));
+  await evening.memory.remember();
+  expect(await evening.told(evening.who.Marta)).not.toContain(RING);
+});
+
+test("a failure waits for the next round, and what no model reads is passed by", async () => {
+  const evening = await inn();
+  await evening.say("Marta, hello.");
+  evening.finds.push(new AiError("unreachable"));
+  await evening.memory.remember();
+  expect(evening.remembering).toHaveLength(1);
+  expect(evening.memory.skipped()).toEqual([]);
+  expect(evening.memory.reading).toBe(false);
+  // Each try asks about fewer messages, and what is left is read after it.
+  evening.finds.push("No.", "No.", "No.");
+  await evening.memory.remember();
+  const [round] = evening.memory.skipped();
+  expect(round?.messages.length).toBeGreaterThan(0);
+  expect(await evening.memory.act({ type: "read_again", run: round!.run })).toBe(true);
+  await evening.memory.remember();
+  expect(evening.memory.skipped()).toEqual([]);
+});
+
+test("it reads by itself after enough messages, and not when switched off", async () => {
+  const evening = await inn();
+  await evening.change((now) => ({ ...now, memory: { ...now.memory, on: false, every: 10 } }));
+  for (let count = 0; count < 8; count += 1) await evening.say("Marta, go on.");
+  expect(evening.remembering).toEqual([]);
+  await evening.change((now) => ({ ...now, memory: { ...now.memory, on: true } }));
+  await evening.say("Marta, go on.");
+  expect(evening.remembering).toHaveLength(1);
+});
+
+test("another tab sees it, and it is there after opening the story again", async () => {
+  const evening = await inn();
+  const second = new StoryMemory(evening.memory["options"]);
+  await second.open();
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  evening.finds.push(about(evening, "silver ring", RING));
+  await evening.memory.remember();
+  await later(10);
+  expect(second.shown()).toEqual(evening.memory.shown());
+  const third = new StoryMemory(evening.memory["options"]);
+  await third.open();
+  expect(third.shown()).toEqual(second.shown());
+  await evening.memory.act({ type: "delete", memory: facts(second)[0]!.id });
+  await later(10);
+  expect(facts(second)).toEqual([]);
+});
+
+test("what cannot be stored is not shown as remembered", async () => {
+  const evening = await inn();
+  await evening.say("Marta, I hid the silver ring under the third stair.");
+  evening.finds.push(about(evening, "silver ring", RING));
+  evening.store.fails = true;
+  await evening.memory.remember();
+  expect(evening.memory.shown()).toEqual([]);
+  expect(evening.memory.problem).toContain("could not be saved");
+  evening.store.fails = false;
+});
+
+test("closing lets go of everything, and nothing is sent or stored after", async () => {
+  const evening = await secret();
+  await evening.say("Marta, one more thing.");
+  const { stream } = evening.memory["options"];
+  evening.memory["options"].stream = async function* (...given) {
+    evening.store.close();
+    yield* stream(...given);
+  };
+  const before = records(evening).length;
+  await evening.memory.remember();
+  expect(evening.memory.shown()).toEqual([]);
+  expect(records(evening)).toHaveLength(before);
+  await evening.memory.remember();
+  expect(evening.memory.reading).toBe(false);
+});
+
+test("what does not open any more goes to no AI in any way", async () => {
+  const evening = await secret();
+  const { store, who, story } = evening;
+  const spoil = async (id: string) => {
+    const item = store.items.get(id)!;
+    if (item.state !== "open") throw new Error("already spoiled");
+    const { content: last, ...rest } = item;
+    store.items.set(id, { ...rest, state: "damaged", last });
+    store.tell([item]);
+    await later(10);
+  };
+  await evening.say("Marta, my name for the lender is Greyfinger.");
+  const lender = story.branch.find(({ text }) => text.includes("Greyfinger"))!;
+  await spoil(lender.id);
+  // It is still there for the user to see.
+  expect(story.find(lender.id)?.text).toContain("Greyfinger");
+  for (const { id } of records(evening)) await spoil(id);
+  await spoil(who.Osric.character);
+  expect(story.damaged).toEqual(["Osric Vane"]);
+  const before = evening.remembering.length;
+  await evening.change((now) => ({ ...now, ledger: { ...now.ledger, runs: "by_itself" } }));
+  const marta = await evening.told(who.Marta);
+  await evening.memory.remember();
+  expect(evening.read.length).toBeGreaterThan(0);
+  const all = [marta, ...evening.read, ...evening.remembering.slice(before)].join("\n");
+  expect(all).not.toMatch(/Greyfinger|salt merchant/);
+  expect(marta).not.toContain(RING);
+});

@@ -59,6 +59,10 @@ its address, key and the models the person picked. The default model is in a
   or kind makes a new record, so the app asks again.
 - `ModelRef::service` is what `readerOf` gives: a `ServiceRef`.
 - A default that is gone is asked for again. It is never replaced by itself.
+- "How it writes" keeps a person's own settings for a model beside the default, in the one
+  `settings` record about AI, because the list of own services has no entry for models that
+  the admin offers. They follow a service that moves and go when it is removed. The screen
+  shows what the service does by itself as the value that changes nothing.
 - OpenRouter's usual list of models is public and says nothing about the key, so we
   ask for `/models/user`, which needs it.
 - Answers are limited as on our server: 64 KB for a failure, 8 MB and one minute for

@@ -58,7 +58,7 @@
 
 <Doorstep title="Open your stories">
   <p>
-    You are signed in, but your stories are still locked.
+    You are signed in as <b class="who">{account.email}</b>, but your stories are still locked.
     {#if password}
       Your password does not open them. Use one of these once, and from then on it does.
     {/if}
@@ -131,3 +131,9 @@
     <Button onclick={signOut}>Sign out</Button>
   </div>
 </Doorstep>
+
+<style>
+  .who {
+    overflow-wrap: anywhere;
+  }
+</style>

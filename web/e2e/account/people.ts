@@ -104,7 +104,9 @@ export async function pretendDevice(page: Page, { opens = true } = {}) {
 
 export async function openSecurity(page: Page) {
   await settings(page).click();
-  await page.getByRole("link", { name: "Security settings" }).click();
+  // A notice above the page can have the same link.
+  const section = page.getByRole("region", { name: "Security" });
+  await section.getByRole("link", { name: "Security settings" }).click();
   await expect(heading(page, "Security")).toBeVisible();
   await expect(page.getByText("your stories.", { exact: false }).first()).toBeVisible();
 }

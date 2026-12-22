@@ -17,6 +17,11 @@ pub const BROWSER_KEY_LABEL: &str = "innkeeper/v1/browser-key";
 /// under a key kept in the browser.
 pub const SESSION_KEY_LABEL: &str = "innkeeper/v1/session-key";
 
+/// A third value from the vault key, which encrypts nothing. The browser shows it to
+/// the server, which then lets the session replace and delete what the vault locks.
+/// It tells the server nothing about the other two.
+pub const VAULT_PROOF_LABEL: &str = "innkeeper/v1/vault-proof";
+
 /// What opens a wrapped copy of the vault key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

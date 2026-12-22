@@ -8,7 +8,9 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { initSync } from "../../wasm/inn_wasm";
 import type { Account } from "../../protocol/Account";
 import type { ChangeVault } from "../../protocol/ChangeVault";
+import type { NewPassword } from "../../protocol/NewPassword";
 import type { SignUp } from "../../protocol/SignUp";
+import type { StartFresh } from "../../protocol/StartFresh";
 import {
   createVault,
   newRecoveryCode,
@@ -41,11 +43,13 @@ export function loadVault(): void {
 export interface Person {
   user: string;
   vault: OpenVault;
+  password: NewPassword;
   /** `fetch` as their page would see it. */
   fetch: typeof fetch;
   recoveryCode: string;
   /** What the recovery code opens, for a change of the vault key. */
   recovery: { copy: WrappedCopy; unlocker: Unlocker };
+  email: string;
 }
 
 export interface NewLock {
@@ -114,16 +118,19 @@ export class TestServer {
     loadVault();
     const { salt, kdf, signIn, unlocker } = password ?? (await quickPassword());
     const recovery = await newRecoveryCode();
-    const { vault, copies } = await createVault([unlocker, recovery.unlocker]);
+    const { vault, copies, proof } = await createVault([unlocker, recovery.unlocker]);
     const file = join(this.root, "invite");
     await cargo([...run, "--example", "invite", "--", this.dir, file]);
+    const email = `${crypto.randomUUID()}@inn.example`;
+    const newPassword = { kdf, salt, proof: signIn };
     const body: SignUp = {
       invite: readFileSync(file, "utf8"),
-      email: `${crypto.randomUUID()}@inn.example`,
+      email,
       adult: true,
-      password: { kdf, salt, proof: signIn },
+      password: newPassword,
       passkey: null,
       keys: copies.map(({ method, ...copy }) => ({ id: method, ...copy })),
+      vault_proof: proof,
       trust_device: false,
     };
     const response = await this.fetchWith("")("/api/auth/sign-up", {
@@ -131,27 +138,61 @@ export class TestServer {
       body: JSON.stringify(body),
     });
     if (!response.ok) throw new Error(`Signing up answered ${response.status}`);
-    const cookies = response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]);
     const { user } = (await response.json()) as Account;
     return {
       user,
       vault,
-      fetch: this.fetchWith(cookies.join("; ")),
+      fetch: this.fetchWith(cookiesOf(response)),
+      password: newPassword,
       recoveryCode: recovery.code,
       recovery: { copy: copies[1]!, unlocker: recovery.unlocker },
+      email,
     };
+  }
+
+  /** The same person in another session, which has not shown their key. */
+  async signInAgain(person: Person): Promise<Person> {
+    const body = { email: person.email, proof: person.password.proof, trust_device: false };
+    const answer = await this.fetchWith("")("/api/auth/password/sign-in", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    if (!answer.ok) throw new Error(`Signing in answered ${answer.status}`);
+    return { ...person, fetch: this.fetchWith(cookiesOf(answer)) };
+  }
+
+  /** What somebody does who can sign in and not unlock. Ends all other sessions,
+   * and the password stays. */
+  async startFresh(person: Person): Promise<Person> {
+    const { unlocker } = await quickPassword();
+    const recovery = await newRecoveryCode();
+    const { vault, copies, proof } = await createVault([unlocker, recovery.unlocker]);
+    const body: StartFresh = {
+      password: person.password,
+      passkey: null,
+      keys: copies.map(({ method, ...copy }) => ({ id: method, ...copy })),
+      vault_proof: proof,
+    };
+    const init = { method: "POST", body: JSON.stringify(body) };
+    const answer = await person.fetch("/api/auth/start-fresh", init);
+    if (!answer.ok) throw new Error(`Starting fresh answered ${answer.status}`);
+    return { ...person, vault, recovery: { copy: copies[1]!, unlocker: recovery.unlocker } };
   }
 
   /** What is needed to move someone to a new vault, and the call that does it. */
   async newLock(person: Person): Promise<NewLock> {
     const { salt, kdf, signIn, unlocker } = await quickPassword();
     const recovery = await newRecoveryCode();
-    const { vault, copies } = await createVault([unlocker, recovery.unlocker]);
+    const { vault, copies, proof } = await createVault([unlocker, recovery.unlocker]);
     const before = person.recovery;
+    const ready = JSON.stringify({ vault: vault.id, proof });
+    const answer = await person.fetch("/api/auth/vault/prepare", { method: "POST", body: ready });
+    if (!answer.ok) throw new Error(`Making the vault ready answered ${answer.status}`);
     return {
       next: {
         ...person,
         vault,
+        password: { kdf, salt, proof: signIn },
         recoveryCode: recovery.code,
         recovery: { copy: copies[1]!, unlocker: recovery.unlocker },
       },
@@ -214,6 +255,10 @@ export class TestServer {
   }
 }
 
+function cookiesOf(response: Response): string {
+  return response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
+}
+
 function freePort(): Promise<number> {
   return new Promise((found) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
@@ -226,8 +271,11 @@ function freePort(): Promise<number> {
 /** One browser: its own storage, and a connection that can be cut. */
 export class Device {
   /** What happens to each request. Tests replace it to break the network. */
-  network: (send: () => Promise<Response>, init?: RequestInit) => Promise<Response> = (send) =>
-    send();
+  network: (
+    send: () => Promise<Response>,
+    init?: RequestInit,
+    path?: string,
+  ) => Promise<Response> = (send) => send();
 
   private constructor(readonly storage: IDBFactory) {}
 
@@ -242,7 +290,7 @@ export class Device {
       user,
       vault,
       indexedDB: storage,
-      fetch: (path, init) => device.network(() => fetch(path, init), init),
+      fetch: (path, init) => device.network(() => fetch(path, init), init, String(path)),
     });
     return device;
   }

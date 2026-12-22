@@ -116,6 +116,7 @@ fn the_fixed_vectors_still_hold() {
         "vault": VAULT,
         "method": METHOD,
         "vaultKey": hex(&from::<KEY_LEN>(0x40)),
+        "vaultProof": hex(&hkdf(&from::<KEY_LEN>(0x40), VAULT.as_bytes(), VAULT_PROOF_LABEL)),
         "password": {
             "typed": typed,
             "salt": hex(&salt),

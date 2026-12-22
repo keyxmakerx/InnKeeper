@@ -22,11 +22,23 @@
   let busy = $state(false);
   let failed = $state(false);
   let closed = $state(false);
+  /** Why there is no scene to show. */
+  let missing = $state<"unknown" | "newer" | "damaged" | "gone">("gone");
   const pictures = untrack(() => new Pictures(data));
 
   async function load() {
-    const [found, own] = await Promise.all([data.get<Scene>(id), data.list<Piece>("persona")]);
-    if (found?.state !== "open") return;
+    let found = await data.get<Scene>(id);
+    if (!found) {
+      // A new device may not have it yet.
+      const asked = await data.sync().then(() => true, () => false);
+      found = await data.get<Scene>(id);
+      missing = asked ? "gone" : "unknown";
+    }
+    if (found?.state !== "open") {
+      if (found) missing = found.state === "newer" ? "newer" : "damaged";
+      return;
+    }
+    const own = await data.list<Piece>("persona");
     const pieces = await Promise.all(
       found.content.cast.map(({ piece }) => data.get<Piece>(piece)),
     );
@@ -140,7 +152,21 @@
       </div>
     </div>
   {:else if !closed}
-    <Notice title="This scene is gone">It was deleted, perhaps on another device.</Notice>
+    {#if missing === "unknown"}
+      <Notice look="warning" title="This scene is not on this device yet">
+        The server could not be reached to look for it. Reload the page once you are connected.
+      </Notice>
+    {:else if missing === "newer"}
+      <Notice look="warning" title="This scene needs a newer page">
+        It was changed with a newer version of InnKeeper. Reload the page to open it.
+      </Notice>
+    {:else if missing === "damaged"}
+      <Notice look="problem" title="This scene cannot be opened">
+        What is stored for it does not open. Nothing was changed.
+      </Notice>
+    {:else}
+      <Notice title="This scene is gone">It was deleted, perhaps on another device.</Notice>
+    {/if}
   {/if}
 {:catch}
   <Notice look="problem">This scene could not be opened. Reload the page to try again.</Notice>

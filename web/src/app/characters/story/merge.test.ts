@@ -1,0 +1,57 @@
+import { expect, test } from "vitest";
+import type { Reader } from "../../../protocol/Reader";
+import { merge } from "./merge";
+
+const section = (id: string, text: string, reader: Reader = "everyone") => ({ id, text, reader });
+
+test("changes made in two places to different fields are both kept", () => {
+  const [a, b, c] = [{ own: "1" }, { global: "1" }, { own: "2" }];
+  const base = { name: "Inn", newest: 1, readers: [a, b] };
+  const mine = { ...base, name: "The Inn" };
+  const theirs = { ...base, newest: 2, readers: [b, c] };
+  expect(merge(base, mine, theirs)).toEqual({ name: "The Inn", newest: 2, readers: [b, c] });
+});
+
+test("what both changed keeps ours", () => {
+  expect(merge({ name: "a" }, { name: "b" }, { name: "c" })).toEqual({ name: "b" });
+  expect(merge([{ count: 1 }], [{ count: 2 }], [{ count: 3 }])).toEqual([{ count: 2 }]);
+});
+
+test("a section hidden elsewhere stays hidden while another is written", () => {
+  const base = [section("a", "Tall"), section("b", "Kind")];
+  const mine = [section("a", "Tall"), section("b", "Kind, mostly")];
+  const theirs = [section("a", "Tall, and a spy", "nobody"), section("b", "Kind")];
+  expect(merge(base, mine, theirs)).toEqual([theirs[0], mine[1]]);
+});
+
+test("a section that both changed keeps the narrower reader", () => {
+  const readers: [Reader, Reader, Reader, Reader][] = [
+    // Before, here, there, and what comes out.
+    ["everyone", "narrator", "nobody", "nobody"],
+    ["everyone", "nobody", "character", "nobody"],
+    ["everyone", "narrator", "everyone", "narrator"],
+    // Written here while nobody could read it, and opened up there.
+    ["nobody", "nobody", "everyone", "nobody"],
+  ];
+  for (const [before, here, there, result] of readers) {
+    const merged = merge(section("a", "x", before), section("a", "y", here), section("a", "x!", there));
+    expect(merged).toEqual(section("a", "y", result));
+  }
+  // Only one side touched it.
+  const open = section("a", "x", "everyone");
+  const shut = section("a", "x", "nobody");
+  expect(merge(shut, open, shut)).toEqual(open);
+});
+
+test("lists keep what either side added, took out or moved", () => {
+  expect(merge(["a", "b", "c"], ["b", "c", "d"], ["a", "x", "b"])).toEqual(["x", "b", "d"]);
+  expect(merge(["a", "b", "c"], ["c", "a", "b"], ["a", "b", "x", "c"])).toEqual(["c", "a", "b", "x"]);
+  // Taken out here and changed there: nothing written is lost.
+  const changed = section("a", "y");
+  expect(merge([section("a", "x")], [], [changed])).toEqual([changed]);
+});
+
+test("values of another shape are not mixed", () => {
+  type Kind = { built_in: string } | { own: string };
+  expect(merge<Kind>({ built_in: "a" }, { own: "b" }, { built_in: "c" })).toEqual({ own: "b" });
+});

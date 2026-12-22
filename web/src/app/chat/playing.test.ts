@@ -430,3 +430,27 @@ test("a second try that waits is not sent once the permission is taken back", as
   // Nor is it asked who is next.
   expect(inn.questions).toHaveLength(questions);
 });
+
+test("a reply that cannot be saved stays on the screen until it is", async () => {
+  const inn = await playInn();
+  await inn.story.trySave([], (now) => ({ ...now, turns: { ...now.turns, most: 1 } }));
+  inn.answers.push(() => {
+    inn.store.fails = true;
+    return "“Boots off.”";
+  });
+  await say(inn, "Good evening.");
+  await later();
+  const { playing, story } = inn;
+  expect(playing.writing).toBeUndefined();
+  expect(playing.unkept?.writing.text).toBe("“Boots off.”");
+  expect(playing.unkept?.why).not.toContain("Your words are still here");
+  const count = story.branch.length;
+  await playing.keepReply();
+  expect(playing.unkept).toBeDefined();
+  inn.store.fails = false;
+  await playing.keepReply();
+  expect(playing.unkept).toBeUndefined();
+  expect(story.branch).toHaveLength(count + 1);
+  expect(story.branch.at(-1)?.text).toBe("“Boots off.”");
+  expect(inn.asked).toHaveLength(1);
+});

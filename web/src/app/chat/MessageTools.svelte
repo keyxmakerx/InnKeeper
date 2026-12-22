@@ -4,6 +4,7 @@
   import MarkPicker from "../../ui/MarkPicker.svelte";
   import Rewrite from "../../ui/Rewrite.svelte";
   import { toast } from "../../ui/toasts.svelte";
+  import { keptMemories, memoriesStay } from "./kept";
   import { markOf, reasons, reasonOf } from "./marks";
   import type { Playing } from "./playing.svelte";
   import { isPerson } from "./story.svelte";
@@ -13,15 +14,18 @@
     message: SavedMessage;
     /** The newest message has nothing to go back from. */
     newest: boolean;
+    onpicture: () => void;
     ondelete: () => void;
   };
-  let { playing, message, newest, ondelete }: Props = $props();
+  let { playing, message, newest, onpicture, ondelete }: Props = $props();
   const { story } = $derived(playing);
 
   async function hide(hidden: boolean) {
     const { id } = message;
     if (!(await story.hide(id, hidden))) return;
-    toast(hidden ? "Hidden from every AI" : "The AI can read it again", () =>
+    const kept = hidden ? keptMemories(playing, id) : 0;
+    const also = kept > 0 ? `. ${memoriesStay(kept)}` : "";
+    toast(hidden ? `Hidden from every AI${also}` : "The AI can read it again", () =>
       void story.hide(id, !hidden),
     );
   }
@@ -50,6 +54,12 @@
       onchange={(reason) => story.mark(message.id, markOf(reason))}
     />
   {/if}
+  <IconButton
+    icon="picture"
+    label={message.picture ? "See the picture" : "Picture of this moment"}
+    aria-haspopup="dialog"
+    onclick={onpicture}
+  />
   <IconButton icon="hide" label="Hide from the AI" onclick={() => hide(true)} />
 {/if}
 <IconButton icon="remove" label="Delete" aria-haspopup="dialog" onclick={ondelete} />

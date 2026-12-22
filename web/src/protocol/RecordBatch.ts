@@ -2,6 +2,7 @@
 import type { RecordWrite } from "./RecordWrite";
 
 /**
- * Applied together or not at all.
+ * Applied together or not at all. `vault_unproven`: show the key of the vault that
+ * locks what this replaces or deletes, or something below it.
  */
 export type RecordBatch = { writes: Array<RecordWrite>, };

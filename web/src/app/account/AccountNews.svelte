@@ -31,7 +31,7 @@
   <Notice look="warning" title="Something changed in your account">
     <ul>
       {#each account.notices as one (one.id)}
-        <li>{said[one.kind]} <span>({when(one.at)})</span></li>
+        <li>{said(one)} <span>({when(one.at)})</span></li>
       {/each}
     </ul>
     <Button small {busy} onclick={read}>I have read this</Button>

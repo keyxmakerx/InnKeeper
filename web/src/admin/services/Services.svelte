@@ -11,6 +11,7 @@
   import { Sending } from "../form.svelte";
   import Rows from "../Rows.svelte";
   import { words } from "../words";
+  import Director from "./Director.svelte";
   import { GOOGLE_READS, KINDS } from "./kinds";
   import ModelForm from "./ModelForm.svelte";
   import ServiceForm from "./ServiceForm.svelte";
@@ -142,6 +143,8 @@
     <p>Opening…</p>
   {/if}
 {/each}
+
+{#if services}<Director {services} changed={load} />{/if}
 
 {#if doing?.form === "service"}
   <ServiceForm service={doing.service} onclose={done} saved={savedService} />

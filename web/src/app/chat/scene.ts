@@ -1,5 +1,7 @@
-import { sceneFor } from "../../engine";
+import { keptBack, sceneFor } from "../../engine";
+import type { KeptBack } from "../../engine/types/KeptBack";
 import type { Roleplay } from "../../engine/types/Roleplay";
+import type { Story } from "../../engine/types/Story";
 import type { StoryBook } from "../../engine/types/StoryBook";
 import type { Audience } from "../../protocol/Audience";
 import type { Piece } from "../../protocol/Piece";
@@ -26,31 +28,23 @@ export const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
  * because only the engine knows who may read which section and message.
  */
 export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay {
-  const { roleplay, branch, pieces, books } = moment;
-  const scene = sceneFor(
-    {
-      roleplay,
-      branch,
-      characters: [...pieces.values()],
-      books: [...books],
-      fits: [],
-      turn_seed: seed,
-    },
-    voice,
-  );
+  const scene = sceneFor(storyOf(moment, seed), voice);
   if (!scene) throw new NoPersona();
   return scene;
 }
 
-export type Length = "shorter" | "longer";
+/** What `voice` is not given at all. Only for the user's own eyes. */
+export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
+  keptBack(storyOf(moment, 0), voice);
 
-/** The scene for a reply that is to be shorter or longer than the last try. */
-export function withLength(scene: Roleplay, wish: Length | undefined): Roleplay {
-  if (!wish) return scene;
-  const length = wish === "shorter" ? "short" : "long";
-  const cast = scene.cast.map((member) => ({ ...member, length }) as const);
-  return { ...scene, cast, length, narrator_length: length };
-}
+const storyOf = ({ roleplay, branch, pieces, books }: Moment, seed: number): Story => ({
+  roleplay,
+  branch,
+  characters: [...pieces.values()],
+  books: [...books],
+  fits: [],
+  turn_seed: seed,
+});
 
 /** Whom the user plays here has been deleted. */
 export class NoPersona extends Error {}

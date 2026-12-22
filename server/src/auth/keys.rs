@@ -58,7 +58,7 @@ pub enum Proof {
 }
 
 /// How long a key from before an emailed reset stays after it was replaced.
-const KEPT_FOR: i64 = 30 * 24 * 60 * 60;
+pub(super) const KEPT_FOR: i64 = 30 * 24 * 60 * 60;
 
 /// The wrapped keys that fit the proof, those in use first. After a passkey
 /// those are the ones of all passkeys, its own before the others, and the
@@ -172,16 +172,6 @@ pub async fn retire_all(
     .execute(db)
     .await?;
     Ok(())
-}
-
-/// Whether this vault already has keys. A new one must be new.
-pub async fn is_used(db: &mut SqliteConnection, user: Uuid, vault: Uuid) -> Result<bool, ApiError> {
-    let sql = "SELECT EXISTS (SELECT 1 FROM wrapped_keys WHERE user_id = ? AND vault = ?)";
-    Ok(sqlx::query_scalar(sql)
-        .bind(user)
-        .bind(vault)
-        .fetch_one(db)
-        .await?)
 }
 
 pub(super) async fn purge(db: &SqlitePool) -> Result<(), ApiError> {

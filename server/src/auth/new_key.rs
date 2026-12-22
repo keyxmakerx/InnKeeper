@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{
     keys, links, notices, passkeys, password,
     sessions::{self, ConfirmedSession},
+    vaults,
 };
 use crate::{AppState, error::ApiError, input::Input, records};
 
@@ -31,13 +32,13 @@ pub(super) async fn change(
     let behind = records::latest(&mut *db, user).await? != input.seq;
     // An old password would go on signing in without opening anything.
     let old_password = input.password.is_none() && password::has_one(&mut *db, user).await?;
-    if current != input.from
-        || behind
-        || old_password
-        || keys::is_used(&mut db, user, vault).await?
-    {
+    if current != input.from || behind || old_password {
         return Err(ApiError(ErrorCode::Conflict));
     }
+    // Whoever changes their lock can open it. A stranger after an emailed reset
+    // cannot, and must not put an end to the owner's copies.
+    vaults::require_shown_in_use(&mut db, user, session.id).await?;
+    vaults::change_to(&mut db, user, session.id, vault).await?;
 
     keys::retire_all(&mut db, user, current).await?;
     sqlx::query("UPDATE users SET vault = ? WHERE id = ?")

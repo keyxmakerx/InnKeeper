@@ -8,6 +8,8 @@ export const reasons: readonly { value: Exclude<MemoryMark, "other">; label: str
   { value: "hurt", label: "Someone was hurt" },
   { value: "feelings", label: "Feelings changed" },
   { value: "item", label: "An important thing" },
+  { value: "parting", label: "Someone left" },
+  { value: "past", label: "Someone’s past" },
   { value: "rest", label: "The scene came to rest" },
 ];
 

@@ -67,7 +67,7 @@ impl CurrentSession {
     /// Opens a transaction for a change. A request can wait while its session is
     /// ended somewhere else, so this looks again. Nothing can end it after that
     /// until the change is made.
-    pub(super) async fn write(
+    pub(crate) async fn write(
         &self,
         db: &SqlitePool,
     ) -> Result<Transaction<'static, Sqlite>, ApiError> {
@@ -436,7 +436,7 @@ impl Auth {
         }
     }
 
-    fn set_session_cookie(&self, value: &str, max_age: Option<i64>) -> HeaderValue {
+    pub(super) fn set_session_cookie(&self, value: &str, max_age: Option<i64>) -> HeaderValue {
         build_cookie(
             self.session_cookie(),
             value,

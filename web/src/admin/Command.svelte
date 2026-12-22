@@ -23,6 +23,7 @@
     border-radius: var(--r);
     background: var(--soft);
     font-size: 14px;
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: all;
   }

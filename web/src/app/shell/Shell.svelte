@@ -5,9 +5,11 @@
   import type { NavItem } from "../../ui/nav";
   import Toasts from "../../ui/Toasts.svelte";
   import { toasts } from "../../ui/toasts.svelte.ts";
-  import { AccountNews, nameThisDevice, Security, sessionEnded, signOut } from "../account";
+  import { AccountNews, nameThisDevice, Security, sessionEnded, signOut, vaultMoved } from "../account";
   import { Data, type Problem } from "../data";
   import { address, screenAt } from "./address";
+  import Changed from "./clash/Changed.svelte";
+  import { Conflicts } from "./clash/conflicts.svelte";
   import { type Inside, screens } from "./screens";
   import Settings from "./Settings.svelte";
   import Start from "./Start.svelte";
@@ -15,7 +17,9 @@
 
   let { account, vault }: Omit<Inside, "data"> = $props();
   let data = $state.raw<Data>();
+  let conflicts = $state.raw<Conflicts>();
   let problem = $state.raw<Problem | null>(null);
+  let undeletable = $state(0);
   let failed = $state(false);
   let slow = $state(false);
 
@@ -25,12 +29,22 @@
     Data.open({ user: account.user, vault }).then(
       (opened) => {
         if (gone) return opened.close();
+        // The page can close in between.
+        const count = () =>
+          void opened.undeletable().then(
+            (ids) => (undeletable = ids.length),
+            () => {},
+          );
+        count();
         opened.subscribe(() => {
           problem = opened.problem;
+          count();
           if (problem === "unauthorized") void sessionEnded();
+          if (problem === "conflict") void vaultMoved();
         });
         opened.start();
         data = opened;
+        conflicts = new Conflicts(opened);
         // Only a name in a list, so a failure can wait for the next time.
         nameThisDevice(opened).catch(() => {});
       },
@@ -40,11 +54,12 @@
     return () => {
       gone = true;
       clearTimeout(wait);
+      conflicts?.close();
       data?.close();
     };
   });
   const inside = $derived(data && { account, vault, data });
-  const { begin: Begin, play: Play, write: Write, services: Services } = screens;
+  const { begin: Begin, play: Play, write: Write, collection: Collection, services: Services } = screens;
 
   // A toast can name something from a story, and it outlives this part of the
   // page. The first call is for one that came after the vault had locked.
@@ -56,6 +71,9 @@
 
   const items: NavItem[] = [
     { id: "start", label: "Stories", icon: "stories", href: address.start },
+    ...(Collection
+      ? [{ id: "collection", label: "Collection", icon: "library", href: address.collection } as const]
+      : []),
     { id: "settings", label: "Settings", icon: "settings", href: address.settings },
   ];
 
@@ -65,6 +83,8 @@
     begin: "Begin a story",
     play: "Story",
     write: "Story",
+    changed: "Changed in two places",
+    collection: "Your collection",
     services: "AI services",
     settings: "Settings",
     security: "Security",
@@ -74,7 +94,7 @@
   const playing = $derived(Play !== undefined && screen.name === "play");
   const writing = $derived(Write !== undefined && screen.name === "write");
   const current = $derived.by(() => {
-    if (playing || writing || screen.name === "begin") return "start";
+    if (playing || writing || screen.name === "begin" || screen.name === "changed") return "start";
     return screen.name === "security" || screen.name === "services" ? "settings" : screen.name;
   });
 
@@ -95,7 +115,12 @@
   <!-- A screen that fills the window says it in its own way. -->
   {#if data && !playing && !writing}
     <div class="notices">
-      <SyncNotice {data} {problem} />
+      <SyncNotice
+        {data}
+        {problem}
+        {undeletable}
+        clashes={screen.name === "changed" ? 0 : (conflicts?.list.length ?? 0)}
+      />
       <AccountNews {account} security={address.security} />
     </div>
   {/if}
@@ -115,7 +140,9 @@
     </div>
   {:else if screen.name === "start"}<Start {...inside} />
   {:else if screen.name === "settings"}<Settings {...inside} />
-  {:else if screen.name === "security"}<Security {account} data={inside.data} back={address.settings} />
+  {:else if screen.name === "changed" && conflicts}<Changed data={inside.data} {conflicts} />
+  {:else if screen.name === "collection" && Collection}<Collection {...inside} />
+  {:else if screen.name === "security"}<Security {account} data={inside.data} {vault} back={address.settings} />
   {:else if screen.name === "services" && Services}<Services {...inside} />
   {:else if screen.name === "begin" && Begin}
     {#key screen.scene}<Begin {...inside} scene={screen.scene} />{/key}

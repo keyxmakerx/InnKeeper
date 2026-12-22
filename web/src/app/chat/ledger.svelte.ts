@@ -13,7 +13,7 @@ import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Speaker } from "../../ui/cast";
 import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown } from "../../ui/ledger";
-import type { stream } from "../ai";
+import { AiError, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
 import type { Story } from "./story.svelte";
@@ -64,6 +64,8 @@ interface Options {
   models: () => readonly Choice[];
   fallback: () => ModelRef | null;
   stream: typeof stream;
+  /** Whether a reply would have to wait for a request now. */
+  busy?: () => boolean;
 }
 
 /**
@@ -92,6 +94,10 @@ export class StoryLedger {
   private readonly ids = new Map<string, string>();
   private queue: Promise<void> = Promise.resolve();
   private stopping = new AbortController();
+  /** The request that is on its way. */
+  private round: AbortController | undefined;
+  /** How often in a row a round was ended for a reply. */
+  private interrupted = 0;
 
   constructor(private readonly options: Options) {}
 
@@ -104,6 +110,11 @@ export class StoryLedger {
     this.hushed = {};
     this.ids.clear();
     this.asking = this.problem = this.settings = undefined;
+  }
+
+  /** Ends the round that is running. A reply goes first. Its messages wait. */
+  interrupt(): void {
+    this.round?.abort();
   }
 
   get on(): boolean {
@@ -182,24 +193,34 @@ export class StoryLedger {
     for (let from = 0; ; ) {
       const core = this.current();
       const due = core?.due(from, atLeast);
-      if (!core || !due || !story.saved) return;
+      if (!core || !due || !story.saved || this.options.busy?.()) return;
       const model = backgroundModel(story.saved, models(), fallback());
       if (!model) return;
       this.asking = mayRead(story.saved, model.ref) ? undefined : model;
       if (this.asking) return;
       const { context } = roomForModel(model.context_tokens ?? SMALL_CONTEXT);
-      const room = Math.min(MOST_ASKED, context - MOST_ANSWERED);
-      const request = core.ask(due, this.people(), room);
+      // A slow computer gets less at once, or it would never come to an end.
+      const share = this.interrupted < 2 ? 1 : 0.5;
+      const room = Math.min(MOST_ASKED, context - MOST_ANSWERED) * share;
+      const request = core.ask(due, this.people(), Math.floor(room));
       if (!request) return;
       let noted: Noted[];
+      const round = (this.round = new AbortController());
       try {
         const answer = await this.send(model, request.system, request.user, story.saved.readers);
         // Edited or taken back in the meantime: the engine then says so.
         noted = this.current()?.answer(answer) ?? [];
-      } catch {
-        // A refusal, a failure or rubbish changes nothing. The rest is still
-        // read, and these messages wait for the next round.
-        if (this.stopping.signal.aborted) return;
+        this.interrupted = 0;
+      } catch (error) {
+        if (round.signal.aborted) {
+          this.interrupted += 1;
+          return;
+        }
+        // Nothing is changed, and these messages wait for the next round. After a
+        // refusal or rubbish the rest is still read. A service that is not there
+        // or takes no more requests would fail at that too.
+        const goesOn = !(error instanceof AiError) || error.problem === "refused";
+        if (this.stopping.signal.aborted || !goesOn) return;
         from = request.covers.to;
         continue;
       }
@@ -221,7 +242,7 @@ export class StoryLedger {
     ];
     const chat = { messages, params: { max_tokens: MOST_ANSWERED } };
     let answer = "";
-    const { signal } = this.stopping;
+    const signal = AbortSignal.any([this.stopping.signal, this.round!.signal]);
     for await (const event of this.options.stream(model.target, chat, readers, signal)) {
       if (event.type === "delta") answer += event.text;
     }

@@ -1,0 +1,177 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { initSync } from "../../wasm/inn_wasm";
+import { AiError } from "../ai";
+import { isPerson } from "./story.svelte";
+import { playInn } from "./testing";
+
+beforeAll(() => {
+  const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
+  initSync({ module: readFileSync(file) });
+});
+beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+afterEach(() => void vi.useRealTimers());
+
+const later = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const REPLIES = [
+  "Snow lies on the lantern.",
+  "The kettle boils over again.",
+  "A river candle burns low.",
+  "Chess by the storm window.",
+  "Wool and mountain bread.",
+];
+const NEXT = "Who should speak or act next";
+const NEEDS = "What does this conversation need";
+const PROMISE = "Does someone make a promise";
+
+type Inn = Awaited<ReturnType<typeof playInn>>;
+const open = (pause = 3) => playInn([...REPLIES], { limit: 5, pause });
+async function stop({ playing }: Inn) {
+  const stopped = playing.stop();
+  await later(200);
+  await stopped;
+}
+const speakers = ({ story }: Inn) =>
+  story.branch.slice(1).map(({ from }) => (isPerson(from) ? "Sam" : story.nameOf(from)));
+
+test("it picks who speaks next, and nobody else is asked", async () => {
+  const inn = await open();
+  await inn.direct();
+  inn.directions.push({ [NEXT]: "Pim" }, { [NEXT]: "Osric" }, { [NEXT]: "Pim" }, { [NEXT]: "Osric" });
+  // Otherwise chance decides who begins.
+  inn.playing.chosen = inn.who.Marta;
+  inn.playing.talk();
+  await later(14_000);
+  await stop(inn);
+  const [, second, third, fourth] = speakers(inn);
+  expect([second, third, fourth]).toEqual([
+    expect.stringContaining("Pim"),
+    expect.stringContaining("Osric"),
+    expect.stringContaining("Pim"),
+  ]);
+  expect(inn.questions).toHaveLength(0);
+  // Its answers do not make the pause any longer.
+  expect(inn.asked.length).toBeGreaterThanOrEqual(4);
+});
+
+test("an answer that takes longer than the pause is not waited for", async () => {
+  const inn = await open(2);
+  await inn.direct();
+  inn.directions.push("never", "never", "never");
+  inn.playing.talk();
+  await later(2500);
+  expect(inn.asked).toHaveLength(1);
+  await later(2500);
+  expect(inn.asked).toHaveLength(2);
+  await stop(inn);
+});
+
+test("the story goes on without it when it fails, and its page says so", async () => {
+  const inn = await open();
+  await inn.direct();
+  const failure = () => new AiError("unreachable");
+  inn.directions.push(failure(), failure());
+  inn.playing.talk();
+  await later(7000);
+  expect(inn.asked).toHaveLength(2);
+  expect(inn.playing.failure).toBeUndefined();
+  expect(inn.playing.director.problem).toBeTruthy();
+  await stop(inn);
+});
+
+test("it is asked nothing before the user allows it, or after they take that back", async () => {
+  const inn = await open();
+  await inn.direct();
+  await inn.story.disallow(inn.decider.ref.service);
+  expect(inn.playing.director.asking).toBe(inn.decider);
+  inn.playing.talk();
+  await later(7000);
+  expect(inn.directing).toHaveLength(0);
+  await stop(inn);
+  await inn.story.allow(inn.decider.ref);
+  inn.playing.talk();
+  await later(4000);
+  expect(inn.directing.length).toBeGreaterThan(0);
+  await stop(inn);
+});
+
+test("a nudge goes into the next reply only, and what the user pressed goes first", async () => {
+  const inn = await open();
+  await inn.direct({ nudges: true });
+  inn.directions.push(
+    { [NEXT]: "Pim", [NEEDS]: "slow down" },
+    { [NEXT]: "Osric", [NEEDS]: "raise the tension" },
+  );
+  inn.playing.talk();
+  await later(3500);
+  expect(inn.asked[0]).not.toMatch(/slow(er)?\b.*down|slow down/i);
+  await later(3000);
+  expect(inn.asked[1]).toMatch(/slow/i);
+  // None twice in a row.
+  expect(inn.directing[1]?.asks.some((ask) => ask.startsWith(NEEDS))).toBe(false);
+  inn.playing.push = { own: "Somebody tells a joke about geese" };
+  await later(3000);
+  expect(inn.asked[2]).toContain("a joke about geese");
+  expect(inn.asked[2]).not.toMatch(/raise the tension/i);
+  expect(inn.playing.push).toBeUndefined();
+  await later(3000);
+  expect(inn.asked[3]).not.toContain("a joke about geese");
+  await stop(inn);
+});
+
+test("it marks a message worth remembering, and no mark of the user's is changed", async () => {
+  const inn = await open();
+  await inn.direct({ marks: true });
+  inn.directions.push({ [PROMISE]: true });
+  inn.playing.draft = "I promise to come back in spring.";
+  await inn.playing.send(undefined);
+  await later(1000);
+  const mine = inn.story.branch.find(({ text }) => text.startsWith("I promise"))!;
+  expect(mine.mark).toBe("promise");
+  // The reply did not wait.
+  expect(inn.asked).toHaveLength(1);
+  expect(inn.directing[0]?.asks.every((ask) => ask !== NEXT)).toBe(true);
+  await stop(inn);
+});
+
+test("a message that was changed meanwhile gets no mark", async () => {
+  const inn = await open();
+  await inn.direct({ marks: true });
+  let answer = () => {};
+  const waits = new Promise<void>((done) => (answer = done));
+  const { decide } = inn.playing.director["options"];
+  inn.playing.director["options"].decide = async (...from) => {
+    await waits;
+    return decide(...from);
+  };
+  inn.directions.push({ [PROMISE]: true });
+  inn.playing.draft = "I promise to come back in spring.";
+  await inn.playing.send(undefined);
+  await later(100);
+  const mine = inn.story.branch.find(({ text }) => text.startsWith("I promise"))!;
+  await inn.story.edit(mine.id, "I might come back.");
+  answer();
+  await later(1000);
+  expect(inn.story.branch.some(({ mark }) => mark)).toBe(false);
+  await stop(inn);
+});
+
+test("closing the story ends what it was asked", async () => {
+  const inn = await open();
+  await inn.direct();
+  let ended: unknown;
+  inn.playing.director["options"].decide = (_target, _state, _questions, _readers, signal) =>
+    new Promise((_, fail) =>
+      signal!.addEventListener("abort", () => {
+        ended = signal!.aborted;
+        fail(signal!.reason);
+      }),
+    );
+  inn.playing.talk();
+  await later(3500);
+  inn.playing.close();
+  await later(0);
+  expect(ended).toBe(true);
+  expect(inn.playing.director.problem).toBeUndefined();
+});

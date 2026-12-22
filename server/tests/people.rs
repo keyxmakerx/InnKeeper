@@ -3,8 +3,9 @@
 #[allow(dead_code)]
 mod common;
 
-use common::{Browser, Inn, ORIGIN, blob, inn, set_up_admin, sign_up_body, totp};
-use inn_protocol::SEALED_OVERHEAD;
+use base64::{Engine, prelude::BASE64_STANDARD};
+use common::{Browser, Inn, ORIGIN, blob, inn, sealed_in, set_up_admin, sign_up_body, totp};
+use innkeeper_server::auth::invites;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -54,7 +55,15 @@ async fn an_admin_invites_someone_who_then_joins() {
     fields.sort();
     assert_eq!(
         fields,
-        ["authenticator", "created_at", "email", "id", "off"],
+        [
+            "authenticator",
+            "created_at",
+            "email",
+            "id",
+            "off",
+            "stopped_publishing",
+            "stopped_sharing"
+        ],
         "nothing more is told"
     );
 }
@@ -165,9 +174,10 @@ async fn an_admin_removes_an_account_with_all_it_holds() {
     set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
     let (mut wren, id) = guest(&inn, &mut desk, "wren@inn.example").await;
     guest(&inn, &mut desk, "ilse@inn.example").await;
+    let vault = wren.get(SESSION).await.1["vault"].as_str().unwrap().parse();
     let write = json!({ "writes": [{
         "id": Uuid::new_v4(), "collection": "chat", "parent": null, "base_version": 0,
-        "blob": blob(0x21, SEALED_OVERHEAD + 256),
+        "blob": BASE64_STANDARD.encode(sealed_in(vault.unwrap(), 256, 1)),
     }]});
     assert_eq!(wren.post("/api/records/batch", write).await.0, 204);
     let gone = json!({ "id": id });
@@ -242,8 +252,6 @@ async fn changes_to_accounts_need_a_fresh_proof() {
 #[tokio::test]
 async fn an_admin_sets_how_much_people_may_use() {
     const LIST: &str = "/admin/api/allowances";
-    const SET: &str = "/admin/api/allowances/tokens";
-    const CLEAR: &str = "/admin/api/allowances/tokens/clear";
     let inn = inn(true).await;
     let mut desk = Browser::admin(&inn);
     set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
@@ -251,27 +259,65 @@ async fn an_admin_sets_how_much_people_may_use() {
     let body = sign_up_body(&token, "wren@inn.example");
     assert_eq!(Browser::new(&inn).post(SIGN_UP, body).await.0, 200);
     let wren = desk.get(USERS).await.1[0]["id"].clone();
-    let shown = |everyone: Value, own: Value| {
-        (
-            200,
-            json!({ "tokens": { "everyone": everyone, "own": own } }),
-        )
-    };
-    assert_eq!(desk.get(LIST).await, shown(Value::Null, json!([])));
-
-    for body in [
-        json!({ "user": null, "daily": 5000 }),
-        json!({ "user": wren, "daily": 900 }),
-        json!({ "user": wren, "daily": null }),
-    ] {
-        assert_eq!(desk.post(SET, body).await.0, 204);
+    let none = json!({ "everyone": null, "own": [] });
+    for (kind, other) in [("tokens", "pictures"), ("pictures", "tokens")] {
+        let (set, clear) = (&format!("{LIST}/{kind}"), &format!("{LIST}/{kind}/clear"));
+        let shown = |everyone: Value, own: Value| {
+            let changed = json!({ "everyone": everyone, "own": own });
+            (200, json!({ kind: changed, other: none }))
+        };
+        assert_eq!(desk.get(LIST).await, shown(Value::Null, json!([])));
+        for body in [
+            json!({ "user": null, "daily": 5000 }),
+            json!({ "user": wren, "daily": 900 }),
+            json!({ "user": wren, "daily": null }),
+        ] {
+            assert_eq!(desk.post(set, body).await.0, 204);
+        }
+        let own = json!([{ "user": wren, "daily": null }]);
+        assert_eq!(desk.get(LIST).await, shown(json!(5000), own));
+        let nobody = json!({ "user": Uuid::new_v4(), "daily": 1 });
+        assert_eq!(desk.post(set, nobody).await.0, 404);
+        let below = json!({ "user": wren, "daily": -1 });
+        assert_eq!(desk.post(set, below).await.0, 400);
+        assert_eq!(desk.post(clear, json!({ "id": wren })).await.0, 204);
+        assert_eq!(desk.get(LIST).await, shown(json!(5000), json!([])));
+        let lifted = json!({ "user": null, "daily": null });
+        assert_eq!(desk.post(set, lifted).await.0, 204);
     }
-    let own = json!([{ "user": wren, "daily": null }]);
-    assert_eq!(desk.get(LIST).await, shown(json!(5000), own));
-    let nobody = json!({ "user": Uuid::new_v4(), "daily": 1 });
-    assert_eq!(desk.post(SET, nobody).await.0, 404);
-    let below = json!({ "user": wren, "daily": -1 });
-    assert_eq!(desk.post(SET, below).await.0, 400);
-    assert_eq!(desk.post(CLEAR, json!({ "id": wren })).await.0, 204);
-    assert_eq!(desk.get(LIST).await, shown(json!(5000), json!([])));
+}
+
+#[tokio::test]
+async fn someone_deletes_their_own_account() {
+    const DELETE: &str = "/api/auth/account/delete";
+    let inn = inn(false).await;
+    let mut wren = Browser::new(&inn);
+    let mut osric = Browser::new(&inn);
+    assert_eq!(wren.post(DELETE, json!({})).await.0, 401);
+    for (browser, email) in [
+        (&mut wren, "wren@inn.example"),
+        (&mut osric, "osric@inn.example"),
+    ] {
+        let invite = invites::create(&inn.db, "").await.unwrap();
+        let body = sign_up_body(invite.expose(), email);
+        assert_eq!(browser.post(SIGN_UP, body).await.0, 200);
+    }
+    let age = "UPDATE sessions SET confirmed_at = confirmed_at - 600";
+    sqlx::query(age).execute(&inn.db).await.unwrap();
+    let needed = (403, json!({ "code": "confirm_needed" }));
+    assert_eq!(wren.post(DELETE, json!({})).await, needed);
+    let fresh = "UPDATE sessions SET confirmed_at = confirmed_at + 600";
+    sqlx::query(fresh).execute(&inn.db).await.unwrap();
+
+    assert_eq!(wren.post(DELETE, json!({})).await.0, 204);
+    assert_eq!(wren.get(SESSION).await.0, 401);
+    let sign_in = wren.post(SIGN_IN, password("wren@inn.example")).await;
+    assert_eq!(sign_in.0, 401);
+    // Only the one who asked is gone.
+    assert_eq!(osric.get(SESSION).await.0, 200);
+    let left: Vec<String> = sqlx::query_scalar("SELECT email FROM users")
+        .fetch_all(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(left, ["osric@inn.example"]);
 }

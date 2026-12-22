@@ -9,25 +9,23 @@ use axum::{
     http::{Request, Response, StatusCode, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Inn, ORIGIN, USER_STORAGE, inn};
+use common::{Browser, Inn, ORIGIN, USER_STORAGE, VAULT, blob, inn, key, sealed_in, sign_up_body};
 use http_body_util::BodyExt;
 use inn_protocol::{
-    Collection, ErrorBody, ErrorCode, PictureId, RecordBatch, RecordPage, RecordQuery, RecordWrite,
-    SEALED_OVERHEAD,
+    Collection, ErrorBody, ErrorCode, KeepPictures, PictureId, PictureInfo, PicturePage,
+    PictureQuery, RecordBatch, RecordPage, RecordQuery, RecordWrite, SEALED_OVERHEAD,
 };
+use innkeeper_server::auth::invites;
+use serde_json::json;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-/// Stands in for sealed data. Only the length and the first byte matter
-/// to the server.
 fn sealed(fill: u8) -> Vec<u8> {
     sealed_of(256, fill)
 }
 
 fn sealed_of(padded: usize, fill: u8) -> Vec<u8> {
-    let mut blob = vec![fill; SEALED_OVERHEAD + padded];
-    blob[0] = 0x21;
-    blob
+    sealed_in(VAULT, padded, fill)
 }
 
 fn write(id: Uuid, base_version: u32, fill: u8) -> RecordWrite {
@@ -154,8 +152,10 @@ async fn nothing_works_without_signing_in() {
         ("POST", "/api/records/list"),
         ("POST", "/api/records/batch"),
         ("PUT", "/api/blobs"),
+        ("POST", "/api/blobs/list"),
         ("POST", "/api/blobs/get"),
         ("POST", "/api/blobs/delete"),
+        ("POST", "/api/blobs/keep"),
     ] {
         let response = send(&inn.app, method, path, sealed(1)).await;
         assert_eq!(
@@ -356,6 +356,77 @@ async fn pictures_can_be_retried_and_deleted_but_not_changed() {
         let response = picture(&app, method, id, record, body).await;
         assert_eq!(response.status(), status, "{method}");
     }
+}
+
+#[tokio::test]
+async fn pictures_are_listed_for_their_owner_only() {
+    let (_inn, app, other) = two_users().await;
+    let list = async |app: &Router, after: Option<Uuid>| -> PicturePage {
+        let body = serde_json::to_vec(&PictureQuery { after }).unwrap();
+        json(send(app, "POST", "/api/blobs/list", body).await).await
+    };
+    let record = Uuid::new_v4();
+    batch(&app, vec![write(record, 0, 1)]).await.unwrap();
+    let mut ids = [(); 3].map(|()| Uuid::new_v4());
+    ids.sort();
+    for id in ids {
+        let put = picture(&app, "PUT", id, record, sealed(1)).await;
+        assert_eq!(put.status(), StatusCode::NO_CONTENT);
+    }
+    let info = |id| PictureInfo { id, record };
+    let all = list(&app, None).await;
+    assert_eq!(all.pictures, ids.map(info));
+    assert_eq!(all.next, None);
+    assert_eq!(list(&app, Some(ids[1])).await.pictures, [info(ids[2])]);
+    assert_eq!(list(&other, None).await.pictures, []);
+}
+
+#[tokio::test]
+async fn unused_pictures_go_but_not_ones_about_to_be_used() {
+    let (_inn, one, two) = two_users().await;
+    let [record, other, old, kept, elsewhere, new] = [(); 6].map(|()| Uuid::new_v4());
+    let keep = async |app, record, version, keep: Vec<Uuid>| {
+        let body = KeepPictures {
+            record,
+            version,
+            keep,
+        };
+        let body = serde_json::to_vec(&body).unwrap();
+        send(app, "POST", "/api/blobs/keep", body).await.status()
+    };
+    let left = async |app| {
+        let mut left = Vec::new();
+        for id in [old, kept, elsewhere, new] {
+            if picture(app, "GET", id, id, vec![]).await.status() == 200 {
+                left.push(id);
+            }
+        }
+        left
+    };
+    for app in [&one, &two] {
+        let writes = vec![write(record, 0, 1), write(other, 0, 2)];
+        batch(app, writes).await.unwrap();
+        for (id, record) in [(old, record), (kept, record), (elsewhere, other)] {
+            let put = picture(app, "PUT", id, record, sealed(1)).await;
+            assert_eq!(put.status(), 204);
+        }
+    }
+    let all = [old, kept, elsewhere];
+    assert_eq!(keep(&one, record, 1, vec![]).await, 204);
+    assert_eq!(left(&one).await, all, "the record may be about to use them");
+
+    batch(&one, vec![write(record, 1, 2)]).await.unwrap();
+    picture(&one, "PUT", new, record, sealed(1)).await;
+    assert_eq!(keep(&one, record, 1, vec![]).await, 409, "not the newest");
+    assert_eq!(keep(&one, Uuid::new_v4(), 1, vec![]).await, 404);
+    assert_eq!(keep(&one, record, 2, vec![kept; 1001]).await, 413);
+    assert_eq!(left(&one).await, [old, kept, elsewhere, new]);
+
+    for _ in 0..2 {
+        assert_eq!(keep(&one, record, 2, vec![kept]).await, 204);
+        assert_eq!(left(&one).await, [kept, elsewhere, new]);
+    }
+    assert_eq!(left(&two).await, all, "nobody else's");
 }
 
 #[tokio::test]
@@ -605,4 +676,225 @@ async fn lore_belongs_to_a_lorebook_and_goes_with_it() {
     .await
     .unwrap();
     assert_eq!(left, (3, 0), "the chat, the scene and the kind stay");
+}
+
+/// One account whose stories are locked by an old vault: somebody with only the
+/// password started fresh.
+struct Locked {
+    inn: Inn,
+    /// The one who started fresh. Holds the key of the new vault only.
+    stranger: Router,
+    /// Holds the key of the old vault only.
+    owner: Router,
+    old: Uuid,
+    new: Uuid,
+    chat: Uuid,
+    message: Uuid,
+    picture: Uuid,
+}
+
+const EMAIL: &str = "wren@inn.example";
+
+async fn sign_in(inn: &Inn) -> Browser {
+    let mut browser = Browser::new(inn);
+    let body = json!({ "email": EMAIL, "proof": blob(1, 32), "trust_device": false });
+    let status = browser.post("/api/auth/password/sign-in", body).await.0;
+    assert_eq!(status, 200);
+    browser
+}
+
+async fn locked() -> Locked {
+    let inn = inn(false).await;
+    let invite = invites::create(&inn.db, "").await.unwrap();
+    let mut wren = Browser::new(&inn);
+    let body = sign_up_body(invite.expose(), EMAIL);
+    let (status, answer) = wren.post("/api/auth/sign-up", body).await;
+    assert_eq!(status, 200);
+    let old: Uuid = answer["account"]["vault"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let [new, chat, message, picture_id] = [(); 4].map(|()| Uuid::new_v4());
+    let app = inn.app_of(&wren);
+    let writes = vec![
+        locked_by(old, some_chat(chat, 0)),
+        locked_by(old, below(chat, write(message, 0, 1))),
+    ];
+    batch(&app, writes).await.unwrap();
+    let put = picture(&app, "PUT", picture_id, message, sealed_in(old, 256, 1)).await;
+    assert_eq!(put.status(), 204);
+
+    let mut stranger = sign_in(&inn).await;
+    let fresh = json!({
+        "password": { "kdf": 1, "salt": blob(8, 16), "proof": blob(1, 32) },
+        "keys": [key("password", new, 6), key("recovery", new, 7)],
+        "vault_proof": blob(11, 32),
+    });
+    assert_eq!(stranger.post("/api/auth/start-fresh", fresh).await.0, 204);
+    let mut owner = sign_in(&inn).await;
+    let show = json!({ "vault": old, "proof": blob(9, 32) });
+    assert_eq!(owner.post("/api/auth/vault/show", show).await.0, 204);
+    Locked {
+        stranger: inn.app_of(&stranger),
+        owner: inn.app_of(&owner),
+        inn,
+        old,
+        new,
+        chat,
+        message,
+        picture: picture_id,
+    }
+}
+
+/// The same write with something that this vault sealed.
+fn locked_by(vault: Uuid, write: RecordWrite) -> RecordWrite {
+    let blob = Some(BASE64_STANDARD.encode(sealed_in(vault, 256, 1)));
+    RecordWrite { blob, ..write }
+}
+
+fn some_chat(id: Uuid, base_version: u32) -> RecordWrite {
+    chat(id, base_version, 1)
+}
+
+async fn everything(app: &Router) -> Vec<(Uuid, u32, bool)> {
+    let page = records(app, "/api/records/changes").await;
+    let row = |record: &inn_protocol::Record| (record.id, record.version, record.blob.is_some());
+    page.records.iter().map(row).collect()
+}
+
+#[tokio::test]
+async fn whoever_cannot_open_something_cannot_destroy_it() {
+    let it = locked().await;
+    let before = everything(&it.stranger).await;
+    let own = Uuid::new_v4();
+    let of_both = Uuid::new_v4();
+    let writes = vec![
+        locked_by(it.new, some_chat(own, 0)),
+        // A story of the new vault. The message goes below it further down.
+        locked_by(it.new, some_chat(of_both, 0)),
+    ];
+    batch(&it.stranger, writes).await.unwrap();
+    let mixed = Uuid::new_v4();
+    let writes = vec![locked_by(it.old, below(of_both, write(mixed, 0, 1)))];
+    batch(&it.owner, writes).await.unwrap();
+
+    let refused = Err(ErrorCode::VaultUnproven);
+    for write in [
+        delete_chat(it.chat, 1),
+        below(it.chat, delete(it.message, 1)),
+        // Rubbish over it, in the name of either vault.
+        locked_by(it.new, some_chat(it.chat, 1)),
+        locked_by(it.old, some_chat(it.chat, 1)),
+        // Their own story, with something of the old vault below.
+        delete_chat(of_both, 1),
+    ] {
+        assert_eq!(batch(&it.stranger, vec![write.clone()]).await, refused);
+        // Nothing else in the batch happens either.
+        let both = vec![delete_chat(own, 1), write];
+        assert_eq!(batch(&it.stranger, both).await, refused);
+    }
+    let keep = KeepPictures {
+        record: it.message,
+        version: 1,
+        keep: vec![],
+    };
+    let keep = serde_json::to_vec(&keep).unwrap();
+    let kept = send(&it.stranger, "POST", "/api/blobs/keep", keep).await;
+    assert_eq!(kept.status(), 403);
+    let gone = picture(&it.stranger, "DELETE", it.picture, it.message, vec![]).await;
+    assert_eq!(gone.status(), 403);
+    let there = picture(&it.stranger, "GET", it.picture, it.message, vec![]).await;
+    assert_eq!(there.status(), 200);
+    let after = everything(&it.stranger).await;
+    assert_eq!(after[..before.len()], before);
+    assert_eq!(after.len(), before.len() + 3);
+    assert!(
+        after
+            .iter()
+            .all(|(_, version, there)| *version == 1 && *there)
+    );
+
+    // Their own things are theirs, and the owner still has the say over the old.
+    batch(&it.stranger, vec![delete_chat(own, 1)])
+        .await
+        .unwrap();
+    let moved = locked_by(it.new, some_chat(it.chat, 1));
+    batch(&it.owner, vec![moved]).await.unwrap();
+    let gone = picture(&it.owner, "DELETE", it.picture, it.message, vec![]).await;
+    assert_eq!(gone.status(), 204);
+    let writes = vec![below(it.chat, delete(it.message, 1))];
+    batch(&it.owner, writes).await.unwrap();
+    // What is deleted locks nothing, so its id is free again.
+    let again = locked_by(it.new, below(it.chat, write(it.message, 2, 1)));
+    batch(&it.stranger, vec![again]).await.unwrap();
+}
+
+/// Somebody could make a record under the id that others already point to, and
+/// delete that one.
+#[tokio::test]
+async fn what_points_to_a_record_that_was_missing_is_safe_too() {
+    let it = locked().await;
+    let (missing, orphan) = (Uuid::new_v4(), Uuid::new_v4());
+    let writes = vec![locked_by(it.old, below(missing, write(orphan, 0, 1)))];
+    batch(&it.owner, writes).await.unwrap();
+    let refused = Err(ErrorCode::VaultUnproven);
+    assert_eq!(
+        batch(&it.stranger, vec![delete_chat(missing, 1)]).await,
+        refused
+    );
+    let writes = vec![locked_by(it.new, some_chat(missing, 0))];
+    batch(&it.stranger, writes).await.unwrap();
+    assert_eq!(
+        batch(&it.stranger, vec![delete_chat(missing, 1)]).await,
+        refused
+    );
+    let all = everything(&it.owner).await;
+    assert!(all.contains(&(orphan, 1, true)));
+}
+
+#[tokio::test]
+async fn nothing_may_name_a_vault_the_account_never_had() {
+    let it = locked().await;
+    let other = Uuid::new_v4();
+    let new = Uuid::new_v4();
+    let writes = [
+        locked_by(other, some_chat(new, 0)),
+        locked_by(other, some_chat(it.chat, 1)),
+    ];
+    for write in writes {
+        let refused = batch(&it.owner, vec![write]).await;
+        assert_eq!(refused, Err(ErrorCode::BadRequest));
+    }
+    let data = sealed_in(other, 256, 1);
+    let put = picture(&it.owner, "PUT", new, it.message, data).await;
+    assert_eq!(put.status(), 400);
+}
+
+#[tokio::test]
+async fn after_thirty_days_the_old_can_be_deleted_but_never_replaced() {
+    let it = locked().await;
+    let later = async |days: i64| {
+        sqlx::query("UPDATE vaults SET left_at = left_at - ?")
+            .bind(days * 24 * 60 * 60)
+            .execute(&it.inn.db)
+            .await
+            .unwrap();
+    };
+    let refused = Err(ErrorCode::VaultUnproven);
+    later(29).await;
+    assert_eq!(
+        batch(&it.stranger, vec![delete_chat(it.chat, 1)]).await,
+        refused
+    );
+    later(1).await;
+    let rubbish = locked_by(it.new, some_chat(it.chat, 1));
+    assert_eq!(batch(&it.stranger, vec![rubbish]).await, refused);
+    let gone = picture(&it.stranger, "DELETE", it.picture, it.message, vec![]).await;
+    assert_eq!(gone.status(), 204);
+    batch(&it.stranger, vec![delete_chat(it.chat, 1)])
+        .await
+        .unwrap();
+    let all = everything(&it.owner).await;
+    assert!(all.iter().all(|(_, _, there)| !there));
 }

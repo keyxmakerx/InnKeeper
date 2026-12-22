@@ -6,10 +6,10 @@ mod common;
 use axum::{
     Router,
     body::Body,
-    http::{Request, header},
+    http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use common::{Inn, ORIGIN, USER_STORAGE, User, inn, user};
+use common::{Browser, Inn, ORIGIN, USER_STORAGE, User, inn, set_up_admin, user};
 use hkdf::Hkdf;
 use http_body_util::BodyExt;
 use inn_protocol::{ErrorCode, MAX_SHARE, SHARE_FORMAT, SHARE_OVERHEAD};
@@ -555,4 +555,102 @@ async fn links_of_someone_switched_off_do_not_open() {
     assert_eq!(receiver.open(&secret, 1).await.0, 200, "already theirs");
     assert_eq!(receiver.done(&secret, 1).await.0, 200);
     assert_eq!(receiver.report(&secret, &copy).await, 204);
+}
+
+/// Reads a report the way the admin's page does.
+async fn read(desk: &mut Browser, id: &Value) -> (u16, Vec<u8>) {
+    let body = json!({ "id": id }).to_string().into_bytes();
+    desk.send_bytes(Method::POST, "/admin/api/shares/read", body)
+        .await
+}
+
+#[tokio::test]
+async fn an_admin_reads_a_report_stops_its_sender_and_closes_it() {
+    let inn = inn(true).await;
+    let (sender, receiver) = (Person::new(&inn).await, Person::new(&inn).await);
+    let Example {
+        secret,
+        find,
+        copy: sent,
+        ..
+    } = example();
+    sender.make(&find, &sent).await;
+    receiver.open(&find, 1).await;
+    receiver.done(&find, 1).await;
+    assert_eq!(receiver.report(&secret, &sent).await, 204);
+    sender.make(&[2; 32], &copy(2, 256)).await;
+
+    let mut desk = Browser::admin(&inn);
+    let mut other = Browser::admin(&inn);
+    let list = "/admin/api/shares";
+    assert_eq!(desk.get(list).await.0, 401);
+    assert_eq!(read(&mut desk, &json!(Uuid::new_v4())).await.0, 401);
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    set_up_admin(&inn, &mut other, "second@desk.example").await;
+    let (_, reports) = desk.get(list).await;
+    let id = &reports[0]["id"];
+    let account = &reports[0]["account"];
+    assert_eq!(*account, json!(sender.user.id));
+
+    // It takes a fresh proof, and the other admin is told.
+    let old = "UPDATE admin_sessions SET confirmed_at = 0";
+    sqlx::query(old).execute(&inn.db).await.unwrap();
+    assert_eq!(read(&mut desk, id).await.0, 403);
+    assert_eq!(told(&mut other).await, Vec::<String>::new());
+    let fresh = "UPDATE admin_sessions SET confirmed_at = created_at";
+    sqlx::query(fresh).execute(&inn.db).await.unwrap();
+    assert_eq!(read(&mut desk, &json!(Uuid::new_v4())).await.0, 404);
+    for _ in 0..2 {
+        assert_eq!(
+            read(&mut desk, id).await,
+            (200, [&secret[..], &sent].concat())
+        );
+    }
+    assert_eq!(told(&mut other).await, ["reported_share_opened"]);
+    assert!(
+        !told(&mut desk)
+            .await
+            .contains(&"reported_share_opened".into())
+    );
+
+    let stop = |stopped: bool| json!({ "id": account, "from": "sharing", "stopped": stopped });
+    let path = "/admin/api/users/stop";
+    assert_eq!(desk.post(path, stop(true)).await.0, 204);
+    assert_eq!(sender.make(&[3; 32], &copy(3, 256)).await.0, 403);
+    assert_eq!(desk.get(list).await.1[0]["stopped"], true);
+    let close = json!({ "id": id });
+    let closing = "/admin/api/shares/close";
+    assert_eq!(desk.post(closing, close.clone()).await.0, 204);
+    assert_eq!(desk.post(closing, close).await.0, 404);
+    assert_eq!(read(&mut desk, id).await.0, 404);
+
+    // With the report gone, the list of people is where it can be undone.
+    let users = desk.get("/admin/api/users").await.1;
+    let theirs = users.as_array().unwrap().iter();
+    let theirs = theirs.filter(|u| u["stopped_sharing"] == true);
+    assert_eq!(theirs.map(|u| &u["id"]).collect::<Vec<_>>(), [account]);
+    assert_eq!(desk.post(path, stop(false)).await.0, 204);
+    assert_eq!(sender.make(&[3; 32], &copy(3, 256)).await.0, 200);
+    assert_eq!(
+        told(&mut other).await,
+        [
+            "reported_share_opened",
+            "user_stopped",
+            "report_closed",
+            "user_allowed_again"
+        ]
+    );
+    let nobody = json!({ "id": Uuid::new_v4(), "from": "sharing", "stopped": true });
+    assert_eq!(desk.post(path, nobody).await.0, 404);
+}
+
+/// The kinds of notices an admin has not read yet.
+async fn told(desk: &mut Browser) -> Vec<String> {
+    let (_, account) = desk.get("/admin/api/auth/session").await;
+    let notices = account["notices"].as_array().unwrap().iter();
+    let kinds = notices.map(|n| n["kind"].as_str().unwrap().to_owned());
+    kinds
+        .filter(|kind| kind != "admin_added")
+        .filter(|k| k != "setup_link_made")
+        .collect()
 }
