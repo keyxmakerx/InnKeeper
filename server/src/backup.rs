@@ -63,7 +63,7 @@ const BESIDE: [&str; 3] = ["-wal", "-shm", "-journal"];
 /// Emptied when a copy is brought back. Otherwise it would let someone in who
 /// was signed out since, or make a used invite, emailed link or shared story
 /// work again. A test asks for a decision on every new table.
-pub const FORGOTTEN: [&str; 7] = [
+pub const FORGOTTEN: [&str; 9] = [
     "sessions",
     "admin_sessions",
     "invites",
@@ -71,7 +71,13 @@ pub const FORGOTTEN: [&str; 7] = [
     "email_links",
     "shares",
     "shown_vaults",
+    "token_usage",
+    "picture_usage",
 ];
+
+/// What one person used today. Not even the copy itself holds it, because copies are
+/// kept for longer than a day.
+const LEFT_OUT: [&str; 2] = ["token_usage", "picture_usage"];
 
 /// Held by everything that uses the database, so that nobody replaces it
 /// underneath. Let go when dropped, also by a crash.
@@ -145,13 +151,43 @@ async fn copy(data_dir: &Path, target: &Path) -> Result<(), Failure> {
         .execute(&mut db)
         .await?;
     db.close().await?;
+    let emptied = leave_out(target).await;
     // SQLite does not wait for the disk here.
     File::open(target)?.sync_all()?;
     match check(target).await {
         // An older program may still copy it.
-        Err(error) if error.is::<Newer>() => Ok(()),
-        checked => checked,
+        Err(error) if error.is::<Newer>() => {}
+        checked => checked?,
     }
+    // Later, because a damaged copy is the better reason.
+    Ok(emptied?)
+}
+
+async fn leave_out(file: &Path) -> Result<(), sqlx::Error> {
+    let mut db = SqliteConnectOptions::new()
+        .filename(file)
+        // Nothing may stay in the pages, or in a file beside this one.
+        .pragma("secure_delete", "ON")
+        .pragma("journal_mode", "MEMORY")
+        .disable_statement_logging()
+        .connect()
+        .await?;
+    for table in LEFT_OUT {
+        // A later version may have done away with it.
+        let there: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?)",
+        )
+        .bind(table)
+        .fetch_one(&mut db)
+        .await?;
+        if there {
+            // Fixed names from above, never input.
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
+                .execute(&mut db)
+                .await?;
+        }
+    }
+    db.close().await
 }
 
 /// A copy of a damaged database is worse than an error, because it is found out

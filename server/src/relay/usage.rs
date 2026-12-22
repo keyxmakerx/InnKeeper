@@ -1,5 +1,6 @@
-//! Limits, and the token counts they need. A count says who used how much on
-//! which day, and nothing about when, with which model or for what.
+//! Limits, and the counts they need. What one person used is written down only while
+//! they have a daily limit, only for today, and is never shown to an admin. Beside
+//! that there is one number for each service and week, for everyone together.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -7,7 +8,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use inn_protocol::{Allowance, ErrorCode, OwnAllowance};
+use inn_protocol::{Allowance, DailyUse, ErrorCode, OwnAllowance, OwnUse};
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
@@ -167,9 +168,18 @@ pub(super) async fn check_allowance(db: &SqlitePool, user: Uuid) -> Result<(), A
     }
 }
 
-pub(super) async fn record(db: &SqlitePool, user: Uuid, tokens: Tokens) -> Result<(), ApiError> {
+/// Counts a reply. Without a limit for this user, nothing says that it was theirs.
+pub(super) async fn record(
+    db: &SqlitePool,
+    user: Uuid,
+    service: Uuid,
+    tokens: Tokens,
+) -> Result<(), ApiError> {
+    count_for_all(db, service).await?;
     sqlx::query(
-        "INSERT INTO token_usage (user_id, day, input_tokens, output_tokens) VALUES (?, ?, ?, ?) \
+        "INSERT INTO token_usage (user_id, day, input_tokens, output_tokens) \
+         SELECT ?1, ?2, ?3, ?4 WHERE (SELECT daily_tokens FROM token_allowances \
+         WHERE user_id = ?1 OR user_id IS NULL ORDER BY user_id IS NULL LIMIT 1) IS NOT NULL \
          ON CONFLICT (user_id, day) DO UPDATE SET \
          input_tokens = input_tokens + excluded.input_tokens, \
          output_tokens = output_tokens + excluded.output_tokens",
@@ -246,9 +256,17 @@ pub(super) async fn check_pictures(db: &SqlitePool, user: Uuid) -> Result<(), Ap
     }
 }
 
-pub(super) async fn record_picture(db: &SqlitePool, user: Uuid) -> Result<(), ApiError> {
+/// The same as [`record`], for a picture.
+pub(super) async fn record_picture(
+    db: &SqlitePool,
+    user: Uuid,
+    service: Uuid,
+) -> Result<(), ApiError> {
+    count_for_all(db, service).await?;
     sqlx::query(
-        "INSERT INTO picture_usage (user_id, day, pictures) VALUES (?, ?, 1) \
+        "INSERT INTO picture_usage (user_id, day, pictures) \
+         SELECT ?1, ?2, 1 WHERE (SELECT daily_pictures FROM picture_allowances \
+         WHERE user_id = ?1 OR user_id IS NULL ORDER BY user_id IS NULL LIMIT 1) IS NOT NULL \
          ON CONFLICT (user_id, day) DO UPDATE SET pictures = pictures + 1",
     )
     .bind(user)
@@ -256,6 +274,97 @@ pub(super) async fn record_picture(db: &SqlitePool, user: Uuid) -> Result<(), Ap
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Adds one to this week's number, unless the service was removed meanwhile.
+async fn count_for_all(db: &SqlitePool, service: Uuid) -> Result<(), ApiError> {
+    sqlx::query(
+        "INSERT INTO service_totals (service_id, week, requests) \
+         SELECT id, ?, 1 FROM services WHERE id = ? \
+         ON CONFLICT (service_id, week) DO UPDATE SET requests = requests + 1",
+    )
+    .bind(week_of(today()))
+    .bind(service)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// How many weeks an admin sees. The one that still runs is not among them, because
+/// watching it grow would show who is here.
+const WEEKS: i64 = 4;
+
+/// How often each service was asked in the last finished weeks, the oldest first.
+/// Rounded up to tens, for the same reason.
+pub async fn totals(db: &SqlitePool) -> Result<HashMap<Uuid, [u32; WEEKS as usize]>, ApiError> {
+    let first = week_of(today()) - WEEKS;
+    let rows: Vec<(Uuid, i64, u32)> = sqlx::query_as(
+        "SELECT service_id, week, requests FROM service_totals WHERE week >= ? AND week < ?",
+    )
+    .bind(first)
+    .bind(first + WEEKS)
+    .fetch_all(db)
+    .await?;
+    let mut totals = HashMap::<_, [u32; WEEKS as usize]>::new();
+    for (service, week, requests) in rows {
+        let at = usize::try_from(week - first).unwrap_or_default();
+        totals.entry(service).or_default()[at] = requests.div_ceil(10).saturating_mul(10);
+    }
+    Ok(totals)
+}
+
+/// What a user has used today of each limit they have.
+pub(super) async fn own(db: &SqlitePool, user: Uuid) -> Result<OwnUse, ApiError> {
+    let tokens: Option<(Option<u32>, i64)> = sqlx::query_as(
+        "SELECT daily_tokens, coalesce((SELECT input_tokens + output_tokens FROM token_usage \
+         WHERE user_id = ?1 AND day = ?2), 0) FROM token_allowances \
+         WHERE user_id = ?1 OR user_id IS NULL ORDER BY user_id IS NULL LIMIT 1",
+    )
+    .bind(user)
+    .bind(today())
+    .fetch_optional(db)
+    .await?;
+    let pictures: Option<(Option<u32>, i64)> = sqlx::query_as(
+        "SELECT daily_pictures, coalesce((SELECT pictures FROM picture_usage \
+         WHERE user_id = ?1 AND day = ?2), 0) FROM picture_allowances \
+         WHERE user_id = ?1 OR user_id IS NULL ORDER BY user_id IS NULL LIMIT 1",
+    )
+    .bind(user)
+    .bind(today())
+    .fetch_optional(db)
+    .await?;
+    let used = |found: Option<(Option<u32>, i64)>| {
+        let (daily, used) = found?;
+        Some(DailyUse {
+            daily: daily?,
+            used: used.try_into().unwrap_or(u32::MAX),
+        })
+    };
+    Ok(OwnUse {
+        tokens: used(tokens),
+        pictures: used(pictures),
+    })
+}
+
+/// Deletes what earlier days left, and weeks that nobody is shown.
+pub async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
+    let today = today();
+    for (query, before) in [
+        ("DELETE FROM token_usage WHERE day < ?", today),
+        ("DELETE FROM picture_usage WHERE day < ?", today),
+        (
+            "DELETE FROM service_totals WHERE week < ?",
+            week_of(today) - WEEKS,
+        ),
+    ] {
+        sqlx::query(query).bind(before).execute(db).await?;
+    }
+    Ok(())
+}
+
+/// 1 January 1970 was a Thursday.
+fn week_of(day: i64) -> i64 {
+    (day + 3) / 7
 }
 
 fn today() -> i64 {
@@ -268,6 +377,14 @@ fn today() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weeks_begin_on_a_monday() {
+        // 20 and 21 December 2026, a Sunday and a Monday.
+        let (sunday, monday) = (20_807, 20_808);
+        assert_eq!(week_of(sunday) + 1, week_of(monday));
+        assert_eq!(week_of(monday), week_of(monday + 6));
+    }
 
     #[test]
     fn one_user_cannot_take_every_place() {

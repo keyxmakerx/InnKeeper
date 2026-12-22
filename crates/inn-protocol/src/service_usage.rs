@@ -1,7 +1,9 @@
-//! What an AI service itself says about how much of it was used.
+//! How much of an AI service was used: what it says itself, and what the server counts.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::RelayErrorCode;
 
 /// Only what the service reports, so any part can be missing.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -65,4 +67,38 @@ pub struct DollarsSpent {
     pub day: f64,
     pub week: f64,
     pub month: f64,
+}
+
+/// Answers `POST /admin/api/services/usage`: the meter of the account that the admin
+/// pays for. It says nothing about any person here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ServiceMeter {
+    Said {
+        usage: ServiceUsage,
+    },
+    /// This kind of service does not say.
+    Silent,
+    Failed {
+        code: RelayErrorCode,
+    },
+}
+
+/// Answers `GET /api/relay/usage`: what the user themselves used today of the
+/// global services, for each daily limit they have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OwnUse {
+    /// Nothing is counted without a limit.
+    pub tokens: Option<DailyUse>,
+    pub pictures: Option<DailyUse>,
+}
+
+/// It starts again at midnight UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DailyUse {
+    pub used: u32,
+    pub daily: u32,
 }

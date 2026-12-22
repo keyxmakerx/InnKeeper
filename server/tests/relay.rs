@@ -111,6 +111,7 @@ async fn spent_soon(inn: &Inn, user: &User) -> (i64, i64) {
 #[tokio::test]
 async fn replies_stream_from_all_three_kinds_of_service() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let claude = "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":30,\"output_tokens\":1}}}\n\n\
         data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Come in\"}}\n\n\
         data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":12}}\n\n\
@@ -303,6 +304,7 @@ async fn a_refusal_shows_nothing_of_the_admin_s_account() {
 #[tokio::test]
 async fn refused_requests_cost_nothing() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let user = &user(&inn).await;
     let fake = service::start(400, "{}".into()).await;
     let model = offer(&inn, &fake, "sk-test").await;
@@ -510,6 +512,7 @@ async fn a_service_that_falls_silent_has_failed() {
 #[tokio::test]
 async fn closing_the_page_stops_the_service_and_still_counts() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let user = &user(&inn).await;
     let (fake, stopped) = endless().await;
     let model = offer(&inn, &fake, "sk-test").await;
@@ -535,6 +538,7 @@ async fn closing_the_page_stops_the_service_and_still_counts() {
 #[tokio::test]
 async fn closing_the_page_early_does_not_hide_what_the_service_counted() {
     let inn = inn(false).await;
+    service::count_everyone(&inn).await;
     let user = &user(&inn).await;
     let router = Router::new().fallback(async || {
         let start = "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":50000}}}\n\n\
@@ -576,10 +580,9 @@ async fn a_spent_allowance_stops_the_next_request() {
     usage::set_allowance(&mut *change().await, Some(ben.id), None)
         .await
         .unwrap();
-    for user in [ada, ben] {
-        assert_eq!(status(user).await, StatusCode::OK);
-        spent_soon(&inn, user).await;
-    }
+    assert_eq!(status(ada).await, StatusCode::OK);
+    spent_soon(&inn, ada).await;
+    assert_eq!(status(ben).await, StatusCode::OK);
     assert_eq!(status(ada).await, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(status(ben).await, StatusCode::OK);
     usage::set_allowance(&mut *change().await, None, Some(43))
@@ -587,6 +590,12 @@ async fn a_spent_allowance_stops_the_next_request() {
         .unwrap();
     assert_eq!(status(ada).await, StatusCode::OK);
     usage::clear_allowance(&mut *change().await, ben.id)
+        .await
+        .unwrap();
+    // What Ben used without a limit was never written down, so it does not count.
+    assert_eq!(status(ben).await, StatusCode::OK);
+    spent_soon(&inn, ben).await;
+    usage::set_allowance(&mut *change().await, None, Some(42))
         .await
         .unwrap();
     assert_eq!(status(ben).await, StatusCode::TOO_MANY_REQUESTS);
