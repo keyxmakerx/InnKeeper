@@ -11,26 +11,32 @@ use std::{
     io::{self, Write},
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
+    Router,
     body::Body,
     http::{Method, Request, header},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, blob, inn, key,
+    Browser, Inn, ORIGIN, blob,
+    comfy::{self, Mood},
+    inn, key,
     passkey::{self, SoftPasskey},
     post::Post,
     service, set_up_admin, sign_up_body, totp, user,
 };
+use hkdf::Hkdf;
 use http_body_util::BodyExt;
-use inn_protocol::SEALED_OVERHEAD;
+use inn_protocol::{ModelPurpose, ProviderKind, SEALED_OVERHEAD, SHARE_FORMAT, SHARE_OVERHEAD};
 use innkeeper_server::{
     auth::{admin, invites},
     logging,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -60,6 +66,69 @@ impl Write for Captured {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+/// One that works, two that fail and one that is cancelled.
+async fn pictures(inn: &Inn, user: &common::User) {
+    let marked = [&b"\x89PNG\r\n\x1a\n"[..], MARK.as_bytes()].concat();
+    let picture = json!({ "b64_json": BASE64_STANDARD.encode(&marked), "revised_prompt": MARK });
+    for (status, reply) in [
+        (200, json!({ "data": [picture] })),
+        (200, json!({ "data": [{ "url": MARK }] })),
+        (400, json!({ "error": { "message": MARK } })),
+    ] {
+        let fake = service::start(status, reply.to_string()).await;
+        let purpose = ModelPurpose::Pictures;
+        let kind = ProviderKind::OpenaiCompatible;
+        let model = service::offer_for(inn, purpose, kind, &fake.address).await;
+        let body = service::picture_body(&model, MARK);
+        let request = service::request_to("/api/relay/picture", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(fake.last_body().contains(MARK));
+        assert_eq!(answer.ends_with(&marked), reply["data"][0] == picture);
+        // Its place is free a moment after the last byte.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let (sender, mut asked) = tokio::sync::mpsc::channel(1);
+    let stuck = Router::new().fallback(async move |body: String| {
+        sender.send(body).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    let address = service::serve(stuck).await;
+    let kind = ProviderKind::OpenaiCompatible;
+    let model = service::offer_for(inn, ModelPurpose::Pictures, kind, &address).await;
+    let body = service::picture_body(&model, MARK);
+    let request = service::request_to("/api/relay/picture", user, body);
+    let response = inn.app.clone().oneshot(request).await.unwrap();
+    assert!(asked.recv().await.unwrap().contains(MARK));
+    drop(response);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    for mood in [Mood::Works, Mood::Breaks, Mood::Refuses, Mood::Hangs] {
+        let comfy = comfy::start(mood, &marked).await;
+        let model = comfy::offer(inn, &comfy.address, &comfy::workflow()).await;
+        let body = service::picture_body(&model, MARK);
+        let request = service::request_to("/api/relay/picture", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        if mood != Mood::Hangs {
+            let answer = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(answer.ends_with(&marked), mood == Mood::Works);
+        } else {
+            while comfy.bodies().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            drop(response);
+        }
+        assert!(comfy.bodies()[0].to_string().contains(MARK));
+        while !comfy.is_clean() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -134,9 +203,36 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             assert!(answer.contains(MARK));
         }
     }
-    let broken = service::request(user, format!("{{\"model\":\"{MARK}\"}}"));
-    inn.app.clone().oneshot(broken).await.unwrap();
-
+    // The small AI that directs a scene. Its answer names what it was given.
+    let named = json!({ "Ash": 0.25, format!("Wren {MARK}"): 0.75 });
+    for (status, reply) in [
+        (
+            200,
+            json!({ "answers": { "q1": { "probabilities": named }, "q2": { "noul": 1 } } }),
+        ),
+        (200, json!({ "broken": MARK })),
+        (400, json!({ "error": MARK })),
+        (400, json!({ "error": { "code": "content_filter" } })),
+    ] {
+        let fake = service::start(status, reply.to_string()).await;
+        let kind = ProviderKind::OpenaiCompatible;
+        let model = service::offer_decider(&inn, kind, &fake.address).await;
+        let body = service::decide_body(&model, MARK);
+        let request = service::request_to("/api/relay/decide", user, body);
+        let response = inn.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let answer = response.into_body().collect().await.unwrap().to_bytes();
+        let answer = String::from_utf8(answer.to_vec()).unwrap();
+        assert!(fake.last_body().contains(MARK) && !answer.contains(MARK));
+        let answered = reply.get("answers").is_some();
+        assert_eq!(answer.contains("[0.75,0.25]"), answered, "{answer}");
+    }
+    pictures(&inn, user).await;
+    for path in ["/api/relay/chat", "/api/relay/decide", "/api/relay/picture"] {
+        let body = format!("{{\"model\":\"{MARK}\"}}");
+        let broken = service::request_to(path, user, body);
+        inn.app.clone().oneshot(broken).await.unwrap();
+    }
     let models = Request::get(format!("/api/relay/models?q={MARK}"))
         .header(header::COOKIE, &user.cookie)
         .body(Body::from(MARK))
@@ -157,6 +253,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     refused_account_calls(&mut from_afar(Browser::new(&inn))).await;
     real_account_calls(&inn).await;
     library_calls(&inn).await;
+    share_calls(&inn).await;
     refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
     real_admin_calls(&inn).await;
     let tokens = use_email(&inn).await;
@@ -236,6 +333,20 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         ("PUT", "/api/blobs", &ids, sealed.to_vec(), 204),
         (
             "POST",
+            "/api/blobs/list",
+            MARK,
+            json!({ "after": MARK }).to_string().into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/blobs/list",
+            MARK,
+            json!({ "after": id }).to_string().into(),
+            200,
+        ),
+        (
+            "POST",
             "/api/blobs/get",
             MARK,
             json!({ "id": MARK }).to_string().into(),
@@ -247,6 +358,24 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             MARK,
             json!({ "id": id }).to_string().into(),
             200,
+        ),
+        (
+            "POST",
+            "/api/blobs/keep",
+            MARK,
+            json!({ "record": MARK, "version": 1, "keep": [MARK] })
+                .to_string()
+                .into(),
+            400,
+        ),
+        (
+            "POST",
+            "/api/blobs/keep",
+            MARK,
+            json!({ "record": id, "version": 1, "keep": [id], "note": MARK })
+                .to_string()
+                .into(),
+            204,
         ),
         (
             "POST",
@@ -356,6 +485,9 @@ async fn refused_account_calls(browser: &mut Browser) {
         "/api/auth/reset/finish",
         "/api/auth/reset/allow",
         "/api/auth/start-fresh",
+        "/api/auth/vault/change",
+        "/api/auth/vault/prepare",
+        "/api/auth/vault/show",
         "/api/auth/notices/read",
     ] {
         let status = browser.post(path, marked.clone()).await.0;
@@ -385,6 +517,7 @@ async fn real_account_calls(inn: &Inn) {
     post(&mut browser, "invite", json!({ "invite": invite.expose() })).await;
     let mut sign_up = sign_up_body(invite.expose(), &email);
     sign_up["password"]["proof"] = proof.clone().into();
+    sign_up["vault_proof"] = proof.clone().into();
     let account = post(&mut browser, "sign-up", sign_up).await;
     let vault: Uuid = account["account"]["vault"]
         .as_str()
@@ -395,6 +528,8 @@ async fn real_account_calls(inn: &Inn) {
     refused_account_calls(&mut browser).await;
 
     post(&mut browser, "password/hint", json!({ "email": email })).await;
+    let show = json!({ "vault": vault, "proof": proof });
+    post(&mut browser, "vault/show", show).await;
     let sign_in = json!({ "email": email, "proof": proof, "trust_device": true });
     let mut other = from_afar(Browser::new(inn));
     post(&mut other, "password/sign-in", sign_in.clone()).await;
@@ -479,7 +614,7 @@ async fn library_calls(inn: &Inn) {
     assert_eq!(reader.get(&wrong).await.0, 400);
 
     let mut uploaded = Vec::new();
-    for _ in 0..2 {
+    for _ in 0..3 {
         let bytes = BASE64_STANDARD.decode(PICTURE).unwrap();
         let (status, answer) = reader.send_bytes(Method::PUT, pictures, bytes).await;
         assert_eq!(status, 200);
@@ -499,6 +634,17 @@ async fn library_calls(inn: &Inn) {
     });
     let (status, published) = reader.post("/api/library/publish", item.clone()).await;
     assert_eq!(status, 200);
+    // One more, which waits for the admin with an open report.
+    let other = json!({ "name": "badger marker 5512" });
+    let (status, other) = reader.post("/api/library/creators/add", other).await;
+    assert_eq!(status, 200);
+    item["creator"] = other["id"].clone();
+    item["pictures"] = json!([uploaded[2]["id"]]);
+    let (status, waiting) = reader.post("/api/library/publish", item.clone()).await;
+    assert_eq!(status, 200);
+    let report = json!({ "id": waiting["id"], "reason": "other" });
+    let status = reader.post("/api/library/report", report).await.0;
+    assert_eq!(status, 204);
     item["private_note"] = MARK.into();
     assert_eq!(reader.post("/api/library/publish", item).await.0, 400);
 
@@ -524,6 +670,58 @@ async fn library_calls(inn: &Inn) {
         let (status, _) = reader.post(&format!("/api/library/{path}"), body).await;
         assert!((200..300).contains(&status), "{path} answered {status}");
     }
+}
+
+/// Every share route, first refused and then for real. The secret, what is made
+/// from it and the token all carry the content mark.
+async fn share_calls(inn: &Inn) {
+    let app = inn.signed_in().await;
+    let send = async |method: &str, path: &str, hash: &str, body: Vec<u8>| {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api/shares{path}"))
+            .header(header::ORIGIN, ORIGIN)
+            .header("x-find-hash", hash)
+            .body(Body::from(body))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, body.to_vec())
+    };
+    let marked = json!({ "id": MARK, "find": MARK, "token": MARK }).to_string();
+    for path in ["", "/stop", "/open", "/done", "/report"] {
+        let body = marked.clone().into_bytes();
+        assert_eq!(send("POST", path, MARK, body).await.0, 400, "{path}");
+    }
+
+    let mut secret = MARK.as_bytes().to_vec();
+    secret.resize(32, 0);
+    let mut copy = vec![0; SHARE_OVERHEAD + 256];
+    copy[0] = SHARE_FORMAT;
+    Hkdf::<Sha256>::new(None, &secret)
+        .expand(b"innkeeper/v1/share-check", &mut copy[1..33])
+        .unwrap();
+    let hash = BASE64_STANDARD.encode(Sha256::digest(&secret));
+    let text = MARK.repeat(20).into_bytes();
+    assert_eq!(send("POST", "", &hash, text).await.0, 400, "not locked");
+    assert_eq!(send("POST", "", &hash, copy.clone()).await.0, 200);
+    assert_eq!(send("GET", "", MARK, vec![]).await.0, 200);
+    let find = json!({
+        "find": BASE64_STANDARD.encode(&secret), "token": BASE64_STANDARD.encode(&secret),
+    });
+    let find = find.to_string().into_bytes();
+    assert_eq!(send("POST", "/open", MARK, find.clone()).await.0, 200);
+    assert_eq!(send("POST", "/done", MARK, find).await.0, 200);
+    let report = [&secret[..], &copy].concat();
+    assert_eq!(send("POST", "/report", MARK, report).await.0, 204);
+
+    copy[40] = 1;
+    let hash = BASE64_STANDARD.encode([4; 32]);
+    let (_, made) = send("POST", "", &hash, copy).await;
+    let made: Value = serde_json::from_slice(&made).unwrap();
+    let body = json!({ "id": made["id"], "note": MARK }).to_string();
+    assert_eq!(send("POST", "/stop", MARK, body.into()).await.0, 204);
 }
 
 /// Every admin route that reads a body, with the mark in each field.
@@ -616,6 +814,8 @@ async fn real_admin_calls(inn: &Inn) {
     let mut admins = admins.as_array().unwrap().iter();
     let other = admins.find(|a| a["you"] == false).unwrap();
     post(&mut desk, "admins/remove", json!({ "id": other["id"] })).await;
+    // Before the next call, which removes someone.
+    decide_reports(&mut desk).await;
     use_people(inn, &mut desk).await;
     use_services(&mut desk).await;
     let change = json!({ "password": format!("{PROOF_MARK} by the door") });
@@ -624,6 +824,78 @@ async fn real_admin_calls(inn: &Inn) {
     sign_in["totp"] = "000000".into();
     let refused = desk.post("/admin/api/auth/sign-in", sign_in).await.0;
     assert_eq!(refused, 401);
+}
+
+/// What people reported in `library_calls` and `share_calls`.
+async fn decide_reports(desk: &mut Browser) {
+    let marked = json!({
+        "id": MARK, "level": MARK, "themes": MARK, "reason": MARK, "from": MARK, "stopped": MARK,
+        "revision": MARK, "correction": { "id": MARK }, "report": { "id": MARK },
+    });
+    for path in [
+        "library/item",
+        "library/picture",
+        "library/dismiss",
+        "library/correct",
+        "library/take-down",
+        "library/highest-level",
+        "shares/read",
+        "shares/close",
+        "users/stop",
+    ] {
+        let path = format!("/admin/api/{path}");
+        assert_eq!(desk.post(&path, marked.clone()).await.0, 400, "{path}");
+    }
+    let (status, library) = desk.get("/admin/api/library").await;
+    assert_eq!(status, 200);
+    let entry = &library["reported"][0]["entry"];
+    let (status, shares) = desk.get("/admin/api/shares").await;
+    assert_eq!(status, 200);
+    let read = json!({ "id": shares[0]["id"], "note": MARK });
+    let read = read.to_string().into_bytes();
+    let (status, copy) = desk
+        .send_bytes(Method::POST, "/admin/api/shares/read", read)
+        .await;
+    assert_eq!(status, 200);
+    assert!(copy.starts_with(MARK.as_bytes()), "the secret comes first");
+    for (path, body) in [
+        ("library/item", json!({ "id": entry["id"] })),
+        ("library/picture", json!({ "id": entry["picture"] })),
+        (
+            "library/correct",
+            json!({ "revision": 1, "note": MARK, "correction": {
+                "id": entry["id"], "level": "edge", "themes": ["badger marker 9917"],
+            } }),
+        ),
+        (
+            "library/highest-level",
+            json!({ "level": "nsfw", "note": MARK }),
+        ),
+        (
+            "library/dismiss",
+            json!({ "id": entry["id"], "revision": 1, "note": MARK }),
+        ),
+        (
+            "library/take-down",
+            json!({ "revision": 1, "report": { "id": entry["id"], "reason": "other" } }),
+        ),
+        (
+            "shares/close",
+            json!({ "id": shares[0]["id"], "note": MARK }),
+        ),
+        (
+            "users/stop",
+            json!({
+                "id": library["reported"][0]["account"], "from": "sharing", "stopped": true,
+                "note": MARK,
+            }),
+        ),
+    ] {
+        let body = body.to_string().into_bytes();
+        let path = format!("/admin/api/{path}");
+        let status = desk.send_bytes(Method::POST, &path, body).await.0;
+        assert!((200..300).contains(&status), "{path} answered {status}");
+    }
 }
 
 /// AI services. An admin chose the names and the address, so they may be in the
@@ -636,8 +908,8 @@ async fn use_services(desk: &mut Browser) {
         "base_url": format!("{}/{EMAIL_MARK}", fake.address),
     });
     let model = json!({
-        "model": EMAIL_MARK, "name": EMAIL_MARK, "context_tokens": null,
-        "explicit_allowed": true, "tools": true, "enabled": true,
+        "model": EMAIL_MARK, "name": EMAIL_MARK, "purpose": "chat", "context_tokens": null,
+        "explicit_allowed": true, "tools": true, "enabled": true, "picture_setup": null,
     });
     let mut bad = settings.clone();
     bad["base_url"] = format!("ftp://{MARK}").into();
@@ -649,6 +921,7 @@ async fn use_services(desk: &mut Browser) {
         ),
         ("services/change", json!({ "id": MARK })),
         ("models", json!({ "service": MARK })),
+        ("director/time", json!({ "model": MARK })),
     ] {
         let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
         assert_eq!(status, 400, "{path}");
@@ -671,6 +944,12 @@ async fn use_services(desk: &mut Browser) {
     post("services/change", change).await;
     let found = post("services/available", json!({ "id": id })).await;
     assert_eq!(found["models"][0]["model"], EMAIL_MARK);
+    let mut graph = comfy::workflow();
+    graph["7"]["_meta"] = json!({ "title": EMAIL_MARK });
+    let parts = post("services/workflow", json!({ "graph": graph.to_string() })).await;
+    assert!(parts.to_string().contains(EMAIL_MARK));
+    post("director/time", json!({ "model": null })).await;
+    post("director/add", json!({})).await;
     let added = post("models", json!({ "service": id, "settings": model })).await;
     let change = json!({ "id": added["id"], "settings": model });
     post("models/change", change).await;
@@ -692,6 +971,11 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
         ("users/remove-codes", json!({ "id": MARK })),
         ("allowances/tokens", json!({ "user": MARK, "daily": MARK })),
         ("allowances/tokens/clear", json!({ "id": MARK })),
+        (
+            "allowances/pictures",
+            json!({ "user": MARK, "daily": MARK }),
+        ),
+        ("allowances/pictures/clear", json!({ "id": MARK })),
     ] {
         let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
         assert_eq!(status, 400, "{path}");
@@ -704,17 +988,26 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
     let cancel = json!({ "id": open[0]["id"], "note": MARK });
     let status = desk.post("/admin/api/invites/cancel", cancel).await.0;
     assert_eq!(status, 204);
-    sqlx::query("INSERT INTO authenticators SELECT id, x'00', 0 FROM users LIMIT 1")
-        .execute(&inn.db)
-        .await
-        .unwrap();
+    // By address: this one is removed at the end, and others are still needed.
+    let used =
+        sqlx::query("INSERT INTO authenticators SELECT id, x'00', 0 FROM users WHERE email = ?")
+            .bind(format!("{EMAIL_MARK}@inn.example"))
+            .execute(&inn.db)
+            .await
+            .unwrap();
+    assert_eq!(used.rows_affected(), 1);
     let (status, users) = desk.get("/admin/api/users").await;
     assert_eq!(status, 200);
     assert!(users.to_string().contains(EMAIL_MARK));
     let users = users.as_array().unwrap();
     let id = &users.iter().find(|u| u["authenticator"] == true).unwrap()["id"];
     let own = json!({ "user": id, "daily": 5, "note": MARK });
-    for (path, body) in [("tokens", own), ("tokens/clear", json!({ "id": id }))] {
+    for (path, body) in [
+        ("tokens", own.clone()),
+        ("tokens/clear", json!({ "id": id })),
+        ("pictures", own),
+        ("pictures/clear", json!({ "id": id })),
+    ] {
         let path = format!("/admin/api/allowances/{path}");
         assert_eq!(desk.post(&path, body).await.0, 204, "{path}");
     }
@@ -751,6 +1044,7 @@ async fn join_with_a_passkey(inn: &Inn) {
     });
     refused_passkey(&mut browser, "/api/auth/sign-up", &sign_up).await;
     account_call(&mut browser, "sign-up", sign_up).await;
+    account_call(&mut browser, "account/delete", json!({})).await;
 }
 
 /// Every route that has to do with email used for real, with a mail server that
@@ -805,8 +1099,18 @@ async fn use_email(inn: &Inn) -> Vec<String> {
     let vault = Uuid::new_v4();
     let fresh = json!({
         "password": password, "keys": [key("password", vault, 2), key("recovery", vault, 3)],
+        "vault_proof": password["proof"],
     });
     account_call(&mut browser, "start-fresh", fresh).await;
+    let new = Uuid::new_v4();
+    let latest = browser.get("/api/records/changes").await.1["latest"].clone();
+    let change = json!({
+        "from": vault, "seq": latest, "password": password, "passkeys": [],
+        "keys": [key("password", new, 2), key("recovery", new, 3)],
+    });
+    let ready = json!({ "vault": new, "proof": password["proof"] });
+    account_call(&mut browser, "vault/prepare", ready).await;
+    account_call(&mut browser, "vault/change", change).await;
     account_call(&mut browser, "reset/allow", json!({ "allowed": false })).await;
     account_call(&mut browser, "notices/read", json!({ "up_to": 0 })).await;
     assert_eq!(browser.get("/api/auth/notices").await.0, 200);

@@ -1,7 +1,12 @@
 import type { ChatEvent } from "../../protocol/ChatEvent";
+import type { Decided } from "../../protocol/Decided";
 import type { ErrorBody } from "../../protocol/ErrorBody";
 import type { ErrorCode } from "../../protocol/ErrorCode";
 import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { Picture } from "../../protocol/Picture";
+import type { PictureFailed } from "../../protocol/PictureFailed";
+import type { Question } from "../../protocol/Question";
+import { core } from "./core";
 import { AiError, type Problem } from "./problem";
 import { type Chat, checkAgreed, checked, pieces, type Readers, type ReplyEvent } from "./stream";
 
@@ -31,15 +36,7 @@ export async function* streamGlobal(
   signal?: AbortSignal,
 ): AsyncGenerator<ReplyEvent> {
   checkAgreed(readers, { global: model.reader });
-  const response = await ask(
-    "/api/relay/chat",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...chat, model: model.id, reader: model.reader }),
-    },
-    signal,
-  );
+  const response = await post("/api/relay/chat", model, chat, signal);
   const decoder = new TextDecoder();
   let waiting = "";
   for await (const piece of pieces(response, signal)) {
@@ -54,6 +51,74 @@ export async function* streamGlobal(
     }
   }
   throw new AiError("interrupted");
+}
+
+/** Asks a model the admin offers. */
+export async function decideGlobal(
+  model: OfferedModel,
+  state: string,
+  questions: Question[],
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<Decided> {
+  checkAgreed(readers, { global: model.reader });
+  const response = await post("/api/relay/decide", model, { state, questions }, signal);
+  try {
+    return (await response.json()) as Decided;
+  } catch {
+    signal?.throwIfAborted();
+    throw new AiError("interrupted");
+  }
+}
+
+const MAX_PICTURE_BYTES = 24 * 1024 * 1024;
+
+/** Asks a model the admin offers. See `makePicture`. */
+export async function pictureGlobal(
+  model: OfferedModel,
+  picture: Picture,
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  checkAgreed(readers, { global: model.reader });
+  const { cleanPicture } = await core();
+  const response = await post("/api/relay/picture", model, { picture }, signal);
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for await (const piece of pieces(response, signal)) {
+    // Until the last frame begins, zeros only say that the work goes on.
+    const start = size > 0 ? 0 : piece.findIndex((byte) => byte !== 0);
+    if (start < 0) continue;
+    parts.push(piece.subarray(start));
+    size += piece.length - start;
+    if (size > MAX_PICTURE_BYTES) throw new AiError("bad_picture");
+  }
+  const frame = await new Blob(parts).bytes();
+  if (frame[0] === 2) throw new AiError(readFailed(frame.subarray(1)));
+  const whole = frame[0] === 1 && size >= 5;
+  if (!whole || new DataView(frame.buffer).getUint32(1) !== size - 5) {
+    throw new AiError("interrupted");
+  }
+  const file = cleanPicture(frame.subarray(5));
+  if (file === undefined) throw new AiError("bad_picture");
+  return file;
+}
+
+function readFailed(json: Uint8Array): Problem {
+  try {
+    return (JSON.parse(new TextDecoder().decode(json)) as PictureFailed).code;
+  } catch {
+    return "interrupted";
+  }
+}
+
+function post(path: string, model: OfferedModel, asked: object, signal?: AbortSignal) {
+  const options = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...asked, model: model.id, reader: model.reader }),
+  };
+  return ask(path, options, signal);
 }
 
 function read(json: string): ChatEvent {

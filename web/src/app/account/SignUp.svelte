@@ -2,23 +2,29 @@
   import { onMount } from "svelte";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import Segments from "../../ui/Segments.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { passwordStrength } from "../vault";
-  import { join, type NewKeys, prepare } from "./account.svelte";
+  import { firstPasskey, join, type NewKeys, prepare } from "./account.svelte";
   import { ApiFailure, checkInvite } from "./api";
   import Doorstep from "./Doorstep.svelte";
   import { Sending } from "./form.svelte";
   import { codeWasShown, forgetInvite, noteCodeShown } from "./invite";
+  import { type UsedPasskey, passkeysWork } from "./passkeys";
   import NewPassword from "./NewPassword.svelte";
   import RecoveryCode from "./RecoveryCode.svelte";
   import { STAY_HINT, STAY_LABEL } from "./words";
 
   let { invite, onsignin }: { invite: string; onsignin: () => void } = $props();
 
-  let step = $state<"details" | "code" | "invalid">("details");
+  let step = $state<"details" | "try" | "code" | "invalid">("details");
   let email = $state("");
   let password = $state("");
+  let by = $state<"password" | "passkey">("password");
+  /** Asks for the new passkey, once it is made. */
+  let ask: (() => Promise<UsedPasskey>) | undefined;
+  let passkey = $state.raw<UsedPasskey>();
   let adult = $state(false);
   let trusted = $state(false);
   let weak = $state(false);
@@ -28,7 +34,10 @@
   const again = codeWasShown();
 
   const making = new Sending();
-  const joining = new Sending();
+  const joining = new Sending({ unauthorized: "The server refused this passkey. Go back and try again." });
+
+  /** A passkey that cannot unlock needs a password beside it. */
+  const asksPassword = $derived(by === "password" || (passkey && !passkey.unlocker));
 
   function refused() {
     forgetInvite();
@@ -45,12 +54,47 @@
   });
 
   async function next() {
-    weak = !(await passwordStrength(password, [email])).strong;
-    if (weak) return;
-    keys = await prepare(email, password, keys);
+    if (by === "passkey" && !passkey) {
+      ask ??= await firstPasskey(invite, email);
+      step = "try";
+      return;
+    }
+    weak = false;
+    if (asksPassword) {
+      weak = !(await passwordStrength(password, [email])).strong;
+      if (weak) return;
+    }
+    keys = await prepare(
+      email,
+      {
+        password: asksPassword ? password : undefined,
+        passkey: by === "passkey" ? passkey : undefined,
+      },
+      keys,
+    );
     taken = false;
     step = "code";
     noteCodeShown();
+  }
+
+  async function tryPasskey() {
+    passkey = await ask?.();
+    step = "details";
+    if (passkey?.unlocker) await next();
+  }
+
+  /** The invite is used up, or making the account took more than half an hour. */
+  async function tooLate() {
+    try {
+      await checkInvite(invite);
+    } catch {
+      return refused();
+    }
+    ask = undefined;
+    passkey = undefined;
+    making.problem =
+      "That took too long, so the server no longer knows your passkey. Delete it from your device and make a new one.";
+    step = "details";
   }
 
   async function finish() {
@@ -59,7 +103,7 @@
       await join(invite, email, keys, trusted);
     } catch (error) {
       if (!(error instanceof ApiFailure)) throw error;
-      if (error.code === "not_found") refused();
+      if (error.code === "not_found") await (keys.passkey ? tooLate() : refused());
       else if (error.code === "conflict" || error.code === "bad_request") {
         taken = error.code === "conflict";
         making.problem = taken ? undefined : "The server did not accept this email address.";
@@ -85,6 +129,20 @@
     onback={() => (step = "details")}
     onsaved={(event) => joining.run(event, finish)}
   />
+{:else if step === "try"}
+  <Doorstep title="Now use it once">
+    <p>
+      Your passkey is made. Before anything depends on it, use it once, so that we know it opens
+      your stories and not only signs you in.
+    </p>
+    <form onsubmit={(event) => making.run(event, tryPasskey)}>
+      {#if making.problem}<Notice look="problem">{making.problem}</Notice>{/if}
+      <div class="actions">
+        <Button look="main" icon="key" type="submit" busy={making.busy}>Use my passkey</Button>
+        <Button icon="back" disabled={making.busy} onclick={() => (step = "details")}>Back</Button>
+      </div>
+    </form>
+  </Doorstep>
 {:else}
   <Doorstep title="Make your account">
     <form onsubmit={(event) => making.run(event, next)}>
@@ -99,18 +157,48 @@
         oninput={() => (taken = false)}
         bind:value={email}
       />
-      <NewPassword
-        personal={[email]}
-        error={weak ? "Choose a stronger password. The line below says what is missing." : undefined}
-        bind:value={password}
-      />
+      {#if passkeysWork()}
+        <Segments
+          label="Sign in with"
+          options={[
+            { value: "password", label: "A password" },
+            { value: "passkey", label: "A passkey" },
+          ]}
+          bind:value={by}
+        />
+      {/if}
+      {#if by === "passkey"}
+        {#if !passkey}
+          <p>
+            Your fingerprint, face or device PIN, with nothing to remember. You can add a password
+            or a second passkey later.
+          </p>
+        {:else if !passkey.unlocker}
+          <Notice title="This passkey needs a password beside it">
+            It signs you in, but it can't open your stories. Choose a password for that.
+          </Notice>
+        {:else}
+          <p>Your passkey is ready.</p>
+        {/if}
+      {/if}
+      {#if asksPassword}
+        <NewPassword
+          personal={[email]}
+          error={weak ? "Choose a stronger password. The line below says what is missing." : undefined}
+          bind:value={password}
+        />
+      {/if}
       <div>
         <Switch look="box" label="I am 18 or older" required bind:checked={adult} />
         <Switch look="box" label={STAY_LABEL} hint={STAY_HINT} bind:checked={trusted} />
       </div>
       <div class="actions">
         <Button look="main" type="submit" busy={making.busy}>
-          {making.busy ? "Making your keys…" : "Next: your recovery code"}
+          {#if by === "passkey" && !passkey}
+            {making.busy ? "Waiting for your device…" : "Next: make a passkey"}
+          {:else}
+            {making.busy ? "Making your keys…" : "Next: your recovery code"}
+          {/if}
         </Button>
         <Button disabled={making.busy} onclick={onsignin}>I already have an account</Button>
       </div>

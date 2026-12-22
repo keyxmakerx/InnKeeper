@@ -500,9 +500,10 @@ test("an AI that is slow and fails says so, and can be tried again", async ({ pa
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Wren’s AI declined to write this.")).toBeVisible({ timeout: 9000 });
   await expectAccessible(page);
+  // The next one would answer at once and take the finished reply off the stage. The end looks for its beginning.
+  await set(page, "Pause before each reply", "5");
   await page.getByRole("button", { name: "Try again" }).click();
-  // Its beginning: once it is whole, whoever speaks next takes its place at once.
-  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toContainText("Wren turns the", { timeout: 9000 });
+  await expect(page.getByRole("article", { name: "Wren, 5 of 5" })).toContainText("Wren turns the", { timeout: 15_000 });
 });
 
 test("the replies to a message can be taken back together", async ({ page }) => {

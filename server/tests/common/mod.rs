@@ -2,6 +2,7 @@
 
 #![allow(clippy::disallowed_methods)]
 
+pub mod comfy;
 pub mod entries;
 pub mod leaks;
 pub mod passkey;
@@ -26,6 +27,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
+use inn_protocol::{SEALED_FORMAT, SEALED_OVERHEAD};
 use innkeeper_server::{
     AppState,
     auth::{Auth, admin, invites},
@@ -46,6 +48,10 @@ use uuid::Uuid;
 pub const ORIGIN: &str = "https://inn.example";
 pub const ADMIN_ORIGIN: &str = "https://desk.example";
 
+/// The vault of everyone from [`Inn::signed_in`]. A sealed blob names its vault
+/// after the first byte, so one of only `0x21` belongs to this one.
+pub const VAULT: Uuid = Uuid::from_bytes([0x21; 16]);
+
 /// Small, so that a test can fill it.
 pub const USER_STORAGE: u64 = 20 << 20;
 
@@ -64,9 +70,17 @@ impl Inn {
         let invite = invites::create(&self.db, "").await.unwrap().into_inner();
         let email = format!("{}@inn.example", Uuid::new_v4().simple());
         let mut browser = Browser::new(self);
-        let body = sign_up_body(&invite, &email);
+        let mut body = sign_up_body(&invite, &email);
+        for key in body["keys"].as_array_mut().unwrap() {
+            key["vault"] = json!(VAULT);
+        }
         let (status, _) = browser.post("/api/auth/sign-up", body).await;
         assert_eq!(status, 200);
+        self.app_of(&browser)
+    }
+
+    /// The app with this browser's session on every request.
+    pub fn app_of(&self, browser: &Browser) -> Router {
         let cookies = HeaderValue::from_str(&browser.cookies()).unwrap();
         self.app
             .clone()
@@ -80,7 +94,11 @@ impl Inn {
 }
 
 pub async fn inn(separate_admin: bool) -> Inn {
-    let dir = tempfile::tempdir().unwrap();
+    inn_in(tempfile::tempdir().unwrap(), separate_admin).await
+}
+
+/// The same with a database and a secret that may be in `data` already.
+pub async fn inn_in(dir: TempDir, separate_admin: bool) -> Inn {
     let web_dir = dir.path().join("web");
     for (name, page) in [("app", "the app page"), ("admin", "the admin page")] {
         let assets = web_dir.join(name).join("assets");
@@ -148,6 +166,15 @@ pub async fn user(inn: &Inn) -> User {
     }
 }
 
+/// Stands in for sealed data. Only the length, the first byte and the vault
+/// after it matter to the server.
+pub fn sealed_in(vault: Uuid, padded: usize, fill: u8) -> Vec<u8> {
+    let mut blob = vec![fill; SEALED_OVERHEAD + padded];
+    blob[0] = SEALED_FORMAT;
+    blob[1..17].copy_from_slice(vault.as_bytes());
+    blob
+}
+
 /// Base64 of `length` bytes that all equal `fill`.
 pub fn blob(fill: u8, length: usize) -> String {
     BASE64_STANDARD.encode(vec![fill; length])
@@ -157,7 +184,8 @@ pub fn key(kind: &str, vault: Uuid, fill: u8) -> Value {
     json!({ "id": Uuid::new_v4(), "vault": vault, "kind": kind, "blob": blob(fill, 95) })
 }
 
-/// A complete sign-up. The sign-in half is `blob(1, 32)`.
+/// A complete sign-up. The sign-in half is `blob(1, 32)`, and what shows the
+/// vault's key is `blob(9, 32)`.
 pub fn sign_up_body(invite: &str, email: &str) -> Value {
     let vault = Uuid::new_v4();
     json!({
@@ -166,6 +194,7 @@ pub fn sign_up_body(invite: &str, email: &str) -> Value {
         "adult": true,
         "password": { "kdf": 1, "salt": blob(7, 16), "proof": blob(1, 32) },
         "keys": [key("password", vault, 2), key("recovery", vault, 3)],
+        "vault_proof": blob(9, 32),
         "trust_device": false,
     })
 }

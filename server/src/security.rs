@@ -24,13 +24,19 @@ pub struct Site {
 /// Keep the list short: it is also the list of places injected code could send
 /// data to. The admin can extend it with `INNKEEPER_EXTRA_AI_ORIGINS`.
 const DIRECT_AI_ORIGINS: &str = "http://localhost:* http://127.0.0.1:* \
+     ws://localhost:* ws://127.0.0.1:* \
      https://api.anthropic.com https://api.openai.com https://api.x.ai \
      https://generativelanguage.googleapis.com https://openrouter.ai";
 
 /// The app may load only its own files. `wasm-unsafe-eval` allows WebAssembly
 /// and nothing else.
 pub fn app_policy(extra_ai_origins: &[String]) -> String {
-    let extra = extra_ai_origins.join(" ");
+    // ComfyUI sends its pictures over a socket, for which `http` in this list does
+    // not count.
+    let extra: String = extra_ai_origins
+        .iter()
+        .map(|origin| format!("{origin} {} ", origin.replacen("http", "ws", 1)))
+        .collect();
     format!(
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; \
          img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob:; \

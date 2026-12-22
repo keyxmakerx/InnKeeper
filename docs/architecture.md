@@ -33,7 +33,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures were asked of which global service each day. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures someone asked of the global services each day. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -161,6 +161,10 @@ limits.
   sign-in. The server refuses to take away the last password or passkey that has
   a wrapped copy, so the recovery code is never the only way left. The page
   suggests a second passkey.
+- A sensitive change needs proof that is a few minutes old. The server looks
+  at the session once more inside the transaction that makes the change, so a
+  session that ends in the same moment changes nothing. A test refuses a
+  handler that skips this.
 - Between page loads, the browser keeps the browser key and a second key that
   opens the session key held in the server's session row. Neither side is enough
   alone. It locks after 12 idle hours unless the device is trusted
@@ -175,6 +179,12 @@ limits.
   next sign-in. The old wrapped copies are kept, and content stays locked until
   a passkey, the old password or the recovery code opens it. "Start fresh" makes
   a new vault key and leaves old records locked, not deleted.
+- The browser gives a value made from the vault key when it makes a vault, and
+  shows it after unlocking. The server keeps only a keyed hash, which nothing can
+  add or change later, and notes for each session which vaults it has shown. That
+  is how it tells somebody who can open a vault from somebody who can only sign
+  in. A vault that goes out of use gets a date, once. Known limit: this belongs
+  to the session, so a stolen cookie of one that has unlocked counts as well.
 
 ## 6. Record store
 
@@ -195,6 +205,19 @@ parallel.
   `updated_at` is rounded to the day.
 - Paging follows the order of creation, so editing an old message does not move
   it.
+- A session may only replace or delete what is locked by a vault whose key it has
+  shown (section 5). That covers everything below a deleted record too, at any
+  depth, and one refusal refuses the whole batch. So somebody who gets into an
+  account by its mailbox can neither read the stories nor destroy them. They can
+  still add records until the account is full. If they add one below a story,
+  the owner cannot delete that story until 30 days after the stranger's vault
+  went out of use. What is locked by a vault that went
+  out of use 30 days ago can be deleted by any session, never replaced, so that
+  nobody is stuck with a full account. Everything stored has to name a vault that
+  the account has had.
+- When the server refuses such a change, the browser shows every key it has and
+  tries once more. What is still refused does not hold up the rest: a deletion is
+  taken back and the person is told why, and a replacement waits as a conflict.
 - Each user has a storage limit, `INNKEEPER_USER_STORAGE_MB`, for records and
   pictures together. Deleting always works.
 - Answers carry the user's highest `seq`. If it is lower than what a browser has
@@ -217,7 +240,7 @@ parallel.
 | `GET /api/records/changes?since=&limit=` | Sync |
 | `POST /api/records/list` | Page through a chat |
 | `POST /api/records/batch` | Create, update and delete together |
-| `/api/blobs`: store, fetch and delete | Encrypted pictures |
+| `/api/blobs`: store, fetch, delete, and delete all but some of a record's | Encrypted pictures |
 
 Ids of private things never appear in an address, because a proxy in front of
 InnKeeper normally logs addresses. They travel in request bodies or headers, so
@@ -236,8 +259,9 @@ not write their own `WHERE user_id`.
 **Large uploads.** Every route that takes more than 64 KB reads its body through
 `server/src/uploads.rs`. It finds out who the user is first, then waits up to 60
 seconds for a place, and gives the body 60 seconds to arrive. A user has two
-places. The server has 16 for raw bytes and 6 for JSON, which takes many times
-its size in memory while it is read.
+places. The server has 16 for raw bytes and what goes to an AI service, and 6 for
+other JSON, which takes many times its size in memory while it is read. A request to
+an AI service gives its place back before the reply begins.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
@@ -256,6 +280,8 @@ regenerating, swiping between replies, editing and branching share one model.
 **Global services.** `POST /api/relay/chat` takes a normalized request naming a
 model and streams normalized events: `delta`, `reasoning`, `usage`, `done`,
 `error`. The server adds the admin's key, which users never see.
+`POST /api/relay/decide` does the same for models that only choose, and answers
+with numbers.
 
 - The admin enters each address by exact host and port. A private address is
   fine there, because users can never supply one. Redirects are not followed.
@@ -271,7 +297,8 @@ model and streams normalized events: `delta`, `reasoning`, `usage`, `done`,
 **The user's own services.** The browser decrypts the address and key and calls
 the service itself. The content policy lists the services known to accept this:
 Anthropic, OpenAI, Google, OpenRouter, xAI, and any port on `localhost`. The
-admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. There is no relay for
+admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. Each also counts for a
+socket, which ComfyUI needs. There is no relay for
 other services in version one, so users cannot make the server contact anything.
 
 Only the Google and Anthropic preflights were checked first hand, and
@@ -406,7 +433,7 @@ failures. Errors are logged by code.
 Logs never hold bodies, headers, query strings, record ids, email addresses,
 provider error text or model output. That an AI service refused a chat for its
 content is a fact about the content, so it is not logged either. This is enforced
-in six ways:
+in seven ways:
 
 - Private values use wrapper types whose `Debug` prints `[private]`.
 - Handlers read bodies through `Input<T>`, because axum's own `Json` quotes the
@@ -416,6 +443,8 @@ in six ways:
 - Every entry is a fixed sentence or has one of the shapes listed in
   `server/tests/common/entries.rs`, which says what each value may look like. A
   test checks this in the code and in what is really logged.
+- Only our own crates can write to the log. What a library reports is dropped,
+  because it may quote what it was given.
 - A crash is reported by file and line only, without its message.
 - A test sends marked text through every route and looks for it, in several
   encodings, in the logs and data files. Another test fails if a route is
@@ -653,8 +682,9 @@ stop.
   takes longer than answering. It does not write memories unless the user picks
   it for that.
 
-**Shipped with InnKeeper, switched on by the admin.** `compose.yaml` has a
-second container that is off by default. It runs one small model on the server's
+**Shipped with InnKeeper, switched on by the admin.** `compose.director.yaml` adds
+a second container for those who want it. It is a file of its own, because its
+network needs Docker 28. It runs one small model on the server's
 own processor or graphics chip, and shows up as a service that the admin can
 offer for this job. The model is `d1-2B` by Liquid AI, which only chooses from
 lists and cannot write, so it never refuses. It chose well in 78 of 82 made-up
@@ -1084,7 +1114,9 @@ background work, and the screen says which one.
   they witnessed or learned. The AI is only shown the memories that everyone
   present in those messages already knows, so it cannot pass a secret on by
   updating it. When a secret comes out in the story, that is a new memory, known
-  to those present at all of the messages it came from.
+  to those present at all of the messages it came from. If its text also uses
+  words of messages it does not name, whoever missed those does not get it. This
+  compares words, so it does not notice what is told in quite other words.
 - Hiding a message later, or editing a memory, makes whatever was built from it
   out of date, so it is no longer used. What the user pinned, locked or edited
   stays, and the screen says so and offers to delete it. Undoing a summary also
@@ -1337,8 +1369,10 @@ same assistant with the open card in view.
     item it reads needs a tap;
   - a draft shows every changed field in full, with invisible characters
     revealed, and there is no "accept all" after reading library text;
-  - a draft made after reading private content is marked, and the publishing
-    screen repeats the warning.
+  - a draft made after reading private content is marked
+    (`drafted_from_private` on `Piece`, `Scene`, `Book` and `SavedRoleplay`).
+    Publishing, sharing and exporting repeat the warning and leave the mark out.
+    Only a person who has seen every text takes it off.
   These rules live in the tool code and are tested with trick cards.
 - A conversation with it is not stored. It is gone when the tab closes or the
   vault locks. **[default]**

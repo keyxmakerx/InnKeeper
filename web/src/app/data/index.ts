@@ -5,5 +5,12 @@ export {
   Data,
   type DataOptions,
   type Draft,
+  type ForCopy,
+  type FoundBefore,
   type Item,
+  NotReady,
+  type SeenService,
+  type PutBack,
+  type PutBackChoice,
+  type SealedRecord,
 } from "./store";

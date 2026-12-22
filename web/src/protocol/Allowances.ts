@@ -4,4 +4,4 @@ import type { Allowance } from "./Allowance";
 /**
  * How much of the shared AI services people may use.
  */
-export type Allowances = { tokens: Allowance, };
+export type Allowances = { tokens: Allowance, pictures: Allowance, };

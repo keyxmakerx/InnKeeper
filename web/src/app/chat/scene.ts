@@ -1,0 +1,50 @@
+import { keptBack, sceneFor } from "../../engine";
+import type { KeptBack } from "../../engine/types/KeptBack";
+import type { Roleplay } from "../../engine/types/Roleplay";
+import type { Story } from "../../engine/types/Story";
+import type { StoryBook } from "../../engine/types/StoryBook";
+import type { Audience } from "../../protocol/Audience";
+import type { Piece } from "../../protocol/Piece";
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+
+/** A roleplay as it stands, for one turn. */
+export interface Moment {
+  roleplay: SavedRoleplay;
+  /** The whole branch, oldest first, hidden messages included. The engine
+   * decides what each AI may read. */
+  branch: SavedMessage[];
+  /** The cast and the personas, by id. */
+  pieces: ReadonlyMap<string, Piece>;
+  books: readonly StoryBook[];
+}
+
+/** A new one for every turn, also when a reply is written again. */
+export const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
+
+/**
+ * What the AI that writes as `voice` may be told, and nothing else. Make a new
+ * one for every voice. Never put a prompt together from pieces in any other way,
+ * because only the engine knows who may read which section and message.
+ */
+export function sceneOf(moment: Moment, voice: Audience, seed: number): Roleplay {
+  const scene = sceneFor(storyOf(moment, seed), voice);
+  if (!scene) throw new NoPersona();
+  return scene;
+}
+
+/** What `voice` is not given at all. Only for the user's own eyes. */
+export const keptFrom = (moment: Moment, voice: Audience): KeptBack[] =>
+  keptBack(storyOf(moment, 0), voice);
+
+const storyOf = ({ roleplay, branch, pieces, books }: Moment, seed: number): Story => ({
+  roleplay,
+  branch,
+  characters: [...pieces.values()],
+  books: [...books],
+  fits: [],
+  turn_seed: seed,
+});
+
+/** Whom the user plays here has been deleted. */
+export class NoPersona extends Error {}

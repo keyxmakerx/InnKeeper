@@ -11,19 +11,29 @@ import type { Allowances } from "../protocol/Allowances";
 import type { AvailableModels } from "../protocol/AvailableModels";
 import type { ChangeModel } from "../protocol/ChangeModel";
 import type { ChangeService } from "../protocol/ChangeService";
+import type { CorrectItem } from "../protocol/CorrectItem";
+import type { DirectorTime } from "../protocol/DirectorTime";
 import type { ErrorBody } from "../protocol/ErrorBody";
 import type { ErrorCode } from "../protocol/ErrorCode";
 import type { InviteInfo } from "../protocol/InviteInfo";
+import type { ItemRead } from "../protocol/ItemRead";
+import type { LibraryDesk } from "../protocol/LibraryDesk";
+import type { LibraryItem } from "../protocol/LibraryItem";
+import type { LibraryLevel } from "../protocol/LibraryLevel";
 import type { MailSetup } from "../protocol/MailSetup";
 import type { MailTest } from "../protocol/MailTest";
 import type { NewInvite } from "../protocol/NewInvite";
 import type { PasskeyAdded } from "../protocol/PasskeyAdded";
 import type { PasskeyStart } from "../protocol/PasskeyStart";
+import type { ReportedShare } from "../protocol/ReportedShare";
 import type { SaveMailSettings } from "../protocol/SaveMailSettings";
 import type { ServiceId } from "../protocol/ServiceId";
 import type { ServiceInfo } from "../protocol/ServiceInfo";
 import type { SetAllowance } from "../protocol/SetAllowance";
+import type { StopUser } from "../protocol/StopUser";
+import type { TakeItemDown } from "../protocol/TakeItemDown";
 import type { UserInfo } from "../protocol/UserInfo";
+import type { WorkflowParts } from "../protocol/WorkflowParts";
 import { makePasskey, usePasskey } from "./passkey";
 
 /** `offline` means that no answer came. */
@@ -65,6 +75,8 @@ async function call(method: "GET" | "POST", path: string, body?: unknown): Promi
 const read = async <Answer>(path: string) => (await (await call("GET", path)).json()) as Answer;
 const send = async <Answer>(path: string, body: unknown) =>
   (await (await call("POST", path, body)).json()) as Answer;
+const fetchBytes = async (path: string, body: unknown) =>
+  new Uint8Array(await (await call("POST", path, body)).arrayBuffer());
 const tell = async (path: string, body: unknown = {}) => void (await call("POST", path, body));
 
 /** Authenticator apps show codes as "123 456". */
@@ -103,8 +115,24 @@ export const switchUser = (id: string, off: boolean) => tell("users/switch", { i
 export const removeCodes = (id: string) => tell("users/remove-codes", { id });
 export const removeUser = (id: string) => tell("users/remove", { id });
 export const allowances = () => read<Allowances>("allowances");
-export const setAllowance = (set: SetAllowance) => tell("allowances/tokens", set);
-export const clearAllowance = (id: string) => tell("allowances/tokens/clear", { id });
+export const setAllowance = (of: keyof Allowances, set: SetAllowance) =>
+  tell(`allowances/${of}`, set);
+export const clearAllowance = (of: keyof Allowances, id: string) =>
+  tell(`allowances/${of}/clear`, { id });
+export const stopUser = (stop: StopUser) => tell("users/stop", stop);
+
+export const library = () => read<LibraryDesk>("library");
+export const libraryItem = (id: string) => send<LibraryItem>("library/item", { id });
+export const libraryPicture = (id: string) => fetchBytes("library/picture", { id });
+/** Each decision names the revision that was read. A newer one is a `conflict`. */
+export const dismissReports = (item: ItemRead) => tell("library/dismiss", item);
+export const correctItem = (change: CorrectItem) => tell("library/correct", change);
+export const takeDown = (item: TakeItemDown) => tell("library/take-down", item);
+export const setHighestLevel = (level: LibraryLevel) => tell("library/highest-level", { level });
+export const reportedShares = () => read<ReportedShare[]>("shares");
+/** The secret, which has 32 bytes, and then the locked copy. */
+export const readShare = (id: string) => fetchBytes("shares/read", { id });
+export const closeShare = (id: string) => tell("shares/close", { id });
 
 export const mail = () => read<MailSetup>("mail/settings");
 export const saveMail = (settings: SaveMailSettings) => tell("mail/save", settings);
@@ -118,6 +146,16 @@ export const changeService = (change: ChangeService) => tell("services/change", 
 export const removeService = (id: string) => tell("services/remove", { id });
 /** Asks the service itself, so this can take up to 20 seconds. */
 export const availableModels = (id: string) => send<AvailableModels>("services/available", { id });
+/** Finds the places in a workflow for ComfyUI, or gives nothing if it is none. */
+export const readWorkflow = (graph: string) =>
+  send<WorkflowParts>("services/workflow", { graph }).catch((thrown: unknown) => {
+    if (thrown instanceof ApiFailure && thrown.code === "bad_request") return undefined;
+    throw thrown;
+  });
+/** How long one choice takes. Without a model, this asks the container that
+    comes with InnKeeper. */
+export const timeDirector = (model: string | null) => send<DirectorTime>("director/time", { model });
+export const addDirector = () => tell("director/add");
 export const addModel = (model: AddModel) => send<ServiceId>("models", model);
 export const changeModel = (change: ChangeModel) => tell("models/change", change);
 export const removeModel = (id: string) => tell("models/remove", { id });

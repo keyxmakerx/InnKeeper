@@ -1,0 +1,238 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { initSync } from "../../wasm/inn_wasm";
+import type { LedgerLine } from "../../ui/ledger";
+import { AiError } from "../ai";
+import { YOU } from "./ledger.svelte";
+import { playInn } from "./testing";
+
+beforeAll(() => {
+  const file = resolve(import.meta.dirname, "../../wasm/inn_wasm_bg.wasm");
+  initSync({ module: readFileSync(file) });
+});
+beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+afterEach(() => void vi.useRealTimers());
+
+type Inn = Awaited<ReturnType<typeof playInn>>;
+async function say({ playing }: Inn, text: string) {
+  playing.draft = text;
+  const sent = playing.send(undefined);
+  await vi.advanceTimersByTimeAsync(2000);
+  await sent;
+}
+const page = ({ playing }: Inn, who: string) =>
+  playing.ledger
+    .pages((id) => ({ id: id === playing.story.saved?.playing ? YOU : id, name: id }))
+    .find((one) => one.who.id === who)!;
+const line = (inn: Inn, who: string, name: string) =>
+  page(inn, who).lines.find((one) => one.name === name)!;
+const garments = (inn: Inn, who: string) => {
+  const clothing = line(inn, who, "Clothing");
+  return "pieces" in clothing ? clothing.pieces : [];
+};
+
+const apron = { message: 2, who: "Marta Quill", line: "Clothing", piece: "apron", now: "torn" };
+
+test("a round is read, kept with its messages, shown, and told to the next speaker", async () => {
+  const inn = await playInn(["She tears her apron.\n[Next: Sam]"]);
+  // The opening waits to be read as well, so the reply is the third message.
+  inn.changes.push([{ ...apron, message: 3 }]);
+  await say(inn, "Careful, the nail!");
+  expect(inn.read.join()).toContain("Careful, the nail!");
+  const marta = inn.who.Marta.character;
+  expect(garments(inn, marta)).toMatchObject([{ name: "apron", state: "torn" }]);
+  expect(inn.playing.ledger.news).toEqual([{ whose: marta, text: "Marta Quill’s apron is torn" }]);
+  expect(inn.story.branch.at(-1)?.ledger.changes).toHaveLength(1);
+
+  await say(inn, "Let me see.");
+  expect(inn.asked.at(-1)).toContain("apron (torn)");
+  // Taking the story back takes the change back too.
+  await inn.story.rewind(inn.story.branch[0]!.id);
+  expect(garments(inn, marta)).toEqual([]);
+});
+
+test("a failure stops nothing, and switched off it asks nothing", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]", "Aye.\n[Next: Sam]"]);
+  inn.changes.push(new AiError("unreachable"));
+  await say(inn, "Hello.");
+  expect(inn.playing.failure).toBeUndefined();
+  await inn.story.trySave([], (now) => ({ ...now, ledger: { ...now.ledger, runs: "off" } }));
+  const before = inn.read.length;
+  await say(inn, "Anyone?");
+  expect(inn.read).toHaveLength(before);
+  expect(inn.playing.ledger.on).toBe(false);
+});
+
+test("a service that was not allowed is not sent the story", async () => {
+  const inn = await playInn();
+  await inn.story.trySave([], (now) => ({ ...now, readers: [] }));
+  const { ledger } = inn.playing;
+  await ledger.read();
+  expect(inn.read).toEqual([]);
+  expect(ledger.asking?.name).toBe("small");
+  await ledger.allow();
+  expect(inn.read.length).toBeGreaterThan(0);
+  expect(ledger.asking).toBeUndefined();
+});
+
+test("the user adds, corrects, locks and removes lines", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  await say(inn, "Hello.");
+  const { ledger } = inn.playing;
+  const marta = inn.who.Marta.character;
+
+  // A new line is empty first, and stays open under the same id.
+  const added: LedgerLine = { id: "new", name: "Carries", text: "" };
+  await ledger.change(marta, added);
+  expect(line(inn, marta, "Carries")).toMatchObject({ id: "new", text: "" });
+  await ledger.change(marta, { ...added, text: "a lamp" });
+  expect(line(inn, marta, "Carries")).toMatchObject({ id: "new", text: "a lamp" });
+  await ledger.change(marta, { ...line(inn, marta, "Carries"), locked: true });
+  expect(line(inn, marta, "Carries").locked).toBe(true);
+
+  const clothing = () => line(inn, marta, "Clothing") as LedgerLine & { pieces: [] };
+  const wear = (pieces: object[]) =>
+    ledger.change(marta, { ...clothing(), pieces } as unknown as LedgerLine);
+  await wear([{ id: "g", name: "", state: "worn" }]);
+  expect(garments(inn, marta)).toEqual([{ id: "g", name: "", state: "worn" }]);
+  await wear([{ id: "g", name: "shawl", state: "worn" }]);
+  await wear([{ id: "g", name: "wool shawl", state: "off" }]);
+  expect(garments(inn, marta)).toMatchObject([{ id: "g", name: "wool shawl", state: "off" }]);
+  await wear([]);
+  expect(garments(inn, marta)).toEqual([]);
+
+  await ledger.remove(marta, line(inn, marta, "Carries"));
+  expect(page(inn, marta).removed).toEqual(["Carries"]);
+  expect(line(inn, marta, "Carries")).toBeUndefined();
+  await ledger.restore(marta, "Carries");
+  expect(line(inn, marta, "Carries")).toMatchObject({ text: "a lamp" });
+
+  await ledger.change(YOU, { ...line(inn, YOU, "Doing"), text: "warming their hands" } as LedgerLine);
+  expect(line(inn, YOU, "Doing")).toMatchObject({ text: "warming their hands" });
+});
+
+test("a feeling is told to nobody else, and correcting it keeps it so", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  inn.changes.push([{ message: 3, who: "Marta Quill", line: "Feeling", now: "homesick" }]);
+  await say(inn, "Hello.");
+  const marta = inn.who.Marta.character;
+  expect(line(inn, marta, "Feeling")).toMatchObject({ text: "homesick", secret: "always" });
+  await inn.playing.ledger.change(marta, { ...line(inn, marta, "Feeling"), text: "wistful" } as LedgerLine);
+  expect(line(inn, marta, "Feeling")).toMatchObject({ text: "wistful", secret: "always" });
+  const { ledger } = inn.playing;
+  expect(ledger.tell(inn.who.Osric, 500).join()).not.toContain("wistful");
+  expect(ledger.tell(inn.who.Marta, 500).join()).toContain("wistful");
+});
+
+test("the user decides what stays between a character and the narrator", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  inn.changes.push([{ ...apron, message: 3 }]);
+  await say(inn, "Hello.");
+  const { ledger } = inn.playing;
+  const marta = inn.who.Marta.character;
+  const told = (who: typeof inn.who.Marta) => ledger.tell(who, 500).join();
+  const [worn] = garments(inn, marta) as unknown as [{ name: string; secret?: boolean }];
+  const wear = (secret: boolean) => {
+    const clothing = line(inn, marta, "Clothing");
+    return ledger.change(marta, { ...clothing, pieces: [{ ...worn, secret }] } as unknown as LedgerLine);
+  };
+  expect(told(inn.who.Osric)).toContain(worn.name);
+  await wear(true);
+  expect(garments(inn, marta)).toMatchObject([{ secret: true }]);
+  expect(told(inn.who.Osric)).not.toContain(worn.name);
+  expect(told(inn.who.Marta)).toContain(worn.name);
+  await wear(false);
+  expect(told(inn.who.Osric)).toContain(worn.name);
+
+  // Ticked while the line is still empty, it holds for what is written next.
+  await ledger.change(marta, { ...line(inn, marta, "Doing"), secret: true });
+  expect(line(inn, marta, "Doing")).toMatchObject({ text: "", secret: true });
+  await ledger.change(marta, { ...line(inn, marta, "Doing"), text: "hiding a key" } as LedgerLine);
+  expect(told(inn.who.Osric)).not.toContain("hiding a key");
+  const added: LedgerLine = { id: "new", name: "Carries", text: "", secret: true };
+  await ledger.change(marta, added);
+  await ledger.change(marta, { ...line(inn, marta, "Carries"), text: "a lamp" } as LedgerLine);
+  expect(told(inn.who.Osric)).not.toContain("a lamp");
+  expect(told(inn.who.Marta)).toContain("a lamp");
+});
+
+test("no correction opens what is secret", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  const secret = { message: 3, who: "Marta Quill", secret: true };
+  inn.changes.push([
+    { ...secret, line: "Clothing", piece: "dagger", now: "worn" },
+    { ...secret, line: "Bite-mark", now: "small" },
+  ]);
+  await say(inn, "Hello.");
+  const { ledger } = inn.playing;
+  const marta = inn.who.Marta.character;
+  const told = () => ledger.tell(inn.who.Osric, 900).join();
+  const wear = (pieces: object[]) =>
+    ledger.change(marta, { ...line(inn, marta, "Clothing"), pieces } as unknown as LedgerLine);
+
+  // Taken off and put on again, it is still hers alone.
+  await wear([]);
+  await wear([{ id: "h", name: "Dagger", state: "worn", secret: false }]);
+  expect(garments(inn, marta)).toMatchObject([{ state: "worn", secret: true }]);
+  await wear(garments(inn, marta).map((one) => ({ ...one, name: "bone dagger" })));
+  await wear([]);
+  await wear([{ id: "i", name: "Bone dagger", state: "worn", secret: false }]);
+  expect(garments(inn, marta)).toMatchObject([{ secret: true }]);
+  await wear(garments(inn, marta).map((one) => ({ ...one, name: "bone dagger" })));
+  expect(garments(inn, marta)).toMatchObject([{ name: "bone dagger", secret: true }]);
+  // The same words are the same line, so it is not added a second time.
+  await wear([...garments(inn, marta), { id: "g", name: "Bone-dagger", state: "off" }]);
+  expect(ledger.problem).toContain("already");
+  // A name in use costs no piece its own.
+  const named = garments(inn, marta).filter(({ name }) => name);
+  await wear([...named, { id: "b", name: "boots", state: "worn" }]);
+  await wear(garments(inn, marta).map((one) => ({ ...one, name: "Bone dagger" })));
+  expect(ledger.problem).toContain("already");
+  expect(garments(inn, marta).map(({ name }) => name).sort()).toEqual(["Bone dagger", "boots"]);
+  await ledger.change(marta, { id: "x", name: "Bite mark", text: "" });
+  await ledger.change(marta, { id: "x", name: "Bite mark", text: "deep" });
+  expect(line(inn, marta, "Bite-mark")).toMatchObject({ text: "small", secret: true });
+  await ledger.remove(marta, line(inn, marta, "Bite-mark"));
+  await ledger.change(marta, { id: "x", name: "Bite mark", text: "deep" });
+  expect(ledger.problem).toContain("removed");
+
+  // Built-in lines keep their rules when somebody adds them by name.
+  await ledger.change(marta, { id: "f", name: "Feeling", text: "" });
+  expect(line(inn, marta, "Feeling")).toMatchObject({ secret: "always" });
+  await ledger.change(marta, { ...line(inn, marta, "Feeling"), text: "in love" } as LedgerLine);
+  expect(line(inn, marta, "Feeling")).toMatchObject({ id: "f", text: "in love", secret: "always" });
+  expect(told()).not.toMatch(/dagger|deep|small|love/i);
+});
+
+test("what somebody does while away is news, until the user opens it", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]", "Aye.\n[Next: Sam]"]);
+  const marta = inn.who.Marta.character;
+  inn.changes.push([{ message: 3, who: "Marta Quill", line: "Doing", now: "sweeping" }]);
+  await say(inn, "Hello.");
+  await inn.story.trySave([], (now) => ({
+    ...now,
+    cast: now.cast.map((one) => (one.piece === marta ? { ...one, place: "nearby" as const } : one)),
+  }));
+  await say(inn, "Where did Marta Quill go?");
+  const { ledger } = inn.playing;
+  const told = () => ledger.tell(inn.who.Osric, 900).join();
+  const doing = () => line(inn, marta, "Doing");
+  expect(told()).toContain("sweeping");
+  await ledger.change(marta, { ...doing(), text: "digging" } as LedgerLine);
+  expect(doing()).toMatchObject({ text: "digging", secret: true });
+  expect(told()).not.toContain("digging");
+  await ledger.change(marta, { ...doing(), secret: false });
+  expect(told()).toContain("digging");
+  await ledger.change(marta, { ...doing(), text: "reading" } as LedgerLine);
+  expect(doing()).toMatchObject({ text: "reading", secret: false });
+});
+
+test("closing lets go of the pages", async () => {
+  const inn = await playInn(["Hm.\n[Next: Sam]"]);
+  inn.changes.push([{ ...apron, message: 3 }]);
+  await say(inn, "Hello.");
+  inn.store.close();
+  expect(inn.playing.ledger.pages(() => ({ id: "", name: "" }))).toEqual([]);
+  expect(inn.playing.ledger.news).toEqual([]);
+});

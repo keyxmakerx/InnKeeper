@@ -27,7 +27,7 @@ use super::{
     second::{self, PasswordWasRight},
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
     ticket::Purpose,
-    token,
+    token, vaults,
 };
 use crate::{
     AppState,
@@ -122,6 +122,8 @@ pub async fn sign_up(
     }
     let proof = proof.ok_or(ApiError(ErrorCode::BadRequest))?;
     let session = sessions::start(&mut db, user, input.trust_device).await?;
+    let vault_proof = &input.vault_proof;
+    vaults::begin(&state.auth, &mut db, user, session.id, vault, vault_proof).await?;
     db.commit().await?;
     tracing::info!("account created");
     signed_in(

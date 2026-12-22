@@ -9,7 +9,7 @@ use inn_protocol::{ErrorCode, Notice, NoticeKind, NoticesRead};
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-use super::{CurrentUser, now, sessions::CurrentSession};
+use super::{CurrentUser, keys::KEPT_FOR as KEYS_KEPT_FOR, now, sessions::CurrentSession};
 use crate::{AppState, error::ApiError, input::Input};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -17,10 +17,11 @@ const DAY: i64 = 24 * 60 * 60;
 const SHOWN_FOR: i64 = 30 * DAY;
 const KEPT_FOR: i64 = 90 * DAY;
 
-const KINDS: [NoticeKind; 6] = [
+const KINDS: [NoticeKind; 7] = [
     NoticeKind::PasswordReset,
     NoticeKind::EmailChanged,
     NoticeKind::StartedFresh,
+    NoticeKind::LockChanged,
     NoticeKind::AuthenticatorRemovedByAdmin,
     NoticeKind::WrongCodes,
     NoticeKind::SwitchedOffByAdmin,
@@ -31,6 +32,7 @@ const fn name(kind: NoticeKind) -> &'static str {
         NoticeKind::PasswordReset => "password_reset",
         NoticeKind::EmailChanged => "email_changed",
         NoticeKind::StartedFresh => "started_fresh",
+        NoticeKind::LockChanged => "lock_changed",
         NoticeKind::AuthenticatorRemovedByAdmin => "authenticator_removed_by_admin",
         NoticeKind::WrongCodes => "wrong_codes",
         NoticeKind::SwitchedOffByAdmin => "switched_off_by_admin",
@@ -101,7 +103,14 @@ fn from_rows(rows: Vec<(i64, String, i64)>) -> Result<Vec<Notice>, ApiError> {
                 .into_iter()
                 .find(|k| name(*k) == kind)
                 .ok_or(ApiError(ErrorCode::Internal))?;
-            Ok(Notice { id, kind, at })
+            let safe = matches!(kind, NoticeKind::PasswordReset | NoticeKind::StartedFresh);
+            let safe_until = safe.then_some(at + KEYS_KEPT_FOR);
+            Ok(Notice {
+                id,
+                kind,
+                at,
+                safe_until,
+            })
         })
         .collect()
 }

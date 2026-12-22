@@ -1,0 +1,1088 @@
+import {
+  afterEmpty,
+  askWhoIsNext,
+  buildPrompt,
+  cameOut,
+  hasWords,
+  nextTurn,
+  promptWindow,
+  readReply,
+  readWhoIsNext,
+  settingsFor,
+  saysItAgain,
+  tidyReply,
+  typedOutOfCharacter,
+} from "../../engine";
+import type { Aim } from "../../engine/types/Aim";
+import type { Left } from "../../engine/types/Left";
+import type { NewLength } from "../../engine/types/NewLength";
+import type { Over } from "../../engine/types/Over";
+import type { Prompt } from "../../engine/types/Prompt";
+import type { Roleplay } from "../../engine/types/Roleplay";
+import type { StopReason } from "../../engine/types/StopReason";
+import type { TurnSettings } from "../../engine/types/TurnSettings";
+import type { Audience } from "../../protocol/Audience";
+import type { MessageReader } from "../../protocol/MessageReader";
+import type { ModelRef } from "../../protocol/ModelRef";
+import type { Nudge } from "../../protocol/Nudge";
+import type { Present } from "../../protocol/Present";
+import type { ReplyEnd } from "../../protocol/ReplyEnd";
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { ServiceRef } from "../../protocol/ServiceRef";
+import type { Stamp } from "../../protocol/Stamp";
+import type { Turns } from "../../protocol/Turns";
+import type { Tuning } from "../../protocol/Tuning";
+import { AiError, decide, explain, type Problem, stream } from "../ai";
+import type { Choice } from "../ai/mine.svelte";
+import type { Data } from "../data";
+import { StoryMemory } from "../memory/memory.svelte";
+import { isAtHome, quiet } from "./athome";
+import { type Look, StoryDirector } from "./director.svelte";
+import { StoryLedger } from "./ledger.svelte";
+import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
+import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
+import { seam } from "./seam";
+import { isDeleted, isPerson, onStage, reworded, saveProblem, speakerId, Story } from "./story.svelte";
+
+/** After this long without a word, the screen says that the AI is still busy. */
+const SLOW_MS = 15_000;
+/** The most that the question about who is next may take. */
+const QUESTION_MS = 5_000;
+/** Enough for a number, also from a model that thinks first. */
+export const MOST_PICKED = 500;
+const TICK_MS = 100;
+/** Replies between two times that one has to wait for memory. */
+const BETWEEN_CATCHING_UP = 10;
+
+export interface PlayingOptions {
+  data: Data;
+  id: string;
+  /** Read each time, because services come and go while a story is open. */
+  models: () => readonly Choice[];
+  /** The model the user set for everything. */
+  fallback: () => ModelRef | null;
+  /** What the user has set for a model. */
+  tuningOf?: (model: ModelRef) => Tuning | null;
+  /** The models that may direct a scene. */
+  deciders?: () => readonly Choice[];
+  stream?: typeof stream;
+  decide?: typeof decide;
+}
+
+/** A push for one reply: one of ours, or one in the user's own words. */
+export type Push = { nudge: Nudge } | { own: string };
+
+/** A reply that is being written. Not stored until it ends. */
+export interface Writing {
+  id: string;
+  /** The message before it. */
+  after: string | null;
+  from: Audience;
+  model: Choice;
+  text: string;
+  aside: SavedMessage["out_of_character"];
+  /** Nothing has come for a while. */
+  slow: boolean;
+}
+
+/** One reply to write: whose, and after which message. */
+interface Task {
+  speaker: Audience;
+  after: string | null;
+  aim: Aim;
+  seed: number;
+  /** What the engine said about this turn. */
+  chosen?: Audience;
+  more: boolean;
+  left: Left | null;
+  /** The reply that this one is another version of. */
+  again?: SavedMessage;
+  length?: NewLength;
+  /** What the user pressed for it, or else what the scene director gave. */
+  push?: Push;
+  directed?: Nudge;
+  /** The reply that this one finishes. */
+  finishes?: string;
+}
+
+interface Reply {
+  task: Task;
+  stopping: AbortController;
+}
+
+export interface Failure {
+  /** Missing if it was not even clear who speaks. */
+  task?: Task;
+  /** Plain words for the screen. */
+  why: string;
+  /** The service's own words. They can quote the story: never log them. */
+  detail: string | null;
+  problem: Problem | keyof typeof UNWRITTEN;
+}
+
+/** What a reply would be made from, for the user to look at. */
+export interface Preview {
+  moment: Moment;
+  model: Choice;
+  prompt: Prompt;
+  room: number;
+}
+
+/** What one request for a reply is made from. */
+interface Ask {
+  moment: Moment;
+  scene: Roleplay;
+  turn: { speaker: Audience; aim: Aim; room: TurnSettings["room"] };
+  params: TurnSettings["params"];
+  signal: AbortSignal;
+  writing: Writing;
+  /** What is there already, when a reply is being finished. */
+  begun: string;
+}
+
+/** What came of it. */
+interface Got {
+  text: string;
+  stamp: Stamp | null;
+  next: string | null;
+  ended: ReplyEnd;
+  problem: unknown;
+  aside: SavedMessage["out_of_character"];
+}
+
+/** Replies that follow each other without the user. */
+class Stretch {
+  /** The replies so far. */
+  ids = $state.raw<readonly string[]>([]);
+  readonly stopping = new AbortController();
+  /** Whom the last reply named as the next speaker. Never shown or stored. */
+  said: string | null = null;
+  /** Whether that is still what the reply itself said, and not yet looked into. */
+  isNew = false;
+  /** Whether the reply before the newest one was over, by the model's word. */
+  waited: Over | null = null;
+  /** The last reply before the newest one that brought the scene to rest, by its
+   * number in the stretch, from 1. */
+  rested: number | null = null;
+  /** What the scene director has for the next reply. */
+  nudge: Nudge | undefined;
+  /** What it gave the newest one. */
+  nudged: Nudge | null = null;
+  /** The turns that brought no words since the last reply that had some. */
+  failed: readonly Task[] = [];
+  /** What wrote the last reply. */
+  wrote: Choice | undefined;
+
+  constructor(
+    /** The limit of "Let them talk", 1 for a tap, and null after a message. */
+    readonly talk: number | null,
+    /** The message it began after. */
+    readonly from: string | null,
+  ) {}
+
+  get signal(): AbortSignal {
+    return this.stopping.signal;
+  }
+}
+
+export interface Ended {
+  why: Exclude<StopReason, "no_words"> | "stopped";
+  /** Whether it was asked for with "Let them talk". */
+  talk: boolean;
+  /** The replies that can be taken back in one go. */
+  ids: readonly string[];
+  from: string | null;
+}
+
+/**
+ * Plays one story: sends what the user writes, has it answered, and lets the
+ * characters answer each other until something ends it. No reply is ever asked for
+ * while `held` is true.
+ */
+export class Playing {
+  readonly story: Story;
+  readonly ledger: StoryLedger;
+  readonly memory: StoryMemory;
+  readonly director: StoryDirector;
+  /** The message box. Kept here so that closing takes it off the screen too. */
+  draft = $state("");
+  writing = $state<Writing>();
+  /** Who is about to write. There is still time to cut in. */
+  soon = $state.raw<Audience>();
+  /** Whom the user picked to speak next, once. */
+  chosen = $state.raw<Audience>();
+  /** What the user pressed for the next reply, once. */
+  push = $state.raw<Push>();
+  stretch = $state.raw<Stretch>();
+  /** Held by the button, until the user goes on. */
+  paused = $state(false);
+  /** The user asked for the next turn. */
+  mine = $state(false);
+  /** Something lies over the story. */
+  covered = $state(false);
+  /** Why the last stretch ended. */
+  ended = $state.raw<Ended>();
+  failure = $state.raw<Failure>();
+  /** A finished reply that this device could not save. It is only on the screen. */
+  unkept = $state.raw<{ writing: Writing; why: string; keep: () => Promise<void> }>();
+  /** An AI service that has to be allowed before it reads this story. */
+  asking = $state.raw<{ task: Task; model: Choice }>();
+  /** Nobody has chosen a model that is still there. */
+  modelless = $state.raw<{ task: Task }>();
+  /** The next speaker's own model is gone, and another writes instead. */
+  standIn = $state.raw<{ speaker: Audience; model: string }>();
+  /** Older messages no longer fit in what the AI is sent. */
+  overflows = $state(false);
+
+  /** A reply waits while old messages are read, before they are forgotten. */
+  catchingUp = $state.raw<AbortController>();
+
+  private readonly stream: typeof stream;
+  /** Replies since one last had to wait for that. */
+  private sinceCaughtUp = BETWEEN_CATCHING_UP;
+  private running: Promise<void> | undefined;
+  /** Ends one reply, and not the stretch it belongs to. */
+  private reply: Reply | undefined;
+  /** The stretch that a failure or a question interrupted. */
+  private waiting: Stretch | undefined;
+  /** Runs out once it has been quiet for long enough. */
+  private later: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly options: PlayingOptions) {
+    this.stream = options.stream ?? stream;
+    this.story = new Story(options.data, options.id, () => this.letGo());
+    const { fallback } = options;
+    const models = () => options.models().map((model) => asTuned(model, this.tuningOf(model)));
+    const busy = () => this.stretch !== undefined && this.isOneAtATime;
+    const background = { story: this.story, models, fallback, stream: this.stream, busy };
+    this.ledger = new StoryLedger(background);
+    this.memory = new StoryMemory({ ...background, data: options.data });
+    const deciders = options.deciders ?? (() => []);
+    this.director = new StoryDirector({ story: this.story, deciders, decide: options.decide ?? decide });
+  }
+
+  async open(): Promise<void> {
+    await this.story.open();
+    await this.memory.open();
+  }
+
+  close(): void {
+    this.story.close();
+  }
+
+  private letGo(): void {
+    this.stretch?.stopping.abort();
+    this.stretch = undefined;
+    clearTimeout(this.later);
+    this.ledger.close();
+    this.memory.close();
+    this.director.close();
+    this.clear();
+    this.writing = this.soon = this.chosen = this.push = undefined;
+    this.draft = "";
+  }
+
+  private clear(): void {
+    this.failure = this.asking = this.modelless = this.standIn = this.ended = undefined;
+    this.unkept = undefined;
+    this.waiting = undefined;
+    this.paused = this.mine = false;
+  }
+
+  get held(): boolean {
+    return this.paused || this.mine || this.covered || this.draft.trim() !== "";
+  }
+
+  /** How many replies may follow the user's message. */
+  get usual(): number {
+    const saved = this.story.saved;
+    if (!saved) return 1;
+    if (saved.turns.order !== "list") return saved.turns.most;
+    const able = saved.cast.filter(
+      ({ piece, place, muted }) => place === "stage" && !muted && piece !== saved.playing,
+    );
+    return Math.max(1, able.length);
+  }
+
+  /** The last message, if a person wrote it and nobody has answered. */
+  get unanswered(): boolean {
+    const last = this.last;
+    return (
+      last !== undefined &&
+      isPerson(last.from) &&
+      !(this.stretch || this.ended || this.failure || this.asking || this.modelless)
+    );
+  }
+
+  /** The last message, without those that no AI is sent. */
+  private get last(): SavedMessage | undefined {
+    return this.story.branch.findLast(({ hidden }) => !hidden);
+  }
+
+  /** The last message, if it is a reply that broke off. */
+  get unfinished(): SavedMessage | undefined {
+    const { last } = this;
+    if (!last || this.stretch || isPerson(last.from) || last.out_of_character) return undefined;
+    return last.ended === "complete" ? undefined : last;
+  }
+
+  // What the user does
+
+  /**
+   * Sends what is in the message box, and has it answered. The message is saved
+   * before anything is asked for, so nothing that happens later can lose it.
+   */
+  async send(aside: MessageReader | undefined): Promise<void> {
+    const typed = this.draft;
+    if (!typed.trim() || !this.story.saved) return;
+    // What has been written of a reply stays, as if they had been interrupted.
+    await this.halt();
+    const { story } = this;
+    if (!story.saved) return;
+    // Only here, at the moment of sending. Elsewhere these are ordinary signs.
+    const marked = typedOutOfCharacter(typed);
+    const reader = aside ?? (marked === undefined ? undefined : story.usualReader);
+    const message = story.message({
+      from: { persona: story.saved.playing },
+      name: story.persona?.name ?? "",
+      text: marked ?? typed.trim(),
+      out_of_character: reader === undefined ? null : { reader, standing: false },
+    });
+    this.clear();
+    const saved = await story.trySave([message], (now) => ({ ...now, newest: message.id }));
+    if (!saved) return;
+    // Words added while it was being saved stay.
+    this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
+    this.look(new Stretch(null, null), newSeed());
+    this.answer();
+  }
+
+  /** Has the last message answered. */
+  answer(): void {
+    const { last } = this;
+    const aside = last?.out_of_character
+      ? this.task({ speaker: "outside", aim: "answer" })
+      : undefined;
+    this.begin(new Stretch(null, this.newest), aside);
+  }
+
+  /** Lets the characters talk among themselves until the scene comes to rest. */
+  talk(): void {
+    this.begin(new Stretch(this.story.saved?.talk.limit ?? null, this.newest));
+  }
+
+  /** Makes someone the next to speak, once, or takes that back. */
+  call(who: Audience): void {
+    const back = this.chosen !== undefined && speakerId(this.chosen) === speakerId(who);
+    this.chosen = back ? undefined : who;
+    // Somebody who was asked for with nobody talking gives that one reply.
+    if (!this.stretch) {
+      if (!back) this.begin(new Stretch(1, this.newest));
+    } else if (back && this.stretch.talk === 1 && !this.writing) void this.halt();
+  }
+
+  /** Holds them after the reply being written, or lets them go on. */
+  hold(): void {
+    this.paused = !(this.paused || this.mine);
+    this.mine = false;
+  }
+
+  /** Nobody is looking any more. They do not go on by themselves. */
+  away(): void {
+    if (this.stretch) this.paused = true;
+  }
+
+  /** Has the reply written before old messages are read. */
+  answerFirst(): void {
+    this.catchingUp?.abort();
+  }
+
+  /** Ends the reply and the stretch. What has been written stays. */
+  async stop(): Promise<void> {
+    const { stretch } = this;
+    if (!stretch) return;
+    await this.halt();
+    this.chosen = undefined;
+    if (stretch.ids.length > 0) this.finish(stretch, "stopped");
+  }
+
+  /** Goes back to before the last stretch. */
+  async takeBack(): Promise<void> {
+    const { ended } = this;
+    if (!ended || this.stretch) return;
+    this.clear();
+    this.chosen = undefined;
+    await this.story.rewind(ended.from);
+  }
+
+  // Changing the past. What was written after the place that changes stays, as
+  // another version. Whatever is being written ends first.
+
+  /** Shows another version of a message. */
+  async flip(message: SavedMessage, at: number): Promise<void> {
+    await this.leave();
+    await this.story.flip(message, at);
+  }
+
+  /** Has a reply written again, as another version of it. */
+  async rewrite(message: SavedMessage, length?: NewLength): Promise<void> {
+    const { from, after, out_of_character } = message;
+    if (isPerson(from)) return;
+    await this.leave();
+    const again = this.story.find(message.id);
+    if (!again) return;
+    const aim = out_of_character ? "answer" : "reply";
+    this.begin(new Stretch(1, after), this.task({ speaker: from, aim, after, again, length }));
+  }
+
+  /** Has the last reply go on from where it broke off. */
+  finishReply(): void {
+    const { unfinished } = this;
+    if (!unfinished) return;
+    const { from, id } = unfinished;
+    const what = { speaker: from as Audience, aim: "continue" as const, finishes: id };
+    this.begin(new Stretch(1, this.newest), this.task(what));
+  }
+
+  /** Goes back to a message, to go on from there in another way. */
+  async goBack(message: SavedMessage): Promise<boolean> {
+    await this.leave();
+    return this.story.goTo(message.id);
+  }
+
+  /** Goes on to where the story was before the user went back. */
+  async goOn(): Promise<void> {
+    await this.leave();
+    await this.story.goOn();
+  }
+
+  /** Deletes what a message says, for good. */
+  async delete(message: SavedMessage): Promise<boolean> {
+    await this.leave();
+    return this.story.delete(message);
+  }
+
+  private async leave(): Promise<void> {
+    await this.halt();
+    this.clear();
+    this.chosen = undefined;
+  }
+
+  /** Asks the same speaker again after a failure, and keeps the count. What came
+   * of the failed reply stays as a version. */
+  retry(): void {
+    if (this.failure) this.resume(this.failure.task);
+  }
+
+  /** The user agreed that this AI service reads the story. */
+  async allow(): Promise<void> {
+    const { asking } = this;
+    if (!asking) return;
+    const saved = await this.story.allow(asking.model.ref);
+    if (saved && this.asking === asking) this.resume(asking.task);
+  }
+
+  /** Tries once more to save a reply that could not be saved. */
+  async keepReply(): Promise<void> {
+    const { unkept } = this;
+    if (!unkept || this.stretch) return;
+    try {
+      await unkept.keep();
+      if (this.unkept === unkept) this.unkept = undefined;
+    } catch (error) {
+      if (this.unkept === unkept) this.unkept = { ...unkept, why: saveProblem(error, "") };
+    }
+  }
+
+  /** The user did not agree, or chose no model. Nothing was sent. */
+  decline(): void {
+    this.clear();
+  }
+
+  /** Sets a model, and carries on with whatever was waiting for one. */
+  async useModel(voice: Audience | "everyone", model: ModelRef): Promise<void> {
+    const slow = this.writing?.slow ? this.reply : undefined;
+    if (slow) {
+      this.waiting = this.stretch;
+      slow.stopping.abort();
+      await this.running;
+    }
+    if (!(await this.story.trySave([], (now) => withModel(now, voice, model)))) return;
+    this.resume(slow?.task ?? (this.modelless ?? this.asking ?? this.failure)?.task);
+  }
+
+  // One stretch
+
+  private get newest(): string | null {
+    return this.story.branch.at(-1)?.id ?? null;
+  }
+
+  private task(what: Pick<Task, "speaker" | "aim"> & Partial<Task>): Task {
+    return { after: this.newest, seed: newSeed(), more: false, left: null, ...what };
+  }
+
+  private begin(stretch: Stretch, first?: Task): void {
+    if (this.stretch || !this.story.saved) return;
+    this.clear();
+    this.run(stretch, first);
+  }
+
+  /** Goes on with `task` where something interrupted it. */
+  private resume(task?: Task): void {
+    const stretch = this.waiting;
+    if (this.stretch || !stretch) return;
+    this.clear();
+    this.run(stretch, task);
+  }
+
+  private run(stretch: Stretch, task?: Task): void {
+    this.stretch = stretch;
+    this.makeWay();
+    stretch.failed = [];
+    this.ledger.news = [];
+    this.running = this.go(stretch, task)
+      .catch((error: unknown) => {
+        if (!stretch.signal.aborted) this.failed(stretch, error);
+      })
+      .finally(() => {
+        this.running = this.reply = this.stretch = this.soon = undefined;
+        // The next message does not wait for it.
+        if (stretch.ids.length > 0 || this.isOneAtATime) void this.read();
+      });
+  }
+
+  /** Whether work beside the story would hold up a reply. */
+  private get isOneAtATime(): boolean {
+    const { models, fallback } = this.options;
+    const { saved } = this.story;
+    const model = saved && backgroundModel(saved, models(), fallback());
+    return model !== undefined && isAtHome(model);
+  }
+
+  /** What is done beside the story, one after another. On a computer at home it
+   * waits until nothing has been asked for a while. */
+  private async read(talking = false): Promise<void> {
+    clearTimeout(this.later);
+    if (this.story.state !== "open") return;
+    if (this.isOneAtATime) {
+      if (!this.stretch) this.later = setTimeout(() => void this.readNow(), quiet.ms);
+    } else await this.readNow(talking);
+  }
+
+  private async readNow(talking = false): Promise<void> {
+    await this.ledger.read(talking);
+    await this.memory.read();
+  }
+
+  /** Ends what is being done beside the story, if a reply would wait for it. */
+  private makeWay(): void {
+    clearTimeout(this.later);
+    if (!this.isOneAtATime) return;
+    this.ledger.interrupt();
+    this.memory.interrupt();
+  }
+
+  private async halt(): Promise<void> {
+    this.stretch?.stopping.abort();
+    await this.running;
+  }
+
+  private async go(stretch: Stretch, task?: Task): Promise<void> {
+    for (;;) {
+      task ??= await this.next(stretch);
+      if (!task) return;
+      this.reply = { task, stopping: new AbortController() };
+      const written = await this.write(stretch, this.reply);
+      if (written === "stop" || task.speaker === "outside") return;
+      if (written === "saved") void this.read(true);
+      this.reply = task = undefined;
+    }
+  }
+
+  /** Decides who speaks, and waits until it is time. */
+  private async next(stretch: Stretch): Promise<Task | undefined> {
+    const seed = newSeed();
+    const { ids, talk } = stretch;
+    // Only the first answer to the user's own message comes at once.
+    const pauses = ids.length > 0 || talk !== null;
+    let spent = 0;
+    if (stretch.isNew) {
+      const look = this.look(stretch, seed);
+      if (look && !this.chosen) spent = await this.beDirected(stretch, look, seed);
+      const began = Date.now();
+      if (talk !== null && talk > 1 && stretch.isNew && !this.chosen) {
+        await this.until(stretch, 0, () => false);
+        await this.askWhoIsNext(stretch, seed);
+      }
+      spent += Date.now() - began;
+      stretch.isNew = false;
+    }
+    for (;;) {
+      const turn = this.whoIsNext(stretch, seed);
+      if ("stop" in turn) {
+        // Trying again begins with whoever should have spoken.
+        if (turn.stop === "no_words") throw new Unwritten("empty", stretch.failed[0]);
+        return this.finish(stretch, turn.stop);
+      }
+      if (this.mustCatchUp) {
+        spent += await this.catchUp(stretch);
+        // The user may have picked somebody meanwhile.
+        continue;
+      }
+      const { speaker, more, left: nearing } = turn.speak;
+      if (pauses) {
+        const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
+        // Whoever has been on the screen for the whole pause need not wait again.
+        const isKnown = this.soon && speakerId(this.soon) === speakerId(speaker as Audience);
+        this.soon = speaker as Audience;
+        const decided = this.choices();
+        // They have been waited for already.
+        const again = stretch.failed.length === 1 && !this.chosen;
+        const wait = again ? 0 : Math.max(pause - spent, isKnown ? 0 : Math.min(pause, 1000));
+        spent = 0;
+        // Whoever was just picked goes first instead.
+        const left = await this.until(stretch, wait, () => this.choices() !== decided);
+        if (left !== undefined) continue;
+        this.soon = undefined;
+      }
+      const { chosen } = this;
+      if (chosen) stretch.failed = [];
+      this.chosen = undefined;
+      const { push } = this;
+      this.push = undefined;
+      const what = { speaker: speaker as Audience, aim: "reply" as const, seed, chosen, more };
+      const before = stretch.failed.at(-1)?.push;
+      return this.task({ ...what, left: nearing, push: push ?? before, directed: stretch.nudge });
+    }
+  }
+
+  /**
+   * On a computer at home memory waits for a quiet moment. If none ever comes,
+   * old messages would drop out of the prompt with nobody having read them.
+   */
+  private get mustCatchUp(): boolean {
+    return (
+      this.sinceCaughtUp >= BETWEEN_CATCHING_UP && this.isOneAtATime && this.memory.isBehind
+    );
+  }
+
+  /** Lets memory read one round before the next reply. Gives how long it took. */
+  private async catchUp(stretch: Stretch): Promise<number> {
+    const began = Date.now();
+    const skipping = new AbortController();
+    const signal = AbortSignal.any([stretch.signal, skipping.signal]);
+    this.soon = undefined;
+    this.catchingUp = skipping;
+    try {
+      const ended = new Promise<void>((done) => signal.addEventListener("abort", () => done()));
+      await Promise.race([this.memory.catchUp(signal), ended]);
+    } finally {
+      this.catchingUp = undefined;
+    }
+    // Sending a message ends it too. Then it is still to be done.
+    stretch.signal.throwIfAborted();
+    this.sinceCaughtUp = 0;
+    return Date.now() - began;
+  }
+
+  /** Everything the user can change while they wait. */
+  private choices(): string {
+    const { turns, cast } = this.story.saved ?? {};
+    return JSON.stringify([this.chosen, turns, cast]);
+  }
+
+  /** Waits for so long, not counting the time in which it is held. If something
+   * changed first, gives how much of it was left. */
+  private async until(
+    stretch: Stretch,
+    ms: number,
+    changed: () => boolean,
+  ): Promise<number | undefined> {
+    for (let left = ms; ; ) {
+      stretch.signal.throwIfAborted();
+      if (changed()) return Math.max(left, 0);
+      if (!this.held && left <= 0) return undefined;
+      const began = Date.now();
+      await new Promise((done) => setTimeout(done, TICK_MS));
+      if (!this.held) left -= Date.now() - began;
+    }
+  }
+
+  /** In "Let them talk" somebody always follows. */
+  private turns(stretch: Stretch, turns: Turns): Turns {
+    return turns.order === "manual" && stretch.talk !== null && stretch.talk > 1
+      ? { ...turns, order: "natural" }
+      : turns;
+  }
+
+  private whoIsNext(stretch: Stretch, seed: number) {
+    const moment = this.moment(this.newest);
+    const { failed, said } = stretch;
+    const turns = this.turns(stretch, moment.roleplay.turns);
+    const scene = sceneOf(moment, "narrator", seed);
+    if (this.chosen || failed.length === 0) {
+      return nextTurn({ ...scene, chosen: this.chosen }, turns, this.count(stretch), said);
+    }
+    const as = { ...scene, chosen: failed[0]!.chosen };
+    const speakers = failed.map(({ speaker }) => speaker);
+    return afterEmpty(as, turns, this.count(stretch), said, speakers);
+  }
+
+  private count({ ids, talk, waited, rested, nudged }: Stretch) {
+    return { replies: ids.length, talk, waited, rested, nudged };
+  }
+
+  /** Shows the newest message to the scene director, if there is one. */
+  private look(stretch: Stretch, seed: number): Look | undefined {
+    try {
+      const moment = this.moment(this.newest);
+      const message = moment.branch.at(-1);
+      if (!message || message.hidden) return undefined;
+      const turns = this.turns(stretch, moment.roleplay.turns);
+      const { said } = stretch;
+      return this.director.look(moment, message, turns, this.count(stretch), said, seed);
+    } catch {
+      // The story goes on without it, and says what is wrong if that matters.
+      return undefined;
+    }
+  }
+
+  /**
+   * Gives the scene director the pause to say who is next, and goes on without
+   * it if that was not enough. Gives how much of the pause that took.
+   */
+  private async beDirected(stretch: Stretch, look: Look, seed: number): Promise<number> {
+    const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
+    const turn = this.whoIsNext(stretch, seed);
+    // The likeliest, so that the user can cut in as early as without a director.
+    if ("speak" in turn) this.soon = turn.speak.speaker as Audience;
+    const decided = this.choices();
+    const isOver = () => look.found !== undefined || this.choices() !== decided;
+    const left = await this.until(stretch, pause, isOver);
+    const { found } = look;
+    if (found) {
+      stretch.nudge = found.nudge ?? undefined;
+      if (found.said !== null) {
+        stretch.said = found.said;
+        // That settles it, so the model that wrote the reply is not asked as well.
+        stretch.isNew = false;
+      }
+    }
+    return pause - (left ?? 0);
+  }
+
+  /**
+   * Small models forget to say who is next, or turn to the user too often. Asks
+   * the service that wrote the last reply once more, and goes on without an
+   * answer if none comes.
+   */
+  private async askWhoIsNext(stretch: Stretch, seed: number): Promise<void> {
+    const moment = this.moment(this.newest);
+    const last = moment.branch.findLast((message) => !message.out_of_character)?.from;
+    const model = stretch.wrote;
+    stretch.isNew = false;
+    if (!model || !last || isPerson(last)) return;
+    const turns = this.turns(stretch, moment.roleplay.turns);
+    const scene = sceneOf(moment, last, seed);
+    const question = askWhoIsNext(scene, turns, this.count(stretch), stretch.said);
+    if (!question) return;
+    // It was not clear enough to count without an answer.
+    stretch.said = null;
+    const messages = [
+      { role: "system" as const, content: question.instructions },
+      { role: "user" as const, content: question.question },
+    ];
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), QUESTION_MS);
+    const signal = AbortSignal.any([stretch.signal, late.signal]);
+    const chat = { messages, params: { max_tokens: MOST_PICKED } };
+    try {
+      let answer = "";
+      for await (const event of this.stream(model.target, chat, this.readers, signal)) {
+        if (event.type === "delta") answer += event.text;
+      }
+      stretch.said = readWhoIsNext(question, answer);
+    } catch {
+      stretch.signal.throwIfAborted();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private finish(stretch: Stretch, why: Ended["why"]): undefined {
+    const { ids, talk, from } = stretch;
+    // Nothing to explain about a single answer, which is the usual case.
+    const isUsual = typeof why === "string" && why !== "no_speaker" && why !== "stopped";
+    if (ids.length < 2 && (talk === 1 ? typeof why === "string" : talk === null && isUsual)) return;
+    this.ended = { why, talk: talk !== null, ids, from };
+  }
+
+  private failed(stretch: Stretch, error: unknown): void {
+    if (this.story.state !== "open") return;
+    const task = (error instanceof Unwritten && error.task) || this.reply?.task;
+    this.waiting = stretch;
+    if (error instanceof AiError) {
+      const { problem, detail } = error;
+      this.failure = { task, problem, detail, why: explain(problem) };
+    } else if (error instanceof Unwritten || error instanceof NoPersona) {
+      const why = error instanceof Unwritten ? error.why : "persona";
+      this.failure = { task, problem: why, detail: null, why: UNWRITTEN[why] };
+    } else if (!this.unkept) {
+      this.story.unsaved = saveProblem(error);
+    }
+  }
+
+  // One reply
+
+  private moment(newest: string | null, present?: Present): Moment {
+    const moment = this.story.moment(newest, present);
+    if (!moment) throw new Unwritten("prompt");
+    return moment;
+  }
+
+  private tuningOf({ ref }: Choice): Tuning | null {
+    return this.options.tuningOf?.(ref) ?? null;
+  }
+
+  /** What the engine makes the request for this reply from. */
+  private ready(task: Task, moment: Moment, model: Choice): Pick<Ask, "scene" | "turn" | "params"> {
+    const { speaker, aim, seed, chosen, more, left, again, length, push, directed } = task;
+    const own = this.tuningOf(model);
+    const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);
+    const rewrite = again && length ? { text: again.text, length } : undefined;
+    const told = sceneOf(moment, speaker, seed);
+    const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;
+    const own_nudge = push && "own" in push ? push.own : undefined;
+    const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };
+    const turn = { speaker, aim, room };
+    const window = promptWindow(scene, turn);
+    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment.branch);
+    this.memory.fill(scene, speaker, window, moment);
+    return { scene, turn, params };
+  }
+
+  /** What would be sent if `speaker` wrote the next reply. Sends nothing. */
+  preview(speaker: Audience): Preview | "no_model" {
+    const moment = this.moment(this.newest);
+    const { models, fallback } = this.options;
+    const found = modelFor(moment.roleplay, speaker, models(), fallback());
+    if (!found) return "no_model";
+    const { model } = found;
+    const task = this.task({ speaker, aim: speaker === "outside" ? "answer" : "reply", push: this.push });
+    const { scene, turn } = this.ready(task, moment, model);
+    return { moment, model, prompt: this.prompt(scene, turn), room: turn.room.context };
+  }
+
+  /** Writes and saves one reply. "stop" if the stretch has to wait or is over. */
+  private async write(
+    stretch: Stretch,
+    { task, stopping }: Reply,
+  ): Promise<"saved" | "empty" | "stop"> {
+    const { speaker, after, again, finishes } = task;
+    // Another version of the last reply is for whoever is here now, and one of
+    // an earlier reply for those who were there.
+    const isLast = again?.id === this.newest;
+    const then = again && !isLast ? again.present : undefined;
+    const moment = this.moment(after, then);
+    const found = modelFor(moment.roleplay, speaker, this.options.models(), this.options.fallback());
+    if (!found) {
+      this.waiting = stretch;
+      this.modelless = { task };
+      return "stop";
+    }
+    const { model, passedOver } = found;
+    if (!mayRead(moment.roleplay, model.ref)) {
+      this.waiting = stretch;
+      this.asking = { task, model };
+      return "stop";
+    }
+    this.standIn = passedOver.length > 0 ? { speaker, model: model.name } : undefined;
+    const signal = AbortSignal.any([stretch.signal, stopping.signal]);
+
+    const { scene, turn, params } = this.ready(task, moment, model);
+    // Whoever comes in while it is being written has not heard how it began.
+    const present = then ?? this.story.present;
+    const id = finishes ?? crypto.randomUUID();
+    const begun = (finishes && this.story.find(finishes)?.text) || "";
+    const what = { id, from: speaker, model, text: begun, aside: null, slow: false };
+    this.writing = { ...what, after: finishes ? (this.story.find(finishes)?.after ?? null) : after };
+    const ask = { moment, scene, turn, params, signal, writing: this.writing, begun };
+    try {
+      let got = await this.attempt(ask);
+      const { talk } = stretch;
+      const mayRepeat = talk !== null && talk > 1 && !got.problem && !signal.aborted;
+      if (mayRepeat && hasWords(got.text) && saysItAgain(scene, got.text)) {
+        got = (await this.again(stretch, ask)) ?? got;
+      }
+      if (this.story.state !== "open") return "stop";
+      const { text, stamp, next, ended, problem, aside } = got;
+      // The service marked it as a refusal, so these are nobody's words.
+      if (problem instanceof AiError && problem.problem === "refused") throw problem;
+      const spoken = hasWords(text);
+      const save = async (...change: Parameters<Story["save"]>) => {
+        const keep = () => this.story.save(...change);
+        await keep().catch((error: unknown) => {
+          const why = saveProblem(error, "");
+          this.unkept = { writing: { ...this.writing!, text: finishes ? seam(begun, text) : text }, why, keep };
+          throw error;
+        });
+      };
+      if (spoken && finishes) {
+        await save(() =>
+          [this.story.find(finishes)].flatMap((now) =>
+            // It may have been deleted meanwhile, on another device too.
+            now && !isDeleted(now) ? [{ ...reworded(now, seam(now.text, text)), model: model.ref, ended }] : [],
+          ),
+        );
+      } else if (spoken) {
+        const message = this.story.message(
+          {
+            id,
+            from: speaker,
+            name: typeof speaker === "object" ? this.story.nameOf(speaker) : "",
+            text,
+            out_of_character: aside,
+            stamp: stamp && { stamp, by_hand: false },
+            model: model.ref,
+            ended,
+            present,
+            begins_stretch:
+              again?.begins_stretch ?? (talk !== null && stretch.ids.length === 0),
+          },
+          after,
+        );
+        await save([message], (now) => ({ ...onStage(now, then), newest: id }));
+      }
+      if (problem) throw problem;
+      if (stopping.signal.aborted) return "stop";
+      if (!spoken) {
+        if (signal.aborted) return "stop";
+        if (speaker === "outside") throw new Unwritten("empty");
+        stretch.failed = [...stretch.failed, task];
+        return "empty";
+      }
+      stretch.ids = [...stretch.ids, id];
+      this.sinceCaughtUp += 1;
+      // Before `said` changes: this is about the reply before.
+      stretch.waited = cameOut(scene, stretch.said);
+      if (task.chosen) stretch.rested = null;
+      else if (stretch.waited === "rest") stretch.rested = stretch.ids.length - 1;
+      stretch.said = next;
+      stretch.nudged = (!task.push && task.directed) || null;
+      stretch.nudge = undefined;
+      stretch.isNew = true;
+      stretch.failed = [];
+      stretch.wrote = model;
+      return signal.aborted ? "stop" : "saved";
+    } finally {
+      this.writing = undefined;
+    }
+  }
+
+  /**
+   * Has the same speaker write once more, because the reply says an earlier one
+   * again. Undefined if no words come of it, and then the first one stands: it
+   * was good enough to show.
+   */
+  private async again(stretch: Stretch, ask: Ask): Promise<Got | undefined> {
+    try {
+      await this.until(stretch, 0, () => ask.signal.aborted);
+      if (ask.signal.aborted) return undefined;
+      const got = await this.attempt({ ...ask, scene: { ...ask.scene, again: true } });
+      const refused = got.problem instanceof AiError && got.problem.problem === "refused";
+      return !refused && hasWords(got.text) ? got : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** One request, and what came of it. The words are on screen as they come. */
+  private async attempt({ moment, scene, turn, params, signal, writing, begun }: Ask): Promise<Got> {
+    const { speaker } = turn;
+    const prompt = this.prompt(scene, turn);
+    if ((prompt.first_line ?? 0) > 0) this.overflows = true;
+    this.memory.sent(prompt.first_line);
+    const reader = readReply(scene, speaker);
+    const aside = prompt.out_of_character;
+    writing.aside = aside;
+    const { messages, repeats } = prompt;
+    // The user's own come first, because a service may take only a few.
+    const stop = [...(params.stop ?? []), ...prompt.stop];
+    const chat = { messages, repeats, params: { ...params, stop } };
+
+    // The words of a try before this one stay until there are new ones.
+    let all = "";
+    const show = (words: string) => {
+      all += words;
+      if (all.trim()) writing.text = seam(begun, all);
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const listen = () => {
+      clearTimeout(timer);
+      writing.slow = false;
+      timer = setTimeout(() => (writing.slow = true), SLOW_MS);
+    };
+    listen();
+    let ended: ReplyEnd = "complete";
+    let problem: unknown;
+    try {
+      const { readers } = this;
+      for await (const event of this.stream(writing.model.target, chat, readers, signal)) {
+        if (event.type === "delta") {
+          listen();
+          show(reader.push(event.text));
+        } else if (event.type === "done" && event.reason === "length") {
+          ended = "too_long";
+        }
+      }
+    } catch (error) {
+      ended = signal.aborted ? "interrupted" : "broken";
+      if (!signal.aborted) problem = error;
+    } finally {
+      clearTimeout(timer);
+    }
+    const { rest, stamp, next } = reader.finish();
+    show(rest);
+    const text = this.tidy(all, moment, speaker).trim();
+    return { text, stamp, next, ended, problem, aside };
+  }
+
+  /** Who may read the story at this very moment. Look for every request: the user
+   * can take a permission back while one is being prepared. */
+  private get readers(): readonly ServiceRef[] {
+    return this.story.saved?.readers ?? [];
+  }
+
+  private prompt(...from: Parameters<typeof buildPrompt>): ReturnType<typeof buildPrompt> {
+    try {
+      return buildPrompt(...from);
+    } catch {
+      // Its text could quote the story, so it goes no further.
+      throw new Unwritten("prompt");
+    }
+  }
+
+  private tidy(text: string, { roleplay, pieces }: Moment, speaker: Audience): string {
+    if (typeof speaker === "string") return text;
+    const others = [roleplay.playing, ...roleplay.cast.map(({ piece }) => piece)]
+      .filter((id) => id !== speaker.character)
+      .flatMap((id) => pieces.get(id)?.name ?? []);
+    return tidyReply(text, this.story.nameOf(speaker), others);
+  }
+}
+
+/** A reply that never came to be, for a reason that is not the service's. */
+class Unwritten extends Error {
+  constructor(
+    readonly why: keyof typeof UNWRITTEN,
+    readonly task?: Task,
+  ) {
+    super(why);
+  }
+}
+
+const UNWRITTEN = {
+  empty: "No words came back. Try again, or use another model.",
+  prompt: "This turn could not be put together. A character here may be too long for the model.",
+  persona: "The persona you play here was deleted.",
+};

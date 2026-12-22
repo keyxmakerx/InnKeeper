@@ -21,6 +21,17 @@ export default defineConfig({
       env: { INNKEEPER_DATA_DIR: "target/e2e-data", INNKEEPER_WEB_DIR: "web/dist" },
     },
     {
+      // The app once more: an inn has one mail server, and the admin test sets up the other's.
+      ...server,
+      url: "http://localhost:8097/api/health",
+      env: {
+        INNKEEPER_BIND: "127.0.0.1:8097",
+        INNKEEPER_ORIGIN: "http://localhost:8097",
+        INNKEEPER_DATA_DIR: "target/e2e-email-data",
+        INNKEEPER_WEB_DIR: "web/dist",
+      },
+    },
+    {
       // The same server with the vault test page in place of the app.
       ...server,
       command: `npm --prefix web exec -- vite build --config web/e2e/vault/vite.config.ts && ${server.command}`,
@@ -66,6 +77,30 @@ export default defineConfig({
         INNKEEPER_ORIGIN: "http://localhost:8093",
         INNKEEPER_DATA_DIR: "target/e2e-records-data",
         INNKEEPER_WEB_DIR: "target/e2e-data-web",
+      },
+    },
+    {
+      // The same server with the app and a way to make a story.
+      ...server,
+      command: `npm --prefix web exec -- vite build --config web/e2e/story/vite.config.ts && ${server.command}`,
+      url: "http://localhost:8094/api/health",
+      env: {
+        INNKEEPER_BIND: "127.0.0.1:8094",
+        INNKEEPER_ORIGIN: "http://localhost:8094",
+        INNKEEPER_DATA_DIR: "target/e2e-story-data",
+        INNKEEPER_WEB_DIR: "target/e2e-story-web",
+      },
+    },
+    {
+      // The same server, with the page of the chat tests.
+      ...server,
+      command: `npm --prefix web exec -- vite build --config web/e2e/chat/vite.config.ts && ${server.command}`,
+      url: "http://localhost:8095/api/health",
+      env: {
+        INNKEEPER_BIND: "127.0.0.1:8095",
+        INNKEEPER_ORIGIN: "http://localhost:8095",
+        INNKEEPER_DATA_DIR: "target/e2e-chat-data",
+        INNKEEPER_WEB_DIR: "target/e2e-chat-web",
       },
     },
   ],

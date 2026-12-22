@@ -6,9 +6,13 @@
  * again until nothing is due. Check with `readers` that the user has allowed the
  * service to read this roleplay before sending.
  */
+import type { LedgerChange } from "../protocol/LedgerChange";
 import type { LedgerLine } from "../protocol/LedgerLine";
 import type { LedgerSettings } from "../protocol/LedgerSettings";
+import type { LedgerStart } from "../protocol/LedgerStart";
+import type { LedgerValue } from "../protocol/LedgerValue";
 import type { SavedMessage } from "../protocol/SavedMessage";
+import type { Worn } from "../protocol/Worn";
 import { LedgerKeeper } from "../wasm/inn_wasm";
 import { answer, run } from "./call";
 import type { LedgerDue } from "./types/LedgerDue";
@@ -38,6 +42,14 @@ export function forLedger(message: SavedMessage): LedgerMessage {
     stamp: message.stamp?.stamp ?? null,
     notes: message.ledger,
   };
+}
+
+/**
+ * What a character or persona brings into a story. Add it to `starts` of the
+ * roleplay's Ledger when they join the cast, unless something of theirs is there.
+ */
+export function startsOf(whose: string, { lines }: LedgerStart): LedgerChange[] {
+  return lines.map(({ line, now, secret }) => ({ whose, line, now, secret, by_hand: true }));
 }
 
 export class RoleplayLedger {
@@ -99,14 +111,23 @@ export class RoleplayLedger {
   }
 
   /**
-   * The user writes a line, or ends it with null. Store each of the notes in its
+   * The user writes a line, or ends it with null. A number, such as health, is
+   * `{ now, most }`: after that the AI only says how much more or less. Store each of the notes in its
    * message, in one batch. Empty if there is no message yet to hold them. Without `secret` the line stays as secret as it
    * is. False opens a secret one to those who are there, so pass it only when the
    * user says so. To remove or lock a line,
    * change the settings.
    */
-  write(whose: string, line: LedgerLine, now: string | null, secret?: boolean): Noted[] {
-    return answer(() => this.#core.write(json(whose), json(line), now, secret));
+  write(whose: string, line: LedgerLine, now: LedgerValue | null, secret?: boolean): Noted[] {
+    return answer(() => this.#core.write(json(whose), json(line), json(now), secret));
+  }
+
+  /**
+   * The user puts an outfit on somebody. What else they wear comes off, except
+   * what is secret. Store the notes as after `write`.
+   */
+  wear(whose: string, outfit: readonly Worn[]): Noted[] {
+    return answer(() => this.#core.wear(json(whose), json(outfit)));
   }
 
   /**

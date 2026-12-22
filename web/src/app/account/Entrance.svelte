@@ -5,22 +5,49 @@
   import { here, lookAgain, start } from "./account.svelte";
   import ChangedVault from "./ChangedVault.svelte";
   import Doorstep, { hasEntered } from "./Doorstep.svelte";
+  import ConfirmEmail from "./ConfirmEmail.svelte";
   import { forgetInvite, takeInvite } from "./invite";
+  import ResetPassword from "./ResetPassword.svelte";
   import SignIn from "./SignIn.svelte";
   import SignUp from "./SignUp.svelte";
+  import { forgetToken, takeToken } from "./token";
   import Unlock from "./Unlock.svelte";
-  import UseCode from "./UseCode.svelte";
+  import OtherWays from "./OtherWays.svelte";
 
   /** The app. It is there only while the vault is open. */
   let { children }: { children: Snippet } = $props();
 
+  const CONFIRM = "/confirm-email";
+  const RESET = "/reset";
+
   let invite = $state(takeInvite());
+  let confirming = $state(takeToken(CONFIRM));
+  let resetting = $state(takeToken(RESET));
   const place = $derived(here.place);
 
   function leaveInvite() {
     forgetInvite();
     invite = undefined;
     history.replaceState(null, "", "/");
+  }
+
+  function leaveConfirming() {
+    forgetToken(CONFIRM);
+    confirming = undefined;
+    history.replaceState(null, "", "/");
+  }
+
+  function leaveResetting() {
+    forgetToken(RESET);
+    resetting = undefined;
+    history.replaceState(null, "", "/");
+  }
+
+  /** Another link was opened in this tab. */
+  function moved() {
+    invite = takeInvite();
+    confirming = takeToken(CONFIRM);
+    resetting = takeToken(RESET);
   }
 
   $effect(() => {
@@ -41,26 +68,42 @@
   void start();
 </script>
 
-<svelte:window onpointerdown={active} onkeydown={active} onhashchange={() => (invite = takeInvite())} />
+<svelte:window onpointerdown={active} onkeydown={active} onhashchange={moved} />
 <svelte:document onvisibilitychange={seen} />
 
-{#if place.at === "open"}
-  {@render children()}
-{:else if place.at === "starting"}
+{#if place.at === "starting"}
   <p class="unseen" role="status">Opening…</p>
+{:else if resetting !== undefined}
+  {#key resetting}
+    <ResetPassword token={resetting} open={place.at === "open"} onleave={leaveResetting} />
+  {/key}
+{:else if confirming !== undefined && place.at !== "out" && place.at !== "failed"}
+  {#key confirming}<ConfirmEmail token={confirming} onleave={leaveConfirming} />{/key}
+{:else if place.at === "open"}
+  {@render children()}
 {:else if place.at === "failed"}
   <Doorstep title="Nobody answers">
     <p>The server did not answer. Your stories are safe, and this usually passes.</p>
     <div class="actions"><Button look="main" onclick={start}>Try again</Button></div>
   </Doorstep>
 {:else if place.at === "locked"}
-  <Unlock account={place.account} signOutFailed={place.signOutFailed} />
+  <Unlock
+    account={place.account}
+    unopened={place.copies !== undefined}
+    signOutFailed={place.signOutFailed}
+  />
 {:else if place.at === "recovery"}
-  <UseCode signOutFailed={place.signOutFailed} />
+  <OtherWays {...place} />
 {:else if place.at === "changed"}
   <ChangedVault signOutFailed={place.signOutFailed} />
 {:else if invite !== undefined}
   {#key invite}<SignUp {invite} onsignin={leaveInvite} />{/key}
 {:else}
-  <SignIn />
+  <SignIn
+    reason={place.at === "out" && place.deleted
+      ? "Your account is deleted, and this browser has forgotten your stories."
+      : confirming === undefined
+      ? undefined
+      : "This link works only in the browser where you asked for it, while you are signed in there. Sign in here to send a new one from Settings."}
+  />
 {/if}

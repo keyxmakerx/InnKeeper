@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import { type AddressInfo, createServer as listen } from "node:net";
 import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { WORKFLOW } from "../src/app/ai/comfy.fake";
+import { sealShare, shareFinder } from "../src/app/vault/share";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 // The real server, set up the way an owner does it.
@@ -273,6 +275,70 @@ test("an admin adds an AI service, corrects its key and offers a model", async (
   service.stop();
 });
 
+/** A small AI on this computer that always chooses the same. */
+async function pretendDirector() {
+  const names = { Mirelle: 0.1, Osric: 0.7, Wren: 0.1, nobody: 0.1 };
+  const choice = { type: "choice", choice: "Osric", probabilities: names };
+  const answers = { q1: choice, q2: choice, q3: choice, q4: { type: "noul", noul: 0.1 } };
+  const server = createServer((request, response) => {
+    const asked = request.url?.endsWith("/systemone");
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify(asked ? { answers } : { data: [{ id: "tiny" }] }));
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  const { port } = server.address() as AddressInfo;
+  return { address: `http://127.0.0.1:${port}/v1`, stop: () => server.close() };
+}
+
+test("an admin looks for the scene director and times one", async ({ page }) => {
+  await setUp(page);
+  await page.getByRole("link", { name: "AI services" }).click();
+  const part = page.getByRole("region", { name: "Scene director" });
+  const look = async (picture: string) => {
+    for (const [name, viewport] of Object.entries(sizes)) {
+      await page.setViewportSize(viewport);
+      await expectAccessible(page);
+      const folder = process.env.ADMIN_PICTURES;
+      if (folder) await page.screenshot({ path: `${folder}/${picture}-${name}.png`, fullPage: true });
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(wide).toBeLessThanOrEqual(viewport.width);
+    }
+  };
+  await expect(part.getByText("COMPOSE_PROFILES=scene-director")).toBeVisible();
+  await part.getByLabel("What should it run on?").selectOption("graphics");
+  await expect(part.getByText("COMPOSE_PROFILES=scene-director-vulkan")).toBeVisible();
+  await expect(part.getByText("stat -c %g /dev/dri/renderD128")).toBeVisible();
+  await part.getByRole("button", { name: "Look for it" }).click();
+  await expect(part.getByText("Nothing answers yet.")).toBeVisible();
+  await expect(part.getByRole("button", { name: "Let everyone use it" })).toHaveCount(0);
+  await look("director-off");
+
+  // What the page does once the container answers.
+  await page.route("**/admin/api/director/time", (route) =>
+    route.fulfill({ json: { type: "chose", milliseconds: 4120 } }),
+  );
+  await part.getByRole("button", { name: "Look for it" }).click();
+  await expect(part.getByText("One choice took 4.1 seconds.")).toBeVisible();
+  await expect(part.getByText("The chat does not wait for it")).toBeVisible();
+  await part.getByRole("button", { name: "Let everyone use it" }).click();
+  await expect(part.getByRole("button", { name: "Look for it" })).toHaveCount(0);
+  await expect(part.getByRole("button", { name: "Time it: Scene director" })).toBeVisible();
+  await page.unroute("**/admin/api/director/time");
+  await look("director");
+  await removeService(page, "This server");
+
+  const service = await pretendDirector();
+  const name = `Cellar ${Date.now()}`;
+  await addService(page, name, service.address, "sk-otter-1");
+  await page.getByRole("button", { name: "Choose tiny" }).click();
+  await page.getByLabel("What it does").selectOption("decisions");
+  await page.getByRole("button", { name: "Offer it" }).click();
+  await part.getByRole("button", { name: "Time it: tiny" }).click();
+  await expect(part.getByText("so it is ready in time.")).toBeVisible();
+  await removeService(page, name);
+  service.stop();
+});
+
 /** A mail server on this computer that keeps nothing. It does not take messages
     from `nobody@`, as real ones refuse an address that is not theirs. */
 async function pretendPost() {
@@ -344,7 +410,7 @@ async function join(page: Page) {
   const bytes = (fill: number, length: number) => Buffer.alloc(length, fill).toString("base64");
   const vault = randomUUID();
   const key = (kind: string) => ({ id: randomUUID(), vault, kind, blob: bytes(2, 95) });
-  const email = `wren-${Date.now()}@inn.example`;
+  const email = `wren-${randomUUID().slice(0, 8)}@inn.example`;
   const proof = bytes(1, 32);
   const data = {
     invite: link.split("#")[1],
@@ -352,15 +418,25 @@ async function join(page: Page) {
     adult: true,
     password: { kdf: 1, salt: bytes(7, 16), proof },
     keys: [key("password"), key("recovery")],
+    vault_proof: bytes(9, 32),
     trust_device: false,
   };
-  const joined = await page.request.post("/api/auth/sign-up", { headers, data });
-  expect(joined.status()).toBe(200);
-  const signIn = async () => {
-    const data = { email, proof, trust_device: false };
-    return (await page.request.post("/api/auth/password/sign-in", { headers, data })).status();
-  };
-  return { email, signIn };
+  // Not through the page, which has cookies of its own.
+  const send = (path: string, body: unknown) =>
+    fetch(`http://localhost:8080/api/auth/${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  const joined = await send("sign-up", data);
+  expect(joined.status).toBe(200);
+  const cookie = joined.headers
+    .getSetCookie()
+    .map((one) => one.split(";")[0])
+    .join("; ");
+  const signIn = async () =>
+    (await send("password/sign-in", { email, proof, trust_device: false })).status;
+  return { email, signIn, cookie };
 }
 
 test("an admin switches someone off and on, and removes them", async ({ page }) => {
@@ -381,15 +457,23 @@ test("an admin switches someone off and on, and removes them", async ({ page }) 
   expect(await wren.signIn()).toBe(200);
 
   await manage.click();
-  await expect(dialog.getByText("Like everyone: no limit.")).toBeVisible();
-  await dialog.getByRole("button", { name: "Change the limit" }).click();
-  const limit = page.getByRole("dialog", { name: "Daily limit for shared AI" });
+  await expect(dialog.getByText("Text: no limit, like everyone.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Change the text limit" }).click();
+  const limit = page.getByRole("dialog", { name: "Daily limit for text" });
   await limit.getByLabel("How much?").selectOption("some");
   await limit.getByLabel("Tokens in a day").fill("90000");
   await limit.getByRole("button", { name: "Save" }).click();
   await expect(limit).toBeHidden();
   await manage.click();
-  await expect(dialog.getByText("A limit of their own: 90,000 tokens a day.")).toBeVisible();
+  await expect(dialog.getByText("90,000 tokens a day, set for them alone.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Change the picture limit" }).click();
+  const pictures = page.getByRole("dialog", { name: "Daily limit for pictures" });
+  await pictures.getByLabel("How much?").selectOption("some");
+  await pictures.getByLabel("Pictures in a day").fill("1");
+  await pictures.getByRole("button", { name: "Save" }).click();
+  await expect(pictures).toBeHidden();
+  await manage.click();
+  await expect(dialog.getByText("Pictures: 1 picture a day, set for them alone.")).toBeVisible();
 
   await dialog.getByRole("button", { name: "Remove" }).click();
   const question = page.getByRole("dialog", { name: "Remove this account?" });
@@ -399,6 +483,204 @@ test("an admin switches someone off and on, and removes them", async ({ page }) 
   await remove.click();
   await expect(theirs).toHaveCount(0);
   expect(await wren.signIn()).toBe(401);
+});
+
+test("an admin offers ComfyUI with a pasted workflow", async ({ page }) => {
+  await setUp(page);
+  const name = `Easel ${Date.now()}`;
+  await page.getByRole("link", { name: "AI services" }).click();
+  await page.getByRole("button", { name: "Add a service" }).click();
+  const adding = page.getByRole("dialog", { name: "Add an AI service" });
+  await adding.getByRole("combobox").selectOption("comfyui");
+  await adding.getByLabel("Name", { exact: true }).fill(name);
+  await adding.getByLabel("Address").fill("http://127.0.0.1:9");
+  await adding.getByRole("button", { name: "Add", exact: true }).click();
+  const models = page.getByRole("dialog", { name: `Models on ${name}` });
+  await models.getByRole("button", { name: "Type a name instead" }).click();
+  const offer = page.getByRole("dialog", { name: "Offer this model" });
+  await offer.getByLabel("Name people see").fill("Painter");
+  await offer.getByLabel("Name at the service").fill("workflow");
+  await offer.getByRole("button", { name: "Offer it" }).click();
+  await expect(offer).toContainText("Paste a workflow first.");
+
+  const workflow = offer.getByLabel("Workflow", { exact: true });
+  await workflow.fill(WORKFLOW.replace("VAEDecode", "Image Save"));
+  await workflow.blur();
+  await expect(offer).toContainText("Take the node out.");
+  await workflow.fill("{}");
+  await workflow.blur();
+  await expect(offer).toContainText("This cannot be used");
+  await workflow.fill(WORKFLOW);
+  await workflow.blur();
+  const goes = offer.getByLabel("The description goes to");
+  await expect(goes.locator("option:checked")).toHaveText("Good: text (a cat)");
+  await expectAccessible(page);
+  await offer.getByRole("button", { name: "Offer it" }).click();
+  const list = page.getByRole("list", { name: `Models on ${name}` });
+  await list.getByRole("button", { name: "Change Painter" }).click();
+  const again = page.getByRole("dialog", { name: "Change this model" });
+  await expect(again.getByLabel("The description goes to").locator("option:checked")).toHaveText(
+    "Good: text (a cat)",
+  );
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await removeService(page, name);
+});
+
+/** Two pixels high. */
+const PICTURE =
+  "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAE0lEQVR4nGM8EaDRwAAFTAxIAAAp7gHEg3AQWwAAAABJRU5ErkJggg==";
+
+/** Calls the app as someone who joined, without its pages. */
+async function as(cookie: string, path: string, body: unknown, more: Record<string, string> = {}) {
+  const raw = body instanceof Uint8Array;
+  const answer = await fetch(`http://localhost:8080/api/${path}`, {
+    method: path === "library/pictures" ? "PUT" : "POST",
+    headers: { origin: "http://localhost:8080", cookie, ...more },
+    body: raw ? new Uint8Array(body) : JSON.stringify(body),
+  });
+  if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
+  return answer;
+}
+
+/** Sends a private copy, which its receiver opens and reports. */
+async function reportShare(from: string, to: string, content: string) {
+  const { secret, findHash, blob } = await sealShare(new TextEncoder().encode(content));
+  await as(from, "shares", blob, { "x-find-hash": findHash });
+  const finder = { find: await shareFinder(secret), token: Buffer.alloc(32, 9).toString("base64") };
+  await as(to, "shares/open", finder);
+  await as(to, "shares/done", finder);
+  await as(to, "shares/report", Buffer.concat([Buffer.from(secret, "base64url"), blob]));
+}
+
+/** Publishes a character, which somebody else reports. */
+async function reportItem(from: string, to: string, name: string) {
+  const id = async (answer: Promise<Response>) => ((await (await answer).json()) as { id: string }).id;
+  const pen = `Quiet Ink ${Date.now()}`;
+  const creator = await id(as(from, "library/creators/add", { name: pen }));
+  const picture = await id(as(from, "library/pictures", Buffer.from(PICTURE, "base64")));
+  const character = {
+    number: 0, kind: { built_in: "person" }, name, summary: "Knows everyone in town.",
+    picture: 0, accent: null, tags: ["cosy"], age: 31, importance: "standard", usage: {},
+    sections: [{ title: "Looks", text: "Flour on both sleeves.", reader: "everyone", place: null }],
+    place: "auto", links: [], spoiler: false, plan: null,
+    voice: { called: "", openings: [], examples: "", talkativeness: 50, wordiness: "usual", playable: true },
+  };
+  const item = await id(
+    as(from, "library/publish", {
+      update: null, creator, level: "sfw", themes: [], pictures: [picture], note: "",
+      story: { kinds: [], books: [], body: { character } },
+    }),
+  );
+  await as(to, "library/report", { id: item, reason: "wrong_level" });
+}
+
+/** What someone could put into a share to harm the admin who reads it. */
+const HOSTILE = JSON.stringify({
+  explicit: false,
+  story: {
+    body: { character: { name: "<img src=x onerror=alert(1)>", summary: "back\u202Ewards" } },
+    a_field_nobody_knows: { deeper: ["https://elsewhere.example/", "{{user}}"] },
+  },
+  play: { messages: Array.from({ length: 450 }, (_, at) => ({ text: `Line ${at}` })) },
+  deep: "DEEP",
+  pictures: [PICTURE, Buffer.from("<svg onload='alert(1)'/>").toString("base64"), ...Array(40).fill(PICTURE)],
+}).replace('"DEEP"', `${"[".repeat(3000)}"at the bottom"${"]".repeat(3000)}`);
+
+test("an admin reads a reported share as plain text and closes it", async ({ page }) => {
+  await setUp(page);
+  const [wren, ilse] = [await join(page), await join(page)];
+  await reportShare(wren.cookie, ilse.cookie, HOSTILE);
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(request.url()));
+  page.on("dialog", () => {
+    throw new Error("something in the share ran");
+  });
+
+  await page.getByRole("link", { name: "Reports" }).click();
+  await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Read it" }).click();
+  await expect(heading(page, "A private share")).toBeFocused();
+  const lines = page.getByRole("list", { name: "Everything in it" });
+  await expect(lines.getByText("<img src=x onerror=alert(1)>", { exact: true })).toBeVisible();
+  await expect(lines.getByText("back[U+202E]wards")).toBeVisible();
+  await expect(lines.getByText("https://elsewhere.example/")).toBeVisible();
+  await expect(lines.locator("a, img, button")).toHaveCount(0);
+  await expect(lines.getByText("Line 449")).toHaveCount(0);
+  while (await page.getByRole("button", { name: "Show more" }).count()) {
+    await page.getByRole("button", { name: "Show more" }).click();
+  }
+  await expect(lines.getByText("Line 449")).toBeVisible();
+  await expect(lines.getByText("at the bottom")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open picture 41" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More pictures" }).click();
+  await expect(page.getByRole("button", { name: "Open picture 41" })).toBeVisible();
+
+  await expect(page.getByRole("img", { name: "Number 0" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open picture 0", exact: true }).click();
+  const picture = page.getByRole("img", { name: "Number 0" });
+  await expect(picture).toBeVisible();
+  expect(await picture.evaluate((it: HTMLImageElement) => it.naturalWidth)).toBe(3);
+  await page.getByRole("button", { name: "Open picture 1", exact: true }).click();
+  await expect(page.getByText("Picture 1 is not one that can be shown safely.")).toBeVisible();
+  const elsewhere = asked.filter((url) => !/^(http:\/\/localhost:8080\/|data:)/.test(url));
+  expect(elsewhere).toEqual([]);
+
+  await page.getByRole("button", { name: "Stop them sharing" }).click();
+  await expect(page.getByText(`${wren.email} cannot send private links now.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop them sharing" })).toHaveCount(0);
+  await expect(as(wren.cookie, "shares", Buffer.alloc(8), { "x-find-hash": "" })).rejects.toThrow();
+  await page.getByRole("button", { name: "Close the report" }).click();
+  await page.getByRole("button", { name: "Close and delete" }).click();
+  await expect(heading(page, "Reports")).toBeVisible();
+  await expect(page.getByText(`From ${wren.email}`)).toHaveCount(0);
+
+  await page.getByRole("link", { name: "People" }).click();
+  await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
+  await page.getByRole("button", { name: "Allow private links" }).click();
+  await expect(page.getByText(`${wren.email} can send private links again.`)).toBeVisible();
+});
+
+test("an admin raises a published item's level and takes it down", async ({ page, browser }) => {
+  const other = await (await browser.newContext()).newPage();
+  await setUp(other);
+  await setUp(page);
+  const [wren, ilse] = [await join(page), await join(page)];
+  const name = `Mirelle ${Date.now()}`;
+  await reportItem(wren.cookie, ilse.cookie, name);
+  await page.getByRole("link", { name: "Reports" }).click();
+  await page.getByRole("button", { name: `Look at ${name}` }).click();
+  await expect(heading(page, name)).toBeVisible();
+  await expect(page.getByText("Wrong level, or a missing theme (1)")).toBeVisible();
+  await expect(page.getByText("Flour on both sleeves.")).toBeVisible();
+  await page.getByRole("button", { name: "Open picture 0" }).click();
+  await expect(page.getByRole("img", { name: "Number 0" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Change its level" }).click();
+  const form = page.getByRole("dialog", { name: "Change its level" });
+  await form.getByLabel("Level").selectOption("edge");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Edge needs at least one")).toBeVisible();
+  await form.getByLabel("Themes to add").fill("duel,");
+  await form.getByLabel("Themes to add").press("Enter");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Marked Edge.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Take it down" }).click();
+  const question = page.getByRole("dialog", { name: "Take it down?" });
+  await expect(question.getByLabel("Reason")).toHaveValue("wrong_level");
+  await question.getByRole("button", { name: "Take it down" }).click();
+  await expect(heading(page, "Reports")).toBeVisible();
+  await expect(page.getByRole("button", { name: `Look at ${name}` })).toHaveCount(0);
+
+  await page.getByText("SFW", { exact: true }).click();
+  await expect(page.getByText("The library now accepts up to SFW.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "SFW", exact: true })).toBeChecked();
+  await page.getByText("Edge", { exact: true }).click();
+  await expect(page.getByText("The library now accepts up to Edge.")).toBeVisible();
+
+  await other.reload();
+  await expect(other.getByText("Another admin took something out of the library.")).toBeVisible();
 });
 
 test("a used or shortened setup link is explained", async ({ page }) => {
@@ -450,10 +732,24 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("link", { name: "People" }).click();
       await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
       await look("People", "person");
-      await page.getByRole("button", { name: "Change the limit" }).last().click();
+      await page.getByRole("button", { name: "Change the picture limit" }).last().click();
       await page.getByLabel("How much?").selectOption("some");
       await look("People", "limit");
       await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
+      await reportShare(wren.cookie, (await join(page)).cookie, HOSTILE);
+      await reportItem(wren.cookie, (await join(page)).cookie, "Mirelle");
+      await page.getByRole("link", { name: "Reports" }).click();
+      await look("Reports", "reports");
+      await page.getByRole("button", { name: `Read the share from ${wren.email}` }).click();
+      await look("Reports", "share-question");
+      await page.getByRole("button", { name: "Read it" }).click();
+      await look("A private share", "share");
+      await page.getByRole("button", { name: "All reports" }).click();
+      await page.getByRole("button", { name: "Look at Mirelle" }).first().click();
+      await look("Mirelle", "item");
+      await page.getByRole("button", { name: "Change its level" }).click();
+      await look("Mirelle", "correct");
+      await page.getByRole("button", { name: "Cancel" }).click();
       await page.getByRole("link", { name: "Email" }).click();
       await page.getByLabel("User name").fill("wren");
       await look("Email", "email");

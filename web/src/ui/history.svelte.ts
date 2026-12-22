@@ -22,6 +22,11 @@ export class History<Value> {
     if (!same) this.#steps = [...this.#steps, { at, before }].slice(-MOST);
   }
 
+  /** After a change from elsewhere, which Undo must not take back. */
+  rewrite(change: (before: Value) => Value): void {
+    this.#steps = this.#steps.map(({ at, before }) => ({ at, before: change(before) }));
+  }
+
   /** What it was before the last change. */
   undo(): Value | undefined {
     const last = this.#steps.at(-1);

@@ -59,7 +59,7 @@ services:
       LLAMA_ARG_DEVICE: Vulkan0
       LLAMA_ARG_N_GPU_LAYERS: "99"
       MESA_SHADER_CACHE_DISABLE: "true"
-    devices: ["/dev/dri:/dev/dri"]
+    devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]
     # The number that "stat -c %g /dev/dri/renderD128" prints on this machine.
     group_add: ["${INNKEEPER_RENDER_GROUP:-INNKEEPER_RENDER_GROUP-is-not-set}"]
 
@@ -105,9 +105,11 @@ services:
 
 networks:
   # No way out to the internet, and no address on this machine. Docker older than
-  # 28 does not know "isolated".
+  # 28 does not know "isolated". The range is outside those that Docker hands out.
+  # INNKEEPER_TRUSTED_PROXY must not include it.
   director:
     internal: true
+    ipam: { config: [{ subnet: 10.213.87.0/28 }] }
     driver_opts:
       com.docker.network.bridge.gateway_mode_ipv4: isolated
   download:

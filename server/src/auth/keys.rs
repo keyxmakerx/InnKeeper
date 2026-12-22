@@ -58,7 +58,7 @@ pub enum Proof {
 }
 
 /// How long a key from before an emailed reset stays after it was replaced.
-const KEPT_FOR: i64 = 30 * 24 * 60 * 60;
+pub(super) const KEPT_FOR: i64 = 30 * 24 * 60 * 60;
 
 /// The wrapped keys that fit the proof, those in use first. After a passkey
 /// those are the ones of all passkeys, its own before the others, and the
@@ -152,6 +152,25 @@ pub async fn retire(db: &mut SqliteConnection, user: Uuid, id: Uuid) -> Result<(
             .execute(db)
             .await?;
     }
+    Ok(())
+}
+
+/// Takes every key of a vault out of use. All of them stay for a while: whoever
+/// got in with an emailed reset could otherwise destroy the owner's ways back.
+pub async fn retire_all(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    vault: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE wrapped_keys SET replaced_at = COALESCE(replaced_at, ?)
+         WHERE user_id = ? AND vault = ?",
+    )
+    .bind(now())
+    .bind(user)
+    .bind(vault)
+    .execute(db)
+    .await?;
     Ok(())
 }
 

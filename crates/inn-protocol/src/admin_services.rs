@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Private, ProviderKind, RelayErrorCode};
+use crate::{ModelPurpose, PictureSetup, Private, ProviderKind, RelayErrorCode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -58,7 +58,7 @@ pub struct ServiceId {
     pub id: Uuid,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ServiceInfo {
     pub id: Uuid,
@@ -67,20 +67,22 @@ pub struct ServiceInfo {
     pub models: Vec<ServiceModel>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ServiceModel {
     pub id: Uuid,
     pub settings: ModelSettings,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ModelSettings {
     /// The service's own name for it. At most 200 characters.
     pub model: String,
     /// The name users see. At most 60 characters.
     pub name: String,
+    /// Decides where it can be picked, and which requests it takes.
+    pub purpose: ModelPurpose,
     /// How much it can read at once, if known.
     pub context_tokens: Option<u32>,
     /// The service permits explicit content.
@@ -89,9 +91,11 @@ pub struct ModelSettings {
     pub tools: bool,
     /// Users see and use only models that are switched on.
     pub enabled: bool,
+    /// Only for pictures, where the owner of the program decides.
+    pub picture_setup: Option<PictureSetup>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AddModel {
     /// The service it is on.
@@ -99,7 +103,7 @@ pub struct AddModel {
     pub settings: ModelSettings,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ChangeModel {
     pub id: Uuid,
@@ -122,5 +126,7 @@ pub struct AvailableModel {
     /// What goes in [`ModelSettings::model`].
     pub model: String,
     pub name: String,
+    /// As far as the service says. Most do not.
+    pub purpose: ModelPurpose,
     pub context_tokens: Option<u32>,
 }

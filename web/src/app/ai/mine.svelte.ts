@@ -1,5 +1,8 @@
+import type { ModelPurpose } from "../../protocol/ModelPurpose";
+import type { ModelRef } from "../../protocol/ModelRef";
+import type { ModelTuning } from "../../protocol/ModelTuning";
 import type { OfferedModel } from "../../protocol/OfferedModel";
-import type { ServiceRef } from "../../protocol/ServiceRef";
+import type { Tuning } from "../../protocol/Tuning";
 import type { Data } from "../data";
 import { listGlobalModels } from "./global";
 import type { Target } from "./index";
@@ -7,12 +10,6 @@ import type { ModelInfo } from "./own";
 import { AiError, type Problem } from "./problem";
 import type { OwnService } from "./service";
 import { sameService } from "./stream";
-
-/** As stored: the engine's type of this name, once that uses `ServiceRef` too. */
-export interface ModelRef {
-  service: ServiceRef;
-  model: string;
-}
 
 /** What a `provider` record holds: a service with the models the user picked. */
 export interface SavedService extends Omit<OwnService, "id" | "model"> {
@@ -27,6 +24,8 @@ export type MyService = SavedService & Pick<OwnService, "id">;
 interface Defaults {
   about: "ai";
   default_model: ModelRef | null;
+  /** How each model writes, where the user has set something. */
+  tuned: ModelTuning[];
 }
 
 /** The parts of `Data` needed here. */
@@ -64,38 +63,29 @@ export class Models {
   closed = $state(false);
 
   private chosen: ModelRef | null = $state.raw(null);
+  private tuned: readonly ModelTuning[] = $state.raw([]);
   private defaultsId: string | undefined;
   private changes = 0;
   /** One after the other, or an earlier state could replace a later one. */
   private queue: Promise<void> = Promise.resolve();
   private readonly unsubscribe: () => void;
 
-  readonly choices: readonly Choice[] = $derived([
-    ...this.services.flatMap((service) =>
-      service.models.map((model) => ({
-        ref: { service: { own: service.id }, model: model.id },
-        target: { own: ownTarget(service, model.id) },
-        context_tokens: model.context_tokens,
-        name: model.name,
-        service: service.name,
-      })),
-    ),
-    ...this.offered.map((model) => ({
-      ref: { service: { global: model.reader }, model: model.id },
-      target: { global: model },
-      context_tokens: model.context_tokens,
-      name: model.name,
-      service: model.service_name,
-    })),
-  ]);
+  /** The models that write. */
+  readonly choices: readonly Choice[] = $derived(this.all("chat"));
+  /** The models that only direct scenes, for `decide`. */
+  readonly deciders: readonly Choice[] = $derived(this.all("decisions"));
+  /** The models that make pictures, for `makePicture`. */
+  readonly painters: readonly Choice[] = $derived(this.all("pictures"));
 
   /**
    * The model for everything without a choice of its own. A model that was
    * chosen and is gone is not replaced: that is for the user to do.
    */
   readonly default: ModelRef | null = $derived.by(() => {
-    if (!this.chosen) return this.choices[0]?.ref ?? null;
-    return this.find(this.chosen)?.ref ?? null;
+    const { chosen } = this;
+    if (!chosen) return this.choices[0]?.ref ?? null;
+    // Only one that writes, or every reply would fail.
+    return this.choices.find(({ ref }) => sameModel(ref, chosen))?.ref ?? null;
   });
 
   constructor(private readonly records: Records) {
@@ -116,6 +106,31 @@ export class Models {
     );
   }
 
+  /** Models that can do this now. */
+  private all(purpose: ModelPurpose): Choice[] {
+    const fits = (model: { purpose?: ModelPurpose }) => (model.purpose ?? "chat") === purpose;
+    const own = this.services.flatMap((service) =>
+      service.models
+        .filter(fits)
+        .filter(isReady(service))
+        .map((model) => ({
+          ref: { service: { own: service.id }, model: model.id },
+          target: { own: ownTarget(service, model.id) },
+          context_tokens: model.context_tokens,
+          name: model.name,
+          service: service.name,
+        })),
+    );
+    const offered = this.offered.filter(fits).map((model) => ({
+      ref: { service: { global: model.reader }, model: model.id },
+      target: { global: model },
+      context_tokens: model.context_tokens,
+      name: model.name,
+      service: model.service_name,
+    }));
+    return [...own, ...offered];
+  }
+
   close(): void {
     this.unsubscribe();
   }
@@ -125,11 +140,13 @@ export class Models {
     this.closed = true;
     this.services = [];
     this.chosen = null;
+    this.tuned = [];
   }
 
   /** The model that was stored, unless it is gone or its service has moved. */
   find(ref: ModelRef): Choice | undefined {
-    return this.choices.find((choice) => sameModel(choice.ref, ref));
+    const same = (choice: Choice) => sameModel(choice.ref, ref);
+    return [...this.choices, ...this.deciders, ...this.painters].find(same);
   }
 
   /**
@@ -162,36 +179,73 @@ export class Models {
 
   /**
    * Replaces a service by one at another address. That one has a new id, so every
-   * roleplay asks before it may read there, and asks for a model again.
+   * roleplay asks before it may read there, and asks for a model again. What the
+   * user has set for its models goes along.
    */
   move(from: string, to: MyService): void {
-    const chosen = this.chosen;
+    const old = { own: from };
+    const follow = (ref: ModelRef): ModelRef =>
+      sameService(ref.service, old) ? { service: { own: to.id }, model: ref.model } : ref;
+    const named = this.names(from);
     this.show(to);
     this.services = this.services.filter(({ id }) => id !== from);
-    const follows = chosen !== null && sameService(chosen.service, { own: from });
-    if (follows) this.chosen = { service: { own: to.id }, model: chosen.model };
-    const next = this.chosen;
+    this.chosen &&= follow(this.chosen);
+    this.tuned = this.tuned.map((one) => ({ ...one, model: follow(one.model) }));
+    const defaults = this.defaults();
     this.change(async () => {
       // In this order, so that a failure never leaves the user with neither.
       await this.write(to);
-      if (follows && next) await this.writeDefault(next);
+      if (named) await this.writeDefaults(defaults);
       await this.records.remove(from);
     });
   }
 
   remove(id: string): void {
+    const kept = this.tuned.filter(({ model }) => !sameService(model.service, { own: id }));
+    const fewer = kept.length < this.tuned.length;
     this.services = this.services.filter((service) => service.id !== id);
-    this.change(() => this.records.remove(id));
+    this.tuned = kept;
+    const defaults = this.defaults();
+    this.change(async () => {
+      await this.records.remove(id);
+      if (fewer) await this.writeDefaults(defaults);
+    });
   }
 
   setDefault(ref: ModelRef): void {
     this.chosen = ref;
-    this.change(() => this.writeDefault(ref));
+    const defaults = this.defaults();
+    this.change(() => this.writeDefaults(defaults));
   }
 
-  private writeDefault(ref: ModelRef): Promise<string> {
+  /** What the user has set for a model, for the engine's `settingsFor`. */
+  tuningOf(ref: ModelRef): Tuning | null {
+    return this.tuned.find(({ model }) => sameModel(model, ref))?.settings ?? null;
+  }
+
+  /** The core's `checkSettings` says first whether they may be saved. An empty one takes the entry away. */
+  tune(ref: ModelRef, settings: Tuning): void {
+    // The last change of a screen that the lock has just taken away.
+    if (this.closed) return;
+    const others = this.tuned.filter(({ model }) => !sameModel(model, ref));
+    const empty = Object.keys(settings).length === 0;
+    this.tuned = empty ? others : [...others, { model: ref, settings }];
+    const defaults = this.defaults();
+    this.change(() => this.writeDefaults(defaults));
+  }
+
+  /** Whether the settings say something about a service. */
+  private names(service: string): boolean {
+    const refs = [this.chosen, ...this.tuned.map(({ model }) => model)];
+    return refs.some((ref) => ref !== null && sameService(ref.service, { own: service }));
+  }
+
+  private defaults(): Defaults {
+    return { about: "ai", default_model: this.chosen, tuned: [...this.tuned] };
+  }
+
+  private writeDefaults(content: Defaults): Promise<string> {
     this.defaultsId ??= crypto.randomUUID();
-    const content: Defaults = { about: "ai", default_model: ref };
     return this.records.save({ id: this.defaultsId, collection: "settings", content });
   }
 
@@ -230,13 +284,20 @@ export class Models {
       .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
     this.defaultsId = defaults?.id ?? this.defaultsId;
     this.chosen = defaults?.content.default_model ?? null;
+    this.tuned = defaults?.content.tuned ?? [];
   }
 }
+
+/** ComfyUI makes nothing until someone has pasted a workflow. */
+const isReady = (service: MyService) => (model: ModelInfo) =>
+  service.kind !== "comfyui" || !!model.picture_setup?.workflow;
 
 /** One model of a service, as `stream` and the rest take it. */
 export function ownTarget(service: MyService, model: string): OwnService {
   const { id, kind, base_url, key, no_retention } = service;
-  return { id, kind, base_url, key, no_retention, model };
+  const setup = service.models.find(({ id }) => id === model)?.picture_setup;
+  const target = { id, kind, base_url, key, no_retention, model };
+  return setup ? { ...target, picture_setup: setup } : target;
 }
 
 export const sameModel = (a: ModelRef, b: ModelRef) =>

@@ -1,6 +1,11 @@
 import type { AvailableModels } from "../../protocol/AvailableModels";
+import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
+
+/** From the terms of the Gemini API of 23 March 2026. */
+export const GOOGLE_READS =
+  "With a free key, Google may use what people write to improve its products, and people there may read it. Google says it does neither once billing is turned on for the key, and it asks for that if anyone here is in the EEA, Switzerland or the UK.";
 
 type Preset = {
   value: string;
@@ -45,6 +50,7 @@ export const PRESETS = [
     name: "Google",
     kind: "gemini",
     base_url: "https://generativelanguage.googleapis.com/v1beta",
+    about: GOOGLE_READS,
   },
   {
     value: "openai",
@@ -52,6 +58,24 @@ export const PRESETS = [
     name: "OpenAI",
     kind: "openai_compatible",
     base_url: "https://api.openai.com/v1",
+  },
+  {
+    value: "automatic1111",
+    label: "AUTOMATIC1111, for pictures",
+    name: "Picture program",
+    kind: "automatic1111",
+    base_url: "",
+    about:
+      "Or another program with its format. Start it with --api --no-prompt-history. Without the second, it writes down what people ask for, and InnKeeper sends it nothing.",
+  },
+  {
+    value: "comfyui",
+    label: "ComfyUI, for pictures",
+    name: "Picture program",
+    kind: "comfyui",
+    base_url: "",
+    about:
+      "Anyone who can reach ComfyUI can read its list of jobs, so let only this server reach it. InnKeeper deletes each job when it is done. An entry stays until ComfyUI restarts if this server stops in the middle of a picture, or cannot reach ComfyUI for an hour after it.",
   },
   {
     value: "other",
@@ -64,10 +88,28 @@ export const PRESETS = [
   },
 ] as const satisfies readonly Preset[];
 
+/** What the models of each kind can be offered for. */
+export const PURPOSES: Record<ProviderKind, readonly { value: ModelPurpose; label: string }[]> = {
+  openai_compatible: [
+    { value: "chat", label: "Writes the stories" },
+    { value: "pictures", label: "Makes pictures" },
+    { value: "decisions", label: "Only directs scenes" },
+  ],
+  anthropic: [{ value: "chat", label: "Writes the stories" }],
+  gemini: [
+    { value: "chat", label: "Writes the stories" },
+    { value: "pictures", label: "Makes pictures" },
+  ],
+  automatic1111: [{ value: "pictures", label: "Makes pictures" }],
+  comfyui: [{ value: "pictures", label: "Makes pictures" }],
+};
+
 export const KINDS: Record<ProviderKind, string> = {
   openai_compatible: "OpenAI format",
   anthropic: "Anthropic format",
   gemini: "Gemini format",
+  automatic1111: "AUTOMATIC1111 format",
+  comfyui: "ComfyUI",
 };
 
 /** Why a service did not say which models it has. */
@@ -81,7 +123,28 @@ export const TROUBLE: Record<RelayErrorCode, string> = {
   context_too_long: "It answered with an error.",
   refused: "It answered with an error.",
   no_tools: "It answered with an error.",
+  keeps_record:
+    "It writes down what it is asked for. Start it with --no-prompt-history, then ask again.",
+  too_old: "It is too old to delete its jobs again. Update ComfyUI to 0.3.57 or newer, then ask again.",
   service_failed: "It answered with something else than a list of models. Check the address.",
 };
 
 export type Found = Extract<AvailableModels, { type: "found" }>["models"][number];
+
+/** Where the container of `compose.director.yaml` answers. */
+export const CONTAINER = "http://scene-director:8080/v1";
+/** How long characters who talk among themselves wait, unless someone changes it. */
+const PAUSE = 3;
+
+/** What a measured time means for the chat. */
+export function onTime(milliseconds: number): { said: string; slow: boolean } {
+  const seconds = Math.max(0.1, Math.round(milliseconds / 100) / 10);
+  const took = `One choice took ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+  const slow = milliseconds > PAUSE * 1000;
+  return {
+    slow,
+    said: slow
+      ? `${took} The usual pause between two messages is ${PAUSE} seconds, so it often comes too late. The chat does not wait for it: the model that writes the story then decides who is next. On this server, the graphics chip or more processor cores (INNKEEPER_DIRECTOR_CPUS in .env) make it faster.`
+      : `${took} The usual pause between two messages is ${PAUSE} seconds, so it is ready in time.`,
+  };
+}

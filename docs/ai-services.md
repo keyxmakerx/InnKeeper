@@ -59,9 +59,12 @@ its address, key and the models the person picked. The default model is in a
   or kind makes a new record, so the app asks again.
 - `ModelRef::service` is what `readerOf` gives: a `ServiceRef`.
 - A default that is gone is asked for again. It is never replaced by itself.
+- "How it writes" keeps a person's own settings for a model beside the default, in the one
+  `settings` record about AI, because the list of own services has no entry for models that
+  the admin offers. They follow a service that moves and go when it is removed. The screen
+  shows what the service does by itself as the value that changes nothing.
 - OpenRouter's usual list of models is public and says nothing about the key, so we
   ask for `/models/user`, which needs it.
-
 - Answers are limited as on our server: 64 KB for a failure, 8 MB and one minute for
   the list of models, 15 minutes for a reply.
 - **Ollama with its MLX engine**, so on a Mac, keeps conversations on disk for
@@ -109,6 +112,147 @@ speak: GPT-6 Astra and GPT-6.1 Sol according to
 reports about GPT-5.6. `Accepts::tools` says no for the first two. For any other
 model a refusal comes back as the error `no_tools`.
 
+## Answers from a list
+
+`ChatRequest::choices` holds the reply to numbered answers, for the small AI that
+directs a scene. All three formats take a JSON Schema for it
+([OpenAI](https://developers.openai.com/api/docs/guides/structured-outputs),
+[Anthropic](https://platform.claude.com/docs/en/build-with-claude/structured-outputs),
+[Gemini](https://ai.google.dev/gemini-api/docs/structured-output)), and so do
+Ollama, llama.cpp, KoboldCpp, LM Studio and vLLM.
+
+- **Only numbers go into the schema.** Anthropic keeps schemas for up to 24 hours
+  after their last use, apart from the messages. A character's name would stay
+  there.
+- **No service is trusted to keep to it.** Claude 5.6 can end with
+  `schema_enforcement_failed`, and some services behind OpenRouter treat a schema
+  as a hint. `read_choices` checks each answer, and whoever asks needs a rule for
+  going on without one.
+- A model that refuses the schema is asked once more without it.
+- Gemini's documents disagree about the names of the fields. `responseMimeType`
+  with `responseJsonSchema` is what a real request accepted on 22 December 2026.
+
+## Models that only decide
+
+A few small models write nothing. They get a text and questions, and answer with
+how likely each option is. That suits directing a scene: one short request, no
+words to check, and a second choice when the first is not sure. `decide` in the
+app asks them, through `POST /api/relay/decide` for a global one.
+
+The format is `POST /v1/systemone`, spoken by
+[Ollama](https://docs.ollama.com/api/systemone), llama.cpp,
+[LM Studio](https://lmstudio.ai/docs/developer/jev-compat/systemone) and
+[OpenRouter](https://openrouter.ai/docs/api/api-reference/systemone/submit-a-system-one-request)
+beside the OpenAI format, under the same address and key. So it is no kind of
+service. `ModelPurpose` says it of a model, and each request takes only models of
+its purpose.
+
+- OpenRouter's list tells which models only decide, once asked for them
+  (`output_modalities=text,decisions`). The others do not say, so the person
+  chooses it beside the model.
+- **The order of options and of the parts of the state is kept**, because the
+  model reads them in that order.
+- `choice` gives a likelihood for each option and `noul` the one of yes. We ask no
+  other kind. Anything that is not a number from 0 to 1 counts as no answer.
+- The service's own words never come back for a global model and are never logged:
+  llama.cpp quotes the request in its errors.
+- `cache_prompt` is never sent. With it, llama.cpp keeps the text for the next
+  request.
+- At most 16 questions with 64 options, 512 KB and two minutes. The models read far
+  less, and then the answer is `context_too_long`.
+- OpenRouter gets the same privacy switches as for a chat.
+
+## Pictures
+
+`makePicture` in the app asks a model whose purpose is `pictures`, straight from the
+browser for a user's own service and through `POST /api/relay/picture` for a global
+one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
+
+| Service | Request | To know |
+|---|---|---|
+| [OpenAI](https://developers.openai.com/api/reference/resources/images/methods/generate) | `POST /images/generations` | Refuses `response_format`. Keeps requests for up to 30 days to look for abuse, unless the account has another agreement |
+| [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) | The same, with `aspect_ratio` and `provider` | Without `response_format: "b64_json"` it may store the picture and send its address. We send `zdr`, but nobody has seen it work for pictures, so no screen may promise it |
+| stable-diffusion.cpp, LocalAI and others | The same, with `size` | |
+| [Gemini](https://ai.google.dev/gemini-api/docs/generate-content/image-generation) | `:generateContent` with `responseModalities: ["IMAGE"]` | Never tried for real. Google's page shows `responseFormat` in one place and its libraries send `imageConfig`, so we do. Drafts carry `thought: true` and are skipped. A refusal comes as a good answer without a picture. Each picture carries Google's invisible SynthID mark |
+| [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) | `POST /api/prompt`, and the picture over `/ws` | See "ComfyUI" below |
+| [AUTOMATIC1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/API), KoboldCpp, stable-diffusion.cpp | `POST /sdapi/v1/txt2img`, a service kind of its own | See below |
+
+- **`picture_call` is the only place that builds a request.** It puts our words about
+  adults last, on a line of their own, because AUTOMATIC1111 drops the rest of a line
+  after a `#`. `pictureWords` gives them to the screen.
+- **Every `<` and `>` in a description is replaced.** stable-diffusion.cpp runs
+  `<sd_cpp_extra_args>` from the description, which could replace all of it, and
+  AUTOMATIC1111 loads files named by `<lora:…>`.
+- **Nothing in a description may reach past its end**, where our words stand. In
+  AUTOMATIC1111 and the like, a `[` or `(` that nothing closes changes how much everything
+  after it counts, `#` hides the rest of a line from the brackets, and `AND` begins
+  another picture. `plain` takes out `[`, `]`, `\`, `#`, control characters and every
+  `(` or `)` without a partner, and writes `AND` small. `(rain:1.3)` still works, with
+  plain numbers up to 2, because `(x:1000)` would drown everything else. Every other `:`
+  at the end of a bracket goes, so it never matters what a program takes for a number.
+  Of brackets inside brackets only the outermost pair stays, because their weights are
+  multiplied.
+  Not covered: what an owner switches on or adds, such as `compel` in SD.Next, or an
+  extension that reads `{a|b}`.
+- **AUTOMATIC1111 writes the last description to `params.txt`** unless it was started
+  with `--no-prompt-history`. `GET /sdapi/v1/cmd-flags` tells, and we ask before every
+  picture. A global service that writes gets nothing (`keeps_record`). Users can go on
+  with a program of their own. That answer also holds the program's passwords, so all
+  but the one value is dropped. The other programs with this format answer 404.
+- Never send `override_settings`, `script_name` or `alwayson_scripts`. They change the
+  program for everybody. So its model is whatever it has loaded.
+- Its key is `name:password` from `--api-auth`. A key without a colon goes out as a
+  bearer token, which the other programs want.
+- Closing the page does not stop AUTOMATIC1111, which only knows how to stop whatever
+  runs at the moment, perhaps for somebody else.
+- **The picture must be in the answer.** An address is a failure, and nothing fetches
+  it. The server looks at the first bytes. The browser takes the file apart, checks its
+  size and drops everything else, such as the description that programs hide in it.
+- Limits: one picture at a time for each user, 10 a minute, 5 minutes for each, 24 MB as
+  text, and six in memory at once for everyone. Measured on 22 December 2026: one user
+  with four requests who reads nothing adds 25 MB to the server, 31 such users 145 MB.
+- `picture_allowances` holds how many a user may ask for in a day. A picture counts
+  unless the service answered with an error. A refusal inside a good answer, as Gemini
+  gives it, counts too, because the picture may have been made and paid for.
+
+### ComfyUI
+
+Read in its source code on 22 December 2026 (`server.py`, `execution.py`, `main.py`,
+`custom_nodes/websocket_image_save.py`). Tested only against pretend ones. A page served
+over https that opens a socket to a program on the same computer was not tried.
+
+- **Whoever runs it pastes a workflow** in the format of "Export (API)". `read_workflow`
+  guesses where description, size and seed go, and a person can change that.
+- **The workflow is cut down to what the picture needs.** We follow the inputs back from
+  the first `SaveImageWebsocket`, or else the first `SaveImage` or `PreviewImage`, which is
+  turned into one. That node sends the picture over the socket and writes no file. Other
+  outputs are gone. A node in the middle with "save" or "preview" in its name counts as
+  `keeps_record`. We cannot see what nodes by others really do.
+- Values are set in the parsed JSON and never pasted into its text.
+- **Previews arrive in the same form as the picture.** Only what comes while our output
+  node runs is taken.
+- **ComfyUI has no sign-in and lists every job with its description.** So `ComfyJob` has
+  `stop` and `forget`, which name our own job, and both callers use them after success, an
+  error, a timeout and a closed page. An entry enters the history only once the job is
+  over, so we wait up to a minute for that. ComfyUI cannot be stopped while it loads a
+  model. If nobody saw the job end, or ComfyUI was out of reach, we delete again after 15
+  seconds and 1, 5, 15 and 60 minutes, more or less. An entry can stay behind if our
+  server stops or the page closes before that.
+- **Versions before 0.3.57 are refused** (`too_old`), when the service is added and before
+  every picture. Until 0.3.44 ComfyUI gave each job an id of its own, so ours deleted
+  nothing. Until 0.3.56 it ignored the id when asked to stop, and stopped somebody else's
+  picture. If the answer to a new job names another id all the same, that one is deleted.
+- Each job has a new random `client_id`. Without one, its messages go to everyone.
+- ComfyUI may keep the last description in its memory. The switch `forget` clears that, and
+  the loaded model with it.
+- The relay opens the socket with the same `reqwest` client as everything else, so no
+  redirect is followed. `tokio-tungstenite` only reads the messages. It can write them to
+  the log at the level TRACE, and ours is fixed at INFO.
+- The page's policy lists `ws:` beside `http:` for this computer, and beside every address
+  in `INNKEEPER_EXTRA_AI_ORIGINS`. A browser can send no key with a socket.
+- `--enable-cors-header` without an address lets every website read the list. With one,
+  other websites can still start jobs, but see nothing of them.
+
 ## Privacy switches
 
 | Service | Sent |
@@ -116,6 +260,13 @@ model a refusal comes back as the error `no_tools`.
 | OpenAI, Gemini | `store: false`, always |
 | OpenRouter | `provider.zdr: true` and `data_collection: "deny"`. Always for global services. Users can turn it off for their own, because it hides some models |
 | Others | No such switch in the request. What they keep is set by the account |
+
+Gemini has a second difference, which no switch covers. With a free key,
+[Google's terms](https://ai.google.dev/gemini-api/terms) of 23 March 2026 let it use what
+is sent to improve its products, and let people read it. With billing turned on for the
+key they do not, and that is required when people in the EEA, Switzerland or the UK use
+the service. We cannot see which kind of key it is, so the line stands beside every
+Gemini service, for users and for the admin.
 
 Where a screen describes the switch, it says: "Not stored after the reply, apart
 from a short-lived cache in memory." More would not be true:

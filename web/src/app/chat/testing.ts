@@ -1,0 +1,185 @@
+import { copyExample, examples } from "../characters/examples";
+import { recordsOf } from "../characters/records";
+import { newPersona } from "../characters/personas";
+import type { ChatParams } from "../../protocol/ChatParams";
+import type { Piece } from "../../protocol/Piece";
+import type { Scene } from "../../protocol/Scene";
+import type { SceneDirector } from "../../protocol/SceneDirector";
+import type { Tuning } from "../../protocol/Tuning";
+import type { decide, ReplyEvent, stream } from "../ai";
+import { checkAgreed } from "../ai/stream";
+import type { Choice } from "../ai/mine.svelte";
+import type { Change, Conflict, Data, Draft, Item } from "../data";
+import { beginFrom, draftsOf } from "./begin";
+import { MOST_REMEMBERED } from "../memory/memory.svelte";
+import { MOST_ANSWERED } from "./ledger.svelte";
+import { MOST_PICKED, Playing } from "./playing.svelte";
+
+/** Stands in for the encrypted store in tests. */
+export function pretendData() {
+  const items = new Map<string, Item>();
+  const listeners = new Set<(changes: readonly Change[]) => void>();
+  const tell = (changes: readonly Change[]) => {
+    for (const listener of [...listeners]) listener(changes);
+  };
+  const store = {
+    problem: null as Data["problem"],
+    fails: false,
+    items,
+    get: async (id: string) => items.get(id),
+    list: async (collection: string, parent: string | null = null) =>
+      [...items.values()].filter((one) => one.collection === collection && one.parent === parent),
+    fetchPage: async () => null,
+    tell,
+    /** Replaced by tests in which something arrives. */
+    sync: async () => {},
+    conflicts: async (): Promise<Conflict[]> => [],
+    keepPictures: async (_record: string, _used: string[]) => {},
+    saveAll: async (drafts: Draft[]) => {
+      if (store.fails) throw new Error("the disk is full");
+      const saved = drafts.map(({ id = crypto.randomUUID(), collection, parent = null, content }) => {
+        const item: Item = { id, collection, parent, synced: true, state: "open", content };
+        items.set(id, structuredClone(item));
+        return item;
+      });
+      tell(saved);
+      return saved.map(({ id }) => id);
+    },
+    remove: async (id: string) => {
+      const item = items.get(id);
+      items.delete(id);
+      if (item) tell([item]);
+    },
+    save: async (draft: Draft) => (await store.saveAll([draft]))[0]!,
+    subscribe: (listener: (changes: readonly Change[]) => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    close: () => {
+      store.problem = "closed";
+      tell([]);
+    },
+  };
+  return { store, data: store as unknown as Data };
+}
+
+/** What the pretend AI does with one request. */
+export type Answer = string | Error | "never" | { begins: string } | ((asked: string) => string);
+
+type Cast = Record<"Marta" | "Osric" | "Pim", { character: string }>;
+
+/** Begins the inn story as Sam, with an AI that says what it is told to. */
+export async function playInn(answers: Answer[] = [], talk = { limit: 5, pause: 0 }) {
+  const { store, data } = pretendData();
+  const records = recordsOf(await copyExample(examples[0]!, []));
+  const pieces = records.filter(({ collection }) => collection === "character");
+  const cast = new Map(pieces.map(({ id, content }) => [id, content as Piece]));
+  const scene = records.at(-1)!.content as Scene;
+  const persona = newPersona("Sam", "Tall.");
+  const made = beginFrom(scene, persona, scene.openings[0], cast);
+  const service = { own: crypto.randomUUID() };
+  const roleplay = { ...made.roleplay, talk, readers: [service] };
+  await store.saveAll([
+    ...records,
+    { id: persona.id, collection: "persona", parent: null, content: persona },
+    ...draftsOf({ ...made, roleplay }),
+  ]);
+
+  const model: Choice = {
+    ref: { service, model: "small" },
+    target: { own: {} } as Choice["target"],
+    name: "small",
+    service: "Attic",
+    context_tokens: 8000,
+  };
+  const asked: string[] = [];
+  /** The settings of each reply that was asked for, and what the user has set. */
+  const params: ChatParams[] = [];
+  const tuning: { own: Tuning | null } = { own: null };
+  /** What the Ledger asks goes by itself, and is answered from `changes`. */
+  const read: string[] = [];
+  const changes: (object[] | Error)[] = [];
+  /** What memory asks goes by itself, and is answered from `finds`. */
+  const remembering: string[] = [];
+  const finds: (object | string | Error)[] = [];
+  /** The questions who is next, and what is said to them. */
+  const questions: string[] = [];
+  const picks: Answer[] = [];
+  const pretend: typeof stream = async function* (_target, chat, readers, signal) {
+    checkAgreed(readers, service);
+    const text = chat.messages.map(({ content }) => content).join("\n");
+    if (chat.params?.max_tokens === MOST_ANSWERED) {
+      read.push(text);
+      const found = changes.shift() ?? [];
+      if (found instanceof Error) throw found;
+      yield { type: "delta", text: JSON.stringify({ changes: found }) } as ReplyEvent;
+      return;
+    }
+    if (chat.params?.max_tokens === MOST_REMEMBERED) {
+      remembering.push(text);
+      const found = finds.shift() ?? { scenes: [{ text: "They talked." }], memories: [] };
+      if (found instanceof Error) throw found;
+      const answer = typeof found === "string" ? found : JSON.stringify(found);
+      yield { type: "delta", text: answer } as ReplyEvent;
+      return;
+    }
+    const isQuestion = chat.params?.max_tokens === MOST_PICKED;
+    (isQuestion ? questions : asked).push(text);
+    if (!isQuestion) params.push(chat.params ?? {});
+    const answer = isQuestion ? (picks.shift() ?? "Who knows?") : (answers.shift() ?? "Hm.");
+    const begins = typeof answer === "object" && "begins" in answer;
+    if (begins) yield { type: "delta", text: answer.begins } as ReplyEvent;
+    if (begins || answer === "never") {
+      await new Promise((_, fail) => {
+        const stop = () => fail(new DOMException("Stopped", "AbortError"));
+        if (signal?.aborted) stop();
+        signal?.addEventListener("abort", stop);
+      });
+    }
+    if (answer instanceof Error) throw answer;
+    yield { type: "delta", text: typeof answer === "function" ? answer(text) : answer } as ReplyEvent;
+    yield { type: "done", reason: "stop" } as ReplyEvent;
+  };
+  /** The model that may direct. What it is asked, and what it says to each question
+   * by the start of its words. It is unsure about everything else. */
+  const decider: Choice = { ...model, ref: { service: { own: crypto.randomUUID() }, model: "tiny" } };
+  const directing: { state: string; asks: string[] }[] = [];
+  const directions: (Record<string, string | boolean> | Error | "never")[] = [];
+  const pretendToDecide: typeof decide = async (_target, state, questions, readers, signal) => {
+    checkAgreed(readers, decider.ref.service);
+    directing.push({ state, asks: questions.map(({ ask }) => ask) });
+    const says = directions.shift() ?? {};
+    if (says instanceof Error) throw says;
+    if (says === "never") {
+      await new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason)));
+    }
+    return questions.map(({ ask, options = [] }) => {
+      const said = Object.entries(says).find(([begins]) => ask.startsWith(begins))?.[1];
+      if (said === undefined) return null;
+      if (typeof said === "boolean") return [said ? 0.95 : 0.05];
+      return options.map(({ name }) => (name.startsWith(said) ? 0.95 : 0.01));
+    });
+  };
+  const playing = new Playing({
+    data,
+    id: roleplay.id,
+    models: () => [model],
+    fallback: () => model.ref,
+    tuningOf: () => tuning.own,
+    deciders: () => [decider],
+    stream: pretend,
+    decide: pretendToDecide,
+  });
+  await playing.open();
+  const ids = [...cast.values()].map(({ id, name }) => [name.split(" ")[0]!, { character: id }] as const);
+  const who = Object.fromEntries(ids) as Cast;
+  const { story } = playing;
+  /** Has the scene directed, and allows that model to read it. */
+  const direct = (what: Partial<SceneDirector> = {}) =>
+    story.save([], (now) => ({
+      ...now,
+      director: { ...now.director, model: decider.ref, ...what },
+      readers: [...now.readers, decider.ref.service],
+    }));
+  return { model, params, tuning, direct, decider, directing, directions, playing, story, store, asked, answers, questions, picks, read, remembering, finds, data, changes, who, scene, persona, pieces: cast };
+}

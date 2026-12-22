@@ -91,6 +91,10 @@ pub struct SignUp {
     /// password the passkey must be able to unlock: send this only after the
     /// passkey has opened its copy.
     pub keys: Vec<WrappedKey>,
+    /// What later shows that a session holds the new vault's key: base64 of 32
+    /// bytes. It can never be added or changed afterwards.
+    #[ts(as = "String")]
+    pub vault_proof: Private<String>,
     /// Keep this device signed in for longer.
     pub trust_device: bool,
 }
@@ -246,6 +250,65 @@ pub struct ChangePassword {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ChangeRecovery {
+    pub key: WrappedKey,
+}
+
+/// Moves the account to a new vault. What was written before stays, and the
+/// browser seals it again. Ends all other sessions, and this one forgets its key.
+///
+/// `conflict`: the account uses another vault than `from` by now, or something
+/// was written after `seq`, or `vault/prepare` did not make the new one ready in
+/// this session. `vault_unproven`: show the key of `from` first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChangeVault {
+    /// The vault that is in use now.
+    pub from: Uuid,
+    /// The highest `seq` of the records that the browser has seen.
+    #[ts(type = "number")]
+    pub seq: i64,
+    /// Required if the account has a password.
+    pub password: Option<NewPassword>,
+    /// The recovery code's, and the password's if there is one.
+    pub keys: Vec<WrappedKey>,
+    /// Every other passkey is removed, because it could be a stranger's.
+    pub passkeys: Vec<MovedPasskey>,
+}
+
+/// Shows that this session holds the key of one of the account's vaults. Send it
+/// after unlocking, once for each vault that this browser can open. Only then may
+/// the session replace or delete what that vault locks. Lasts until the session
+/// ends. `vault_unproven`: the value is wrong, or this vault has none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShowVaultKey {
+    pub vault: Uuid,
+    /// The same value as when the vault was made.
+    #[ts(as = "String")]
+    pub proof: Private<String>,
+}
+
+/// Makes a new vault ready for [`ChangeVault`], so that records for it can be
+/// written before. After a lost answer, or to try again later, make another one.
+///
+/// `conflict`: the account has this vault already, also if it was only made ready.
+/// `vault_unproven`: show the key of the vault in use first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PrepareVault {
+    pub vault: Uuid,
+    /// As `vault_proof` in a sign-up.
+    #[ts(as = "String")]
+    pub proof: Private<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MovedPasskey {
+    /// The passkey's own id, as browsers name it: base64url. Not the server's,
+    /// which the page knows only from records that a stranger may have made.
+    #[ts(as = "String")]
+    pub credential: Private<String>,
     pub key: WrappedKey,
 }
 

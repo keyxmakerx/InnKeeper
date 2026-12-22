@@ -29,6 +29,20 @@ export interface Pending {
   order: number;
   /** 1 while it waits for someone to choose. A number, so it can be indexed. */
   conflict: 0 | 1;
+  /** In a conflict: the last version that both sides had. */
+  common?: Confirmed;
+  /** Only the seal is new, after a change of the vault key. It never becomes a
+   * conflict, and nothing is lost without it. */
+  moved?: 1;
+  /** Made from what the server sent, and not by someone writing here. */
+  copied?: true;
+}
+
+export interface Prepared {
+  vault: string;
+  ids: string[];
+  /** One more, which says nothing. Deleting it first stops a change that is late. */
+  fence?: string;
 }
 
 interface Meta {
@@ -38,6 +52,12 @@ interface Meta {
   order: number;
   /** The server went back to an older backup, and sync waits for the user. */
   restored: boolean;
+  /** The vault whose settings were fetched to learn about older keys. */
+  learned: string;
+  /** Written for a change of the vault key that may not have happened. */
+  prepared: Prepared | null;
+  /** What could not be deleted, until the person has read why. */
+  undeletable: string[];
 }
 
 export interface Edits extends Partial<Meta> {
@@ -74,9 +94,13 @@ export class LocalRecords {
   }
 
   static async open(name: string, factory: IDBFactory): Promise<LocalRecords> {
-    const request = factory.open(name, 1);
-    request.onupgradeneeded = () => {
+    const request = factory.open(name, 2);
+    request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
+      if (oldVersion === 1) {
+        request.transaction!.objectStore("pending").createIndex("moved", "moved");
+        return;
+      }
       const confirmed = db.createObjectStore("confirmed", { keyPath: "id" });
       const pending = db.createObjectStore("pending", { keyPath: "id" });
       for (const store of [confirmed, pending]) {
@@ -84,6 +108,7 @@ export class LocalRecords {
       }
       pending.createIndex("parent", "parent");
       pending.createIndex("queue", ["conflict", "order"]);
+      pending.createIndex("moved", "moved");
       db.createObjectStore("meta");
     };
     return new LocalRecords(await done(request));
@@ -117,16 +142,35 @@ export class LocalRecords {
     return [...known.filter((record) => !hidden.has(record.id)), ...changed];
   }
 
+  /** What the server confirmed in one place, whatever was changed here since. */
+  async confirmedIn(collection: Collection, parent: string): Promise<Confirmed[]> {
+    return done(this.read("confirmed").index("place").getAll([collection, parent]));
+  }
+
   async confirmedIds(): Promise<string[]> {
     return done(this.read("confirmed").getAllKeys()) as Promise<string[]>;
+  }
+
+  /** Everything the server confirmed, a few at a time. */
+  async *all(most: number): AsyncGenerator<Found[]> {
+    const ids = await this.confirmedIds();
+    for (let at = 0; at < ids.length; at += most) {
+      yield [...(await this.findAll(ids.slice(at, at + most))).values()];
+    }
   }
 
   async pendingBelow(parent: string): Promise<Pending[]> {
     return done(this.read("pending").index("parent").getAll(parent));
   }
 
+  /** Without those that only have a new seal. */
   async pendingCount(): Promise<number> {
-    return done(this.read("pending").count());
+    const pending = this.read("pending");
+    const [all, moved] = await Promise.all([
+      done(pending.count()),
+      done(pending.index("moved").count()),
+    ]);
+    return all - moved;
   }
 
   /** Changes ready to send, oldest first. */

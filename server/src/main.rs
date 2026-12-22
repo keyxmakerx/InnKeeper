@@ -1,8 +1,10 @@
 use std::{
     env,
     error::Error,
-    io::{Read, Write},
+    fs,
+    io::{self, IsTerminal, Read, Write},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream},
+    path::Path,
     process::ExitCode,
     time::Duration,
 };
@@ -11,6 +13,7 @@ use axum::Router;
 use innkeeper_server::{
     AppState,
     auth::{self, Auth, admin},
+    backup::{self, InUse},
     config::Config,
     db,
     error::ApiError,
@@ -19,20 +22,41 @@ use innkeeper_server::{
     relay::Relay,
     routers,
     secret::ServerSecret,
+    shares,
     uploads::Uploads,
 };
 use tokio::net::TcpListener;
 
 #[tokio::main]
+#[expect(clippy::disallowed_methods, reason = "chooses where the log goes")]
 async fn main() -> ExitCode {
-    logging::start_on_stdout();
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+
+    if arguments.first() == Some(&"backup") {
+        // The backup itself may be going to the usual output.
+        logging::start(io::stderr);
+    } else {
+        logging::start_on_stdout();
+    }
     logging::install_panic_hook();
 
-    let result = match env::args().nth(1).as_deref() {
-        None => serve().await,
-        Some("healthcheck") => healthcheck(),
-        Some("admin-code") => admin_code().await,
-        Some(_) => Err("the commands are `healthcheck` and `admin-code`".into()),
+    let result = match arguments[..] {
+        [] => serve().await,
+        ["healthcheck"] => healthcheck(),
+        ["admin-code"] => admin_code().await,
+        ["backup", file] => backup(file).await,
+        ["restore", file] => restore(file, false).await,
+        ["restore", file, "--replace"] | ["restore", "--replace", file] => {
+            restore(file, true).await
+        }
+        ["restore-secret", file] => restore_secret(file).await,
+        _ => Err(
+            "the commands are `healthcheck`, `admin-code`, `backup FILE`, \
+                  `restore FILE` and `restore-secret FILE`. A dash in place of FILE means \
+                  the usual output or input"
+                .into(),
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -45,6 +69,9 @@ async fn main() -> ExitCode {
 
 async fn serve() -> Result<(), Box<dyn Error>> {
     let config = Config::from_env()?;
+    files::private_dir(&config.data_dir)?;
+    let _in_use = InUse::mark(&config.data_dir)?;
+    backup::clear_unfinished(&config.data_dir)?;
     let state = open(&config).await?;
     admin::announce_setup(&state, &config.admin_origin)
         .await
@@ -60,6 +87,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
             hourly.tick().await;
             // A failure is logged where it happens. The next round tries again.
             let _ = auth::purge(&cleaned).await;
+            let _ = shares::purge(&cleaned).await;
         }
     });
 
@@ -93,8 +121,10 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
     // Before the database: a database left behind without a secret would make
     // every later start ask for a secret that never existed.
     let secret = ServerSecret::load_or_create(&config.secret_file)?;
+    let db = db::open(&config.data_dir).await?;
+    backup::fits(&db, &secret).await?;
     Ok(AppState {
-        db: db::open(&config.data_dir).await?,
+        db,
         auth: Auth::new(config, &secret),
         mail: Mail::new(config, &secret),
         uploads: Uploads::default(),
@@ -110,14 +140,8 @@ async fn admin_code() -> Result<(), Box<dyn Error>> {
     let config = Config::from_env()?;
     // With the wrong folder this would make a new database, and a link that
     // leads nowhere.
-    if !db::exists(&config.data_dir) {
-        return Err(format!(
-            "there is no database in {}. Start the server once, or set \
-             INNKEEPER_DATA_DIR to the folder it uses",
-            config.data_dir.display()
-        )
-        .into());
-    }
+    needs_database(&config.data_dir)?;
+    let _in_use = InUse::mark(&config.data_dir)?;
     let state = open(&config).await?;
     let link = admin::new_setup_link(&state, &config.admin_origin)
         .await
@@ -126,6 +150,72 @@ async fn admin_code() -> Result<(), Box<dyn Error>> {
     tracing::warn!("works once, for a day: {}", link.expose());
     state.db.close().await;
     Ok(())
+}
+
+fn needs_database(data_dir: &Path) -> Result<(), Box<dyn Error>> {
+    if db::exists(data_dir) {
+        return Ok(());
+    }
+    Err(format!(
+        "there is no database in {}. Start the server once, or set \
+         INNKEEPER_DATA_DIR to the folder it uses",
+        data_dir.display()
+    )
+    .into())
+}
+
+/// The usual output or input in place of a file.
+const PIPE: &str = "-";
+
+#[expect(clippy::disallowed_methods, reason = "a locked copy, asked for")]
+async fn backup(file: &str) -> Result<(), Box<dyn Error>> {
+    let config = Config::from_env()?;
+    needs_database(&config.data_dir)?;
+    if file == PIPE {
+        let mut out = io::stdout().lock();
+        if out.is_terminal() {
+            return Err("send the backup into a file: add `> innkeeper-backup.db`".into());
+        }
+        backup::to_writer(&config.data_dir, &mut out).await?;
+    } else {
+        backup::to_file(&config.data_dir, Path::new(file)).await?;
+    }
+    tracing::info!(
+        "the backup is complete. It does not hold the server secret. Save that once too, in \
+         another place: without it no password works, and a thief needs both"
+    );
+    Ok(())
+}
+
+async fn restore(file: &str, replace: bool) -> Result<(), Box<dyn Error>> {
+    let config = Config::from_env()?;
+    let mut source = input(file)?;
+    backup::restore(&config.data_dir, &config.secret_file, &mut source, replace).await?;
+    if config.secret_file.exists() {
+        tracing::info!(
+            "the backup is in place. Everybody has to sign in again. Passwords, accounts and \
+             admins are as they were then: look through the lists in /admin before you let \
+             others in"
+        );
+    } else {
+        tracing::warn!("the backup is in place. Now bring back the server secret too");
+    }
+    Ok(())
+}
+
+async fn restore_secret(file: &str) -> Result<(), Box<dyn Error>> {
+    let config = Config::from_env()?;
+    backup::restore_secret(&config.data_dir, &config.secret_file, &mut input(file)?).await?;
+    tracing::info!("the server secret is in place");
+    Ok(())
+}
+
+fn input(file: &str) -> io::Result<Box<dyn Read>> {
+    Ok(if file == PIPE {
+        Box::new(io::stdin())
+    } else {
+        Box::new(fs::File::open(file)?)
+    })
 }
 
 fn failed(error: ApiError) -> Box<dyn Error> {

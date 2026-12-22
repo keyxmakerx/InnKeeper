@@ -6,14 +6,19 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { OfferedModel } from "../../protocol/OfferedModel";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 import { initSync } from "../../wasm/inn_wasm";
+import { FakeComfy, WORKFLOW } from "./comfy.fake";
+import { readWorkflow } from "./own";
 import { isOurs } from "./service";
 import {
   AiError,
   accepts,
   type Chat,
+  choose,
+  decide,
   isLocal,
   listGlobalModels,
   listOwnModels,
+  makePicture,
   type OwnService,
   type ReplyEvent,
   readerOf,
@@ -77,6 +82,7 @@ const offered: OfferedModel = {
   service_name: "Home server",
   local: true,
   name: "The small",
+  purpose: "chat",
   context_tokens: null,
   explicit_allowed: true,
   accepts: { settings: [], tools: true, tools_note: null },
@@ -103,6 +109,274 @@ async function problem(work: Promise<unknown>): Promise<[string, string | null]>
   expect(thrown).toBeInstanceOf(AiError);
   return [(thrown as AiError).problem, (thrown as AiError).detail];
 }
+
+test("answers from a list come back as numbers", async () => {
+  const bodies: string[] = [];
+  const address = await serve(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    bodies.push(body);
+    if (body.includes("response_format")) response.writeHead(400).end("{}");
+    else {
+      const content = JSON.stringify('{"a":"2","b":"9"}');
+      response.end(`data: {"choices":[{"delta":{"content":${content}},"finish_reason":"stop"}]}\n\n`);
+    }
+  });
+  const target = { own: own(address) };
+  const question = { ...chat, choices: [3, 4] };
+  expect(await problem(choose(target, question, []))).toEqual(["not_agreed", null]);
+  expect(bodies).toHaveLength(0);
+  expect(await choose(target, question, [readerOf(target)])).toEqual([2, null]);
+  expect(await choose(target, question, [readerOf(target)])).toEqual([2, null]);
+  // Refused, then without the list, and the second time without it at once.
+  expect(bodies.map((body) => body.includes("response_format"))).toEqual([true, false, false]);
+});
+
+test("a model that directs scenes answers with likelihoods, both ways", async () => {
+  const seen: [string, unknown][] = [];
+  const reply = (url = "") =>
+    url.startsWith("/api")
+      ? { type: "answered", answers: [[0.25, 0.75], null] }
+      : { answers: { q1: { probabilities: { Ash: 0.75, "7": 0.25 } } } };
+  const answer: RequestListener = async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    seen.push([request.url ?? "", JSON.parse(body)]);
+    response.end(JSON.stringify(reply(request.url)));
+  };
+  // A name that is a number would come first in an object of this language.
+  const questions = [
+    { ask: "Who is next?", options: [{ name: "Ash", about: "a guest" }, { name: "7" }] },
+    { ask: "Has it ended?" },
+  ].map((question) => ({ ...question, options: question.options?.toReversed() }));
+  const state = '{"b":1,"a":2}';
+  const mine = { own: own(await serve(answer)) };
+  expect(await problem(decide(mine, state, questions, []))).toEqual(["not_agreed", null]);
+  expect(await problem(decide(mine, state, [], [readerOf(mine)]))).toEqual(["bad_input", null]);
+  expect(await problem(decide({ global: offered }, state, questions, [readerOf(mine)]))).toEqual([
+    "not_agreed",
+    null,
+  ]);
+  expect(seen).toEqual([]);
+  expect(await decide(mine, state, questions, [readerOf(mine)])).toEqual([[0.25, 0.75], null]);
+  server?.close();
+
+  await serveApi(answer);
+  const theirs = { global: offered };
+  expect(await decide(theirs, state, questions, [readerOf(theirs)])).toEqual([[0.25, 0.75], null]);
+  expect(seen.map(([url]) => url)).toEqual(["/systemone", "/api/relay/decide"]);
+  expect(seen[1]![1]).toEqual({
+    model: "m1",
+    reader: READER,
+    state,
+    questions: JSON.parse(JSON.stringify(questions)),
+  });
+});
+
+/** One grey dot, with a comment that a program could have hidden in it. */
+const DOT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==",
+  "base64",
+);
+const HIDDEN = Buffer.concat([
+  DOT.subarray(0, 33),
+  Buffer.from([0, 0, 0, 7]),
+  Buffer.from("tEXta\0otter"),
+  Buffer.from([0, 0, 0, 0]),
+  DOT.subarray(33),
+]);
+const lamp = { description: "A lamp", shape: "wide" } as const;
+
+test("a picture comes from a program of the user's own, once it writes nothing down", async () => {
+  let flags: string | undefined = '{"no_prompt_history":true}';
+  const seen: string[] = [];
+  const address = await serve(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    seen.push(`${request.url} ${body}`);
+    if (request.url === "/sdapi/v1/cmd-flags") response.writeHead(flags ? 200 : 404).end(flags);
+    else response.end(JSON.stringify({ images: [HIDDEN.toString("base64")], info: "A lamp" }));
+  });
+  const setup = { side: 512, steps: 4, guidance: 1 };
+  const target = { own: { ...own(address, "automatic1111"), picture_setup: setup } };
+  const readers = [readerOf(target)];
+  expect(await problem(makePicture(target, lamp, []))).toEqual(["not_agreed", null]);
+  const nothing = { ...lamp, description: " " };
+  expect(await problem(makePicture(target, nothing, readers))).toEqual(["bad_input", null]);
+  expect(seen).toEqual([]);
+
+  const file = await makePicture(target, lamp, readers);
+  expect(file.type).toBe("image/png");
+  expect(Buffer.from(await file.arrayBuffer()).equals(DOT)).toBe(true);
+  expect(JSON.parse(seen[1]!.split(" ").slice(1).join(" "))).toMatchObject({
+    prompt: expect.stringMatching(/^A lamp\n.*adult/),
+    width: 608,
+    height: 416,
+    steps: 4,
+    cfg_scale: 1,
+  });
+
+  flags = '{"no_prompt_history":false}';
+  seen.length = 0;
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["keeps_record", null]);
+  expect(seen).toHaveLength(1);
+  await makePicture(target, lamp, readers, { anyway: true });
+  expect(seen).toHaveLength(2);
+  flags = undefined;
+  await makePicture(target, lamp, readers);
+  expect(seen).toHaveLength(4);
+});
+
+test("Gemini can decline a picture in an answer that is otherwise well", async () => {
+  const drawn = { content: { parts: [{ inlineData: { data: HIDDEN.toString("base64") } }] } };
+  let candidate: object = drawn;
+  const address = await serve((_, response) => {
+    response.end(JSON.stringify({ candidates: [candidate] }));
+  });
+  const target = { own: own(address, "gemini") };
+  const readers = [readerOf(target)];
+  const file = await makePicture(target, lamp, readers);
+  expect(Buffer.from(await file.arrayBuffer()).equals(DOT)).toBe(true);
+  candidate = { finishReason: "IMAGE_SAFETY" };
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["refused", null]);
+  candidate = { finishReason: "NO_IMAGE" };
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["bad_picture", null]);
+});
+
+test("a picture comes from the user's own ComfyUI, which keeps nothing of it", async () => {
+  const comfy = new FakeComfy(HIDDEN);
+  const address = await serve(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    const answer = comfy.answer(request.url!, body);
+    response.writeHead(answer ? 200 : 404).end(answer);
+  });
+  comfy.listen(server!);
+  const parts = await readWorkflow(WORKFLOW);
+  expect(parts?.texts.map(({ label }) => label)).toEqual(["Bad: text", "Good: text"]);
+  expect(await readWorkflow('{"nodes":[]}')).toBeUndefined();
+
+  const setup = { side: 1024, steps: null, guidance: null };
+  const bare = { own: { ...own(address, "comfyui"), key: null, picture_setup: setup } };
+  const readers = [readerOf(bare)];
+  expect(await problem(makePicture(bare, lamp, readers))).toEqual(["needs_workflow", null]);
+  expect(await problem(makePicture(bare, lamp, []))).toEqual(["not_agreed", null]);
+  const withFlow = (graph: string) => ({
+    own: { ...bare.own, picture_setup: { ...setup, workflow: { ...parts!.guess!, graph } } },
+  });
+  const saves = withFlow(WORKFLOW.replace("VAEDecode", "Image Save"));
+  expect(await problem(makePicture(saves, lamp, readers))).toEqual(["keeps_record", null]);
+  expect(comfy.seen).toEqual([]);
+
+  const target = withFlow(WORKFLOW);
+  const file = await makePicture(target, lamp, readers);
+  expect(Buffer.from(await file.arrayBuffer()).equals(DOT)).toBe(true);
+  const cleaned = () => vi.waitFor(() => {
+    expect(comfy.running).toBeUndefined();
+    expect(comfy.history.size).toBe(0);
+    expect(comfy.seen.at(-1)![0]).toBe("/api/history");
+  });
+  await cleaned();
+  expect(comfy.seen.map(([path]) => path.split("?")[0])).toEqual([
+    "/ws",
+    "/api/prompt",
+    "/api/history",
+  ]);
+  const sent = comfy.seen[1]![1] as { prompt: Record<string, { inputs: Record<string, unknown> }> };
+  expect(sent.prompt["7"]!.inputs.text).toMatch(/^A lamp\n.*adult/);
+  expect(sent.prompt["5"]!.inputs).toEqual({ width: 1216, height: 832 });
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  const pass = async (seconds: number) => {
+    for (let second = 0; second < seconds; second++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      // Its requests are real and take a moment.
+      await new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
+    }
+  };
+  comfy.version = "0.3.56";
+  comfy.seen.length = 0;
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["too_old", null]);
+  expect(comfy.seen).toEqual([]);
+  comfy.version = "0.4.0";
+  comfy.rename = () => crypto.randomUUID();
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["too_old", null]);
+  await pass(5);
+  await cleaned();
+  comfy.rename = (id) => id;
+
+  comfy.mood = "breaks";
+  expect(await problem(makePicture(target, lamp, readers))).toEqual(["bad_picture", null]);
+  await cleaned();
+
+  for (const mood of ["hangs", "late", "loads", "lost"] as const) {
+    comfy.mood = mood;
+    const stop = new AbortController();
+    const waiting = makePicture(target, lamp, readers, { signal: stop.signal }).catch(String);
+    await vi.waitFor(() => expect(comfy.running ?? comfy.waiting).toBeDefined());
+    stop.abort("stopped");
+    expect(await waiting).toBe("stopped");
+    await pass(90);
+    await cleaned();
+  }
+});
+
+test("a picture from a model the admin offers arrives in frames", async () => {
+  const frame = (data: Buffer, length = data.length) => {
+    const head = Buffer.alloc(5);
+    head[0] = 1;
+    head.writeUInt32BE(length, 1);
+    return Buffer.concat([head, data]);
+  };
+  let answer: Buffer[] = [];
+  const seen: unknown[] = [];
+  await serveApi((request, response) => {
+    request.on("data", (body) => seen.push(JSON.parse(String(body))));
+    const send = () => {
+      const piece = answer.shift();
+      if (!piece) return response.end();
+      response.write(piece);
+      setTimeout(send, 5);
+    };
+    send();
+  });
+  const target = { global: offered };
+  const ask = () => makePicture(target, lamp, [readerOf(target)]);
+  const whole = frame(HIDDEN);
+  answer = [Buffer.from([0]), Buffer.from([0, 0, 1]), whole.subarray(1, 9), whole.subarray(9)];
+  expect(Buffer.from(await (await ask()).arrayBuffer()).equals(DOT)).toBe(true);
+  expect(seen).toEqual([{ model: "m1", reader: READER, picture: lamp }]);
+  for (const [frames, expected] of [
+    [[Buffer.from('\x00\x02{"code":"refused"}')], "refused"],
+    [[Buffer.from("\x02{")], "interrupted"],
+    [[Buffer.from([0])], "interrupted"],
+    [[], "interrupted"],
+    [[frame(HIDDEN, HIDDEN.length + 1)], "interrupted"],
+    [[frame(Buffer.from("<html>"))], "bad_picture"],
+  ] as const) {
+    answer = [...frames];
+    expect(await problem(ask())).toEqual([expected, null]);
+  }
+});
+
+test("what goes wrong while asking a model that directs scenes is an AiError", async () => {
+  let reply: [number, string] = [200, "<html>"];
+  const address = await serve((_, response) => {
+    response.writeHead(reply[0]).end(reply[1]);
+  });
+  const target = { own: own(address) };
+  const asked = () => problem(decide(target, "Rain.", [{ ask: "Rain?" }], [readerOf(target)]));
+  expect(await asked()).toEqual(["service_failed", null]);
+  reply = [501, '{"error":"not a decision model"}'];
+  expect(await asked()).toEqual(["service_failed", "not a decision model"]);
+  server?.close();
+
+  const theirs = { global: offered };
+  await serveApi((_, response) => response.end('{"type":"failed","code":"timed_out"}'));
+  expect(
+    await problem(decide(theirs, "Rain.", [{ ask: "Rain?" }], [readerOf(theirs)])),
+  ).toEqual(["timed_out", null]);
+});
 
 test.each([
   ["openai_compatible", "ollama", "Wet boots off"],
@@ -339,7 +613,7 @@ test("lists the models of a service", async () => {
     response.end(request.url === "/v1/models" ? '{"data":[{"id":"small"}]}' : "<html>");
   });
   expect(await listOwnModels(own(`${address}/v1`))).toEqual([
-    { id: "small", name: "small", context_tokens: null },
+    { id: "small", name: "small", purpose: "chat", context_tokens: null },
   ]);
   expect(await problem(listOwnModels(own(address)))).toEqual(["service_failed", null]);
 });

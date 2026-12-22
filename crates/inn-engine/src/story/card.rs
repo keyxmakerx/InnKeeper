@@ -1,10 +1,12 @@
 //! Characters, to and from character cards.
 
 use inn_protocol::{
-    Book, BuiltInKind, Importance, KindRef, Opening, Piece, Private, PromptPlace, Reader,
-    STORY_LIMITS, Section, Usage, Voice, Wordiness,
+    Book, BuiltInKind, Importance, KindRef, LedgerStart, Opening, Piece, Private, PromptPlace,
+    Reader, STORY_LIMITS, Section, Usage, Voice, Wordiness,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::book::{ImportedBook, adopt, for_others, read_book, shareable, write_book};
@@ -12,13 +14,16 @@ use super::kept::{Carried, EXTENSION, Field, Kept, same, take_text, to_map};
 use super::renew_ids;
 use crate::Card;
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ImportedCharacter {
     pub piece: Piece,
     /// The lorebook that came inside the card. The character's voice names it.
     pub book: Option<ImportedBook>,
 }
 
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct ExportedCard {
     pub card: Card,
     /// Sections that only InnKeeper will find in the file. The screen says so.
@@ -216,6 +221,7 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
             wordiness: Wordiness::default(),
             playable: false,
             books: Vec::new(),
+            ledger: LedgerStart::default(),
         }),
         plan: None,
         kept: Private::default(),
@@ -547,6 +553,19 @@ mod tests {
         assert_eq!(exported.left_out, [id(15)]);
         assert_eq!(has(&exported), 1);
         assert_eq!(exported.only_here, [id(12), id(22)]);
+    }
+
+    #[test]
+    fn a_starting_page_and_outfits_stay_out() {
+        let mut character = made_here();
+        let before = export(&character).card.to_json();
+        let ledger = json!({
+            "lines": [{"line": {"other": "PRIVATE"}, "now": "PRIVATE", "secret": true}],
+            "outfits": [{"id": id(30), "name": "PRIVATE", "pieces": []}],
+        });
+        character.piece.voice.as_mut().unwrap().ledger = serde_json::from_value(ledger).unwrap();
+        character.piece.check().unwrap();
+        assert!(export(&character).card.to_json() == before);
     }
 
     #[test]

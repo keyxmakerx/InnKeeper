@@ -5,16 +5,19 @@
  */
 import type { Accepts } from "../../protocol/Accepts";
 import type { OfferedModel } from "../../protocol/OfferedModel";
+import type { Picture } from "../../protocol/Picture";
+import type { Question } from "../../protocol/Question";
 import type { Setting } from "../../protocol/Setting";
 import type { ServiceRef } from "../../protocol/ServiceRef";
 import { core } from "./core";
-import { streamGlobal } from "./global";
-import { ownAccepts, streamOwn } from "./own";
+import { decideGlobal, pictureGlobal, streamGlobal } from "./global";
+import { decideOwn, ownAccepts, pictureOwn, streamOwn } from "./own";
+import { AiError } from "./problem";
 import type { OwnService } from "./service";
 import type { Chat, Readers, ReplyEvent } from "./stream";
 
 export { listGlobalModels } from "./global";
-export { listOwnModels, type ModelInfo } from "./own";
+export { keepsRecord, listOwnModels, type ModelInfo } from "./own";
 export { AiError, explain, LOCAL_HELP, type Problem } from "./problem";
 export { isLocal, type OwnService, PRESETS, type Preset } from "./service";
 export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream";
@@ -23,7 +26,8 @@ export { type Chat, type Readers, type ReplyEvent, sameService } from "./stream"
 export type Target = { own: OwnService } | { global: OfferedModel };
 
 /**
- * Asks for a reply. This is the only way to send a chat anywhere. It sends
+ * Asks for a reply. This, `decide` and `makePicture` are the only ways to send
+ * anything of a roleplay anywhere. They send
  * nothing and throws `not_agreed` unless `readers`, the list kept with the
  * roleplay, has the target's `readerOf`.
  */
@@ -36,6 +40,95 @@ export function stream(
   return "own" in target
     ? streamOwn(target.own, chat, readers, signal)
     : streamGlobal(target.global, chat, readers, signal);
+}
+
+/**
+ * Asks a model whose purpose is `decisions`, up to 16 questions about `state`,
+ * which is plain text or a JSON object as text. For each question the answer has
+ * how likely every option is, from 0 to 1 and in their order. For a question
+ * without options it has one number: how likely yes is. It is `null` where the
+ * model gave no valid answer, so every caller needs a way to go on without one.
+ */
+export async function decide(
+  target: Target,
+  state: string,
+  questions: Question[],
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<(number[] | null)[]> {
+  const decided = await ("own" in target
+    ? decideOwn(target.own, state, questions, readers, signal)
+    : decideGlobal(target.global, state, questions, readers, signal));
+  if (decided.type === "failed") throw new AiError(decided.code);
+  return decided.answers;
+}
+
+/**
+ * Has one picture made, which can take minutes. The file holds nothing but the
+ * picture, and nothing keeps it: that is for the user to decide.
+ *
+ * Throws `keeps_record` before anything is sent if the program would write the
+ * description down. For the user's own program they may want it `anyway`.
+ */
+export async function makePicture(
+  target: Target,
+  picture: Picture,
+  readers: Readers,
+  { anyway = false, signal }: { anyway?: boolean; signal?: AbortSignal } = {},
+): Promise<Blob> {
+  const file = await ("own" in target
+    ? pictureOwn(target.own, picture, readers, anyway, signal)
+    : pictureGlobal(target.global, picture, readers, signal));
+  return new Blob([file as Uint8Array<ArrayBuffer>], { type: TYPES[file[0]!] ?? "" });
+}
+
+/** By their first byte. The Rust side has checked that it is one of these. */
+const TYPES: Record<number, string> = { 0x89: "image/png", 0xff: "image/jpeg", 0x52: "image/webp" };
+
+/** What is added to every description. Show it beside the one of the user. */
+export async function pictureWords(intimate: boolean): Promise<string> {
+  return (await core()).pictureWords(intimate);
+}
+
+/** Models that refused `choices`, until the page is reloaded. */
+const plain = new Set<string>();
+
+/**
+ * Asks for answers from a list instead of free text, as `choices` in
+ * `ChatRequest` describes. Gives the number picked for each question, or `null`
+ * where the model gave no valid answer. Every caller needs a way to go on
+ * without one.
+ */
+export async function choose(
+  target: Target,
+  chat: Chat & { choices: number[] },
+  readers: Readers,
+  signal?: AbortSignal,
+): Promise<(number | null)[]> {
+  const { choices, ...free } = chat;
+  const model = "own" in target ? `${target.own.id} ${target.own.model}` : target.global.id;
+  const ask = async (asked: Chat) => {
+    let reply = "";
+    for await (const event of stream(target, asked, readers, signal)) {
+      if (event.type === "delta") reply += event.text;
+    }
+    return reply;
+  };
+  let reply: string;
+  if (plain.has(model)) {
+    reply = await ask(free);
+  } else {
+    try {
+      reply = await ask(chat);
+    } catch (problem) {
+      // Perhaps it does not know this way of asking. The words alone may do.
+      if (!(problem instanceof AiError && problem.problem === "service_failed")) throw problem;
+      reply = await ask(free);
+      plain.add(model);
+    }
+  }
+  const { readChoices } = await core();
+  return JSON.parse(readChoices(Uint8Array.from(choices), reply)) as (number | null)[];
 }
 
 /** The rows of the settings screens. */

@@ -58,7 +58,8 @@ pub struct Stretch {
     #[ts(optional = nullable)]
     pub waited: Option<Over>,
     /// The number, from 1, of the last reply before the newest one that came out as
-    /// [`Over::Rest`]. One more sign of rest soon after it ends the talk.
+    /// [`Over::Rest`]. One more sign of rest soon after it ends the talk, unless this
+    /// one came before the third reply.
     #[serde(default)]
     #[ts(optional = nullable)]
     pub rested: Option<u32>,
@@ -197,12 +198,24 @@ pub fn came_out(scene: &Roleplay, said: &str) -> Option<Over> {
     }
 }
 
-/// Whether this new reply says almost the same as one just before it. In "Let them
-/// talk", ask the same speaker once more, with [`Roleplay::again`] set, and store
+/// Whether this new reply says almost the same as one just before it, or opens
+/// with a long stretch of one, word for word. In "Let them talk", ask the same speaker once more, with [`Roleplay::again`] set, and store
 /// what comes then in its place, unless that has no words. A second repeat stands,
-/// and [`next_turn`] stops. The reply is not in `scene` yet.
+/// and [`next_turn`] stops if it is almost the same as a whole. The reply is not
+/// in `scene` yet.
 pub fn says_it_again(scene: &Roleplay, reply: &str) -> bool {
-    repeats(scene, reply, 0)
+    repeats(scene, reply, 0) || opens_with_another(scene, reply)
+}
+
+/// Whether a reply begins with a long stretch of an earlier one, whatever comes
+/// after it. Quotation marks and other signs do not count.
+fn opens_with_another(scene: &Roleplay, reply: &str) -> bool {
+    /// Letters. Somebody may well quote a sentence.
+    const LONG: usize = 150;
+    let opening: String = letters(reply).take(LONG).collect();
+    opening.chars().count() == LONG
+        && earlier_replies(scene, 0)
+            .any(|line| letters(&line.text).collect::<String>().contains(&opening))
 }
 
 /// Whether a reply has anything to show, once our own lines are out.
@@ -486,9 +499,10 @@ impl<'a> Choice<'a> {
         match over {
             Over::User => asks_the_user(self.scene).is_some(),
             Over::Rest => {
-                let since = |rested| self.stretch.replies.checked_sub(rested);
-                let before = self.stretch.rested.and_then(since);
-                before.is_some_and(|before| (1..=REST_LASTS).contains(&before))
+                // Earlier ones are often said while a scene gets going.
+                let rested = self.stretch.rested.filter(|n| *n >= REST_COUNTS_FROM);
+                let since = rested.and_then(|n| self.stretch.replies.checked_sub(n));
+                since.is_some_and(|before| (1..=REST_LASTS).contains(&before))
                     // The last ones were asked to bring the scene to a close.
                     || self.newest.is_some_and(Left::is_near_the_end)
             }
@@ -789,11 +803,7 @@ fn repeats(scene: &Roleplay, reply: &str, skip: usize) -> bool {
     let reply = pieces(reply);
     // "Yes." twice is a conversation.
     const TOO_SHORT: usize = 12;
-    let replies = scene.story().rev().map(|(_, line)| line);
-    let mut earlier = replies
-        .filter(|line| line.from != Speaker::User)
-        .skip(skip)
-        .take(COMPARED);
+    let mut earlier = earlier_replies(scene, skip);
     reply.len() >= TOO_SHORT
         && earlier.any(|line| {
             let earlier = pieces(&line.text);
@@ -802,13 +812,22 @@ fn repeats(scene: &Roleplay, reply: &str, skip: usize) -> bool {
         })
 }
 
+/// The newest first.
+fn earlier_replies(scene: &Roleplay, skip: usize) -> impl Iterator<Item = &crate::Line> {
+    let replies = scene.story().rev().map(|(_, line)| line);
+    let replies = replies.filter(|line| line.from != Speaker::User);
+    replies.skip(skip).take(COMPARED)
+}
+
+/// Small letters and digits, without spaces and signs.
+fn letters(text: &str) -> impl Iterator<Item = char> {
+    let small = text.chars().flat_map(char::to_lowercase);
+    small.filter(|c| c.is_alphanumeric())
+}
+
 /// Every three letters in a row, which works in scripts without spaces too.
 fn pieces(text: &str) -> HashSet<[char; 3]> {
-    let letters: Vec<char> = text
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect();
+    let letters: Vec<char> = letters(text).collect();
     letters.windows(3).map(|w| [w[0], w[1], w[2]]).collect()
 }
 
@@ -1299,8 +1318,11 @@ mod tests {
         assert_eq!(ends(&mut scene, Over::Rest, &[3, 6]), Some(6));
         assert_eq!(ends(&mut scene, Over::Rest, &[3, 7]), None);
         assert_eq!(ends(&mut scene, Over::Rest, &[5]), None);
-        // Not before the third reply, though that one counts as a sign.
-        assert_eq!(ends(&mut scene, Over::Rest, &[1, 2, 4]), Some(4));
+        // One before the third reply is no sign for a later one.
+        assert_eq!(ends(&mut scene, Over::Rest, &[1, 2, 4]), None);
+        assert_eq!(ends(&mut scene, Over::Rest, &[2, 4, 6]), Some(6));
+        // Two in a row still are.
+        assert_eq!(ends(&mut scene, Over::Rest, &[2, 3]), Some(3));
         // Turning to the user still has to come twice in a row.
         assert_eq!(ends(&mut scene, Over::User, &[3, 5]), None);
         assert_eq!(ends(&mut scene, Over::User, &[3, 4]), Some(4));
@@ -1448,6 +1470,29 @@ mod tests {
         };
         let next = next_turn(&scene, turns(TurnOrder::Natural, 3), stretch, None);
         assert_eq!(next, NextTurn::Stop(StopReason::Repeats));
+    }
+
+    #[test]
+    fn a_reply_that_opens_with_another_ones_words_gets_one_more_try() {
+        let mut scene = scene(&["Ilse", "Teodor"]);
+        let long = "The lamp on the pier went out again last night, and nobody in the harbour \
+            can say why. I walked down there with a lantern and a can of oil. The wick was dry, \
+            the glass was clean, and there were wet footprints on every step.";
+        scene.branch = vec![line(Speaker::Character(id(1)), long)];
+        let own = "He folds the letter. Then he says that he saw the same prints a week ago, \
+            by the old mill, and that they led into the water and did not come back out. "
+            .repeat(2);
+        let quoted = format!("\u{201c}{long}\u{201d} {own}");
+        assert!(says_it_again(&scene, &quoted));
+        // The words come later, or are only a sentence.
+        assert!(!says_it_again(&scene, &format!("{own} {long}")));
+        assert!(!says_it_again(
+            &scene,
+            &format!("\"{}\" {own}", &long[..75])
+        ));
+        // It does not end the talk, for there is more in it.
+        scene.branch.push(line(Speaker::Character(id(2)), &quoted));
+        assert!(!ends_in_a_repeat(&scene));
     }
 
     #[test]

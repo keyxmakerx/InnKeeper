@@ -4,9 +4,10 @@ use std::collections::HashMap;
 
 use inn_protocol::Importance;
 use serde::Serialize;
+use ts_rs::TS;
 
 use super::book::{Kind, Knowers};
-use super::request::{Limits, PieceRef, names, when_and_where};
+use super::request::{Limits, PieceRef, names, shorten, when_and_where};
 use super::text::{Haystack, one_line, short_name, words};
 use super::view::{Remembered, Version, View};
 use crate::private_debug;
@@ -36,7 +37,8 @@ pub struct Moment<'a> {
 }
 
 /// A memory for the prompt.
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, rename = "ChosenMemory", export_to = "../engine/types/")]
 pub struct Chosen {
     pub memory: String,
     /// One line.
@@ -46,15 +48,24 @@ pub struct Chosen {
 
 private_debug!(Viewer<'_>, Moment<'_>, Chosen);
 
+impl Viewer<'_> {
+    pub(super) fn knows(&self, version: &Version) -> bool {
+        match self {
+            Self::Character(who) => version.wording.known_by.include(who),
+            Self::Narrator => true,
+        }
+    }
+}
+
 impl<'a> View<'a> {
     /// The memories that matter now, most important first, so that a prompt
     /// with too little room can drop from the end. Pinned ones lead.
     ///
     /// `limits` is about what the prompt has for memories. When they do not fit,
-    /// those about minor pieces are shortened first, and then the least
-    /// important left out.
+    /// those about minor pieces are shortened first, and then those left out
+    /// that find no more room.
     pub fn choose(&self, viewer: Viewer, moment: &Moment, limits: Limits) -> Vec<Chosen> {
-        let replaced = self.replaced(|memory| seen_by(memory, viewer).is_some());
+        let replaced = self.hidden(viewer, false);
         let mut ranked: Vec<_> = self
             .rank(moment, |memory| {
                 seen_by(memory, viewer)
@@ -112,14 +123,22 @@ impl<'a> View<'a> {
                 costs[at] = (limits.count)(&chosen[at].text) + 2;
             }
         }
-        let mut used = 0;
-        let fits = costs.iter().take_while(|cost| {
-            used += **cost;
-            used <= limits.tokens
-        });
-        let fits = fits.count();
-        chosen.truncate(fits);
-        chosen
+        let mut left = limits.tokens;
+        let mut fitting = Vec::new();
+        for (mut chosen, mut cost) in chosen.into_iter().zip(costs) {
+            // A pinned one that is larger than all the room must not vanish, and
+            // must not push out everything else.
+            let most = limits.tokens / 2;
+            if chosen.pinned && cost > limits.tokens {
+                chosen.text = shorten(&chosen.text, most.saturating_sub(2), limits.count);
+                cost = (limits.count)(&chosen.text) + 2;
+            }
+            if cost <= left {
+                left -= cost;
+                fitting.push(chosen);
+            }
+        }
+        fitting
     }
 
     /// Scores what `pick` lets through, best first. Zero means that nothing
@@ -208,7 +227,7 @@ fn is_named(piece: &PieceRef, text: &Haystack) -> bool {
 }
 
 fn fact_score(version: &Version, stage: &[String], named: &[&str], recent: &Haystack) -> u32 {
-    let wording = version.wording;
+    let wording = &version.wording;
     let present = wording.pieces.iter().filter(|id| stage.contains(id));
     let mentioned = wording.pieces.iter().any(|id| named.contains(&id.as_str()));
     let subject = recent.has(&wording.title) || (wording.about.iter()).any(|name| recent.has(name));
@@ -240,7 +259,7 @@ pub(super) fn told_text(memory: &Remembered, knows: impl Fn(&Version) -> bool) -
 }
 
 fn line(memory: &Remembered, version: &Version, viewer: Viewer, pieces: &[PieceRef]) -> String {
-    let wording = version.wording;
+    let wording = &version.wording;
     let text = told_text(memory, |version| match viewer {
         Viewer::Character(who) => version.wording.known_by.include(who),
         Viewer::Narrator => true,
@@ -252,6 +271,14 @@ fn line(memory: &Remembered, version: &Version, viewer: Viewer, pieces: &[PieceR
         line = one_line(&wording.title, usize::MAX) + ": ";
     }
     line += &text;
+    // A fact may have changed since. The time says how old it is.
+    let time = version
+        .stamps
+        .last()
+        .map_or("", |stamp| stamp.time.expose());
+    if version.kind != Kind::Summary && !time.is_empty() {
+        line += &format!(" (as of {time})");
+    }
     if let (Viewer::Narrator, Knowers::Only(ids)) = (viewer, &wording.known_by) {
         let known_by = names(ids, pieces);
         if ids.is_empty() {
