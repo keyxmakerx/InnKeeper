@@ -267,6 +267,7 @@ const COLLECTIONS: Record<Collection, true> = {
   scene: true,
   kind: true,
   share: true,
+  together: true,
 };
 
 function recordsFrom(data: Bytes): SealedRecord[] {

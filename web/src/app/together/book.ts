@@ -1,0 +1,117 @@
+import type { Piece } from "../../protocol/Piece";
+import type { ServiceRef } from "../../protocol/ServiceRef";
+import { ApiError, type Data } from "../data";
+import type { Agreed, Member, Terms } from "./parts";
+import type { Seat } from "./shared";
+
+/** A link that the host has made. An ask that came by any other is ignored. */
+export interface OpenLink {
+  /** As the server calls it. */
+  id: string;
+  /** Everything after `#join=`. */
+  link: string;
+  /** For the host alone, such as whom it is for. */
+  label: string;
+  last_day: number;
+  state: "open" | "used" | "stopped";
+}
+
+/** Somebody else at the table, as the host's browser knows them. */
+export interface Person {
+  player: string;
+  /** What they call themselves. */
+  name: string;
+  /** Their public keys, and the vaults in which what they write counts. */
+  member: Member;
+  vaults: string[];
+  agreed: Agreed;
+  /** Under the id that it has in the host's story. None until it has arrived. */
+  persona: Piece | null;
+  /** They left or were taken out. Their persona stays in the story. */
+  gone: boolean;
+}
+
+export interface HostBook extends Seat {
+  role: "host";
+  /** The host's own story. */
+  chat: string;
+  /** The last message that stays with the host, because it was there before. */
+  from: string | null;
+  /** What happened until then, as the others read it. */
+  so_far: string;
+  explicit: boolean;
+  /** Waits until everybody has said yes. */
+  wants_explicit: boolean;
+  /** AI services that the host picked and that not everybody has agreed to. */
+  wanted: ServiceRef[];
+  /** Whom of the cast the others know, by the host's ids. */
+  met: string[];
+  /** The newest message of the shared story that the host's story has taken in. */
+  taken: number;
+  links: OpenLink[];
+  people: Person[];
+}
+
+export interface PlayerBook extends Seat {
+  role: "player";
+  /** Of the story, as the invite said. */
+  name: string;
+  state: "asking" | "in" | "out";
+  /** What the person calls themselves. */
+  called: string;
+  link: string;
+  /** What the invite said. */
+  terms: Terms;
+  agreed: Agreed;
+  persona: Piece;
+}
+
+export type Book = HostBook | PlayerBook;
+
+/** The record of one shared story among a person's own, which holds their keys. */
+export class Bookmark<T extends Book = Book> {
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly data: Pick<Data, "get" | "save">,
+    readonly id: string,
+    /** As it was last read or saved here. */
+    public now: T,
+  ) {}
+
+  static async create<T extends Book>(data: Pick<Data, "get" | "save">, content: T): Promise<Bookmark<T>> {
+    const id = await data.save({ collection: "together", parent: null, content });
+    return new Bookmark(data, id, content);
+  }
+
+  /** One change after another, each made from what is saved. */
+  change(change: (now: T) => T): Promise<T> {
+    const result = this.queue.then(async () => {
+      const item = await this.data.get<T>(this.id);
+      // Another window or device may have changed it.
+      if (item?.state !== "open") throw new ApiError("closed");
+      const next = change(item.content);
+      if (next !== item.content) {
+        await this.data.save({ id: this.id, collection: "together", parent: null, content: next });
+      }
+      this.now = next;
+      return next;
+    });
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Never goes back to an older list, whichever window saw the newer one. */
+  readonly remember = async ({ list, story_keys }: Pick<Seat, "list" | "story_keys">): Promise<void> => {
+    await this.change((now) => {
+      const newer = !now.list || !list || list.number >= now.list.number ? list : now.list;
+      const known = new Map([...now.story_keys, ...story_keys].map((one) => [one.vault, one]));
+      return { ...now, list: newer, story_keys: [...known.values()] };
+    });
+  };
+}
+
+export async function bookmarks(data: Data): Promise<Bookmark[]> {
+  const items = await data.list<Book>("together");
+  return items.flatMap((item) => (item.state === "open" ? [new Bookmark(data, item.id, item.content)] : []));
+}

@@ -36,6 +36,8 @@ pub enum TogetherKind {
     Cast,
     /// An open line of the Ledger.
     Ledger,
+    /// What a vault held when the host made a new key. Nothing else counts there.
+    Closing,
 }
 
 /// Where a shared story stands.

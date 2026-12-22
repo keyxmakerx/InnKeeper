@@ -25,6 +25,8 @@ pub enum Collection {
     Kind,
     /// A private share the user made or received.
     Share,
+    /// A place in a story with several people, with the keys to it.
+    Together,
 }
 
 impl Collection {

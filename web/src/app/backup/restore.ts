@@ -287,6 +287,8 @@ function isOfItsOwn(content: unknown): boolean {
 
 function isWanted({ id, collection, content }: Opened, { services }: Choice): boolean {
   if (collection === "provider") return services.includes(id) && serviceIn(content) !== undefined;
+  // An older one would bring back a list of players that no longer holds.
+  if (collection === "together") return false;
   if (collection !== "settings") return true;
   if (isOfItsOwn(content)) return false;
   const { about } = (content ?? {}) as { about?: unknown };
