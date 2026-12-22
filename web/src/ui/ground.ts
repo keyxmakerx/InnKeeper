@@ -44,6 +44,9 @@ export const toPoint = ({ x, y }: Spot): Point => [whole(x), whole(y)];
 /** How far, in numbers of the stored map. */
 export const toFar = (steps: number) => Math.max(0, Math.min(4095, Math.round(steps * STEP)));
 
+/** Words come from what people wrote, and "constructor" is no key of ours. */
+const find = <T>(table: Readonly<Partial<Record<string, T>>>, word: string): T | undefined => (Object.hasOwn(table, word) ? table[word] : undefined);
+
 const kinds: Partial<Record<string, Kind>> = { way_out: "exit", tall_plant: "trees", low_plant: "bush", rock: "rock", light: "lamp", dwelling: "house", fire: "fire" };
 /** Things that have a drawing of their own by the word for their form. */
 const forms: Partial<Record<string, Kind>> = { well: "well", boat: "boat" };
@@ -62,7 +65,7 @@ export const themeCalled = (word: string): ThemeId => ids.find((one) => one === 
 export function ownOf({ colours, forms }: Pick<Ground["theme"], "colours" | "forms">): OwnTheme {
   const own: OwnTheme = {};
   for (const { part, word } of colours) {
-    const name = parts[part] ?? paints.find((one) => one === part);
+    const name = find(parts, part) ?? paints.find((one) => one === part);
     if (name && /^#[0-9a-f]{6}$/i.test(word)) own.colours = { ...own.colours, [name]: word };
   }
   for (const { part, word } of forms) {
@@ -126,7 +129,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
     return look;
   };
   const scene = (thing: ThingKind, form: string, colour: string): Pick<Scenery, "kind"> & Partial<Scenery> => ({
-    kind: typeof thing === "string" ? (forms[form] ?? kinds[thing] ?? "other") : "other",
+    kind: typeof thing === "string" ? (find(forms, form) ?? find(kinds, thing) ?? "other") : "other",
     ...(form ? { form } : {}), ...(colourOf(colour) ? { colour } : {}), ...(typeof thing === "string" ? {} : ownLook(thing.own)),
   });
   const turned = (degrees: number) => (degrees ? { turn: (degrees * Math.PI) / 180 } : {});
@@ -149,7 +152,7 @@ export function drawnFrom(ground: Ground, places: readonly MapPlace[], people: r
         return { ...look, id: one.id, ...toSpot(one.at), size: ((look.size ?? 1) * one.size) / 100, ...turned(one.turn), ...on(one.floor) };
       }),
     ],
-    pins: ground.markers.map(({ id, sign, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: signs[sign] ?? "pin", ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
+    pins: ground.markers.map(({ id, sign, colour, note, at, floor }) => ({ id, ...toSpot(at), icon: find(signs, sign) ?? "pin", ...(note ? { note } : {}), ...(colour ? { colour } : {}), ...on(floor) })),
   };
 }
 const least = (all: readonly number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
@@ -158,7 +161,7 @@ function builtFrom(made: OwnThing["made"], pictures: Readonly<Record<string, str
   if ("form" in made) {
     const colour = made.form.colours[0]?.word;
     const tree = trees.some((one) => one === made.form.form);
-    return { kind: tree ? "trees" : (forms[made.form.form] ?? "house"), form: made.form.form, size: made.form.size / 100, ...(colour ? { colour } : {}) };
+    return { kind: tree ? "trees" : (find(forms, made.form.form) ?? "house"), form: made.form.form, size: made.form.size / 100, ...(colour ? { colour } : {}) };
   }
   if ("solids" in made) return { made: { solids: made.solids } };
   if ("picture" in made) return pictures[made.picture] ? { made: { src: pictures[made.picture]! } } : {};
