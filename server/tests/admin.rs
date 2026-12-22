@@ -3,6 +3,8 @@
 #[allow(dead_code)]
 mod common;
 
+use std::time::Duration;
+
 use common::{ADMIN_PASSWORD, Browser, Inn, inn, set_up_admin, sign_up_body, totp};
 use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
@@ -113,6 +115,42 @@ async fn guessing_is_slowed_down_alike_for_known_and_unknown_admins() {
         assert!(codes[5..].contains(&429), "{email}");
         assert!(stranger.last_headers.contains_key("retry-after"));
     }
+}
+
+#[tokio::test]
+async fn codes_are_counted_by_admin_wherever_they_come_from() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
+    let from = |n: usize| {
+        let mut browser = Browser::admin(&inn);
+        browser.address = Some(format!("2001:db8:{n:x}::1"));
+        browser
+    };
+    // The last two come after the waits of one and two seconds, which leaves
+    // four seconds for the rest.
+    for (n, pause) in [0, 0, 0, 0, 0, 1_100, 2_100].into_iter().enumerate() {
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        let body = credentials(KEEPER, ADMIN_PASSWORD, "000000".into());
+        assert_eq!(from(n).post(SIGN_IN, body).await.0, 401);
+    }
+    let right = credentials(KEEPER, ADMIN_PASSWORD, totp(&secret, 30));
+    // The answer does not give away that the password was right.
+    assert_eq!(from(99).post(SIGN_IN, right.clone()).await.0, 401);
+    // The owner's own browser is not held up, and the code was not used up.
+    desk.address = Some("203.0.113.2".into());
+    assert_eq!(desk.post(SIGN_IN, right).await.0, 200);
+    // The notice is written in the background.
+    for _ in 0..100 {
+        let (_, account) = desk.get(SESSION).await;
+        let notices = account["notices"].as_array().unwrap();
+        if notices.iter().any(|notice| notice["kind"] == "wrong_codes") {
+            assert_eq!(notices.len(), 1);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no notice about the wrong codes");
 }
 
 #[tokio::test]

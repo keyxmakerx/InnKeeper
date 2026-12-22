@@ -18,6 +18,7 @@ use inn_protocol::{
     AdminAccount, AdminConfirm, AdminNotice, AdminNoticeKind, AdminNoticesRead, AdminSetup,
     AdminSetupCode, AdminSetupStart, AdminSignIn, ErrorCode, Private,
 };
+use sha2::{Digest, Sha256};
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
@@ -157,11 +158,31 @@ async fn notify(
     .bind(match kind {
         AdminNoticeKind::SetupLinkMade => "setup_link_made",
         AdminNoticeKind::AdminAdded => "admin_added",
+        AdminNoticeKind::WrongCodes => "wrong_codes",
     })
     .bind(now())
     .bind(except)
     .execute(db)
     .await?;
+    Ok(())
+}
+
+/// Tells an admin that someone has their password but not their code. One such
+/// notice is enough, so a new one takes the place of the last.
+async fn wrong_codes(db: &SqlitePool, admin: Uuid) -> Result<(), ApiError> {
+    let mut db = db.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query("DELETE FROM admin_notices WHERE admin_id = ? AND kind = 'wrong_codes'")
+        .bind(admin)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query(
+        "INSERT INTO admin_notices (admin_id, kind, created_at) VALUES (?, 'wrong_codes', ?)",
+    )
+    .bind(admin)
+    .bind(now())
+    .execute(&mut *db)
+    .await?;
+    db.commit().await?;
     Ok(())
 }
 
@@ -191,10 +212,10 @@ async fn account(db: &SqlitePool, admin: Uuid) -> Result<AdminAccount, ApiError>
         .into_iter()
         .map(|(id, kind, at)| AdminNotice {
             id,
-            kind: if kind == "admin_added" {
-                AdminNoticeKind::AdminAdded
-            } else {
-                AdminNoticeKind::SetupLinkMade
+            kind: match kind.as_str() {
+                "admin_added" => AdminNoticeKind::AdminAdded,
+                "wrong_codes" => AdminNoticeKind::WrongCodes,
+                _ => AdminNoticeKind::SetupLinkMade,
             },
             at,
         })
@@ -406,7 +427,19 @@ async fn check(
                     .into_bytes(),
             )
             .is_ok();
-        if right {
+        // A familiar browser has its own count above, so the owner still gets in
+        // while a stranger with the password is held up. The answer is the same
+        // as for a wrong password, or the wait would say that it was right.
+        let codes: token::Hash = Sha256::digest(id.as_bytes()).into();
+        let mut tries = 0;
+        let mut allowed = right;
+        if right && !who.familiar {
+            match auth.admin_code_limits.attempt(codes) {
+                Ok(count) => tries = count,
+                Err(_) => allowed = false,
+            }
+        }
+        if allowed {
             let secret = auth.seal.open(id.as_bytes(), &sealed)?;
             if let Some(step) = totp::check(&secret, code.expose(), now())? {
                 // In one statement, so the same code cannot be used twice at once.
@@ -420,8 +453,16 @@ async fn check(
                         .rows_affected();
                 if fresh == 1 {
                     auth.admin_limits.succeeded(who);
+                    if !who.familiar {
+                        auth.admin_code_limits.succeeded(codes);
+                    }
                     return Ok(Checked::Right(id));
                 }
+            }
+            if tries >= limits::FREE_ATTEMPTS {
+                // In the background, so that it does not make the answer slower.
+                let db = state.db.clone();
+                tokio::spawn(async move { wrong_codes(&db, id).await });
             }
         }
     }

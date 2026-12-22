@@ -85,6 +85,8 @@ pub enum AdminNoticeKind {
     SetupLinkMade,
     /// Another admin account was created.
     AdminAdded,
+    /// Someone gave this admin's password and wrong codes, at least five times.
+    WrongCodes,
 }
 
 /// The admin has read their notices up to and including this one.

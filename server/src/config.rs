@@ -24,7 +24,8 @@ pub struct Config {
     pub extra_ai_origins: Vec<String>,
     /// `INNKEEPER_TRUSTED_PROXY`: addresses or ranges of your reverse proxy,
     /// separated by spaces, such as `172.16.0.0/12`. With it, password guessing
-    /// is limited per visitor. The proxy must set `X-Forwarded-For`.
+    /// is limited per visitor. The proxy must set `X-Forwarded-For`. Name only
+    /// the proxy, because these addresses are believed about where a visitor is.
     pub trusted_proxy: Vec<Network>,
     /// `INNKEEPER_SECRET_FILE`: the server's own secret, made on first start.
     pub secret_file: PathBuf,

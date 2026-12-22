@@ -1,7 +1,10 @@
 //! Where a request came from, for limiting guesses. Kept in memory only, and
 //! never logged or stored.
 
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::{
+    net::{IpAddr, Ipv6Addr, SocketAddr},
+    sync::Once,
+};
 
 use axum::{
     extract::{ConnectInfo, FromRequestParts},
@@ -21,8 +24,18 @@ impl FromRequestParts<AppState> for Caller {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>();
-        let address =
-            peer.and_then(|peer| address(peer.0.ip(), &parts.headers, &state.auth.0.trusted_proxy));
+        let trusted = &state.auth.0.trusted_proxy;
+        let address = peer.and_then(|peer| address(peer.0.ip(), &parts.headers, trusted));
+        if peer.is_some() && address.is_none() && !trusted.is_empty() {
+            static TOLD: Once = Once::new();
+            TOLD.call_once(|| {
+                tracing::warn!(
+                    "INNKEEPER_TRUSTED_PROXY is set, but the proxy sends no visitor address \
+                     that can be read, so guesses are not limited per visitor. It must send \
+                     X-Forwarded-For with plain addresses, without a port"
+                );
+            });
+        }
         Ok(Self {
             headers: parts.headers.clone(),
             address,

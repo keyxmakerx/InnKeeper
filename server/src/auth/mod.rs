@@ -83,6 +83,8 @@ struct AuthInner {
     limits: limits::Limits,
     /// Counted apart, so that guessing at one side does not slow the other.
     admin_limits: limits::Limits,
+    /// Wrong codes after a right password, counted by admin.
+    admin_code_limits: limits::CodeLimits,
     /// Locks authenticator secrets in the database.
     seal: Seal,
     /// How many admin passwords may be stretched at once.
@@ -111,6 +113,7 @@ impl Auth {
             admin_password_key: secret.derive("innkeeper/v1/admin-password"),
             limits: limits::Limits::default(),
             admin_limits: limits::Limits::default(),
+            admin_code_limits: limits::CodeLimits::default(),
             seal: Seal::new(secret, "innkeeper/v1/authenticator-secret"),
             stretching: Arc::new(Semaphore::new(2)),
             stretch_queue: Semaphore::new(16),

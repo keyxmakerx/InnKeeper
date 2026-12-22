@@ -14,7 +14,7 @@ use inn_protocol::{
     ChangePassword, ConfirmPassword, ErrorCode, NewPassword, PasswordHint, PasswordHintRequest,
     PasswordSignIn, SignUp, SignedIn, UnlockKeys, UnlockKind,
 };
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{Connection, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use super::{
@@ -72,13 +72,16 @@ pub async fn sign_up(
 
     let user = Uuid::from_bytes(token::random()?);
     let mut db = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    invites::redeem(&mut db, input.invite.expose()).await?;
+    // Undone on its own if the email is taken, so that the invite comes back and
+    // the conflict is counted before anyone else can use it.
+    let mut attempt = db.begin().await?;
+    invites::redeem(&mut attempt, input.invite.expose()).await?;
     let added = sqlx::query("INSERT INTO users (id, created_at, email, vault) VALUES (?, ?, ?, ?)")
         .bind(user)
         .bind(now())
         .bind(&email)
         .bind(first.vault)
-        .execute(&mut *db)
+        .execute(&mut *attempt)
         .await;
     if let Err(error) = added {
         let taken = error
@@ -87,10 +90,12 @@ pub async fn sign_up(
         if !taken {
             return Err(error.into());
         }
-        db.rollback().await?;
-        invites::count_conflict(&state.db, input.invite.expose()).await?;
+        attempt.rollback().await?;
+        invites::count_conflict(&mut db, input.invite.expose()).await?;
+        db.commit().await?;
         return Err(ApiError(ErrorCode::Conflict));
     }
+    attempt.commit().await?;
     store(&state.auth, &mut db, user, &input.password).await?;
     for key in &input.keys {
         keys::add(&mut db, user, key).await?;

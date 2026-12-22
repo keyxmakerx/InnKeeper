@@ -63,15 +63,18 @@ impl Auth {
                         .verify_slice(&mark[16..])
                         .is_ok()
             });
+        let account = Sha256::digest(email).into();
         match mark {
             Some(mark) => Who {
                 key: Sha256::digest(&mark).into(),
+                account: Some(account),
                 familiar: true,
                 address: caller.address,
             },
             None => Who {
                 // The text form cannot run into the email: that has no space.
                 key: Sha256::digest(format!("{:?} {email}", caller.address)).into(),
+                account: Some(account),
                 familiar: false,
                 address: caller.address,
             },

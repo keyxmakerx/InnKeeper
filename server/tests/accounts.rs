@@ -430,6 +430,22 @@ async fn guesses_from_one_address_do_not_slow_the_owner_at_another() {
 }
 
 #[tokio::test]
+async fn guesses_at_one_account_from_many_addresses_are_slowed() {
+    let inn = inn(false).await;
+    let (mut known, _) = guest(&inn, WREN).await;
+    let mut answers = Vec::new();
+    for n in 0..100 {
+        let mut stranger = Browser::new(&inn);
+        stranger.address = Some(format!("2001:db8:{n:x}::1"));
+        answers.push(stranger.post(SIGN_IN, password(WREN, 9)).await.0);
+    }
+    assert_eq!(answers[..50], [401; 50]);
+    assert!(answers[50..].contains(&429));
+    known.address = Some("203.0.113.2".into());
+    assert_eq!(known.post(SIGN_IN, password(WREN, 1)).await.0, 200);
+}
+
+#[tokio::test]
 async fn an_open_tab_that_only_syncs_still_runs_out() {
     let inn = inn(false).await;
     let (mut browser, _) = guest(&inn, WREN).await;
@@ -454,6 +470,28 @@ async fn an_invite_cannot_be_used_to_look_for_accounts() {
         codes.push(browser.post(SIGN_UP, sign_up_body(&token, WREN)).await.0);
     }
     assert_eq!(codes, [409, 409, 409, 409, 409, 404]);
+}
+
+#[tokio::test]
+async fn an_invite_keeps_its_limit_when_asked_all_at_once() {
+    let inn = inn(false).await;
+    guest(&inn, WREN).await;
+    let token = invite(&inn).await;
+    let attempts: Vec<_> = (0..60)
+        .map(|_| {
+            let mut browser = Browser::new(&inn);
+            let body = sign_up_body(&token, WREN);
+            tokio::spawn(async move { browser.post(SIGN_UP, body).await.0 })
+        })
+        .collect();
+    let mut conflicts = 0;
+    for attempt in attempts {
+        match attempt.await.unwrap() {
+            409 => conflicts += 1,
+            other => assert_eq!(other, 404),
+        }
+    }
+    assert_eq!(conflicts, 5);
 }
 
 #[tokio::test]

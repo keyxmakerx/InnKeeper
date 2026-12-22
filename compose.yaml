@@ -9,7 +9,9 @@ services:
       INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-http://localhost:8081}
       # Your reverse proxy's address or range, so that password guessing is
       # limited per visitor. From the same machine that is Docker's own range.
-      # The proxy must set X-Forwarded-For itself.
+      # The proxy must set X-Forwarded-For itself, to an address without a port.
+      # Name only the proxy: whatever else can reach this port from these
+      # addresses can make up a visitor's address.
       INNKEEPER_TRUSTED_PROXY: ${INNKEEPER_TRUSTED_PROXY:-}
     ports:
       # Reachable from this machine only. Point your reverse proxy here.

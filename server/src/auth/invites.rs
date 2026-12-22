@@ -65,11 +65,11 @@ pub(super) async fn redeem(db: &mut SqliteConnection, token: &str) -> Result<(),
 
 /// Counts a sign-up with an email that already has an account. After a few the
 /// invite is gone, so that it cannot be used to find out who has one.
-pub(super) async fn count_conflict(db: &SqlitePool, token: &str) -> Result<(), ApiError> {
+pub(super) async fn count_conflict(db: &mut SqliteConnection, token: &str) -> Result<(), ApiError> {
     let hash = token::hash(token).ok_or(ApiError(ErrorCode::NotFound))?;
     sqlx::query("UPDATE invites SET conflicts = conflicts + 1 WHERE token_hash = ?")
         .bind(&hash[..])
-        .execute(db)
+        .execute(&mut *db)
         .await?;
     sqlx::query("DELETE FROM invites WHERE token_hash = ? AND conflicts >= ?")
         .bind(&hash[..])
