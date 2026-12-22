@@ -78,6 +78,8 @@ export const WHOLE: readonly (readonly string[])[] = [
   ["text", "known_by"],
   // Painted ground: which cells, and where they lie.
   ["cells", "grid", "left", "top", "wide", "high"],
+  // Things that a brush laid. Each says by its number which of the mix it is.
+  ["mix", "laid"],
   // A line of the Ledger, and whether it is a secret.
   ["now", "secret"],
 ];

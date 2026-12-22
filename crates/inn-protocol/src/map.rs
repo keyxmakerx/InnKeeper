@@ -166,12 +166,15 @@ pub fn first_map(story: Uuid) -> Uuid {
     Uuid::from_u128(story.as_u128() ^ 0x6d61_7000_0000_0000_0000_0000_0000_0001)
 }
 
+/// Tells the id of a floor that InnKeeper adds by itself from the id of its map.
+const NEW_FLOOR: u128 = 0x666c_6f6f_0000_0000_0000_0000_0000_0000;
+
 /// One map. A record of the kind `map` below its roleplay.
 ///
 /// Two devices can each make something that does not go together. That is never an
 /// error: the engine takes a place that is on two maps to be on the one with the
 /// lower id, a map that lies in itself to lie in nothing, and what is on a floor
-/// that is gone to be on the first one.
+/// that is gone to be on another one that shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
@@ -230,6 +233,11 @@ pub struct StoryMap {
     /// Only on the first map too, for the places of all of them.
     #[serde(default)]
     pub called: Vec<MapCalled>,
+    /// Places without a piece that the user thought of and no message named then.
+    /// Everything else on a map comes from the story, and goes when the story takes it
+    /// back. Only on the first map too.
+    #[serde(default)]
+    pub thought_of: Vec<MapPlace>,
 }
 
 /// How far apart things are, which decides how long a walk takes.
@@ -987,6 +995,7 @@ impl StoryMap {
             own: Vec::new(),
             brushes: Vec::new(),
             called: Vec::new(),
+            thought_of: Vec::new(),
         }
     }
 
@@ -1002,30 +1011,110 @@ impl StoryMap {
     /// The floors on which there is something that belongs to a known place. The
     /// others must not even be named, because a cellar can be a secret.
     pub fn floors_with(&self, known: impl Fn(&MapPlace) -> bool) -> HashSet<Uuid> {
-        let spots = self
-            .spots
-            .iter()
-            .map(|spot| (Some(&spot.place), spot.floor));
-        let shapes = self
-            .shapes
-            .iter()
-            .map(|one| (one.belongs.as_ref(), one.floor));
-        let things = self
-            .things
-            .iter()
-            .map(|one| (one.belongs.as_ref(), one.floor));
-        let markers = self
-            .markers
-            .iter()
-            .map(|one| (one.belongs.as_ref(), one.floor));
-        let sown = self
-            .sown
-            .iter()
-            .map(|one| (one.belongs.as_ref(), one.floor));
-        let all = spots.chain(shapes).chain(things).chain(sown).chain(markers);
+        let all = self.on_floors().into_iter();
         all.filter(|(place, _)| place.is_some_and(&known))
             .map(|(_, floor)| self.floor(floor))
             .collect()
+    }
+
+    /// Everything that lies on one floor: the place that it belongs to, and the floor
+    /// that it names.
+    fn on_floors(&self) -> Vec<(Option<&MapPlace>, Uuid)> {
+        let spots = self.spots.iter();
+        let mut all: Vec<_> = spots.map(|one| (Some(&one.place), one.floor)).collect();
+        all.extend(
+            self.shapes
+                .iter()
+                .map(|one| (one.belongs.as_ref(), one.floor)),
+        );
+        all.extend(
+            self.things
+                .iter()
+                .map(|one| (one.belongs.as_ref(), one.floor)),
+        );
+        all.extend(
+            self.sown
+                .iter()
+                .map(|one| (one.belongs.as_ref(), one.floor)),
+        );
+        all.extend(
+            self.markers
+                .iter()
+                .map(|one| (one.belongs.as_ref(), one.floor)),
+        );
+        all
+    }
+
+    /// The floors of which nothing may be told: something hidden is on them, and
+    /// nothing known stands there by its own floor.
+    pub fn secret_floors(&self, hidden: impl Fn(&MapPlace) -> bool) -> HashSet<Uuid> {
+        let known = self.on_floors().into_iter();
+        let known = known.filter(|(place, _)| place.is_some_and(|place| !hidden(place)));
+        let known: HashSet<Uuid> = known.map(|(_, floor)| floor).collect();
+        let secret = self.floors_with(&hidden).into_iter();
+        secret.filter(|floor| !known.contains(floor)).collect()
+    }
+
+    /// The floor for whatever names none that is there: the one that the map began
+    /// with, or else the lowest, among those that show. On a hidden one it would
+    /// bring that up. None if they are all hidden.
+    pub fn landing(&self, hidden: impl Fn(&MapPlace) -> bool) -> Option<Uuid> {
+        let secret = self.secret_floors(hidden);
+        let floors = self.floors.iter().map(|floor| floor.id);
+        let open: Vec<Uuid> = floors.filter(|floor| !secret.contains(floor)).collect();
+        let began = open.iter().find(|floor| floor.is_nil());
+        began.or(open.first()).copied()
+    }
+
+    /// The same map with room for what shows. Two devices can take a floor off and put
+    /// something on it: that goes to a floor that shows. If every floor is a secret, an
+    /// empty one is added, because no floor at all would tell of them. None if nothing
+    /// has to change.
+    pub fn opened(&self, hidden: impl Fn(&MapPlace) -> bool) -> Option<Self> {
+        if self.floors.len() < 2 {
+            return None;
+        }
+        let there: HashSet<Uuid> = self.floors.iter().map(|floor| floor.id).collect();
+        let is_lost = |place: Option<&MapPlace>, floor: Uuid| {
+            !there.contains(&floor) && !place.is_some_and(&hidden)
+        };
+        let mut settled = self.clone();
+        let landing = match self.landing(&hidden) {
+            Some(landing) => {
+                let mut all = self.on_floors().into_iter();
+                if !all.any(|(place, floor)| is_lost(place, floor)) {
+                    return None;
+                }
+                landing
+            }
+            None => {
+                // The same one with every drawing, until a change stores it.
+                let id = (1..).map(|number| self.id.as_u128() ^ NEW_FLOOR ^ number);
+                let mut id = id.map(Uuid::from_u128);
+                let id = id.find(|id| !there.contains(id)).unwrap_or_default();
+                settled.floors.push(MapFloor {
+                    id,
+                    ..MapFloor::default()
+                });
+                id
+            }
+        };
+        let settle = |place: Option<&MapPlace>, floor: &mut Uuid| {
+            if is_lost(place, *floor) {
+                *floor = landing;
+            }
+        };
+        let spots = settled.spots.iter_mut();
+        spots.for_each(|one| settle(Some(&one.place), &mut one.floor));
+        let shapes = settled.shapes.iter_mut();
+        shapes.for_each(|one| settle(one.belongs.as_ref(), &mut one.floor));
+        let things = settled.things.iter_mut();
+        things.for_each(|one| settle(one.belongs.as_ref(), &mut one.floor));
+        let sown = settled.sown.iter_mut();
+        sown.for_each(|one| settle(one.belongs.as_ref(), &mut one.floor));
+        let markers = settled.markers.iter_mut();
+        markers.for_each(|one| settle(one.belongs.as_ref(), &mut one.floor));
+        Some(settled)
     }
 
     /// What belongs to the places that `known` says yes to, for a copy that must
@@ -1041,8 +1130,12 @@ impl StoryMap {
     /// makes the copy gives everything in it a new one, as they do with messages.
     #[must_use]
     pub fn only(&self, been: bool, known: impl Fn(&MapPlace) -> bool) -> Self {
+        if let Some(settled) = self.opened(|place| !known(place)) {
+            return settled.only(been, known);
+        }
         let shows = |belongs: &Option<MapPlace>| belongs.as_ref().map_or(been, &known);
         let floors = self.floors_with(&known);
+        let secret = self.secret_floors(|place| !known(place));
         let here = |floor| self.floors.is_empty() || floors.contains(&self.floor(floor));
         let placed = self.inside.as_ref().is_none_or(&known);
         Self {
@@ -1066,8 +1159,14 @@ impl StoryMap {
                 .iter()
                 .filter(|floor| here(floor.id))
                 .map(|floor| MapFloor {
+                    id: floor.id,
+                    // It is only here because everything has to be on some floor.
+                    name: if secret.contains(&floor.id) {
+                        Private::default()
+                    } else {
+                        floor.name.clone()
+                    },
                     picture: None,
-                    ..floor.clone()
                 })
                 .collect(),
             stairs: self
@@ -1088,6 +1187,7 @@ impl StoryMap {
             sown: kept(&self.sown, |one| shows(&one.belongs) && here(one.floor)),
             left_off: kept(&self.left_off, &known),
             called: kept(&self.called, |one| known(&one.place)),
+            thought_of: kept(&self.thought_of, &known),
             ..Self::new(self.id, Private::default())
         }
     }
@@ -1213,6 +1313,14 @@ impl StoryMap {
                 return RANGE;
             }
         }
+        count(PART, self.thought_of.len(), limits.within)?;
+        unique(PART, self.thought_of.iter())?;
+        for one in &self.thought_of {
+            one.check()?;
+            if matches!(one, MapPlace::Piece(_)) {
+                return RANGE;
+            }
+        }
         fits(self)
     }
 }
@@ -1261,6 +1369,7 @@ mod tests {
             ],
             "within": [{ "place": "loose:hushed nook", "inside": INN }],
             "left_off": ["loose:hushed field"],
+            "thought_of": ["loose:hushed field"],
             "ways": [{ "from": INN, "to": CAVE, "bends": [[1, 2]], "gone": false }],
             "shapes": [
                 { "id": id(1), "ground": "water", "points": [[0, 0], [9, 9]], "line": true, "height": -4 },
@@ -1350,6 +1459,41 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_puts_what_lost_its_floor_on_one_that_is_known() {
+        let inn = MapPlace::try_from(INN.to_owned()).unwrap();
+        let mut map = full();
+        for spot in map.spots.iter_mut().filter(|spot| spot.place == inn) {
+            spot.floor = id(77);
+        }
+        let copy = map.only(true, |place| *place == inn);
+        copy.check().unwrap();
+        assert_eq!(copy.spots[0].floor, id(0));
+        assert!(copy.floors.iter().all(|floor| floor.id != id(9)));
+
+        // With only secret ones left, it gets one of its own.
+        let secret = full();
+        map.spots.iter_mut().for_each(|spot| {
+            if spot.place != inn {
+                spot.floor = id(9);
+            }
+        });
+        map.floors.truncate(1);
+        map.floors.push(MapFloor {
+            id: id(66),
+            ..secret.floors[0].clone()
+        });
+        map.shapes.truncate(1);
+        map.shapes[0].floor = id(66);
+        map.shapes[0].belongs = Some(MapPlace::loose("cellar"));
+        (map.things, map.sown, map.markers, map.stairs) = Default::default();
+        let copy = map.only(true, |place| *place == inn);
+        copy.check().unwrap();
+        assert_eq!((copy.floors.len(), copy.spots.len()), (1, 1));
+        assert_eq!(copy.floors[0].id, copy.spots[0].floor);
+        assert_eq!(copy.floors[0].name.expose(), "");
+    }
+
+    #[test]
     fn nothing_of_a_place_left_out_stays() {
         let inn = MapPlace::try_from(INN.to_owned()).unwrap();
         let copy = full().only(true, |place| *place == inn);
@@ -1427,6 +1571,8 @@ mod tests {
             (spot("loose:", 1), hidden),
             (json!({ "inside": "loose:a\u{200b}b" }), hidden),
             (json!({ "left_off": [CAVE, CAVE] }), twice),
+            (json!({ "thought_of": ["loose:a", "loose:a"] }), twice),
+            (json!({ "thought_of": [format!("piece:{}", id(1))] }), range),
             (json!({ "within": [nook, nook] }), twice),
             (json!({ "ways": [way(INN, INN)] }), range),
             (json!({ "ways": [way(INN, CAVE), way(CAVE, INN)] }), twice),

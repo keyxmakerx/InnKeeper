@@ -57,7 +57,7 @@ export class MapPage {
       settings: () => this.story.saved?.map,
       knowing: (maps) => {
         const { known, all } = this.told;
-        return withOwn(this.showHidden ? all : known, all, maps);
+        return withOwn(this.showHidden ? all : known, maps);
       },
       saveHomes: (homes) =>
         this.story.trySave([], (now) => ({ ...now, map: { ...now.map, homes } })),
@@ -398,6 +398,11 @@ export class MapPage {
     }
     const piece = this.piece(place);
     if (piece) return this.savePiece(piece.id, (now) => ({ ...now, name }));
+    const isFromStory = this.maps.knowing.places.some((one) => one.place === place && one.been);
+    if (!same(name, this.nameOf(place)) && isFromStory) {
+      return void (this.problem =
+        "The story calls it that. Make it a place of this story first, then give it another name.");
+    }
     if (this.look({ place }, { name })) this.picked = { place: loose(name) };
   }
 
@@ -430,7 +435,9 @@ export class MapPage {
     const piece = newPiece({ built_in: "place" }, []);
     // The story goes on calling it that, also if the user gives it another name.
     const words = { ...piece.usage.words, any: [name] };
-    const content = { ...piece, name, usage: { ...piece.usage, words } };
+    // Someone who saw it only with "Show hidden places" on must not know it from now on.
+    const isKnown = withOwn(this.told.known, this.maps.all).places.some((one) => one.place === place);
+    const content = { ...piece, name, spoiler: !isKnown, usage: { ...piece.usage, words } };
     const drafts: Draft[] = [];
     let book = saved.books.find((id) => this.story.books.some((one) => one.book.id === id));
     if (!book) {
