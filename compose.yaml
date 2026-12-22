@@ -7,6 +7,10 @@ services:
       INNKEEPER_ORIGIN: ${INNKEEPER_ORIGIN:-http://localhost:8080}
       # Where you open /admin. Its own name keeps it furthest from the app.
       INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-http://localhost:8081}
+      # Your reverse proxy's address or range, so that password guessing is
+      # limited per visitor. From the same machine that is Docker's own range.
+      # The proxy must set X-Forwarded-For itself.
+      INNKEEPER_TRUSTED_PROXY: ${INNKEEPER_TRUSTED_PROXY:-}
     ports:
       # Reachable from this machine only. Point your reverse proxy here.
       - "127.0.0.1:8080:8080" # the app

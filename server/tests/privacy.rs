@@ -29,6 +29,8 @@ const EMAIL_MARK: &str = "heron-marker-5502";
 /// Inside the sign-in half of a password, and inside an admin's password.
 const PROOF_MARK: &str = "otter-marker-4410";
 
+const ADDRESS: &str = "203.0.113.77";
+
 /// Collects everything written to the log.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -90,14 +92,14 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         let response = inn.app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), 200, "{path}");
     }
-    refused_account_calls(&mut Browser::new(&inn)).await;
+    refused_account_calls(&mut from_afar(Browser::new(&inn))).await;
     real_account_calls(&inn).await;
-    refused_admin_calls(&mut Browser::admin(&inn)).await;
+    refused_admin_calls(&mut from_afar(Browser::admin(&inn))).await;
     real_admin_calls(&inn).await;
 
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("request"), "the log was not captured");
-    for mark in [MARK, EMAIL_MARK, PROOF_MARK] {
+    for mark in [MARK, EMAIL_MARK, PROOF_MARK, ADDRESS] {
         common::leaks::assert_absent("the log", logged.as_bytes(), mark);
     }
     common::routes::assert_all_answered(&logged);
@@ -113,11 +115,17 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
         let path = entry.unwrap().path();
         let bytes = fs::read(&path).unwrap();
         // An email may be stored. What someone writes may not, and neither may
-        // the half of a password that signs in.
-        for mark in [MARK, PROOF_MARK] {
+        // the half of a password that signs in, or a visitor's address.
+        for mark in [MARK, PROOF_MARK, ADDRESS] {
             common::leaks::assert_absent(&path.display().to_string(), &bytes, mark);
         }
     }
+}
+
+/// A browser whose address the proxy reports, so that the server knows it.
+fn from_afar(mut browser: Browser) -> Browser {
+    browser.address = Some(ADDRESS.into());
+    browser
 }
 
 /// Every accounts route that reads a body, with the mark in each field.
@@ -160,19 +168,23 @@ async fn real_account_calls(inn: &Inn) {
         assert!((200..300).contains(&status), "{path} answered {status}");
         answer
     };
-    let mut browser = Browser::new(inn);
+    let mut browser = from_afar(Browser::new(inn));
     let invite = invites::create(&inn.db).await.unwrap();
     post(&mut browser, "invite", json!({ "invite": invite.expose() })).await;
     let mut sign_up = sign_up_body(invite.expose(), &email);
     sign_up["password"]["proof"] = proof.clone().into();
     let account = post(&mut browser, "sign-up", sign_up).await;
-    let vault: Uuid = account["vault"].as_str().unwrap().parse().unwrap();
+    let vault: Uuid = account["account"]["vault"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     // Again as a signed-in user, whose bodies are read further.
     refused_account_calls(&mut browser).await;
 
     post(&mut browser, "password/hint", json!({ "email": email })).await;
     let sign_in = json!({ "email": email, "proof": proof, "trust_device": true });
-    let mut other = Browser::new(inn);
+    let mut other = from_afar(Browser::new(inn));
     post(&mut other, "password/sign-in", sign_in.clone()).await;
     let answer = browser.get("/api/auth/sessions").await;
     assert_eq!(answer.0, 200);
@@ -251,7 +263,7 @@ async fn real_admin_calls(inn: &Inn) {
         .await
         .unwrap();
     let code = admin::new_setup_code(&inn.state).await.unwrap();
-    let mut desk = Browser::admin(inn);
+    let mut desk = from_afar(Browser::admin(inn));
     let start = json!({ "code": code.expose() });
     let start = post(&mut desk, "setup/start", start).await;
     let secret = start["secret"].as_str().unwrap();

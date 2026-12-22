@@ -265,3 +265,41 @@ async fn a_flood_of_sign_ins_is_turned_away_instead_of_queued() {
     assert!(answers.contains(&401) && answers.contains(&429));
     assert!(answers.iter().all(|status| [401, 429].contains(status)));
 }
+
+/// The setup link is in the log. Whoever opened it first must not be left with
+/// a secret that keeps working.
+#[tokio::test]
+async fn only_the_last_one_to_open_the_setup_link_can_finish() {
+    let inn = inn(true).await;
+    let code = admin::new_setup_code(&inn.state).await.unwrap();
+    let start = "/admin/api/auth/setup/start";
+    let open = json!({ "code": code.expose() });
+    let secret = |answer: Value| answer["secret"].as_str().unwrap().to_owned();
+    let mut reader = Browser::admin(&inn);
+    let mut owner = Browser::admin(&inn);
+    let seen = secret(reader.post(start, open.clone()).await.1);
+    let own = secret(owner.post(start, open).await.1);
+    assert_ne!(seen, own);
+    let mut body = json!({
+        "code": code.expose(), "email": KEEPER, "password": ADMIN_PASSWORD,
+        "totp": totp(&seen, 0),
+    });
+    assert_eq!(reader.post(FINISH, body.clone()).await.0, 400);
+    body["totp"] = totp(&own, 0).into();
+    assert_eq!(owner.post(FINISH, body).await.0, 200);
+    let guess = credentials(KEEPER, ADMIN_PASSWORD, totp(&seen, 30));
+    assert_eq!(reader.post(SIGN_IN, guess).await.0, 401);
+}
+
+#[tokio::test]
+async fn an_open_page_does_not_keep_an_admin_signed_in() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, KEEPER).await;
+    let later = "UPDATE admin_sessions SET last_seen_at = last_seen_at - 1000";
+    run(&inn, later).await;
+    desk.background = true;
+    assert_eq!(desk.get(SESSION).await.0, 200);
+    run(&inn, later).await;
+    assert_eq!(desk.get(SESSION).await.0, 401);
+}

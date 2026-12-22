@@ -7,6 +7,7 @@
 //! bytes, and the half of the password that unlocks them never arrives.
 
 pub mod admin;
+mod caller;
 mod email;
 mod familiar;
 pub mod invites;
@@ -35,7 +36,12 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
-    AppState, config::Config, error::ApiError, input::to_base64, seal::Seal, secret::ServerSecret,
+    AppState,
+    config::{Config, Network},
+    error::ApiError,
+    input::to_base64,
+    seal::Seal,
+    secret::ServerSecret,
 };
 use sessions::CurrentSession;
 
@@ -66,6 +72,8 @@ pub struct Auth(Arc<AuthInner>);
 struct AuthInner {
     /// Cookies are limited to HTTPS. Off only for `http://localhost`.
     app_secure: bool,
+    /// Proxies whose word on a visitor's address counts.
+    trusted_proxy: Vec<Network>,
     admin_secure: bool,
     verifier_key: [u8; 32],
     made_up_salt_key: [u8; 32],
@@ -93,6 +101,7 @@ enum Side {
 impl Auth {
     pub fn new(config: &Config, secret: &ServerSecret) -> Self {
         Self(Arc::new(AuthInner {
+            trusted_proxy: config.trusted_proxy.clone(),
             app_secure: config.origin.starts_with("https://"),
             admin_secure: config.admin_origin.starts_with("https://"),
             verifier_key: secret.derive("innkeeper/v1/password-verifier"),
@@ -149,7 +158,16 @@ async fn session(
     account(&state.db, session.user, session.id).await.map(Json)
 }
 
-/// Everything the browser needs after signing in or reloading.
+/// Deletes everything that has run out. Runs on a timer.
+pub async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
+    sessions::purge(db).await?;
+    admin::purge(db).await?;
+    invites::purge(db).await
+}
+
+/// The account, with this session's own copy of the vault key. The other copies
+/// are given only to someone who has just proved who they are, because the
+/// password's copy lets its holder guess the password without limits.
 async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, ApiError> {
     let (email, vault, key, key_vault): (String, Uuid, Option<Vec<u8>>, Option<Uuid>) =
         sqlx::query_as(
@@ -166,7 +184,6 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
         user,
         email: email.into(),
         vault,
-        keys: keys::list(db, user).await?,
         session_key: key.zip(key_vault).map(|(blob, vault)| SessionKey {
             vault,
             blob: to_base64(&blob).into(),

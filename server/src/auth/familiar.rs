@@ -2,13 +2,14 @@
 //! hash that ties them to the email. It grants nothing except its own count of
 //! failed attempts, and it does not reveal the email.
 
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::HeaderValue;
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use hmac::Mac;
 use sha2::{Digest, Sha256};
 
 use super::{
     Auth, Side,
+    caller::Caller,
     limits::Who,
     sessions::{build_cookie, cookie},
     token,
@@ -52,9 +53,9 @@ impl Auth {
     }
 
     /// Whose count of failed attempts a sign-in belongs to.
-    pub(super) fn who(&self, side: Side, headers: &HeaderMap, email: &str) -> Who {
+    pub(super) fn who(&self, side: Side, caller: &Caller, email: &str) -> Who {
         let (name, _, key) = self.familiar_parts(side);
-        let mark = cookie(headers, name)
+        let mark = cookie(&caller.headers, name)
             .and_then(|value| BASE64_URL_SAFE_NO_PAD.decode(value).ok())
             .filter(|mark| {
                 mark.len() == 48
@@ -66,10 +67,13 @@ impl Auth {
             Some(mark) => Who {
                 key: Sha256::digest(&mark).into(),
                 familiar: true,
+                address: caller.address,
             },
             None => Who {
-                key: Sha256::digest(email.as_bytes()).into(),
+                // The text form cannot run into the email: that has no space.
+                key: Sha256::digest(format!("{:?} {email}", caller.address)).into(),
                 familiar: false,
+                address: caller.address,
             },
         }
     }
