@@ -112,6 +112,17 @@ pub struct RecordPage {
     pub latest: u64,
 }
 
+/// Deletes the pictures of a record that it no longer uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct KeepPictures {
+    pub record: Uuid,
+    /// The version in which only `keep` are used. Refused if it is not the newest.
+    pub version: u32,
+    /// Pictures of other records may be in here. At most 1000.
+    pub keep: Vec<Uuid>,
+}
+
 /// Names one picture, to fetch or delete it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
