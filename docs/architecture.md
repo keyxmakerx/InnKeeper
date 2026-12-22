@@ -13,8 +13,9 @@ that helps write characters. It connects to local and external AI services.
 
 **The server never stores, logs or can later recover what a user writes.**
 
-The one exception is something a user deliberately publishes to the library
-(section 13).
+There are two exceptions, and both are a user's own choice: something they
+publish to the library, and something another user shared with them that they
+report (section 13).
 
 Private content is encrypted in the user's browser with a key the server never
 receives. This covers messages, characters, personas, lorebooks, prompts,
@@ -27,11 +28,12 @@ What this design does not hide, stated plainly so that nobody promises more:
 | Exposure | Why | What limits it |
 |---|---|---|
 | Text of a request to a **global** AI service | The server adds the admin's key, so the request passes through its memory | Never written to disk or logs. Requests to a user's own service go straight from their browser and never touch the server |
+| A picture service sees the description it is sent, and may keep it | It has to draw it | The user reads the description before it goes. A program at home keeps it at home |
 | The AI provider sees the prompt | It has to answer it | The user picks the provider. The app shows where each model runs |
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters and chats someone has, how many messages each chat holds, how many pictures a record has, rough sizes, the day of the last change, and which global model was used with how many tokens. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters and chats someone has, how many messages each chat holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures were asked of which global service each day. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -110,13 +112,13 @@ recovery code -> HKDF "innkeeper/v1/recovery" -> wraps the vault key
 vault key     -> HKDF -> browser key + session key -> both wrap a random key per record
 ```
 
-One of the two is kept in the browser, marked non-extractable. The other is locked
-for the session. Script that got into the page could read what the user can read
-at that moment, but could not carry off what opens records written later. The
-exception is script that is already running while the user unlocks: it can take
-the password, the code or the vault key itself, and then later records are not
-safe either.
-`docs/vault-format.md` has the details and the limits.
+One of the two is kept in the browser, marked non-extractable. The other is
+locked for the session. Script that got into the page could read what the user
+can read at that moment, but could not carry off what opens records written
+later. The exception is script that is already running while the user unlocks:
+it can take the password, the code or the vault key itself, and then later
+records are not safe either. `docs/vault-format.md` has the details and the
+limits.
 
 - The browser makes one random 256-bit **vault key** per user, with a random
   **vault id**. The server stores only wrapped copies. Adding or removing an
@@ -190,8 +192,8 @@ parallel.
   syncing, keeps everything, and offers to send it again.
   This can miss a restore if another device has already written past the old
   number. Nothing is lost locally then, but it is not offered again by itself.
-- Messages and memories belong to a chat, and lore belongs to a lorebook. Nothing
-  else has a parent.
+- Messages and memories belong to a chat, and lore belongs to a lorebook.
+  Nothing else has a parent.
 - Writes name the version they replace. A mismatch returns 409 and the browser
   merges.
 
@@ -210,9 +212,8 @@ skips it.
 A picture names its record when it is stored, and is deleted together with it in
 one step, so a browser closed halfway leaves nothing behind.
 
-Requests the page makes by itself, such as sync, carry
-`x-innkeeper-background: 1`. They do not count as use, so an open tab still locks
-after 12 idle hours.
+Requests the page makes by itself, such as sync, carry `x-innkeeper-background:
+1`. They do not count as use, so an open tab still locks after 12 idle hours.
 
 Every query is scoped by the signed-in user in one shared function. Handlers do
 not write their own `WHERE user_id`.
@@ -252,20 +253,87 @@ Anthropic, OpenAI, Google, OpenRouter, xAI, and any port on `localhost`. The
 admin can add addresses with `INNKEEPER_EXTRA_AI_ORIGINS`. There is no relay for
 other services in version one, so users cannot make the server contact anything.
 
-Only the Google and Anthropic preflights were checked first hand, and Anthropic's
-needs its opt-in header, `anthropic-dangerous-direct-browser-access`. The provider
-work must test the rest, and the screens must explain a refusal in plain words.
+Only the Google and Anthropic preflights were checked first hand, and
+Anthropic's needs its opt-in header,
+`anthropic-dangerous-direct-browser-access`. The provider work must test the
+rest, and the screens must explain a refusal in plain words.
 
 Adapters live in `inn-providers`, which both the relay and the browser use:
 OpenAI-compatible (OpenRouter, Ollama, llama.cpp, KoboldCpp, LM Studio, vLLM),
 Anthropic and Gemini.
 
+### Pictures by AI
+
+InnKeeper makes no pictures itself and ships no picture model. It hands the work
+to other systems: an online service, or a program such as ComfyUI on another
+machine. As with text, the admin can offer one to everyone through the relay,
+and users can connect their own, which the browser calls directly.
+
+- **Only when the user asks.** A picture can be a portrait, a scene background,
+  or the current moment of a chat. The app never makes one by itself.
+- **The picture service gets a description and never the chat.** For the current
+  moment, a model that may already read the roleplay writes the description. It
+  is given only what is on the user's screen: the latest messages, without
+  hidden and out-of-character ones, and the sections for everyone of those
+  present. Never memories, notes or anything for the narrator, or it could give
+  away a twist. The user sees the description, can change it, and then sends it.
+- **A description is only text.** It may come from an AI that has read a
+  stranger's card, and some picture programs look for commands in it. The
+  adapter replaces every `<` and `>`, and puts the text into a workflow as a
+  value and never by pasting.
+- **Only text goes out.** No picture of the user's is sent as an example.
+- **It is one more reader.** Even a description says something about the story,
+  so the app asks once per roleplay before a picture service gets one, or once
+  per story for a portrait. The button always names the service. Sections for no
+  AI are never used, and what is marked as a spoiler stays out.
+- **Adults.** A picture is asked for as not intimate unless the user switches
+  that on. That needs a stated age of 18 or over for everyone in it, which for a
+  moment of a chat means everyone on stage and the persona. This and the fixed
+  sentence about adults are added by the code after the user's last change, also
+  when the browser calls the service itself, and the screen shows them. This
+  looks at the age field and not at words, so it catches mistakes and not bad
+  intent.
+- **The answer is untrusted.** It must hold the picture itself. An address to
+  fetch it from is refused, so that no service can send the server or the
+  browser somewhere. Type and dimensions are read from the first bytes before
+  anything decodes it, also for uploads. The browser redraws the picture, which
+  also removes the description that some programs hide in the file, and makes a
+  small copy for lists.
+- **Uploading works everywhere too.** Every place that takes a picture by AI
+  (portraits, scene backgrounds, moments in a chat) also takes the user's own
+  file, by choosing, dropping or pasting it. The browser redraws it before
+  encrypting, which removes hidden details such as where a photo was taken. It
+  takes PNG, JPEG, WebP and the first image of a GIF, within a size limit, and
+  never SVG. An uploaded picture is not sent to any AI, and nobody looks at what
+  it shows.
+- **Saving.** Nothing is kept until the user keeps it. Then it is an encrypted
+  picture of its record, and the description is stored encrypted beside it. The
+  description may quote the story, so it stays behind when something is
+  published or shared, and is never put in a prompt. Pictures count towards the
+  user's storage.
+- **The relay** passes description and picture through memory only. It limits
+  the size of both and the time, and allows one picture at a time for each user.
+  The admin sets how many pictures a day each user may make, because tokens do
+  not count here.
+- **What the other system keeps is out of our hands.** Whoever runs it can look
+  at what it is sent, and the app says so and names who that is. ComfyUI, for
+  example, keeps a list of what it made, and depending on its workflow saves the
+  files. We delete our entries when we can, also after a cancel, an error or a
+  timeout, and always by our own job's id. Each job gets a random name that says
+  nothing about the user. The admin's page says what to switch off.
+- **Letting a browser call a program at home** needs a switch in that program.
+  Our instructions always give the exact address to allow, because allowing
+  every address would let any website read the user's pictures. Better still,
+  only the server reaches it.
+- A home machine that only speaks plain http can be reached by the server, or by
+  the browser on that same machine. Browsers refuse it from another device.
+
 ## 8. Accounts and /admin
 
 - Everything for administration, pages and API alike, sits under `/admin`, so a
   single proxy rule covers it. The Docker image serves it on its own port, 8081,
-  and the public port answers 404 for it. A proxy that forgets the rule therefore
-  exposes nothing.
+  and the public port answers 404 for it. A proxy that forgets the rule
+  therefore exposes nothing.
 - The admin app is its own bundle with its own session cookie. For the strongest
   separation it can use its own hostname (`INNKEEPER_ADMIN_ORIGIN`), because
   cookie paths alone are not a security boundary.
@@ -281,8 +349,8 @@ Anthropic and Gemini.
   shown again after saving. The secret is a file on its own volume, to be backed
   up apart from the database.
 - The first admin is created with a one-time code printed at first start. It is
-  the only secret ever logged. `innkeeper admin-code`, run on the machine itself,
-  makes another for an admin who is locked out.
+  the only secret ever logged. `innkeeper admin-code`, run on the machine
+  itself, makes another for an admin who is locked out.
 - Users see a notice for each admin action on their account.
 
 ## 9. Logs
@@ -300,8 +368,8 @@ provider error text or model output. This is enforced in five ways:
 - Clippy bans `dbg!` and print macros.
 - A crash is reported by file and line only, without its message.
 - A test sends marked text through every route and looks for it, in several
-  encodings, in the logs and data files. Another test fails if a route is missing
-  from it.
+  encodings, in the logs and data files. Another test fails if a route is
+  missing from it.
 
 ## 10. Adults only
 
@@ -309,7 +377,17 @@ InnKeeper supports explicit roleplay between adults. Sign-up requires confirming
 18 or over. The default prompts and the character assistant treat characters in
 sexual scenes as adults and decline sexual content involving minors. Global
 models carry an admin-set "explicit content allowed" flag, because some
-providers forbid it and may close the admin's account.
+providers forbid it and may close the admin's account. The app shows that beside
+the model and leaves the choice to the user.
+
+**Nothing is judged by its words.** InnKeeper has no word filter and scans
+neither chats, characters nor published items for topics, because such filters
+stop harmless text. The only automatic refusal about people is a number: an NSFW
+or Edge item cannot be published, and something its owner calls sexual cannot be
+shared, while the age field of anyone in it is empty or under 18. Levels and
+themes hide things from readers who do not want them, and stop nothing. People,
+not programs, judge reports. An AI company may still refuse a request by its own
+rules, and the screen then says that the refusal came from the AI service.
 
 ## 11. Roleplay model
 
@@ -332,19 +410,141 @@ for characters who have their own voice, nor for the user.
 
 A message records who wrote it (the user, a character, or the narrator) and who
 was present. Beside a cast, a character's model is only sent the messages that
-the character was present for, so talk behind their back stays there. Someone who
-walks in because of a message counts as present at it. Messages from before this
-was recorded, such as an imported chat, are sent to everyone. The narrator is
+the character was present for, so talk behind their back stays there. Someone
+who walks in because of a message counts as present at it. Presence is always
+stored, as a list or as "unknown". Only an import writes "unknown", and such
+messages are sent to everyone, also to someone who joins later. The narrator is
 sent all of them.
+
+### Talking among themselves
+
+Characters answer each other without the user, and always stop by themselves.
+
+- **After the user's message** up to 3 replies follow **[default]**, set for
+  each roleplay from 1 to 10. With 1, only one of them answers. This is
+  `Turns.most`.
+- **"Let them talk"** starts a longer stretch without a message from the user,
+  10 replies **[default]** and at most 30. The user picks the number at the
+  button. It is never part of a shared or copied scene.
+- The next speaker is chosen again after every reply, from what was just said.
+  The narrator's replies count too. Where the narrator voices everyone, a
+  stretch is several replies by the narrator.
+
+**A pause before each next reply** gives the user time to read and to cut in.
+The next speaker is shown as typing for 3 seconds **[default]**, which the user
+can set from 0 to 15. The request goes out only after the pause, so cutting in
+during it costs nothing. The first answer to the user's own message has no
+pause. With reduced motion the sign is plain text, and a screen reader hears it
+once for each speaker.
+
+**Cutting in.** When the user starts to write during a pause, it waits with
+them. If they send the message, the characters answer that. If they empty the
+box, it carries on. When they start to write while a reply is coming in, that
+reply finishes and the next pause waits. If they send before it has finished,
+the reply ends there, as if the character had been interrupted, and what was
+written stays.
+
+**What ends it**, whichever comes first:
+
+1. the number is reached;
+2. someone speaks to the user's persona or waits for them;
+3. the scene has come to rest;
+4. the user sends a message or presses Stop, at once; or the page goes out of
+   sight, after the reply being written is finished;
+5. an AI service fails, or an allowance is used up. Nothing is tried again by
+   itself;
+6. the next speaker's service was never allowed to read this roleplay. The app
+   asks, and does not go on alone;
+7. a reply says almost the same as one just before it.
+
+**No extra AI request is needed for 2 and 3.** While more replies may follow,
+the prompt asks the model to end with one line, `[Next: name]`, `[Next: user]`
+or `[Next: nobody]`. The engine takes that line out while the reply streams, as
+it does with the stamp, and it is never shown or stored as text. It may only
+name someone on stage who can speak, and otherwise counts as missing. If it is
+missing, the usual turn order decides. The engine then also ends the stretch
+when the last paragraph names the persona and closes with a question. It cannot
+tell without the line that a scene has come to rest, so then the number ends it.
+Small local models forget such lines more often.
+
+While it runs, the screen shows "4 of 10" beside Stop. Afterwards one press
+takes back the whole stretch. Each reply is a request of its own that somebody
+pays for, and memory may add its own. The server cannot tell a stretch from
+single replies, so for global services the admin's limit is the user's token
+allowance.
+
+**A small AI as the scene's director**, if the user wants one. It is off until
+they switch it on for a roleplay and pick its model: their own, a local one, or
+one the admin offers. After each reply it decides who speaks next or whether to
+stop.
+
+- **It only chooses.** It gets a numbered list, the characters on stage who can
+  speak, "the user" and "nobody", and answers with one number. It never writes a
+  word of the story, and any other answer is thrown away. That is also why it
+  cannot give away a secret, although it reads messages that the next speaker
+  was not present for. Where the service supports it, the request allows nothing
+  but the list.
+- **It reads** the last few messages of the story and the one line about each
+  person on stage. It gets no sections, no out-of-character messages, no
+  memories and no notes.
+- **It is a reader like any other.** Its service must have been allowed to read
+  this roleplay, or the app asks once.
+- **It may add a nudge**, also by number from a fixed list, such as "raise the
+  tension", "slow down", "take a surprising turn" or "let it end". The words the
+  next speaker gets are ours, never the small model's own. Free words could
+  carry a secret to someone who should not know it. The user can press the same
+  nudges by hand, and add their own to the list.
+- **It cannot go past anything above.** The number, the question to the persona
+  and every other end still hold. It cannot bring anybody on stage.
+- **It works during the pause**, so a slow computer is hardly noticed. If it has
+  not answered when the pause ends, fails or refuses, the `[Next: ...]` line
+  decides, which is still asked for.
+- It costs one small extra request for each reply, which the screen says.
+- The same model can answer "when it fits" and the watched events, which also
+  choose from a list, and mark what is worth remembering (section 12). What it
+  is asked about one moment goes into one request, because reading the text
+  takes longer than answering. It does not write memories unless the user picks
+  it for that.
+
+**Shipped with InnKeeper, switched on by the admin.** `compose.yaml` has a
+second container that is off by default. It runs one small model on the server's
+own processor, and shows up as a service that the admin can offer for this job.
+Tests must first find a model that is good and quick enough. Otherwise the app
+only recommends one.
+
+- It is a container of its own and not part of the server, so that a fault in it
+  reaches neither the database nor the server's secret. It gets no volume but
+  the model's, runs without root and with a read-only file system, and has
+  limits on memory and processor.
+- It has no port to the outside, and no way out to the internet. Only the server
+  can reach it.
+- The model is not in the image, which would make every download gigabytes
+  larger. A one-time step fetches it from a fixed address, checks its SHA-256
+  and ends. An admin without internet access can put the file there by hand.
+- What it reads is treated like a request to any global service (section 1): it
+  passes through memory and is never written down. Its request logs, its page
+  that shows running requests, and saving of its state are off. A test sends
+  marked text and looks for it in its output and its files, as `privacy.rs` does
+  for the server.
+- **Chats cannot mix.** Every request brings its own few messages and the model
+  remembers nothing between requests. Reuse of earlier text in its memory is
+  off, so nothing of one chat is even kept for the next. A test runs several
+  chats at once and compares each answer with the one it gives alone.
+- It works on a few requests at a time. When it is too busy to answer within the
+  pause, the `[Next: ...]` line decides.
+
+It directs, but does not make another model willing: when the model that writes
+a character refuses, that is still the answer.
 
 ### Pieces
 
 Characters and lore are the same kind of thing, a **piece**, so that every
 feature works on both. A piece has:
 
-- a **kind**: person, place, faction, thing, event, rule, plot, other, or one the
-  user made. A kind is data: a name, a colour, an icon from a fixed set, starting
-  sections and starting settings. The engine never looks at a kind's name.
+- a **kind**: person, place, faction, thing, event, rule, plot, other, or one
+  the user made. A kind is data: a name, a colour, an icon from a fixed set,
+  starting sections and starting settings. The engine never looks at a kind's
+  name.
 - a name, a picture, and one line that sums it up;
 - **sections**, as many as the user likes, in any order. Each has a title, text,
   a lock, and who may read it;
@@ -358,15 +558,16 @@ bystander into a character.
 
 **Who may read a section:** everyone in the scene, only this character and the
 narrator, only the narrator, or no AI. This is enforced where the prompt is
-built. Another character's model sees the one line and the sections for everyone,
-never the rest, because a character often holds secrets. When one model voices
-everyone it plays the narrator, so it reads all but the last. Text from another
-program starts as "this character and the narrator".
+built. Another character's model sees the one line and the sections for
+everyone, never the rest, because a character often holds secrets. When one
+model voices everyone it plays the narrator, so it reads all but the last. Text
+from another program starts as "this character and the narrator".
 
 **When a piece is used:** always, on trigger words, when it fits the scene, or
-when a linked piece is used. "When it fits" is a small extra AI request. It sends
-the one-line list and the latest messages, and may only choose from that list. It
-is off until the user turns it on, and its reader follows the rule below.
+when a linked piece is used. "When it fits" is a small extra AI request. It
+sends the one-line list and the latest messages, and may only choose from that
+list. It is off until the user turns it on, and its reader follows the rule
+below.
 
 **Rules** are pieces that are always used and stand with the instructions.
 
@@ -385,8 +586,8 @@ adjust a single section (section 14), and what lets two devices merge edits.
 
 Five steps: minor, supporting, standard, important, critical. It can be changed
 for one roleplay without changing the piece, and so can when the piece is used.
-Everything else on a piece is the same wherever it is used. Importance decides, in
-this order:
+Everything else on a piece is the same wherever it is used. Importance decides,
+in this order:
 
 - what is left out first when the prompt is full;
 - how much detail others get about someone who is not speaking;
@@ -397,11 +598,11 @@ It is not the same as always used. Something critical may still be off scene.
 
 ### Events
 
-An event starts by hand, after a number of messages, on trigger words, by chance,
-after another event, or when the story reaches a described point. The last one is
-judged by the same small request as "when it fits". It ends by hand, after a
-number of messages, or when one of its outcomes is reached. It can happen once or
-again after a pause.
+An event starts by hand, after a number of messages, on trigger words, by
+chance, after another event, or when the story reaches a described point. The
+last one is judged by the same small request as "when it fits". It ends by hand,
+after a number of messages, or when one of its outcomes is reached. It can
+happen once or again after a pause.
 
 While it runs, its text goes to the narrator. If there is none, whoever speaks
 gets the sections that they may read. Text for the narrator only then goes to
@@ -409,8 +610,9 @@ nobody, here and everywhere else, and the screen warns about it. An outcome is
 remembered as a fact, and can start another event. There is no scripting
 language, so a shared scene cannot run code.
 
-What has started, ended or been rolled by chance is stored with the message where
-it happened. Rewinding and branching therefore undo it, as they do memories.
+What has started, ended or been rolled by chance is stored with the message
+where it happened. Rewinding and branching therefore undo it, as they do
+memories.
 
 ### Time and place
 
@@ -432,11 +634,11 @@ background, or off. Shown is the default **[default]**.
   the message where it changed. Automatic memory notes the stamp of the messages
   it summarises.
 - It is AI text that comes back in every later prompt, so it is untrusted: one
-  line of up to 60 characters each, no invisible characters, shown as plain text,
-  and placed with the story, never with the instructions.
+  line of up to 60 characters each, no invisible characters, shown as plain
+  text, and placed with the story, never with the instructions.
 - A model is given the stamp of the latest message it may read, so someone off
-  stage is not told where the others went. The instruction to the model says that
-  a stamp must not give away a secret.
+  stage is not told where the others went. The instruction to the model says
+  that a stamp must not give away a secret.
 - It is inside the encrypted message, and so are the marks described next.
 
 ### Out of character
@@ -450,24 +652,24 @@ slower pace. The message box has a switch for it, and a message that begins with
 - The narrator's model answers, as itself and not in a role. Without a narrator,
   it is the model of whoever spoke last. The user can pick another voice, or ask
   for no reply.
-- **Who reads it.** By default only the voice that answers, so a plan for a twist
-  stays between the user and the narrator. The user can choose everyone, for
-  something like "shorter replies please". The message box shows who will read it.
-  A reply is read only by the voice that wrote it until the user opens it to
-  others, because the narrator knows every secret.
-- Every request that carries messages is built by one function that applies these
-  readers: replies, memory, "when it fits", "reached" and the assistant.
+- **Who reads it.** By default only the voice that answers, so a plan for a
+  twist stays between the user and the narrator. The user can choose everyone,
+  for something like "shorter replies please". The message box shows who will
+  read it. A reply is read only by the voice that wrote it until the user opens
+  it to others, because the narrator knows every secret.
+- Every request that carries messages is built by one function that applies
+  these readers: replies, memory, "when it fits", "reached" and the assistant.
 - Models that may read it get it marked as the user speaking, not as story. A
   reply is marked as the AI's own. The user can keep a message as a standing
   instruction, which stays after the message has scrolled out of the prompt and
   goes when the message is deleted.
-- **Only what the user writes in the message box counts.** That is decided when it
-  is sent, and stored with the message. Brackets in a card, a library text or an
-  AI reply are ordinary text, and the prompt says so.
+- **Only what the user writes in the message box counts.** That is decided when
+  it is sent, and stored with the message. Brackets in a card, a library text or
+  an AI reply are ordinary text, and the prompt says so.
 - It is not part of the story. It is never remembered as a fact, never moves the
   stamp, never sets off trigger words or events, and does not count as a turn.
-- Double brackets inside an ordinary message of the user's stay in it. The prompt
-  tells the models what they mean, and automatic memory leaves them out.
+- Double brackets inside an ordinary message of the user's stay in it. The
+  prompt tells the models what they mean, and automatic memory leaves them out.
 - Hiding these messages on the screen does not stop them being sent, and the
   screen says so.
 
@@ -490,12 +692,12 @@ Settings follow the same order, one setting at a time, and then the user's
 settings for that model. They are temperature, top P, top K, min P, repetition,
 frequency and presence penalties, reply length, how much of the chat to send,
 reasoning effort and stop words. Each is one row in a table: its range, which AI
-formats accept it, and a plain explanation. Screens are drawn from that table, so
-a new setting is a new row. A setting the chosen model refuses is shown as unused
-and is not sent. Settings can be saved together as a preset.
+formats accept it, and a plain explanation. Screens are drawn from that table,
+so a new setting is a new row. A setting the chosen model refuses is shown as
+unused and is not sent. Settings can be saved together as a preset.
 
-Writing style (reply length in words, point of view, tense, balance of speech and
-narration) is wording in the prompt, so it works with every model.
+Writing style (reply length in words, point of view, tense, balance of speech
+and narration) is wording in the prompt, so it works with every model.
 
 The user can open **what will be sent** for any turn: every part, where it came
 from, its size, and what was left out and why.
@@ -509,8 +711,8 @@ Imported cards, lorebooks, library items and AI replies are untrusted:
   link can carry private words out in its address.
 - Any model, service, address or setting in them is ignored. "When it fits", and
   events that wait for a described point, stay off until the user turns them on,
-  because both cost extra AI requests. Numbers in them have upper limits. Only the
-  user decides where text goes and what is spent.
+  because both cost extra AI requests. Numbers in them have upper limits. Only
+  the user decides where text goes and what is spent.
 - Regular expressions run on an engine that cannot hang.
 
 **Where a roleplay's text may go.** Each roleplay remembers which AI services
@@ -518,7 +720,9 @@ have been allowed to read it: the ones chosen for its characters and narrator,
 and any the user approved. The assistant, automatic memory and "when it fits"
 must check this before sending its text anywhere else, and ask once per
 roleplay. This is enforced in the code that sends requests, not left to the
-model.
+model. A service whose address changes counts as a new one, and so does any
+fallback. The screens say that every character's AI reads the persona, the
+scenario, the author's note and the user's own instructions.
 
 ### Large casts
 
@@ -544,13 +748,23 @@ Memory is part of the first version. It runs in the browser while the app is
 open. It uses the roleplay's own model unless the user picks another for
 background work, and the screen says which one.
 
-- Every 30 messages by default, or when the conversation outgrows the budget, the
-  engine writes a request asking for a scene summary and for changes to known
-  facts about people, relationships, places, items and events.
+- Every 30 messages by default, or when the conversation outgrows the budget,
+  the engine writes a request asking for a scene summary and for changes to
+  known facts about people, relationships, places, items and events.
 - A change updates the fact it is about, so the same thing is not remembered
   twice.
-- Each memory records the messages it came from. Only memories whose source is on
-  the current branch are used, so rewinding, regenerating and branching never
+- **A message can be marked as worth remembering**, by the user with one press,
+  or by the small director AI if it is on (section 11). It picks one of a few
+  reasons, such as "a promise", "a secret came out" or "someone was hurt", or
+  none. A mark is a hint in the next request, which still gets every message,
+  because a small model misses things. A mark can also bring the next request
+  forward, at most once in 10 messages, and "the scene has come to rest" is a
+  good place to end one. Marks say nothing about who knows something and are
+  never memories themselves. They belong to one version of a message on one
+  branch, so an edit or a rewind removes them, and they are stored encrypted
+  with it.
+- Each memory records the messages it came from. Only memories whose source is
+  on the current branch are used, so rewinding, regenerating and branching never
   leave false memories behind.
 - Each memory records who knows it. Beside a cast, a character is only told what
   they witnessed or learned. The AI is only shown the memories that everyone
@@ -573,17 +787,18 @@ Users can publish characters, scenes and lorebooks for others on
 the same server to browse and copy. Subscribing to a creator comes later, and
 the data is shaped for it now.
 
-**Publishing is the only way content becomes readable by the server.** It is
-therefore kept apart from private content in every way:
+**Publishing makes content readable by the server.** Nothing else does, except a
+report about something that was shared (below). It is therefore kept apart from
+private content in every way:
 
-- Its own tables, picture store, module and routes (`/api/library`). No code path
-  leads from a private record to the library except the browser sending a
+- Its own tables, picture store, module and routes (`/api/library`). No code
+  path leads from a private record to the library except the browser sending a
   readable copy after the user confirms.
-- The public copy is its own type in `inn-protocol`, built from a **fixed list of
-  allowed fields**. The server refuses unknown fields. Chats, memories, personas,
-  sections marked for no AI, unknown fields, and model and service settings are
-  not on the list. Sections for the narrator only are published, and marked as
-  spoilers.
+- The public copy is its own type in `inn-protocol`, built from a **fixed list
+  of allowed fields**. The server refuses unknown fields. Chats, memories,
+  personas, sections marked for no AI, unknown fields, and model and service
+  settings are not on the list. Sections for the narrator only are published,
+  and marked as spoilers.
 - The confirmation screen is drawn from the exact data about to be sent, with
   every field open. An update shows what changed. An attached lorebook is off
   until chosen. The browser looks for the user's email, persona names and
@@ -591,19 +806,19 @@ therefore kept apart from private content in every way:
 - Pictures are redrawn in the browser so that only pixels remain. The server
   accepts only PNG, JPEG and WebP within set dimensions, and refuses files that
   carry any other data. It serves them with a fixed type.
-- Creators publish under a pen name. Other users never see the account behind it.
-  The admin can.
+- Creators publish under a pen name. Other users never see the account behind
+  it. The admin can.
 - The published copy does not carry the id of the private record. The link
   between them is kept in the user's encrypted data.
-- Each publish adds a numbered revision with a short note on what changed. A copy
-  someone took stays theirs. They choose whether to take an update, and an
+- Each publish adds a numbered revision with a short note on what changed. A
+  copy someone took stays theirs. They choose whether to take an update, and an
   update never changes a roleplay in progress.
 - Withdrawing removes the item from the library at once. The screen says that
   copies already taken cannot be recalled and that backups may still hold it.
 
-**The browser downloads the catalogue and searches it there.** The catalogue is a
-compact list of names, tags, creators, short descriptions and revision numbers,
-fetched as changes since last time. This has three effects:
+**The browser downloads the catalogue and searches it there.** The catalogue is
+a compact list of names, tags, creators, short descriptions and revision
+numbers, fetched as changes since last time. This has three effects:
 
 - Search words never reach the server.
 - Nothing is asked about particular creators, so the server does not know who
@@ -622,13 +837,137 @@ record appears just after a download. The app must not promise otherwise.
   server's secret and its database could still test whether a given account made
   it.
 
-**Rules.** Browsing needs an account on the server **[default]**. Items carry
-tags and an explicit-content flag, hidden until the reader opts in. Characters in
-explicit items must have a stated age of 18 or over, the publishing screen asks
-the creator to confirm this for everyone in the item, and sexual content involving
-minors is refused and removed. Users can report an item, and the admin can remove
-items and stop a creator from publishing. Everything from the library is
-untrusted content (section 11).
+**Levels.** The creator marks each item as SFW, NSFW or Edge. No level is chosen
+for them.
+
+- **Edge** is for what most NSFW readers would not want to come across. Such an
+  item names at least one theme, in the creator's own words and separate from
+  the tags. An NSFW item may name themes too. There is no fixed list. While the
+  creator types, the browser suggests labels that others at that level already
+  used, so that one theme does not end up with five spellings.
+- Everyone starts with SFW. A reader turns on NSFW and Edge separately, and can
+  hide single themes. A hidden theme also hides items that have the word as a
+  tag.
+- What a reader has not turned on is hidden everywhere: in lists, search, tag
+  and theme suggestions, creator pages and updates from creators. The browser
+  does not fetch its pictures. It says how many items the reader's own choices
+  hide.
+- A direct way to a hidden item shows its level and themes first, and opens
+  after one more press.
+- These choices are private data, encrypted like the rest. The browser filters
+  the catalogue it already has and never sends them. Opening or copying an item,
+  or fetching its picture, does show the server that this reader sees that
+  level.
+- An item that is marked wrongly can be reported for that. The admin can raise
+  the level or add a theme instead of removing the item, and a later revision by
+  the creator keeps both. While any age in an item is empty or under 18, it
+  cannot be raised to NSFW or Edge, only removed. The admin can also set the
+  highest level that the server's library accepts.
+- Private stories have no level, because nobody else sees them.
+
+**Rules.** Browsing needs an account on the server **[default]**. Characters in
+NSFW and Edge items must have a stated age of 18 or over, and the publishing
+screen asks the creator to confirm this for everyone in the item. At every
+level, sexual content involving minors is refused and removed. Users can report
+an item, and the admin can remove items and stop a creator from publishing.
+Everything from the library is untrusted content (section 11).
+
+### Sharing with one person
+
+A user can share a character, a lorebook or a whole story without publishing it.
+The other person gets a copy of their own. It needs no level and no themes.
+
+**A link, not a list of people.** The browser packs the copy, encrypts it with a
+new random secret and uploads it. The secret is in the link after the `#`, which
+browsers do not send to a server, and the user passes the link on in any way
+they like. A list of people would show who has an account here, and the server
+would have to say which key belongs to whom, so a dishonest one could name its
+own. InnKeeper never emails the link, because the server would then see the
+secret.
+
+**Opening.**
+
+- The link leads to the start page (`/#share=...`), so that loading it looks
+  like any visit. The page takes the secret out of the address bar and keeps it
+  in memory only, never in browser storage or a "return to" address. The app can
+  also take a pasted link, which then never reaches the browser's history. The
+  browser still holds the full link in its record of the page load, so nothing
+  may send that anywhere.
+- The receiver signs in and presses a button. Only that fetches the copy and
+  uses up the link. Loading the page does not. The browser decrypts it and first
+  shows only what the sender stated: sexual content or not, and the ages. A
+  second press shows the rest. The statement is inside the encrypted copy, so
+  the server never learns it.
+- The first opening brings the hash of a random token. Only that token can fetch
+  the copy again, so a broken download loses nothing.
+- The receiver's browser saves the encrypted copy and its secret among the
+  receiver's own encrypted records, then says it is done. **The server deletes
+  its copy at that moment.** This matters because the full link stays in the
+  browser's history whatever the page does, and must be worthless soon after
+  use.
+- An unopened share ends after 7 days, or when the sender stops it. Whoever has
+  the link first can open it. The screen says so, and that the receiver can pass
+  on what they got.
+
+**What goes along.**
+
+- A share has its own type: the public story (the same fixed list of fields as
+  for publishing) and, apart from it, the messages. Messages are never added to
+  the publishing type, or a chat could end up in the library.
+- Messages go along only if the user ticks them: the branch on screen, without
+  hidden and out-of-character messages, other versions, AI thinking, model names
+  or times. The screen points out the persona's name and offers to put
+  `{{user}}` in its place.
+- The author's note and the user's own instructions stay out unless ticked.
+- Every id is new, so two receivers cannot see that they got the same thing.
+- The confirmation screen shows all of it before it is sent.
+
+**Adults.** Sexual content involving minors is refused here as everywhere. The
+sender says whether the share holds sexual content. If so, everyone in it needs
+a stated age of 18 or over, and the sender confirms this also for people who
+appear only in the messages. Both browsers check it and nobody else sees the
+text. The check catches mistakes. Against someone who lies there are reports.
+
+**Reports.** After an opened share, the server keeps a row for 90 days: the
+sender, the hash of the encrypted copy, its size step and the last day. The
+receiver can send the encrypted copy and the secret back with a report. The
+server accepts them only if the hash matches, so nobody can make something up,
+and stopping a share does not destroy the evidence. If the sender has deleted
+their account since, the report says so.
+
+- From then on the server can read this one share, and the admin sees it. It is
+  kept only with the report and deleted when the report is closed. The secret is
+  wrapped in `Private`, and the route is in `privacy.rs`.
+- Both screens say this beforehand: the sender's before sharing, the receiver's
+  before reporting. The receiver is also told that the sender can probably guess
+  who reported, that it works for 90 days, and that backups may keep a copy
+  longer.
+- The admin's page treats it as hostile: text only, and pictures after a press,
+  only PNG, JPEG or WebP within set dimensions. It shows every field.
+- The admin can stop a user from sharing.
+
+**Format.** The link holds one random 32-byte secret for this share only, never
+derived from the vault key. HKDF-SHA-256 makes three values from it:
+
+| Label | For |
+|---|---|
+| `innkeeper/v1/share-find` | Fetching the copy. The server stores only its SHA-256, so the link needs no id |
+| `innkeeper/v1/share-check` | Stands at the start of the copy and is compared before decrypting. AES-GCM alone does not tie a copy to one key |
+| `innkeeper/v1/share-content` | The AES-256-GCM key |
+
+It has its own format byte. That byte, the check value and `innkeeper/share` are
+bound in. Copies are padded to steps, and anything that is not zero padding, any
+unknown field and anything after the end is refused. The receiver's and the
+admin's page use the same reader. Fixed test examples include one with a wrong
+check value.
+
+**What the server knows.** Who made a share, its size step, its last day and
+whether it was opened. It does not record who opened it. Whoever runs the server
+could still work that out from times and sizes, and the app says so.
+
+What arrives is untrusted (section 11): "when it fits" and watched events are
+off, and the app asks again which AI may read it. Unopened shares count towards
+the sender's storage, with a limit on their size and number.
 
 ## 14. The assistant
 
@@ -644,9 +983,9 @@ same assistant with the open card in view.
 - **It proposes and the user applies.** Changes arrive as drafts to accept, edit
   or reject. Publishing, deleting, spending settings, security settings and
   unlock methods are not among its tools.
-- **It can adjust one section at a time.** The request names the section, and the
-  code applies the answer to that section only. Locked sections are refused. The
-  user sees before and after.
+- **It can adjust one section at a time.** The request names the section, and
+  the code applies the answer to that section only. Locked sections are refused.
+  The user sees before and after.
 - It never sees API keys, passwords or recovery codes.
 - Text it reads may contain instructions meant to trick it. Proposing alone does
   not make that safe, because sending text to a model is itself a way out. So:
@@ -667,7 +1006,6 @@ same assistant with the open card in view.
 | Question | Waits on |
 |---|---|
 | The points marked **[default]** | The owner |
-| How a story is laid out: the stage while playing, and one page for editing | The owner |
 | Closing the tab mid-reply: the server could finish a global reply in memory and lock it to the user's public key | After the first version |
 | Licence. SillyTavern is AGPL, so its code is not copied | The owner |
 
