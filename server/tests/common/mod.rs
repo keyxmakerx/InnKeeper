@@ -5,6 +5,7 @@
 pub mod entries;
 pub mod leaks;
 pub mod passkey;
+pub mod post;
 pub mod routes;
 pub mod service;
 
@@ -30,6 +31,7 @@ use innkeeper_server::{
     auth::{Auth, admin, invites},
     config::{Config, Network},
     db,
+    mail::Mail,
     relay::Relay,
     routers,
     secret::ServerSecret,
@@ -105,6 +107,7 @@ pub async fn inn(separate_admin: bool) -> Inn {
     let state = AppState {
         db: db::open(&data_dir).await.unwrap(),
         auth: Auth::new(&config, &secret),
+        mail: Mail::new(&config, &secret),
         uploads: Uploads::default(),
         secret,
         relay: Relay::new().unwrap(),

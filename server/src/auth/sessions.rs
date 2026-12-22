@@ -273,6 +273,14 @@ pub(super) async fn end_all_but(
     Ok(())
 }
 
+pub(super) async fn end_all(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub(super) async fn save_key(
     State(state): State<AppState>,
     session: CurrentSession,

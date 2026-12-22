@@ -23,6 +23,29 @@ const fn name(kind: UnlockKind) -> &'static str {
     }
 }
 
+/// The ways to sign in that a new vault is made for.
+#[derive(Clone, Copy)]
+pub struct Ways {
+    pub password: bool,
+    pub passkey: bool,
+}
+
+/// The vault that the first wrapped keys belong to, if they fit the ways to sign
+/// in: one for the recovery code, one for the password if there is one, and one
+/// for the passkey. The passkey's may be missing if there is a password.
+pub fn new_vault(keys: &[WrappedKey], ways: Ways) -> Result<Uuid, ApiError> {
+    let count = |kind| keys.iter().filter(|key| key.kind == kind).count();
+    let by_passkey = count(UnlockKind::Passkey);
+    let complete = count(UnlockKind::Recovery) == 1
+        && count(UnlockKind::Password) == usize::from(ways.password)
+        && by_passkey <= usize::from(ways.passkey)
+        && (ways.password || by_passkey == 1);
+    let vault = keys.first().map(|key| key.vault);
+    vault
+        .filter(|vault| complete && keys.iter().all(|key| key.vault == *vault))
+        .ok_or(ApiError(ErrorCode::BadRequest))
+}
+
 /// How someone has just proved who they are.
 #[derive(Debug, Clone, Copy)]
 pub enum Proof {
@@ -32,12 +55,17 @@ pub enum Proof {
     Passkey { id: Uuid, key: Option<Uuid> },
 }
 
-/// The wrapped keys that fit the proof. After a passkey those are its own and
-/// the recovery code's. A password's copy lets its holder guess the password
-/// without limits, so it goes only to someone who has just given it.
+/// How long a key from before an emailed reset stays after it was replaced.
+const KEPT_FOR: i64 = 30 * 24 * 60 * 60;
+
+/// The wrapped keys that fit the proof, those in use first. After a passkey
+/// those are its own and the recovery code's. A password's copy lets its holder
+/// guess the password without limits, so it goes only to someone who has just
+/// given it.
 pub async fn list(db: &SqlitePool, user: Uuid, proof: Proof) -> Result<Vec<WrappedKey>, ApiError> {
     let rows: Vec<(Uuid, Uuid, String, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, vault, kind, blob FROM wrapped_keys WHERE user_id = ? ORDER BY created_at, id",
+        "SELECT id, vault, kind, blob FROM wrapped_keys WHERE user_id = ?
+         ORDER BY replaced_at IS NOT NULL, created_at, id",
     )
     .bind(user)
     .fetch_all(db)
@@ -84,6 +112,48 @@ pub async fn add(db: &mut SqliteConnection, user: Uuid, key: &WrappedKey) -> Res
     Ok(())
 }
 
+pub async fn vault_of(db: &mut SqliteConnection, user: Uuid, id: Uuid) -> Result<Uuid, ApiError> {
+    let sql = "SELECT vault FROM wrapped_keys WHERE user_id = ? AND id = ?";
+    Ok(sqlx::query_scalar(sql)
+        .bind(user)
+        .bind(id)
+        .fetch_one(db)
+        .await?)
+}
+
+/// Takes a key out of use. It is deleted, unless it is from before an emailed
+/// reset. Then it stays for a while: a stranger who got in with the reset could
+/// otherwise destroy the owner's only way back to their records.
+pub async fn retire(db: &mut SqliteConnection, user: Uuid, id: Uuid) -> Result<(), ApiError> {
+    let kept = sqlx::query(
+        "UPDATE wrapped_keys SET replaced_at = COALESCE(replaced_at, ?)
+         WHERE user_id = ? AND id = ?
+           AND created_at <= (SELECT reset_at FROM users WHERE users.id = user_id)",
+    )
+    .bind(now())
+    .bind(user)
+    .bind(id)
+    .execute(&mut *db)
+    .await?
+    .rows_affected();
+    if kept == 0 {
+        sqlx::query("DELETE FROM wrapped_keys WHERE user_id = ? AND id = ?")
+            .bind(user)
+            .bind(id)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn purge(db: &SqlitePool) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM wrapped_keys WHERE replaced_at <= ?")
+        .bind(now() - KEPT_FOR)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Swaps the wrapped key of one kind for the vault in use. Copies for older
 /// vaults stay, because they may be the only way back to old records.
 pub async fn replace(
@@ -99,36 +169,39 @@ pub async fn replace(
     if key.kind != kind || key.vault != vault {
         return Err(ApiError(ErrorCode::BadRequest));
     }
-    sqlx::query("DELETE FROM wrapped_keys WHERE user_id = ? AND vault = ? AND kind = ?")
-        .bind(user)
-        .bind(vault)
-        .bind(name(kind))
-        .execute(&mut *db)
-        .await?;
+    retire_kind(db, user, kind).await?;
     add(db, user, key).await
 }
 
-/// Drops the wrapped key of the password for the vault in use.
-pub async fn drop_password(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
-    sqlx::query(
-        "DELETE FROM wrapped_keys WHERE user_id = ? AND kind = 'password'
-           AND vault = (SELECT vault FROM users WHERE id = ?)",
+/// Takes the keys of one kind out of use for the vault in use.
+pub async fn retire_kind(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    kind: UnlockKind,
+) -> Result<(), ApiError> {
+    let old: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM wrapped_keys WHERE user_id = ? AND kind = ? AND replaced_at IS NULL
+           AND vault = (SELECT vault FROM users WHERE id = user_id)",
     )
     .bind(user)
-    .bind(user)
-    .execute(db)
+    .bind(name(kind))
+    .fetch_all(&mut *db)
     .await?;
+    for id in old {
+        retire(db, user, id).await?;
+    }
     Ok(())
 }
 
 /// Fails as a conflict unless a password or a passkey is left that opens the
-/// vault in use. The recovery code must never be the only way.
+/// vault in use. The recovery code must never be the only way. A password from an
+/// emailed reset opens nothing until it has a key of its own.
 pub async fn require_way_in(db: &mut SqliteConnection, user: Uuid) -> Result<(), ApiError> {
     let way_in: bool = sqlx::query_scalar(
         "SELECT EXISTS (
            SELECT 1 FROM users JOIN wrapped_keys AS k ON k.user_id = users.id
-           WHERE users.id = ? AND k.vault = users.vault AND (
-             (k.kind = 'password'
+           WHERE users.id = ? AND k.vault = users.vault AND k.replaced_at IS NULL AND (
+             (k.kind = 'password' AND k.created_at > COALESCE(users.reset_at, 0)
                AND EXISTS (SELECT 1 FROM passwords WHERE user_id = users.id))
              OR EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id AND key_id = k.id)))",
     )

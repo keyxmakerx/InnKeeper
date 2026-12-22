@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{ConfirmPasskey, Private};
+use crate::{ConfirmPasskey, Notice, Private};
 
 /// What opens a wrapped copy of the vault key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -112,12 +112,16 @@ pub struct Account {
     pub user: Uuid,
     #[ts(as = "String")]
     pub email: Private<String>,
+    /// Without this the password cannot be reset by email.
+    pub email_confirmed: bool,
     /// The vault key that new records use.
     pub vault: Uuid,
     /// There is a password. Without one, a passkey confirms changes.
     pub password: bool,
     /// Signing in with the password also takes a code.
     pub authenticator: bool,
+    /// Unread ones, oldest first.
+    pub notices: Vec<Notice>,
     /// This session's own copy, if the browser has saved one.
     pub session_key: Option<SessionKey>,
 }
@@ -179,7 +183,9 @@ pub struct AuthenticatorTurnedOn {
     pub backup_codes: Vec<Private<String>>,
 }
 
-/// The account and its wrapped keys.
+/// The account and its wrapped keys, those in use first. After an emailed reset
+/// there can be several of one kind, because replaced ones stay for a while. Try
+/// each. Compare `account.vault` with the vault this browser knew.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SignedIn {

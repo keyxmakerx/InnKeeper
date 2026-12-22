@@ -4,7 +4,7 @@
 use axum::{Json, extract::State, http::StatusCode, response::Response};
 use hmac::Mac;
 use inn_protocol::{
-    AuthenticatorStart, AuthenticatorTurnedOn, ErrorCode, FinishAuthenticator, Private,
+    AuthenticatorStart, AuthenticatorTurnedOn, ErrorCode, FinishAuthenticator, NoticeKind, Private,
     SecondFactor,
 };
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ use super::{
     Auth, Side,
     caller::Caller,
     keys::Proof,
-    limits, now, password,
+    limits, notices, now, password,
     sessions::ConfirmedSession,
     ticket::{Purpose, Ticket},
     token, totp,
@@ -101,16 +101,22 @@ pub(super) async fn check(
     } else {
         Sha256::digest(user.as_bytes()).into()
     };
-    if let Err(wait) = state.auth.0.code_limits.attempt(count) {
-        tracing::warn!("codes slowed down");
-        return Ok(Checked::TooSoon(limits::too_soon(wait)));
-    }
+    let tries = match state.auth.0.code_limits.attempt(count) {
+        Ok(tries) => tries,
+        Err(wait) => {
+            tracing::warn!("codes slowed down");
+            return Ok(Checked::TooSoon(limits::too_soon(wait)));
+        }
+    };
     if use_totp(state, user, code.expose()).await? || use_backup(state, user, code.expose()).await?
     {
         state.auth.0.code_limits.succeeded(count);
         Ok(Checked::Right)
     } else {
         tracing::warn!("wrong code");
+        if tries >= limits::FREE_ATTEMPTS && !who.familiar {
+            notices::add_latest(&state.db, user, NoticeKind::WrongCodes).await?;
+        }
         Ok(Checked::Wrong)
     }
 }

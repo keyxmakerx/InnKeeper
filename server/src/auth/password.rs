@@ -23,7 +23,7 @@ use super::{
     caller::Caller,
     email, invites,
     keys::{self, Proof},
-    limits, now, passkeys,
+    limits, links, now, passkeys,
     second::{self, PasswordWasRight},
     sessions::{self, ConfirmedSession, CurrentSession, NewSession, cookie},
     ticket::Purpose,
@@ -69,7 +69,11 @@ pub async fn sign_up(
     if !input.adult {
         return Err(ApiError(ErrorCode::BadRequest));
     }
-    let vault = first_vault(&input)?;
+    let ways = keys::Ways {
+        password: input.password.is_some(),
+        passkey: input.passkey.is_some(),
+    };
+    let vault = keys::new_vault(&input.keys, ways)?;
     let passkey = input
         .passkey
         .map(|passkey| passkeys::Joined::check(&state, passkey))
@@ -130,22 +134,6 @@ pub async fn sign_up(
         proof,
     )
     .await
-}
-
-/// The vault of a new account, if its keys fit the ways to sign in: one for the
-/// recovery code, one for the password if there is one, and one for the passkey.
-/// The passkey's may be missing if there is a password.
-fn first_vault(input: &SignUp) -> Result<Uuid, ApiError> {
-    let count = |kind| input.keys.iter().filter(|key| key.kind == kind).count();
-    let by_passkey = count(UnlockKind::Passkey);
-    let complete = count(UnlockKind::Recovery) == 1
-        && count(UnlockKind::Password) == usize::from(input.password.is_some())
-        && by_passkey <= usize::from(input.passkey.is_some())
-        && (input.password.is_some() || by_passkey == 1);
-    let vault = input.keys.first().map(|key| key.vault);
-    vault
-        .filter(|vault| complete && input.keys.iter().all(|key| key.vault == *vault))
-        .ok_or(ApiError(ErrorCode::BadRequest))
 }
 
 pub async fn sign_in(
@@ -256,6 +244,7 @@ pub async fn change(
     store(&state.auth, &mut db, session.user, &input.password).await?;
     keys::replace(&mut db, session.user, UnlockKind::Password, &input.key).await?;
     sessions::end_all_but(&mut db, session.user, session.id).await?;
+    links::cancel(&mut db, links::Purpose::Reset, session.user).await?;
     db.commit().await?;
     tracing::info!("password changed");
     Ok(StatusCode::NO_CONTENT)
@@ -272,10 +261,11 @@ pub async fn remove(
         .bind(session.user)
         .execute(&mut *db)
         .await?;
-    keys::drop_password(&mut db, session.user).await?;
+    keys::retire_kind(&mut db, session.user, UnlockKind::Password).await?;
     second::turn_off(&mut db, session.user).await?;
     // Undone if this fails, because the transaction is not committed.
     keys::require_way_in(&mut db, session.user).await?;
+    links::cancel(&mut db, links::Purpose::Reset, session.user).await?;
     sessions::end_all_but(&mut db, session.user, session.id).await?;
     db.commit().await?;
     tracing::info!("password removed");
@@ -308,7 +298,7 @@ pub(super) async fn fingerprint(
 }
 
 /// Sets or replaces a user's password. Returns its `fingerprint`.
-async fn store(
+pub(super) async fn store(
     auth: &Auth,
     db: &mut SqliteConnection,
     user: Uuid,

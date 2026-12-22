@@ -473,7 +473,7 @@ async fn sign_out(State(state): State<AppState>, headers: HeaderMap) -> Result<R
         .into_response())
 }
 
-pub(super) async fn email_of(db: &SqlitePool, admin: Uuid) -> Result<String, ApiError> {
+pub(crate) async fn email_of(db: &SqlitePool, admin: Uuid) -> Result<String, ApiError> {
     sqlx::query_scalar("SELECT email FROM admins WHERE id = ?")
         .bind(admin)
         .fetch_optional(db)

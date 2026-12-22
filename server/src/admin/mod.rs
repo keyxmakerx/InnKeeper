@@ -10,7 +10,7 @@ use axum::{
     routing::{any, get},
 };
 
-use crate::{AppState, api_not_found, auth, health};
+use crate::{AppState, api_not_found, auth, health, mail};
 
 /// Routes below `/admin/api`.
 pub fn api(state: &AppState) -> Router<AppState> {
@@ -19,6 +19,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
         .nest("/auth", auth::admin::api())
         .merge(people::api())
         .merge(services::api())
+        .nest("/mail", mail::api())
         .route("/{*rest}", any(api_not_found))
         .layer(middleware::from_fn_with_state(
             state.clone(),
