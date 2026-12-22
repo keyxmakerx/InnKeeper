@@ -41,10 +41,10 @@
 mod answer;
 mod book;
 mod choose;
-mod json;
+pub(crate) mod json;
 mod recall;
 mod request;
-mod text;
+pub(crate) mod text;
 mod view;
 
 #[cfg(test)]
@@ -57,4 +57,5 @@ pub use book::{
 pub use choose::{Chosen, Moment, Viewer};
 pub use recall::Passage;
 pub use request::{Limits, MAX_TRIES, Message, Pending, PieceRef, Request};
+pub(crate) use request::{shorten, when_and_where};
 pub use view::{Branch, Cue, Mark, Remembered, Settings, Version, View};
