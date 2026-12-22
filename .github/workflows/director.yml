@@ -1,6 +1,7 @@
-name: Scene director
+name: Optional helpers
 
-# Downloads about 1.5 GB, so it runs only when one of its own files changes.
+# The scene director and Maple's helper. Downloads about 1.5 GB, so it runs only
+# when one of its own files changes.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -10,6 +11,7 @@ on:
       - compose.yaml
       - scripts/check-compose.py
       - scripts/smoke-director.py
+      - scripts/smoke-maple.py
   push:
     branches: [main]
     paths: *paths
@@ -32,3 +34,13 @@ jobs:
         with: { persist-credentials: false }
       - run: scripts/check-compose.py
       - run: scripts/smoke-director.py
+
+  maple:
+    name: Maple's helper
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: scripts/smoke-maple.py
