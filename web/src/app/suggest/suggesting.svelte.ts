@@ -38,9 +38,11 @@ export class Suggesting {
   /** The service that has to be allowed before it reads this story. */
   asking = $state.raw<Choice>();
   /** What stood in the box before the last suggestion, and the suggestion. */
-  private last = $state.raw<{ before: string; text: string }>();
+  private last = $state.raw<{ before: string; text: string; whom: string }>();
   /** What the one that is being written began from. */
   private base = "";
+  /** For whom it is. */
+  private whom = "";
   private work = new AbortController();
 
   constructor(private readonly options: SuggestingOptions) {}
@@ -55,14 +57,25 @@ export class Suggesting {
     this.busy = false;
   }
 
-  /** Call when the box changes. Whoever types has made up their mind. */
-  typed(): void {
-    if (this.busy && this.options.playing.draft !== this.base) this.stop();
+  /** Call when the box changes or the user plays somebody else. It stops then,
+   * because whoever types has made up their mind. */
+  look(): void {
+    if (this.busy && !this.isWanted) this.stop();
+  }
+
+  private get isWanted(): boolean {
+    return this.options.playing.draft === this.base && this.playing === this.whom;
+  }
+
+  /** Whom the user plays now. */
+  private get playing(): string | undefined {
+    return this.options.playing.story.saved?.playing;
   }
 
   /** Whether the box still holds the suggestion as it came. */
   get canUndo(): boolean {
-    return this.last !== undefined && this.options.playing.draft === this.last.text;
+    const { last } = this;
+    return last !== undefined && this.options.playing.draft === last.text && this.playing === last.whom;
   }
 
   undo(): void {
@@ -103,13 +116,14 @@ export class Suggesting {
     const work = (this.work = new AbortController());
     this.busy = true;
     const before = (this.base = playing.draft);
+    const whom = (this.whom = saved.playing);
     try {
       const text = await this.ask(found.model, before, work.signal);
       // Words that were typed meanwhile are the user's, so they stay.
-      if (work.signal.aborted || playing.draft !== before) return;
+      if (work.signal.aborted || !this.isWanted) return;
       if (hasWords(text)) {
         playing.draft = text;
-        this.last = { before, text };
+        this.last = { before, text, whom };
       } else this.problem = "No suggestion came back. Try again.";
     } catch (error) {
       if (!work.signal.aborted) this.problem = whyNot(error);

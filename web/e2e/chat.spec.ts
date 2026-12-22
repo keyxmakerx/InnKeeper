@@ -700,6 +700,7 @@ test("a suggestion for one's own message goes into the box and is never sent", a
   service.answers = [say("Sam: I shake off ", "the snow."), say("I ask for soup, and sit down."), say(`She nods.${YOURS}`)];
   await allow(page);
   await expect(box(page)).toHaveValue("I shake off the snow.");
+  await expect(box(page)).toBeFocused();
   await expectAccessible(page);
   await shot("3-suggested");
   await expect(page.getByRole("article")).toHaveCount(1);
@@ -708,6 +709,7 @@ test("a suggestion for one's own message goes into the box and is never sent", a
 
   await box(page).fill("soup please");
   await button(page, "Write it out").click();
+  await expect(box(page)).toBeFocused();
   await expect(box(page)).toHaveValue("I ask for soup, and sit down.");
   expect(service.asked).toHaveLength(2);
   expect(service.asked[1]!.messages.map(({ content }) => content).join("\n")).toContain("soup please");

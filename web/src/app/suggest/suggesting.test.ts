@@ -16,6 +16,7 @@ async function inn(answer: string | Error = "Sam: I take off my hat.\nMarta Quil
   const chats: Parameters<typeof stream>[1][] = [];
   const pretend: typeof stream = async function* (_target, chat) {
     chats.push(chat);
+    await new Promise((next) => setTimeout(next, 20));
     if (answer instanceof Error) throw answer;
     for (const word of answer.split(/(?<= )/)) yield { type: "delta", text: word };
     yield { type: "done", reason: "stop" };
@@ -84,10 +85,32 @@ test("words typed meanwhile stay", async () => {
   const { suggesting, playing } = await inn();
   const asked = suggesting.suggest();
   playing.draft = "No, wait";
-  suggesting.typed();
+  suggesting.look();
   await asked;
   expect(playing.draft).toBe("No, wait");
   expect(suggesting.busy).toBe(false);
+});
+
+test("one for somebody else than the user plays now is dropped", async () => {
+  const { suggesting, playing, story, who } = await inn();
+  const pim = who.Pim.character;
+  await story.save([], (now) => ({ ...now, personas: [...now.personas, { id: pim, kind: "persona" as const }] }));
+  await suggesting.suggest();
+  expect(suggesting.canUndo).toBe(true);
+  const sam = story.saved!.playing;
+  const play = (id: string) => story.save([], (now) => ({ ...now, playing: id }));
+  await play(pim);
+  expect(suggesting.canUndo).toBe(false);
+  await play(sam);
+  suggesting.undo();
+
+  const asked = suggesting.suggest();
+  await play(pim);
+  suggesting.look();
+  await asked;
+  expect(playing.draft).toBe("");
+  expect(suggesting.canUndo).toBe(false);
+  expect(suggesting.problem).toBeUndefined();
 });
 
 test("a long one ends with a whole sentence, and is not waited for", async () => {

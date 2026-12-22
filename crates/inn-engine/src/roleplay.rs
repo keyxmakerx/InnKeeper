@@ -436,6 +436,15 @@ impl Roleplay {
         self.stamps != Stamps::Off && in_the_scene
     }
 
+    /// Where and when the story is, as far as `audience` has read it.
+    pub(crate) fn stamp_for(&self, audience: Audience) -> Option<&Stamp> {
+        self.messages_for(audience)
+            .rev()
+            .filter(|(_, line)| line.aside().is_none())
+            .filter_map(|(_, line)| line.stamp.as_ref())
+            .find(|stamp| is_valid(stamp))
+    }
+
     /// Those on stage who wait for a person: the user's personas whom nobody plays
     /// now, and everyone whom another person plays.
     pub(crate) fn standing_by(&self) -> impl Iterator<Item = &Member> {

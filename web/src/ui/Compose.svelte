@@ -70,7 +70,7 @@
   let box: HTMLTextAreaElement;
 
   // The button that was pressed goes away. On a phone this would bring up the keyboard.
-  function back() {
+  export function back() {
     if (typing.current) box.focus();
   }
 

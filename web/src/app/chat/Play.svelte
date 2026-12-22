@@ -87,6 +87,7 @@
   let aside = $state(false);
   /** Who else reads what is said out of character, once the user has picked. */
   let picked = $state<string>();
+  let compose = $state<Compose>();
   /** What the button for a suggested message says and does. */
   let suggest = $state.raw<{ label: string; onclick: () => void }>();
   /** The moment on stage, while it is not the newest. */
@@ -480,8 +481,9 @@
       onanswer={() => void story.trySave([], (now) => playAs(now, asked.id))}
     />
   {/if}
-  <Suggest {playing} {models} {aside} bind:offer={suggest} />
+  <Suggest {playing} {models} {aside} bind:offer={suggest} onback={() => compose?.back()} />
   <Compose
+    bind:this={compose}
     bind:text={playing.draft}
     bind:aside
     bind:reader={() => picked ?? usual, (to) => (picked = to)}

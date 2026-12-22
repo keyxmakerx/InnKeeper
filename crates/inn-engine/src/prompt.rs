@@ -1057,12 +1057,7 @@ impl Build<'_> {
         } else {
             self.voice
         };
-        self.scene
-            .messages_for(audience)
-            .rev()
-            .filter(|(_, line)| line.aside().is_none())
-            .filter_map(|(_, line)| line.stamp.as_ref())
-            .find(|stamp| stamp::is_valid(stamp))
+        self.scene.stamp_for(audience)
     }
 
     /// The same whatever the stamp says, so that it does not move the cut in the
