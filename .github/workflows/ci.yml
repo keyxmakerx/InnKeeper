@@ -27,17 +27,21 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.changes.outputs.code }}
+      director: ${{ steps.changes.outputs.director }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 2 }
       - id: changes
         run: |
           code=true
+          files=$(git diff --name-only HEAD^1 HEAD)
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            files=$(git diff --name-only HEAD^1 HEAD)
             if ! grep -qvE '^(docs/.*|[^/]*\.md)$' <<< "$files"; then code=false; fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          if grep -qxE 'compose\.yaml|scripts/smoke-director\.py' <<< "$files"; then
+            echo "director=true" >> "$GITHUB_OUTPUT"
+          fi
 
   rust:
     name: Rust
@@ -139,3 +143,15 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - run: scripts/smoke-image.sh innkeeper:ci
+
+  # Downloads about 1.5 GB, so it runs only when its own files change.
+  director:
+    name: Scene director
+    needs: scope
+    if: ${{ needs.scope.outputs.director == 'true' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: scripts/smoke-director.py

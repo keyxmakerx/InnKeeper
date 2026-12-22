@@ -1,3 +1,45 @@
+# The scene director: an optional small AI that only chooses, for example who
+# speaks next. It cannot write text. To switch it on, put one of these lines into
+# a file named .env beside this one and run "docker compose up -d" again:
+#   COMPOSE_PROFILES=scene-director          uses the processor
+#   COMPOSE_PROFILES=scene-director-vulkan   uses the graphics chip, with Vulkan
+# The first start downloads the model, about 1 GB. InnKeeper then finds it at
+# http://scene-director:8080. Nothing else can reach it.
+x-scene-director: &scene-director
+  # llama.cpp, under the MIT licence. scripts/smoke-director.py tests a new version.
+  image: &llama ghcr.io/ggml-org/llama.cpp:server-vulkan-b13559@sha256:53f16bfc104bf75dbb5744b585b934e52a5cd084662b175a6d616f692a42c245
+  restart: unless-stopped
+  depends_on:
+    scene-director-model: { condition: service_completed_successfully }
+  networks:
+    director: { aliases: [scene-director] }
+  volumes: ["director-model:/model:ro"]
+  # Four requests at a time, each of up to 2048 tokens. Nothing of one request is
+  # used for another, and nothing shows or logs what is asked.
+  command: >-
+    --model /model/d1-2B-Q4_0.gguf --threads ${INNKEEPER_DIRECTOR_CPUS:-4}
+    --parallel 4 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048
+    --no-cache-prompt --cache-ram 0 --no-cache-idle-slots --ctx-checkpoints 0
+    --no-slots --no-ui --offline --log-verbosity 1
+  healthcheck:
+    test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8080/health"]
+    interval: 30s
+    timeout: 5s
+    start_period: 60s
+    start_interval: 2s
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  cpus: ${INNKEEPER_DIRECTOR_CPUS:-4}
+  # The same twice means no swap. What it has read stays in its memory for a
+  # while, and neither swap nor a memory dump may write that to a disk.
+  mem_limit: 3g
+  memswap_limit: 3g
+  ulimits:
+    core: 0
+
 services:
   innkeeper:
     build: .
@@ -25,6 +67,7 @@ services:
       - secret:/secret
     # Lets the server reach an AI service on this same machine.
     extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [default, director]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -32,6 +75,72 @@ services:
     ulimits:
       core: 0
 
+  scene-director:
+    <<: *scene-director
+    profiles: [scene-director]
+    environment:
+      LLAMA_ARG_DEVICE: none
+
+  scene-director-vulkan:
+    <<: *scene-director
+    profiles: [scene-director-vulkan]
+    environment:
+      LLAMA_ARG_DEVICE: Vulkan0
+      LLAMA_ARG_N_GPU_LAYERS: "99"
+      MESA_SHADER_CACHE_DISABLE: "true"
+    devices: ["/dev/dri:/dev/dri"]
+    # The number that "stat -c %g /dev/dri/renderD128" prints on this machine.
+    group_add: ["${INNKEEPER_RENDER_GROUP:-INNKEEPER_RENDER_GROUP-is-not-set}"]
+
+  # Downloads the model once, checks it and ends. If this machine has no internet
+  # access, download the file elsewhere and hand it over:
+  #   docker compose run --rm -T scene-director-model - < d1-2B-Q4_0.gguf
+  scene-director-model:
+    image: *llama
+    profiles: [scene-director, scene-director-vulkan]
+    networks: [download]
+    volumes: ["director-model:/model"]
+    entrypoint:
+      - sh
+      - -euc
+      - |
+        # By Liquid AI, under the LFM Open License 1.0. That is not open source:
+        # companies with a yearly revenue of 10 million dollars or more may not
+        # use it commercially. https://huggingface.co/LiquidAI/d1-2B-GGUF
+        url=https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/929bede74eacc1f46df9785207e979717818c639/d1-2B-Q4_0.gguf
+        sum=c28038f83f9585e271035e5e6757a33d14612cefc93a2df4767e61e87090495a
+        good() { echo "$$sum  $$1" | sha256sum --check --status >/dev/null 2>&1; }
+        cd /model
+        if good d1-2B-Q4_0.gguf; then echo "The model is here."; exit; fi
+        if [ "$${1:-}" = - ]; then
+          cat > unchecked
+        else
+          echo "Downloading the model, about 1 GB."
+          curl -fsSL --proto =https --retry 5 -o unchecked "$$url"
+        fi
+        if ! good unchecked; then
+          echo "What arrived is not the expected file. It is not used. Try again." >&2
+          exit 1
+        fi
+        chmod 644 unchecked
+        mv unchecked d1-2B-Q4_0.gguf
+        echo "The model is ready."
+      - sh
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
+
+networks:
+  # No way out to the internet, and no address on this machine.
+  director:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  download:
+
 volumes:
   data:
   secret:
+  director-model:
