@@ -242,7 +242,7 @@ impl View<'_> {
     fn retold(&self, viewer: Viewer) -> HashMap<usize, Vec<&str>> {
         let mut retold: HashMap<usize, Vec<&str>> = HashMap::new();
         for version in self.memories.iter().flat_map(|memory| &memory.versions) {
-            let wording = version.wording;
+            let wording = &version.wording;
             let knows = match viewer {
                 Viewer::Narrator => true,
                 Viewer::Character(who) => wording.known_by.include(who),

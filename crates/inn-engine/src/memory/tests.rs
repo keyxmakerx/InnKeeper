@@ -2369,3 +2369,134 @@ fn one_thing_told_twice_is_one_memory_for_those_who_know_both() {
         "{user:?}"
     );
 }
+
+#[test]
+fn taking_somebody_off_a_memory_holds_for_every_wording() {
+    let mut chat = talk("a", 40);
+    let mut book = Book::default();
+    let lamp = |text: &str, message: usize| {
+        let mut lamp = fact("Lantern", text);
+        lamp["messages"] = json!([message]);
+        answer(vec![lamp])
+    };
+    read(&mut book, "r1", &chat[..10], 0, &lamp("MARKER lamp.", 3));
+    read(&mut book, "r2", &chat[..20], 10, &lamp("MARKER broken.", 4));
+    let hears = |book: &Book, chat: &[Message], who: &str| {
+        told(book, chat, who).concat().contains("MARKER")
+    };
+    let all = |book: &Book, chat: &[Message]| {
+        ["teo", "mara", "narrator"].map(|who| hears(book, chat, who))
+    };
+    assert_eq!(all(&book, &chat[..20]), [true; 3]);
+
+    let touched = book.set_knows("r1-2", Some("r2"), "teo", false);
+    assert_eq!(touched.saved, ["r1-2"]);
+    assert_eq!(all(&book, &chat[..20]), [false, true, true]);
+    // Nor any later one. It is not locked, so the AI can still change it.
+    read(&mut book, "r3", &chat[..30], 20, &lamp("MARKER mended.", 4));
+    assert_eq!(all(&book, &chat[..30]), [false, true, true]);
+    let refs_now = refs(&chat[..30]);
+    let branch = Branch::new(&refs_now);
+    let shown = book.view(&branch).memories;
+    let lantern = shown.iter().find(|memory| memory.id == "r1-2").unwrap();
+    assert!(!lantern.locked && lantern.versions.len() == 3);
+
+    // While it is held back, taking off or adding somebody brings nothing back.
+    chat[2].at.hidden = true;
+    assert_eq!(all(&book, &chat[..20]), [false; 3]);
+    for (who, knows) in [("mara", false), ("teo", true), ("mara", true)] {
+        book.set_knows("r1-2", Some("r2"), who, knows);
+        assert_eq!(all(&book, &chat[..20]), [false; 3]);
+    }
+    chat[2].at.hidden = false;
+    assert_eq!(all(&book, &chat[..20]), [true; 3]);
+
+    // It is kept with the user's other wishes.
+    book.set_knows("r1-2", Some("r2"), "teo", false);
+    let record = serde_json::to_string(&book.record("r1-2").unwrap()).unwrap();
+    let mut other = book.clone();
+    other.take_out("r1-2");
+    other.put(serde_json::from_str(&record).unwrap());
+    assert!(!hears(&other, &chat[..20], "teo"));
+    // The user's own words are not told to them either.
+    let mut wording = shown_wording(&other, &chat[..20], "r1-2");
+    wording.text = "MARKER mine.".into();
+    wording.known_by = Knowers::Only(vec!["teo".into(), "mara".into()]);
+    other.edit("r1-2", Some("r2"), wording);
+    assert_eq!(all(&other, &chat[..20]), [false, true, true]);
+    assert_eq!(
+        book.set_knows("unknown", None, "teo", false),
+        Touched::default()
+    );
+}
+
+fn shown_wording(book: &Book, chat: &[Message], memory: &str) -> Wording {
+    let refs = refs(chat);
+    let branch = Branch::new(&refs);
+    let view = book.view(&branch);
+    let memory = view
+        .memories
+        .iter()
+        .find(|known| known.id == memory)
+        .unwrap();
+    memory.current().unwrap().wording.clone().into_owned()
+}
+
+#[test]
+fn telling_somebody_gives_them_only_that_wording() {
+    let mut chat = talk("a", 20);
+    for message in &mut chat {
+        message.present.retain(|id| id != "teo");
+    }
+    let mut book = Book::default();
+    let key = |text: &str| answer(vec![fact("Key", text)]);
+    read(&mut book, "r1", &chat[..10], 0, &key("It is lost."));
+    book.set_knows("r1-2", Some("r1"), "teo", true);
+    read(&mut book, "r2", &chat, 10, &key("Mara has it."));
+    let teo = told(&book, &chat, "teo").concat();
+    assert!(teo.contains("It is lost.") && !teo.contains("Mara has it."));
+    book.set_knows("r1-2", Some("r2"), "teo", true);
+    assert!(told(&book, &chat, "teo").concat().contains("Mara has it."));
+}
+
+#[test]
+fn a_condensed_summary_is_made_again_when_somebody_is_taken_off_a_part() {
+    // It condensed the whole story once.
+    let (mut book, chat) = half_heard();
+    let hears = |book: &Book| told(book, &chat, "teo").concat().contains("From whole.");
+    assert!(hears(&book));
+    let touched = book.set_knows("r00-1", Some("r00"), "teo", false);
+    assert!(touched.deleted.contains(&"whole".to_owned()));
+    assert!(!hears(&book));
+    assert!(!told(&book, &chat, "teo").concat().contains("Scene 0."));
+}
+
+#[test]
+fn who_knows_what_the_user_wrote_can_change() {
+    let chat = talk("a", 4);
+    let mut book = Book::default();
+    let wording = |known_by| Wording {
+        title: "Tea".into(),
+        text: "MARKER tea.".into(),
+        about: Vec::new(),
+        pieces: Vec::new(),
+        keywords: Vec::new(),
+        known_by,
+    };
+    book.write(
+        "own".into(),
+        Kind::Item,
+        wording(Knowers::Only(vec!["mara".into()])),
+    );
+    book.write("all".into(), Kind::Item, wording(Knowers::Everyone));
+    let knows = |book: &Book, memory: &str, who: &str| {
+        shown_wording(book, &chat, memory).known_by.include(who)
+    };
+    for on in [true, false, true] {
+        book.set_knows("own", None, "teo", on);
+        assert_eq!(knows(&book, "own", "teo"), on);
+        assert!(knows(&book, "own", "mara"));
+    }
+    book.set_knows("all", None, "teo", false);
+    assert!(!knows(&book, "all", "teo"));
+}

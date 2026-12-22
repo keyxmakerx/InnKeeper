@@ -227,7 +227,7 @@ fn is_named(piece: &PieceRef, text: &Haystack) -> bool {
 }
 
 fn fact_score(version: &Version, stage: &[String], named: &[&str], recent: &Haystack) -> u32 {
-    let wording = version.wording;
+    let wording = &version.wording;
     let present = wording.pieces.iter().filter(|id| stage.contains(id));
     let mentioned = wording.pieces.iter().any(|id| named.contains(&id.as_str()));
     let subject = recent.has(&wording.title) || (wording.about.iter()).any(|name| recent.has(name));
@@ -259,7 +259,7 @@ pub(super) fn told_text(memory: &Remembered, knows: impl Fn(&Version) -> bool) -
 }
 
 fn line(memory: &Remembered, version: &Version, viewer: Viewer, pieces: &[PieceRef]) -> String {
-    let wording = version.wording;
+    let wording = &version.wording;
     let text = told_text(memory, |version| match viewer {
         Viewer::Character(who) => version.wording.known_by.include(who),
         Viewer::Narrator => true,

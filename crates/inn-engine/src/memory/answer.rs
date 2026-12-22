@@ -1,6 +1,7 @@
 //! Reads the AI's answer into the book. An answer is untrusted: it can be cut
 //! short, misshapen, or steered by something in the story.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
@@ -234,7 +235,7 @@ impl Book {
                         change.memory == *part
                             && !change.undone
                             && condense.built_on.contains(&run.id)
-                            && fingerprint(self.wording(&run.id, change)) == *seen
+                            && fingerprint(&self.wording(&run.id, change)) == *seen
                     })
             });
         same.then_some(()).ok_or(AnswerError::Outdated)
@@ -254,11 +255,11 @@ impl Book {
 
     /// The newest wording of each fact on the branch the request was about, which
     /// may not be the one on screen any more.
-    fn known(&self, pending: &Pending) -> HashMap<&str, (Kind, &Wording)> {
+    fn known(&self, pending: &Pending) -> HashMap<&str, (Kind, Cow<'_, Wording>)> {
         let mut known = HashMap::new();
         for note in &self.notes {
             if let Some((kind, wording)) = &note.written {
-                known.insert(note.memory.as_str(), (*kind, wording));
+                known.insert(note.memory.as_str(), (*kind, note.known(wording)));
             }
         }
         let runs: HashMap<&str, &Run> = self.runs.iter().map(|r| (r.id.as_str(), r)).collect();
@@ -421,7 +422,7 @@ impl Pending {
     /// because who somebody really is can be the secret.
     fn common_ground(
         &self,
-        known: &HashMap<&str, (Kind, &Wording)>,
+        known: &HashMap<&str, (Kind, Cow<'_, Wording>)>,
         pieces: &[PieceRef],
     ) -> BTreeSet<String> {
         let names = pieces.iter().map(|piece| piece.name.as_str());
@@ -487,7 +488,7 @@ struct Reader<'a> {
     pieces: &'a [PieceRef],
     /// See [`Pending::common_ground`].
     common: BTreeSet<String>,
-    known: HashMap<&'a str, (Kind, &'a Wording)>,
+    known: HashMap<&'a str, (Kind, Cow<'a, Wording>)>,
     /// Those the AI did not see, by title.
     unseen: HashMap<String, &'a str>,
     run: &'a mut Run,
@@ -526,7 +527,8 @@ impl Reader<'_> {
             && by_title.is_some_and(|id| !self.is_same_thing(id, &about, &text));
         let apart = seen.is_none() || twins;
         let target = seen.or_else(|| unseen().map(str::to_owned));
-        let before = target.as_deref().and_then(|id| self.known.get(id)).copied();
+        let before = target.as_deref().and_then(|id| self.known.get(id));
+        let before = before.map(|(kind, wording)| (*kind, &**wording));
         let apart = apart && before.is_some();
 
         let cited = self.pending.cited(item.get("messages"));

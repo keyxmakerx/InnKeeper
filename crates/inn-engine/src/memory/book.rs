@@ -1,5 +1,6 @@
 //! What is stored: runs of automatic memory, and the user's own notes on them.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use inn_protocol::Stamp;
@@ -159,6 +160,17 @@ pub struct Note {
     /// A memory the user wrote. It belongs to every branch.
     pub written: Option<(Kind, Wording)>,
     pub edits: Vec<Edit>,
+    /// Ids of those who are never told it, in any wording that there is or will be.
+    /// Unlike an edit, it does not make the memory outlive its messages.
+    pub forgotten: Vec<String>,
+    /// Those whom the user told one wording.
+    pub told: Vec<Told>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    pub run: String,
+    pub who: String,
 }
 
 impl Run {
@@ -184,6 +196,32 @@ impl Note {
     /// reading of the messages behind `run`.
     pub(super) fn keeps(&self, run: &str) -> bool {
         self.pinned || self.locked || self.edits.iter().any(|edit| edit.run == run)
+    }
+
+    /// What the user makes of a wording from `run`.
+    pub(super) fn wording<'a>(&'a self, run: &str, wording: &'a Wording) -> Cow<'a, Wording> {
+        let edit = self.edits.iter().find(|edit| edit.run == run);
+        let mut wording = self.known(edit.map_or(wording, |edit| &edit.wording));
+        for told in self.told.iter().filter(|told| told.run == run) {
+            if !wording.known_by.include(&told.who) {
+                wording.to_mut().known_by.add(&told.who);
+            }
+        }
+        wording
+    }
+
+    /// The same for one the user wrote.
+    pub(super) fn known<'a>(&self, wording: &'a Wording) -> Cow<'a, Wording> {
+        let mut wording = Cow::Borrowed(wording);
+        if self.forgotten.iter().any(|id| wording.known_by.include(id)) {
+            let known_by = &mut wording.to_mut().known_by;
+            match known_by {
+                Knowers::Only(ids) => ids.retain(|id| !self.forgotten.contains(id)),
+                // Who the others are is not known here, so nobody is told.
+                Knowers::Everyone => *known_by = Knowers::Only(Vec::new()),
+            }
+        }
+        wording
     }
 }
 
@@ -251,7 +289,9 @@ impl Fact {
     }
 }
 
-private_debug!(Fact, Knowers, Wording, Change, Run, Note, Edit, Record);
+private_debug!(
+    Fact, Knowers, Wording, Change, Run, Note, Edit, Told, Record
+);
 
 /// Record ids the app has to store again or delete.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
@@ -549,11 +589,56 @@ impl Book {
         }
     }
 
-    /// The wording that counts for a change: the user's, if they edited it.
-    pub(super) fn wording<'a>(&'a self, run: &str, change: &'a Change) -> &'a Wording {
+    /// The wording that counts for a change: the user's, if they edited it, and
+    /// known to those the user says.
+    pub(super) fn wording<'a>(&'a self, run: &str, change: &'a Change) -> Cow<'a, Wording> {
         self.note(&change.memory)
-            .and_then(|note| note.edits.iter().find(|edit| edit.run == run))
-            .map_or(&change.wording, |edit| &edit.wording)
+            .map_or(Cow::Borrowed(&change.wording), |note| {
+                note.wording(run, &change.wording)
+            })
+    }
+
+    /// The user says who knows a memory. No holds for every wording of it, and
+    /// yes for the one from `run`. Neither locks it, nor lets it outlive its
+    /// messages as [`edit`](Self::edit) does.
+    ///
+    /// Someone who was there can still be shown the message itself, by
+    /// [`View::recall`](super::View::recall).
+    pub fn set_knows(
+        &mut self,
+        memory: &str,
+        run: Option<&str>,
+        who: &str,
+        knows: bool,
+    ) -> Touched {
+        if !self.exists(memory) {
+            return Touched::default();
+        }
+        // Who knows a condensed summary follows from its parts.
+        let mut touched = self.drop_made_from(memory, true);
+        if knows && let Some(run) = run {
+            touched
+                .saved
+                .extend(self.tell(memory, run, who, true).saved);
+        }
+        let noted = self.change_note(memory, |note| {
+            note.forgotten.retain(|id| id != who);
+            note.told
+                .retain(|told| told.who != who || knows && run.is_some_and(|run| told.run != run));
+            match (knows, run, &mut note.written) {
+                (false, ..) => note.forgotten.push(who.to_owned()),
+                (true, Some(run), _) => note.told.push(Told {
+                    run: run.to_owned(),
+                    who: who.to_owned(),
+                }),
+                (true, None, Some((_, wording))) => wording.known_by.add(who),
+                (true, None, None) => {}
+            }
+        });
+        touched.saved.extend(noted.saved);
+        touched.saved.sort_unstable();
+        touched.saved.dedup();
+        touched
     }
 
     fn change_run(&mut self, run: &str, change: impl FnOnce(&mut Run)) -> Touched {
@@ -579,6 +664,9 @@ impl Book {
             return Touched::default();
         };
         if knows {
+            for note in self.notes.iter_mut().filter(|note| note.memory == memory) {
+                note.forgotten.retain(|id| id != who);
+            }
             let mut notes = self.notes.iter_mut().filter(|note| note.memory == memory);
             let mut edits = notes.by_ref().flat_map(|note| &mut note.edits);
             if let Some(edit) = edits.find(|edit| edit.run == run) {

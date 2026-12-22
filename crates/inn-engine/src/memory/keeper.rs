@@ -126,6 +126,15 @@ pub enum Action {
         who: String,
         knows: bool,
     },
+    /// Says who knows a memory. No holds for every wording that there is or will be,
+    /// and yes for the one from `run`. This does not lock the memory.
+    SetKnows {
+        memory: String,
+        /// Null for one the user wrote.
+        run: Option<String>,
+        who: String,
+        knows: bool,
+    },
     /// What an event led to, at the place on the branch of the message where it
     /// ended. `memory` is the one it changes if it happened before.
     Event {
@@ -472,6 +481,12 @@ impl Keeper {
                 who,
                 knows,
             } => book.tell(&memory, &run, &who, knows),
+            Action::SetKnows {
+                memory,
+                run,
+                who,
+                knows,
+            } => book.set_knows(&memory, run.as_deref(), &who, knows),
             Action::Event {
                 at,
                 event,
@@ -493,7 +508,7 @@ fn show(version: &Version) -> ShownVersion {
     ShownVersion {
         run: version.run.map(str::to_owned),
         kind: version.kind,
-        wording: version.wording.clone(),
+        wording: version.wording.clone().into_owned(),
         messages: version.sources().map(str::to_owned).collect(),
         stamps: version.stamps.to_vec(),
         claimed: version.claimed().map(str::to_owned).collect(),

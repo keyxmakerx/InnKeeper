@@ -431,7 +431,7 @@ impl View<'_> {
             (version.kind != Kind::Summary && is_open).then_some(version)
         });
         for (_, memory, version) in facts.into_iter().take(MOST_LISTED) {
-            let wording = version.wording;
+            let wording = &version.wording;
             let mut line = format!(
                 "m{} [{}{}] {}{}",
                 listed.len() + 1,
@@ -526,7 +526,7 @@ impl View<'_> {
             condense.level = condense.level.max(version.level.saturating_add(1));
             condense.stamps.extend_from_slice(version.stamps);
             condense.parts.push((*id).to_owned());
-            condense.fingerprints.push(fingerprint(version.wording));
+            condense.fingerprints.push(fingerprint(&version.wording));
             let run = version.run?.to_owned();
             if !condense.built_on.contains(&run) {
                 condense.built_on.push(run);

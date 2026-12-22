@@ -6,4 +6,8 @@ import type { Wording } from "./Wording";
 /**
  * Something the user does to a memory.
  */
-export type MemoryAction = { "type": "write", kind: MemoryKind, wording: Wording, } | { "type": "edit", memory: string, run: string | null, wording: Wording, } | { "type": "drop_edit", memory: string, run: string, } | { "type": "pin", memory: string, pinned: boolean, } | { "type": "lock", memory: string, locked: boolean, } | { "type": "delete", memory: string, } | { "type": "undo", memory: string, run: string, undone: boolean, } | { "type": "undo_run", run: string, undone: boolean, } | { "type": "read_again", run: string, } | { "type": "accept_held", memory: string, run: string, } | { "type": "dismiss_held", memory: string, run: string, } | { "type": "tell", memory: string, run: string, who: string, knows: boolean, } | { "type": "event", at: number, event: string, outcome: Outcome<string>, memory?: string | null, };
+export type MemoryAction = { "type": "write", kind: MemoryKind, wording: Wording, } | { "type": "edit", memory: string, run: string | null, wording: Wording, } | { "type": "drop_edit", memory: string, run: string, } | { "type": "pin", memory: string, pinned: boolean, } | { "type": "lock", memory: string, locked: boolean, } | { "type": "delete", memory: string, } | { "type": "undo", memory: string, run: string, undone: boolean, } | { "type": "undo_run", run: string, undone: boolean, } | { "type": "read_again", run: string, } | { "type": "accept_held", memory: string, run: string, } | { "type": "dismiss_held", memory: string, run: string, } | { "type": "tell", memory: string, run: string, who: string, knows: boolean, } | { "type": "set_knows", memory: string, 
+/**
+ * Null for one the user wrote.
+ */
+run: string | null, who: string, knows: boolean, } | { "type": "event", at: number, event: string, outcome: Outcome<string>, memory?: string | null, };

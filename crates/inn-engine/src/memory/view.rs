@@ -1,5 +1,6 @@
 //! What is remembered on one branch, and what still has to be read.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
@@ -89,7 +90,8 @@ pub struct Cue<'a> {
 pub struct Version<'a> {
     pub kind: Kind,
     /// The user's wording if they edited this version.
-    pub wording: &'a Wording,
+    /// Known to those the user says.
+    pub wording: Cow<'a, Wording>,
     /// `None` for a memory the user wrote.
     pub run: Option<&'a str>,
     pub edited: bool,
@@ -109,6 +111,7 @@ pub struct Version<'a> {
     /// When and where it begins, and where it ends if that differs.
     pub stamps: &'a [Stamp],
     claimed: &'a [String],
+    forgotten: &'a [String],
     pub(super) messages: &'a [MessageRef],
     pub(super) sources: &'a [usize],
     pub(super) level: u8,
@@ -147,7 +150,10 @@ impl<'a> Version<'a> {
     /// one may belong to a place or a thing. Offer only characters.
     pub fn claimed(&self) -> impl Iterator<Item = &'a str> {
         let known_by = &self.wording.known_by;
-        let claimed = self.claimed.iter().map(String::as_str);
+        // The user has said no already.
+        let open = self.claimed.iter();
+        let open = open.filter(|who| !self.forgotten.contains(who));
+        let claimed = open.map(String::as_str);
         claimed.filter(|who| !known_by.include(who))
     }
 }
@@ -253,7 +259,7 @@ impl Book {
                 locked: note.locked,
                 versions: vec![Version {
                     kind: *kind,
-                    wording,
+                    wording: note.known(wording),
                     run: None,
                     messages: &[],
                     sources: &[],
@@ -266,6 +272,7 @@ impl Book {
                     whole: true,
                     stamps: &[],
                     claimed: &[],
+                    forgotten: &[],
                     level: 0,
                     start: 0,
                     end: 0,
@@ -301,7 +308,9 @@ impl Book {
                 });
                 memories[index].versions.push(Version {
                     kind: change.kind,
-                    wording: edit.map_or(&change.wording, |edit| &edit.wording),
+                    wording: note.map_or(Cow::Borrowed(&change.wording), |note| {
+                        note.wording(&run.id, &change.wording)
+                    }),
                     run: Some(&run.id),
                     messages: &run.messages,
                     sources: &change.sources,
@@ -314,6 +323,7 @@ impl Book {
                     whole: *state == State::Whole,
                     stamps: &change.stamps,
                     claimed: &change.claimed,
+                    forgotten: note.map_or(&[], |note| &note.forgotten),
                     level: run.level,
                     start: start + change.sources.first().copied().unwrap_or(0),
                     end: *end,
