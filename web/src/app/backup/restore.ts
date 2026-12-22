@@ -245,13 +245,32 @@ function addressDiffers(content: unknown, now: unknown): boolean {
   return a!.base_url !== b!.base_url || a!.kind !== b!.kind;
 }
 
+/**
+ * Who may read a story is part of it. The story can have grown since the file was
+ * saved, and somebody may have been taken off it. So only those come back that it
+ * allows now as well, and InnKeeper asks about any other once.
+ */
+function withReaders(content: unknown, here?: { content: unknown }) {
+  const { readers } = (here?.content ?? {}) as { readers?: unknown };
+  const allowed = new Set((Array.isArray(readers) ? readers : []).map((one) => JSON.stringify(one)));
+  const story = content as { readers?: unknown };
+  const both = (Array.isArray(story.readers) ? story.readers : []).filter((one) =>
+    allowed.has(JSON.stringify(one)),
+  );
+  const isSame = JSON.stringify({ ...story, readers }) === JSON.stringify(here?.content);
+  return isSame ? ("same" as const) : { content: { ...story, readers: both } };
+}
+
 /** Nothing is replaced and nothing deleted comes back, and services stay what they are. */
 const LOOK = {
   over: false,
   deleted: false,
-  mustStay: ({ collection, content }: { collection: Collection; content: unknown }, now: unknown) =>
-    collection === "provider" && addressDiffers(content, now),
-};
+  fit({ collection, content }: { collection: Collection; content: unknown }, here?: { content: unknown }) {
+    if (collection === "provider" && here && addressDiffers(content, here.content)) return "kept";
+    const hasReaders = typeof content === "object" && content !== null && "readers" in content;
+    return collection === "chat" && hasReaders ? withReaders(content, here) : { content };
+  },
+} as const;
 
 /** Names of devices and passkeys, and the keys of the file's vault. They mean
  * something only where they were made. */

@@ -408,3 +408,25 @@ test("one bad record does not stop the good ones", async () => {
   expect(await copy.bringBack(phone.data, HERE, nobody, signal)).toMatchObject({ saved: 1, unfit: 2 });
   expect(content(await phone.data.get(good))).toBe("good");
 });
+
+test("a service that was taken off a story does not read it again", async () => {
+  const [kitchen, away] = [{ own: "kitchen" }, { global: "far away" }];
+  const story = async (name: string, readers: unknown[], id?: string) =>
+    phone.data.save({ ...(id && { id }), collection: "chat", content: { name, readers, page: 1 } });
+  const now = await story("The ferry", [kitchen, away]);
+  const same = await story("The mill", [kitchen, away]);
+  const gone = await story("The inn", [kitchen]);
+  const { file } = await saveCopy(phone, person);
+  await story("The ferry at night", [{ own: "new" }, kitchen], now);
+  await story("The mill", [], same);
+  await phone.data.remove(gone);
+
+  const copy = await open(file, person.recovery, person);
+  expect(await copy.look(phone.data)).toMatchObject({ differ: 1 });
+  const done = await copy.bringBack(phone.data, { ...HERE, over: true }, nobody, signal);
+  expect(done).toMatchObject({ saved: 1, replaced: 1, same: 1 });
+  const back = async (id: string) => content(await phone.data.get(id));
+  expect(await back(now)).toEqual({ name: "The ferry", readers: [kitchen], page: 1 });
+  expect(await back(same)).toEqual({ name: "The mill", readers: [], page: 1 });
+  expect(await back(gone)).toEqual({ name: "The inn", readers: [], page: 1 });
+});

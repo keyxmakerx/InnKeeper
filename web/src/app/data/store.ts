@@ -104,6 +104,8 @@ export interface PutBack {
   unfit: string[];
 }
 
+type Saved = "saved" | "replaced";
+
 export interface PutBackChoice {
   /** Where something else is here now, the copy counts. */
   over: boolean;
@@ -111,8 +113,10 @@ export interface PutBackChoice {
   deleted: boolean;
   /** What came back whole a moment ago, so that everything below it does too. */
   revived: ReadonlySet<string>;
-  /** Whether what is here stays in any case. Its content is undefined if it is damaged. */
-  mustStay: (record: Draft, now: unknown) => boolean;
+  /** What of it may be saved, beside what is here. That is missing if it is gone,
+   * and its content is undefined if it is damaged. "kept" or "same": what is here
+   * stays in any case. */
+  fit: (record: Draft, here?: { content: unknown }) => { content: unknown } | "kept" | "same";
   /** Only say where they would go, as if what is in `revived` were here. */
   dry?: boolean;
 }
@@ -586,9 +590,10 @@ export class Data {
       const found = await this.local.findAll(records.flatMap(({ id, parent }) => [id, parent ?? ""]));
       const drafts: ForPutBack[] = [];
       for (const record of records) {
-        const where = await this.placeInCopy(record, found, choice);
+        const place = await this.placeInCopy(record, found, choice);
+        const where = typeof place === "string" ? place : place.where;
         done[where].push(record.id);
-        if (where === "saved" || where === "replaced") drafts.push(record);
+        if (typeof place === "object") drafts.push({ ...record, content: place.content });
       }
       if (choice.dry || drafts.length === 0) return [];
       return this.write(drafts, drafts.map(({ id }) => id));
@@ -600,8 +605,8 @@ export class Data {
   private async placeInCopy(
     record: ForPutBack,
     found: Map<string, Found>,
-    { over, deleted, revived, mustStay, dry }: PutBackChoice,
-  ): Promise<keyof PutBack> {
+    { over, deleted, revived, fit, dry }: PutBackChoice,
+  ): Promise<Exclude<keyof PutBack, Saved> | { where: Saved; content: unknown }> {
     const { id, collection, parent, content } = record;
     const comes = parent !== null && revived.has(parent);
     const above = parent === null ? undefined : found.get(parent);
@@ -611,14 +616,18 @@ export class Data {
     if (row && (row.collection !== collection || pending?.conflict)) return "kept";
     if (row?.blob === null && parent !== null && !comes && !deleted) return "deleted";
     if (!(await this.canSave(record))) return "unfit";
-    if (!row || row.blob === null) return "saved";
+    if (!row || row.blob === null) {
+      const fitted = fit(record);
+      return typeof fitted === "string" ? fitted : { where: "saved", ...fitted };
+    }
     const problem = await this.problemWith(row);
     if (problem === "other_vault") return "locked";
     if (problem === "unsupported") return "kept";
     const now = await this.contentOf(row);
     if (now !== undefined && JSON.stringify(now) === JSON.stringify(content)) return "same";
-    if (mustStay(record, now)) return "kept";
-    return now === undefined || over ? "replaced" : "kept";
+    const fitted = fit(record, { content: now });
+    if (typeof fitted === "string") return fitted;
+    return now === undefined || over ? { where: "replaced", ...fitted } : "kept";
   }
 
   /** Anyone can have written a file. One bad record must not stop the others. */

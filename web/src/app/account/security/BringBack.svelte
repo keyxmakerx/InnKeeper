@@ -216,8 +216,11 @@
           bind:value={over}
         />
       {/if}
+      {#if seen.counts.chat}
+        <p>Where a story comes back, InnKeeper asks you again before an AI service reads it.</p>
+      {/if}
       {#if over === "file"}
-        <p>What you wrote since you saved the file is replaced where the file has the same thing.</p>
+        <p>What you wrote and set since you saved the file is replaced where the file has the same thing.</p>
       {/if}
     {/if}
     <p role="status">{sending.busy ? progress : ""}</p>

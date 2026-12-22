@@ -179,8 +179,8 @@ kind, four for the length (big-endian) and the content:
 - "Old key" records are in it, because pictures from before a changed lock need them.
 - The file opens with the password and code of the day it was made. Changing them
   later does not change the file, and changing the lock does not either.
-- Whoever finds it learns what the server knows: how much there is, of which kind and
-  how large.
+- Whoever finds it learns what the server knows: how much there is, of which kind, how
+  large and how often changed, and which story a message, memory or picture belongs to.
 
 Bringing it back trusts nothing in the file but what its vault opens. Everything is
 sealed again with the vault in use, under the same ids, also where it was deleted
@@ -194,8 +194,9 @@ newer than the file. Open it first.
 
 What was deleted since from a story or lorebook that is still here stays deleted unless
 the person asks. An AI service that is here never gets another address or kind from a
-file, because roleplays allow it by its id. A record that cannot be saved is left out
-and counted.
+file, because roleplays allow it by its id. A story keeps only those services from the
+file that it allows here too, and one that is not here comes back without any, so
+InnKeeper asks again. A record that cannot be saved is left out and counted.
 
 Known limits: someone who has the key can make a file that opens and holds things of
 their own. An old file can be passed off as the newest one: the page shows its date.
