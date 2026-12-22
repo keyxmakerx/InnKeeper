@@ -240,6 +240,79 @@ test("two browsers change the same character, and neither version is lost", asyn
   await expect(there.getByRole("link", { name: "Choose", exact: true })).toHaveCount(0);
 });
 
+test("the main instructions can be changed, and go back to the usual", async ({ page }) => {
+  await join(page, someone(), "e2e-story-data");
+  await button(page, "Write a story").click();
+  const box = page.getByRole("textbox", { name: "Main instructions" });
+  const back = button(page, "Back to the usual");
+  await expect(box).toHaveValue(/You play {{char}} and nobody else/);
+  const usual = await box.inputValue();
+  await expect(back).toHaveCount(0);
+  await expectAccessible(page);
+
+  // Emptied, the box stays empty for as long as somebody writes there.
+  await box.fill("");
+  await expect(box).toHaveValue("");
+  await box.fill("Write short, dry replies as {{char}}.");
+  await expect(back).toBeVisible();
+  await saved(page);
+  await page.reload();
+  await expect(box).toHaveValue("Write short, dry replies as {{char}}.");
+  if (process.env.PICTURES) {
+    for (const [name, width, height] of [["pc", 1280, 800], ["phone", 411, 801]] as const) {
+      await page.setViewportSize({ width, height });
+      await box.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/main-${name}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+
+  await page.getByRole("radio", { name: "The narrator plays everyone" }).check();
+  await expect(page.getByText("Your own text was written for another kind of narrator.")).toBeVisible();
+  await back.click();
+  await expect(box).toHaveValue(/You are its narrator/);
+  await page.getByRole("radio", { name: "No narrator" }).check();
+  await expect(box).toHaveValue(usual);
+  // The same text written by hand counts as the usual one.
+  await box.fill(`${usual} More.`);
+  await expect(back).toBeVisible();
+  await box.fill(usual);
+  await expect(back).toHaveCount(0);
+});
+
+test("the page says how long a text should be, while one writes and once it is too long", async ({ page }) => {
+  await join(page, someone(), "e2e-story-data");
+  await button(page, "Write a story").click();
+  await row(page, "Marta Quill").click();
+  const text = page.getByRole("list", { name: "Sections" }).first().getByRole("textbox", { name: /, text$/ });
+  const advice = page.locator("[data-open]").getByText(/^About [\d,]+ words?\./);
+  await expect(advice).toHaveCount(0);
+  await text.first().fill("She walks the pass in any weather.");
+  await expect(advice).toHaveText(/^About \d+ words\. \d+ to \d+ work well\.$/);
+  // It stays where it is, so that nothing moves under a finger, until another is written in.
+  await nameField(page).focus();
+  await expect(advice).toHaveCount(1);
+  await text.nth(1).focus();
+  await expect(advice).toHaveCount(1);
+  await text.first().fill("She walks the pass in any weather. ".repeat(300));
+  await expect(advice.filter({ hasText: "an AI overlooks parts of it" })).toHaveCount(1);
+  await expect(page.getByText(/^All sections together: About/)).toBeVisible();
+  await expectAccessible(page);
+  await text.first().fill("She walks the pass in any weather. ".repeat(12));
+  // A way into the story is as long as one of a character.
+  const begins = page.getByRole("textbox", { name: "How it begins" });
+  await page.getByRole("region", { name: "Ways in" }).getByRole("button").first().click();
+  await begins.fill("Snow against the shutters.");
+  await expect(page.locator(".way").getByText(/40 to 250 work well\.$/)).toBeVisible();
+  if (process.env.PICTURES) {
+    for (const [name, width, height] of [["pc", 1280, 800], ["phone", 411, 801]] as const) {
+      await page.setViewportSize({ width, height });
+      await text.first().scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.PICTURES}/length-${name}.png` });
+    }
+  }
+});
+
 test("locking takes the story off the screen", async ({ page, context }) => {
   await write(page);
   const settings = await context.newPage();

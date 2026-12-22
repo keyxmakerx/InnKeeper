@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { newPiece } from "../../../engine";
+  import { newPiece, textLengths } from "../../../engine";
   import type { KindRef } from "../../../protocol/KindRef";
   import type { Piece } from "../../../protocol/Piece";
   import type { RoleplayMember } from "../../../protocol/RoleplayMember";
@@ -26,6 +26,8 @@
   import ModelField from "./ModelField.svelte";
   import type { Editing } from "../editing.svelte";
   import HowItShows from "../HowItShows.svelte";
+  import HowLong from "../HowLong.svelte";
+  import { adviceOn, isTooLong, lengthOf } from "../lengths";
   import Starting from "../Starting.svelte";
   import { asksFor, offersShows } from "../traits";
   import { StoryPage } from "./page.svelte";
@@ -101,6 +103,9 @@
 
   const showsOf = (section: string) => piece.sections.find((one) => one.id === section)?.shows ?? null;
 
+  const lengths = $derived(textLengths(piece));
+  const summary = $derived(lengthOf(lengths, "summary"));
+
   const edit = (where: string, part: Partial<Piece>, typing = false) =>
     page.editPiece(id, `${id}/${where}`, part, typing);
 
@@ -128,9 +133,12 @@
   onown={own ? () => onopen(inside!.ownCopy(id)) : undefined}
   onname={(name) => edit("name", { name }, true)}
   online={(summary) => edit("name", { summary }, true)}
-  linereaders={piece.spoiler
-    ? "Only the narrator may be told this line."
-    : "Everyone in the scene may be told this line."}
+  linereaders={[
+    piece.spoiler
+      ? "Only the narrator may be told this line."
+      : "Everyone in the scene may be told this line.",
+    ...(summary && isTooLong(summary) ? [adviceOn(summary)] : []),
+  ].join(" ")}
   ondone={() => onopen(undefined)}
 >
   {#snippet undo()}{@render back("name", piece.name)}{@render back("own", "the separate copy")}{/snippet}
@@ -180,8 +188,12 @@
           edit(at, { sections: piece.sections.map((one) => (one.id === at ? { ...one, shows } : one)) })}
       />
     {/snippet}
+    {#snippet below({ id: at })}<HowLong length={lengthOf(lengths, at)} />{/snippet}
     {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
   </SectionEditor>
+  {#if piece.sections.length > 1}
+    <HowLong length={lengthOf(lengths, "whole")} of="All sections together" />
+  {/if}
   {#if speaks && piece.voice}
     {const voice = $derived(piece.voice)}
     <div class="lines">
@@ -192,6 +204,7 @@
           () => voice.examples, (examples) => edit("examples", { voice: { ...voice, examples } }, true)
         }
       />
+      <HowLong length={lengthOf(lengths, "examples")} />
       {@render back("examples", "the lines")}
     </div>
   {/if}
