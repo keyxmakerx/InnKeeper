@@ -6,7 +6,7 @@ services:
       # The address people type to reach the app. Must be https, except localhost.
       INNKEEPER_ORIGIN: ${INNKEEPER_ORIGIN:-http://localhost:8080}
       # Where you open /admin, if not at the same address as the app. A name of
-      # its own keeps it furthest from the app.
+      # its own is safer: a flaw in the app then cannot reach your admin session.
       INNKEEPER_ADMIN_ORIGIN: ${INNKEEPER_ADMIN_ORIGIN:-${INNKEEPER_ORIGIN:-http://localhost:8081}}
     ports:
       # Reachable from this machine only. Point your reverse proxy here.

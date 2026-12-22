@@ -18,7 +18,7 @@ publish to the library, and something another user shared with them that they
 report (section 13).
 
 Private content is encrypted in the user's browser with a key the server never
-receives. This covers messages, characters, personas, lorebooks, prompts,
+receives. This covers messages, characters, personas, lorebooks, scenes, prompts,
 images, chat titles and the user's own API keys. The database holds encrypted
 records. An admin with full access to the machine and its backups gets
 ciphertext.
@@ -33,7 +33,7 @@ What this design does not hide, stated plainly so that nobody promises more:
 | A modified server | Whoever runs the server also serves the web page, and altered page code could capture a key | The owner accepted this for version one ("website first, app later", 2026-12-21). Reduced by a strict content security policy, no third-party scripts, signed images and published hashes. A packaged app closes it later, so all web files stay static and free of content, and the key code stays in its own module |
 | Weak passwords | Someone with a copy of the database can guess passwords for as long as they like | A slow password hash, a 14 character minimum with a strength check, and passkeys and recovery codes, which cannot be guessed |
 | Deletion and old copies | The server can delete or withhold records, or put back an older copy | It cannot alter or forge one unnoticed. Browsers keep their own encrypted copy and notice when the server has gone back in time |
-| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters and chats someone has, how many messages each chat holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures were asked of which global service each day. Never names or titles |
+| Counts, sizes and times | The server needs them to store and sync records | It sees how many characters, scenes, lorebooks, own kinds and chats someone has, how many messages each chat and how much lore each lorebook holds, how many pictures a record has, rough sizes, the day of the last change, which global model was used with how many tokens, and how many pictures were asked of which global service each day. Never names or titles |
 
 Consequence for users: if someone loses every way to unlock (password, passkeys
 and recovery code), nobody can restore their old messages. An emailed reset
@@ -352,7 +352,11 @@ and users can connect their own, which the browser calls directly.
   therefore exposes nothing.
 - The admin app is its own bundle with its own session cookie. For the strongest
   separation it can use its own hostname (`INNKEEPER_ADMIN_ORIGIN`), because
-  cookie paths alone are not a security boundary.
+  cookie paths alone are not a security boundary. At the app's own address, a
+  script flaw in the app could use an admin's open session. That is why a fresh
+  code is asked for before a global service or the mail server is added or gets
+  another address, and before an admin is added. With a new address, the
+  service's key has to be typed again.
 - Admin accounts are separate from user accounts and hold no roleplay content.
   Someone who runs the server and also plays has an ordinary user account that
   is as unreadable as everyone else's.
@@ -487,7 +491,8 @@ goes out of sight pauses too, and does not go on by itself when it is back. The
 same holds while something covers the story, such as a panel on a phone.
 
 **A slow service.** After 15 seconds without a word the screen says whose AI is
-still reading, with Stop and "Use another model". A service on the user's own
+still reading, with Stop and "Use another model". A service that was never
+allowed to read this roleplay is asked about first, here too. A service on the user's own
 computer may take 5 minutes for its first word and one minute between two, and
 then counts as failed. Beside a cast every character has a request of their own,
 because each knows other things, so a local model reads the story again at each
@@ -755,16 +760,19 @@ slower pace. The message box has a switch for it, and a message that begins with
   model of its own in the settings, which starts as the narrator's, or as the
   roleplay's where there is no narrator. The user can also ask for no reply.
 - It is sent the whole story and every section an AI may read, as the narrator
-  is, and all other out-of-character messages.
+  is, and all other out-of-character messages. Hidden messages are left out, as
+  for everyone. Its service is a reader like any other: if it was never allowed
+  to read this roleplay, the app asks once.
 - **Who else reads it.** With a narrator, by default only the narrator, so that
   what the user asks for has an effect and a plan for a twist stays from the
   characters. Without one, by default everyone who plays, because otherwise
   nothing would change. The user can choose everyone, one voice, or nobody else.
-  The message box shows who will read it. A reply follows the same default with
+  The message box shows who will read it. It always names this voice too, and
+  "everyone" stands out. A reply follows the same default with
   a narrator. Without one nobody else reads it, because it may hold a secret,
   until the user opens it to others.
 - Every request that carries messages is built by one function that applies
-  these readers: replies, memory, looking up old messages, "when it fits",
+  these readers: replies, this voice's own answers, memory, looking up old messages, "when it fits",
   "reached", the small director AI, descriptions of pictures and the assistant.
 - Models that may read it get it marked as the user speaking, not as story. A
   reply is marked as the AI's own. The user can keep a message as a standing
@@ -825,8 +833,11 @@ cast.
   read the chat and says yes, and again if it changes. When the host is away,
   the characters wait, or another member takes over.
 - **Secrets.** The host's browser holds the narrator's secrets and every
-  character's private sections, because it writes the prompts. The others'
-  browsers get only what their persona may read.
+  character's private sections, because it writes the prompts. All members hold
+  the same key, so what some of them may not read is never locked with it, or
+  only the server would keep it from them. The host keeps it in their own vault,
+  or locks it for the one person it is meant for. Messages are signed by who
+  wrote them, because every member could otherwise write in another's name.
 - An admin sees that a shared chat exists, who is in it, and its size and times.
 
 So that neither needs old chats to be converted, the stored roleplay has a list
@@ -928,10 +939,13 @@ background work, and the screen says which one.
   again. If the AI keeps refusing, or only its last try is usable in part, the
   rest is marked as not read, and memory goes on with what comes after. The
   screen shows such a part and offers to read it again, also with another model.
+  If that is a service that was never allowed to read this roleplay, the app
+  asks once, as always.
   The word search below still finds it.
 - **Old summaries are condensed** when they no longer fit. A character who does
   not know all the parts gets a condensed one of the parts they do know, once
-  they need it, so nobody loses the early story in a long chat.
+  they need it, so nobody loses the early story in a long chat. That request
+  holds only the parts they know.
 - **A message can be marked as worth remembering**, by the user with one press,
   or by the small director AI if it is on (section 11). It picks one of a few
   reasons, such as "a promise", "a secret came out" or "someone was hurt", or
@@ -968,14 +982,17 @@ background work, and the screen says which one.
   word for word. They bring back small details that no summary kept. They are
   found by comparing words, in the browser and without an AI. Half of the room is
   for what fits the newest message and half for what fits the user's last one,
-  because another character may have spoken since. A character is only shown
+  because another character may have spoken since. Both searches use only
+  messages that this character may read, or a whisper to somebody else would
+  choose what they are shown. A character is only shown
   messages they were present for, and nobody is shown hidden or out of character
   ones. A narrator is also told who heard each of them.
 - Deleting a memory does not make a character forget. The message it came from
   can still be found and shown to them word for word. The screen says so and
   offers to hide those messages.
 - Deleting one message leaves an empty, hidden one in its place, so that the
-  branch and the pinned memories of its round stay whole.
+  branch and the pinned memories of its round stay whole. Its text, all its
+  versions, its name, its stamp and who was present are gone.
 
 The engine writes the request and reads the answer. It never calls a model.
 
