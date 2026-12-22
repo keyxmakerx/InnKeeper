@@ -5,6 +5,7 @@ mod common;
 
 use common::{Browser, Inn, ORIGIN, blob, inn, set_up_admin, sign_up_body, totp};
 use inn_protocol::SEALED_OVERHEAD;
+use innkeeper_server::auth::invites;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -283,4 +284,39 @@ async fn an_admin_sets_how_much_people_may_use() {
         let lifted = json!({ "user": null, "daily": null });
         assert_eq!(desk.post(set, lifted).await.0, 204);
     }
+}
+
+#[tokio::test]
+async fn someone_deletes_their_own_account() {
+    const DELETE: &str = "/api/auth/account/delete";
+    let inn = inn(false).await;
+    let mut wren = Browser::new(&inn);
+    let mut osric = Browser::new(&inn);
+    assert_eq!(wren.post(DELETE, json!({})).await.0, 401);
+    for (browser, email) in [
+        (&mut wren, "wren@inn.example"),
+        (&mut osric, "osric@inn.example"),
+    ] {
+        let invite = invites::create(&inn.db, "").await.unwrap();
+        let body = sign_up_body(invite.expose(), email);
+        assert_eq!(browser.post(SIGN_UP, body).await.0, 200);
+    }
+    let age = "UPDATE sessions SET confirmed_at = confirmed_at - 600";
+    sqlx::query(age).execute(&inn.db).await.unwrap();
+    let needed = (403, json!({ "code": "confirm_needed" }));
+    assert_eq!(wren.post(DELETE, json!({})).await, needed);
+    let fresh = "UPDATE sessions SET confirmed_at = confirmed_at + 600";
+    sqlx::query(fresh).execute(&inn.db).await.unwrap();
+
+    assert_eq!(wren.post(DELETE, json!({})).await.0, 204);
+    assert_eq!(wren.get(SESSION).await.0, 401);
+    let sign_in = wren.post(SIGN_IN, password("wren@inn.example")).await;
+    assert_eq!(sign_in.0, 401);
+    // Only the one who asked is gone.
+    assert_eq!(osric.get(SESSION).await.0, 200);
+    let left: Vec<String> = sqlx::query_scalar("SELECT email FROM users")
+        .fetch_all(&inn.db)
+        .await
+        .unwrap();
+    assert_eq!(left, ["osric@inn.example"]);
 }

@@ -1003,6 +1003,7 @@ async fn join_with_a_passkey(inn: &Inn) {
     });
     refused_passkey(&mut browser, "/api/auth/sign-up", &sign_up).await;
     account_call(&mut browser, "sign-up", sign_up).await;
+    account_call(&mut browser, "account/delete", json!({})).await;
 }
 
 /// Every route that has to do with email used for real, with a mail server that
