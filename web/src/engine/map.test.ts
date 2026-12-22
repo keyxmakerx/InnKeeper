@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import type { Piece } from "../protocol/Piece";
-import type { SavedMessage } from "../protocol/SavedMessage";
 import { initSync } from "../wasm/inn_wasm";
+import { newPiece } from "./index";
 import { drawMaps, knowingOf, storyMap, whereabouts } from "./map";
+import { openMessage } from "./saved";
 import type { MapQuestion } from "./types/MapQuestion";
 
 beforeAll(() => {
@@ -17,24 +18,27 @@ beforeAll(() => {
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 const [STORY, SAM, MARA] = [id(1), id(2), id(3)];
 
-const place = (n: number, title: string, spoiler: boolean) =>
-  ({
-    id: id(n),
-    kind: { built_in: "place" },
-    title,
-    spoiler,
-  }) as unknown as Piece;
+const place = (n: number, name: string, spoiler: boolean): Piece => ({
+  ...newPiece({ built_in: "place" }, []),
+  id: id(n),
+  name,
+  spoiler,
+});
 
 const said = (n: number, text: string) =>
-  ({
-    id: id(n),
-    from: "user",
-    speaker: SAM,
-    name: "Sam",
-    text,
-    present: { known: [SAM, MARA] },
-    stamp: { place: "The inn" },
-  }) as unknown as SavedMessage;
+  openMessage(
+    JSON.stringify({
+      id: id(n),
+      after: null,
+      written: 0,
+      from: { persona: SAM },
+      text,
+      hidden: false,
+      present: { known: [SAM, MARA] },
+      stamp: { stamp: { time: "Evening", place: "The inn" } },
+      out_of_character: null,
+    }),
+  );
 
 const question = (more: Partial<MapQuestion> = {}): MapQuestion => ({
   story: STORY,
@@ -47,7 +51,7 @@ const question = (more: Partial<MapQuestion> = {}): MapQuestion => ({
   ],
   pieces: [place(10, "The inn", false), place(11, "The glass cave", true)],
   messages: [said(20, "Good evening.")],
-  ledger: {} as MapQuestion["ledger"],
+  ledger: { runs: "by_itself", kept: [], starts: [], seen: null },
   ...more,
 });
 
