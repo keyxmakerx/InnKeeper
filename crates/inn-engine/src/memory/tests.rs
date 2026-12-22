@@ -2938,4 +2938,13 @@ fn small_questions_ride_along_with_a_round() {
     assert_eq!(of(r#"], "answers": {"q1"#), []);
     let cut = read(r#"{"title": "Ring", "te"#);
     assert_eq!(cut.unwrap_err(), AnswerError::CutShort);
+    // The same if it gave the answers first.
+    let first = r#"{"scenes": [{"text": "They talked."}], "answers": {"q1": "no"}"#;
+    for rest in [r#", "memories": [{"title": "Ring", "te"#, "", r#", "mem"#] {
+        let cut = format!("{first}{rest}");
+        let read = book
+            .clone()
+            .read_answer(&pending, &cut, &cast(), String::new);
+        assert_eq!(read.unwrap_err(), AnswerError::CutShort, "{rest}");
+    }
 }

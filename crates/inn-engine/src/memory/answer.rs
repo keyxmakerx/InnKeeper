@@ -96,6 +96,8 @@ struct Answer {
     /// To the questions, if it came as far as that.
     answers: Option<Value>,
     complete: bool,
+    /// It broke off in the answers to the questions, after the memories.
+    lost_answers: bool,
 }
 
 impl Book {
@@ -174,8 +176,7 @@ impl Book {
                 outcome.added += 1;
             }
             if !pending.last_try {
-                // The questions come last, so the memories before them are whole.
-                let has_all = !pending.asked.is_empty() && answer.answers.is_some();
+                let has_all = !pending.asked.is_empty() && answer.lost_answers;
                 if !answer.complete && !has_all {
                     return Err(AnswerError::CutShort);
                 }
@@ -932,9 +933,12 @@ fn parse(answer: &str) -> Option<Answer> {
                 memories: Vec::new(),
                 answers: None,
                 complete,
+                lost_answers: false,
             };
+            let broke_in_answers = !cut && found.broke_in.as_deref() == Some("answers");
             match unwrap(found.value) {
                 Value::Object(mut root) => {
+                    answer.lost_answers = broke_in_answers && root.contains_key("memories");
                     answer.scenes = scenes(root.remove("scenes").or(root.remove("summary")));
                     answer.memories = objects(root.remove("memories"));
                     answer.answers = root.remove("answers");

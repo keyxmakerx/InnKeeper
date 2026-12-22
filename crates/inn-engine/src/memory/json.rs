@@ -14,6 +14,8 @@ pub struct Found {
     pub value: Value,
     /// False when the end is missing or damaged.
     pub complete: bool,
+    /// The key of an object in whose value it broke off.
+    pub broke_in: Option<String>,
 }
 
 /// Every object or list in the text, in order.
@@ -87,15 +89,17 @@ impl Parser<'_> {
             };
             self.at += 1;
             let Some(found) = self.value(depth + 1) else {
-                // Whoever reads it can tell how far the answer came.
-                if depth == 0 {
-                    map.insert(key, Value::Null);
-                }
-                return Some(partial(Value::Object(map)));
+                return Some(Found {
+                    broke_in: Some(key),
+                    ..partial(Value::Object(map))
+                });
             };
-            map.insert(key, found.value);
+            map.insert(key.clone(), found.value);
             if !found.complete {
-                return Some(partial(Value::Object(map)));
+                return Some(Found {
+                    broke_in: Some(key),
+                    ..partial(Value::Object(map))
+                });
             }
         }
     }
@@ -202,6 +206,7 @@ fn whole(value: Value) -> Found {
     Found {
         value,
         complete: true,
+        broke_in: None,
     }
 }
 
@@ -209,6 +214,7 @@ fn partial(value: Value) -> Found {
     Found {
         value,
         complete: false,
+        broke_in: None,
     }
 }
 
