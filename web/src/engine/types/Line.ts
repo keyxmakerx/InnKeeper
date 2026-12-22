@@ -6,6 +6,10 @@ import type { Speaker } from "./Speaker";
 
 export type Line = { id: string, from: Speaker, 
 /**
+ * As whom the user wrote it. None means the persona they play now.
+ */
+played?: string | null, 
+/**
  * The name shown on the message, which may differ from today's card.
  */
 name: string, text: string, 

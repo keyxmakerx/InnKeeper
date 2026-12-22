@@ -3,6 +3,8 @@
 //! Nothing here calls an AI. New ids come from the caller, because this crate
 //! has no source of randomness.
 
+mod about;
+mod arrive;
 mod book;
 mod card;
 mod copy;
@@ -17,6 +19,8 @@ mod publish;
 mod reading;
 mod scene;
 
+pub(crate) use about::REST as MOST_MORE;
+pub use arrive::arrivals_in;
 pub use book::{
     ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
 };
@@ -29,10 +33,10 @@ pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
-pub use scene::{Story, StoryBook, models_for, scene_for};
+pub use scene::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
 
 #[cfg(test)]
-mod testing {
+pub(crate) mod testing {
     use inn_protocol::*;
     use uuid::Uuid;
 

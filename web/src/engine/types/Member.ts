@@ -10,11 +10,21 @@ export type Member = { id: string, card: Card,
  * What anyone meeting this character could know, in a line or two. This,
  * and never the card, is what other characters' models are told.
  */
-brief?: string | null, place: Presence, 
+brief?: string | null, 
+/**
+ * More of the same, chosen because it fits the moment. None if `brief` is all
+ * there is.
+ */
+more?: string | null, place: Presence, 
 /**
  * On stage, but does not take turns unless asked by hand.
  */
 muted?: boolean, 
+/**
+ * Also one of the user's own, whom they are not playing now. Muted means that
+ * they stand by: no AI writes for them. Otherwise an AI plays them.
+ */
+persona?: boolean, 
 /**
  * This character in this roleplay. None follows the roleplay.
  */

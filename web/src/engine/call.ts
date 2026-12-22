@@ -2,12 +2,14 @@
 import type { StoryProblem } from "../protocol/StoryProblem";
 import type { ImportError } from "./types/ImportError";
 import type { LedgerError } from "./types/LedgerError";
+import type { PictureError } from "./types/PictureError";
 import type { PromptError } from "./types/PromptError";
 
 export type EngineProblem =
   | ImportError
   | PromptError
   | LedgerError
+  | PictureError
   | StoryProblem
   | "bad_input"
   | "bad_output";

@@ -1,11 +1,12 @@
 //! Everything the engine needs to know about a roleplay to take a turn.
 
-use inn_protocol::{Importance, Narrator, NarratorStyle, NarratorTurn, Stamp, Wordiness};
+use inn_protocol::{Importance, Narrator, NarratorStyle, NarratorTurn, Nudge, Stamp, Wordiness};
 pub use inn_protocol::{MessageReader, OutOfCharacter, Presence, Present, ReplyLength, Stamps};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::prompt::Sent;
 use crate::stamp::is_valid;
 use crate::story::Audience;
 use crate::turns::name_words;
@@ -112,11 +113,44 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub again: bool,
+    /// For this turn: the reply that the user wants shorter or longer. What is
+    /// written now becomes another version of it, so leave it out of `branch`.
+    /// Not for [`Aim::Continue`].
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub rewrite: Option<Rewrite>,
+    /// For this turn: a push that the user pressed or the scene director gave. The
+    /// user's goes first.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub nudge: Option<Nudge>,
+    /// For this turn: one of the user's own nudges, which they pressed. Never
+    /// anything that an AI wrote.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub own_nudge: Option<String>,
     /// For this turn: how close "Let them talk" is to its limit. Near the end,
     /// the model is asked to bring the scene to a close.
     #[serde(default)]
     #[ts(optional = nullable)]
     pub left: Option<Left>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct Rewrite {
+    /// The version on screen. Only its length is used.
+    pub text: String,
+    pub length: NewLength,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
+pub enum NewLength {
+    Shorter,
+    Longer,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -129,11 +163,21 @@ pub struct Member {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub brief: Option<String>,
+    /// More of the same, chosen because it fits the moment. None if `brief` is all
+    /// there is.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub more: Option<String>,
     pub place: Presence,
     /// On stage, but does not take turns unless asked by hand.
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub muted: bool,
+    /// Also one of the user's own, whom they are not playing now. Muted means that
+    /// they stand by: no AI writes for them. Otherwise an AI plays them.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub persona: bool,
     /// This character in this roleplay. None follows the roleplay.
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -157,6 +201,11 @@ pub struct Persona {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub description: String,
+    /// More of the same, chosen because it fits the moment. None if `description`
+    /// is all there is.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub more: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -164,6 +213,10 @@ pub struct Persona {
 pub struct Line {
     pub id: Uuid,
     pub from: Speaker,
+    /// As whom the user wrote it. None means the persona they play now.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub played: Option<Uuid>,
     /// The name shown on the message, which may differ from today's card.
     pub name: String,
     pub text: String,
@@ -277,7 +330,7 @@ impl Room {
     }
 }
 
-private_debug!(Roleplay, Member, Persona, Line, Passage);
+private_debug!(Roleplay, Rewrite, Member, Persona, Line, Passage);
 
 impl Roleplay {
     pub(crate) fn macros(&self, char: &str) -> Macros {
@@ -306,13 +359,7 @@ impl Roleplay {
         audience: Audience,
     ) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
         self.sendable()
-            .filter(move |(_, line)| match (line.aside(), audience) {
-                (None, Audience::Narrator) | (_, Audience::Outside) => true,
-                // The user chose these readers, wherever they are in the story.
-                (Some(MessageReader::Everyone), _) => true,
-                (Some(MessageReader::Only(reader)), _) => reader == audience,
-                (None, Audience::Character(id)) => line.known_to(id),
-            })
+            .filter(move |(_, line)| line.is_for(audience))
     }
 
     /// All of the story and nothing else, for a request that is nobody's voice,
@@ -323,7 +370,7 @@ impl Roleplay {
 
     fn sendable(&self) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
         let lines = self.branch.iter().enumerate();
-        lines.filter(|(_, line)| !line.hidden && !line.text.trim().is_empty())
+        lines.filter(|(_, line)| line.is_sendable())
     }
 
     pub(crate) fn is_on_stage(&self, id: Uuid) -> bool {
@@ -340,6 +387,25 @@ impl Roleplay {
             Speaker::User | Speaker::Outside => false,
         };
         self.stamps != Stamps::Off && in_the_scene
+    }
+
+    /// Personas whom nobody plays now, though they are there.
+    pub(crate) fn standing_by(&self) -> impl Iterator<Item = &Member> {
+        let stage = self.cast.iter().filter(|member| member.on_stage());
+        stage.filter(|member| member.persona && member.muted)
+    }
+
+    /// Whoever is played and those who stand by. All of them wait for the user.
+    pub(crate) fn names_of_the_user(&self, and: &str) -> String {
+        let one_line = |name: &str| name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let others = self.standing_by().map(|member| one_line(member.name()));
+        let mut names: Vec<String> = std::iter::once(one_line(&self.persona.name))
+            .chain(others)
+            .collect();
+        match names.pop() {
+            Some(last) if !names.is_empty() => format!("{} {and} {last}", names.join(", ")),
+            only => only.unwrap_or_default(),
+        }
     }
 
     fn has_narrator(&self) -> bool {
@@ -403,6 +469,42 @@ impl Roleplay {
 }
 
 impl Line {
+    fn is_sendable(&self) -> bool {
+        !self.hidden && !self.text.trim().is_empty()
+    }
+
+    /// Whether this voice may read it, if it may be sent at all.
+    fn is_for(&self, audience: Audience) -> bool {
+        match (self.aside(), audience) {
+            (None, Audience::Narrator) | (_, Audience::Outside) => true,
+            // The user chose these readers, wherever they are in the story.
+            (Some(MessageReader::Everyone), _) => true,
+            (Some(MessageReader::Only(reader)), _) => reader == audience,
+            (None, Audience::Character(id)) => self.known_to(id),
+        }
+    }
+
+    /// Why this voice does not read it. None if it does, or if there is nothing to
+    /// read.
+    pub(crate) fn kept_from(&self, audience: Audience) -> Option<Sent> {
+        if self.text.trim().is_empty() {
+            None
+        } else if self.hidden {
+            Some(Sent::Hidden)
+        } else if self.is_for(audience) {
+            None
+        } else if self.aside().is_some() {
+            Some(Sent::ForSomeoneElse)
+        } else {
+            Some(Sent::NotThere)
+        }
+    }
+
+    /// Whether this voice reads it as a part of the story.
+    pub(crate) fn is_story_for(&self, audience: Audience) -> bool {
+        self.is_sendable() && self.aside().is_none() && self.is_for(audience)
+    }
+
     /// Who reads this, if it is not part of the story. What the voice outside the
     /// story wrote never is.
     pub(crate) fn aside(&self) -> Option<MessageReader> {
@@ -413,8 +515,17 @@ impl Line {
         }
     }
 
+    /// Whether these are this one's words, whoever wrote them.
+    pub(crate) fn is_by(&self, character: Uuid) -> bool {
+        match self.from {
+            Speaker::Character(id) => id == character,
+            Speaker::User => self.played == Some(character),
+            Speaker::Narrator | Speaker::Outside => false,
+        }
+    }
+
     fn known_to(&self, character: Uuid) -> bool {
-        self.from == Speaker::Character(character)
+        self.is_by(character)
             || match &self.present {
                 Present::Known(ids) => ids.contains(&character),
                 Present::Unknown => true,

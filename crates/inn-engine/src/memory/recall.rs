@@ -20,10 +20,10 @@ use super::view::View;
 use crate::Passage;
 
 /// The newest messages say what to look for.
-const NEWEST: usize = 4;
+pub(crate) const NEWEST: usize = 4;
 /// How much a word counts that is only in the ones before the very newest. They
 /// help to tell what is meant, but they are not what is being talked about.
-const EARLIER: f64 = 0.1;
+pub(crate) const EARLIER: f64 = 0.1;
 /// A message that fits this much worse than the best one is left out, even if
 /// there is room.
 const WEAKEST: f64 = 0.4;
@@ -45,7 +45,7 @@ const LENGTH: f64 = 0.6;
 const LONG: f64 = 3.0;
 
 /// Words that say nothing about what a message is about.
-const COMMON: &str = "a about an and any anything are as at be been but by can could did do does \
+pub(crate) const COMMON: &str = "a about an and any anything are as at be been but by can could did do does \
     ever exactly for from had has have he her him his how i if in into is it its just know me my \
     no not now of off on or our out recall remember she should so something tell that the their \
     them then there these they thing think this those to up us was we were what when where which \
@@ -201,7 +201,7 @@ impl View<'_> {
 
 /// The sentences around the one that fits best, as many as there is room for.
 /// `None` if not even that one fits.
-fn best_part(
+pub(crate) fn best_part(
     text: &str,
     room: usize,
     count: &dyn Fn(&str) -> usize,
@@ -246,7 +246,7 @@ fn best_part(
 
 /// Calls `each` with every word that says something, without its ending. In a
 /// script that puts no spaces between words, that is every pair of neighbours.
-fn each_term(text: &str, common: &HashSet<&str>, mut each: impl FnMut(&str)) {
+pub(crate) fn each_term(text: &str, common: &HashSet<&str>, mut each: impl FnMut(&str)) {
     let lower = text.to_lowercase();
     for word in lower.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’') {
         let word = word.trim_matches(['\'', '’']);

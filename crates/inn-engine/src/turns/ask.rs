@@ -104,7 +104,7 @@ pub fn ask_who_is_next(
             add("narrator".to_owned(), text);
         }
     }
-    let user = one_line(&scene.persona.name);
+    let user = scene.names_of_the_user("or");
     // Two signs are enough, and the reply's own line was the first.
     let token = |over, sure: &str, one: &str| match said {
         Some(Said::Over(line, _)) if line == over => sure.to_owned(),
@@ -188,7 +188,7 @@ fn shown(line: &Line) -> String {
     format!("{name}: {end}")
 }
 
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -216,6 +216,8 @@ mod tests {
             replies,
             talk: Some(30),
             waited: None,
+            rested: None,
+            nudged: None,
         }
     }
 
@@ -345,6 +347,8 @@ mod tests {
                     replies: 1,
                     talk: None,
                     waited: None,
+                    rested: None,
+                    nudged: None,
                 },
             ),
             (
@@ -353,6 +357,8 @@ mod tests {
                     replies: 0,
                     talk: Some(1),
                     waited: None,
+                    rested: None,
+                    nudged: None,
                 },
             ),
             // In the middle of a strict round.
