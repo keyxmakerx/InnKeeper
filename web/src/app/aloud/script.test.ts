@@ -167,3 +167,11 @@ test("a hostile message is split quickly", () => {
   }
   expect(performance.now() - began).toBeLessThan(3000);
 });
+
+test("a long text with many people is split in no time", () => {
+  const crowd = Array.from({ length: 100 }, (_, at) => ({ id: `p${at}`, name: `Guest${at} Vale` }));
+  const long = "“Oh.” He nods. ".repeat(1300);
+  const began = performance.now();
+  expect(script(long, { author: "p1", people: crowd }).length).toBeGreaterThan(2000);
+  expect(performance.now() - began).toBeLessThan(1500);
+});

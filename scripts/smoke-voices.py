@@ -3,9 +3,9 @@
 checks its promises: it speaks, one part after the other, nothing it reads reaches its
 log or a file, and only InnKeeper's network reaches it.
 
-Build the image first: docker build -t ghcr.io/keyxmakerx/innkeeper-voices:smoke voice
+Build the image first: docker build -t ghcr.io/keyxmakerx/innkeeper-voice:smoke voice
 Downloads the voices (350 MB) the first time and keeps them in the volume
-innkeeper-voices-smoke_voice-model.
+innkeeper-voice-smoke_voice-model.
 """
 
 import json
@@ -15,9 +15,9 @@ import sys
 from pathlib import Path
 
 SERVICE = "voice-helper"
-PROJECT = "innkeeper-voices-smoke"
+PROJECT = "innkeeper-voice-smoke"
 CLIENT = f"{PROJECT}-client"
-IMAGE = "ghcr.io/keyxmakerx/innkeeper-voices:smoke"
+IMAGE = "ghcr.io/keyxmakerx/innkeeper-voice:smoke"
 PYTHON = "/venv/bin/python"
 MARK = "Zanzibarquux"  # in everything we send, and nowhere it may turn up
 LINE = f"{MARK} set the lantern down, and the whole street held its breath for a moment."

@@ -1,7 +1,11 @@
 //! Reading aloud with pretend services.
 
+#![allow(clippy::disallowed_methods)]
+
 #[allow(dead_code)]
 mod common;
+
+use std::{fs, path::Path};
 
 use axum::{Router, body::Body, response::Response};
 use common::{
@@ -13,6 +17,7 @@ use http_body_util::BodyExt;
 use inn_protocol::{ModelPurpose, OfferedModel, ProviderKind, RelayErrorCode, SpeechFailed};
 use innkeeper_server::relay::usage;
 use serde_json::{Value, json};
+use sqlx::{AssertSqlSafe, Connection, Executor, SqliteConnection, sqlite::SqliteConnectOptions};
 use tokio::sync::mpsc;
 use tower::ServiceExt;
 
@@ -199,5 +204,53 @@ async fn voices_are_listed_and_a_service_that_cannot_say_gives_none() {
         let answer: Value = serde_json::from_slice(&answer).unwrap();
         assert_eq!(answer["voices"].as_array().unwrap().len(), expected);
         assert_eq!(fake.received()[0].0.path(), "/audio/voices");
+    }
+}
+
+#[tokio::test]
+async fn an_update_keeps_the_models_and_what_points_at_them() {
+    let options = SqliteConnectOptions::new().foreign_keys(true);
+    let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let mut files: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .collect();
+    files.sort();
+    let speech = files
+        .iter()
+        .position(|file| file.ends_with("20261222215516_speech.sql"));
+    for (at, file) in files.iter().enumerate() {
+        if Some(at) == speech {
+            for query in [
+                "INSERT INTO services (id, name, kind, base_url)
+                 VALUES (zeroblob(16), 'Home', 'openai_compatible', 'http://127.0.0.1:9/v1')",
+                "INSERT INTO service_models (id, service_id, model, name, purpose)
+                 VALUES (zeroblob(16), zeroblob(16), 'brush', 'Brush', 'pictures')",
+                "CREATE TABLE points_at_it (
+                 model BLOB NOT NULL REFERENCES service_models (id) ON DELETE CASCADE) STRICT",
+                "INSERT INTO points_at_it VALUES (zeroblob(16))",
+            ] {
+                db.execute(query).await.unwrap();
+            }
+        }
+        let sql = fs::read_to_string(file).unwrap();
+        let mut change = db.begin().await.unwrap();
+        change.execute(AssertSqlSafe(sql)).await.unwrap();
+        change.commit().await.unwrap();
+    }
+    let left: (i64, String) = sqlx::query_as(
+        "SELECT count(*), purpose FROM points_at_it JOIN service_models ON id = points_at_it.model",
+    )
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(left, (1, "pictures".to_owned()));
+    for (purpose, fits) in [("speech", true), ("songs", false)] {
+        let changed = sqlx::query("UPDATE service_models SET purpose = ?")
+            .bind(purpose)
+            .execute(&mut db)
+            .await;
+        assert_eq!(changed.is_ok(), fits);
     }
 }

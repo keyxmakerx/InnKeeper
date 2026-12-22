@@ -95,7 +95,15 @@ export function script(message: string, { author, people, whole = false }: Readi
 }
 
 type Turn = { text: string; speech: boolean };
-type Names = { id: string; pattern: string }[];
+type Names = {
+  id: string;
+  pattern: string;
+  /** “Odile says”, “says Odile”, right after what is said. */
+  tag: RegExp;
+  /** “Odile says:”, right before it. */
+  lead: RegExp;
+  start: RegExp;
+}[];
 
 /** Every kind of quotation mark as “ and ”, which cannot be mixed up. */
 function quoted(message: string): string {
@@ -175,7 +183,7 @@ function namesOf(people: readonly Person[], message: string): Names {
     const pattern = all
       .map((one) => (small ? one.toLowerCase() : one).replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"))
       .join("|");
-    return pattern ? [{ id, pattern: `(?:${pattern})(?![\\p{L}\\p{N}])` }] : [];
+    return pattern ? [patternsOf(id, `(?:${pattern})(?![\\p{L}\\p{N}])`)] : [];
   });
 }
 
@@ -194,6 +202,18 @@ const SAYS =
   "shout(?:s|ed)|call(?:s|ed)|cr(?:ies|ied)|add(?:s|ed)|growl(?:s|ed)|snap(?:s|ped)|laugh(?:s|ed)|sigh(?:s|ed)|" +
   "yell(?:s|ed)|hiss(?:es|ed)|grunt(?:s|ed)|continue(?:s|d)|begins|began)";
 
+/** Made once for each message. A long one has thousands of turns. */
+function patternsOf(id: string, pattern: string): Names[number] {
+  const says = `${pattern}\\s+(?:\\p{L}+\\s+)?${SAYS}`;
+  return {
+    id,
+    pattern,
+    tag: new RegExp(`^(?:${says}|${SAYS}\\s+${pattern})`, "u"),
+    lead: new RegExp(`(?:^|\\s)${says}[^.!?]*[,:]$|(?:^|\\s)${pattern}:$`, "u"),
+    start: new RegExp(`^${pattern}`, "u"),
+  };
+}
+
 /** Gives every spoken piece of a line to somebody. Where nothing is sure, it stays with the author. */
 function whoSays(turns: readonly Turn[], author: string, names: Names) {
   let current = author;
@@ -203,18 +223,12 @@ function whoSays(turns: readonly Turn[], author: string, names: Names) {
     const before = turns[at - 1]?.speech === false ? turns[at - 1]!.text.trim() : "";
     // Only the sentence that touches what is said.
     const near = before.split(SENTENCE_ENDS).at(-1) ?? "";
-    const named = names.find(({ pattern }) => {
-      const tag = `^(?:${pattern}\\s+(?:\\p{L}+\\s+)?${SAYS}|${SAYS}\\s+${pattern})`;
-      const lead = `(?:^|\\s)${pattern}\\s+(?:\\p{L}+\\s+)?${SAYS}[^.!?]*[,:]$|(?:^|\\s)${pattern}:$`;
-      return new RegExp(tag, "u").test(after) || new RegExp(lead, "u").test(near);
-    });
+    const named = names.find(({ tag, lead }) => tag.test(after) || lead.test(near));
     // A narrator plays everybody, so whoever moves right before or after it speaks.
     const moving =
       author === NARRATOR &&
-      (names.find(({ pattern }) => new RegExp(`^${pattern}`, "u").test(near)) ??
-        (at === 0
-          ? names.find(({ pattern }) => new RegExp(`^${pattern}`, "u").test(after))
-          : undefined));
+      (names.find(({ start }) => start.test(near)) ??
+        (at === 0 ? names.find(({ start }) => start.test(after)) : undefined));
     current = named?.id ?? (moving ? moving.id : current);
     return { text, who: current };
   });

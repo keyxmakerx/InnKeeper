@@ -95,7 +95,7 @@ services:
   # They use 4 processor threads. On a machine with fewer, INNKEEPER_VOICE_CPUS has to
   # be as many as it has, or Docker refuses to start them.
   # voice-helper:
-  #   image: ghcr.io/keyxmakerx/innkeeper-voices:${INNKEEPER_VERSION:-latest}
+  #   image: ghcr.io/keyxmakerx/innkeeper-voice:${INNKEEPER_VERSION:-latest}
   #   restart: unless-stopped
   #   depends_on:
   #     voice-helper-files: { condition: service_completed_successfully }
@@ -121,7 +121,7 @@ services:
   #   ulimits:
   #     core: 0
   # voice-helper-files:
-  #   image: ghcr.io/keyxmakerx/innkeeper-voices:${INNKEEPER_VERSION:-latest}
+  #   image: ghcr.io/keyxmakerx/innkeeper-voice:${INNKEEPER_VERSION:-latest}
   #   command: [/venv/bin/python, /app/download.py]
   #   networks: [voice-download]
   #   volumes: ["voice-model:/model"]
