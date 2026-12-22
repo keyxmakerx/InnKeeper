@@ -127,6 +127,7 @@ fn roleplay() -> SavedRoleplay {
             on: false,
             every: 20,
             seen: Some(id(1)),
+            skips_imported: true,
         },
         map: MapSettings {
             homes: vec![MapHome {

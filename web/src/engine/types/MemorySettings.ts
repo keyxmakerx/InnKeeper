@@ -9,4 +9,8 @@ every: number,
  * The newest messages are left alone, because they are the ones most
  * often regenerated.
  */
-leave: number, };
+leave: number, 
+/**
+ * How many of the oldest messages are never read.
+ */
+begin: number, };

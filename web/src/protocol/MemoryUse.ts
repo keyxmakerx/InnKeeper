@@ -17,4 +17,9 @@ every: number,
  * How far memory had read when the user last looked at it: the id of a
  * message. What came from later ones is marked. None marks nothing.
  */
-seen: string | null, };
+seen: string | null, 
+/**
+ * It begins after the messages of a chat that was brought in from a file.
+ * Reading those too can take many requests, so the user decides it.
+ */
+skips_imported: boolean, };

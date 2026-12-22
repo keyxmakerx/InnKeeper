@@ -10,6 +10,7 @@
   import TextField from "../../ui/TextField.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import type { Data } from "../data";
+  import SaveAsText from "../files/SaveAsText.svelte";
   import { type Place, removeStory, savePlace } from "./shelf";
   import { saveProblem } from "./story.svelte";
 
@@ -114,6 +115,7 @@
         hint="Out of the way. You can still play it."
         bind:checked={archived}
       />
+      <SaveAsText {data} story={story.id} />
       <div><Button icon="remove" onclick={() => (deleting = true)}>Delete the story</Button></div>
       {#if problem}<Notice look="problem">{problem}</Notice>{/if}
     </div>
