@@ -587,6 +587,8 @@ test("nothing is sent where the wish to keep nothing is not heard", async () => 
   }
   const memory = { own: { ...own("https://api.nano-gpt.com/api/v1"), model: "a/b:memory" } };
   expect(await problem(collect(ask(memory)))).toEqual(["keeps_text", null]);
+  const passedOn = { own: { ...own("https://attested.lebrel.ai/v1"), model: "a/b" } };
+  expect(await problem(collect(ask(passedOn)))).toEqual(["keeps_text", null]);
   expect(sent).not.toHaveBeenCalled();
   expect(purposesAt("openai_compatible", "https://notredpill.ai/v1")).toContain("pictures");
 });

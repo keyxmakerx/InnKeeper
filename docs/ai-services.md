@@ -18,6 +18,7 @@ documentation and are not recordings.
 | Featherless | [Overview](https://featherless.ai/docs/api-overview-and-common-options), [models](https://featherless.ai/docs/api-reference-models) |
 | Arli AI | [Overview](https://www.arliai.com/docs/api) |
 | Infermatic | [Overview](https://ui.infermatic.ai/docs) |
+| Lebrel | [Docs](https://lebrel.ai/docs), [privacy](https://lebrel.ai/privacy), [terms](https://lebrel.ai/terms) |
 
 ## Choices that are easy to undo by accident
 
@@ -53,10 +54,11 @@ and xAI we also checked that the page may read the answer to a wrong key. Local
 programs have to be told the address of this site first, such as with
 `OLLAMA_ORIGINS`.
 
-RedPill, NanoGPT (at `api.nano-gpt.com`), Featherless, Arli AI and Infermatic do the
-same, checked on 22 December 2026 for the chat and the list of models. The page may
-read their answer to a wrong key too. The lists of RedPill and NanoGPT are public,
-so there a wrong key shows only with the first message.
+RedPill, NanoGPT (at `api.nano-gpt.com`), Featherless, Arli AI, Infermatic and Lebrel do
+the same, checked on 22 December 2026 for the chat and the list of models. The page may
+read their answer to a wrong key too. The lists of RedPill, NanoGPT and Lebrel are public,
+so there a wrong key shows only with the first message. Lebrel refuses a page that sends
+a key with the question for its list, so `models_call` leaves the key out.
 
 Each address in the page's policy is also a place that injected code could send
 stories to. So only hosts that serve nothing but an API go in. `nano-gpt.com` is a
@@ -64,7 +66,7 @@ whole website, and a browser ignores the path in a policy after a redirect.
 
 ## Services with a monthly price
 
-RedPill, NanoGPT, Featherless, Arli AI and Infermatic. Their pages were read on
+RedPill, NanoGPT, Featherless, Arli AI, Infermatic and Lebrel. Their pages were read on
 22 December 2026, and nobody had a key. What the screens say about storing is what
 each says about itself, and names who says it.
 
@@ -91,6 +93,13 @@ each says about itself, and names who says it.
   does not suggest them. Featherless has tens of thousands of models, and we ask only for
   what the key's plan can use, at most 1,000.
 - **Arli AI** and Infermatic have no switch in the request.
+- **Lebrel** runs the models whose names begin with `lebrel/` itself, in protected
+  hardware with signed proof that we do not check. It passes all others on to companies
+  whose own terms ["may include storing it"](https://lebrel.ai/privacy). No request can ask
+  them not to, so `Service::takes` and the list of models leave them out unless a person
+  turns the switch off for their own key. Without `max_tokens` its replies end at 2,048
+  tokens. It advises against a key in a web page. That is about websites that hand out
+  their owner's key, while here each person's key stays in their own browser.
 - Featherless, Arli AI and RedPill do not say whether they train on text. Featherless's
   page on privacy is from June 2024.
 
@@ -218,7 +227,7 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
 |---|---|---|
 | [OpenAI](https://developers.openai.com/api/reference/resources/images/methods/generate) | `POST /images/generations` | Refuses `response_format`. Keeps requests for up to 30 days to look for abuse, unless the account has another agreement |
 | [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) | The same, with `aspect_ratio` and `provider` | Without `response_format: "b64_json"` it may store the picture and send its address. We send `zdr`, but nobody has seen it work for pictures, so no screen may promise it |
-| RedPill, NanoGPT | None. `Service::takes` refuses | See "Services with a monthly price" |
+| RedPill, NanoGPT, Lebrel | None. `Service::takes` refuses | See "Services with a monthly price" |
 | stable-diffusion.cpp, LocalAI and others | The same, with `size` | |
 | [Gemini](https://ai.google.dev/gemini-api/docs/generate-content/image-generation) | `:generateContent` with `responseModalities: ["IMAGE"]` | Never tried for real. Google's page shows `responseFormat` in one place and its libraries send `imageConfig`, so we do. Drafts carry `thought: true` and are skipped. A refusal comes as a good answer without a picture. Each picture carries Google's invisible SynthID mark |
 | [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) | `POST /api/prompt`, and the picture over `/ws` | See "ComfyUI" below |
@@ -308,6 +317,7 @@ over https that opens a socket to a program on the same computer was not tried.
 | OpenRouter | `provider.zdr: true` and `data_collection: "deny"`. Always for global services. Users can turn it off for their own, because it hides some models |
 | RedPill | `provider.aci_verified: true`, always. `provider.zdr: true` always for global services, and unless turned off for a person's own |
 | NanoGPT | `provider.zdr: true`, in the same way |
+| Lebrel | No switch. Only models it runs itself are used: always for global services, and unless turned off for a person's own |
 | Others | No such switch in the request. What they keep is set by the account |
 
 Gemini has a second difference, which no switch covers. With a free key,

@@ -15,7 +15,7 @@ pub struct Service {
     pub key: Option<Private<String>>,
     pub model: Private<String>,
     /// Use only endpoints that promise to keep nothing, where the service
-    /// offers that choice (OpenRouter, RedPill, NanoGPT). It makes some models
+    /// offers that choice (OpenRouter, RedPill, NanoGPT, Lebrel). It makes some models
     /// unavailable. The relay always sets it.
     pub no_retention: bool,
 }
@@ -103,12 +103,17 @@ impl Service {
         if !self.kind.serves(purpose) || !self.listens() {
             return false;
         }
-        // RedPill does not say that its promises hold for pictures, and NanoGPT
-        // says that they do not.
-        if purpose == ModelPurpose::Pictures
-            && (self.is_at("redpill.ai") || self.is_at("nano-gpt.com"))
+        // NanoGPT says that its promises do not hold for pictures. The others do not
+        // say that they do.
+        let no_pictures = ["redpill.ai", "nano-gpt.com", "lebrel.ai"];
+        if purpose == ModelPurpose::Pictures && no_pictures.into_iter().any(|host| self.is_at(host))
         {
             return false;
+        }
+        // Lebrel runs only these itself. Others go to companies that may store text,
+        // and no request can ask them not to.
+        if self.no_retention && self.is_at("lebrel.ai") {
+            return model.trim().starts_with("lebrel/");
         }
         // These endings store the conversation, or send it to a search company.
         let model = model.to_ascii_lowercase();
@@ -218,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn endings_that_share_the_text_need_the_switch_off() {
+    fn models_that_share_the_text_need_the_switch_off() {
         let takes = |url: &str, model: &str, no_retention| {
             let mut service = service(ProviderKind::OpenaiCompatible, url, model);
             service.no_retention = no_retention;
@@ -235,6 +240,12 @@ mod tests {
             assert!(takes(nano, model, false), "{model}");
         }
         assert!(takes(nano, "a/memory:thinking", true));
+        let lebrel = "https://attested.lebrel.ai/v1";
+        assert!(takes(lebrel, "lebrel/a", true));
+        for model in ["a/b", "a/lebrel/b", "lebrel", ""] {
+            assert!(!takes(lebrel, model, true), "{model}");
+            assert!(takes(lebrel, model, false), "{model}");
+        }
         assert!(takes("https://llm.example/v1", "a/b:memory", true));
     }
 
