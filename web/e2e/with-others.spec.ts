@@ -49,20 +49,21 @@ async function addPersona(page: Page, name: string) {
   await expect(form).toHaveCount(0);
 }
 
+const ownService = (): SavedService => ({
+  name: "Lamp under the stairs",
+  kind: "openai_compatible",
+  base_url: `${service.address}/v1`,
+  key: null,
+  models: [{ id: "small-lantern", name: "small-lantern", context_tokens: 8000 }],
+  no_retention: true,
+});
+
 /** Begins the inn story as Sam, with one answer in it. */
 async function begin(page: Page) {
   await page.waitForFunction(() => "data" in window);
-  const own: SavedService = {
-    name: "Lamp under the stairs",
-    kind: "openai_compatible",
-    base_url: `${service.address}/v1`,
-    key: null,
-    models: [{ id: "small-lantern", name: "small-lantern", context_tokens: 8000 }],
-    no_retention: true,
-  };
   await page.evaluate(
     (content) => (window as unknown as { data: Data }).data.save({ collection: "provider", parent: null, content }),
-    own,
+    ownService(),
   );
   await page.getByRole("button", { name: /Snowed In at the Lantern/ }).click();
   await addPersona(page, "Sam");
@@ -77,6 +78,15 @@ async function begin(page: Page) {
 async function write(page: Page, text: string) {
   await box(page).fill(text);
   await button(page, "Send").click();
+}
+
+/** For whoever spoke in the message on screen, who then answers next. */
+async function chooseModel(page: Page, name: string) {
+  const speaker = await newest(page).getByRole("heading").textContent();
+  await page.getByRole("button", { name: `Change the model for ${speaker}` }).click();
+  await page.getByRole("dialog").getByRole("radio", { name: new RegExp(name) }).check();
+  await button(page, "Use this model").click();
+  await button(page, `${speaker} answers next`).click();
 }
 
 /** From the playing screen to the page for inviting. */
@@ -357,4 +367,81 @@ test("somebody takes their request back, reports a message, and locks the app", 
   await button(host, "Close").click();
   await leave(host, "Lock");
   expect(await host.content()).not.toMatch(/Mind your tongue|something rude|Lantern/);
+});
+
+test("the host keeps somebody out of sight, and asks for another AI and for ages", async ({ browser }) => {
+  const [host, tom] = await Promise.all([person(browser), person(browser)]);
+  await begin(host);
+  await toInvites(host);
+  await host.getByLabel("What the others call you").fill("Robin");
+  await host.getByRole("radio", { name: "No", exact: true }).check();
+  const code = await knock(tom, await linkFrom(host, "Tom"), "Tom", "Tam");
+  await letIn(host, "Tom", code);
+  await host.getByRole("link", { name: "Snowed In at the Lantern" }).click();
+  await sit(tom);
+
+  await host.getByRole("button", { name: /^Who plays/ }).click();
+  await button(host, "Keep out of sight: Osric Vane").click();
+  await expect(host.getByText("The others do not know that they are there")).toBeVisible();
+  await button(host, "Pause: Tom").click();
+  await expect(button(host, "Unpause: Tom")).toBeVisible();
+  await expectAccessible(host);
+  await picture(host, "known");
+  await button(host, "Close").click();
+  // Tom is paused, so his words set nothing off.
+  const asked = service.asked.length;
+  await write(tom, "Tam coughs.");
+  await expect(newest(host)).toContainText("Tam coughs.", { timeout: 15_000 });
+  await host.waitForTimeout(6500);
+  expect(service.asked).toHaveLength(asked);
+  await host.getByRole("button", { name: /^Who plays/ }).click();
+  await button(host, "Unpause: Tom").click();
+  await button(host, "Close").click();
+
+  // Another AI has to wait for Tom's yes.
+  await host.evaluate(
+    (content) => (window as unknown as { data: Data }).data.save({ collection: "provider", parent: null, content }),
+    { ...ownService(), name: "Lamp in the attic", models: [{ id: "tall-lantern", name: "tall-lantern", context_tokens: 8000 }] },
+  );
+  await button(host, "Earlier").click();
+  await chooseModel(host, "tall-lantern");
+  service.answers = [say("“Bless you,” says Marta.\n[Next: Sam]")];
+  await write(host, "Sam looks around.");
+  await button(host, "Allow for this story").click();
+  await expect(host.getByText(/Waiting for Tom to allow/)).toBeVisible({ timeout: 15_000 });
+  await expect(tom.getByText("Robin wants to use another AI.")).toBeVisible({ timeout: 15_000 });
+  await picture(tom, "another-ai");
+  await picture(host, "another-ai-host");
+  await expectAccessible(tom);
+  expect(service.asked).toHaveLength(asked);
+  await button(tom, "Allow it").click();
+  await expect(host.getByText(/Waiting for Tom to allow/)).toHaveCount(0, { timeout: 15_000 });
+
+  // It turns sexual, and the host thinks better of it.
+  await toInvites(host);
+  const part = host.getByRole("region", { name: "Sexual content" });
+  await part.getByRole("radio", { name: "Yes" }).check();
+  await expect(button(host, "Ask everybody")).toBeDisabled();
+  for (const field of await part.getByRole("textbox", { name: /^Age of / }).all()) {
+    if (!(await field.inputValue())) await field.fill("30");
+  }
+  await button(host, "Ask everybody").click();
+  await expect(part).toContainText("Waiting for Tom to say that they are 18 or older.");
+  await expectAccessible(host);
+  await picture(host, "sexual-later");
+  await expect(tom.getByText("Robin says that this story will be sexual.")).toBeVisible({ timeout: 15_000 });
+  await picture(tom, "sexual-asked");
+  await button(host, "Don’t ask any more").click();
+  await expect(tom.getByText("Robin says that this story will be sexual.")).toHaveCount(0, { timeout: 15_000 });
+  // Asked again, Tom says yes, and how old Tam is.
+  await part.getByRole("radio", { name: "Yes" }).check();
+  await button(host, "Ask everybody").click();
+  await button(tom, "We are both 18 or older").click({ timeout: 15_000 });
+  const age = tom.getByRole("dialog", { name: "How old is Tam?" });
+  await age.getByLabel("Age of Tam").fill("17");
+  await expect(age.getByRole("button", { name: "We are both 18 or older" })).toBeDisabled();
+  await expectAccessible(tom);
+  await age.getByLabel("Age of Tam").fill("27");
+  await age.getByRole("button", { name: "We are both 18 or older" }).click();
+  await expect(part).toContainText("You said that this story is sexual.", { timeout: 15_000 });
 });

@@ -293,7 +293,7 @@ export class Playing {
   }
 
   get held(): boolean {
-    return this.paused || this.mine || this.covered || this.draft.trim() !== "";
+    return this.paused || this.mine || this.covered || this.draft.trim() !== "" || !!this.options.waits?.();
   }
 
   /** How many replies may follow the user's message. */

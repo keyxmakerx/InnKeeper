@@ -9,6 +9,7 @@
   import type { Company } from "./company.svelte";
   import Everyone from "./Everyone.svelte";
   import { leave } from "./join";
+  import Known from "./Known.svelte";
   import { keepOwn } from "./keep";
   import ReportMessages from "./ReportMessages.svelte";
   import { listed, why } from "./words";
@@ -81,6 +82,7 @@
           }
         }
       />
+      {#if open}<Known {room} />{/if}
       <Notice>
         {table.elsewhere
           ? "The story plays in another window of yours."

@@ -28,6 +28,7 @@
   import { takeBack } from "./keep";
   import Links from "./Links.svelte";
   import { type HostRoom, openAsHost, sharedAs } from "./room.svelte";
+  import Sexual from "./Sexual.svelte";
   import { type Described, describe, servicesFor } from "./services";
   import WhoIsIn from "./WhoIsIn.svelte";
   import { ADMIN, LONGEST_NAME, LONGEST_SO_FAR, why } from "./words";
@@ -310,7 +311,10 @@
         <Notice>{ADMIN}</Notice>
       </Panel>
 
-      {#if room}
+      {#if room && book}
+        <Panel title="Sexual content" icon="shield">
+          <Sexual {data} {room} {book} {people} onchange={async () => { await read(); look(); }} />
+        </Panel>
         <div><Button icon="stop" onclick={() => ((endProblem = ""), (ending = true))}>End it for everyone</Button></div>
       {/if}
     {:else if problem}<Notice look="problem">{problem}</Notice>{/if}

@@ -72,7 +72,7 @@ test("the characters answer somebody else by themselves, once", async () => {
 });
 
 test("they wait while somebody writes, and what is asked out of character waits for the host", async () => {
-  const { inn, table, toms, says, isRead, pause, playing } = await sit(["“Oh.” [Next: Sam]"]);
+  const { inn, tom, table, toms, says, isRead, pause, playing } = await sit(["“Oh.” [Next: Sam]"]);
   toms.typing();
   await vi.waitFor(() => expect(table.quiet).toBe(false));
   playing.draft = "Sam looks up.";
@@ -82,12 +82,13 @@ test("they wait while somebody writes, and what is asked out of character waits 
   expect(playing.stretch).toBeDefined();
   toms.stopTyping();
   await vi.waitFor(() => expect(inn.asked).toHaveLength(1), { timeout: 9000 });
-  await isRead("Oh.");
+  // Tom's question comes after what he has read.
+  await vi.waitFor(() => expect(JSON.stringify(tom.shared.all("message"))).toContain("Oh."));
   await says("How long is this story?", true);
   await isRead("How long");
   await pause();
   expect(inn.asked).toHaveLength(1);
-  expect(playing.unanswered || playing.ended).toBeTruthy();
+  expect(playing.unanswered).toBe(true);
 }, 15_000);
 
 test("a wish presses the host's own buttons, and does nothing while they pause", async () => {
@@ -150,3 +151,17 @@ test("an AI service that somebody has not allowed gets nothing, also if the host
   await tom.store.agree((now) => ({ ...now, services: tom.store.asked.services }));
   await vi.waitFor(() => expect(playing.story.saved!.readers).toEqual([service]), { timeout: 4000 });
 });
+
+test("somebody who begins to write is heard before the next of the characters", async () => {
+  const { inn, table, toms, says, isRead, pause, playing } = await sit(["“Oh.” [Next: Osric Vane]", "“Well.” [Next: Sam]"]);
+  await playing.story.save([], (now) => ({ ...now, talk: { ...now.talk, pause: 2 } }));
+  await says("Tom knocks twice.");
+  await vi.waitFor(() => expect(inn.asked).toHaveLength(1));
+  await isRead("Oh.");
+  toms.typing();
+  await vi.waitFor(() => expect(table.quiet).toBe(false));
+  await pause(2500);
+  expect(inn.asked).toHaveLength(1);
+  toms.stopTyping();
+  await vi.waitFor(() => expect(inn.asked).toHaveLength(2), { timeout: 9000 });
+}, 20_000);

@@ -9,7 +9,7 @@ import type { ServiceRef } from "../../protocol/ServiceRef";
 import type { TogetherState } from "../../protocol/TogetherState";
 import { sameService } from "../ai/stream";
 import { withMeanwhile } from "../chat/personas";
-import { isDeleted, isPerson, reworded } from "../chat/story.svelte";
+import { isDeleted, isPerson, reworded, speakerId } from "../chat/story.svelte";
 import { Tree } from "../chat/tree";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
 import { Album, type Draw, drawAnew, isNoPicture, shownIn, withPictureId } from "./album";
@@ -82,6 +82,10 @@ export class HostStore implements StoryStore {
   private readonly notTaken = new Set<string>();
   /** Pictures that no record names once what is under way has been written. */
   private unnamed: string[] = [];
+  /** The newest messages that only the host has: a scene that nobody of the others knows
+   * of, or an answer to the host alone. They can still be shared, because nothing that
+   * the others have comes after them. */
+  alone: readonly SavedMessage[] = [];
   private readonly listeners = new Set<() => void>();
 
   constructor({ data, book, shared, describe, plays, draw = drawAnew }: HostOptions) {
@@ -279,7 +283,9 @@ export class HostStore implements StoryStore {
   async withoutAge(): Promise<string[]> {
     const story = await this.story();
     const own = story?.personas.map(({ id }) => id).filter((id) => !this.personOf(id)) ?? [];
-    const pieces = await Promise.all([...new Set([...own, ...this.known])].map((id) => this.get<Piece>(id)));
+    // Each of the others says that of their own.
+    const met = this.known.filter((id) => !this.personOf(id));
+    const pieces = await Promise.all([...new Set([...own, ...met])].map((id) => this.get<Piece>(id)));
     return pieces.flatMap((item) => (item?.state === "open" && !isOldEnough(item.content) ? [item.content.name] : []));
   }
 
@@ -603,6 +609,18 @@ export class HostStore implements StoryStore {
     this.kick();
   }
 
+  /** Shares the newest that stayed here, with whoever speaks in it. */
+  async shareAlone(): Promise<void> {
+    const { alone } = this;
+    const { met, unseen } = this.book.now.known;
+    const speak = alone.map(({ from }) => from).filter((one) => typeof one === "object" && "character" in one).map(speakerId);
+    await this.knowNow({ met: [...new Set([...met, ...speak])], unseen: unseen.filter((one) => !speak.includes(one)) });
+    const ids = alone.map(({ id }) => id);
+    await this.book.change((now) => ({ ...now, by_hand: [...new Set([...now.by_hand, ...ids])], stays: now.stays.filter((one) => !ids.includes(one)) }));
+    this.compared.clear();
+    await this.meet();
+  }
+
   private async knowNow(known: Known): Promise<void> {
     if (isSame(known, this.book.now.known)) return;
     let until: string | undefined;
@@ -768,6 +786,10 @@ export class HostStore implements StoryStore {
     // In the order of the story, so that new ones follow each other.
     for (const { id } of branch) await made.get(id)?.();
     this.compared = compared;
+    const isKept = ({ id, hidden }: SavedMessage) => hidden || stays.has(id);
+    this.alone = branch
+      .slice(branch.findLastIndex((one) => !isKept(one)) + 1)
+      .filter(({ hidden, from, out_of_character }) => !hidden && (!out_of_character || from === "outside"));
     if (!isSame([...stays], book.now.stays)) await book.change((now) => ({ ...now, stays: [...stays] }));
   }
 

@@ -144,3 +144,30 @@ test("a new device of the host's writes nothing a second time", async () => {
   expect(again.messages().map(({ id }) => id)).toEqual(shared.messages().map(({ id }) => id));
   expect(inn.store.behind).toBeUndefined();
 });
+
+test("the host can share a scene that stayed, as long as nothing came after it", async () => {
+  const { host, who, say, texts, cast, store, settle, book } = await sit();
+  await store.reveal(who.Pim.character, false);
+  await settle();
+  expect(store.alone).toEqual([]);
+  const pim = host.pieces.get(who.Pim.character)!.name;
+  const by = { from: who.Pim, name: pim, present: { known: [who.Pim.character] } };
+  await say("At last they are gone.", by);
+  await say("Now, the cellar.", by);
+  await say("The AI's own thoughts.", { from: "outside", name: "", out_of_character: { reader: { only: "outside" }, standing: false } });
+  expect(store.alone.map(({ text }) => text)).toEqual(["At last they are gone.", "Now, the cellar.", "The AI's own thoughts."]);
+  expect(cast()).not.toContain(pim);
+  await store.shareAlone();
+  await settle();
+  expect((await texts()).slice(-3)).toEqual(["At last they are gone.", "Now, the cellar.", "The AI's own thoughts."]);
+  expect(cast()).toContain(pim);
+  expect(store.alone).toEqual([]);
+
+  await store.reveal(who.Osric.character, false);
+  await say("Hidden for now.", { ...by, from: who.Osric, name: "Osric Vane", present: { known: [who.Osric.character] } });
+  expect(store.alone).toHaveLength(1);
+  await say("Who is there?");
+  expect(store.alone).toEqual([]);
+  expect(book.now.stays).toHaveLength(1);
+  expect(await texts()).not.toContain("Hidden for now.");
+});

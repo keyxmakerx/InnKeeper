@@ -11,6 +11,7 @@ import type { Bookmark, PlayerBook } from "./book";
 import type { TogetherNotes } from "../../protocol/TogetherNotes";
 import type { Agreed, CastRecord, HostMessage, NotesRecord, OthersMessage, SecretRecord, ServiceShown, StoryRecord, StoryStore } from "./parts";
 import type { Entry, Shared, Write } from "./shared";
+import { isOldEnough } from "./words";
 
 /** Something in the story that this browser cannot show. */
 export interface Trouble {
@@ -288,9 +289,15 @@ export class PlayerStore implements StoryStore {
     if (old && old.id !== picture?.id) await shared.removePictures([old.id]);
   }
 
-  /** Says yes to what the host has asked. */
-  async agree(change: (now: Agreed) => Agreed): Promise<void> {
-    await this.book.change((now) => ({ ...now, agreed: change(now.agreed) }));
+  /** Says yes to what the host has asked. `age`: of whom this person plays, if it was not
+   * stated before. */
+  async agree(change: (now: Agreed) => Agreed, age?: number): Promise<void> {
+    await this.book.change((now) => {
+      const persona = age === undefined ? now.persona : { ...now.persona, age };
+      const agreed = change(now.agreed);
+      if (agreed.explicit && !isOldEnough(persona)) throw new ApiError("forbidden");
+      return { ...now, persona, agreed };
+    });
     await this.bring();
   }
 }

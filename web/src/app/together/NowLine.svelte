@@ -1,13 +1,17 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import Button from "../../ui/Button.svelte";
+  import AgesField from "../../ui/AgesField.svelte";
+  import Dialog from "../../ui/Dialog.svelte";
   import HereNow from "../../ui/HereNow.svelte";
+  import { grown } from "../../ui/library";
   import { toast } from "../../ui/toasts.svelte";
   import { address } from "../shell/address";
   import type { Company } from "./company.svelte";
   import type { Agreed } from "./parts";
   import type { HostRoom, PlayerRoom } from "./room.svelte";
-  import { listed, why } from "./words";
+  import { speakerId } from "../chat/story.svelte";
+  import { isOldEnough, listed, why } from "./words";
 
   type Props = {
     company: Company;
@@ -35,6 +39,25 @@
     void count;
     return room.role === "host" ? room.store.behind : undefined;
   });
+  /** The newest, if only the host has it, and whom the others would get to know with it. */
+  const alone = $derived.by(() => {
+    void count;
+    if (room.role !== "host") return undefined;
+    const { store } = room;
+    if (!store.alone.length || !table.people.length) return undefined;
+    const speak = store.alone.filter(({ from }) => typeof from === "object" && !store.known.includes(speakerId(from)));
+    return { count: store.alone.length, shows: [...new Set(speak.map(({ name }) => name))] };
+  });
+  let sharing = $state(false);
+  async function share(store: HostRoom["store"]) {
+    sharing = true;
+    try {
+      await store.shareAlone();
+    } catch (error) {
+      toast(why(error));
+    }
+    sharing = false;
+  }
   const adults = $derived.by(() => {
     void count;
     if (room.role !== "host" || !room.book.now.wants_explicit || room.book.now.explicit) return [];
@@ -50,18 +73,27 @@
     return { services: services.filter((one) => !refused.has(one.id)), explicit: explicit && !refused.has("explicit") };
   });
   let busy = $state(false);
-  async function agree(what: Partial<Agreed>, { store }: PlayerRoom) {
+  async function agree(what: Partial<Agreed>, { store }: PlayerRoom, stated?: number) {
     busy = true;
     try {
       await store.agree((now) => ({
         services: [...now.services.filter((one) => !what.services?.some(({ id }) => id === one.id)), ...(what.services ?? [])],
         explicit: what.explicit ?? now.explicit,
-      }));
+      }), stated);
+      stating = false;
       count++;
     } catch (error) {
       toast(why(error));
     }
     busy = false;
+  }
+  /** Whom this person plays has no stated age yet, or is too young. */
+  let stating = $state(false);
+  let age = $state<number>();
+  function sayAdult(mine: PlayerRoom) {
+    if (isOldEnough(mine.book.now.persona)) return void agree({ explicit: true }, mine);
+    age = mine.book.now.persona.age ?? undefined;
+    stating = true;
   }
   function refuse(what: string) {
     refused = new Set([...refused, what]);
@@ -96,6 +128,15 @@
       text="Waiting for {listed(adults)} to say that they are 18 or older."
       more="Until then nothing sexual belongs in this story."
     />
+  {/if}
+  {#if alone}
+    <HereNow
+      icon="lock"
+      text={alone.count === 1 ? "Only you have the newest message." : `Only you have the last ${alone.count} messages.`}
+      more={alone.shows.length ? `If you share, the others get to know ${listed(alone.shows)}.` : undefined}
+    >
+      <Button small busy={sharing} onclick={() => void share(store)}>Share with the others</Button>
+    </HereNow>
   {/if}
   {#if behind === "age"}
     <HereNow
@@ -134,7 +175,7 @@
       text="{host} says that this story will be sexual."
       more="Then everyone in it has to be 18 or older, also {mine.book.now.persona.name}. If you do not want that, you can leave at any time."
     >
-      <Button small look="main" {busy} onclick={() => agree({ explicit: true }, mine)}>We are both 18 or older</Button>
+      <Button small look="main" {busy} onclick={() => sayAdult(mine)}>We are both 18 or older</Button>
       <Button small onclick={() => refuse("explicit")}>No</Button>
     </HereNow>
   {/if}
@@ -173,4 +214,21 @@
   <HereNow icon="hourglass" text="The characters answer once nobody is writing." />
 {:else if room.role === "player" && room.table.goesOn}
   <HereNow icon="stories" text="The story goes on" writing />
+{/if}
+
+{#if room.role === "player"}
+  {const mine = $derived(room as PlayerRoom)}
+  {const { id, name, accent } = $derived(mine.book.now.persona)}
+  <Dialog title="How old is {name}?" bind:open={stating}>
+    <p>Everyone in a sexual story has a stated age of 18 or over, also whom you play.</p>
+    <AgesField
+      label="How old {name} is"
+      people={[{ id, name, accent: accent ?? undefined, age }]}
+      onchange={(_, typed) => (age = typed)}
+    />
+    {#snippet actions()}
+      <Button onclick={() => (stating = false)}>Cancel</Button>
+      <Button look="main" {busy} disabled={!grown(age)} onclick={() => agree({ explicit: true }, mine, age)}>We are both 18 or older</Button>
+    {/snippet}
+  </Dialog>
 {/if}

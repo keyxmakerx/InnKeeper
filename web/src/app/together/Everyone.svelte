@@ -14,6 +14,11 @@
   let busy = $state(false);
   let problem = $state("");
 
+  function pause({ id, name }: Player, on: boolean) {
+    if (room.role !== "host") return;
+    room.table.pause(id, on);
+    toast(on ? `What ${name} writes and asks for sets nothing off now` : `The characters answer ${name} again`);
+  }
   async function takeOut(one: Player) {
     if (room.role !== "host") return;
     busy = true;
@@ -35,6 +40,8 @@
 <Players label="Who plays" players={company.players}>
   {#snippet action(one)}
     {#if room.role === "host" && !one.self}
+      {const isPaused = $derived(room.table.paused.has(one.id))}
+      <Button small aria-label="{isPaused ? 'Unpause' : 'Pause'}: {one.name}" onclick={() => pause(one, !isPaused)}>{isPaused ? "Unpause" : "Pause"}</Button>
       <Button small aria-label="Take out: {one.name}" onclick={() => ((problem = ""), (taking = one))}>Take out</Button>
     {/if}
   {/snippet}
