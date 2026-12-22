@@ -144,11 +144,32 @@ export class Uses {
 }
 
 async function read(records: Records): Promise<{ id: string; content: Counted }[]> {
-  const settings = await records.list<Partial<Counted>>("settings");
-  return settings.flatMap((item) =>
-    item.state === "open" && item.content.about === "ai_use"
-      ? [{ id: item.id, content: { about: "ai_use", browser: "", days: {}, ...item.content } }]
-      : [],
+  const settings = await records.list<Partial<Counted> | null>("settings");
+  return settings.flatMap((item) => {
+    if (item.state !== "open" || item.content?.about !== "ai_use") return [];
+    const { browser, days } = item.content;
+    return [{ id: item.id, content: { about: "ai_use", browser: String(browser), days: tidy(days) } }];
+  });
+}
+
+/**
+ * Only days, services and numbers as they are written here. A record can come from
+ * a file that somebody else made.
+ */
+function tidy(days: unknown): Counted["days"] {
+  const parts = (value: unknown) => Object.entries<unknown>(Object(value) as Record<string, unknown>);
+  const goodDays = parts(days).filter(([date]) => /^\d{4}-\d\d-\d\d$/.test(date));
+  return Object.fromEntries(
+    goodDays.map(([date, day]) => {
+      const good = parts(day).filter(
+        (entry): entry is [string, number] =>
+          /^(own|offered) [\w-]+$/.test(entry[0]) &&
+          Number.isInteger(entry[1]) &&
+          (entry[1] as number) >= 0 &&
+          (entry[1] as number) < 1e6,
+      );
+      return [date, Object.fromEntries(good)];
+    }),
   );
 }
 

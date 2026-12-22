@@ -265,7 +265,7 @@ async function useSome(page: Page) {
   const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
   const limit = { window: "7d", limit: 100, used: 46, reset_at: new Date(Date.now() + 4 * 864e5) };
   await page.route("https://api.redpill.ai/v1/usage", (route) =>
-    route.fulfill({ headers, json: { isValid: true, planName: "Lite", rate_limits: [limit] } }),
+    route.fulfill({ headers, json: { isValid: true, planName: "Lite", rate_limits: [limit, { ...limit, used: 40 }] } }),
   );
   const spent = { usage_daily: 0.2, usage_weekly: 6.35, usage_monthly: 9 };
   await page.route("https://openrouter.ai/api/v1/key", (route) =>

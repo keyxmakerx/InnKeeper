@@ -63,7 +63,7 @@
   <div class="in" id="{id}-in">
     {#if open}
       <div class="details">
-        {#each shares as share (share.label)}
+        {#each shares as share, index (index)}
           <div class="share">
             {#if shares.length > 1}<p>{percent(share)} {share.label}</p>{@render bar(share)}{/if}
             <p class={["mut", { low: isLow(share) }]}>{[paceOf(share), share.resets && `Starts again ${share.resets}`].filter(Boolean).join(". ")}</p>

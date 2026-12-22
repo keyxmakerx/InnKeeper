@@ -156,6 +156,29 @@ test("the server cannot tell from the number of saves how many answers there wer
   expect(save).toHaveBeenCalledTimes(5);
 });
 
+test("a record of another shape counts nothing and changes nothing else", async () => {
+  const today = new Date().toLocaleDateString("en-CA");
+  const odd = [
+    null,
+    "hello",
+    { [today]: null },
+    { [today]: { "own s1": "9" } },
+    { [today]: { "own s1": 1e308 } },
+    { [today]: { "own s1": -1, "own s1 and more": 4 } },
+    JSON.parse('{"__proto__":{"credentials":1,"own":2}}'),
+    JSON.parse(`{"${today}":{"__proto__":{"credentials":1},"own s1":2}}`),
+  ].map((days, at): [string, unknown] => [`r${at}`, { about: "ai_use", browser: `b${at}`, days }]);
+  const { records } = memory(["none", null], ...odd);
+  const stop = keepCount(records, 5);
+  const uses = new Uses(records);
+  await say();
+  await settled();
+  expect(uses.of(ownKey("s1")).at(-1)!.count).toBe(3);
+  expect("credentials" in {}).toBe(false);
+  stop();
+  uses.close();
+});
+
 test("another device keeps its own record, and an old one goes", async () => {
   const today = new Date().toLocaleDateString("en-CA");
   const { records, all, listeners } = memory(
