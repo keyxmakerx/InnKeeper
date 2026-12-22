@@ -1,0 +1,191 @@
+/**
+ * Mends what small models often get wrong in a draft. Nothing here decides what
+ * may be read or saved: that is up to `Desk` and the person.
+ */
+import { builtInKind } from "../../engine";
+import type { Reader } from "../../protocol/Reader";
+import type { Field } from "./apply";
+import { type Draft, NEW_KINDS, type NewKind, type Wanted } from "./drafts.svelte";
+
+type Titled = Wanted["sections"][number];
+
+/** What the app starts each kind with. */
+export function usualSections(kind: NewKind): { title: string; reader: Reader }[] {
+  if (kind === "scene") return [{ title: "Situation", reader: "everyone" }];
+  if (kind === "persona") return [{ title: "About", reader: "everyone" }];
+  return builtInKind(kind === "character" ? "person" : kind).starts_with.sections;
+}
+
+const plain = (title: string) => title.trim().toLocaleLowerCase();
+/** “Secret” is meant for “Secrets”. */
+export const isSameTitle = (one: string, two: string) =>
+  plain(one).replace(/s$/, "") === plain(two).replace(/s$/, "");
+
+/** In the languages that people here are likely to write in. Whatever is missed
+ * still says on the card who reads it. */
+export const isSecret = (title: string) =>
+  /\b(secrets?|secretos?|segret[io]|segredos?|sekret\w*|geheim\w*|verborgen\w*|hidden|hid(e|es|ing))\b/i.test(title);
+
+const READERS: readonly string[] = ["everyone", "character", "narrator"];
+
+/** “place: Description” means “Description”. */
+const withoutKind = (title: string) => {
+  const [, kind = "", rest = ""] = /^\s*(\w+)\s*:\s*(\S.*)$/.exec(title) ?? [];
+  return NEW_KINDS.some((one) => one === kind.toLowerCase()) ? rest : title;
+};
+
+/** A title often comes with signs around it, or with who reads the section. */
+export function titleIn(written: string): { title: string; reader?: string } {
+  const bare = withoutKind(written.replace(/[*_#]/g, "")).trim().replace(/\s*:$/, "");
+  const [, name = "", more = ""] = /^(.*?)\s*(?:\(([^()]*)\))?$/.exec(bare) ?? [];
+  const reader = plain(more);
+  if (READERS.includes(reader)) return { title: name || more, reader };
+  // As in “Secrets (Odile)”. Any other title keeps what it has.
+  const isUsual = NEW_KINDS.some((kind) => usualSections(kind).some((one) => isSameTitle(one.title, name)));
+  return { title: isUsual || !more ? name : `${name} (${more})`.trim() };
+}
+
+/** Nothing but words that stand for a text. In doubt it is a text: “Awaiting
+ * trial.” and “What she hides is a letter.” would vanish without a word. */
+const PLACEHOLDERS = [
+  /^\[[^\]]*\]\.?$/,
+  /^\W*(to be (filled|added|decided|determined|written)[^.]*|tbd|tba|n\/a|not (yet )?known( yet)?)\W*$/i,
+  /^\W*awaiting (\S+ ){0,3}(details|information|info|input)\W*$/i,
+  /^\W*details (about|of|on) (\S+ ){0,3}(appearance|looks|personality|profile|background|voice|speech|secrets?)(, (focusing on|including|such as) [^.]*)?\W*$/i,
+  /^\W*the text of (this|the) (section|rule|part|entry|description)\W*$/i,
+  /^\W*(what|anything) \S+( \S+)? (hides|keeps (hidden|secret)|looks like)( from (others|everyone))?\W*$/i,
+];
+const isPlaceholder = (text: string) => PLACEHOLDERS.some((one) => one.test(text));
+
+/** A name for now, as in “New Character”. */
+const isStandIn = (name: string) => /^\W*(new|unnamed) (character|persona|person|place|scene)\W*$/i.test(name);
+/** “Age: 52” under Age. The label is not part of the text. */
+const withoutLabel = (label: string, text: string) => {
+  const [first = "", ...more] = text.split(":");
+  return more.length && isSameTitle(first.replace(/[*_#]/g, ""), label) ? more.join(":").replace(/^[*_]+/, "").trim() : text;
+};
+const NAMED = /^\W*name\W*:[\s*_]*(.+?)[*_]*\s*(?:\n|$)/i;
+
+/** From the widest to the narrowest. Without one it is for the narrator, or in
+ * a character for the character too. */
+const WIDTHS = ["everyone", "character", undefined, "narrator"];
+const widthOf = (reader: string | undefined) => WIDTHS.indexOf(WIDTHS.includes(reader) ? reader : undefined);
+/** The narrower reader, if a text for `wanted` went where `given` may read it. */
+export const meantFor = (wanted: string | undefined, given: Reader | undefined): Reader | undefined =>
+  given && given !== "nobody" && READERS.includes(wanted ?? "") && widthOf(wanted) > widthOf(given)
+    ? (wanted as Reader)
+    : undefined;
+export const narrower = (one: string | undefined, two: string | undefined) =>
+  WIDTHS[Math.max(widthOf(one), widthOf(two))];
+
+/** An age and nothing else. “Under 18” is no age. */
+const AGE = /^[\s*_"]*(\d{1,6})(\s*|-)(years?([\s-]old| of age)?|y\/?o|jahre?( alt)?|años|ans|anni|anos)?[\s*_".]*$/i;
+
+/** Whether every AI in the story may know what a section holds. A name, line,
+ * age or opening is told to all, so it is never taken from any other. */
+export const isForAll = ({ title, reader }: { title: string; reader?: string | undefined }): boolean =>
+  (reader === undefined || reader === "everyone") && !isSecret(title);
+
+/** Only a number can be kept. Anything else stays for the person to see. */
+const ageIn = (written: string): string => {
+  const age = withoutLabel("age", written);
+  return AGE.exec(age)?.[1] ?? age;
+};
+
+/**
+ * The same draft in better order: one section for each title, no placeholders,
+ * a secret never for everyone, and what belongs in a field of its own there.
+ */
+export function tidy(wanted: Wanted): Wanted {
+  const { sections, ...rest } = wanted;
+  const text = (one: string | undefined) => (one && !isPlaceholder(one.trim()) ? one : undefined);
+  const fields = { name: text(rest.name), line: text(rest.line), age: text(rest.age) };
+  const kept: Titled[] = [];
+  for (const one of sections) {
+    const { title, reader = one.reader } = titleIn(one.title);
+    const field = plain(title);
+    let words = withoutLabel(title, one.text);
+    const isOpen = isForAll({ title, reader });
+    const called = isOpen && NAMED.exec(words);
+    if (called && fields.name && (isStandIn(fields.name) || isSameTitle(fields.name, called[1]!))) {
+      fields.name = called[1]!;
+      words = words.slice(called[0].length).trim();
+    }
+    const [first = "", ...others] = words.split("\n");
+    const age = withoutLabel("age", first);
+    if (isOpen && field !== "age" && age !== first && AGE.test(age) && (fields.age === undefined || ageIn(fields.age) === ageIn(age))) {
+      fields.age = age;
+      words = others.join("\n").trim();
+    }
+    if (!words.trim() || isPlaceholder(words.trim())) continue;
+    if (isOpen && (field === "name" || field === "line" || field === "age")) {
+      const now = (fields[field] ??= words);
+      if (now === words || (field === "age" && ageIn(now) === ageIn(words))) continue;
+    }
+    const at = kept.findIndex((other) => isSameTitle(other.title, title));
+    const before = kept[at];
+    // Without a reader it gets the narrowest that fits.
+    const own = reader === "everyone" && isSecret(title) ? undefined : reader;
+    const joined = before ? narrower(before.reader, own) : own;
+    const now = {
+      title: before?.title ?? title,
+      text: before ? `${before.text.trim()}\n\n${words.trim()}` : words,
+      ...(joined === undefined ? {} : { reader: joined }),
+    };
+    if (before) kept[at] = now;
+    else kept.push(now);
+  }
+  if (fields.line) fields.line = withoutLabel("line", fields.line);
+  if (fields.age) fields.age = ageIn(fields.age);
+  return { ...rest, ...fields, sections: kept };
+}
+
+/** Beginnings of the longer words, so that “letters” is the same as “letter”. */
+const wordsOf = (text: string) =>
+  new Set((text.toLocaleLowerCase().match(/[\p{L}\p{M}]{4,}/gu) ?? []).map((word) => word.slice(0, 5)));
+
+/**
+ * The secret section whose words also stand in the line, which every AI in the
+ * story reads. Only a hint, because it compares words and not what they mean.
+ * An answer `toAi` leaves out what the person wrote, or lines could be tried
+ * until they show its words.
+ */
+export function givenAway(draft: Draft, toAi = false): string | undefined {
+  const { start } = draft;
+  const fields = toAi ? draft.fields.map((one) => (one.own ? { ...one, text: one.before } : one)) : draft.fields;
+  const title = fields.find(({ what, state }) => what === "name" && state !== "gone")?.text || start.name;
+  const line = fields.find(({ what, state }) => what === "line" && state !== "gone");
+  if (!line) return undefined;
+  const drafted = fields.filter(({ what, state }) => what === "section" && state !== "gone");
+  const others = "sections" in start ? start.sections : [];
+  const sections = [
+    ...drafted,
+    ...others.filter(({ id }) => !drafted.some(({ target }) => target === id)),
+  ];
+  const open = sections.flatMap(({ reader, text }) => (reader === "everyone" ? [text] : []));
+  const known = wordsOf([title, ...open].join("\n"));
+  const told = [...wordsOf(line.text)].filter((word) => !known.has(word));
+  return sections.find(({ title, text, reader }) => {
+    if (reader === "everyone" || reader === "nobody" || !isSecret(title)) return false;
+    const hidden = wordsOf(text);
+    return told.filter((word) => hidden.has(word)).length >= 2;
+  })?.title;
+}
+
+/** What somebody does in secret, in the languages of `isSecret`. */
+const SECRETLY =
+  /(?<!\p{L})(secretly|in secret|heimlich|insgeheim|en secreto|secretamente|en secret|secrètement|in segreto|segretamente|em segredo|potajemnie)(?!\p{L})/iu;
+
+/** The parts for every AI in the story that say what somebody does in secret. */
+export const tellSecrets = ({ fields }: Draft): Field[] =>
+  fields.filter(
+    ({ what, reader, state, text }) =>
+      state !== "gone" && (what === "line" || (what === "section" && reader === "everyone")) && SECRETLY.test(text),
+  );
+
+/** Whether a new text leaves out most of what stood there. */
+export function losesMost(before: string, text: string): boolean {
+  const old = [...wordsOf(before)];
+  const now = wordsOf(text);
+  return old.length > 2 && old.filter((word) => now.has(word)).length < old.length / 2;
+}

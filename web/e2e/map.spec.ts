@@ -277,11 +277,19 @@ for (const [size, viewport] of Object.entries(sizes)) {
     const problems: string[] = [];
     page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
     page.on("pageerror", (error) => problems.push(error.message));
+    const helper = button(page, "Ask Keeper");
+    const apart = async () => {
+      const [one, other] = [(await helper.boundingBox())!, (await button(page, "Closer").locator("..").boundingBox())!];
+      expect(one.x + one.width <= other.x || other.x + other.width <= one.x).toBe(true);
+    };
+    await apart();
     await seen("map");
     await mark(page, "The Lantern Inn").click();
+    await expect(helper).toHaveCount(size === "phone" ? 0 : 1);
     await seen("note");
     await page.keyboard.press("Escape");
     await lookAt(page, "List");
+    await expect(helper).toBeVisible();
     await seen("list");
     await lookAt(page, "Map");
     await button(page, "Settings of the map").click();
@@ -289,6 +297,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await page.keyboard.press("Escape");
 
     await change(page);
+    await expect(helper).toHaveCount(0);
     await seen("change");
     await button(page, "Add").click();
     await seen("add");
@@ -304,6 +313,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
     await seen("paint");
     await button(page, "Finished painting").click();
     await button(page, "Done").click();
+    await expect(helper).toBeVisible();
     expect(problems).toEqual([]);
   });
 }

@@ -85,23 +85,18 @@ location / {
 
 A container cannot reach `127.0.0.1` of the machine, so InnKeeper joins the
 proxy's network. Find that network's name, in Portainer under Networks. For one
-named `proxy`, add a line to `innkeeper` in the compose file, on the same level
-as `image:`
+named `proxy`, add a line in two places of the compose file. Under `networks:` of
+`innkeeper`, below `default:`
 
 ```yaml
-    networks: [default, proxy]
+      proxy:
 ```
 
-and this at the very end:
+and under the other `networks:`, near the end, also below `default:`
 
 ```yaml
-networks:
-  proxy:
-    external: true
+  proxy: { external: true }
 ```
-
-The file with the scene director has both places already. Add only the word
-`proxy` to the first, and the last two lines to the second.
 
 Then use `innkeeper:8080` in the proxy in place of `127.0.0.1:8080`.
 
@@ -211,7 +206,8 @@ the app. The difference is who calls it:
 
 | AI | Offered by you | Added by a user |
 |---|---|---|
-| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli AI, Infermatic | Works everywhere | Works everywhere, also on phones |
+| OpenAI, Anthropic, Gemini, OpenRouter, xAI, RedPill, NanoGPT, Featherless, Arli AI, Infermatic, Lebrel | Works everywhere | Works everywhere, also on phones |
+| Hemmingway Unlocked | No, its plans are for one person | Works everywhere, also on phones |
 | A program on the server, such as Ollama | Works everywhere, also on phones | See the last row |
 | A program on the user's own computer | No | Works on that computer only, not on their phone |
 | Another machine at home, with plain http | Works everywhere, also on phones | No, browsers refuse it |
@@ -235,6 +231,26 @@ runs the model, if it has a setting for it.
 
 **An AI program in a container** joins a network with InnKeeper, the same way as
 a [proxy in a container](#a-proxy-in-a-container).
+
+### Maple
+
+Maple says that it runs its models on protected computers, where nobody can read
+along. It works only through a small program of its own, which locks the text before
+it leaves. InnKeeper checks neither.
+
+**To offer it to everybody,** switch the helper on: open the compose file, find the
+note about Maple's helper, and take the `# ` away from the lines that it names.
+Start the stack, and add "Maple" in `/admin` under AI services with your key. The
+key does not belong in the compose file. What people write is readable inside the
+helper for a moment, as with every AI that you offer. Maple's terms allow serving
+others only through its paid API, under conditions
+([section 5.4](https://maple.ai/terms)).
+
+**For a key of your own,** run
+[Maple's program](https://maple.ai/docs/proxy) on the computer you play on, not on
+the server, or the server's owner could read along. Enter the key in InnKeeper and
+leave it out of Maple's program: otherwise every website you visit could write with
+your account. This does not work on a phone.
 
 ### The scene director
 

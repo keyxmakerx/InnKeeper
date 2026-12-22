@@ -16,6 +16,7 @@
   import Notice from "../../ui/Notice.svelte";
   import TextField from "../../ui/TextField.svelte";
   import { toast } from "../../ui/toasts.svelte.ts";
+  import { opener } from "../assistant/opener.svelte";
   import { Pictures } from "../characters/pictures.svelte";
   import { address } from "../shell/address";
   import type { Inside } from "../shell/screens";
@@ -60,6 +61,14 @@
   let view = $state<"map" | "list">("map");
   /** The place whose note is open. */
   let open = $state<string>();
+  // The bar for changing it takes the place of the assistant's button, and on a
+  // phone the note does.
+  $effect(() => {
+    opener.away =
+      maps.changing ||
+      (view === "map" && open !== undefined && matchMedia("(max-width: 640px)").matches);
+    return () => (opener.away = false);
+  });
   let settings = $state(false);
   let choosing = $state(false);
   let looking = $state(false);
@@ -281,7 +290,7 @@
     <div><Button look="main" href={address.start}>Your stories</Button></div>
   </div>
 {:else}
-  <div class="page">
+  <div class={["page", { helped: !opener.away }]}>
     <header>
       <a href={address.play(id)} aria-label="Back to the story"><Icon name="back" size={20} /></a>
       <div class="title">
@@ -568,7 +577,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px 10px;
-    width: min(100% - 24px, 460px);
+    width: min(100% - 24px - 2 * var(--free-right, 0px) - var(--free-left, 0px), 460px);
     margin: 0 auto 12px;
     padding: 6px 8px 6px 14px;
     border-radius: 16px;
@@ -590,7 +599,16 @@
   .page {
     position: relative;
   }
+  /* The room that the assistant's button takes in the corner. */
+  .helped {
+    --free-below: 76px;
+    --free-right: 80px;
+  }
   @media (max-width: 640px) {
+    .helped {
+      --free-right: 0px;
+      --free-left: 62px;
+    }
     header {
       padding: 4px 10px;
     }
@@ -603,6 +621,9 @@
     }
     .tools {
       padding: 0;
+    }
+    .guess {
+      margin-left: calc(12px + var(--free-left, 0px));
     }
   }
 </style>

@@ -907,6 +907,10 @@
   .view:active {
     cursor: grabbing;
   }
+  /* The note stands in that corner. */
+  .view:has(+ .note) {
+    --free-right: 0px;
+  }
   /* The map has no frame. It fades out where the page begins. */
   .earth {
     position: absolute;
@@ -1260,12 +1264,12 @@
   .lost {
     position: absolute;
     bottom: 12px;
-    left: 12px;
+    left: calc(12px + var(--free-left, 0px));
     z-index: 3000;
     display: flex;
     align-items: center;
     gap: 9px;
-    max-width: calc(100% - 90px);
+    max-width: calc(100% - 90px - var(--free-right, 0px) - var(--free-left, 0px));
     margin: 0;
     padding: 5px 13px 5px 7px;
     border-radius: 14px;
@@ -1359,9 +1363,10 @@
     outline-offset: 1px;
     filter: grayscale(0.85) brightness(0.85);
   }
+  /* A page that has something of its own in a corner says how much room it takes. */
   .zoom {
     position: absolute;
-    right: 12px;
+    right: calc(12px + var(--free-right, 0px));
     bottom: 12px;
     display: flex;
     z-index: 3000;
@@ -1394,7 +1399,7 @@
   .note {
     flex: none;
     width: 340px;
-    margin: 8px 12px 12px 0;
+    margin: 8px 12px calc(12px + var(--free-below, 0px)) 0;
     padding: 14px 18px 22px;
     overflow-y: auto;
     border-radius: 14px;
@@ -1496,7 +1501,7 @@
     align-items: start;
     gap: 14px;
     height: 100%;
-    padding: 18px;
+    padding: 18px 18px calc(18px + var(--free-below, 0px));
     overflow-y: auto;
     align-content: start;
   }
@@ -1535,7 +1540,7 @@
       min-height: 44px;
     }
     .list {
-      padding: 12px;
+      padding: 12px 12px calc(12px + var(--free-below, 0px));
     }
   }
 </style>
