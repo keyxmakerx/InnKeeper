@@ -71,6 +71,8 @@ impl<S: Sync> FromRequestParts<S> for CurrentUser {
 pub struct Auth(Arc<AuthInner>);
 
 struct AuthInner {
+    /// The address people use for the app.
+    app_origin: String,
     /// Cookies are limited to HTTPS. Off only for `http://localhost`.
     app_secure: bool,
     /// Proxies whose word on a visitor's address counts.
@@ -104,6 +106,7 @@ enum Side {
 impl Auth {
     pub fn new(config: &Config, secret: &ServerSecret) -> Self {
         Self(Arc::new(AuthInner {
+            app_origin: config.origin.clone(),
             trusted_proxy: config.trusted_proxy.clone(),
             app_secure: config.origin.starts_with("https://"),
             admin_secure: config.admin_origin.starts_with("https://"),

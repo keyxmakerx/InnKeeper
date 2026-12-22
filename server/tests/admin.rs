@@ -177,7 +177,7 @@ async fn neither_kind_of_session_opens_the_other_side() {
     for separate in [false, true] {
         let inn = inn(separate).await;
         let mut guest = Browser::new(&inn);
-        let invite = invites::create(&inn.db).await.unwrap();
+        let invite = invites::create(&inn.db, "").await.unwrap();
         let body = sign_up_body(invite.expose(), "wren@inn.example");
         assert_eq!(guest.post("/api/auth/sign-up", body).await.0, 200);
         let mut desk = Browser::admin(&inn);
