@@ -4,6 +4,7 @@ import type { Book } from "../../protocol/Book";
 import type { BuiltInKind } from "../../protocol/BuiltInKind";
 import type { Piece } from "../../protocol/Piece";
 import type { Reader } from "../../protocol/Reader";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { newPersona } from "../characters/personas";
 import { whyNot } from "../characters/story/words";
 import type { Data } from "../data";
@@ -69,6 +70,8 @@ export class Draft {
   marked = $state(false);
   /** The lorebook that new lore goes into. Null for a new one. */
   book = $state<string | null>(null);
+  /** The story that the person put it into from here. */
+  joined = $state<string | null>(null);
   /** Why the last part was not saved. */
   problem = $state("");
 
@@ -248,6 +251,29 @@ export class Drafts {
     await this.save(draft, [{ ...field, state: undefined }], (now) => takeBack(now, field), "kept");
   }
 
+  /** Puts a character that was kept into a story, on stage. */
+  putInto(draft: Draft, story: string): Promise<void> {
+    draft.problem = "";
+    const joining = this.queue.then(async () => {
+      try {
+        const item = await this.data.get(story);
+        if (item?.state !== "open") throw new NotApplied("gone");
+        const now = opened("chat", item.content) as SavedRoleplay;
+        if (!now.cast.some(({ piece }) => piece === draft.id)) {
+          const cast = [...now.cast, { piece: draft.id, place: "stage" }];
+          const content = opened("chat", { ...now, cast });
+          check("chat", content);
+          await this.data.save({ id: story, collection: "chat", content });
+        }
+        draft.joined = story;
+      } catch (error) {
+        draft.problem = wordsFor(error);
+      }
+    });
+    this.queue = joining;
+    return joining;
+  }
+
   private set(draft: Draft, id: string, change: (field: Field) => Field): void {
     draft.fields = draft.fields.map((one) => (one.id === id ? change(one) : one));
   }
@@ -265,9 +291,7 @@ export class Drafts {
       try {
         now = await this.read(draft);
         const changed = change(now);
-        // A story has no place for it, so there the draft itself has to say so.
-        const isMarked = draft.marked && draft.collection !== "chat";
-        const content = isMarked ? mark(changed) : changed;
+        const content = draft.marked ? mark(changed) : changed;
         check(draft.collection, content);
         await this.write(draft, content);
       } catch (error) {

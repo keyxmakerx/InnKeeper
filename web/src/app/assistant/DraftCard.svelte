@@ -31,9 +31,9 @@
   const note = $derived(
     [
       draft.marked &&
-        `${NAME} had been told of other things of yours when it wrote this. Before you publish or share it, look for anything private in it.`,
+        `${NAME} knew of other things of yours when it wrote this. Before you publish or share it, check it for anything private.`,
       draft.careful &&
-        "It had also read text by somebody else, or by an AI, and such text can hold tricks. So decide about each part by itself.",
+        "It had also read text by others, which can hold tricks. So decide about each part by itself.",
     ]
       .filter(Boolean)
       .join(" ") || undefined,
@@ -50,7 +50,12 @@
   }
 
   const books = $derived(!draft.exists && draft.collection === "lore" ? talk.books() : undefined);
-  const link = $derived(draft.exists ? talk.linkTo(draft.id) : undefined);
+  const story = $derived.by(() => {
+    if (!draft.exists || !draft.isNew || draft.collection !== "character") return undefined;
+    const open = talk.openStory();
+    return open?.id === draft.joined ? undefined : open;
+  });
+  const link = $derived(draft.exists ? talk.placeOf(draft) : undefined);
 </script>
 
 <Draft
@@ -76,7 +81,16 @@
         bind:value={() => draft.book ?? "", (value) => (draft.book = value || null)}
       />
     {/if}
-    {#if link}<div><Button small href={link} onclick={onvisit}>Open it</Button></div>{/if}
+    {#if link}
+      <div class="ways">
+        {#if story}
+          <Button small onclick={() => talk.drafts.putInto(draft, story.id)}>
+            Put into <Shown text={story.name || "this story"} />
+          </Button>
+        {/if}
+        <Button small href={link} onclick={onvisit}>Open it</Button>
+      </div>
+    {/if}
   </div>
 {/snippet}
 
@@ -84,6 +98,11 @@
   .foot {
     display: grid;
     gap: 10px;
+  }
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .problem {
     color: var(--bad);

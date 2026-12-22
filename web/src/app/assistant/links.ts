@@ -3,7 +3,10 @@ import type { IconName } from "../../ui/icons";
 import type { Thing } from "./things";
 
 /** Where the person can see a thing that was found. */
-export function placeOf(thing: Thing, has: (screen: Screen["name"]) => boolean): string {
+export function placeOf(
+  thing: Pick<Thing, "id" | "collection">,
+  has: (screen: Screen["name"]) => boolean,
+): string {
   if (thing.collection === "chat") return address[has("play") ? "play" : "write"](thing.id);
   if (thing.collection === "scene") return has("begin") ? address.begin(thing.id) : address.collection;
   // The collection does not show whom the person plays.

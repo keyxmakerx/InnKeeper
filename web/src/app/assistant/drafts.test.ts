@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { Book } from "../../protocol/Book";
 import type { Piece } from "../../protocol/Piece";
+import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Scene } from "../../protocol/Scene";
 import { loadVault } from "../data/testing";
 import type { Draft } from "./drafts.svelte";
@@ -232,6 +233,65 @@ test("what was kept goes to another AI only if that one may read it by now", asy
   talk.reply(false);
   await sending;
   expect(ai.asked).toHaveLength(before);
+});
+
+test("a story's own texts are marked too", async () => {
+  const [story, persona] = [crypto.randomUUID(), crypto.randomUUID()];
+  store.put("character", person("Alma"));
+  store.put("chat", {
+    id: story,
+    name: "The Lantern",
+    personas: [{ id: persona, kind: "persona" }],
+    playing: persona,
+    seed: 1,
+    readers: [{ own: HOME }],
+  } as { id: string });
+  ai.moves = [
+    { search: { words: "" } },
+    { read: { ref: "story-2" } },
+    { draft: { ref: "story-2", line: "No.", sections: [{ title: "Now", text: "Snow." }] } },
+  ];
+  await talk.send("Write the situation");
+  expect(ai.results[0]!.problems).toEqual(["A story has no line to change."]);
+  await keep(drafted(), "Now");
+  expect(await saved<SavedRoleplay>(story)).toMatchObject({
+    drafted_from_private: true,
+    sections: [{ text: "Snow.", reader: "narrator" }],
+  });
+});
+
+test("answers to press are short, and pressing one is only something said", async () => {
+  ai.moves = [
+    { offer: { answers: ["A rival", " A rival ", "x".repeat(61), 7, "An old\nfriend", "c", "d", "e"] } },
+    "Who are they to the story?",
+  ];
+  await talk.send("Make a character with me");
+  expect(talk.said.at(-1)!.answers).toEqual(["A rival", "An old friend", "c", "d"]);
+  ai.moves = [{ offer: { answers: "yes" } }];
+  await talk.send("A rival");
+  expect(ai.results[0]).toHaveProperty("problem");
+});
+
+test("a character that was kept joins the story whose page is open", async () => {
+  const [story, persona] = [crypto.randomUUID(), crypto.randomUUID()];
+  store.put("chat", {
+    id: story,
+    name: "The Lantern",
+    personas: [{ id: persona, kind: "persona" }],
+    playing: persona,
+    seed: 1,
+  } as { id: string });
+  ai.moves = [{ draft: { kind: "character", name: "Odile" } }];
+  await talk.send("Make Odile");
+  const draft = drafted();
+  await keep(draft, "name");
+  await talk.drafts.putInto(draft, story);
+  await talk.drafts.putInto(draft, story);
+  const { cast } = (await saved<SavedRoleplay>(story))!;
+  expect(cast.map(({ piece, place }) => [piece, place])).toEqual([[draft.id, "stage"]]);
+  expect(draft).toMatchObject({ joined: story, problem: "" });
+  await talk.drafts.putInto(draft, persona);
+  expect(draft.problem).toContain("not there");
 });
 
 test("lore goes into the lorebook that the person picks, or a new one", async () => {

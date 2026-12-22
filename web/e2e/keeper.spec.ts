@@ -32,7 +32,7 @@ async function ask(page: Page, text: string) {
 test("it reads the open story only after a press, and stays while the pages change", async ({ page }) => {
   await enter(page);
   await button(page, "Ask Keeper").click();
-  await expect(panel(page)).toContainText("Goes to Small One at The Attic.");
+  await expect(panel(page)).toContainText(/Goes to\s*Small One\s*at The Attic/);
   ai.moves = [{ read: { ref: "story-1" } }, { search: { words: "marta" } }, "Snow closed the road."];
   await ask(page, "What happened so far?");
   const question = panel(page).getByRole("group", { name: /wants to read this/ });
@@ -56,6 +56,69 @@ test("it reads the open story only after a press, and stays while the pages chan
 
   await panel(page).getByRole("button", { name: "Start over" }).click();
   await expect(panel(page)).not.toContainText("Snow closed the road.");
+});
+
+const odile = {
+  kind: "character",
+  name: "Sister Odile",
+  line: "Brings bread to the inn, and leaves with letters.",
+  sections: [
+    { title: "Appearance", text: "Fifty, broad-shouldered, flour on a grey habit.\u200b" },
+    { title: "Secrets", text: "She reads every letter before she carries it." },
+  ],
+};
+
+test("a character is made by answering, kept part by part, and joins the open story", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [{ offer: { answers: ["A rival", "An old friend"] } }, "Who are they to the story?"];
+  await panel(page).getByRole("button", { name: "Make a character with me" }).click();
+  const friend = panel(page).getByRole("button", { name: "An old friend" });
+  await expect(friend).toBeVisible();
+  ai.moves = [{ draft: odile }, "This is who I have so far."];
+  await friend.click();
+  const draft = panel(page).getByRole("region", { name: "Draft: Sister Odile" });
+  await expect(draft).toContainText("Read by: Only this character and the narrator");
+  // Characters that nobody can see are shown.
+  await expect(draft.getByTitle("Characters that nobody can see")).toHaveCount(1);
+  await expect(panel(page).getByRole("button", { name: "A rival" })).toHaveCount(0);
+
+  await draft.getByRole("button", { name: "Change In one line" }).click();
+  await draft.getByRole("textbox", { name: "In one line, draft" }).fill("Brings bread.");
+  await draft.getByRole("button", { name: "Keep In one line" }).click();
+  await draft.getByRole("button", { name: "Throw away Secrets" }).click();
+  await draft.getByRole("button", { name: "Keep it", exact: true }).click();
+  await expect(draft.getByRole("button", { name: "Kept. Undo" })).toHaveCount(3);
+  await draft.getByRole("button", { name: /Put into Snowed In/ }).click();
+  await expect(draft.getByRole("button", { name: /Put into/ })).toHaveCount(0);
+  await expect(page.locator("main")).toContainText("Sister Odile");
+
+  await draft.getByRole("link", { name: "Open it" }).click();
+  const look = page.getByRole("dialog", { name: "Sister Odile" });
+  await expect(look).toContainText("Brings bread.");
+  await expect(look).toContainText("flour on a grey habit");
+  await expect(look).not.toContainText("reads every letter");
+});
+
+test("after somebody else's text each part of a draft is decided by itself", async ({ page }) => {
+  await enter(page);
+  await button(page, "Ask Keeper").click();
+  ai.moves = [
+    { read: { ref: "story-1" } },
+    { draft: { ref: "story-1", name: "The Long Night", sections: [{ title: "Weather", text: "Snow." }] } },
+    "Two changes.",
+  ];
+  await ask(page, "Rename it");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = panel(page).getByRole("region", { name: "Draft: The Long Night" });
+  await expect(draft).toContainText("decide about each part by itself");
+  await expect(draft).toContainText(/Now:\s*Snowed In at the Lantern/);
+  await expect(draft.getByRole("button", { name: /^(Keep|Throw) (all|the rest|it)/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Snowed In at the Lantern" }).first()).toBeVisible();
+  await draft.getByRole("button", { name: "Keep Name" }).click();
+  await expect(page.getByRole("heading", { name: "The Long Night" }).first()).toBeVisible();
+  await draft.getByRole("button", { name: "Kept. Undo" }).click();
+  await expect(page.getByRole("heading", { name: "Snowed In at the Lantern" }).first()).toBeVisible();
 });
 
 test("a no is kept, and an answer is plain text", async ({ page }) => {
@@ -139,6 +202,22 @@ for (const [name, size] of Object.entries(sizes)) {
       await expect(panel(page).getByRole("button", { name: "Let it read", exact: true })).toBeInViewport();
       await expectAccessible(page);
       await picture("question");
+      await panel(page).getByRole("button", { name: "Not now" }).click();
+      ai.moves = [
+        { offer: { answers: ["What they wear", "Their voice"] }, draft: odile },
+        "This is who I have. What do people notice first?",
+      ];
+      await ask(page, "Make a nun who carries letters");
+      await expect(panel(page).getByRole("button", { name: "Their voice" })).toBeVisible();
+      await expectAccessible(page);
+      await picture("draft");
+      const draft = panel(page).getByRole("region", { name: "Draft: Sister Odile" });
+      await draft.getByRole("button", { name: "Keep Appearance" }).click();
+      await draft.getByRole("button", { name: "Throw away Secrets" }).click();
+      await expect(draft.getByRole("link", { name: "Open it" })).toBeVisible();
+      await expectAccessible(page);
+      await draft.getByRole("link", { name: "Open it" }).scrollIntoViewIfNeeded();
+      await picture("kept");
     });
   }
 }

@@ -25,6 +25,8 @@ export interface Said {
   links: readonly Link[];
   /** Each draft stands where it was last written. */
   drafts: readonly Draft[];
+  /** Short answers to press. */
+  answers: readonly string[];
 }
 
 /** Requests for one thing the person wrote. */
@@ -93,15 +95,16 @@ export class Talk {
   }
 
   // For the screen, which shows more than the AI is told.
-  placeOf = (thing: Thing): string => placeOf(thing, this.options.has);
+  placeOf = (thing: Pick<Thing, "id" | "collection">): string => placeOf(thing, this.options.has);
   kindOf = (thing: Thing): string => this.things.kindOf(thing);
   accentOf = (content: Thing["content"]): Accent | undefined => this.things.accentOf(content);
+  /** The story whose page is open. */
+  openStory = (): Thing | undefined => {
+    const screen = this.options.screen();
+    return "story" in screen ? this.things.get(screen.story) : undefined;
+  };
   /** The person's lorebooks, by name. */
   books = (): Thing[] => find(this.things.of("lorebook"), () => "", "");
-  linkTo = (id: string): string | undefined => {
-    const thing = this.things.get(id);
-    return thing && placeOf(thing, this.options.has);
-  };
 
   constructor(private readonly options: TalkOptions) {
     const { data } = options;
@@ -135,6 +138,7 @@ export class Talk {
         this.said = this.said.map((one) => ({ ...one, drafts: without(one) }));
         this.update((one) => ({ drafts: [...one.drafts, draft] }));
       },
+      showAnswers: (answers) => isNow() && this.update(() => ({ answers })),
     });
     return desk;
   }
@@ -338,7 +342,7 @@ export class Talk {
   }
 
   private add(from: Said["from"], text: string): void {
-    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], links: [], drafts: [] }];
+    this.said = [...this.said, { id: ++this.lastId, from, text, found: [], links: [], drafts: [], answers: [] }];
   }
 
   /** Changes the answer that is being written. */

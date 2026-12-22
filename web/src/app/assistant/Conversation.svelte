@@ -70,6 +70,13 @@
         {#each one.drafts as draft (draft.ref)}
           <DraftCard {talk} {pictures} {draft} onvisit={visited} />
         {/each}
+        {#if one.answers.length && one === talk.said.at(-1) && !talk.busy}
+          <div class="ideas" role="group" aria-label="Answers to choose from">
+            {#each one.answers as answer (answer)}
+              <Button small onclick={() => talk.send(answer)}><Shown text={answer} /></Button>
+            {/each}
+          </div>
+        {/if}
         {#if one.links.length}
           <div class="ideas">
             {#each one.links as { label, href } (href)}

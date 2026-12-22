@@ -48,6 +48,7 @@ export interface DeskOptions {
   showFound: (found: readonly Found[]) => unknown;
   showLink: (link: Link) => unknown;
   showDraft: (draft: Draft) => unknown;
+  showAnswers: (answers: readonly string[]) => unknown;
 }
 
 /** The most things that one search names. */
@@ -55,6 +56,9 @@ const MOST_FOUND = 12;
 const MOST_KEPT_BACK = 5;
 /** Drafts that wait for the person at the same time. */
 const MOST_DRAFTS = 10;
+/** Short answers to choose from. */
+const MOST_ANSWERS = 4;
+const LONGEST_ANSWER = 60;
 /** Characters of a thing that go out at once. */
 const PAGE = 12_000;
 
@@ -156,6 +160,12 @@ export const TOOLS: readonly ToolDefinition[] = [
     },
     [],
   ),
+  tool(
+    "offer",
+    "Puts up to four short answers as buttons under the question that you ask next. The person can press one or write their own.",
+    { answers: { type: "array", items: TEXT } },
+    ["answers"],
+  ),
 ];
 
 /** The same whether nothing was found or the person said no, so that no AI can
@@ -254,6 +264,8 @@ export class Desk {
         return this.open(wanted);
       case "draft":
         return this.draft(wanted);
+      case "offer":
+        return this.offer(wanted);
       case "explain":
         return isTopic(wanted.topic) ? { text: TOPICS[wanted.topic] } : problem("No such topic.");
       default:
@@ -326,6 +338,18 @@ export class Desk {
     if (!has(link.screen)) return problem("This app does not have that page yet.");
     showLink({ label: link.label, href: link.href });
     return { done: "The person sees a button that opens it." };
+  }
+
+  /** Pressing one sends it as the person's own words, which approve nothing. */
+  private offer({ answers }: Record<string, unknown>): object {
+    const short = (Array.isArray(answers) ? answers : []).flatMap((one) => {
+      const text = typeof one === "string" ? one.trim().replace(/\s+/g, " ") : "";
+      return text && [...text].length <= LONGEST_ANSWER ? [text] : [];
+    });
+    const offered = [...new Set(short)].slice(0, MOST_ANSWERS);
+    if (!offered.length) return problem("Give a few short answers.");
+    this.options.showAnswers(offered);
+    return { done: "They show under your question. Ask it now." };
   }
 
   /** Changes nothing. Only what the person then keeps is saved, by `Drafts`. */
