@@ -370,8 +370,12 @@ fn a_spoiler_is_not_named_to_the_characters() {
     story.roleplay.books = vec![id(20)];
     story.books = vec![book(20, vec![lore])];
     let text = sent(&story, wren());
-    holds(&text, &["A bell rings at night."]);
+    // Alone it would read as if it were about whoever stands above it.
+    holds(&text, &["\n\nSomething else: A bell rings at night."]);
     lacks(&text, &["drowned king"]);
+    story.books[0].pieces[0].kind = KindRef::BuiltIn(BuiltInKind::Rule);
+    holds(&sent(&story, wren()), &["\n\nA bell rings at night."]);
+    story.books[0].pieces[0].kind = KindRef::BuiltIn(BuiltInKind::Thing);
     let text = sent(&story, Audience::Narrator);
     holds(
         &text,
@@ -552,7 +556,10 @@ fn placeholders_do_not_name_a_spoiler() {
     story.books = vec![book(20, vec![king])];
     lacks(&sent(&story, wren()), &["rings a bell"]);
     story.branch[0].text = "King Osric?".to_owned().into();
-    holds(&sent(&story, wren()), &["\n\nsomeone rings a bell."]);
+    holds(
+        &sent(&story, wren()),
+        &["\n\nSomething else: someone rings a bell."],
+    );
     let scene = scene_for(&story, wren()).unwrap();
     assert_eq!((scene.lore[0].title.as_str(), scene.lore.len()), ("", 1));
     let told = "King Osric (a secret so far): King Osric rings a bell.";
@@ -1370,4 +1377,21 @@ fn how_strongly_a_trait_shows_is_told_to_whoever_writes_it() {
     let text = sent(&story, Audience::Narrator);
     holds(&text, &["Sam-Character"]);
     lacks(&text, &["This shows often"]);
+}
+
+#[test]
+fn a_part_of_the_scene_beside_the_characters_has_its_title() {
+    let mut story = story();
+    let mut bell = section(51, "The bell", "It rings by itself.", Reader::Everyone);
+    for (place, before) in [
+        (PromptPlace::BeforeCharacters, "## The bell\n"),
+        (PromptPlace::AfterCharacters, "## The bell\n"),
+        (PromptPlace::Instructions, ""),
+    ] {
+        bell.place = Some(place);
+        story.roleplay.sections = vec![bell.clone()];
+        let text = sent(&story, wren());
+        holds(&text, &[&format!("{before}It rings by itself.")]);
+        assert_eq!(text.contains("The bell"), !before.is_empty());
+    }
 }

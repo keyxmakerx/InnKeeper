@@ -762,7 +762,13 @@ impl<'a> Telling<'a> {
             let place = section.place.unwrap_or_default();
             let with_scenario = matches!(place, PromptPlace::Auto | PromptPlace::Scenario);
             let secret = self.knows_all() && section.reader != Reader::Everyone;
-            let heading = match (with_scenario && saved.sections.len() > 1, secret) {
+            // Beside the characters it would read as if it were about one of them.
+            let beside_characters = matches!(
+                place,
+                PromptPlace::BeforeCharacters | PromptPlace::AfterCharacters
+            );
+            let is_named = beside_characters || (with_scenario && saved.sections.len() > 1);
+            let heading = match (is_named, secret) {
                 (_, true) => format!("{title} (no character knows this)"),
                 (true, false) => title.clone(),
                 (false, false) => String::new(),
@@ -945,6 +951,7 @@ impl<'a> Telling<'a> {
         // A piece without text can still bring in what it links to.
         let known = self.may_name(piece);
         let name = one_line(called(piece));
+        let is_rule = piece.kind == KindRef::BuiltIn(BuiltInKind::Rule);
         for text in &mut texts {
             let begin = text.text.lines().next().unwrap_or_default().to_lowercase();
             let says_so = find_word(&begin, &name.to_lowercase()).is_some();
@@ -957,6 +964,8 @@ impl<'a> Telling<'a> {
             let heading = match (piece.plan.is_some(), about.as_str()) {
                 (true, "") => "Happening now".to_owned(),
                 (true, name) => format!("Happening now, {name}"),
+                // Alone it would read as if it went on about whoever stands above it.
+                (false, "") if !known && !is_rule => UNNAMED.to_owned(),
                 (false, "") => continue,
                 (false, name) => name.to_owned(),
             };
@@ -1064,6 +1073,10 @@ fn called(piece: &Piece) -> &str {
         .filter(|called| !called.trim().is_empty())
         .unwrap_or(piece.name.expose())
 }
+
+/// Stands in for the name of a piece that this voice may not know. The same for
+/// everything, because what it is can be the secret.
+const UNNAMED: &str = "Something else";
 
 /// Added to the app's own words, unless the text says where those belong.
 fn beside_the_usual(text: String) -> String {

@@ -114,7 +114,7 @@ const NEXT_CUE: &str = "[First write the reply. Then end with one last line in e
 [Next: name]
 Give the name of someone else in the scene. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
 const NEXT_NARRATOR: &str =
-    "\n[Next: narrator] is right when something happens next that is up to none of them.";
+    "\n[Next: narrator] is right when something happens next that is up to none of them.]";
 const NEXT_CUE_NARRATOR: &str = "[First write the reply. Then end with one last line in exactly this form, to say how it goes on:
 [Next: narrator]
 Write that if you should go on without {{user}}. Write [Next: user] if your reply waits for {{user}}, or [Next: nobody] if the scene has come to rest: what they talked about is settled, they part or fall asleep, or nobody has anything new to say. A lull in the middle of something is no end.]";
@@ -1004,6 +1004,8 @@ impl Build<'_> {
         let mut cue = waits(NEXT_CUE);
         let narrator = self.scene.beside() == Some(NarratorTurn::WhenNeeded);
         if narrator && self.speaker.is_some() {
+            // Inside of its bracket.
+            cue.pop();
             cue.push_str(NEXT_NARRATOR);
         }
         cue
@@ -3233,7 +3235,8 @@ mod tests {
         // The characters keep their own voices and are told of the narrator.
         let sent = all(&build(&scene, 1, ROOMY));
         assert!(sent.contains("You play Wren") || sent.contains("STYLE"));
-        assert!(sent.contains("[Next: narrator]") && sent.contains(LONG));
+        assert!(sent.contains(NEXT_NARRATOR) && sent.contains(LONG));
+        assert!(!sent.contains("no end.]") && sent.contains("no end.\n[Next: narrator]"));
         assert!(!sent.contains("GOTHIC") && !sent.contains("Alone at last."));
         scene.narrator.style = beside(NarratorTurn::WhenAsked);
         assert!(!all(&build(&scene, 1, ROOMY)).contains("[Next: narrator]"));
