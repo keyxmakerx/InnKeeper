@@ -8,7 +8,7 @@ import type { Data } from "../data";
 import { Device, loadVault, TestServer } from "../data/testing";
 import { newPersona } from "../characters/personas";
 import { storyRecords } from "../characters/story/testing";
-import { branch, type Chosen, gather, Incomplete, pack, peopleIn, put } from "./gather";
+import { branch, type Chosen, gather, Incomplete, pack, peopleIn, put, someoneIsGone } from "./gather";
 import { arrive, isRefused, keep, look, pictureOf, received, report, take } from "./received";
 import { NotAPicture } from "../characters/pictures.svelte";
 import { sealShare } from "../vault";
@@ -184,6 +184,25 @@ test("ages are asked of the people who go along, and only of them", async () => 
   const cast = all.cast.map(({ piece }) => piece.name);
   expect(names({ messages: false })).toEqual(cast);
   expect(names({})).toEqual([...cast, "Robin"]);
+});
+
+test("a persona who was only there needs an age too", async () => {
+  const { data, story } = await begun();
+  const all = await gather(data, "story", story.id);
+  const messages = all.messages.slice(0, 1);
+  const names = (known: string[], hidden = false) => {
+    const some = { ...all, messages: messages.map((one) => ({ ...one, hidden, present: { known } })) };
+    return peopleIn(some, chosen).map(({ piece }) => piece.name);
+  };
+  expect(names([])).not.toContain("Robin");
+  expect(names([story.playing])).toContain("Robin");
+  expect(names([story.playing], true)).not.toContain("Robin");
+
+  const present = { known: [story.playing] };
+  const gone = { ...all, personas: [], messages: messages.map((one) => ({ ...one, present })) };
+  expect(someoneIsGone(gone, chosen)).toBe(true);
+  expect(someoneIsGone(gone, { ...chosen, messages: false })).toBe(false);
+  expect(someoneIsGone({ ...gone, personas: all.personas }, chosen)).toBe(false);
 });
 
 test("a branch with a hole in it is not shared as if it were whole", () => {

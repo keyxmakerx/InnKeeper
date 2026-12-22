@@ -27,7 +27,7 @@
   import { around, contentsOf, placeAt } from "./contents";
   import Contents from "./Contents.svelte";
   import { dayText } from "./days";
-  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain } from "./gather";
+  import { type Chosen, gather, type Gathered, pack, peopleIn, put, sealAgain, someoneIsGone } from "./gather";
   import Made from "./Made.svelte";
   import { SharePictures } from "./pictures.svelte";
   import { why } from "./words";
@@ -171,6 +171,10 @@
     }
     if (explicit && messages && !adults) {
       problem = "Say that everyone in the messages is an adult too, or leave the messages out.";
+      return;
+    }
+    if (explicit && someoneIsGone(all!, chosen)) {
+      problem = "Somebody you played in the messages was deleted, so nobody can say their age. Leave out the messages.";
       return;
     }
     busy = true;

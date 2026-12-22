@@ -121,13 +121,29 @@ export interface Chosen extends ShareChoice {
   books: readonly string[];
 }
 
+/** The personas who write or are present in the messages that go along, by id. */
+function personasIn({ what, messages }: Gathered, chosen: Chosen): Set<string> {
+  if (typeof what !== "object" || !("story" in what) || !chosen.messages) return new Set();
+  const personas = new Set(what.story.personas.map(({ id }) => id));
+  const told = messages.filter((one) => !one.hidden && one.out_of_character === null);
+  return new Set(
+    told
+      .flatMap(({ from, present }) => [
+        ...(typeof from === "object" && "persona" in from ? [from.persona] : []),
+        ...(typeof present === "object" ? present.known.filter((id) => personas.has(id)) : []),
+      ]),
+  );
+}
+
+/** Whether somebody in the messages has no record any more, so that nobody can say their age. */
+export function someoneIsGone(all: Gathered, chosen: Chosen): boolean {
+  const known = new Set([...all.personas, ...all.cast].map(({ piece }) => piece.id));
+  return [...personasIn(all, chosen)].some((id) => !known.has(id));
+}
+
 /** Everyone in it who is a person, whose ages count. */
 export function peopleIn(all: Gathered, chosen: Chosen): Kept[] {
-  const speaks = new Set(
-    (chosen.messages ? all.messages : []).flatMap(({ from }) =>
-      typeof from === "object" && "persona" in from ? [from.persona] : [],
-    ),
-  );
+  const there = personasIn(all, chosen);
   const lore = all.books
     .filter(({ book }) => chosen.books.includes(book.id))
     .flatMap(({ book, pieces }) =>
@@ -136,7 +152,7 @@ export function peopleIn(all: Gathered, chosen: Chosen): Kept[] {
   const people = [...all.pieces, ...all.cast, ...lore].filter(
     ({ piece }) => piece.voice !== null || isPerson(piece, all.kinds),
   );
-  const played = all.personas.filter(({ piece }) => speaks.has(piece.id));
+  const played = all.personas.filter(({ piece }) => there.has(piece.id));
   return [...people, ...played];
 }
 

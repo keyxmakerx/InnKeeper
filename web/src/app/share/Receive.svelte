@@ -13,6 +13,7 @@
   import { ApiError, type Data } from "../data";
   import PersonaPicker from "../characters/PersonaPicker.svelte";
   import { newPersona } from "../characters/personas";
+  import { readable } from "../characters/records";
   import Shown from "../characters/Shown.svelte";
   import { address } from "../shell/address";
   import { ShareApi } from "./api";
@@ -95,9 +96,7 @@
   const show = () =>
     run(async () => {
       pictures = new SharePictures(share!);
-      personas = (await data.list("persona")).flatMap((item) =>
-        item.state === "open" ? [openPiece(item.content)] : [],
-      );
+      personas = readable(await data.list("persona"), openPiece);
       persona = personas[0]?.id;
       await go("all");
     });
@@ -114,9 +113,7 @@
         problem = "Pick who you are in this story first.";
         return;
       }
-      const kinds = (await data.list("kind")).flatMap((item) =>
-        item.state === "open" ? [openKind(item.content)] : [],
-      );
+      const kinds = readable(await data.list("kind"), openKind);
       const { story, lost } = await keep(data, id!, share!, me, kinds);
       const saved = story ? "The story is yours now." : "It is in your collection now.";
       toast(lost ? `${saved} ${lost === 1 ? "A picture" : `${lost} pictures`} could not be saved.` : saved);
