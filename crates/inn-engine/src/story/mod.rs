@@ -34,7 +34,7 @@ pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, r
 pub use scene::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
 
 #[cfg(test)]
-mod testing {
+pub(crate) mod testing {
     use inn_protocol::*;
     use uuid::Uuid;
 

@@ -16,6 +16,7 @@ mod lorebook;
 mod macros;
 pub mod memory;
 mod model;
+mod picture;
 mod png;
 mod prompt;
 mod random;
@@ -39,6 +40,10 @@ pub use lorebook::{Entry, Lorebook};
 pub use macros::Macros;
 pub use model::{
     ModelChoice, ModelRef, ModelSettings, ModelSource, Readers, choose_model, readers,
+};
+pub use picture::{
+    PictureError, PictureQuestion, picture_of_a_piece, picture_of_the_moment, picture_of_the_place,
+    read_description,
 };
 pub use prompt::{
     Part, PartKind, Prompt, PromptError, Sent, Window, build_prompt, tidy_reply, window,

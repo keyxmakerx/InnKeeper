@@ -16,6 +16,7 @@ import type { MessageReader } from "../protocol/MessageReader";
 import type { ModelChoice } from "./types/ModelChoice";
 import type { ModelRef } from "../protocol/ModelRef";
 import type { ModelSettings } from "./types/ModelSettings";
+import type { PictureQuestion } from "./types/PictureQuestion";
 import type { Prompt } from "./types/Prompt";
 import type { Readers } from "./types/Readers";
 import type { Room } from "./types/Room";
@@ -32,6 +33,7 @@ import type { Story } from "./types/Story";
 import type { Tuning } from "../protocol/Tuning";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
+import type { Piece } from "../protocol/Piece";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 
 export { EngineError, type EngineProblem } from "./call";
@@ -246,6 +248,29 @@ export function readReply(scene: Roleplay, speaker: Speaker) {
 /** Cuts off a leading name, and anything written for someone else. */
 export const tidyReply = (reply: string, speaker: string, others: string[]) =>
   core.tidyReply(reply, speaker, others);
+
+/**
+ * Asks an AI to describe the newest moment of a story for a picture. Send it only to
+ * a service that may already read the story. Show the user what `readDescription`
+ * finds and let them change it before a picture service gets it.
+ *
+ * `intimate` only if the user has switched that on for this picture. Throws
+ * `{ age_needed: ids }` if somebody there has no stated age of 18 or over, and
+ * "nothing_to_show" if there is nothing that everyone may know.
+ */
+export const pictureOfTheMoment = (story: Story, intimate: boolean) =>
+  answer<PictureQuestion>(() => core.pictureOfTheMoment(json(story), intimate));
+
+/** The same for where the story is now, without people. For a background. */
+export const pictureOfThePlace = (story: Story) =>
+  answer<PictureQuestion>(() => core.pictureOfThePlace(json(story)));
+
+/** The same for a portrait, or a picture of a place or a thing. */
+export const pictureOfAPiece = (piece: Piece, intimate: boolean) =>
+  answer<PictureQuestion>(() => core.pictureOfAPiece(json(piece), intimate));
+
+/** Null if the answer holds no description. */
+export const readDescription = (reply: string) => core.readDescription(reply) ?? null;
 
 /** Fills in `{{user}}` and the like, for a greeting that becomes a message. */
 export const fillPlaceholders = (text: string, char: string, user: string, chatSeed: number) =>

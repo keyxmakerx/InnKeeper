@@ -118,6 +118,11 @@ test("a stored roleplay becomes a prompt for one voice", () => {
   expect(text).toContain("A yellow coat.");
   expect(text).not.toContain("Will leave soon.");
   expect(() => engine.buildPrompt(scene, { ...turn, speaker: "narrator" })).toThrow();
+  const picture = engine.pictureOfTheMoment(story, false);
+  expect(picture.question).toContain("A yellow coat.");
+  expect(picture.question).not.toContain("Will leave soon.");
+  expect(() => engine.pictureOfTheMoment(story, true)).toThrow("age_needed");
+  expect(engine.readDescription("Picture: A quay.")).toBe("A quay.");
   const { parts } = engine.buildPrompt(scene, turn);
   expect(parts.find(({ what }) => what === "messages")).toMatchObject({ count: 1, sent: "all" });
   expect(engine.keptBack(story, { character: wren })).toEqual([

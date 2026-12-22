@@ -78,6 +78,28 @@ pub fn models_for(roleplay: &str, voice: &str, user: &str) -> Answer {
     ))
 }
 
+#[wasm_bindgen(js_name = pictureOfTheMoment)]
+pub fn picture_of_the_moment(story: &str, intimate: bool) -> Answer {
+    let question = inn_engine::picture_of_the_moment(&read(story)?, intimate);
+    write(&question.map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = pictureOfThePlace)]
+pub fn picture_of_the_place(story: &str) -> Answer {
+    write(&inn_engine::picture_of_the_place(&read(story)?).map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = pictureOfAPiece)]
+pub fn picture_of_a_piece(piece: &str, intimate: bool) -> Answer {
+    let question = inn_engine::picture_of_a_piece(&read(piece)?, intimate);
+    write(&question.map_err(failed)?)
+}
+
+#[wasm_bindgen(js_name = readDescription)]
+pub fn read_description(answer: &str) -> Option<String> {
+    inn_engine::read_description(answer)
+}
+
 #[wasm_bindgen(js_name = settingsFor)]
 pub fn settings_for(roleplay: &str, voice: &str, own: &str, context: Option<u32>) -> Answer {
     let own: Option<Tuning> = read(own)?;
