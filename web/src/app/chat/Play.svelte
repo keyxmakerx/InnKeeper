@@ -28,6 +28,7 @@
   import { Models, sameModel } from "../ai/mine.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
+  import { screens } from "../shell/screens";
   import SyncNotice from "../shell/SyncNotice.svelte";
   import AllowReader from "./AllowReader.svelte";
   import ChooseModel from "./ChooseModel.svelte";
@@ -642,6 +643,10 @@
       deciders={models.deciders}
     />
     <div class="look">
+      <!-- Only once there is such a page. -->
+      {#if screens.write}
+        <Button icon="edit" href={address.write(story.id)}>Change the story and its people</Button>
+      {/if}
       <Button
         icon="show"
         onclick={() => {
