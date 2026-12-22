@@ -195,3 +195,33 @@ test("a roleplay is asked again once a service has another address", async () =>
   await expect(reply.next()).rejects.toEqual(new AiError("not_agreed"));
   models.close();
 });
+
+test("what is set for a model follows its service, and goes with it", async () => {
+  const { records, all } = memory();
+  const models = new Models(records);
+  await settled();
+  const ref = (own: string, model = "small") => ({ service: { own }, model });
+  models.put(service(S1, "Attic", ["small", "large"]));
+  models.tune(ref(S1), { temperature: 0.5 });
+  models.tune(ref(S1), { temperature: 0.7, stop: ["\nSam:"] });
+  models.tune(ref(S1, "large"), { top_k: 5 });
+  models.tune(ref(S1, "large"), {});
+  await settled();
+  // As read again from what is saved.
+  const again = new Models(records);
+  await settled();
+  expect(again.tuningOf(ref(S1))).toEqual({ temperature: 0.7, stop: ["\nSam:"] });
+  expect(again.tuningOf(ref(S1, "large"))).toBeNull();
+  expect(again.default).toEqual(ref(S1));
+  again.close();
+
+  models.move(S1, { ...service(S2, "Attic"), base_url: "http://localhost:2/v1" });
+  await settled();
+  expect(models.tuningOf(ref(S1))).toBeNull();
+  expect(models.tuningOf(ref(S2))).toMatchObject({ temperature: 0.7 });
+  models.remove(S2);
+  await settled();
+  const kept = [...all.values()].filter(({ collection }) => collection === "settings");
+  expect(kept).toMatchObject([{ content: { about: "ai", tuned: [] } }]);
+  models.close();
+});
