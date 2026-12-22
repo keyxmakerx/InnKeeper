@@ -15,5 +15,7 @@
   }
   a {
     color: inherit;
+    /* Easier to hit with a thumb. Being inline, it moves nothing. */
+    padding-block: 12px;
   }
 </style>
