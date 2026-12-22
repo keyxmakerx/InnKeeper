@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import ModelTag from "./ModelTag.svelte";
+  import PlayedBy from "./PlayedBy.svelte";
   import Speech from "./Speech.svelte";
   import { voiceClass } from "./theme";
 
@@ -61,6 +62,7 @@
   <div class="top">
     <h2>{#if who?.narrator && !aside}<Icon name="quill" size={18} />{/if}{who?.name ?? "You"}</h2>
     {#if who?.model}<ModelTag model={who.model} who={who.name} onclick={onmodel} />{/if}
+    {#if who?.player}<PlayedBy player={who.player} />{/if}
   </div>
   {#if aside}<p class="note">{who ? "Not part of the story, and " : "Out of character, "}{aside}.</p>{/if}
   <!-- Long words scroll here, and may hold nothing to press. -->

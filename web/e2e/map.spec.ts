@@ -1,0 +1,187 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { button, join, someone } from "./account/people";
+import { expectAccessible, sizes } from "./gallery/checks";
+
+test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "reduce" } });
+
+const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
+const mark = (page: Page, name: string) => page.locator("[data-mark]").filter({ hasText: name });
+const beside = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
+
+/** Signs up, makes a story and goes to its map. */
+async function openMap(page: Page) {
+  await join(page, someone(), "e2e-story-data");
+  await button(page, "Write a story").click();
+  await expect(page.getByRole("textbox", { name: "Title" })).not.toHaveValue("");
+  await page.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
+  await expect(heading(page, "Map")).toBeVisible();
+}
+
+const change = (page: Page) => button(page, "Change the map").click();
+async function add(page: Page, what: string) {
+  await button(page, "Add").click();
+  await button(page, what).click();
+}
+/** Where its middle is on the screen. */
+async function middle(thing: Locator) {
+  const { x, y, width, height } = (await thing.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
+}
+
+const saved = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))))
+    .toBe(true);
+
+test("what is changed stays after a reload, and Undo takes it back", async ({ page }) => {
+  await openMap(page);
+  await change(page);
+  await mark(page, "The Lantern Inn").click();
+  const from = await middle(mark(page, "The Lantern Inn"));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 60, from.y - 90, { steps: 6 });
+  await page.mouse.up();
+  const moved = await middle(mark(page, "The Lantern Inn"));
+  expect(Math.hypot(moved.x - from.x, moved.y - from.y)).toBeGreaterThan(60);
+
+  // A place of one's own, by another name, with a way to the inn.
+  await add(page, "Place");
+  await beside(page, "New place").getByRole("button", { name: "Name" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Old Mill");
+  await page.keyboard.press("Enter");
+  await beside(page, "Old Mill").getByRole("button", { name: "Join" }).click();
+  await mark(page, "The Lantern Inn").click();
+  await button(page, "Done").click();
+  await saved(page);
+  await page.reload();
+  await mark(page, "Old Mill").click();
+  await expect(page.getByText("Nothing is written about it yet.")).toBeVisible();
+  await page.getByRole("radio", { name: "List" }).check();
+  await expect(page.getByText("From here to The Lantern Inn")).toBeVisible();
+
+  // It becomes a piece of the story, and goes on lying where it was.
+  await page.getByRole("button", { name: "Make it a place of this story" }).click();
+  await expect(page.getByRole("button", { name: "Make it a place of this story" })).toHaveCount(0);
+  await expect(page.getByText("From here to The Lantern Inn")).toBeVisible();
+  await page.getByRole("listitem").filter({ hasText: "Old Mill" }).getByRole("button", { name: "Write about it" }).click();
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Old Mill");
+  await page.goBack();
+
+  await change(page);
+  await mark(page, "Old Mill").click();
+  await beside(page, "Old Mill").getByRole("button", { name: "Take off" }).click();
+  await expect(mark(page, "Old Mill")).toHaveCount(0);
+  await page.locator(".tools").getByRole("button", { name: "Undo" }).click();
+  await expect(mark(page, "Old Mill")).toBeVisible();
+});
+
+test("a building has rooms, floors and stairs", async ({ page }) => {
+  await openMap(page);
+  await mark(page, "The Lantern Inn").click();
+  await page.getByRole("button", { name: "Make a map of it" }).click();
+  await expect(heading(page, "Change the map")).toBeVisible();
+  await button(page, "Add").click();
+  await button(page, "Room").click();
+  await button(page, "3 rooms").click();
+  await expect(page.getByText("Room 3", { exact: true })).toBeVisible();
+  await page.getByText("Room 2", { exact: true }).click();
+  await add(page, "Platform");
+  await add(page, "Floor");
+  await expect(page.getByText("Room 3", { exact: true })).toHaveCount(0);
+  await add(page, "Stairs");
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/building-first.png` });
+  await button(page, "Ground floor").click();
+  await expect(page.getByText("Room 3", { exact: true })).toBeVisible();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/building-ground.png` });
+  await expectAccessible(page);
+  await button(page, "Done").click();
+  await saved(page);
+
+  // The way back is the line above the map.
+  await page.getByRole("navigation", { name: "Where this map lies" }).getByRole("button").click();
+  await mark(page, "The Lantern Inn").click();
+  await page.getByRole("button", { name: "Open its map" }).click();
+  await expect(page.getByText("Room 1", { exact: true })).toBeVisible();
+});
+
+test("a finger paints ground and wipes it off again", async ({ page }) => {
+  await openMap(page);
+  await change(page);
+  await add(page, "Paint");
+  await page.getByRole("button", { name: /^Paints/ }).click();
+  await button(page, "Water").click();
+  const map = (await page.locator(".hold").boundingBox())!;
+  const stroke = async () => {
+    await page.mouse.move(map.x + map.width / 2 - 150, map.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(map.x + map.width / 2 + 150, map.y + 140, { steps: 12 });
+    await page.mouse.up();
+  };
+  await stroke();
+  await page.getByRole("radio", { name: "List" }).check();
+  await expect(page.getByRole("heading", { name: "Water" })).toBeVisible();
+  await page.getByRole("radio", { name: "Map" }).check();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/painted.png` });
+  await button(page, "Rubber").click();
+  await button(page, "Wide").click();
+  await stroke();
+  await page.getByRole("radio", { name: "List" }).check();
+  await expect(page.getByRole("heading", { name: "Water" })).toHaveCount(0);
+});
+
+for (const [size, viewport] of Object.entries(sizes)) {
+  test(`every part of the map can be used and read, ${size}`, async ({ page }) => {
+    test.slow();
+    let count = 0;
+    const seen = async (what: string) => {
+      count += 1;
+      const path = `${process.env.PICTURES}/${size}-${count}-${what}.png`;
+      if (process.env.PICTURES) await page.screenshot({ path });
+      await expectAccessible(page);
+    };
+    await page.setViewportSize(viewport);
+    await openMap(page);
+    const problems: string[] = [];
+    page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+    page.on("pageerror", (error) => problems.push(error.message));
+    const helper = button(page, "Ask Keeper");
+    const apart = async () => {
+      const [one, other] = [(await helper.boundingBox())!, (await button(page, "Closer").locator("..").boundingBox())!];
+      expect(one.x + one.width <= other.x || other.x + other.width <= one.x).toBe(true);
+    };
+    await apart();
+    await seen("map");
+    await mark(page, "The Lantern Inn").click();
+    await expect(helper).toHaveCount(size === "phone" ? 0 : 1);
+    await seen("note");
+    await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "List" }).check();
+    await expect(helper).toBeVisible();
+    await seen("list");
+    await page.getByRole("radio", { name: "Map" }).check();
+    await button(page, "Settings of the map").click();
+    await seen("settings");
+    await page.keyboard.press("Escape");
+
+    await change(page);
+    await expect(helper).toHaveCount(0);
+    await seen("change");
+    await button(page, "Add").click();
+    await seen("add");
+    await button(page, "Thing").click();
+    await seen("things");
+    await page.getByRole("dialog").getByRole("button", { name: "Tower block" }).click();
+    await seen("picked");
+    await button(page, "Look").click();
+    await seen("look");
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    await add(page, "Paint");
+    await page.getByRole("button", { name: /^Paints/ }).click();
+    await seen("paint");
+    await button(page, "Finished painting").click();
+    await button(page, "Done").click();
+    await expect(helper).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+}
