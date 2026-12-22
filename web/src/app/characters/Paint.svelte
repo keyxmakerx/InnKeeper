@@ -104,8 +104,8 @@
     own: boolean;
   }
   const files = new Map<string, Made>();
-  /** What the user says is on a picture of their own. */
-  let ownWords = $state("");
+  /** What the user says is on each picture of their own. */
+  const ownWords = $state<Record<string, string>>({});
   let made = $state.raw<string[]>([]);
   let shown = $state<string>();
   let painting = $state.raw<AbortController>();
@@ -189,7 +189,7 @@
 
   function keep(src: string) {
     const { bytes, words, own } = files.get(src)!;
-    return save(async () => bytes, (own ? ownWords : words).trim());
+    return save(async () => bytes, (own ? (ownWords[src] ?? "") : words).trim());
   }
 
   /** Keeps it, or asks first what it shows. */
@@ -199,7 +199,6 @@
     try {
       const bytes = await redraw(file);
       if (gone) return;
-      ownWords = "";
       add({ bytes, words: "", own: true });
     } catch {
       problem = NO_PICTURE;
@@ -230,7 +229,7 @@
           hint="Read aloud to someone who cannot see it. You can leave this empty. No AI gets it."
           autocomplete="off"
           maxlength={1000}
-          bind:value={ownWords}
+          bind:value={() => ownWords[shown!] ?? "", (words) => (ownWords[shown!] = words)}
         />
       {/if}
       {#if painter}

@@ -77,6 +77,13 @@ const settle = async () => {
   for (let i = 0; i < 4; i++) await new Promise((done) => setTimeout(done));
   flushSync();
 };
+async function bring() {
+  const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+  const file = new File(["mine"], "door.png", { type: "image/png" });
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+}
 const text = () => document.body.textContent!.replace(/\s+/g, " ");
 async function press(name: string) {
   const all = [...document.querySelectorAll("button")];
@@ -134,13 +141,6 @@ test("a program that writes descriptions down is used only if the user says so",
 });
 
 test("a picture of one's own asks what it shows, where that is wanted", async () => {
-  const bring = async () => {
-    const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
-    const file = new File(["mine"], "door.png", { type: "image/png" });
-    Object.defineProperty(input, "files", { value: [file], configurable: true });
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    await settle();
-  };
   const { onkeep } = show({ asksWhatItShows: true });
   await bring();
   expect(onkeep).not.toHaveBeenCalled();
@@ -153,4 +153,16 @@ test("a picture of one's own asks what it shows, where that is wanted", async ()
   await bring();
   expect(other.onkeep).toHaveBeenCalledWith(expect.any(Uint8Array), "");
   expect(painting).not.toHaveBeenCalled();
+});
+
+test("each picture of one's own keeps its own words", async () => {
+  const { onkeep } = show({ asksWhatItShows: true });
+  await bring();
+  await type("What it shows", "The door of the inn");
+  await bring();
+  await type("What it shows", "The stairs");
+  document.querySelector<HTMLButtonElement>('[aria-label="Number 1"]')!.click();
+  await settle();
+  await press("Keep this one");
+  expect(onkeep).toHaveBeenCalledWith(expect.any(Uint8Array), "The door of the inn");
 });
