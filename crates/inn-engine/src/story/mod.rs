@@ -20,6 +20,7 @@ mod publish;
 mod reading;
 mod scene;
 pub(crate) mod share;
+mod together;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
@@ -41,7 +42,11 @@ pub use share::{
     CopiedPlay, CopiedShare, Receiver, ShareChoice, Shared, WholeStory, copy_share, share_item,
     share_story,
 };
-
+pub use together::{
+    Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
+    cast_of, met_in, persona_to_send, shared_messages, shared_story, take_message, take_persona,
+    view_message, view_story, with_notes,
+};
 pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
 #[cfg(test)]

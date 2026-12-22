@@ -17,6 +17,10 @@ use crate::{
     SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Tuning, Turns, Usage,
 };
 
+mod together;
+
+pub use together::*;
+
 /// What fits in a roleplay, beside [`STORY_LIMITS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -244,6 +248,10 @@ pub enum PersonaKind {
     Persona,
     /// The user plays one of the characters.
     Character,
+    /// Another person plays them, in a story with several people. No AI ever writes
+    /// for them. They stay in the list after they have left, so that it is known
+    /// for good whose words their messages are.
+    Player,
 }
 
 /// What can be set for one voice. None means the next setting that applies: the
@@ -624,7 +632,9 @@ impl SavedRoleplay {
         let part = StoryPart::Personas;
         count(part, self.personas.len(), ROLEPLAY_LIMITS.personas)?;
         unique(part, self.personas.iter().map(|p| p.id))?;
-        if !self.personas.iter().any(|p| p.id == self.playing) {
+        // Another person's is never the user's to play.
+        let is_own = |p: &RoleplayPersona| p.id == self.playing && p.kind != PersonaKind::Player;
+        if !self.personas.iter().any(is_own) {
             return Err(StoryProblem::Missing { part });
         }
 

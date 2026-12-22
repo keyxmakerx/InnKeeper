@@ -55,12 +55,28 @@ import type { SavedMessage } from "../protocol/SavedMessage";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 import type { Scene } from "../protocol/Scene";
 import type { Section } from "../protocol/Section";
+import type { SectionEdit } from "./types/SectionEdit";
 import type { Share } from "../protocol/Share";
 import type { ShareStatement } from "../protocol/ShareStatement";
 import type { Turns } from "../protocol/Turns";
 import type { ServiceRef } from "../protocol/ServiceRef";
 import type { Piece } from "../protocol/Piece";
 import type { SceneDirector } from "../protocol/SceneDirector";
+import type { LedgerChange } from "../protocol/LedgerChange";
+import type { PlayerMessage } from "../protocol/PlayerMessage";
+import type { PlayerPersona } from "../protocol/PlayerPersona";
+import type { Present } from "../protocol/Present";
+import type { TogetherCast } from "../protocol/TogetherCast";
+import type { TogetherMessage } from "../protocol/TogetherMessage";
+import type { TogetherNotes } from "../protocol/TogetherNotes";
+import type { TogetherStory } from "../protocol/TogetherStory";
+import type { Behind } from "./types/Behind";
+import type { Arrived } from "./types/Arrived";
+import type { Ids } from "./types/Ids";
+import type { Opened } from "./types/Opened";
+import type { SharedMessage } from "./types/SharedMessage";
+import type { ViewedStory } from "./types/ViewedStory";
+import type { Views } from "./types/Views";
 
 export { EngineError, type EngineProblem } from "./call";
 
@@ -349,11 +365,15 @@ export const namedInADescription = (description: string, people: Piece[]) =>
 export const fillPlaceholders = (text: string, char: string, user: string, chatSeed: number) =>
   core.fillPlaceholders(text, char, user, chatSeed);
 
+/** Belongs in the instructions of every request that can lead to story text. */
+export const adultsRule = () => core.adultsRule();
+
 export const estimateTokens = (text: string) => core.estimateTokens(text);
 
 /** Fills in what an older record leaves out. Throws `bad_input` for a newer one. */
 export const openPiece = (saved: unknown) => answer<Piece>(() => core.openPiece(json(saved)));
 export const openBook = (saved: unknown) => answer<Book>(() => core.openBook(json(saved)));
+export const openScene = (saved: unknown) => answer<Scene>(() => core.openScene(json(saved)));
 export const openKind = (saved: unknown) => answer<Kind>(() => core.openKind(json(saved)));
 
 /** How a built-in kind looks and what a new piece of it starts with. */
@@ -397,6 +417,16 @@ export const bookToLorebook = ({ book, pieces }: ImportedBook, include: string[]
 export const showsEverything = (text: string) => core.showsEverything(text);
 
 export const checkBook = (book: Book) => run(() => core.checkBook(json(book)));
+
+export const checkScene = (scene: Scene) => run(() => core.checkScene(json(scene)));
+
+/**
+ * The sections with a new text in one of them. Every change that an AI proposed
+ * goes through here: it throws for a section that is locked, is gone or has
+ * changed since.
+ */
+export const editSection = (sections: readonly Section[], edit: SectionEdit) =>
+  answer<Section[]>(() => core.editSection(json(sections), json(edit)));
 
 /** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
 export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));
@@ -513,6 +543,101 @@ export const copyShare = (share: Share, persona: Piece, kinds: readonly Kind[]) 
       newId,
     ),
   );
+
+// Several people in one story. The host's side takes `ids`: which new id each id
+// in the host's records has in the shared story, for the cast, personas, messages
+// and pictures. What has none stays behind. Never send `ids`, `of` or `persona`.
+
+/** The people on stage who have not written since the newest reply, by id. */
+export const yetToWrite = (scene: Roleplay) => answer<string[]>(() => core.yetToWrite(json(scene)));
+
+/**
+ * Whom a persona has met, by the host's ids. `messages` are the whole branch. Whoever
+ * is in `behind.unseen` and is found here has spoken in front of a persona, so take
+ * the mark off. Keep what was found before.
+ */
+export const metIn = (
+  roleplay: SavedRoleplay,
+  messages: readonly SavedMessage[],
+  behind: Behind,
+) => answer<string[]>(() => core.metIn(json(roleplay), json(messages), json(behind)));
+
+/** The story without its cast. `messages` are the whole branch, the oldest first. */
+export const sharedStory = (
+  roleplay: SavedRoleplay,
+  messages: readonly SavedMessage[],
+  opened: Opened,
+  behind: Behind,
+  ids: Ids,
+) =>
+  answer<TogetherStory>(() =>
+    core.sharedStory(json(roleplay), json(messages), json(opened), json(behind), json(ids)),
+  );
+
+/** One of the cast or a persona, only once met or shown by the host. */
+export const castOf = (piece: Piece, roleplay: SavedRoleplay, explicit: boolean, ids: Ids) =>
+  answer<TogetherCast>(() => core.castOf(json(piece), json(roleplay), explicit, json(ids)));
+
+/**
+ * What the players get of the messages. `messages` are the whole branch, the oldest
+ * first. `byHand` are those that the host shares although they would stay: an answer
+ * of the AI's to the host, or a scene without any persona. Send each message once. If
+ * the host edits it, make it again with the `ids` and `behind` of when it left.
+ */
+export const sharedMessages = (
+  roleplay: SavedRoleplay,
+  messages: readonly SavedMessage[],
+  behind: Behind,
+  byHand: readonly string[],
+  ids: Ids,
+) =>
+  answer<SharedMessage[]>(() =>
+    core.sharedMessages(json(roleplay), json(messages), json(behind), json(byHand), json(ids)),
+  );
+
+/** What leaves a player's browser of the persona they bring: no section for no AI. */
+export const personaToSend = (piece: Piece, picture: string | null, explicit: boolean) =>
+  answer<PlayerPersona>(() => core.personaToSend(json(piece), json(picture), explicit));
+
+/** Refuses what does not fit. `given` is what came, not to be trusted. */
+export const takePersona = (given: unknown, id: string, explicit: boolean) =>
+  answer<Piece>(() => core.takePersona(json(given), json(id), explicit));
+
+/** Call it before sending. */
+export const checkPlayerMessage = (message: PlayerMessage) =>
+  run(() => core.checkPlayerMessage(json(message)));
+
+/**
+ * A player's message, not to be trusted. `persona`, `name` and `present` are what
+ * one's own records say, never what came with it.
+ */
+export const takeMessage = (
+  given: unknown,
+  persona: string,
+  name: string,
+  arrived: Arrived,
+  present: Present,
+) =>
+  answer<SavedMessage>(() =>
+    core.takeMessage(json(given), json(persona), name, json(arrived), json(present)),
+  );
+
+/** What a player's screen plays from, and what they keep a copy of. */
+export const viewStory = (views: Views) => answer<ViewedStory>(() => core.viewStory(json(views)));
+
+/**
+ * The host's message on a player's screen, covered until `withNotes`. Refuse one from
+ * a persona that is not the host's own.
+ */
+export const viewMessage = (message: TogetherMessage, arrived: Arrived) =>
+  answer<SavedMessage>(() => core.viewMessage(json(message), json(arrived)));
+
+/** Puts in what the host's browser worked out. `secret` are the player's own lines. */
+export const withNotes = (
+  message: SavedMessage,
+  notes: TogetherNotes,
+  secret: readonly LedgerChange[],
+) => answer<SavedMessage>(() => core.withNotes(json(message), json(notes), json(secret)));
 
 /** What a section belongs to: a character, some lore, or the story itself. */
 export interface AboutSection {

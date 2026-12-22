@@ -223,6 +223,7 @@ const sheet = (page: Page) => page.getByRole("dialog", { name: "A picture for Ma
 
 test("a portrait is described, painted and kept, and the painter gets only what is shown", async ({ page }) => {
   await open(page);
+  await text(page).fill("A tall woman in a grey coat. She keeps a letter for Osric.");
   await button(page, "Choose a picture").click();
   const told = sheet(page).getByRole("textbox", { name: "What The Attic is told" });
   await expect(sheet(page)).toContainText("Always added: “Anyone shown is an adult and wears clothes.");
@@ -231,12 +232,21 @@ test("a portrait is described, painted and kept, and the painter gets only what 
   await expectAccessible(page);
 
   answer.text = "Description: A woman in a grey coat, lamp light from the left.";
+  // The painter would learn a name, so the page says it, and stops nothing.
+  await told.fill("Marta beside Osric.");
+  await expect(sheet(page)).toContainText("This names Marta Quill and Osric Vane");
+  await expectAccessible(page);
   await told.fill("My own words.");
+  await expect(sheet(page)).not.toContainText("This names");
   await button(page, "Describe it for me").click();
   await expect(dialog(page)).toContainText("only what everyone may read");
   await dialog(page).getByRole("button", { name: "Let it read" }).click();
   await expect(told).toHaveValue("A woman in a grey coat, lamp light from the left.");
   expect(asked).toHaveLength(1);
+  // Her page speaks of Osric, and the AI that describes her does not learn the name.
+  const question = asked[0]!.messages[1]!.content;
+  expect(question).toContain("a letter for Person 2");
+  expect(question).not.toMatch(/Osric|Marta/);
   // Marta's secret is hers, and the narrator's notes are the narrator's.
   const secrets = await page.locator("[data-open] select").evaluateAll((all: HTMLSelectElement[]) =>
     all.filter(({ value }) => ["character", "narrator", "nobody"].includes(value)).length);

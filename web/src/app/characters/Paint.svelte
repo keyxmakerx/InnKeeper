@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import type { Piece } from "../../protocol/Piece";
   import type { ServiceRef } from "../../protocol/ServiceRef";
 
   /** What the picture is of. */
@@ -9,6 +10,8 @@
     shape: "arch" | "wide";
     /** Has an AI that writes describe it. Throws `NotAdjusted` with the reason. */
     describe: (signal: AbortSignal) => Promise<string>;
+    /** Whose names a picture service should not learn by accident. */
+    people: readonly Piece[];
   }
 </script>
 
@@ -27,6 +30,7 @@
   import type { Choice, Models } from "../ai/mine.svelte";
   import { address } from "../shell/address";
   import { NotAPicture, redraw } from "./pictures.svelte";
+  import { namingOf } from "./story/values";
 
   type Props = {
     subject: Subject;
@@ -59,6 +63,9 @@
     !!painter && "own" in painter.target && staysHere(painter.target.own),
   );
   const known = $derived(!!painter && readers.some((one) => sameService(one, painter.ref.service)));
+
+  /** A name can be a flower too, so this stops nothing. */
+  const naming = $derived(namingOf(text, subject.people));
 
   // Writing the description
 
@@ -181,6 +188,12 @@
           hint="Write what can be seen. Change what you like before it goes anywhere."
           bind:value={text}
         />
+        {#if naming}
+          <Notice title={naming}>
+            {painter.service} would see that when {painter.name} paints. Say how they look instead, or
+            leave it if you do not mind.
+          </Notice>
+        {/if}
         <div class="write">
           {#if writing}
             <span role="status">Writing it…</span>

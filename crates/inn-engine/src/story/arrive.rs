@@ -167,6 +167,7 @@ mod tests {
                 book(40, vec![about(41, "cloud")]),
             ],
             fits: Vec::new(),
+            met: Vec::new(),
             turn_seed: 1,
         }
     }
