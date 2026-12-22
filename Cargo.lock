@@ -791,8 +791,10 @@ name = "inn-engine"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "inn-protocol",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]

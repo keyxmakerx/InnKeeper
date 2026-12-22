@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
+use inn_protocol::Importance;
 use serde::Serialize;
 
 use super::book::{Kind, Knowers};
-use super::request::{Importance, Limits, PieceRef, names};
+use super::request::{Limits, PieceRef, names, when_and_where};
 use super::text::{Haystack, one_line, short_name, words};
 use super::view::{Remembered, Version, View};
 use crate::private_debug;
@@ -27,7 +28,7 @@ pub struct Moment<'a> {
     pub pieces: &'a [PieceRef],
     /// Ids of the characters present, and of the place if it is a piece.
     pub stage: &'a [String],
-    /// The last few messages.
+    /// The last few messages, without hidden or out of character ones.
     pub recent: &'a str,
     /// The place on the branch of the oldest message that is still in the
     /// prompt word for word. Summaries of later ones would repeat it.
@@ -90,7 +91,11 @@ impl<'a> View<'a> {
                 if let Ok(at) = parts.binary_search(&part)
                     && version.kind == Kind::Summary
                 {
-                    text = format!("Story part {} of {}: {text}", at + 1, parts.len());
+                    let mut when = when_and_where(version.stamps);
+                    if !when.is_empty() {
+                        when = format!(" ({when})");
+                    }
+                    text = format!("Story part {} of {}{when}: {text}", at + 1, parts.len());
                 }
                 Chosen {
                     memory: memory.id.to_owned(),

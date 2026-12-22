@@ -8,8 +8,10 @@ publish.workspace = true
 
 [dependencies]
 base64 = "0.22"
+inn-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
