@@ -198,7 +198,7 @@ parallel.
 
 - `id` is a random UUID made in the browser. `collection` is a fixed name from
   `inn-protocol` (`character`, `chat`, `message`, `persona`, `lorebook`,
-  `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`). `parent_id`
+  `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`, `map`). `parent_id`
   groups messages under a chat so they can be paged.
 - `seq` rises with each change by that user and drives sync between devices.
 - Deleting a record empties it and everything below it, pictures included, so a

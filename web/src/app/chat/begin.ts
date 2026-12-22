@@ -53,6 +53,7 @@ export function beginFrom(
     narrator: scene.narrator,
     turns: scene.turns,
     seed: newSeed(),
+    map: { on: true, seed: newSeed(), everyone: false, homes: [] },
   };
   const joining = members.flatMap((id) => cast.get(id) ?? []);
   const roleplay = withStarts(openRoleplay(JSON.stringify(settled)), [persona, ...joining]);
