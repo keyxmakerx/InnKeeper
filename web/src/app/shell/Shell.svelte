@@ -197,7 +197,7 @@
     </div>
   {/if}
   {#snippet helper()}
-    {#if data}<Keeper {data} {screen} {has} unseen={playing} />{/if}
+    {#if data}<Keeper {data} {screen} {has} unseen={playing} lone={mapping} />{/if}
   {/snippet}
 </Frame>
 <Toasts />
