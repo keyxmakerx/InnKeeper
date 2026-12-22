@@ -21,7 +21,6 @@ import type { Speaker } from "../../protocol/Speaker";
 import type { Stamp } from "../../protocol/Stamp";
 import { sameService } from "../ai/stream";
 import { ApiError, type Change, type Data, type Draft, type Item } from "../data";
-import { mayRead } from "./models";
 import type { Moment } from "./scene";
 import { withOutfit, withStarts } from "./starts";
 import { Tree } from "./tree";
@@ -561,9 +560,11 @@ export class Story {
   }
 
   /** Lets an AI service read this story from now on. */
-  allow(model: ModelRef): Promise<boolean> {
+  allow({ service }: Pick<ModelRef, "service">): Promise<boolean> {
     return this.trySave([], (now) =>
-      mayRead(now, model) ? now : { ...now, readers: [...now.readers, model.service] },
+      now.readers.some((one) => sameService(one, service))
+        ? now
+        : { ...now, readers: [...now.readers, service] },
     );
   }
 

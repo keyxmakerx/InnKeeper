@@ -643,11 +643,11 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   await expect(newest(page)).toContainText("Shut that door.");
   await quiet(page);
   await button(page, "Picture of this moment").click();
-  await button(page, "Have small-lantern describe this moment").click();
-  await expect(page.getByLabel("What small-brush is told")).toHaveValue(/A low room by lamp light/);
+  await button(page, "Describe it for me").click();
+  await expect(page.getByLabel("What Lamp under the stairs is told")).toHaveValue(/A low room by lamp light/);
   await expectAccessible(page);
   await picture("paint-moment");
-  const told = page.getByLabel("What small-brush is told");
+  const told = page.getByLabel("What Lamp under the stairs is told");
   const words = await told.inputValue();
   await told.fill(`${words} Marta Quill stands in it.`);
   await expect(page.getByText("This names Marta Quill")).toBeVisible();
@@ -655,7 +655,7 @@ test("a picture of one's own, and one that an AI paints of this moment", async (
   await picture("paint-named");
   await told.fill(words);
   await expect(page.getByText("This names")).toHaveCount(0);
-  await button(page, "Paint it").click();
+  await button(page, "Paint it with Lamp under the stairs").click();
   await expect(button(page, "Keep this one")).toBeVisible();
   await picture("painted-moment");
   expect(service.painted).toHaveLength(1);
