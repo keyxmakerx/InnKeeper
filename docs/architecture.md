@@ -176,7 +176,7 @@ parallel.
 
 - `id` is a random UUID made in the browser. `collection` is a fixed name from
   `inn-protocol` (`character`, `chat`, `message`, `persona`, `lorebook`,
-  `lore`, `scene`, `preset`, `provider`, `settings`, `memory`). `parent_id`
+  `lore`, `scene`, `kind`, `preset`, `provider`, `settings`, `memory`). `parent_id`
   groups messages under a chat so they can be paged.
 - `seq` rises with each change by that user and drives sync between devices.
 - Deleting a record empties it and everything below it, pictures included, so a
@@ -473,7 +473,15 @@ written stays.
 that is being written is finished, and then nothing goes out until the user
 presses Continue. The count and the next speaker stay as they were. Emptying the
 message box ends only the wait that typing began, never this one. A page that
-goes out of sight pauses too, and does not go on by itself when it is back.
+goes out of sight pauses too, and does not go on by itself when it is back. The
+same holds while something covers the story, such as a panel on a phone.
+
+**A slow service.** After 15 seconds without a word the screen says whose AI is
+still reading, with Stop and "Use another model". A service on the user's own
+computer may take 5 minutes for its first word and one minute between two, and
+then counts as failed. Beside a cast every character has a request of their own,
+because each knows other things, so a local model reads the story again at each
+change of speaker. The model picker says that a large cast is slow there.
 
 **Choosing who is next.** Tapping a portrait or the narrator during a stretch
 makes them speak next, once. It wins over the turn order, the `[Next: ...]` line
@@ -490,8 +498,9 @@ the prompt says whom the reply is about.
 2. someone speaks to the user's persona or waits for them;
 3. the scene has come to rest;
 4. the user sends a message or presses Stop, at once;
-5. an AI service fails, or an allowance is used up. Nothing is tried again by
-   itself;
+5. an AI service fails, marks its answer as a refusal, stays silent too long, or
+   an allowance is used up. Nothing is tried again by itself, and a refusal is
+   not stored as anybody's words;
 6. the next speaker's service was never allowed to read this roleplay. The app
    asks, and does not go on alone;
 7. a reply says almost the same as one just before it.
@@ -505,8 +514,9 @@ the prompt asks the model to end with one line, `[Next: name]`, `[Next: user]`
 or `[Next: nobody]`. The engine takes that line out while the reply streams, as
 it does with the stamp, and it is never shown or stored as text. It may only
 name someone on stage who can speak, and otherwise counts as missing. If it is
-missing, the usual turn order decides. The engine then also ends the stretch
-when the last paragraph names the persona and closes with a question.
+missing, the usual turn order decides. After a message of the user's, the
+engine then also ends the stretch when the last question names the persona and
+nobody else on stage, or when everyone the user had named has answered.
 
 The prompt says what "come to rest" means: what they were talking about is
 settled, they part or fall asleep, or nobody has anything new to say. A lull in
@@ -522,8 +532,14 @@ forget it.
   new. This runs during the pause, and the next reply waits 5 seconds at most
   for it. Without a usable answer the turn order decides. If the director AI is
   on, it is asked instead.
-- "Nobody" counts from the third reply on, so that a model cannot end the scene
-  as soon as it starts.
+- The prompt says that the user is listening and wants the others to talk. "User"
+  and "nobody" count from the third reply on, so that a model cannot end the
+  scene as soon as it starts. With only one character on stage, "user" counts at
+  once.
+- When two people have held the last 6 replies and others could speak, the prompt
+  names those who have been quiet. It is an offer: two people may be having a
+  private talk, so a `[Next: ...]` line still counts. A name in the text alone
+  then no longer decides, and whoever has been quiet longest is likelier.
 - For the last replies before the safety limit (a fifth of it, from 2 to 5), the
   prompt asks them to bring the scene to a close, and the very last one to end
   it. This is the engine's work and holds with and without the director AI. So
@@ -533,8 +549,8 @@ forget it.
 
 While it runs, the screen shows "2 of 3" after a message and "Reply 4" while they
 talk, beside Pause and Stop. Afterwards it says why it ended, and names the
-safety limit if that was the reason. One press takes back the whole stretch, and "Keep going"
-starts another. Each reply is a request of its own that somebody pays for, and
+safety limit if that was the reason. One press takes back the whole stretch,
+also after an ordinary message, and "Keep going" starts another. Each reply is a request of its own that somebody pays for, and
 memory may add its own. The server cannot tell a stretch from single replies, so
 for global services the admin's limit is the user's token allowance.
 
