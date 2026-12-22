@@ -449,8 +449,8 @@ Characters answer each other without the user, and always stop by themselves.
 - **"Let them talk"** starts a stretch without a message from the user, which
   goes on until the scene comes to a natural end. It asks for no number. A
   safety limit of 30 replies **[default]** stays, because each one is paid for.
-  The user can set it from 5 to 100 for each roleplay. It is never part of a
-  shared or copied scene.
+  It stands in the roleplay's settings, from 5 to 100, and is never asked for at
+  the button. It is never part of a shared or copied scene.
 - The next speaker is chosen again after every reply, from what was just said.
   The narrator's replies count too. Where the narrator voices everyone, a
   stretch is several replies by the narrator.
@@ -524,9 +524,10 @@ forget it.
   on, it is asked instead.
 - "Nobody" counts from the third reply on, so that a model cannot end the scene
   as soon as it starts.
-- For the last 4 replies before the safety limit, the prompt asks them to bring
-  the scene to a close. So even a model that never says it is done rarely stops
-  in the middle of something.
+- For the last replies before the safety limit (a fifth of it, from 2 to 5), the
+  prompt asks them to bring the scene to a close, and the very last one to end
+  it. This is the engine's work and holds with and without the director AI. So
+  a stretch rarely just stops.
 - These short questions are never asked after an ordinary message, where the
   number is small. The setting says that they cost a little.
 
@@ -561,6 +562,11 @@ stop.
   list.
 - **It cannot go past anything above.** The number, the question to the persona
   and every other end still hold. It cannot bring anybody on stage.
+- **It knows the limit**: how many replies there were in this stretch and how
+  many are left. As the limit gets near it is asked to steer the scene to its
+  end, with the nudge "let it end" and by who speaks last. It may do so earlier
+  when the scene is running dry. Near the limit, the engine's closing words are
+  used even if it picks another nudge.
 - **It works during the pause**, so a slow computer is hardly noticed. If it has
   not answered when the pause ends, fails or refuses, the `[Next: ...]` line
   decides, which is still asked for.
