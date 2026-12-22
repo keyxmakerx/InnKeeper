@@ -124,11 +124,11 @@
       {#if "pieces" in line}
         <WornPieces bind:open pieces={line.pieces} {onlyThey} unseen={!!page.seen} onchange={(pieces) => onchange({ ...line, pieces })}>
           {#snippet more()}
-            {#if onoutfit}<Button small aria-expanded={dressing} onclick={() => (dressing = !dressing)}>Outfits</Button>{/if}
+            {#if onoutfit && !page.seen}<Button small aria-expanded={dressing} onclick={() => (dressing = !dressing)}>Outfits</Button>{/if}
           {/snippet}
         </WornPieces>
-        {#if dressing && onoutfit}
-          <li><Outfits {named} outfits={page.outfits ?? []} worn={line.pieces} onsave={onoutfit} onwear={(pieces) => onchange({ ...line, fresh: undefined, pieces: pieces.map((one) => ({ ...one, ...unseen })) })} /></li>
+        {#if dressing && onoutfit && !page.seen}
+          <li><Outfits {named} outfits={page.outfits ?? []} worn={line.pieces} onsave={onoutfit} onwear={(pieces) => onchange({ ...line, fresh: undefined, pieces })} /></li>
         {/if}
       {/if}
     {/each}

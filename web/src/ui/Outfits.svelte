@@ -18,18 +18,21 @@
   /** What was put on last, and what they had on before that. */
   let took = $state<{ name: string; before: readonly Garment[] }>();
   let saved = $state("");
+  const secret = $derived(worn.filter((one) => one.secret));
+  const seen = $derived(worn.filter((one) => !one.secret));
   const typed = $derived(cleanWords(name, longestName));
   const same = $derived(outfits.find((one) => one.name.toLowerCase() === typed.toLowerCase()));
 
   function wear(outfit: Outfit) {
     took = { name: outfit.name, before: worn };
     saved = "";
-    onwear(outfit.pieces.map(({ name, state, secret }) => ({ id: crypto.randomUUID(), name, state, ...(secret ? { secret } : {}) })));
+    // Nobody sees a hidden knife, so changing clothes does not take it away.
+    onwear([...outfit.pieces.map(({ name, state }) => ({ id: crypto.randomUUID(), name, state })), ...secret]);
   }
   function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!typed || !worn.length) return;
-    onsave({ id: same?.id ?? crypto.randomUUID(), name: same?.name ?? typed, pieces: worn.map((one) => ({ ...one, fresh: undefined })) });
+    if (!typed || !seen.length) return;
+    onsave({ id: same?.id ?? crypto.randomUUID(), name: same?.name ?? typed, pieces: seen.map(({ id, name, state }) => ({ id, name, state })) });
     [saved, name, took] = [same?.name ?? typed, "", undefined];
   }
 </script>
@@ -52,9 +55,10 @@
   {#if took}
     <div><Button small icon="undo" onclick={() => { onwear([...took!.before]); took = undefined; }}>Back to what was worn before</Button></div>
   {/if}
+  {#if secret.length}<p>What only {named} and the narrator know of stays on, and is not saved with an outfit.</p>{/if}
   <form onsubmit={save}>
     <TextField label="Save what {named} wears now as" bind:value={name} placeholder="such as Travelling" maxlength={longestName} error={same ? "This replaces the outfit of that name." : undefined} />
-    <Button type="submit" disabled={!typed || !worn.length}>{same ? "Replace" : "Save"}</Button>
+    <Button type="submit" disabled={!typed || !seen.length}>{same ? "Replace" : "Save"}</Button>
   </form>
 </div>
 

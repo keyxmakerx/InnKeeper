@@ -7,7 +7,6 @@
   import WornPieces from "./WornPieces.svelte";
 
   type Props = {
-    named: string;
     accent?: Accent;
     outfits: readonly Outfit[];
     /** Changed, or a new one. */
@@ -15,7 +14,7 @@
     onremove: (outfit: Outfit) => void;
   };
 
-  let { named, accent = "gray", outfits, onchange, onremove }: Props = $props();
+  let { accent = "gray", outfits, onchange, onremove }: Props = $props();
   let name = $state("");
   let added = $state<string>();
   const typed = $derived(cleanWords(name, longestName));
@@ -35,7 +34,7 @@
   {#each outfits as outfit (outfit.id)}
     <Row title={outfit.name} line={wears(outfit.pieces) || "Nothing in it yet"} open={outfit.id === added}>
       <div class="in">
-        <ul><WornPieces pieces={outfit.pieces} onlyThey="Only {named} and the narrator know" onchange={(pieces) => onchange({ ...outfit, pieces })} /></ul>
+        <ul><WornPieces pieces={outfit.pieces} onchange={(pieces) => onchange({ ...outfit, pieces })} /></ul>
         <TextField
           label="Name of this outfit"
           value={outfit.name}

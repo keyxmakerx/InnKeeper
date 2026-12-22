@@ -10,8 +10,8 @@
   type Props = {
     pieces: readonly Garment[];
     onchange: (pieces: Garment[]) => void;
-    /** Who alone knows of a secret piece, in words. */
-    onlyThey: string;
+    /** Who alone knows of a secret piece, in words. Without it, none can be secret. */
+    onlyThey?: string;
     /** A new piece is secret, such as on the page of someone away. */
     unseen?: boolean;
     /** Which one is unfolded, so that a list with other lines keeps one open. */
@@ -54,7 +54,7 @@
     <div data-name>
       <TextField label="What it is" value={one.name} maxlength={longestName} onchange={(event) => change(one.id, { name: cleanWords(event.currentTarget.value, longestName) })} />
     </div>
-    <Switch label={onlyThey} checked={one.secret ?? false} onchange={(event) => change(one.id, { secret: event.currentTarget.checked })} />
+    {#if onlyThey}<Switch label={onlyThey} checked={one.secret ?? false} onchange={(event) => change(one.id, { secret: event.currentTarget.checked })} />{/if}
     <div>
       <Button small icon="remove" onclick={() => onchange(pieces.filter(({ id }) => id !== one.id))}>Remove {one.name.toLowerCase() || "this piece"}</Button>
     </div>

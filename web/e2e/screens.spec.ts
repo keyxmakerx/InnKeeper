@@ -51,7 +51,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
 
         await go(page, "clothes");
         await page.getByRole("button", { name: /^On the road/ }).click();
-        await page.getByRole("button", { name: /^Small knife/ }).click();
+        await page.getByRole("button", { name: /^Wool scarf/ }).click();
         await expectAccessible(page);
 
         await go(page, "publish");
@@ -272,4 +272,16 @@ test("a character's outfits are changed on their page", async ({ page }) => {
   await expect(page.getByText("There is one of that name already.")).toBeVisible();
   await festival.getByRole("button", { name: "Delete this outfit" }).click();
   await expect(festival).toHaveCount(0);
+});
+
+test("a hidden piece stays on under an outfit, and out of a saved one", async ({ page }) => {
+  await go(page, "ledger");
+  await page.getByRole("button", { name: /^Ivo/ }).click();
+  await page.getByRole("button", { name: "Outfits" }).click();
+  await page.getByRole("button", { name: "Put on Out in the snow" }).click();
+  await expect(page.getByRole("button", { name: /^Leather gloves/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Thin knife/ })).toBeVisible();
+  await page.getByRole("textbox", { name: "Save what Ivo wears now as" }).fill("Tonight");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Put on Tonight" }) }).last()).toHaveText(/TonightWhite shirt, black waistcoat, long coat, leather gloves\s*Put on/);
 });

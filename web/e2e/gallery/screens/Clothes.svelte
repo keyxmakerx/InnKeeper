@@ -31,7 +31,7 @@
   <section>
     <h2>What she wears</h2>
     <p>Outfits you can put on her with one press, in any story. The Ledger keeps track from there.</p>
-    <Wardrobe named="Wren" accent={wren.accent} outfits={mine} onchange={keep} onremove={(outfit) => {
+    <Wardrobe accent={wren.accent} outfits={mine} onchange={keep} onremove={(outfit) => {
       const was = mine;
       mine = mine.filter((one) => one.id !== outfit.id);
       toast(`${outfit.name} is deleted`, () => (mine = was));

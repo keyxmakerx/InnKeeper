@@ -2,7 +2,8 @@ import type { Speaker } from "./cast";
 
 /** Something someone wears. The state is one of `wornStates` or the person's own words. */
 export type Garment = { id: string; name: string; state: string; secret?: boolean; fresh?: Fresh };
-/** Clothes under a name. They belong to the character, not to one story. */
+/** Clothes under a name. They belong to the character, not to one story,
+    and hold nothing secret. */
 export type Outfit = { id: string; name: string; pieces: Garment[] };
 export type Fresh = "new" | "changed";
 
