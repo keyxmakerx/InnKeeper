@@ -295,7 +295,7 @@ test("the page says how long a text should be, while one writes and once it is t
   await text.nth(1).focus();
   await expect(advice).toHaveCount(1);
   await text.first().fill("She walks the pass in any weather. ".repeat(300));
-  await expect(advice.filter({ hasText: "an AI overlooks parts of it" })).toHaveCount(1);
+  await expect(advice.filter({ hasText: "the AI may miss parts of more" })).toHaveCount(1);
   await expect(page.getByText(/^All sections together: About/)).toBeVisible();
   await expectAccessible(page);
   await text.first().fill("She walks the pass in any weather. ".repeat(12));

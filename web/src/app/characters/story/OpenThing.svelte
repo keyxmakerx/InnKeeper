@@ -188,7 +188,7 @@
           edit(at, { sections: piece.sections.map((one) => (one.id === at ? { ...one, shows } : one)) })}
       />
     {/snippet}
-    {#snippet below({ id: at })}<HowLong length={lengthOf(lengths, at)} />{/snippet}
+    {#snippet below({ id: at })}<HowLong length={lengthOf(lengths, at)} inset />{/snippet}
     {#snippet undo(at, name)}{@render back(at, name)}{/snippet}
   </SectionEditor>
   {#if piece.sections.length > 1}

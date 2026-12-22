@@ -39,14 +39,14 @@
   <TextArea
     label="Main instructions"
     hint={isBeside
-      ? "This is for the characters. Add to the narrator’s above."
-      : "The AI gets this first, before every reply of the story."}
+      ? "For the characters. The narrator has its own above."
+      : "The AI gets this before every reply."}
     bind:value={() => typed ?? (value || usual), write}
     onblur={() => (typed = undefined)}
   />
   <p>
-    {"{{user}}"} stands for whom you play, and {"{{char}}"} for whoever speaks. Take out the line about
-    {"{{user}}"} and the AI may play your character.
+    {"{{user}}"} is whom you play, {"{{char}}"} whoever speaks. Without the line about {"{{user}}"}, the
+    AI may play your character.
   </p>
   {#if value && writtenFor !== usual}
     <Notice>
