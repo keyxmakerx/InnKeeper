@@ -55,6 +55,7 @@ import type { SavedMessage } from "../protocol/SavedMessage";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 import type { Scene } from "../protocol/Scene";
 import type { Section } from "../protocol/Section";
+import type { SectionEdit } from "./types/SectionEdit";
 import type { Share } from "../protocol/Share";
 import type { ShareStatement } from "../protocol/ShareStatement";
 import type { Turns } from "../protocol/Turns";
@@ -357,6 +358,7 @@ export const estimateTokens = (text: string) => core.estimateTokens(text);
 /** Fills in what an older record leaves out. Throws `bad_input` for a newer one. */
 export const openPiece = (saved: unknown) => answer<Piece>(() => core.openPiece(json(saved)));
 export const openBook = (saved: unknown) => answer<Book>(() => core.openBook(json(saved)));
+export const openScene = (saved: unknown) => answer<Scene>(() => core.openScene(json(saved)));
 export const openKind = (saved: unknown) => answer<Kind>(() => core.openKind(json(saved)));
 
 /** How a built-in kind looks and what a new piece of it starts with. */
@@ -400,6 +402,16 @@ export const bookToLorebook = ({ book, pieces }: ImportedBook, include: string[]
 export const showsEverything = (text: string) => core.showsEverything(text);
 
 export const checkBook = (book: Book) => run(() => core.checkBook(json(book)));
+
+export const checkScene = (scene: Scene) => run(() => core.checkScene(json(scene)));
+
+/**
+ * The sections with a new text in one of them. Every change that an AI proposed
+ * goes through here: it throws for a section that is locked, is gone or has
+ * changed since.
+ */
+export const editSection = (sections: readonly Section[], edit: SectionEdit) =>
+  answer<Section[]>(() => core.editSection(json(sections), json(edit)));
 
 /** Throws if a character, a piece of lore or a persona cannot be saved as it is. */
 export const checkPiece = (piece: Piece) => run(() => core.checkPiece(json(piece)));
