@@ -67,19 +67,21 @@ async fn list(
 
 async fn add(
     State(state): State<AppState>,
-    _: ConfirmedAdmin,
+    admin: ConfirmedAdmin,
     Input(input): Input<AddService>,
 ) -> Result<Json<ServiceId>, ApiError> {
     let key = input.key.map(checked_key).transpose()?;
     let settings = checked_service(input.settings)?;
-    let id = services::add(&state.db, &state.secret, settings, key).await?;
+    let mut db = admin.write(&state.db).await?;
+    let id = services::add(&mut db, &state.secret, settings, key).await?;
+    db.commit().await?;
     tracing::info!("AI service added");
     Ok(Json(ServiceId { id }))
 }
 
 async fn change(
     State(state): State<AppState>,
-    _: ConfirmedAdmin,
+    admin: ConfirmedAdmin,
     Input(input): Input<ChangeService>,
 ) -> Result<StatusCode, ApiError> {
     let key = match input.key {
@@ -88,17 +90,21 @@ async fn change(
         ServiceKeyChange::Remove => services::KeyChange::Remove,
     };
     let settings = checked_service(input.settings)?;
-    services::update(&state.db, &state.secret, input.id, settings, key).await?;
+    let mut db = admin.write(&state.db).await?;
+    services::update(&mut db, &state.secret, input.id, settings, key).await?;
+    db.commit().await?;
     tracing::info!("AI service changed");
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn remove(
     State(state): State<AppState>,
-    _: ConfirmedAdmin,
+    admin: ConfirmedAdmin,
     Input(input): Input<ServiceId>,
 ) -> Result<StatusCode, ApiError> {
-    services::remove(&state.db, input.id).await?;
+    let mut db = admin.write(&state.db).await?;
+    services::remove(&mut db, input.id).await?;
+    db.commit().await?;
     tracing::info!("AI service removed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -128,29 +134,35 @@ async fn available(
 
 async fn add_model(
     State(state): State<AppState>,
-    _: CurrentAdmin,
+    admin: CurrentAdmin,
     Input(input): Input<AddModel>,
 ) -> Result<Json<ServiceId>, ApiError> {
     let settings = checked_model(input.settings)?;
-    let id = services::add_model(&state.db, input.service, settings).await?;
+    let mut db = admin.write(&state.db).await?;
+    let id = services::add_model(&mut db, input.service, settings).await?;
+    db.commit().await?;
     Ok(Json(ServiceId { id }))
 }
 
 async fn change_model(
     State(state): State<AppState>,
-    _: CurrentAdmin,
+    admin: CurrentAdmin,
     Input(input): Input<ChangeModel>,
 ) -> Result<StatusCode, ApiError> {
-    services::update_model(&state.db, input.id, checked_model(input.settings)?).await?;
+    let mut db = admin.write(&state.db).await?;
+    services::update_model(&mut db, input.id, checked_model(input.settings)?).await?;
+    db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn remove_model(
     State(state): State<AppState>,
-    _: CurrentAdmin,
+    admin: CurrentAdmin,
     Input(input): Input<ServiceId>,
 ) -> Result<StatusCode, ApiError> {
-    services::remove_model(&state.db, input.id).await?;
+    let mut db = admin.write(&state.db).await?;
+    services::remove_model(&mut db, input.id).await?;
+    db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

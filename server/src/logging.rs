@@ -13,7 +13,36 @@ use axum::{
     middleware::Next,
     response::Response,
 };
+use tracing_subscriber::{
+    filter::filter_fn, fmt::MakeWriter, layer::SubscriberExt, util::SubscriberInitExt,
+};
 use uuid::Uuid;
+
+/// The only place that hands out the container's output.
+#[allow(clippy::disallowed_methods)]
+pub fn start_on_stdout() {
+    start(std::io::stdout);
+}
+
+/// Starts the log. It takes entries of this server at INFO and above and
+/// nothing from any library, at any level: a library can print the very values
+/// it was given when it cannot read them.
+pub fn start<W>(writer: W)
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
+    tracing_subscriber::fmt()
+        .with_writer(writer)
+        .with_ansi(false)
+        .finish()
+        .with(filter_fn(move |entry| {
+            // The program and its library.
+            let from = entry.target().split("::").next();
+            let ours = matches!(from, Some("innkeeper" | "innkeeper_server"));
+            ours && *entry.level() <= tracing::Level::INFO
+        }))
+        .init();
+}
 
 /// Reports a crash by place only. Rust's own report prints the crash message
 /// straight to the container's output, and a message can hold whatever the code

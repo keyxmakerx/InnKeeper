@@ -342,9 +342,10 @@ others in:
 
 - Look through the people and admins in `/admin`. Whoever you removed or switched
   off since then is back.
-- Tell people that their password and recovery code from that day count again.
+- Tell people that their password, passkeys and codes from that day count again.
   Whoever changed theirs because somebody else knew it must change it again.
-- Things that people deleted since then are back on the server.
+- Things that people deleted since then are back on the server. So are library
+  items that you took down or their creators withdrew.
 
 Never add `-v` to `docker compose down`. It deletes everything.
 

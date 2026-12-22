@@ -13,6 +13,11 @@ use crate::text::{estimate_tokens, find_word};
 use crate::work::{Pattern, Work};
 use crate::{Entry, Lorebook, Macros, NoteRole, lenient, private_debug};
 
+mod pieces;
+
+pub use pieces::{LorePiece, PlacedText};
+pub(crate) use pieces::{PieceScan, activate_pieces};
+
 const DEFAULT_SCAN_DEPTH: usize = 4;
 /// Rounds in which one entry's text can bring in another.
 const MAX_ROUNDS: usize = 5;
@@ -55,8 +60,14 @@ private_debug!(LoreSource<'_>, LoreScan<'_>, ActiveEntry);
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../engine/types/")]
 pub enum Place {
+    /// With the instructions, where rules belong.
+    Instructions,
     BeforeCharacter,
     AfterCharacter,
+    /// With the description of the situation.
+    Scenario,
+    /// The last thing the model reads.
+    End,
     /// This many messages above the newest.
     AtDepth {
         depth: usize,
@@ -96,7 +107,8 @@ pub fn activate(scan: &LoreScan) -> Vec<ActiveEntry> {
         entry.probability >= 100.0 || random.fraction() * 100.0 < entry.probability
     });
 
-    let recent = Recent::new(scan.lines, &waiting);
+    let deepest = waiting.iter().map(|entry| entry.scan_depth).max();
+    let recent = Recent::new(scan.lines, deepest.unwrap_or_default());
     let mut active: Vec<Candidate> = Vec::new();
     let mut found_text = String::new();
     for round in 0..MAX_ROUNDS {
@@ -150,10 +162,9 @@ struct Recent {
 }
 
 impl Recent {
-    /// Goes back as far as the entries look.
-    fn new(lines: &[String], entries: &[Candidate]) -> Self {
-        let deepest = entries.iter().map(|entry| entry.scan_depth).max();
-        let from = lines.len().saturating_sub(deepest.unwrap_or_default());
+    /// `deepest` is as far back as any entry looks.
+    fn new(lines: &[String], deepest: usize) -> Self {
+        let from = lines.len().saturating_sub(deepest);
         let mut recent = Self {
             text: String::new(),
             lowered: String::new(),

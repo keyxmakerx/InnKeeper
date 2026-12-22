@@ -3,7 +3,8 @@
     /** What is being chosen. Read aloud, not shown. */
     label: string;
     options: readonly { value: Value; label: string; about: string }[];
-    value: Value;
+    /** Nothing is ticked while it is undefined. */
+    value: Value | undefined;
     onchange?: (value: Value) => void;
   };
 

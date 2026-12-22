@@ -123,9 +123,9 @@ impl Known {
                 date.ends_with('T') && date.starts_with(|first: char| first.is_ascii_digit())
             });
             assert!(begins, "a log entry goes on in a second line");
-            let Some((before, ours)) = line.split_once(" innkeeper_server") else {
-                continue;
-            };
+            let (before, ours) = line
+                .split_once(" innkeeper")
+                .expect("only the server itself writes to the log");
             // The values of a span would stand here too.
             let before: Vec<&str> = before.split_whitespace().skip(1).collect();
             let level = |one: &str| LEVELS.contains(&one.to_lowercase().as_str());
@@ -153,7 +153,7 @@ fn sentences(code: &str) -> Vec<String> {
     let mut found = Vec::new();
     for (at, name) in code.match_indices("tracing") {
         let rest = &code[at + name.len()..];
-        if ["_subscriber::fmt()", "::Level;"]
+        if ["_subscriber::fmt()", "_subscriber::{\n", "::Level::INFO"]
             .iter()
             .any(|fine| rest.starts_with(fine))
         {

@@ -1,0 +1,102 @@
+<script lang="ts">
+  import CharacterCard from "./CharacterCard.svelte";
+  import Icon from "./Icon.svelte";
+  import { levelNames, type WallItem } from "./library";
+  import SceneCard from "./SceneCard.svelte";
+  import { voiceClass } from "./theme";
+
+  let { items }: { items: readonly WallItem[] } = $props();
+</script>
+
+<!-- What others published. Scenes are twice as wide as people, and small things fill the gaps. -->
+<ul>
+  {#each items as item (item.id)}
+    <li class={item.kind}>
+      {#if item.kind === "scene"}
+        <SceneCard title={item.title} line="by {item.by}" src={item.src} cast={item.cast} href={item.href} />
+      {:else if item.kind === "person"}
+        <CharacterCard name={item.title} line={item.line} src={item.src} accent={item.accent} href={item.href} />
+      {:else}
+        <a href={item.href} class={voiceClass(item.accent)}>
+          <Icon name="book" size={26} />
+          <b>{item.title}</b>
+          <span>{item.line}</span>
+        </a>
+      {/if}
+      {#if item.mine || item.level !== "sfw"}
+        <p>
+          {#if item.mine === "old"}<b class="new">Newer version</b>
+          {:else if item.mine}<b>You have this</b>{/if}
+          {#if item.level !== "sfw"}<b>{levelNames[item.level]}</b>{/if}
+        </p>
+      {/if}
+    </li>
+  {/each}
+</ul>
+
+<style>
+  ul {
+    display: grid;
+    grid-auto-flow: dense;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 28px 20px;
+  }
+  li {
+    min-width: 0;
+  }
+  .scene {
+    grid-column: span 2;
+  }
+  a {
+    display: grid;
+    align-content: end;
+    gap: 6px;
+    min-height: 200px;
+    padding: 14px;
+    border-left: 7px solid var(--voice);
+    border-radius: 3px 6px 6px 3px;
+    background: color-mix(in srgb, var(--voice) 16%, var(--panel));
+    color: inherit;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+  a :global(svg) {
+    margin-bottom: auto;
+    color: var(--voice);
+  }
+  a b {
+    font: 700 20px/1.12 var(--head);
+  }
+  a:hover b {
+    text-decoration: underline 1px;
+    text-underline-offset: 3px;
+  }
+  a span {
+    color: var(--mut);
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  p b {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--soft);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  p .new {
+    background: var(--mark);
+    color: var(--onmark);
+  }
+  @media (max-width: 640px) {
+    ul {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px 14px;
+    }
+  }
+</style>

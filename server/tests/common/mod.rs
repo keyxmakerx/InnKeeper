@@ -4,6 +4,7 @@
 
 pub mod entries;
 pub mod leaks;
+pub mod passkey;
 pub mod routes;
 pub mod service;
 
@@ -32,6 +33,7 @@ use innkeeper_server::{
     relay::Relay,
     routers,
     secret::ServerSecret,
+    uploads::Uploads,
 };
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -107,6 +109,7 @@ pub async fn inn_in(dir: TempDir, separate_admin: bool) -> Inn {
     let state = AppState {
         db: db::open(&data_dir).await.unwrap(),
         auth: Auth::new(&config, &secret),
+        uploads: Uploads::default(),
         secret,
         relay: Relay::new().unwrap(),
         user_storage: config.user_storage,
@@ -225,12 +228,26 @@ impl Browser {
     }
 
     async fn send(&mut self, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
+        let body = body.map_or_else(Vec::new, |body| body.to_string().into_bytes());
+        let (status, bytes) = self.send_bytes(method, path, body).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    pub async fn send_bytes(
+        &mut self,
+        method: Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> (u16, Vec<u8>) {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
             .header(header::ORIGIN, self.origin)
             .header(header::COOKIE, self.cookies())
-            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .body(Body::from(body))
             .unwrap();
         if let Some(address) = &self.address {
             let proxy = SocketAddr::from(([172, 18, 0, 1], 443));
@@ -255,10 +272,7 @@ impl Browser {
             }
         }
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        (status, bytes.to_vec())
     }
 }
 

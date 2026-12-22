@@ -5,8 +5,8 @@ use inn_protocol::{STORY_LIMITS, Stamp};
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::private_debug;
 use crate::stamp::StampReader;
+use crate::{Member, Roleplay, Speaker, private_debug};
 
 const MARK: &str = "[next:";
 const MOST: usize = STORY_LIMITS.name as usize;
@@ -17,7 +17,8 @@ const MOST: usize = STORY_LIMITS.name as usize;
 pub struct ReplyEnd {
     /// Story text that was still held back.
     pub rest: String,
-    /// None if the line was missing or broken: the last stamp stays.
+    /// None if the line was missing, broken or not asked for: the last stamp
+    /// stays.
     pub stamp: Option<Stamp>,
     /// Who the model says should speak next, for [`crate::next_turn`]. Not to be
     /// shown or stored.
@@ -29,16 +30,24 @@ pub struct ReplyEnd {
 /// Text is held back only as long as it could still belong to one of the lines.
 pub struct ReplyReader {
     stamp: StampReader,
+    keeps_stamp: bool,
     next: NextReader,
 }
 
 private_debug!(ReplyEnd, ReplyReader);
 
 impl ReplyReader {
-    /// `speaker` is the name some models put in front of everything.
-    pub fn new(speaker: &str) -> Self {
+    /// Takes what the prompt was built from. A stamp counts only from a speaker
+    /// who was asked for one.
+    pub fn new(scene: &Roleplay, speaker: Speaker) -> Self {
+        // Some models put the name in front of everything.
+        let name = match speaker {
+            Speaker::Character(id) => scene.cast.iter().find(|member| member.id == id),
+            _ => None,
+        };
         Self {
-            stamp: StampReader::new(speaker),
+            stamp: StampReader::new(name.map_or("Narrator", Member::name)),
+            keeps_stamp: scene.asks_for_a_stamp(speaker),
             next: NextReader::default(),
         }
     }
@@ -54,7 +63,11 @@ impl ReplyReader {
         let mut rest = self.next.push(&left);
         let (left, next) = self.next.finish();
         rest.push_str(&left);
-        ReplyEnd { rest, stamp, next }
+        ReplyEnd {
+            rest,
+            stamp: stamp.filter(|_| self.keeps_stamp),
+            next,
+        }
     }
 }
 
@@ -180,11 +193,42 @@ fn look(text: &str) -> Found {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::scene;
+    use crate::{Presence, Stamps};
+
+    fn ilse() -> ReplyReader {
+        let mut scene = scene(&["Ilse"]);
+        scene.stamps = Stamps::Shown;
+        ReplyReader::new(&scene, Speaker::Character(scene.cast[0].id))
+    }
+
+    #[test]
+    fn a_stamp_counts_only_from_who_was_asked() {
+        let mut scene = scene(&["Ilse"]);
+        let ilse = Speaker::Character(scene.cast[0].id);
+        let stamped = |scene: &Roleplay, speaker| {
+            let mut reader = ReplyReader::new(scene, speaker);
+            let story = reader.push(&format!("{STAMP}Hm."));
+            let end = reader.finish();
+            // It is taken out of the story all the same.
+            assert_eq!(story + &end.rest, "Hm.");
+            end.stamp.is_some()
+        };
+        for stamps in [Stamps::Shown, Stamps::Background] {
+            scene.stamps = stamps;
+            assert!(stamped(&scene, ilse) && stamped(&scene, Speaker::Narrator));
+        }
+        scene.cast[0].place = Presence::Nearby;
+        assert!(!stamped(&scene, ilse));
+        scene.cast[0].place = Presence::Stage;
+        scene.stamps = Stamps::Off;
+        assert!(!stamped(&scene, ilse));
+    }
 
     const STAMP: &str = "[Now: Day 3 | The bakery]\n";
 
     fn read(pieces: &[&str]) -> (String, ReplyEnd) {
-        let mut reader = ReplyReader::new("Ilse");
+        let mut reader = ilse();
         let mut story: String = pieces.iter().map(|piece| reader.push(piece)).collect();
         let end = reader.finish();
         story.push_str(&end.rest);
@@ -266,7 +310,7 @@ mod tests {
 
     #[test]
     fn text_is_shown_as_soon_as_it_cannot_be_a_line() {
-        let mut reader = ReplyReader::new("Ilse");
+        let mut reader = ilse();
         assert_eq!(reader.push("She nods"), "She nods");
         assert_eq!(reader.push(". [N"), ".");
         assert_eq!(reader.push("ot now]"), " [Not now]");

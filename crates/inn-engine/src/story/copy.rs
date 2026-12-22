@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use inn_protocol::*;
+use serde::Serialize;
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::ImportedBook;
@@ -11,6 +13,8 @@ use super::publish::{Numbers, block};
 
 /// A user's own copy of a published item. Each piece, book, scene and kind
 /// becomes a record of its own.
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct Copied {
     pub subject: CopiedSubject,
     pub books: Vec<ImportedBook>,
@@ -21,14 +25,19 @@ pub struct Copied {
     pub numbers: Numbers,
 }
 
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../engine/types/")]
 pub enum CopiedSubject {
     Character(Box<Piece>),
     Lorebook,
+    /// The scene, and its cast in the order of the item.
     Scene(Box<Scene>, Vec<Piece>),
 }
 
 /// A picture belongs to one record, so one that is used twice is saved twice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../engine/types/")]
 pub struct CopiedPicture {
     /// Its number in the item.
     pub number: u16,

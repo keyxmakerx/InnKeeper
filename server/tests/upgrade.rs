@@ -169,18 +169,20 @@ async fn keep_the_database_of_this_version() {
         .await
         .unwrap();
     let offer = settings(ProviderKind::OpenaiCompatible, "http://127.0.0.1:9/v1");
+    let mut db = inn.db.acquire().await.unwrap();
     let id = services::add(
-        &inn.db,
+        &mut db,
         &inn.state.secret,
         offer,
         Some("a key".to_owned().into()),
     )
     .await
     .unwrap();
-    services::add_model(&inn.db, id, model("small"))
+    services::add_model(&mut db, id, model("small"))
         .await
         .unwrap();
 
+    drop(db);
     let secret = fs::read(inn.dir.path().join("data/server.secret")).unwrap();
     let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut out =

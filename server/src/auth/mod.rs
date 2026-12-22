@@ -8,14 +8,18 @@
 
 pub mod admin;
 mod admin_care;
+mod admin_passkeys;
 mod caller;
 mod email;
 mod familiar;
 pub mod invites;
 mod keys;
 mod limits;
+mod passkeys;
 mod password;
+mod second;
 pub mod sessions;
+mod ticket;
 mod token;
 mod totp;
 
@@ -35,6 +39,7 @@ use inn_protocol::{Account, ErrorCode, SessionKey};
 use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
+use webauthn_rs::prelude::Webauthn;
 
 use crate::{
     AppState,
@@ -84,6 +89,15 @@ struct AuthInner {
     admin_familiar_key: [u8; 32],
     admin_password_key: [u8; 32],
     limits: limits::Limits,
+    /// Codes from an authenticator, counted by account.
+    code_limits: limits::CodeLimits,
+    backup_code_key: [u8; 32],
+    /// With a new key at each start, because the list of used tickets starts
+    /// empty then.
+    tickets: Seal,
+    used_tickets: ticket::Used,
+    webauthn: Option<Webauthn>,
+    admin_webauthn: Option<Webauthn>,
     /// Counted apart, so that guessing at one side does not slow the other.
     admin_limits: limits::Limits,
     /// Wrong codes after a right password, counted by admin.
@@ -96,7 +110,15 @@ struct AuthInner {
     stretch_queue: Semaphore,
 }
 
-/// Which of the two apps a cookie belongs to.
+/// For adding something that may exist only once, such as an email.
+fn conflict_if_taken(error: sqlx::Error) -> ApiError {
+    match error.as_database_error() {
+        Some(e) if e.is_unique_violation() => ApiError(ErrorCode::Conflict),
+        _ => error.into(),
+    }
+}
+
+/// The app or `/admin`.
 #[derive(Debug, Clone, Copy)]
 enum Side {
     App,
@@ -116,6 +138,12 @@ impl Auth {
             admin_familiar_key: secret.derive("innkeeper/v1/admin-familiar-browser"),
             admin_password_key: secret.derive("innkeeper/v1/admin-password"),
             limits: limits::Limits::default(),
+            code_limits: limits::CodeLimits::default(),
+            backup_code_key: secret.derive("innkeeper/v1/backup-code"),
+            tickets: Seal::for_this_run(),
+            used_tickets: ticket::Used::default(),
+            webauthn: passkeys::build(&config.origin),
+            admin_webauthn: passkeys::build(&config.admin_origin),
             admin_limits: limits::Limits::default(),
             admin_code_limits: limits::CodeLimits::default(),
             seal: admin::seal(secret),
@@ -146,7 +174,23 @@ pub fn api() -> Router<AppState> {
         .route("/sign-up", post(password::sign_up))
         .route("/password/hint", post(password::hint))
         .route("/password/sign-in", post(password::sign_in))
+        .route("/second-factor", post(second::sign_in))
+        .route("/authenticator/start", post(second::start))
+        .route("/authenticator/finish", post(second::finish))
+        .route("/authenticator/stop", post(second::stop))
+        .route("/passkey/sign-in/start", post(passkeys::sign_in_start))
+        .route("/passkey/sign-in", post(passkeys::sign_in))
+        .route("/passkeys", get(passkeys::list))
+        .route("/passkeys/add/start", post(passkeys::add_start))
+        .route("/passkeys/add/finish", post(passkeys::add_finish))
+        .route("/passkeys/key", post(passkeys::set_key))
+        .route("/passkeys/remove", post(passkeys::remove))
+        .route("/confirm/passkey/start", post(passkeys::confirm_start))
+        .route("/confirm/passkey", post(passkeys::confirm))
+        .route("/passkey/join/start", post(passkeys::join_start))
+        .route("/passkey/join/made", post(passkeys::join_made))
         .route("/password/change", post(password::change))
+        .route("/password/remove", post(password::remove))
         .route("/confirm/password", post(password::confirm))
         .route("/recovery/change", post(keys::change_recovery))
         .route("/session", get(session))
@@ -191,6 +235,8 @@ async fn account(db: &SqlitePool, user: Uuid, session: Uuid) -> Result<Account, 
         user,
         email: email.into(),
         vault,
+        password: password::has_one(db, user).await?,
+        authenticator: second::is_on(db, user).await?,
         session_key: key.zip(key_vault).map(|(blob, vault)| SessionKey {
             vault,
             blob: to_base64(&blob).into(),

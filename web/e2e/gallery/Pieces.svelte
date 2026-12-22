@@ -7,7 +7,7 @@
   import ImportancePicker from "../../src/ui/ImportancePicker.svelte";
   import KindBadge from "../../src/ui/KindBadge.svelte";
   import LinkPicker, { type Linkable } from "../../src/ui/LinkPicker.svelte";
-  import type { Adjust, SectionValue } from "../../src/ui/readers";
+  import { NotAdjusted, type Adjust, type SectionValue } from "../../src/ui/readers";
   import SceneCard from "../../src/ui/SceneCard.svelte";
   import SectionEditor from "../../src/ui/SectionEditor.svelte";
   import type { SettingValue } from "../../src/ui/settings";
@@ -59,6 +59,8 @@
 
   const adjust: Adjust = async (section, wish, signal) => {
     if (wish === "fail") throw new Error("No answer");
+    if (wish === "refuse") throw new NotAdjusted("Lantern 12B declined to write this.");
+    if (wish === "say no") throw new NotAdjusted("");
     // Answers only once it is stopped, as a service that ignores Stop would.
     if (wish === "late") await new Promise((done) => signal.addEventListener("abort", done));
     return `${section.text} (${wish.toLowerCase()})`;
@@ -120,6 +122,10 @@
       limit={5}
       onchange={(_, at, typing) => history.add(at, sections, typing)}
     >
+      {#snippet asks()}
+        Goes to Lantern 12B on your own computer.
+        <Button small onclick={() => toast("The model picker opens here")}>Change</Button>
+      {/snippet}
       {#snippet undo(at, name)}
         <UndoButton
           {at}

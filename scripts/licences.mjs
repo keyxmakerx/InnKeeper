@@ -95,7 +95,8 @@ InnKeeper itself is not in this list. The operating system files of the image
 have their notices in /usr/share/doc.
 
 Where a licence asks for the source code, such as the MPL-2.0, "Source" leads to
-the exact files that were used. They were not changed.
+the exact files that were used. They were not changed. The text of that licence is
+at https://mozilla.org/MPL/2.0/.
 
 ${list.join("\n\n")}
 

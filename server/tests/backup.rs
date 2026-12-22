@@ -243,11 +243,29 @@ async fn nothing_left_behind_gets_into_the_next_copy() {
 /// not, it belongs here.
 #[tokio::test]
 async fn every_table_is_either_kept_or_forgotten() {
-    const KEPT: [&str; 13] = [
+    const KEPT: &[&str] = &[
         "_sqlx_migrations",
         "admin_notices",
+        "admin_passkeys",
         "admins",
+        "authenticators",
+        "backup_codes",
         "blobs",
+        "library_activity",
+        "library_clock",
+        "library_corrections",
+        "library_creators",
+        "library_gone",
+        "library_items",
+        "library_old_names",
+        "library_pictures",
+        "library_reports",
+        "library_revisions",
+        "library_settings",
+        "library_stopped",
+        "library_taken_down",
+        "library_withdrawn",
+        "passkeys",
         "passwords",
         "records",
         "service_models",
@@ -266,7 +284,7 @@ async fn every_table_is_either_kept_or_forgotten() {
     .fetch_all(&inn.db)
     .await
     .unwrap();
-    let mut decided: Vec<&str> = KEPT.into_iter().chain(FORGOTTEN).collect();
+    let mut decided: Vec<&str> = KEPT.iter().copied().chain(FORGOTTEN).collect();
     decided.sort_unstable();
     assert_eq!(found, decided);
 }

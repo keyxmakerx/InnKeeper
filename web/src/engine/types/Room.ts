@@ -5,6 +5,7 @@
  */
 export type Room = { context: number, 
 /**
- * Kept free for the answer.
+ * Kept free for the answer. Only a safety stop: the wording of the prompt
+ * decides how long a reply is.
  */
 reply: number, };

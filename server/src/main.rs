@@ -17,13 +17,13 @@ use innkeeper_server::{
     config::Config,
     db,
     error::ApiError,
-    files, logging,
+    files, library, logging,
     relay::Relay,
     routers,
     secret::ServerSecret,
+    uploads::Uploads,
 };
 use tokio::net::TcpListener;
-use tracing::Level;
 
 #[tokio::main]
 #[expect(clippy::disallowed_methods, reason = "chooses where the log goes")]
@@ -31,13 +31,11 @@ async fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
 
-    // Fixed at INFO: libraries can print addresses and values at lower levels.
-    let log = tracing_subscriber::fmt().with_max_level(Level::INFO);
     if arguments.first() == Some(&"backup") {
         // The backup itself may be going to the usual output.
-        log.with_writer(io::stderr).init();
+        logging::start(io::stderr);
     } else {
-        log.init();
+        logging::start_on_stdout();
     }
     logging::install_panic_hook();
 
@@ -78,6 +76,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         .map_err(failed)?;
     let pool = state.db.clone();
     tokio::spawn(db::keep_clean(pool.clone()));
+    tokio::spawn(library::keep_clean(pool.clone()));
     let routers = routers(&config, state);
     let cleaned = pool.clone();
     tokio::spawn(async move {
@@ -124,6 +123,7 @@ async fn open(config: &Config) -> Result<AppState, Box<dyn Error>> {
     Ok(AppState {
         db,
         auth: Auth::new(config, &secret),
+        uploads: Uploads::default(),
         secret,
         relay: Relay::new()?,
         user_storage: config.user_storage,

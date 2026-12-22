@@ -76,15 +76,19 @@ pub(super) async fn check(
     State(state): State<AppState>,
     Input(input): Input<InviteCheck>,
 ) -> Result<StatusCode, ApiError> {
-    let hash = token::hash(input.invite.expose()).ok_or(ApiError(ErrorCode::NotFound))?;
+    require(&state.db, input.invite.expose()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Fails if the invite cannot be used. Leaves it as it is.
+pub(super) async fn require(db: &SqlitePool, token: &str) -> Result<(), ApiError> {
+    let hash = token::hash(token).ok_or(ApiError(ErrorCode::NotFound))?;
     let found = sqlx::query("SELECT 1 FROM invites WHERE token_hash = ? AND expires_at > ?")
         .bind(&hash[..])
         .bind(now())
-        .fetch_optional(&state.db)
+        .fetch_optional(db)
         .await?;
-    found
-        .map(|_| StatusCode::NO_CONTENT)
-        .ok_or(ApiError(ErrorCode::NotFound))
+    found.map(|_| ()).ok_or(ApiError(ErrorCode::NotFound))
 }
 
 /// Uses up an invite. It comes back if the transaction is not committed.

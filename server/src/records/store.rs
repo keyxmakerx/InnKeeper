@@ -50,7 +50,10 @@ impl TryFrom<RecordWrite> for Write {
             None if write.base_version == 0 => return Err(ApiError(ErrorCode::BadRequest)),
             None => {}
         }
-        let misplaced = write.parent.is_some() && !write.collection.can_have_parent();
+        let misplaced = match write.parent {
+            Some(_) => !write.collection.can_have_parent(),
+            None => !write.collection.fits_below(None),
+        };
         if misplaced || write.parent == Some(write.id) || write.base_version == u32::MAX {
             return Err(ApiError(ErrorCode::BadRequest));
         }
@@ -216,7 +219,9 @@ impl Store {
         parent: Uuid,
     ) -> Result<(), ApiError> {
         match self.kind_of(db, parent).await? {
-            Some((kind, _)) if !child.fits_below(kind) => Err(ApiError(ErrorCode::BadRequest)),
+            Some((kind, _)) if !child.fits_below(Some(kind)) => {
+                Err(ApiError(ErrorCode::BadRequest))
+            }
             Some((_, true)) => Err(ApiError(ErrorCode::Conflict)),
             _ => Ok(()),
         }
@@ -389,10 +394,13 @@ fn name(collection: Collection) -> &'static str {
         Collection::Message => "message",
         Collection::Persona => "persona",
         Collection::Lorebook => "lorebook",
+        Collection::Lore => "lore",
         Collection::Preset => "preset",
         Collection::Provider => "provider",
         Collection::Settings => "settings",
         Collection::Memory => "memory",
+        Collection::Scene => "scene",
+        Collection::Kind => "kind",
     }
 }
 

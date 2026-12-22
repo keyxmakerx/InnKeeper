@@ -6,9 +6,9 @@ import { expect, type Page } from "@playwright/test";
 export const PASSWORD = "seven lanterns under the willow bridge";
 
 /** Admins make these. Until they have a page for it, the test asks the database. */
-export function invite(): string {
+export function invite(data = "e2e-data"): string {
   const token = randomBytes(32);
-  const file = resolve(import.meta.dirname, "../../../target/e2e-data/innkeeper.db");
+  const file = resolve(import.meta.dirname, "../../../target", data, "innkeeper.db");
   const database = new DatabaseSync(file, { timeout: 5000 });
   database
     .prepare("INSERT INTO invites (token_hash, expires_at) VALUES (?, ?)")

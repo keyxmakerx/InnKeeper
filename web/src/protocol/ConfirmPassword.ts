@@ -4,4 +4,8 @@
  * Proves again who is asking. Needed within the 10 minutes before a change to
  * how the account is protected. Without it the answer is `confirm_needed`.
  */
-export type ConfirmPassword = { proof: string, };
+export type ConfirmPassword = { proof: string, 
+/**
+ * Needed when the account uses an authenticator.
+ */
+code: string | null, };
