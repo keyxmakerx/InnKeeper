@@ -17,7 +17,13 @@
 //! an answer cannot pass on a secret from anywhere else. A character counts as
 //! knowing something only if they were there for all messages it came from. One
 //! thing rests on the AI: if part of a batch was private to some, it must not mix
-//! that into a memory it says came from the other messages.
+//! that into a memory it says came from the other messages. Ending a batch where
+//! the people present change makes that rarer.
+//!
+//! If the AI says that someone else knows it too, they are still not told. The
+//! claim is kept for the user to answer, with [`Book::tell`].
+//!
+//! Hidden and out of character messages are never sent.
 //!
 //! What an event led to comes in through [`Book::add_outcome`], without an AI.
 //!
@@ -47,5 +53,5 @@ pub use book::{
     Book, Change, Edit, Fact, Kind, Knowers, MessageRef, Note, Record, Run, Touched, Wording,
 };
 pub use choose::{Chosen, Moment, Viewer};
-pub use request::{Importance, Limits, MAX_TRIES, Message, Pending, PieceRef, Request};
-pub use view::{Branch, Remembered, Settings, Version, View};
+pub use request::{Limits, MAX_TRIES, Message, Pending, PieceRef, Request};
+pub use view::{Branch, Cue, Mark, Remembered, Settings, Version, View};

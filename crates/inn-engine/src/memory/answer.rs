@@ -4,13 +4,13 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
+use inn_protocol::Stamp;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::book::{Book, Change, Kind, Knowers, Run, Wording};
 use super::json;
-use super::request::mark;
-use super::request::{Condense, Pending, PieceRef};
+use super::request::{Condense, Pending, PieceRef, ends, fingerprint};
 use super::text::{one_line, short_name, title_key, words};
 use crate::lenient::{as_number, as_text, split_commas};
 
@@ -64,6 +64,9 @@ pub struct Outcome {
     /// Items that made no sense, repeated something known, were about a memory
     /// the user has deleted, or came after far too many others.
     pub skipped: usize,
+    /// Characters the AI says know something, although they were not there. They
+    /// are not told. The user can change that with [`Book::tell`].
+    pub claimed: usize,
 }
 
 struct Answer {
@@ -108,6 +111,7 @@ impl Book {
                 text,
                 condense.known_by.clone(),
                 Vec::new(),
+                condense.stamps.clone(),
             ));
             run.level = condense.level;
             run.parts = condense.parts.clone();
@@ -129,7 +133,9 @@ impl Book {
                 let sources = pending.scene_sources(scene);
                 let known_by = Knowers::Only(pending.saw_all(&sources));
                 let text = one_line(&text, LONGEST_SUMMARY);
-                run.changes.push(summary(new_id(), text, known_by, sources));
+                let stamps = pending.stamps_at(&sources);
+                run.changes
+                    .push(summary(new_id(), text, known_by, sources, stamps));
                 outcome.added += 1;
             }
             if !pending.last_try {
@@ -168,6 +174,8 @@ impl Book {
             if run.changes.is_empty() && run.held.is_empty() {
                 return Err(AnswerError::NotUsable);
             }
+            let claims = run.changes.iter().chain(&run.held);
+            outcome.claimed = claims.map(|change| change.claimed.len()).sum();
         }
         self.runs.push(run);
         Ok(outcome)
@@ -177,7 +185,7 @@ impl Book {
         let same = condense
             .parts
             .iter()
-            .zip(&condense.marks)
+            .zip(&condense.fingerprints)
             .all(|(part, seen)| {
                 let locked = self.note(part).is_some_and(|note| note.locked);
                 !locked
@@ -185,7 +193,7 @@ impl Book {
                         change.memory == *part
                             && !change.undone
                             && condense.built_on.contains(&run.id)
-                            && mark(self.wording(&run.id, change)) == *seen
+                            && fingerprint(self.wording(&run.id, change)) == *seen
                     })
             });
         same.then_some(()).ok_or(AnswerError::Outdated)
@@ -217,7 +225,13 @@ impl Book {
     }
 }
 
-fn summary(memory: String, text: String, known_by: Knowers, sources: Vec<usize>) -> Change {
+fn summary(
+    memory: String,
+    text: String,
+    known_by: Knowers,
+    sources: Vec<usize>,
+    stamps: Vec<Stamp>,
+) -> Change {
     Change {
         memory,
         kind: Kind::Summary,
@@ -232,6 +246,8 @@ fn summary(memory: String, text: String, known_by: Knowers, sources: Vec<usize>)
         sources,
         apart: false,
         undone: false,
+        claimed: Vec::new(),
+        stamps,
     }
 }
 
@@ -281,6 +297,13 @@ impl Pending {
         ids
     }
 
+    fn stamps_at(&self, sources: &[usize]) -> Vec<Stamp> {
+        let stamps = sources
+            .iter()
+            .filter_map(|at| self.stamps.get(*at)?.clone());
+        ends(stamps.collect())
+    }
+
     fn was_there(&self, id: &str) -> bool {
         (0..self.present.len()).any(|at| self.was_at(id, at))
     }
@@ -325,7 +348,7 @@ impl Reader<'_> {
 
         let cited = self.pending.cited(item.get("messages"));
         let sources = cited.unwrap_or_else(|| self.pending.all_sent());
-        let mut known_by = self.known_by(item.get("known_by"), &sources);
+        let (mut known_by, claimed) = self.known_by(item.get("known_by"), &sources);
         if let Some((_, old)) = before
             && words(&old.text) == words(&text)
         {
@@ -352,6 +375,7 @@ impl Reader<'_> {
             pieces.extend(self.piece(name).filter(|id| !pieces.contains(id)));
         }
         let kind = item.get("kind").and_then(as_text).and_then(|k| kind_of(&k));
+        let stamps = self.pending.stamps_at(&sources);
         let change = Change {
             memory: String::new(),
             kind: kind.or(before.map(|(kind, _)| kind)).unwrap_or(Kind::Event),
@@ -366,6 +390,8 @@ impl Reader<'_> {
             sources,
             apart,
             undone: false,
+            claimed,
+            stamps,
         };
         self.store(target, change, new_id)
     }
@@ -396,6 +422,10 @@ impl Reader<'_> {
                 other.sources.extend(change.sources);
                 other.sources.sort_unstable();
                 other.sources.dedup();
+                other.stamps = self.pending.stamps_at(&other.sources);
+                other.claimed.extend(change.claimed);
+                other.claimed.sort_unstable();
+                other.claimed.dedup();
                 return Some(());
             }
             target = None;
@@ -442,7 +472,9 @@ impl Reader<'_> {
     /// down to the names the AI gives, if any. A claim about someone else does
     /// not count and is not replaced by others, so it can leave the narrator
     /// only. A mistake here forgets something. It does not give away a secret.
-    fn known_by(&self, given: Option<&Value>, sources: &[usize]) -> Knowers {
+    ///
+    /// Second are the ids of those others, so that the user can decide.
+    fn known_by(&self, given: Option<&Value>, sources: &[usize]) -> (Knowers, Vec<String>) {
         const ALL: [&str; 5] = [
             "everyone",
             "everybody",
@@ -451,14 +483,18 @@ impl Reader<'_> {
             "everyone present",
         ];
         let mut ids = self.pending.saw_all(sources);
+        let mut claimed = Vec::new();
         let names = name_list(given);
         if !names.is_empty() && !names.iter().any(|name| ALL.contains(&words(name).as_str())) {
             let named: Vec<String> = names.iter().filter_map(|name| self.piece(name)).collect();
-            ids.retain(|id| named.contains(id));
+            let (known, others) = named.into_iter().partition(|id| ids.contains(id));
+            (ids, claimed) = (known, others);
+            claimed.sort_unstable();
+            claimed.dedup();
         }
         ids.sort_unstable();
         ids.dedup();
-        Knowers::Only(ids)
+        (Knowers::Only(ids), claimed)
     }
 
     /// The one piece with this name. Between two, the one who was there.
