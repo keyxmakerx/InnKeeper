@@ -217,7 +217,7 @@ test("a file made by a stranger brings nothing in", async () => {
   const laptop = await device(other);
   const copy = await open(made, person.recovery, other);
   const seen = await copy.look(laptop.data);
-  expect(seen).toEqual({ end: undefined, counts: { chat: 1 }, differ: 0, locked: 0, deleted: 0, otherAddress: 0, services: [] });
+  expect(seen).toEqual({ end: undefined, counts: { chat: 1 }, differ: 0, locked: 0, deleted: 0, otherAddress: 0, deletedServices: 0, services: [] });
   await copy.bringBack(laptop.data, HERE, nobody, signal);
   expect(await contents(laptop.data, "chat")).toEqual([{ name: "The ferry" }]);
 });
@@ -429,4 +429,15 @@ test("a service that was taken off a story does not read it again", async () => 
   expect(await back(now)).toEqual({ name: "The ferry", readers: [kitchen], page: 1 });
   expect(await back(same)).toEqual({ name: "The mill", readers: [], page: 1 });
   expect(await back(gone)).toEqual({ name: "The inn", readers: [], page: 1 });
+});
+
+test("a service that was deleted here stays deleted", async () => {
+  const { provider } = await fill(phone);
+  const { file } = await saveCopy(phone, person);
+  await phone.data.remove(provider);
+  const copy = await open(file, person.recovery, person);
+  expect(await copy.look(phone.data)).toMatchObject({ services: [], deleted: 0, deletedServices: 1 });
+  const all = { services: [provider], over: true, deleted: true };
+  expect(await copy.bringBack(phone.data, all, nobody, signal)).toMatchObject({ saved: 0, deleted: 1 });
+  expect(await contents(phone.data, "provider")).toEqual([]);
 });

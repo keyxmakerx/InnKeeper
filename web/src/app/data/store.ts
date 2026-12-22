@@ -614,6 +614,9 @@ export class Data {
     const { confirmed, pending } = found.get(id)!;
     const row = pending ?? confirmed;
     if (row && (row.collection !== collection || pending?.conflict)) return "kept";
+    // Stories allow a service by its id, and nobody knows any more which address a
+    // deleted one had. Set up anew, it gets another id.
+    if (row?.blob === null && collection === "provider") return "deleted";
     if (row?.blob === null && parent !== null && !comes && !deleted) return "deleted";
     if (!(await this.canSave(record))) return "unfit";
     if (!row || row.blob === null) {

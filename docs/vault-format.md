@@ -194,7 +194,8 @@ newer than the file. Open it first.
 
 What was deleted since from a story or lorebook that is still here stays deleted unless
 the person asks. An AI service that is here never gets another address or kind from a
-file, because roleplays allow it by its id. A story keeps only those services from the
+file, because roleplays allow it by its id. For the same reason one that was deleted
+here stays deleted. A story keeps only those services from the
 file that it allows here too, and one that is not here comes back without any, so
 InnKeeper asks again. A record that cannot be saved is left out and counted.
 

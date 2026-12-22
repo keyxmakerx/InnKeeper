@@ -194,6 +194,14 @@
           {seen.otherAddress === 1 ? "it is" : "they are"}.
         </p>
       {/if}
+      {#if seen.deletedServices > 0}
+        <p>
+          {seen.deletedServices === 1
+            ? "One AI service that you deleted stays deleted. You can add it again"
+            : `${seen.deletedServices} AI services that you deleted stay deleted. You can add them again`}
+          under AI services.
+        </p>
+      {/if}
       {#if seen.deleted > 0}
         <Switch
           look="box"

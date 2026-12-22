@@ -30,6 +30,8 @@ export interface Seen {
   deleted: number;
   /** AI services that have another address here. Those always stay. */
   otherAddress: number;
+  /** AI services that were deleted here. They stay so. */
+  deletedServices: number;
   /** Somebody else could have put one in, so the person says if they are theirs. */
   services: Service[];
 }
@@ -85,7 +87,7 @@ export class OpenCopy {
   async look(data: Data): Promise<Seen> {
     const counts: Seen["counts"] = {};
     const services: Service[] = [];
-    let [differ, locked, deleted, otherAddress] = [0, 0, 0, 0];
+    let [differ, locked, deleted, otherAddress, deletedServices] = [0, 0, 0, 0, 0];
     await data.sync();
     const revived = new Set(this.revived);
     for await (const batch of this.batches((one) => !isOfItsOwn(one.content))) {
@@ -93,10 +95,14 @@ export class OpenCopy {
       for (const id of put.saved) revived.add(id);
       const stays = new Set([...put.same, ...put.locked]);
       locked += put.locked.length;
-      deleted += put.deleted.length;
-      const kept = new Set(put.kept);
+      const [kept, gone] = [new Set(put.kept), new Set(put.deleted)];
       for (const { id, collection, content } of batch) {
         counts[collection] = (counts[collection] ?? 0) + 1;
+        if (gone.has(id)) {
+          if (collection === "provider") deletedServices += 1;
+          else deleted += 1;
+          continue;
+        }
         const service = collection === "provider" ? serviceIn(content) : undefined;
         if (service && kept.has(id)) {
           const now = await data.get(id);
@@ -110,7 +116,7 @@ export class OpenCopy {
       }
     }
     const end = await this.reader.check(this.vault);
-    return { end, counts, differ, locked, deleted, otherAddress, services };
+    return { end, counts, differ, locked, deleted, otherAddress, deletedServices, services };
   }
 
   /**
