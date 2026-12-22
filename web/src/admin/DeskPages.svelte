@@ -7,6 +7,7 @@
   import TopFrame from "../ui/TopFrame.svelte";
   import Admins from "./admins/Admins.svelte";
   import * as api from "./api";
+  import Backups from "./backups/Backups.svelte";
   import Confirm from "./Confirm.svelte";
   import { desk } from "./desk.svelte";
   import Email from "./mail/Email.svelte";
@@ -22,6 +23,7 @@
     { id: "reports", label: "Reports", icon: "eye", href: "#reports", part: Reports },
     { id: "services", label: "AI services", icon: "key", href: "#services", part: Services },
     { id: "email", label: "Email", icon: "mail", href: "#email", part: Email },
+    { id: "backups", label: "Backups", icon: "box", href: "#backups", part: Backups },
     { id: "admins", label: "Admins", icon: "shield", href: "#admins", part: Admins },
   ] as const;
   const current = $derived(pages.find(({ id }) => id === page) ?? pages[0]);

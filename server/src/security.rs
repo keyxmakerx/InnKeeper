@@ -8,13 +8,15 @@ use axum::{
 };
 use inn_protocol::ErrorCode;
 
-use crate::error::ApiError;
+use crate::{config, error::ApiError};
 
 /// Which of the two web apps a router serves.
 #[derive(Debug, Clone)]
 pub struct Site {
-    /// The only origin allowed to change anything through this router.
-    pub origin: String,
+    /// The only origin allowed to change anything through this router. None on a
+    /// new server that does not know its address yet: then any that it could
+    /// have, and its routes ask for proof that no other website can give.
+    pub origin: Option<String>,
     pub policy: HeaderValue,
 }
 
@@ -64,6 +66,7 @@ pub async fn protect(State(site): State<Site>, request: Request, next: Next) -> 
     };
 
     let cache = match (response.status().is_success(), hashed, api) {
+        _ if response.status().is_redirection() => "no-store",
         (true, true, _) => "public, max-age=31536000, immutable",
         (_, _, true) => "no-store",
         _ => "no-cache",
@@ -89,7 +92,8 @@ pub async fn protect(State(site): State<Site>, request: Request, next: Next) -> 
         "cross-origin-resource-policy",
         HeaderValue::from_static("same-origin"),
     );
-    if site.origin.starts_with("https://") {
+    let https = |origin: &String| origin.starts_with("https://");
+    if site.origin.as_ref().is_some_and(https) {
         headers.insert(
             header::STRICT_TRANSPORT_SECURITY,
             HeaderValue::from_static("max-age=31536000"),
@@ -104,7 +108,13 @@ fn comes_from_our_page(site: &Site, method: &Method, headers: &HeaderMap) -> boo
     if matches!(*method, Method::GET | Method::HEAD) {
         return true;
     }
-    headers
-        .get(header::ORIGIN)
-        .is_some_and(|origin| origin.as_bytes() == site.origin.as_bytes())
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return false;
+    };
+    match &site.origin {
+        Some(own) => origin.as_bytes() == own.as_bytes(),
+        None => origin
+            .to_str()
+            .is_ok_and(|text| config::origin("Origin", text).is_ok_and(|read| read == text)),
+    }
 }
