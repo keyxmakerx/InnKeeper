@@ -9,18 +9,18 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
-type Answer = Result<String, String>;
+pub(crate) type Answer = Result<String, String>;
 
-fn read<T: DeserializeOwned>(json: &str) -> Result<T, String> {
+pub(crate) fn read<T: DeserializeOwned>(json: &str) -> Result<T, String> {
     // The parser's own message could quote the text.
     serde_json::from_str(json).map_err(|_| "\"bad_input\"".to_owned())
 }
 
-fn write(value: &impl Serialize) -> Answer {
+pub(crate) fn write(value: &impl Serialize) -> Answer {
     serde_json::to_string(value).map_err(|_| "\"bad_output\"".to_owned())
 }
 
-fn failed(error: impl Serialize) -> String {
+pub(crate) fn failed(error: impl Serialize) -> String {
     write(&error).unwrap_or_else(|error| error)
 }
 
