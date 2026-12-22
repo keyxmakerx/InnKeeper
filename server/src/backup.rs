@@ -63,7 +63,7 @@ const BESIDE: [&str; 3] = ["-wal", "-shm", "-journal"];
 /// Emptied when a copy is brought back. Otherwise it would let someone in who
 /// was signed out since, or make a used invite, emailed link or shared story
 /// work again. A test asks for a decision on every new table.
-pub const FORGOTTEN: [&str; 9] = [
+pub const FORGOTTEN: [&str; 11] = [
     "sessions",
     "admin_sessions",
     "invites",
@@ -73,6 +73,8 @@ pub const FORGOTTEN: [&str; 9] = [
     "shown_vaults",
     "token_usage",
     "picture_usage",
+    "together_asks",
+    "together_links",
 ];
 
 /// What one person used today. Not even the copy itself holds it, because copies are
@@ -367,6 +369,10 @@ pub(crate) async fn prepare(file: &Path, secret: Option<&ServerSecret>) -> Resul
             .execute(&pool)
             .await?;
     }
+    // An old copy can bring back a player who was taken out since.
+    sqlx::query("UPDATE together_stories SET waiting = 1")
+        .execute(&pool)
+        .await?;
     pool.close().await;
     File::open(file)?.sync_all()?;
     Ok(())
