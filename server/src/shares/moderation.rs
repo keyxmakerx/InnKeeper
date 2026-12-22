@@ -1,8 +1,8 @@
 //! What an admin can do about shares.
 //!
-//! These have no routes yet. The admin part adds them under `/admin/api`, behind
-//! an admin session. They must never be reachable with a user session, because
-//! they open reported copies and say who made them.
+//! Only `server/src/admin/reports.rs` calls these, behind an admin session. They
+//! must never be reachable with a user session, because they open reported copies
+//! and say who made them.
 //!
 //! What changes something runs in the caller's transaction, so that the caller can
 //! check the admin's session in it. Begin it with `BEGIN IMMEDIATE`.

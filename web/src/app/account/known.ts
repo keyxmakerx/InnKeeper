@@ -44,3 +44,13 @@ export async function rememberVault({ user, email }: Whose, vault: string): Prom
     // Storage is blocked, so there is nothing to compare with next time either.
   }
 }
+
+/** After the account was deleted. */
+export async function forgetVault({ user, email }: Whose): Promise<void> {
+  const { [user]: _, [await hashed(email)]: __, ...others } = all();
+  try {
+    localStorage.setItem(NAME, JSON.stringify(others));
+  } catch {
+    // Then nothing was remembered.
+  }
+}

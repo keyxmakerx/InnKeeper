@@ -7,7 +7,7 @@
 
 use inn_vault::{
     BROWSER_KEY_LABEL, Error, NONCE_LEN, PASSWORD_KDF, Part, Place, SESSION_KEY_LABEL,
-    SealedRecord, TWICE_SEALED_LEN, UnlockKind, WrapHeader, WrappedKey,
+    SealedRecord, TWICE_SEALED_LEN, UnlockKind, VAULT_PROOF_LABEL, WrapHeader, WrappedKey,
 };
 use js_sys::{JsString, Uint8Array};
 use uuid::Uuid;
@@ -75,6 +75,11 @@ pub fn session_key_label() -> String {
 #[wasm_bindgen(js_name = browserKeyLabel)]
 pub fn browser_key_label() -> String {
     BROWSER_KEY_LABEL.to_owned()
+}
+
+#[wasm_bindgen(js_name = vaultProofLabel)]
+pub fn vault_proof_label() -> String {
+    VAULT_PROOF_LABEL.to_owned()
 }
 
 /// Undefined for a device key, which is used without HKDF.

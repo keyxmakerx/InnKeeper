@@ -3,12 +3,16 @@
 //! The same rules as for a reply: the text is here only in memory while the
 //! service answers. What goes back are numbers, never the service's words.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use inn_protocol::{DecideRequest, Decided, ErrorCode, ModelPurpose, RelayErrorCode};
+use inn_protocol::{
+    AnswerOption, DecideRequest, Decided, DirectorTime, ErrorCode, ModelPurpose, Question,
+    RelayErrorCode,
+};
 use inn_providers::{
     Caller, Decisions, HttpCall, decide_call, decision_fits, failure, read_decisions,
 };
+use serde_json::json;
 use tokio::{sync::oneshot, time::timeout};
 use uuid::Uuid;
 
@@ -53,7 +57,7 @@ pub(super) async fn run(
         let asked = tokio::select! {
             // Leaving this block drops the connection to the service.
             () = sender.closed() => None,
-            asked = timeout(PATIENCE, ask(&state, &request, call)) => {
+            asked = timeout(PATIENCE, ask(&state, &request.questions, call)) => {
                 Some(asked.unwrap_or(Err((RelayErrorCode::TimedOut, true))))
             }
         };
@@ -97,7 +101,7 @@ fn read(body: &[u8]) -> Result<DecideRequest, ApiError> {
 /// An error comes with whether the service may have charged for it.
 async fn ask(
     state: &AppState,
-    request: &DecideRequest,
+    questions: &[Question],
     call: HttpCall,
 ) -> Result<Decisions, (RelayErrorCode, bool)> {
     let answer = state.relay.prepare(call).send().await;
@@ -109,5 +113,85 @@ async fn ask(
         return Err((stream::code_of(&failure), false));
     }
     let body = stream::read_up_to(answer, MAX_ANSWER_BYTES).await;
-    read_decisions(&request.questions, &body).ok_or((RelayErrorCode::ServiceFailed, true))
+    read_decisions(questions, &body).ok_or((RelayErrorCode::ServiceFailed, true))
+}
+
+/// For [`time_director`]. A model that needs longer is of no use in a chat.
+const TEST_PATIENCE: Duration = Duration::from_secs(30);
+
+/// Asks once who is next in a made-up scene, about as long as what the chat
+/// sends, and measures how long that takes.
+pub async fn time_director(
+    state: &AppState,
+    model: Option<Uuid>,
+) -> Result<DirectorTime, ApiError> {
+    let service = services::director(&state.db, &state.secret, model).await?;
+    let (scene, questions) = made_up_scene();
+    let call = decide_call(&service, &scene, &questions, Caller::Server);
+    let started = Instant::now();
+    let asked = timeout(TEST_PATIENCE, ask(state, &questions, call)).await;
+    let milliseconds = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+    let code = match asked {
+        Err(_) => RelayErrorCode::TimedOut,
+        Ok(Err((code, _))) => code,
+        Ok(Ok(Decisions { answers, .. })) if answers.iter().all(Option::is_some) => {
+            return Ok(DirectorTime::Chose { milliseconds });
+        }
+        Ok(Ok(_)) => RelayErrorCode::ServiceFailed,
+    };
+    Ok(DirectorTime::Failed { code })
+}
+
+/// About 600 tokens, with the four questions that a chat asks at once.
+fn made_up_scene() -> (String, [Question; 4]) {
+    const LINES: [(&str, &str); 4] = [
+        (
+            "Mirelle",
+            "The rain has not let up since noon. Sit down by the fire, there is soup left.",
+        ),
+        (
+            "Osric",
+            "I only came for the lantern I left here. The bridge is under water, they say.",
+        ),
+        (
+            "Wren",
+            "Then you will not cross it tonight. Mirelle, do we have a dry blanket somewhere?",
+        ),
+        (
+            "Mirelle",
+            "Two, in the chest by the stairs. Osric, tell us what you saw at the bridge.",
+        ),
+    ];
+    let lines = LINES.iter().cycle().take(20);
+    let messages: Vec<_> = lines
+        .map(|(speaker, text)| json!({ "speaker": speaker, "text": text }))
+        .collect();
+    let scene = json!({
+        "characters": {
+            "Mirelle": "the baker who runs the inn",
+            "Osric": "a carter on his way home",
+            "Wren": "a traveller who helps out",
+        },
+        "messages": messages,
+    });
+    let who = |ask: &str| Question {
+        ask: ask.to_owned().into(),
+        options: ["Mirelle", "Osric", "Wren", "nobody"]
+            .map(|name| AnswerOption {
+                name: name.to_owned().into(),
+                about: None,
+            })
+            .into(),
+    };
+    let ended = Question {
+        ask: "Has the scene ended?".to_owned().into(),
+        options: Vec::new(),
+    };
+    let questions = [
+        who("Who should speak or act next?"),
+        who("Who is the last speaker talking to?"),
+        who("Whose reaction does the reader want next?"),
+        ended,
+    ];
+    (scene.to_string(), questions)
 }

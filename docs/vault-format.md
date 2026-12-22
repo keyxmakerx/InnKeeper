@@ -46,6 +46,22 @@ nonce + the outer layer's bound data)`. The answers of AES-GCM itself would tell
 script in the page enough to forge any record later. These tell it nothing about
 any other nonce or place.
 
+### Showing that one holds the key
+
+A third value is `HKDF-SHA-256(vault key, 16-byte vault id,
+"innkeeper/v1/vault-proof")`, 32 bytes, sent as base64. It encrypts nothing and tells
+nothing about the two keys.
+
+- The browser sends it once with every new vault: joining, starting fresh and before
+  changing the lock. The server keeps a keyed hash of it, which nothing can add or change later.
+- After every unlocking the browser shows it (`POST /api/auth/vault/show`), before it
+  gives the session its half of the vault. So a vault that a reload finds open has been
+  shown. It lasts as long as the session.
+- For an older vault it comes from the key in the "old key" record.
+
+Only a session that has shown it may replace or delete what that vault locks. Somebody
+who can sign in but not unlock, as after an emailed reset, cannot.
+
 ## A wrapped copy: 95 bytes
 
 | Bytes | Field |
@@ -110,7 +126,10 @@ what may still be read. They are sealed with the **new** key, before the change:
 1. The person looks through their email address, codes and AI services, proves who
    they are, chooses a new password if they have one, uses each passkey once and
    saves a new recovery code.
-2. `Data.prepare` tries the old key, then sends and fetches everything. It stops if
+2. The browser makes the new vault and says so to the server (`POST
+   /api/auth/vault/prepare`), because records may only name a vault that the account
+   has. Every try takes a new one: the server never takes the same vault twice.
+   `Data.prepare` tries the old key, then sends and fetches everything. It stops if
    there is a conflict, a record from a newer InnKeeper, or an AI service that is not
    as the person saw it. It saves again what this browser still has of records that
    no longer open, and then writes the records above.
@@ -118,7 +137,10 @@ what may still be read. They are sealed with the **new** key, before the change:
    passkey that was not used. It is refused if anything was written after the `seq`
    that `prepare` returned. If it fails,
    `Data.unprepare` deletes the records again. If the page closed in between, the
-   next one does, unless the account did move.
+   next one does, unless the account did move. The request may still be on its way
+   then, so an empty list goes first: after that the server refuses the change. Then
+   the browser asks which vault counts, and only then deletes what opens the old
+   records.
 4. All tabs lock, other sessions end, and the new vault opens.
 5. In the background each listed record gets a new seal, 200 at a time, on
    whichever device is open. When all are done, the lists are deleted. Right before,
@@ -138,6 +160,69 @@ What a browser accepts (`web/src/app/data/old.ts`):
 - A new seal alone never becomes a conflict. If another device was faster, it counts.
 - Pictures are not sealed again, because records name them by id. The "old key"
   record stays for them.
+
+### Opening what a fresh start locked away
+
+A fresh start leaves the old records where they are, sealed for a vault that
+nothing opens. "Open what is locked" on the security page brings them back with a
+recovery code, password or passkey from then:
+
+1. The person proves who they are, which gives the wrapped copies. Only copies count
+   whose vault still has records that no key here opens. What one of our keys does
+   open and is still locked was put there by somebody else, or left out on purpose.
+2. The old key opens the records. The person sees how much it is, and says whether
+   the AI services among them are theirs. Each goes along only with the hash it had
+   when they looked. Settings stay locked, so that they do not stand beside today's.
+3. `Data.bringBack` writes the same two kinds of records as above, for the vault in
+   use, and the browser seals everything again. If the earlier vault had just changed
+   its own key, its lists say what may be read with the key before that.
+
+If it stops halfway, the browser deletes those records at its next start.
+
+Known limit: with a recovery code from before a changed lock, which works for 30
+days, what somebody else wrote with that key since comes back too. The page says so.
+
+## A copy in a file
+
+"Save everything to a file" puts all records and pictures into one file, sealed as
+they are, with the wrapped keys that open them. It starts with the text
+`InnKeeper copy 1` and a line break. Then come entries, each with one byte for the
+kind, four for the length (big-endian) and the content:
+
+| Kind | Content |
+|---|---|
+| 1, first | JSON `{id, vault, copies}`: the file's own random id, the vault, and the wrapped copies of its key for the recovery code and, if it was used to make the file, the password |
+| 2 | JSON list of up to a few thousand records `{id, collection, parent, version, blob}`. Those that others belong to come first |
+| 3 | A picture: its id (16 bytes), its record's id (16 bytes), the sealed picture |
+| 4, last | The end, sealed by the vault like a `settings` record with the file's id and version 1: `{about: "copy", made, records, pictures, whole}`. `whole` is the SHA-256 of the joined SHA-256 of every entry before it (kind and content) |
+
+- A copy holds what this browser has not sent yet, and waits until conflicts are
+  settled. What does not open is left out, and the page says how much that is.
+- "Old key" records are in it, because pictures from before a changed lock need them.
+- The file opens with the password and code of the day it was made. Changing them
+  later does not change the file, and changing the lock does not either.
+- Whoever finds it learns what the server knows: how much there is, of which kind, how
+  large and how often changed, and which story a message, memory or picture belongs to.
+
+Bringing it back trusts nothing in the file but what its vault opens. Everything is
+sealed again with the vault in use, under the same ids, also where it was deleted
+since. AI services come along only if the person says they are theirs, and with them
+which model is the usual one. Names of devices and old keys stay behind. If the end is
+missing or does not fit, the page says that the file is not whole, and what still
+opens can come back all the same. Doing it twice makes nothing twice.
+
+What is locked here, from before a fresh start, is never replaced, because it could be
+newer than the file. Open it first.
+
+What was deleted since from a story or lorebook that is still here stays deleted unless
+the person asks. An AI service that is here never gets another address or kind from a
+file, because roleplays allow it by its id. For the same reason one that was deleted
+here stays deleted. A story keeps only those services from the
+file that it allows here too, and one that is not here comes back without any, so
+InnKeeper asks again. A record that cannot be saved is left out and counted.
+
+Known limits: someone who has the key can make a file that opens and holds things of
+their own. An old file can be passed off as the newest one: the page shows its date.
 
 ## A private share
 

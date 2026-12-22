@@ -18,10 +18,12 @@ import type { PasswordHint } from "../../protocol/PasswordHint";
 import type { SessionInfo } from "../../protocol/SessionInfo";
 import type { SessionKey } from "../../protocol/SessionKey";
 import type { SignInAnswer } from "../../protocol/SignInAnswer";
+import type { PrepareVault } from "../../protocol/PrepareVault";
+import type { ShowVaultKey } from "../../protocol/ShowVaultKey";
 import type { SignUp } from "../../protocol/SignUp";
 import type { UnlockKeys } from "../../protocol/UnlockKeys";
 import type { WrappedKey } from "../../protocol/WrappedKey";
-import type { PasswordKeys, WrappedCopy } from "../vault";
+import type { OpenVault, PasswordKeys, WrappedCopy } from "../vault";
 
 /** The only file that knows how the server words sign-in and its answers. */
 
@@ -77,6 +79,7 @@ const CODES: Record<ErrorCode, true> = {
   unauthorized: true,
   forbidden: true,
   confirm_needed: true,
+  vault_unproven: true,
   not_found: true,
   conflict: true,
   too_large: true,
@@ -165,6 +168,7 @@ export async function signUp(details: {
   password?: PasswordKeys;
   passkey?: PasskeyProof;
   copies: readonly WrappedCopy[];
+  vaultProof: string;
   trusted: boolean;
 }): Promise<SignedIn> {
   const body: SignUp = {
@@ -174,6 +178,7 @@ export async function signUp(details: {
     password: details.password ? passwordBody(details.password) : null,
     passkey: details.passkey ?? null,
     keys: details.copies.map(copyBody),
+    vault_proof: details.vaultProof,
     trust_device: details.trusted,
   };
   return signedIn(await call("POST", "sign-up", body));
@@ -270,6 +275,9 @@ export const endOtherSessions = () => call("POST", "sessions/end-others");
 
 export const signOut = () => call("POST", "sign-out");
 
+/** For good. Refused as a `conflict` for 30 days after an emailed reset. */
+export const deleteAccount = () => call("POST", "account/delete", {});
+
 export const readNotices = (upTo: number) => call("POST", "notices/read", { up_to: upTo });
 
 /** The last 90 days, newest first. Nobody can clear them. */
@@ -350,17 +358,42 @@ export const allowReset = (allowed: boolean) => call("POST", "reset/allow", { al
 /** The account uses a new vault from then on. Ends all other sessions too. */
 export async function startFresh(
   copies: readonly WrappedCopy[],
+  vaultProof: string,
   { password, passkey }: { password?: PasswordKeys | undefined; passkey?: string | undefined },
 ): Promise<void> {
   const body: StartFresh = {
     password: password ? passwordBody(password) : null,
     passkey: passkey ?? null,
     keys: copies.map(copyBody),
+    vault_proof: vaultProof,
   };
   await call("POST", "start-fresh", body);
 }
 
-/** Every copy is for the new vault. Passkeys that are not in the list are removed. */
+/**
+ * Shows that this session holds the keys of these vaults. Only then may it replace
+ * or delete what they lock, until it ends.
+ */
+export async function showKeys(vaults: Iterable<Pick<OpenVault, "id" | "proof">>): Promise<void> {
+  for (const { id: vault, proof } of vaults) {
+    if (!proof) continue;
+    const body: ShowVaultKey = { vault, proof };
+    try {
+      await call("POST", "vault/show", body);
+    } catch (error) {
+      // Made before there were proofs. What needs one says so itself.
+      if (!(error instanceof ApiFailure) || error.code !== "vault_unproven") throw error;
+    }
+  }
+}
+
+/** Lets records for a new vault be written before the account changes to it. */
+export async function prepareVault(vault: string, proof: string): Promise<void> {
+  const body: PrepareVault = { vault, proof };
+  await call("POST", "vault/prepare", body);
+}
+
+/** Every copy is for a vault that this session has prepared. Passkeys that are not in the list are removed. */
 export async function changeVault(
   from: string,
   seq: number,

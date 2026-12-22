@@ -1,15 +1,16 @@
 import type { Collection } from "../../protocol/Collection";
+import type { PictureInfo } from "../../protocol/PictureInfo";
 import type { Record as WireRecord } from "../../protocol/Record";
 import type { RecordPage } from "../../protocol/RecordPage";
-import { fromBase64, onLock, openOldVault, type OpenVault, type Place, toBase64, VaultError } from "../vault";
-import { ApiError, type Problem, RecordApi } from "./api";
+import { fromBase64, onLock, openOldVault, type OpenVault, type Place, toBase64, VaultError, vaultOf } from "../vault";
+import { ApiError, type Key, type Problem, RecordApi } from "./api";
 import { type Confirmed, done, type Found, LocalRecords, type Pending, type Prepared } from "./local";
 import { withLock } from "./lock";
 import {
   claimsOldKeys,
   hashOf,
   isAboutOldKeys,
-  LISTED_AT_ONCE,
+  Listing,
   type OldKey,
   type OldRecords,
   OldVaults,
@@ -42,10 +43,85 @@ export interface Conflict {
   /** Undefined if it was deleted on that side. */
   mine: Item | undefined;
   theirs: Item | undefined;
-  /** What `mine` belongs to was deleted elsewhere. Lore needs another lorebook:
-   * offer to pick one, or to discard the piece. */
+  /** The last version that both had, if it is known. It shows which side changed what. */
+  common: Item | undefined;
+  /** Stands for exactly these two versions. See `Data.join`. */
+  versions: string;
+  /** What `mine` belongs to was deleted elsewhere, and `theirs` has no other place
+   * for it. Lore needs another lorebook: offer to pick one, or to discard the
+   * piece. If the other device moved it first, `mine` has moved along. */
   orphaned: boolean;
 }
+
+/** What a key from before a fresh start opens. */
+export interface FoundBefore {
+  counts: Partial<Record<Collection, number>>;
+  /** Somebody else may have added one, so the person says which to take along. */
+  services: (SeenService & { content: unknown })[];
+}
+
+/** An AI service exactly as the person saw it. */
+export interface SeenService {
+  id: string;
+  /** The hash of its sealed record. */
+  seal: string;
+}
+
+/** As the vault seals it, for a copy in a file. */
+export interface SealedRecord {
+  id: string;
+  collection: Collection;
+  parent: string | null;
+  version: number;
+  /** Base64. */
+  blob: string;
+}
+
+/** Some of the records for a copy, and how many could not go into it. */
+export interface ForCopy {
+  records: SealedRecord[];
+  /** From before a fresh start. */
+  locked: number;
+  damaged: number;
+}
+
+/** Where the records of a copy went, by id. */
+export interface PutBack {
+  saved: string[];
+  /** Something else was here, or something damaged, and the copy took its place. */
+  replaced: string[];
+  /** Nothing to do. */
+  same: string[];
+  /** Something else was here, and stays. */
+  kept: string[];
+  /** What is here is locked, and could be newer. It stays, whatever was asked. */
+  locked: string[];
+  /** Deleted here since, from a story or lorebook that is still here. */
+  deleted: string[];
+  /** What it belongs to is not here. */
+  alone: string[];
+  /** Too large to save, or no content that can be written down. */
+  unfit: string[];
+}
+
+type Saved = "saved" | "replaced";
+
+export interface PutBackChoice {
+  /** Where something else is here now, the copy counts. */
+  over: boolean;
+  /** Also what was deleted since from something that is still here. */
+  deleted: boolean;
+  /** What came back whole a moment ago, so that everything below it does too. */
+  revived: ReadonlySet<string>;
+  /** What of it may be saved, beside what is here. That is missing if it is gone,
+   * and its content is undefined if it is damaged. "kept" or "same": what is here
+   * stays in any case. */
+  fit: (record: Draft, here?: { content: unknown }) => { content: unknown } | "kept" | "same";
+  /** Only say where they would go, as if what is in `revived` were here. */
+  dry?: boolean;
+}
+
+type ForPutBack = Draft & { id: string; parent: string | null };
 
 export interface Draft {
   /** Leave out to create a record. */
@@ -112,21 +188,26 @@ export class Data {
   private again = false;
   /** Someone's own action asked for the next sync, and not only the clock. */
   private asked = false;
+  private readonly api: RecordApi;
+  private readonly quietApi: RecordApi;
   private readonly old: OldVaults;
   private learning: Promise<void> | undefined;
   private moving: Promise<void> | undefined;
   /** What an earlier page wrote for a change of the vault key, and then ended. */
   private leftover: Prepared | undefined;
+  /** Some came from the server, and may be about older keys. */
+  private newSettings = false;
 
   private constructor(
     private readonly name: string,
     private readonly vault: OpenVault,
-    private readonly api: RecordApi,
-    private readonly quietApi: RecordApi,
+    send: typeof globalThis.fetch,
     private readonly local: LocalRecords,
     private readonly factory: IDBFactory,
   ) {
     this.old = new OldVaults(vault);
+    this.api = new RecordApi(send, false, () => this.keys());
+    this.quietApi = new RecordApi(send, true, () => this.keys());
     this.tabs = new BroadcastChannel(name);
     this.tabs.onmessage = ({ data }: MessageEvent<Change[]>) => this.tell(data);
     this.stopLockListener = onLock((vaults) => {
@@ -139,9 +220,8 @@ export class Data {
     const name = `innkeeper-records-${options.user}`;
     const factory = options.indexedDB ?? indexedDB;
     const send = options.fetch ?? fetch.bind(globalThis);
-    const [api, quietApi] = [new RecordApi(send), new RecordApi(send, true)];
     const local = await LocalRecords.open(name, factory);
-    const data = new Data(name, options.vault, api, quietApi, local, factory);
+    const data = new Data(name, options.vault, send, local, factory);
     // It may have locked while the local copy was opening.
     if (options.vault.locked) {
       data.close();
@@ -200,41 +280,44 @@ export class Data {
    */
   async saveAll(drafts: Draft[]): Promise<string[]> {
     const ids = drafts.map((draft) => draft.id ?? crypto.randomUUID());
-    const pending = await this.locally(async () => {
-      const parents = drafts.flatMap((draft) => draft.parent ?? []);
-      const found = await this.local.findAll([...ids, ...parents]);
-      let order = (await this.local.meta("order")) ?? 0;
-      const pending = await Promise.all(
-        drafts.map(async ({ collection, parent, content }, n): Promise<Pending> => {
-          const id = ids[n]!;
-          const { pending: before, confirmed: known } = found.get(id)!;
-          if (known?.blob && !before && (await this.problemWith(known)) === "unsupported") {
-            throw new VaultError("unsupported");
-          }
-          const base = before?.base ?? known?.version ?? 0;
-          const above =
-            parent === undefined ? ((before ?? known)?.parent ?? "") : (parent ?? "");
-          // An unchanged parent was checked before.
-          if (parent !== undefined || above === "") {
-            checkParent({ collection, parent: above }, found);
-          }
-          return {
-            id,
-            collection,
-            parent: above,
-            base,
-            sent: before?.sent ?? [],
-            conflict: before?.conflict ?? 0,
-            order: before?.order ?? ++order,
-            blob: await this.seal(collection, id, above, base + 1, encode(content)),
-          };
-        }),
-      );
-      await this.local.edit({ pending, order });
-      return pending;
-    });
-    this.changed(pending);
+    this.changed(await this.locally(() => this.write(drafts, ids)));
     return ids;
+  }
+
+  /** Call it inside `locally`. */
+  private async write(drafts: readonly Draft[], ids: readonly string[]): Promise<Pending[]> {
+    const parents = drafts.flatMap((draft) => draft.parent ?? []);
+    const found = await this.local.findAll([...ids, ...parents]);
+    let order = (await this.local.meta("order")) ?? 0;
+    const pending = await Promise.all(
+      drafts.map(async ({ collection, parent, content }, n): Promise<Pending> => {
+        const id = ids[n]!;
+        const { pending: before, confirmed: known } = found.get(id)!;
+        if (known?.blob && !before && (await this.problemWith(known)) === "unsupported") {
+          throw new VaultError("unsupported");
+        }
+        const base = before?.base ?? known?.version ?? 0;
+        const above =
+          parent === undefined ? ((before ?? known)?.parent ?? "") : (parent ?? "");
+        // An unchanged parent was checked before.
+        if (parent !== undefined || above === "") {
+          checkParent({ collection, parent: above }, found);
+        }
+        return {
+          id,
+          collection,
+          parent: above,
+          base,
+          sent: before?.sent ?? [],
+          conflict: before?.conflict ?? 0,
+          ...(before?.common && { common: before.common }),
+          order: before?.order ?? ++order,
+          blob: await this.seal(collection, id, above, base + 1, encode(content)),
+        };
+      }),
+    );
+    await this.local.edit({ pending, order });
+    return pending;
   }
 
   /** Deletes a record, everything below it and all their pictures. */
@@ -272,21 +355,53 @@ export class Data {
     const pending = await this.local.conflicts();
     const ids = pending.flatMap(({ id, parent }) => (parent ? [id, parent] : [id]));
     const found = await this.local.findAll(ids);
+    const others = [...found.values()].flatMap(({ confirmed }) => confirmed?.parent || []);
+    const places = await this.local.findAll(others);
     return Promise.all(
       pending.map(async (change) => {
         const theirs = found.get(change.id)?.confirmed;
+        const parent = placeOf(change, theirs, new Map([...places, ...found]));
         return {
           id: change.id,
-          mine: await this.item(change),
+          mine: await this.item(change).then((mine) => mine && { ...mine, parent: parent || null }),
           theirs: theirs && (await this.item(theirs)),
-          orphaned: isDeleted(found.get(change.parent)),
+          common: change.common && (await this.item(asOwn(change.common))),
+          versions: versions(change, theirs),
+          orphaned: parent === change.parent && isDeleted(found.get(parent)),
         };
       }),
     );
   }
 
   /**
-   * Settles a conflict. To merge, `save` the result first and pick "mine".
+   * Settles a conflict with one version made of both, and keeps no copy. False,
+   * and nothing changed, if either side is not what `conflict` showed any more.
+   */
+  async join(
+    { id, versions: seen }: Conflict,
+    content: unknown,
+    parent?: string | null,
+  ): Promise<boolean> {
+    const joined = await this.locally(async () => {
+      const { pending: mine, confirmed: theirs } = await this.local.find(id);
+      if (!mine?.conflict || !theirs || versions(mine, theirs) !== seen) return undefined;
+      const { collection, order } = mine;
+      const above = parent === undefined ? mine.parent : (parent ?? "");
+      const found = await this.local.findAll([above]);
+      checkParent({ collection, parent: above }, found);
+      if (isDeleted(found.get(above))) return undefined;
+      const base = theirs.version;
+      const blob = await this.seal(collection, id, above, base + 1, encode(content));
+      const joined: Pending = { id, collection, parent: above, base, blob, sent: [], order, conflict: 0 };
+      await this.local.edit({ pending: [joined] });
+      return joined;
+    });
+    if (joined) this.changed([joined]);
+    return joined !== undefined;
+  }
+
+  /**
+   * Settles a conflict by taking one side. To put both together, use `join`.
    *
    * The version not picked is kept as a new record in the same place, whose id
    * is returned, because a wrong choice could not be undone otherwise. If the
@@ -297,16 +412,24 @@ export class Data {
    * If "theirs" is refused because your own version does not open, `remove` the
    * record first, which discards yours. Do not offer that for `newer`.
    *
+   * Without `keep`, the other version is gone, so ask before.
+   *
    * Orphaned lore cannot stand alone. Pick "mine" with another lorebook as
    * `parent` to keep it. Picking "theirs" discards it for good.
    */
-  async pick(id: string, side: "mine" | "theirs", parent?: string): Promise<string | undefined> {
+  async pick(
+    id: string,
+    side: "mine" | "theirs",
+    parent?: string,
+    keep = true,
+  ): Promise<string | undefined> {
     const { rows, copy } = await this.locally(async () => {
       const { pending: mine, confirmed: theirs } = await this.local.find(id);
       if (!mine?.conflict) return { rows: [] };
       const { collection } = mine;
-      const above = parent ?? mine.parent;
-      const found = await this.local.findAll([mine.parent, above]);
+      const places = [mine.parent, theirs?.parent ?? "", parent ?? ""];
+      const found = await this.local.findAll(places);
+      const above = parent ?? placeOf(mine, theirs, found);
       if (parent !== undefined) checkParent({ collection, parent }, found);
       const home = isDeleted(found.get(above)) ? "" : above;
       const homeless = home === "" && collection === "lore";
@@ -317,7 +440,11 @@ export class Data {
       const other = side === "mine" ? theirs : mine;
       let copy: string | undefined;
       let order = (await this.local.meta("order")) ?? 0;
-      const content = other && other.blob !== null && !homeless && (await this.contentFor(side, other));
+      const wanted = keep && !homeless;
+      if (!keep && other && (await this.problemWith(other)) === "unsupported") {
+        throw new VaultError("unsupported");
+      }
+      const content = wanted && other && other.blob !== null && (await this.contentFor(side, other));
       if (content) {
         copy = crypto.randomUUID();
         const blob = await this.seal(collection, copy, home, 1, content);
@@ -363,7 +490,13 @@ export class Data {
   }
 
   async loadPicture(id: string): Promise<Uint8Array<ArrayBuffer>> {
-    const blob = await this.api.getPicture(id);
+    return this.openPicture(id, await this.api.getPicture(id));
+  }
+
+  private async openPicture(
+    id: string,
+    blob: Uint8Array<ArrayBuffer>,
+  ): Promise<Uint8Array<ArrayBuffer>> {
     try {
       return await this.vault.open(picture(id), blob);
     } catch (error) {
@@ -396,6 +529,152 @@ export class Data {
     if (!confirmed) throw new ApiError("not_found");
     if (pending) throw new ApiError("conflict");
     await this.api.keepPictures({ record, version: confirmed.version, keep: used });
+  }
+
+  // A copy in a file
+
+  /**
+   * Every record of this account, as it is sealed, with those first that others
+   * belong to. Leaves out and counts what does not open, unless this browser still
+   * has the version before. Throws `NotReady` if somebody has to pick a side first.
+   */
+  async *forCopy(): AsyncGenerator<ForCopy> {
+    await this.sync().catch((error) => {
+      // What is only here goes into the copy all the same.
+      if (!(error instanceof ApiError) || error.code !== "storage_full") throw error;
+    });
+    if ((await this.local.conflicts()).length > 0) throw new NotReady("conflicts");
+    for (const below of [false, true]) {
+      const pick = async (rows: readonly (Confirmed | Pending)[]) => {
+        const some = rows.filter((row) => row.blob !== null && (row.parent !== "") === below);
+        const all = await Promise.all(some.map((row) => this.sealedForCopy(row)));
+        return {
+          records: all.filter((one) => typeof one === "object"),
+          locked: all.filter((one) => one === "locked").length,
+          damaged: all.filter((one) => one === "damaged").length,
+        };
+      };
+      for await (const some of this.local.all(RESEND_AT_ONCE)) {
+        yield pick(some.flatMap(({ confirmed, pending }) => pending ?? confirmed ?? []));
+      }
+      yield pick((await this.local.queue()).filter(({ base }) => base === 0));
+    }
+  }
+
+  private async sealedForCopy(
+    row: Confirmed | Pending,
+  ): Promise<SealedRecord | "locked" | "damaged"> {
+    const { id, collection, parent } = row;
+    const { version } = place(row);
+    const as = (blob: string) => ({ id, collection, parent: parent || null, version, blob });
+    const problem = await this.problemWith(row);
+    // A newer InnKeeper can open its own.
+    if (!problem || problem === "unsupported") {
+      return as(("base" in row ? await this.freshSeal(row) : row.blob)!);
+    }
+    const content = "base" in row || !row.opened ? undefined : await this.contentOf(row.opened);
+    if (content === undefined) return problem === "other_vault" ? "locked" : "damaged";
+    return as(await this.seal(collection, id, parent, version, encode(content)));
+  }
+
+  async *pictures(): AsyncGenerator<PictureInfo[]> {
+    for (let after: string | null = null; ; ) {
+      const { pictures, next } = await this.api.pictures(after);
+      yield pictures;
+      if (next === null) return;
+      after = next;
+    }
+  }
+
+  /** A picture as it is sealed. Undefined if it does not open, or is gone. */
+  async sealedPicture(id: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
+    try {
+      const blob = await this.api.getPicture(id);
+      await this.openPicture(id, blob);
+      return blob;
+    } catch (error) {
+      if (cannotOpen(error) || (error instanceof ApiError && error.code === "not_found")) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Saves records of a copy under the ids they had, also where they were deleted
+   * since. What others belong to has to come first. Does not send them: call
+   * `sync` afterwards.
+   */
+  async putBack(records: readonly ForPutBack[], choice: PutBackChoice): Promise<PutBack> {
+    const done: PutBack = {
+      saved: [], replaced: [], same: [], kept: [], locked: [], deleted: [], alone: [], unfit: [],
+    };
+    // Under one lock, so that nothing arrives between the look and the change.
+    const rows = await this.locally(async () => {
+      const found = await this.local.findAll(records.flatMap(({ id, parent }) => [id, parent ?? ""]));
+      const drafts: ForPutBack[] = [];
+      for (const record of records) {
+        const place = await this.placeInCopy(record, found, choice);
+        const where = typeof place === "string" ? place : place.where;
+        done[where].push(record.id);
+        if (typeof place === "object") drafts.push({ ...record, content: place.content });
+      }
+      if (choice.dry || drafts.length === 0) return [];
+      return this.write(drafts, drafts.map(({ id }) => id));
+    });
+    if (rows.length > 0) this.changed(rows);
+    return done;
+  }
+
+  private async placeInCopy(
+    record: ForPutBack,
+    found: Map<string, Found>,
+    { over, deleted, revived, fit, dry }: PutBackChoice,
+  ): Promise<Exclude<keyof PutBack, Saved> | { where: Saved; content: unknown }> {
+    const { id, collection, parent, content } = record;
+    const comes = parent !== null && revived.has(parent);
+    const above = parent === null ? undefined : found.get(parent);
+    if (!(dry && comes) && !fits(collection, parent, above)) return "alone";
+    const { confirmed, pending } = found.get(id)!;
+    const row = pending ?? confirmed;
+    if (row && (row.collection !== collection || pending?.conflict)) return "kept";
+    // Stories allow a service by its id, and nobody knows any more which address a
+    // deleted one had. Set up anew, it gets another id.
+    if (row?.blob === null && collection === "provider") return "deleted";
+    if (row?.blob === null && parent !== null && !comes && !deleted) return "deleted";
+    if (!(await this.canSave(record))) return "unfit";
+    if (!row || row.blob === null) {
+      const fitted = fit(record);
+      return typeof fitted === "string" ? fitted : { where: "saved", ...fitted };
+    }
+    const problem = await this.problemWith(row);
+    if (problem === "other_vault") return "locked";
+    if (problem === "unsupported") return "kept";
+    const now = await this.contentOf(row);
+    if (now !== undefined && JSON.stringify(now) === JSON.stringify(content)) return "same";
+    const fitted = fit(record, { content: now });
+    if (typeof fitted === "string") return fitted;
+    return now === undefined || over ? { where: "replaced", ...fitted } : "kept";
+  }
+
+  /** Anyone can have written a file. One bad record must not stop the others. */
+  private async canSave({ id, collection, parent, content }: ForPutBack): Promise<boolean> {
+    try {
+      const bytes = encode(content);
+      // Sealed once more only where it could be too large.
+      if (bytes.length > MAX_RECORD / 2) await this.seal(collection, id, parent ?? "", 1, bytes);
+      return true;
+    } catch (error) {
+      // Nested too deeply.
+      if (error instanceof RangeError) return false;
+      if (error instanceof ApiError && error.code === "too_large") return false;
+      throw error;
+    }
+  }
+
+  /** The same for a picture that is not here. Its record has to be on the server. */
+  async putBackPicture(id: string, record: string, bytes: Uint8Array): Promise<void> {
+    await this.api.putPicture(id, record, await this.vault.seal(picture(id), bytes));
   }
 
   // Sync
@@ -534,7 +813,7 @@ export class Data {
       // person too. A service that was just saved again counts as changed.
       if ((await this.servicesNow()) !== services) throw new NotReady("services");
       const known: OldKey[] = [{ about: "old key", vault: this.vault.id, key }];
-      const lists: OldRecords[] = [];
+      const lists = new Listing();
       for await (const some of this.local.all(RESEND_AT_ONCE)) {
         for (const { confirmed: row } of some) {
           if (!row?.blob) continue;
@@ -547,19 +826,127 @@ export class Data {
             const have = known.some((one) => one.vault === vault && one.key === key);
             if (vault !== this.vault.id && !have) known.push({ about: "old key", vault, key });
           }
-          let list = lists.at(-1);
-          if (!list || list.records.length === LISTED_AT_ONCE) {
-            list = { about: "old key records", vault: this.vault.id, records: [] };
-            lists.push(list);
-          }
-          list.records.push([row.id, await hashOf(row.blob)]);
+          await lists.add(this.vault.id, row.id, row.blob);
         }
       }
-      return this.writeFor(next, [...known, ...lists]);
+      return this.writeFor(next, [...known, ...lists.all()]);
     });
   }
 
-  /** Deletes what `prepare` wrote. The next start does it if this fails. */
+  // Opening what a fresh start locked away
+
+  /**
+   * The vaults from before a fresh start whose records no key here opens. What
+   * one of our keys does open and is still locked was put there by somebody else,
+   * or left out on purpose. Having a key that only says it is for that vault is
+   * not enough, because somebody else could have written that down.
+   * `collection` looks only there, at what has no parent.
+   */
+  async lockedAway(collection?: Collection): Promise<Set<string>> {
+    const vaults = new Set<string>();
+    const look = async (row: Confirmed | Pending | undefined) => {
+      const vault = await sealedFor(row?.blob);
+      if (!row?.blob || !vault || vault === this.vault.id || vaults.has(vault)) return;
+      if ((await contentIn(this.old, row, true)) === undefined) vaults.add(vault);
+    };
+    if (collection) {
+      for (const row of await this.local.in(collection, "")) await look(row);
+      return vaults;
+    }
+    for await (const some of this.local.all(RESEND_AT_ONCE)) {
+      for (const { confirmed } of some) await look(confirmed);
+    }
+    return vaults;
+  }
+
+  /** What the key of an earlier vault opens, to be looked at before `bringBack`. */
+  lookBefore(vault: string, key: string): Promise<FoundBefore> {
+    return withLock(`${this.name}-sync`, async () => {
+      await this.exchange(this.api);
+      const { counts, services } = await this.openBefore(vault, key);
+      return { counts, services };
+    });
+  }
+
+  /**
+   * Lets the vault in use read what the key of an earlier one opens, and seals it
+   * again in the background, as after "change my vault key". `services` are the
+   * AI services to take along. The others stay locked. Throws `NotReady` if one of
+   * them is not what the person saw any more: `lookBefore` and ask again.
+   */
+  async bringBack(vault: string, key: string, services: readonly SeenService[]): Promise<void> {
+    await withLock(`${this.name}-sync`, async () => {
+      // From a try that stopped halfway.
+      this.leftover = (await this.local.meta("prepared")) ?? undefined;
+      await this.exchange(this.api);
+      const { known, lists } = await this.openBefore(vault, key, services);
+      const contents = [...known, ...lists.all()];
+      const ids: string[] = contents.map(() => crypto.randomUUID());
+      // For no vault, so that the next start deletes them unless all arrived.
+      this.leftover = { vault: "", ids };
+      await this.local.edit({ prepared: this.leftover });
+      try {
+        await this.writeAll(this.vault, ids, contents);
+        await this.pull(this.api);
+        await this.local.edit({ prepared: null });
+        this.leftover = undefined;
+      } catch (error) {
+        // `exchange` deletes what did arrive.
+        await this.exchange(this.api).catch(() => {});
+        throw error;
+      }
+    });
+    await this.learnHere();
+    await this.announceAll();
+    ignore(this.moveOld());
+  }
+
+  /** Without `services`, all of them count. */
+  private async openBefore(vault: string, key: string, services?: readonly SeenService[]) {
+    const before = new OldVaults(this.vault);
+    const known: OldKey[] = [];
+    const learn = async (id: string, content: OldKey | OldRecords) => {
+      const isNew = await before.learn(id, content);
+      if (isNew && content.about === "old key") {
+        known.push({ about: "old key", vault: content.vault, key: content.key });
+      }
+    };
+    await learn("", { about: "old key", vault, key });
+    // Its own older vaults first: it may have changed its key, and not have
+    // sealed everything again before the fresh start.
+    for (const row of await this.local.in("settings", "")) {
+      if ("base" in row || (await sealedFor(row.blob)) !== vault) continue;
+      const content = await contentIn(before, row, true);
+      const more = isAboutOldKeys(content) && !(content.about === "old key" && content.vault === vault);
+      if (more) await learn(row.id, content);
+    }
+    const lists = new Listing();
+    const found: FoundBefore = { counts: {}, services: [] };
+    for await (const some of this.local.all(RESEND_AT_ONCE)) {
+      for (const { confirmed: row } of some) {
+        const from = await sealedFor(row?.blob);
+        if (!row?.blob || !from || !before.knows(from)) continue;
+        const content = await contentIn(before, row, from === vault);
+        if (content === undefined) continue;
+        // The usual model and the names of devices would stand beside today's.
+        if (row.collection === "settings" && !claimsOldKeys(content)) continue;
+        if (row.collection === "provider") {
+          const { id } = row;
+          const seal = await hashOf(row.blob);
+          if (services && !services.some((one) => one.id === id && one.seal === seal)) continue;
+          found.services.push({ id, seal, content });
+        }
+        found.counts[row.collection] = (found.counts[row.collection] ?? 0) + 1;
+        await lists.add(from, row.id, row.blob);
+      }
+    }
+    if (this.vault.locked) throw new VaultError("locked");
+    if (services && services.length !== found.services.length) throw new NotReady("services");
+    return { ...found, known, lists };
+  }
+
+  /** Deletes what `prepare` wrote. The next start does it if this fails. Throws
+   * `conflict` if the vault did change after all. */
   async unprepare(): Promise<void> {
     this.leftover = (await this.local.meta("prepared")) ?? undefined;
     await this.sync();
@@ -609,17 +996,15 @@ export class Data {
   private async writeFor(next: OpenVault, contents: (OldKey | OldRecords)[]): Promise<number> {
     const since = (await this.local.meta("cursor")) ?? 0;
     const ids: string[] = contents.map(() => crypto.randomUUID());
-    await this.local.edit({ prepared: { vault: next.id, ids } });
-    for (const [n, content] of contents.entries()) {
-      const id = ids[n]!;
-      const blob = await this.seal("settings", id, "", 1, encode(content), next);
-      const write = { id, collection: "settings" as const, parent: null, base_version: 0, blob };
-      await this.api.write([write]);
-    }
+    const fence = crypto.randomUUID();
+    await this.local.edit({ prepared: { vault: next.id, ids, fence } });
+    // An empty list, which the new vault deletes like any other that is done.
+    const empty: OldRecords = { about: "old key records", vault: this.vault.id, records: [] };
+    await this.writeAll(next, [...ids, fence], [...contents, empty]);
     let last = since;
     for await (const { records } of this.pages(this.api, since, true)) {
       last = records.at(-1)?.seq ?? last;
-      const others = records.some((record) => !ids.includes(record.id));
+      const others = records.some(({ id }) => id !== fence && !ids.includes(id));
       await this.receive(records, last);
       // What another device just wrote is on no list.
       if (others) throw new NotReady("busy");
@@ -627,10 +1012,49 @@ export class Data {
     return last;
   }
 
+  private async writeAll(
+    vault: OpenVault,
+    ids: readonly string[],
+    contents: readonly (OldKey | OldRecords)[],
+  ): Promise<void> {
+    for (const [n, content] of contents.entries()) {
+      const id = ids[n]!;
+      const blob = await this.seal("settings", id, "", 1, encode(content), vault);
+      const write = { id, collection: "settings" as const, parent: null, base_version: 0, blob };
+      await this.api.write([write]);
+    }
+  }
+
+  /**
+   * The request that changes the vault can arrive after the page has given up on
+   * it. What tells how to read the old records must not be gone then. The server
+   * refuses a change if anything was written since, so after this deletion it has
+   * either come or never will. False if the server does not let us delete it.
+   */
+  private async stopLateChange(fence: string): Promise<boolean> {
+    const gone = { id: fence, collection: "settings" as const, parent: null, base_version: 1, blob: null };
+    try {
+      await this.api.write([gone]);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "vault_unproven") return false;
+      // An earlier try has deleted it, or stopped before it was there.
+      if (error.code !== "conflict") throw error;
+    }
+    if ((await this.api.vaultInUse()) !== this.vault.id) throw new ApiError("conflict");
+    return true;
+  }
+
   /** After a change of the vault key that did not happen. */
   private async tidy(): Promise<void> {
     if (!this.leftover) return;
-    const { vault, ids } = this.leftover;
+    const { vault, ids, fence } = this.leftover;
+    if (fence && vault !== this.vault.id && !(await this.stopLateChange(fence))) {
+      // Only a session that has shown the key of that vault may delete these, or
+      // any after 30 days. They do no harm until then.
+      this.leftover = undefined;
+      return;
+    }
     await this.locally(async () => {
       const found = vault === this.vault.id ? [] : (await this.local.findAll(ids)).values();
       let order = (await this.local.meta("order")) ?? 0;
@@ -645,7 +1069,10 @@ export class Data {
   /** Learns about older keys from what is in this browser. Says if any was new. */
   private async learnHere(): Promise<boolean> {
     let learned = false;
+    // From a try that stopped halfway, and about to be deleted.
+    const { vault, ids: undone = [] } = this.leftover ?? {};
     for (const row of await this.local.in("settings", "")) {
+      if (vault !== this.vault.id && undone.includes(row.id)) continue;
       const content = "base" in row ? undefined : await this.aboutOldKeys(row);
       if (content && (await this.old.learn(row.id, content))) learned = true;
     }
@@ -660,15 +1087,19 @@ export class Data {
         for await (const records of this.settings(api)) await this.receive(records);
         await this.local.edit({ learned: this.vault.id });
       }
-      if (!(await this.learnHere())) return;
-      for await (const some of this.local.all(RESEND_AT_ONCE)) {
-        this.announce(some.flatMap(({ confirmed }) => confirmed ?? []));
-      }
+      if (await this.learnHere()) await this.announceAll();
     })().catch((error) => {
       this.learning = undefined;
       throw error;
     });
     return this.learning;
+  }
+
+  /** For screens that show something as locked which now opens. */
+  private async announceAll(): Promise<void> {
+    for await (const some of this.local.all(RESEND_AT_ONCE)) {
+      this.announce(some.flatMap(({ confirmed }) => confirmed ?? []));
+    }
   }
 
   /** After a restored backup, which may be from the middle of sealing records
@@ -711,7 +1142,7 @@ export class Data {
   }
 
   /** Undefined if it does not open. */
-  private async contentOf(row: Confirmed): Promise<unknown> {
+  private async contentOf(row: Confirmed | Pending): Promise<unknown> {
     try {
       return decode(await this.unseal(row));
     } catch (error) {
@@ -814,9 +1245,18 @@ export class Data {
 
   /** Always fetches before sending, which settles writes whose answer got lost. */
   private async exchange(api: RecordApi): Promise<void> {
+    api.forgetShown();
     if (await this.local.meta("restored")) throw new ApiError("restored");
     await this.learn(api);
     await this.pull(api);
+    if (this.newSettings) {
+      this.newSettings = false;
+      // Another device may have opened what a fresh start had locked away.
+      if (await this.learnHere()) {
+        await this.announceAll();
+        ignore(this.moveOld());
+      }
+    }
     await this.tidy();
     let sent = false;
     let most = BATCH_WRITES;
@@ -855,6 +1295,9 @@ export class Data {
           // it. If not, going one by one does.
           await this.pull(api);
           if (batch.length === 1) await this.flag(batch[0]!);
+          most = 1;
+        } else if (code === "vault_unproven") {
+          if (batch.length === 1) await this.giveUp(batch[0]!, api);
           most = 1;
         } else {
           throw error;
@@ -939,6 +1382,7 @@ export class Data {
 
   /** Takes in what the server holds and settles our own changes against it. */
   private async receive(records: Omit<WireRecord, "seq">[], cursor?: number): Promise<void> {
+    if (records.some(({ collection }) => collection === "settings")) this.newSettings = true;
     const news = await this.locally(async () => {
       const found = await this.local.findAll(records.map((record) => record.id));
       const confirmed: Confirmed[] = [];
@@ -961,8 +1405,12 @@ export class Data {
           this.old.forgetList(record.id);
           // What was written below a deleted record needs a decision.
           for (const orphan of await this.local.pendingBelow(record.id)) {
+            if (settled.includes(orphan.id)) continue;
             if (orphan.moved) settled.push(orphan.id);
-            else if (orphan.blob !== null) pending.set(orphan.id, { ...orphan, conflict: 1 });
+            else if (orphan.blob !== null) {
+              // Its own record may have come just before.
+              pending.set(orphan.id, { ...(pending.get(orphan.id) ?? orphan), conflict: 1 });
+            }
           }
         }
         if (!change || record.version <= change.base) continue;
@@ -975,7 +1423,10 @@ export class Data {
         const next =
           (onOurs || (await this.isOnlyMoved(theirs, known, change))) &&
           (await this.tryRebase(change, record.version));
-        pending.set(change.id, next || { ...change, conflict: 1 });
+        // The first one stays while more arrive from the other side.
+        const last = known?.version === change.base ? lastOpened(known) : undefined;
+        const common = change.common ?? last;
+        pending.set(change.id, next || { ...change, conflict: 1, ...(common && { common }) });
       }
       await this.local.edit({ confirmed, pending: [...pending.values()], settled, cursor });
       return [...confirmed.filter(({ id }) => !quiet.has(id)), ...pending.values()];
@@ -993,7 +1444,7 @@ export class Data {
     const before = change.sent.map((blob) => ({ ...change, blob }));
     // Read as our own, because the list for an older key may be gone by now. It
     // is only compared, and never shown.
-    if (known) before.push({ ...asPending(known, 0), copied: undefined });
+    if (known) before.push(asOwn(known));
     for (const row of before) {
       if (await this.same(row, theirs)) return true;
     }
@@ -1014,7 +1465,7 @@ export class Data {
     return { ...news, collection, parent, opened };
   }
 
-  private async problemWith(row: Confirmed): Promise<keyof typeof STATES | undefined> {
+  private async problemWith(row: Confirmed | Pending): Promise<keyof typeof STATES | undefined> {
     try {
       await this.unseal(row);
       return undefined;
@@ -1022,6 +1473,58 @@ export class Data {
       if (cannotOpen(error)) return error.code;
       throw error;
     }
+  }
+
+  /**
+   * The server refuses a change because no key here opens what it would replace or
+   * delete. Somebody who only got into the account can have put that there, or it
+   * is from before a fresh start. The other changes must not wait for it.
+   */
+  private async giveUp(change: Pending, api: RecordApi): Promise<void> {
+    if (!api.hasShown(this.vault) && !(await this.hasForeign(change))) {
+      // Then it is about the vault in use, and unlocking again helps.
+      throw new ApiError("vault_unproven");
+    }
+    const row = await this.locally(async () => {
+      const { pending, confirmed } = await this.local.find(change.id);
+      if (!pending) return undefined;
+      if (pending.moved) {
+        await this.local.edit({ settled: [pending.id] });
+      } else if (pending.blob === null) {
+        const known = (await this.local.meta("undeletable")) ?? [];
+        const undeletable = [...new Set([...known, pending.id])];
+        await this.local.edit({ settled: [pending.id], undeletable });
+      } else {
+        // What they wrote stays, and they decide.
+        await this.local.edit({ pending: [{ ...pending, conflict: 1 }] });
+      }
+      return confirmed ?? pending;
+    });
+    if (row) this.announce([row]);
+  }
+
+  /** Whether the change touches something that another vault locks: the record
+   * itself, or for a deletion also what is below it. */
+  private async hasForeign({ id, blob, collection }: Pending): Promise<boolean> {
+    const rows = [(await this.local.find(id)).confirmed];
+    for (const [kind, parent] of Object.entries(PARENTS)) {
+      if (blob !== null || parent !== collection) continue;
+      rows.push(...(await this.local.confirmedIn(kind as Collection, id)));
+    }
+    const vaults = await Promise.all(rows.map((row) => sealedFor(row?.blob)));
+    return vaults.some((vault) => vault !== undefined && vault !== this.vault.id);
+  }
+
+  /** Records that the server would not delete, because something in them is locked
+   * with a key that is not here. They are back in their place. */
+  async undeletable(): Promise<string[]> {
+    return (await this.local.meta("undeletable")) ?? [];
+  }
+
+  /** Once the person has read it. */
+  async forgetUndeletable(): Promise<void> {
+    await this.local.edit({ undeletable: [] });
+    this.announce([]);
   }
 
   /** Marks a refused change as a conflict, unless fetching already settled it. */
@@ -1059,7 +1562,8 @@ export class Data {
         } else if (known && !change) {
           pending.push({ ...asPending(lastOpened(known), ++order), conflict: 1 });
         }
-        if (change) pending.push({ ...change, conflict: 1 });
+        // The server may be older than the version that both had.
+        if (change) pending.push({ ...change, conflict: 1, common: undefined });
         confirmed.push(theirs);
       }
       await this.local.edit({ settled, confirmed, pending, order });
@@ -1108,7 +1612,7 @@ export class Data {
 
   /** The same change on top of another version, which needs a new seal. */
   private async rebase(
-    { moved: _, copied, ...change }: Pending,
+    { moved: _, common: __, copied, ...change }: Pending,
     base: number,
     parent = change.parent,
   ): Promise<Pending> {
@@ -1177,6 +1681,11 @@ export class Data {
     }
   }
 
+  private *keys(): Generator<Key> {
+    yield this.vault;
+    yield* this.old.keys();
+  }
+
   /** Reading and then changing the local copy must not overlap with another. */
   private locally<T>(task: () => Promise<T>): Promise<T> {
     return withLock(this.name, task);
@@ -1229,6 +1738,17 @@ function isDeleted(found: Found | undefined): boolean {
   return found?.confirmed?.blob === null;
 }
 
+/** Where a change of ours belongs. If its place was deleted, and the other device
+ * had moved it to one that is still there, it goes along. */
+function placeOf(mine: Pending, theirs: Confirmed | undefined, found: Map<string, Found>): string {
+  const alive = (id: string) => {
+    const place = found.get(id);
+    return place?.confirmed !== undefined && !isDeleted(place) && place.pending?.blob !== null;
+  };
+  const other = theirs && theirs.blob !== null ? theirs.parent : "";
+  return isDeleted(found.get(mine.parent)) && alive(other) ? other : mine.parent;
+}
+
 const STATES = { other_vault: "locked", damaged: "damaged", unsupported: "newer" } as const;
 
 /** Whether this one record is the problem. A vault that was locked is not. */
@@ -1261,6 +1781,13 @@ function checked(page: RecordPage): RecordPage {
   return { ...page, records };
 }
 
+/** Whether it can stand below this parent, which has to be here. */
+function fits(collection: Collection, parent: string | null, above: Found | undefined): boolean {
+  if (parent === null) return collection !== "lore";
+  const row = above?.pending ?? above?.confirmed;
+  return Boolean(row?.blob) && row?.collection === PARENTS[collection];
+}
+
 function lastOpened(known: Confirmed): Confirmed {
   return known.opened ?? known;
 }
@@ -1276,6 +1803,39 @@ function local({ id, collection, parent, version, blob }: Omit<WireRecord, "seq"
 /** Turns a confirmed record back into the change that made it. */
 function asPending({ version, ...record }: Confirmed, order: number): Pending {
   return { ...record, base: version - 1, sent: [], order, conflict: 0, copied: true };
+}
+
+/** To open it also where the list for an older key is gone. Only for comparing. */
+function asOwn(row: Confirmed): Pending {
+  return { ...asPending(row, 0), copied: undefined };
+}
+
+/** The vault that a record says it was sealed for. */
+async function sealedFor(blob: string | null | undefined): Promise<string | undefined> {
+  if (!blob) return undefined;
+  try {
+    return await vaultOf(fromBase64(blob));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Undefined if it does not open. `own`: it needs to stand on no list. */
+async function contentIn(
+  vaults: OldVaults,
+  row: Confirmed | Pending,
+  own: boolean,
+): Promise<unknown> {
+  try {
+    return decode(await vaults.read(place(row), row.blob!, own));
+  } catch (error) {
+    if (cannotOpen(error)) return undefined;
+    throw error;
+  }
+}
+
+function versions(mine: Pending, theirs: Confirmed | undefined): string {
+  return JSON.stringify([mine.blob, theirs?.version, theirs?.blob]);
 }
 
 /** The same record with a new seal, or without one that has served its time. */

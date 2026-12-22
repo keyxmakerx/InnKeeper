@@ -1,4 +1,7 @@
+import type { Allowances } from "../protocol/Allowances";
 import type { AdminNoticeKind } from "../protocol/AdminNoticeKind";
+import type { LibraryLevel } from "../protocol/LibraryLevel";
+import type { ReportReason } from "../protocol/ReportReason";
 import { ApiFailure, type FailureCode } from "./api";
 import { NoPasskey } from "./passkey";
 
@@ -41,15 +44,39 @@ export const NOTICES: Record<AdminNoticeKind, string> = {
   setup_link_made: "Someone with access to the machine made a link for adding an admin.",
   admin_added: "Another admin account was made.",
   admin_removed: "An admin account was removed.",
+  reported_share_opened: "Another admin opened a private share that someone reported.",
+  report_closed: "Another admin closed a report.",
+  item_corrected: "Another admin changed the level or themes of something in the library.",
+  highest_level_changed: "Another admin changed what the library accepts.",
+  item_taken_down: "Another admin took something out of the library.",
+  user_stopped: "Another admin stopped someone from sharing or publishing.",
+  user_allowed_again: "Another admin allowed someone to share or publish again.",
   passkey_added:
     "A passkey was added to your account. If that was not you, remove it under Admins and change your password now.",
   wrong_codes:
     "Someone has your password and gave wrong codes at least five times. If that was not you, change your password now.",
 };
 
+export const LEVELS: Record<LibraryLevel, string> = { sfw: "SFW", nsfw: "NSFW", edge: "Edge" };
+
+export const REASONS: Record<ReportReason, string> = {
+  minors: "Sexual content with someone under 18",
+  wrong_level: "Wrong level, or a missing theme",
+  private_person: "Shows a real person",
+  copied: "Somebody else's work",
+  illegal: "Against the law",
+  other: "Something else",
+};
+
+/** What people can have a daily limit for. */
+export type Shared = keyof Allowances;
+
 /** What an allowance says. None is no limit. */
-export const inADay = (daily: number | null): string =>
-  daily === null ? "no limit" : `${daily.toLocaleString("en")} tokens a day`;
+export function inADay(daily: number | null, of: Shared): string {
+  if (daily === null) return "no limit";
+  const thing = daily === 1 ? of.slice(0, -1) : of;
+  return `${daily.toLocaleString("en")} ${thing} a day`;
+}
 
 export function day(seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString("en", {

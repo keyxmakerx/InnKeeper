@@ -29,6 +29,8 @@ export interface Pending {
   order: number;
   /** 1 while it waits for someone to choose. A number, so it can be indexed. */
   conflict: 0 | 1;
+  /** In a conflict: the last version that both sides had. */
+  common?: Confirmed;
   /** Only the seal is new, after a change of the vault key. It never becomes a
    * conflict, and nothing is lost without it. */
   moved?: 1;
@@ -39,6 +41,8 @@ export interface Pending {
 export interface Prepared {
   vault: string;
   ids: string[];
+  /** One more, which says nothing. Deleting it first stops a change that is late. */
+  fence?: string;
 }
 
 interface Meta {
@@ -52,6 +56,8 @@ interface Meta {
   learned: string;
   /** Written for a change of the vault key that may not have happened. */
   prepared: Prepared | null;
+  /** What could not be deleted, until the person has read why. */
+  undeletable: string[];
 }
 
 export interface Edits extends Partial<Meta> {
@@ -134,6 +140,11 @@ export class LocalRecords {
     ]);
     const hidden = new Set(changedIds);
     return [...known.filter((record) => !hidden.has(record.id)), ...changed];
+  }
+
+  /** What the server confirmed in one place, whatever was changed here since. */
+  async confirmedIn(collection: Collection, parent: string): Promise<Confirmed[]> {
+    return done(this.read("confirmed").index("place").getAll([collection, parent]));
   }
 
   async confirmedIds(): Promise<string[]> {

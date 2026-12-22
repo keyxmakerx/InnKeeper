@@ -81,9 +81,11 @@ test("shorter and longer ask for another length, once", async () => {
   await done(inn.playing.rewrite(inn.cellar, "longer"));
   await done(inn.playing.rewrite(inn.cellar));
   const [shorter, longer, again] = inn.asked.slice(-3);
-  expect(shorter).toContain("Keep this reply short");
-  expect(longer).toContain("Make this reply long");
-  expect(again).not.toMatch(/Keep this reply short|Make this reply long/);
+  const length = "The length of this one reply is";
+  // The reply on screen was one sentence, and the one after it too.
+  expect(shorter).toContain(`${length} a few words`);
+  expect(longer).toContain(`${length} about 3 sentences`);
+  expect(again).not.toContain(length);
   expect(inn.story.versions(inn.cellar)).toHaveLength(4);
 });
 
@@ -114,6 +116,24 @@ test("a reply that was stopped is finished in its place", async () => {
   });
   expect(playing.unfinished).toBeUndefined();
   expect(texts(inn)).toHaveLength(5);
+});
+
+test("a reply that is deleted while it is being finished stays empty", async () => {
+  const inn = await evening({ begins: "She takes the" }, { begins: "key from its hook." });
+  const { playing, story } = inn;
+  playing.call(inn.who.Marta);
+  await later();
+  await done(playing.stop());
+  const { id } = story.branch.at(-1)!;
+  playing.finishReply();
+  await later();
+  expect(playing.writing?.text).toContain("key");
+  // As another device would, and not by way of `playing`.
+  await done(story.delete(story.find(id)!));
+  await done(playing.stop());
+  expect(story.find(id)).toMatchObject({ text: "", hidden: true });
+  expect(playing.unkept).toBeUndefined();
+  expect(story.unsaved).toBeUndefined();
 });
 
 test("if finishing it fails or is stopped, no word is lost", async () => {
