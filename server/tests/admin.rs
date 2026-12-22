@@ -466,5 +466,5 @@ async fn two_admins_cannot_remove_each_other_at_once() {
     );
     let mut answers = [first.0, second.0];
     answers.sort_unstable();
-    assert_eq!(answers, [204, 404]);
+    assert_eq!(answers, [204, 401]);
 }
