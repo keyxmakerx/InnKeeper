@@ -25,8 +25,8 @@ export interface WrappedCopy {
 
 /** Where a record belongs. All of it is bound into the encryption. */
 export interface Place {
-  /** Pictures use "blob". */
-  collection: Collection | "blob";
+  /** Pictures use "blob". Records of a story with several people begin with "together/". */
+  collection: Collection | "blob" | `together/${string}`;
   id: string;
   parent: string | null;
   /** The version this write creates: the one it replaces, plus one. */
@@ -138,16 +138,10 @@ export class OpenVault {
     const parts = checked(() => new wasm.RecordParts(blob));
     try {
       if (parts.vault !== this.id) throw new VaultError("other_vault");
-      const outer = await this.#aes(place, PART.outer, owned(parts.outerNonce));
-      const inner = await this.#aes(place, PART.key, owned(parts.keyNonce));
       const body = await this.#aes(place, PART.body, owned(parts.bodyNonce));
       let padded: Bytes;
       try {
-        const once = await this.#outerKey(keys, place, owned(parts.outerNonce), "decrypt");
-        const wrapped = await crypto.subtle.decrypt(outer, once, owned(parts.sealedKey));
-        const key = await crypto.subtle.unwrapKey("raw", wrapped, keys.session, inner, AES, false, [
-          "decrypt",
-        ]);
+        const key = await this.#recordKey(keys, place, parts, false);
         padded = new Uint8Array(await crypto.subtle.decrypt(body, key, owned(parts.sealedBody)));
       } catch {
         throw new VaultError("damaged");
@@ -160,6 +154,44 @@ export class OpenVault {
     } finally {
       parts.free();
     }
+  }
+
+  /**
+   * The random key of one message in a story with several people. With it an admin can
+   * open what a player reports, and nothing else. Never for a record of one's own.
+   */
+  async recordKey(place: Place, blob: Uint8Array): Promise<Bytes> {
+    if (place.collection !== "together/message") throw new Error("Only messages are reported");
+    const keys = this.#open();
+    const wasm = await core();
+    const parts = checked(() => new wasm.RecordParts(blob));
+    try {
+      if (parts.vault !== this.id) throw new VaultError("other_vault");
+      const key = await this.#recordKey(keys, place, parts, true);
+      // Shows that the key and the content belong together.
+      const body = await this.#aes(place, PART.body, owned(parts.bodyNonce));
+      new Uint8Array(await crypto.subtle.decrypt(body, key, owned(parts.sealedBody))).fill(0);
+      return new Uint8Array(await crypto.subtle.exportKey("raw", key));
+    } catch (thrown) {
+      throw thrown instanceof VaultError ? thrown : new VaultError("damaged");
+    } finally {
+      parts.free();
+    }
+  }
+
+  async #recordKey(
+    keys: VaultKeys,
+    place: Place,
+    parts: { keyNonce: Uint8Array; outerNonce: Uint8Array; sealedKey: Uint8Array },
+    readable: boolean,
+  ): Promise<CryptoKey> {
+    const nonce = owned(parts.outerNonce);
+    const outer = await this.#aes(place, PART.outer, nonce);
+    const inner = await this.#aes(place, PART.key, owned(parts.keyNonce));
+    const once = await this.#outerKey(keys, place, nonce, "decrypt");
+    const wrapped = await crypto.subtle.decrypt(outer, once, owned(parts.sealedKey));
+    const uses: KeyUsage[] = ["decrypt"];
+    return crypto.subtle.unwrapKey("raw", wrapped, keys.session, inner, AES, readable, uses);
   }
 
   /** How one part of a record is encrypted: its nonce, and the place it is bound to. */
