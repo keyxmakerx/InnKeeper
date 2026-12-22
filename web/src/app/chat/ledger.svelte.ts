@@ -9,10 +9,11 @@ import type { Kept } from "../../protocol/Kept";
 import type { LedgerChange } from "../../protocol/LedgerChange";
 import type { LedgerLine } from "../../protocol/LedgerLine";
 import type { LedgerSettings } from "../../protocol/LedgerSettings";
+import type { LedgerValue } from "../../protocol/LedgerValue";
 import type { ModelRef } from "../../protocol/ModelRef";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { Speaker } from "../../ui/cast";
-import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown } from "../../ui/ledger";
+import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } from "../../ui/ledger";
 import { AiError, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
@@ -24,6 +25,8 @@ const MOST_ASKED = 6_000;
 export const MOST_ANSWERED = 1_000;
 /** While they talk among themselves, so many messages are read at once. */
 const WHILE_TALKING = 5;
+/** `LEDGER_LIMITS.outfits` in inn-protocol. */
+const MOST_OUTFITS = 30;
 
 /** What the screen calls the page of whoever the user plays. */
 export const YOU = "you";
@@ -275,8 +278,14 @@ export class StoryLedger {
       isPiece(line) ? 0 : typeof line === "object" ? 1 : line === "feeling" ? 2 : 3;
     const news = changes
       .sort((a, b) => rank(a) - rank(b))
-      .map((change) => ({ whose: change.whose, text: newsOf(change, this.called(change.whose)) }));
+      .map((change) => ({ whose: change.whose, text: newsOf(change, this.called(change.whose), this.sum(change)) }));
     if (news.length > 0) this.news = [...news, ...this.news];
+  }
+
+  /** What a line says now, because the AI only says how much more or less. */
+  private sum({ whose, line }: LedgerChange): string {
+    const lines = this.current()?.page(whose, "narrator").lines;
+    return lines?.find((one) => keyOf(one.line) === keyOf(line))?.now ?? "";
   }
 
   private called(whose: string): string {
@@ -309,9 +318,19 @@ export class StoryLedger {
           removed: saved.ledger.kept
             .filter((one) => one.whose === whose && one.how === "removed")
             .map(({ line }) => nameOf(line)),
+          outfits: this.outfits(whose),
         },
       ];
     });
+  }
+
+  private outfits(whose: string): Outfit[] {
+    const outfits = this.options.story.pieces.get(whose)?.voice?.ledger?.outfits ?? [];
+    return outfits.map(({ id, name, pieces }) => ({
+      id,
+      name,
+      pieces: pieces.map((one) => ({ ...one, id: one.name })),
+    }));
   }
 
   private lines(whose: string, lines: readonly PageLine[]): ShownLine[] {
@@ -358,7 +377,7 @@ export class StoryLedger {
         text: doing?.now ?? "",
       },
       ...(removed ? [] : [clothing]),
-      ...others.map((one) => ({ ...about(one), text: one.now })),
+      ...others.map((one) => ({ ...about(one), ...(one.number ?? { text: one.now }) })),
       ...begun.filter(({ piece }) => !piece).map(({ id, name, secret }) => ({
         id,
         name,
@@ -387,7 +406,7 @@ export class StoryLedger {
     const secret = line.secret === "always" || line.secret;
     /** News about somebody who is away stays between them and the narrator. */
     const away = !this.newestKnows(whose);
-    const write = (name: LedgerLine, now: string | null, wish?: boolean) => {
+    const write = (name: LedgerLine, now: LedgerValue | null, wish?: boolean) => {
       const old = before.find((one) => keyOf(one.line) === keyOf(name));
       let secret = name === "feeling" || (wish ?? old?.secret ?? away);
       if (name === "doing" && old) {
@@ -397,7 +416,11 @@ export class StoryLedger {
         else if (away && old.now !== now && this.hushed[whose] !== false) secret = true;
       }
       const same = old && nameOf(old.line) === nameOf(name) && old.secret === secret;
-      if (old ? same && old.now === now : now === null) return;
+      const isAsBefore =
+        typeof now === "object" && now && "most" in now
+          ? old?.number?.now === now.now && old.number.most === now.most
+          : old?.now === now && !old.number;
+      if (old ? same && isAsBefore : now === null) return;
       // Unless the user moved the switch, the engine keeps what it knows of the
       // line, which can be more than the page shows.
       const moved = old ? old.secret !== secret : secret;
@@ -408,6 +431,14 @@ export class StoryLedger {
     if (!("pieces" in line) && this.isTaken(whose, wanted, line.id, before)) return;
     try {
       if ("pieces" in line) this.changePieces(whose, line.pieces, before, write);
+      else if ("now" in line) {
+        if (typeof wanted === "string") {
+          this.problem = "That line holds words. Give the number another name.";
+          return;
+        }
+        this.ids.set(whose + keyOf(wanted), line.id);
+        write(wanted, { now: line.now, most: line.most }, secret);
+      }
       else if ("text" in line) {
         this.begun = this.begun.filter(({ id }) => id !== line.id);
         if (line.text) {
@@ -434,12 +465,27 @@ export class StoryLedger {
     whose: string,
     shown: readonly Garment[],
     before: readonly PageLine[],
-    write: (line: LedgerLine, now: string | null, secret?: boolean) => void,
+    write: (line: LedgerLine, now: LedgerValue | null, secret?: boolean) => void,
   ): void {
     const worn = before.filter(({ line }) => isPiece(line));
     const idOf = (line: LedgerLine) => this.ids.get(whose + keyOf(line)) ?? keyOf(line);
+    // What is put on with an outfit has no place here yet. If they wear a piece of
+    // that name, it is that one.
+    const ours = new Set([...worn.map(({ line }) => idOf(line)), ...this.begun.map(({ id }) => id)]);
+    const kept = new Set(shown.filter(({ id }) => ours.has(id)).map(({ name }) => keyOf({ piece: name })));
+    const wearing = shown.flatMap((one) => {
+      if (!one.name || ours.has(one.id)) return [one];
+      const key = keyOf({ piece: one.name });
+      if (kept.has(key)) {
+        this.problem = "That is on the page already.";
+        return [];
+      }
+      kept.add(key);
+      const old = worn.find(({ line }) => keyOf(line) === key);
+      return [old ? { ...one, id: idOf(old.line) } : one];
+    });
     // A name in use is refused before anything ends, and the piece keeps its own.
-    const pieces = shown.map((one) => {
+    const pieces = wearing.map((one) => {
       if (!one.name || !this.isTaken(whose, { piece: one.name }, one.id, worn)) return one;
       const old = worn.find(({ line }) => idOf(line) === one.id);
       return { ...one, name: old ? nameOf(old.line) : "" };
@@ -479,6 +525,24 @@ export class StoryLedger {
     if (removed) this.problem = "You removed a line with that name. Put it back instead.";
     else if (other) this.problem = "That is on the page already.";
     return removed || other;
+  }
+
+  /** Saves what somebody wears under a name, to put on again in any story. */
+  async saveOutfit(who: string, { id, name, pieces }: Outfit): Promise<void> {
+    const whose = this.whose(who);
+    if (!whose) return;
+    const known = this.outfits(whose);
+    this.problem = undefined;
+    if (known.length >= MOST_OUTFITS && !known.some((one) => one.id === id)) {
+      this.problem = `There is room for ${MOST_OUTFITS} outfits. Replace one of them.`;
+      return;
+    }
+    // What only they know of is not for a list of clothes.
+    const worn = pieces.filter((one) => one.name && !one.secret);
+    const outfit = { id, name, pieces: worn.map(({ name, state }) => ({ name, state })) };
+    if (!(await this.options.story.saveOutfit(whose, outfit))) {
+      this.problem = "The outfit could not be saved on this device.";
+    }
   }
 
   /** Takes a line off the page. The AI does not write it again. */
@@ -538,7 +602,8 @@ export class StoryLedger {
   }
 }
 
-function newsOf({ line, now }: LedgerChange, name: string): string {
+function newsOf({ line, now: said }: LedgerChange, name: string, sum: string): string {
+  const now = said === null || typeof said === "string" ? said : sum;
   const you = name === "You";
   const whose = you ? "Your" : `${name}’s`;
   if (isPiece(line)) {

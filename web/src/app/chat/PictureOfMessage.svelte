@@ -52,6 +52,11 @@
   );
   const { writer } = $derived(painting);
   let ownWords = $state("");
+  const names = new Intl.ListFormat("en");
+  function naming(people: readonly (string | null)[]): string {
+    const known = people.filter((name) => name !== null);
+    return known.length < people.length ? "This holds somebody’s name" : `This names ${names.format(known)}`;
+  }
   const always = pictureWords(false);
 
   function again() {
@@ -117,6 +122,14 @@
             rows={6}
             bind:value={painting.words}
           />
+          {#if painting.named.length > 0}
+            <Notice title={naming(painting.named)}>
+              <p>
+                {painter.service} would see that when {painter.name} paints. Say how they look instead,
+                have it described again, or leave it if you do not mind.
+              </p>
+            </Notice>
+          {/if}
           {#if writer && painting.allowed(writer)}
             <div>
               <Button

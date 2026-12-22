@@ -65,7 +65,7 @@
   .name {
     flex: none;
     align-self: stretch;
-    width: 104px;
+    width: var(--margin, 104px);
     margin-block: -9px;
     padding: 11px 8px 9px;
     border-right: 3px double var(--voice);
@@ -127,7 +127,7 @@
   }
   @media (max-width: 640px) {
     .name {
-      width: 92px;
+      width: var(--margin, 92px);
     }
   }
 </style>

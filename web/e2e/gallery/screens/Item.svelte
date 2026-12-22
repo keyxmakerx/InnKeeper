@@ -8,7 +8,7 @@
   import OptionCards from "../../../src/ui/OptionCards.svelte";
   import { tintClass } from "../../../src/ui/theme";
   import { toast } from "../../../src/ui/toasts.svelte.ts";
-  import { levelNames } from "../../../src/ui/library";
+  import LevelBadge from "../../../src/ui/LevelBadge.svelte";
   import type { Item } from "./data";
 
   type Props = { item: Item; gate?: boolean };
@@ -51,8 +51,9 @@
 <article class={tintClass(item.accent)}>
   {#if gate && !shown}
     <div class="gate">
+      <div class="badge"><LevelBadge level={item.level} large /></div>
       <h1>{item.title}</h1>
-      <p>You chose not to see things like this. It is marked <b>{levelNames[item.level]}</b>{#if item.themes}, with these themes:{/if}</p>
+      <p>You chose not to see things like this{#if item.themes}, with these themes:{:else}.{/if}</p>
       <ul class="tags">{#each item.themes ?? [] as theme (theme)}<li>{theme}</li>{/each}</ul>
       <div class="row">
         <Button look="main" href="#library">Back to the library</Button>
@@ -64,6 +65,7 @@
       {#if item.src}<img src={item.src} alt="" class={item.kind} />{/if}
       <div class="over">
         <a class="back" href="#library"><Icon name="back" size={18} />Library</a>
+        <div class="badge"><LevelBadge level={item.level} large /></div>
         <h1>{item.title}</h1>
         <p class="line">{item.line}</p>
         <p class="by">by <a href="#creator-{item.by}">{item.by}</a></p>
@@ -113,8 +115,7 @@
       </div>
       <aside>
         <dl>
-          <dt>Level</dt>
-          <dd><b>{levelNames[item.level]}</b>{#if item.themes}: {item.themes.join(", ")}{/if}</dd>
+          {#if item.themes}<dt>Themes</dt><dd>{item.themes.join(", ")}</dd>{/if}
           <dt>Tags</dt>
           <dd class="tags">{#each item.tags as tag (tag)}<a href="#library">{tag}</a>{/each}</dd>
           <dt>Newest version</dt>
@@ -149,6 +150,9 @@
 </Dialog>
 
 <style>
+  .badge {
+    margin-bottom: 8px;
+  }
   header {
     position: relative;
     display: grid;

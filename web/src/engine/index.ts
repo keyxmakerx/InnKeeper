@@ -17,6 +17,8 @@ import type { ImportedBook } from "./types/ImportedBook";
 import type { ImportedCharacter } from "./types/ImportedCharacter";
 import type { Copied } from "./types/Copied";
 import type { CopiedShare } from "./types/CopiedShare";
+import type { Numbers } from "./types/Numbers";
+import type { Prepared } from "./types/Prepared";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { KeptBack } from "./types/KeptBack";
@@ -48,6 +50,7 @@ import type { KeptShare } from "../protocol/KeptShare";
 import type { Kind } from "../protocol/Kind";
 import type { KindRef } from "../protocol/KindRef";
 import type { PublicStory } from "../protocol/PublicStory";
+import type { Publish } from "../protocol/Publish";
 import type { SavedMessage } from "../protocol/SavedMessage";
 import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 import type { Scene } from "../protocol/Scene";
@@ -413,6 +416,44 @@ export const copyStory = (story: PublicStory, creator: string, kinds: Kind[]) =>
   answer<Copied>(() =>
     core.copyStory(json(story), creator, json(kinds), newId),
   );
+
+/** What to publish, beside the lorebooks, or only those. */
+export type ToPublish =
+  | { character: Piece }
+  | "lorebook"
+  | { scene: [Scene, Piece[]] }
+  | { story: [SavedRoleplay, Piece[]] };
+
+/**
+ * Makes the readable copy for the library. `books` are the lorebooks that the
+ * user ticked, and `characters` are all of the user's. `numbers` are those that
+ * came with the last revision.
+ */
+export const prepareItem = (
+  what: ToPublish,
+  books: readonly ImportedBook[],
+  kinds: readonly Kind[],
+  characters: readonly Piece[],
+  numbers: Numbers = { given: {}, used: 0 },
+) =>
+  answer<Prepared>(() =>
+    core.prepareItem(
+      json(what),
+      json(books.map(({ book, pieces }) => [book, pieces])),
+      json(kinds),
+      json(characters),
+      json(numbers),
+    ),
+  );
+
+/** Throws the reason why the server would refuse it. */
+export const checkPublish = (item: Publish) => run(() => core.checkPublish(json(item)));
+
+/** Whether the library takes a pen name. Someone may still have it. */
+export const penNameFits = (name: string) => core.penNameFits(name);
+
+/** How the library spells a tag or theme, or undefined if it cannot. */
+export const tidyLabel = (text: string) => core.tidyLabel(text);
 
 /** What to share. Only what is in here can go along. */
 export type ToShare =
