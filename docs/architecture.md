@@ -351,10 +351,11 @@ and users can connect their own, which the browser calls directly.
 - Admins can invite, disable and delete users, clear a user's second factor, set
   allowances, and manage global services and email. They cannot unlock content,
   impersonate anyone, or attach a new unlock method.
-- Guessing passwords and codes gets slower with every failure, counted by
-  account, by browser and by address, and is never answered with a lock. A
-  browser that has signed in before has its own count, so a stranger cannot keep
-  the owner out of it. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
+- Guessing passwords and codes gets slower after a few failures, counted by
+  account, by browser and by address. An account is never locked, but an address
+  that has used up its share is refused for up to ten minutes. A browser that
+  has signed in before has its own count, so a stranger cannot keep the owner
+  out of it. Addresses are used only if `INNKEEPER_TRUSTED_PROXY`
   names the proxy that reports them, and they stay in memory.
 - Global API keys are encrypted at rest with the server secret, and are never
   shown again after saving. The secret is a file on its own volume, to be backed
@@ -442,7 +443,9 @@ Characters answer each other without the user, and always stop by themselves.
 - **After the user's message** up to 3 replies follow **[default]**, set for
   each roleplay from 1 to 10. With 1, only one of them answers. This is
   `Turns.most`. Turn by turn does not use it: there, a round is as long as the
-  number of speakers, 30 at most.
+  number of speakers, 30 at most. When a scene came from somebody else and a
+  round has more than 10 replies, the app says how many and asks once before the
+  first one, because the user pays for them.
 - **"Let them talk"** starts a longer stretch without a message from the user,
   10 replies **[default]** and at most 30. The user picks the number at the
   button. It is never part of a shared or copied scene.
@@ -836,7 +839,10 @@ background work, and the screen says which one.
 - What goes in a prompt is picked by people and places present, keywords, pins
   and recency. Matching by meaning comes after the first version, as something
   the user switches on, and only with a small model inside the browser. A
-  service for it would have to read the whole chat.
+  service for it would have to read the whole chat. The browser gets the model
+  from this server and from no other site. What it works out from a message is
+  content too, because some of the text can be read back from it. It is stored
+  encrypted or not at all, and deleted with the message.
 - Beside the memories, the prompt gets the old messages that fit the moment best,
   word for word. They bring back small details that no summary kept. They are
   found by comparing words, in the browser and without an AI. A character is only
@@ -932,7 +938,9 @@ for them.
   highest level that the server's library accepts.
 - When an item with an open report or a correction leaves the library, the admin
   keeps a line about it for 90 days: account, item id, reasons, corrected level
-  and day. It holds no name, text or theme, and goes when the account goes.
+  and day. It holds no name, text or theme, and goes when the account goes. The
+  screen for withdrawing always says that this can happen, but not whether
+  someone has reported the item.
 - Private stories have no level, because nobody else sees them.
 
 **Rules.** Browsing needs an account on the server **[default]**. Characters in

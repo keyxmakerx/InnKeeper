@@ -659,8 +659,9 @@ pub enum NarratorTurn {
 #[ts(export)]
 pub struct Turns {
     pub order: TurnOrder,
-    /// The most who speak before the user's next turn, from 1 to 10. It holds
-    /// for every order, because the user pays for each reply.
+    /// The most who speak before the user's next turn, from 1 to 10, because the
+    /// user pays for each reply. `List` has as many as there are speakers, up to
+    /// 30.
     pub most: u32,
     /// Whoever spoke last may speak again straight away.
     pub repeat: bool,
@@ -683,7 +684,7 @@ pub enum TurnOrder {
     /// Those named in the last message, then others by how talkative they are.
     #[default]
     Natural,
-    /// Everyone on stage once, in the order of the cast, then the user.
+    /// Everyone on stage once, in the order of the cast, and then the user.
     List,
     /// Everyone once for each message of the user's, in random order.
     Pooled,
