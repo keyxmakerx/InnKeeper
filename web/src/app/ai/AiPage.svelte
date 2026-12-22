@@ -3,6 +3,7 @@
   import type { OwnUse } from "../../protocol/OwnUse";
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Select from "../../ui/Select.svelte";
   import Usage from "../../ui/Usage.svelte";
   import { NAME } from "../assistant/name";
@@ -108,8 +109,11 @@
     </div>
   {/if}
 
-  <section aria-labelledby="own-services">
-    <h2 id="own-services">Your own</h2>
+  <Panel
+    title="Your own"
+    icon="key"
+    line="An account you have, such as OpenRouter, or a program on this computer, such as Ollama."
+  >
     {#if models.unreadable > 0}
       <Notice look="warning">
         {models.unreadable === 1 ? "One service" : `${models.unreadable} services`} could not be opened
@@ -141,11 +145,6 @@
         <ServiceForm onsave={add} oncancel={() => (adding = false)} />
       </div>
     {:else if models.ready}
-      {#if models.services.length === 0}
-        <p>
-          Use an account you have, such as OpenRouter, or a program on this computer, such as Ollama.
-        </p>
-      {/if}
       <div>
         <Button
           look={models.choices.length === 0 ? "main" : "plain"}
@@ -156,10 +155,9 @@
         </Button>
       </div>
     {/if}
-  </section>
+  </Panel>
 
-  <section aria-labelledby="offered-models">
-    <h2 id="offered-models">Offered by this server</h2>
+  <Panel title="Offered by this server" icon="house">
     {#if models.offerProblem}
       <Notice look="warning">{explain(models.offerProblem)}</Notice>
     {:else if models.offered.length === 0}
@@ -231,22 +229,18 @@
         {/each}
       </ul>
     {/if}
-  </section>
+  </Panel>
 </div>
 
 <style>
   .page {
     display: grid;
-    gap: 32px;
+    gap: 22px;
     max-width: 760px;
   }
   .intro {
     max-width: 62ch;
-    margin-top: -20px;
-  }
-  section {
-    display: grid;
-    gap: 14px;
+    margin-top: -10px;
   }
   .default {
     display: grid;
@@ -256,9 +250,8 @@
   .new {
     display: grid;
     gap: 16px;
-    padding: 18px 20px 20px;
-    border-radius: var(--r);
-    background: var(--panel);
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
   }
   .new h3 {
     font-size: 22px;

@@ -176,7 +176,14 @@ async fn an_admin_sees_what_only_they_can_mend_and_not_whom_it_stopped() {
         };
         let shown = async |desk: &mut Browser| desk.get(SERVICES).await.1[0].clone();
 
-        assert_eq!(shown(&mut desk).await["trouble"], Value::Null);
+        // That somebody's text was refused is nobody else's business.
+        for said in [
+            r#"{"error":{"message":"No","metadata":{"flagged_input":"tea"}}}"#,
+            r#"{"error":{"message":"Content violates usage guidelines."}}"#,
+        ] {
+            ask(403, said).await;
+            assert_eq!(shown(&mut desk).await["trouble"], Value::Null, "{path}");
+        }
         for (status, said, code) in [
             (402, "", "out_of_credit"),
             // Says nothing about the account, for better or worse.

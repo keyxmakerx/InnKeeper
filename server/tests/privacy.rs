@@ -187,6 +187,10 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
             "{\"error\":{\"code\":\"content_filter\",\"message\":\"no\"}}".into(),
         ),
         (
+            403,
+            "{\"error\":{\"message\":\"violates content_filter\"}}".into(),
+        ),
+        (
             200,
             "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\n".into(),
         ),
