@@ -8,14 +8,8 @@ test.use({ baseURL: "http://localhost:8094", contextOptions: { reducedMotion: "r
 const row = (page: Page, name: string) =>
   page.locator("button[data-row]").filter({ hasText: name }).first();
 const nameField = (page: Page) => page.getByRole("textbox", { name: "Name", exact: true });
+/** The page says so only when the server has every change. */
 const saved = (page: Page) => expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
-
-/** When the server has taken a change that is made from now on. */
-const sent = (page: Page) =>
-  page.waitForResponse((answer) => {
-    const asked = answer.request();
-    return answer.url().includes("/api/records") && asked.method() !== "GET" && answer.ok();
-  });
 
 /** A lying photo with a place, a phone's name, a note and a comment in it. */
 async function photo(page: Page): Promise<Buffer> {
@@ -69,11 +63,8 @@ async function photo(page: Page): Promise<Buffer> {
 /** Signs up and opens the page of a new story. */
 async function write(page: Page, story = "Write a story") {
   const { email } = await join(page, someone(), "e2e-story-data");
-  // Or a test would take the answer to the new story for that to a change.
-  const begun = sent(page);
   await button(page, story).click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Snowed In at the Lantern");
-  await begun;
   return email;
 }
 
@@ -83,11 +74,10 @@ test("a change is saved by itself, stays after a reload and can be undone", asyn
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
   page.on("pageerror", (error) => problems.push(error.message));
   await row(page, "Marta Quill").click();
-  const kept = sent(page);
   await nameField(page).fill("Marta of the Lantern");
   await page.getByRole("button", { name: "Done" }).click();
   await expect(row(page, "Marta of the Lantern")).toBeFocused();
-  await kept;
+  await saved(page);
 
   await page.reload();
   await row(page, "Marta of the Lantern").click();
@@ -125,9 +115,8 @@ test("someone new, a place and an event are added and changed", async ({ page })
   await nameField(page).fill("The mice strike");
   await button(page, "Done").click();
   const use = page.getByRole("switch", { name: "Use The mice strike" });
-  const kept = sent(page);
   await use.uncheck();
-  await kept;
+  await saved(page);
   await page.reload();
   await expect(use).not.toBeChecked();
 });
@@ -204,9 +193,8 @@ test("two browsers change the same character, and neither version is lost", asyn
   await row(here, "Marta Quill").click();
   await there.context().route("**/api/records/**", (route) => route.abort());
   await nameField(there).fill("Marta there");
-  const kept = sent(here);
   await nameField(here).fill("Marta here");
-  await kept;
+  await saved(here);
   await there.waitForTimeout(700);
   await there.context().unroute("**/api/records/**");
   await there.evaluate(() => dispatchEvent(new Event("online")));
