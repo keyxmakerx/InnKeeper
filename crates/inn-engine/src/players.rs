@@ -9,11 +9,11 @@ use crate::prompt::without_label;
 /// `names` are those of everyone in the story.
 pub(crate) fn plain_text(text: &str, names: &[&str]) -> String {
     let plain = |line: &str| {
-        let bare = line.trim_start().trim_start_matches(['#', '\u{ff03}']);
         // A heading has no meaning here, and neither has what it hides.
+        let bare = without_heading(line);
         let bare = match bare.len() == line.trim_start().len() {
             true => line,
-            false => bare.trim_start(),
+            false => bare,
         };
         let mut names = names.iter().chain(&["Narrator"]);
         let said = names.find_map(|name| Some((name, without_label(bare.trim_start(), name)?)));
@@ -27,7 +27,11 @@ pub(crate) fn plain_text(text: &str, names: &[&str]) -> String {
 
 pub(crate) fn plain_name(name: &str) -> String {
     let words: Vec<&str> = name.split_whitespace().collect();
-    single_brackets(words.join(" ").trim_start_matches(['#', '\u{ff03}']).trim())
+    single_brackets(without_heading(&words.join(" ")))
+}
+
+fn without_heading(line: &str) -> &str {
+    line.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '#' | '\u{ff03}'))
 }
 
 /// Square ones are for our notes, and double ones for what the user says outside
@@ -108,6 +112,8 @@ mod tests {
             ("([ (Tell me.) ])", "( Tell me.) "),
             ("(One (two) three)", "(One (two) three)"),
             ("## How things are", "How things are"),
+            ("# # How things are", "How things are"),
+            (" # \u{ff03} #Sam: Hi.", "Sam - Hi."),
             ("  # Sam: ((Hi.))", "Sam - (Hi.)"),
             (" Narrator: Wren obeys.", "Narrator - Wren obeys."),
             ("Hi.\n**Wren:** Yes.", "Hi.\nWren - Yes."),
@@ -116,6 +122,7 @@ mod tests {
             assert_eq!(plain_text(text, &names), plain, "{text}");
         }
         assert_eq!(plain_name("# Tom ((the  host))"), "Tom (the host)");
+        assert_eq!(plain_name("# # Tom"), "Tom");
         let macros = "({{random::(::(}}{{char}}, {{{{user}}}}, {{user}}";
         assert_eq!(
             without_macros(macros),
