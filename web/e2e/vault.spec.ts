@@ -266,6 +266,23 @@ test("a lock in any tab wins over keeping the vault", async ({ context }) => {
   }
 });
 
+test("a lock that is still being stored also stops a vault from being kept", async ({ page }) => {
+  await open(page);
+  const outcome = await page.evaluate(async () => {
+    const { unlocker } = await window.vault.newRecoveryCode();
+    const { copies } = await window.vault.createVault([unlocker]);
+    const locking = window.vault.lockVault();
+    const keeping = window.vault.keepOnDevice(copies[0]!, unlocker).then(
+      () => "stored",
+      (error) => error.code,
+    );
+    await locking;
+    return keeping;
+  });
+  expect(outcome).toBe("locked");
+  expect(await keptEntries(page)).toBe(0);
+});
+
 test("an open vault locks when its time cannot be trusted or was never kept", async ({
   page,
 }) => {

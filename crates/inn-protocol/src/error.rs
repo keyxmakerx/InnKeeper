@@ -28,5 +28,8 @@ pub enum ErrorCode {
     /// The user has used up their storage. Deleting still works.
     StorageFull,
     RateLimited,
+    /// Today's tokens for global AI services are used up. A new day starts at
+    /// midnight UTC.
+    AllowanceSpent,
     Internal,
 }

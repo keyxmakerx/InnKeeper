@@ -47,7 +47,7 @@
 
 <!-- The whole story as a page to read, with the scene kept small beside it. -->
 <div class="read">
-  <section class="room" aria-label="The scene">
+  <section class="room darkroom" aria-label="The scene">
     {#if src}<img {src} alt="" />{/if}
     <div class="shade">
       <StoryTop {title} {back} {stamp} {menu} />
@@ -106,7 +106,6 @@
     overflow: hidden;
     background: var(--wine);
     color: #fff;
-    color-scheme: dark;
   }
   img {
     position: absolute;

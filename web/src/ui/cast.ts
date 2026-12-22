@@ -10,3 +10,6 @@ export type Speaker = {
   src?: string;
   model?: string;
 };
+
+/** Answers what is said out of character. Nobody in the story, so it has no portrait and nobody's name. */
+export const outside = (model?: string): Speaker => ({ id: "outside", name: "AI, out of character", model });

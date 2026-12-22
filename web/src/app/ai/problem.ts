@@ -1,0 +1,77 @@
+import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
+
+export type Problem =
+  | RelayErrorCode
+  /** This service is not on the roleplay's list. Nothing was sent. */
+  | "not_agreed"
+  /** The admin moved the model to another service. Load the models again and ask. */
+  | "model_moved"
+  /** The connection to our own server broke off. */
+  | "interrupted"
+  | "signed_out"
+  /** The admin took the model away. */
+  | "model_gone"
+  /** Too many requests to our own server. */
+  | "slow_down"
+  | "allowance_spent"
+  /** The page may not contact this address. Only the admin can allow it. */
+  | "address_not_allowed"
+  /** The browser was told not to let this page reach the user's computer. */
+  | "local_blocked"
+  /** Nothing answered on the user's computer, or it refuses web pages. */
+  | "local_silent"
+  /** The address is not one. */
+  | "bad_address";
+
+/** Everything that goes wrong with an AI service ends up as one of these. */
+export class AiError extends Error {
+  readonly problem: Problem;
+  /** The service's own words. They can quote the chat: show them, never log them. */
+  readonly detail: string | null;
+
+  constructor(problem: Problem, detail: string | null = null) {
+    // The message can end up in a console, so the detail stays out of it.
+    super(problem);
+    this.name = "AiError";
+    this.problem = problem;
+    this.detail = detail;
+  }
+}
+
+const WORDS: Record<Problem, string> = {
+  unreachable: "The AI service did not answer. Check its address and your connection.",
+  timed_out: "The AI service took too long. Try again.",
+  silent: "The AI service stopped sending. Try again.",
+  bad_credentials: "The AI service did not accept the key.",
+  rate_limited: "The AI service is getting too many requests. Wait a moment and try again.",
+  context_too_long: "This chat is too long for the model. Pick one that reads more, or shorten it.",
+  refused: "The AI service declined under its own content rules. Another model may answer.",
+  no_tools: "This model cannot run the assistant. Pick another one for it.",
+  service_failed: "The AI service could not answer.",
+  not_agreed: "You have not allowed this AI service to read this roleplay.",
+  model_moved: "This model now runs on another service. Choose it again to allow that one.",
+  interrupted: "The connection broke off before the reply was complete.",
+  signed_out: "You are signed out. Sign in and try again.",
+  model_gone: "This model is no longer offered. Pick another one.",
+  slow_down: "That was a lot at once. Wait a minute and try again.",
+  allowance_spent: "You have used up today's allowance for shared models. It starts again at midnight UTC.",
+  address_not_allowed:
+    "This site may not contact that address. Whoever runs it can allow it, or offer the model to everyone.",
+  local_blocked:
+    "Your browser keeps this site away from your computer. Allow access to your local network in the site settings, next to the address bar.",
+  local_silent:
+    "Nothing answered on your computer. Check that the program is running and that it accepts requests from this site.",
+  bad_address: "This is not a complete address. It should start with https:// or http://localhost.",
+};
+
+/** Plain words for the screen. */
+export const explain = (problem: Problem): string => WORDS[problem];
+
+/**
+ * What to change so that a program on this computer accepts requests from
+ * `origin`, the address of this site.
+ */
+export const LOCAL_HELP: Record<string, (origin: string) => string> = {
+  Ollama: (origin) => `Set OLLAMA_ORIGINS to ${origin} and restart Ollama. Never set it to *.`,
+  "LM Studio": () => "Turn on “Enable CORS” in the server settings of LM Studio.",
+};

@@ -27,22 +27,49 @@ fn is_invisible(c: char) -> bool {
         | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
 }
 
-/// Leaves out what stands in `((double brackets))`. Without closing brackets it
-/// is ordinary text. Expects one line.
+/// Leaves out what stands in `((double brackets))`, also when they are nested.
+/// Without closing brackets it is ordinary text. Expects one line.
 pub fn without_asides(line: &str) -> String {
     let mut kept = String::new();
     let mut rest = line;
+    // Looked for only until it fails once, so the work stays in proportion.
+    let mut balanced = true;
     while let Some((before, aside)) = rest.split_once("((") {
-        let Some((_, after)) = aside.split_once("))") else {
+        let end = balanced.then(|| closing(aside)).flatten();
+        balanced = end.is_some();
+        let Some(end) = end.or_else(|| Some(aside.find("))")? + 2)) else {
             break;
         };
         kept += before;
         kept.push(' ');
         // The end of "((so (this) counts (too)))".
-        rest = after.trim_start_matches(')');
+        rest = aside[end..].trim_start_matches(')');
     }
     kept += rest;
     one_line(&kept, usize::MAX)
+}
+
+/// Where the brackets that were open before `text` are closed.
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 1;
+    let mut at = 0;
+    while let Some(found) = text[at..].find(['(', ')']) {
+        at += found;
+        let rest = &text[at..];
+        if rest.starts_with("((") {
+            depth += 1;
+            at += 2;
+        } else if rest.starts_with("))") {
+            depth -= 1;
+            at += 2;
+            if depth == 0 {
+                return Some(at);
+            }
+        } else {
+            at += 1;
+        }
+    }
+    None
 }
 
 /// The sentences of one line, with their closing quotes and asterisks.
@@ -163,6 +190,8 @@ mod tests {
             ),
             ("((one)) a ((two (2)))b", "a b"),
             ("((all of it))", ""),
+            ("a ((note ((inner)) MORE)) b", "a b"),
+            ("a ((note ((inner)) b", "a b"),
             ("f((x) and more", "f((x) and more"),
             ("a )) b (( c", "a )) b (( c"),
         ] {

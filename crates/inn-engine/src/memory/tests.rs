@@ -1274,8 +1274,13 @@ fn someone_who_was_not_there_is_told_only_when_the_user_agrees() {
     };
     edited.edit("r1-2", Some("r1"), mine);
     let touched = edited.tell("r1-2", "r1", "ilse", true);
-    assert_eq!(touched.saved, ["r1", "r1-2"]);
+    assert_eq!(touched.saved, ["r1-2"]);
     assert_eq!(told(&edited, &chat, "ilse"), ["Lantern: Hidden."]);
+    assert!(claims(&edited).is_empty());
+    // They agreed to their own wording and not to the one under it.
+    edited.drop_edit("r1-2", "r1");
+    assert!(told(&edited, &chat, "ilse").is_empty());
+    assert_eq!(claims(&edited), ["ilse"]);
 
     book.tell("r1-2", "r1", "ilse", true);
     assert!(claims(&book).is_empty());
@@ -1318,6 +1323,13 @@ fn a_condensed_summary_in_the_users_words_stays() {
     };
     assert_eq!(told(&book, &chat, "teo").len(), 13);
 
+    // Pinned in the AI's words, it stays until a scene in it is undone.
+    let mut pinned = book.clone();
+    pinned.pin("high-text", true);
+    assert!(shows(&pinned, &chat, ": From high."));
+    pinned.undo("r01-1", "r01", true);
+    assert!(!shows(&pinned, &chat, ": From high."));
+
     // Without the user's words it goes with what it was made from.
     let mut plain = book.clone();
     let touched = plain.edit("r01-1", Some("r01"), wording("Changed."));
@@ -1358,9 +1370,14 @@ fn an_event_is_known_to_those_on_stage_or_to_nobody() {
     let mut outcome: inn_protocol::Outcome<Uuid> =
         serde_json::from_value(json!({"id": Uuid::nil(), "point": "The dam breaks."})).unwrap();
     let there = ["mara".to_owned()];
-    let of = |outcome: &_| Fact::of_event(Uuid::nil(), "Flood", outcome, &there, None);
+    let of = |outcome: &_| Fact::of_event(Uuid::nil(), outcome, &there, None);
     let fact = of(&outcome);
     assert_eq!(fact.wording.text, "The dam breaks.");
+    let chat = talk("a", 2);
+    let mut book = Book::default();
+    let at = chat[0].at.clone();
+    book.add_outcome("o".into(), at, vec![fact.clone()], || "flood".into());
+    assert_eq!(told(&book, &chat, "mara"), ["The dam breaks."]);
     assert!(fact.wording.known_by == Knowers::Only(there.to_vec()));
     outcome.fact = "The valley is under water.".to_owned().into();
     outcome.unnoticed = true;

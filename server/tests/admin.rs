@@ -3,6 +3,8 @@
 #[allow(dead_code)]
 mod common;
 
+use std::time::Duration;
+
 use common::{ADMIN_PASSWORD, Browser, Inn, inn, set_up_admin, sign_up_body, totp};
 use innkeeper_server::auth::{admin, invites};
 use serde_json::{Value, json};
@@ -116,6 +118,42 @@ async fn guessing_is_slowed_down_alike_for_known_and_unknown_admins() {
 }
 
 #[tokio::test]
+async fn codes_are_counted_by_admin_wherever_they_come_from() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
+    let from = |n: usize| {
+        let mut browser = Browser::admin(&inn);
+        browser.address = Some(format!("2001:db8:{n:x}::1"));
+        browser
+    };
+    // The last two come after the waits of one and two seconds, which leaves
+    // four seconds for the rest.
+    for (n, pause) in [0, 0, 0, 0, 0, 1_100, 2_100].into_iter().enumerate() {
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        let body = credentials(KEEPER, ADMIN_PASSWORD, "000000".into());
+        assert_eq!(from(n).post(SIGN_IN, body).await.0, 401);
+    }
+    let right = credentials(KEEPER, ADMIN_PASSWORD, totp(&secret, 30));
+    // The answer does not give away that the password was right.
+    assert_eq!(from(99).post(SIGN_IN, right.clone()).await.0, 401);
+    // The owner's own browser is not held up, and the code was not used up.
+    desk.address = Some("203.0.113.2".into());
+    assert_eq!(desk.post(SIGN_IN, right).await.0, 200);
+    // The notice is written in the background.
+    for _ in 0..100 {
+        let (_, account) = desk.get(SESSION).await;
+        let notices = account["notices"].as_array().unwrap();
+        if notices.iter().any(|notice| notice["kind"] == "wrong_codes") {
+            assert_eq!(notices.len(), 1);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no notice about the wrong codes");
+}
+
+#[tokio::test]
 async fn sessions_are_short_and_confirming_needs_a_new_code() {
     for sql in [
         "UPDATE admin_sessions SET last_seen_at = last_seen_at - 1800",
@@ -139,7 +177,7 @@ async fn neither_kind_of_session_opens_the_other_side() {
     for separate in [false, true] {
         let inn = inn(separate).await;
         let mut guest = Browser::new(&inn);
-        let invite = invites::create(&inn.db).await.unwrap();
+        let invite = invites::create(&inn.db, "").await.unwrap();
         let body = sign_up_body(invite.expose(), "wren@inn.example");
         assert_eq!(guest.post("/api/auth/sign-up", body).await.0, 200);
         let mut desk = Browser::admin(&inn);
@@ -264,4 +302,120 @@ async fn a_flood_of_sign_ins_is_turned_away_instead_of_queued() {
     }
     assert!(answers.contains(&401) && answers.contains(&429));
     assert!(answers.iter().all(|status| [401, 429].contains(status)));
+}
+
+/// The setup link is in the log. Whoever opened it first must not be left with
+/// a secret that keeps working.
+#[tokio::test]
+async fn only_the_last_one_to_open_the_setup_link_can_finish() {
+    let inn = inn(true).await;
+    let code = admin::new_setup_code(&inn.state).await.unwrap();
+    let start = "/admin/api/auth/setup/start";
+    let open = json!({ "code": code.expose() });
+    let secret = |answer: Value| answer["secret"].as_str().unwrap().to_owned();
+    let mut reader = Browser::admin(&inn);
+    let mut owner = Browser::admin(&inn);
+    let seen = secret(reader.post(start, open.clone()).await.1);
+    let own = secret(owner.post(start, open).await.1);
+    assert_ne!(seen, own);
+    let mut body = json!({
+        "code": code.expose(), "email": KEEPER, "password": ADMIN_PASSWORD,
+        "totp": totp(&seen, 0),
+    });
+    assert_eq!(reader.post(FINISH, body.clone()).await.0, 400);
+    body["totp"] = totp(&own, 0).into();
+    assert_eq!(owner.post(FINISH, body).await.0, 200);
+    let guess = credentials(KEEPER, ADMIN_PASSWORD, totp(&seen, 30));
+    assert_eq!(reader.post(SIGN_IN, guess).await.0, 401);
+}
+
+#[tokio::test]
+async fn an_open_page_does_not_keep_an_admin_signed_in() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    set_up_admin(&inn, &mut desk, KEEPER).await;
+    let later = "UPDATE admin_sessions SET last_seen_at = last_seen_at - 1000";
+    run(&inn, later).await;
+    desk.background = true;
+    assert_eq!(desk.get(SESSION).await.0, 200);
+    run(&inn, later).await;
+    assert_eq!(desk.get(SESSION).await.0, 401);
+}
+
+/// After a lost phone, `admin-code` makes a second admin, who closes the first.
+#[tokio::test]
+async fn a_new_admin_can_remove_the_lost_one() {
+    let inn = inn(true).await;
+    let mut lost = Browser::admin(&inn);
+    set_up_admin(&inn, &mut lost, KEEPER).await;
+    let mut desk = Browser::admin(&inn);
+    let second = "second@desk.example";
+    set_up_admin(&inn, &mut desk, second).await;
+    let list = desk.get("/admin/api/auth/admins").await.1;
+    let find = |email: &str| {
+        let list = list.as_array().unwrap();
+        list.iter().find(|a| a["email"] == email).unwrap().clone()
+    };
+    assert_eq!(find(KEEPER)["you"], false);
+    assert_eq!(find(second)["you"], true);
+
+    let remove = "/admin/api/auth/admins/remove";
+    let own = json!({ "id": find(second)["id"] });
+    assert_eq!(desk.post(remove, own.clone()).await.0, 409);
+    let old = json!({ "id": find(KEEPER)["id"] });
+    assert_eq!(desk.post(remove, old.clone()).await.0, 204);
+    assert_eq!(desk.post(remove, old).await.0, 404);
+    assert_eq!(lost.get(SESSION).await.0, 401);
+    assert_eq!(lost.post(remove, own).await.0, 401);
+
+    // The address is free again, and the others hear of a removal.
+    let mut third = Browser::admin(&inn);
+    assert_eq!(set_up_admin(&inn, &mut third, KEEPER).await.0, 200);
+    let fourth = "fourth@desk.example";
+    set_up_admin(&inn, &mut Browser::admin(&inn), fourth).await;
+    let list = desk.get("/admin/api/auth/admins").await.1;
+    let mut list = list.as_array().unwrap().iter();
+    let last = list.find(|a| a["email"] == fourth).unwrap();
+    assert_eq!(desk.post(remove, json!({ "id": last["id"] })).await.0, 204);
+    let account = third.get(SESSION).await.1;
+    let mut told = account["notices"].as_array().unwrap().iter();
+    assert!(told.any(|n| n["kind"] == "admin_removed"));
+}
+
+#[tokio::test]
+async fn a_new_admin_password_ends_other_sessions() {
+    let inn = inn(true).await;
+    let mut desk = Browser::admin(&inn);
+    let (_, secret) = set_up_admin(&inn, &mut desk, KEEPER).await;
+    let mut other = Browser::admin(&inn);
+    let sign_in = credentials(KEEPER, ADMIN_PASSWORD, totp(&secret, 30));
+    assert_eq!(other.post(SIGN_IN, sign_in.clone()).await.0, 200);
+    let end = "/admin/api/auth/sessions/end-others";
+    assert_eq!(desk.post(end, json!({})).await.0, 204);
+    assert_eq!(other.get(SESSION).await.0, 401);
+
+    let code_again = "UPDATE admins SET totp_step = 0";
+    run(&inn, code_again).await;
+    assert_eq!(other.post(SIGN_IN, sign_in.clone()).await.0, 200);
+    let change = "/admin/api/auth/password/change";
+    let new = "a kettle by the west door";
+    let short = json!({ "password": "thirteen char" });
+    assert_eq!(desk.post(change, short).await.0, 400);
+    assert_eq!(desk.post(change, json!({ "password": new })).await.0, 204);
+    assert_eq!(other.get(SESSION).await.0, 401);
+    assert_eq!(desk.get(SESSION).await.0, 200);
+    run(&inn, code_again).await;
+    assert_eq!(other.post(SIGN_IN, sign_in).await.0, 401);
+    let good = credentials(KEEPER, new, totp(&secret, 30));
+    assert_eq!(other.post(SIGN_IN, good).await.0, 200);
+
+    run(
+        &inn,
+        "UPDATE admin_sessions SET confirmed_at = confirmed_at - 600",
+    )
+    .await;
+    let needed = (403, json!({ "code": "confirm_needed" }));
+    for path in [end, change, "/admin/api/auth/admins/remove"] {
+        assert_eq!(desk.post(path, json!({})).await, needed, "{path}");
+    }
 }

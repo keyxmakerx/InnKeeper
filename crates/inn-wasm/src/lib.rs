@@ -1,6 +1,7 @@
 //! Browser bindings. Keep these thin: logic belongs in the crates they wrap.
 
 mod engine;
+mod providers;
 mod saved;
 mod vault;
 
