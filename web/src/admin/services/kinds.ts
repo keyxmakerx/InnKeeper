@@ -80,7 +80,7 @@ export const PRESETS = [
     kind: "openai_compatible",
     base_url: "http://maple-proxy:8080/v1",
     about:
-      "Maple says it runs its models in protected hardware, where nobody can read along, and that its helper checks this. InnKeeper checks none of it. What people write is readable inside the helper for a moment. Maple's terms allow serving others only through its paid API, under conditions (section 5.4). For adult stories, offer its DeepSeek and not its Inkling, whose maker forbids explicit content.",
+      "Maple says it runs its models in protected hardware, where nobody can read along, and that its helper checks this. InnKeeper checks none of it. Maple keeps how much its API is used and when. What people write is readable inside the helper for a moment. Maple's terms allow serving others only through its paid API, under conditions (section 5.4). For adult stories, offer its DeepSeek and not its Inkling, whose maker forbids explicit content.",
   },
   {
     value: "anthropic",

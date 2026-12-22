@@ -67,7 +67,7 @@ export const SAYS: Record<string, string> = {
 export const MAPLE_SAYS =
   "Maple's program on this computer sends what you write on to Maple. Maple says it runs its " +
   "models in protected hardware, where nobody can read along, and that its program checks this. " +
-  "InnKeeper checks none of it.";
+  "InnKeeper checks none of it. Maple keeps how much you use it and when.";
 
 /** Services that can be asked, with every message, to use nobody who keeps the text. */
 export const KEEPS_NOTHING: Record<string, string> = {
