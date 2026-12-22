@@ -1,20 +1,23 @@
 <script lang="ts">
   import { buildings, colourOf, type Form, type Tree, trees } from "./map-themes";
   import type { Scenery } from "./map";
-  import { flat, recipes } from "./map-things";
+  import { flat, recipeFor, recipes } from "./map-things";
 
   type Props = Pick<Scenery, "kind" | "form" | "colour" | "made"> & { tree?: Tree; house?: Form };
   let { kind, form, colour, made, tree: usual = "leafy", house: built = "house" }: Props = $props();
   const tree = $derived(trees.find((one) => one === form) ?? usual);
   const house = $derived(buildings.find((one) => one === form) ?? built);
-  const solids = $derived(made && "solids" in made ? made.solids : kind === "lamp" ? recipes.lamp : undefined);
-  const main = { trees: "leaf", bush: "leaf", house: "roof", lamp: "lamp", hill: "hill", water: "water", fire: "lamp", well: "roof", boat: "way", rock: "stone", exit: "stone", other: "stone" } as const;
+  /** Trees stand in threes, so those are drawn by hand below. */
+  const entry = $derived(kind === "trees" ? undefined : recipeFor({ kind, form }, { tree: usual, house: built }));
+  const solids = $derived(made ? ("solids" in made ? made.solids : undefined) : entry ? recipes[entry.id] : undefined);
+  /** Which colour of it changes when it gets one of its own. */
+  const tint = $derived(entry?.tint ?? (kind === "trees" ? "leaf" : kind === "house" ? "roof" : kind === "hill" || kind === "water" ? kind : "stone"));
   const own = $derived(colourOf(colour));
   const outline = $derived(made && "outline" in made ? `M${made.outline.map(({ x, y }) => `${x} ${y}`).join("L")}z` : undefined);
 </script>
 
 <!-- One thing of a drawn map, around the middle of its own spot. Its colours come from the theme, see `styleOf`. -->
-<g style={own ? `--m-${main[kind]}: ${own};${main[kind] === "leaf" ? ` --m-dark: color-mix(in srgb, ${own} 78%, #000);` : ""}` : undefined}>
+<g style={own ? `--m-${tint}: ${own};${tint === "leaf" ? ` --m-dark: color-mix(in srgb, ${own} 78%, #000);` : ""}` : undefined}>
 {#if solids}
   <g transform="translate(0 15) scale(.38)">{#each flat(solids) as one, index (index)}<path class="of" d={one.d} style:fill={colourOf(one.colour) ?? "var(--m-wall)"} />{/each}</g>
 {:else if made && "outline" in made}
@@ -52,29 +55,14 @@
 {:else if kind === "water"}
   <path class="water" d="M-32 2C-33 -11 -12 -15 2 -13C19 -16 35 -9 33 2C34 13 15 16 0 14C-15 17 -33 13 -32 2z" />
   <path class="line" d="M-17 -2q5 -4 10 0t10 0M-3 6q5 -4 10 0t10 0" />
-{:else if kind === "fire"}
-  <ellipse class="stone" cy="9" rx="14" ry="6" /><path class="lamp" d="M0 -15C2 -7 9 -4 8 4A8 7 0 0 1 -8 4C-8 -1 -4 -2 -3 -7C-2 -5 -1 -5 0 -15z" />
-{:else if kind === "well"}
-  <path class="stone" d="M-13 2v10q13 7 26 0V2z" /><ellipse class="water" cy="2" rx="13" ry="5" /><path class="trunk" d="M-11 1V-13M11 1V-13" /><path class="roof" d="M-17 -12L0 -22L17 -12z" />
-{:else if kind === "boat"}
-  <path class="hull" d="M-20 4H20Q14 14 0 14T-20 4z" /><path class="trunk" d="M0 4V-20" /><path class="wall" d="M3 0V-18L16 0z" />
-{:else if kind === "rock"}
-  <path class="stone" d="M-16 12L-13 -1L-3 -9L9 -6L17 5L15 12z" /><path class="line" d="M-3 -9L1 1L-4 6" />
-{:else if kind === "bush"}
-  <path class="leaf" d="M-17 12C-22 2 -13 -7 -7 -4C-4 -13 9 -12 9 -3C18 -5 21 6 16 12z" />
 {:else if kind === "exit"}
   <circle class="stone" r="13" /><path class="line" d="M-5 -5L1 0L-5 5M1 -5L7 0L1 5" />
 {:else if kind === "other"}
   <path class="stone" d="M-12 13V-6L0 -13L12 -6V13L0 19z" /><path class="line" d="M-12 -6L0 0L12 -6M0 0V19" />
-{:else if house === "block"}
-  <path class="wall" d="M-19 15V-20H-3V15z" /><path class="roof" d="M-1 15V-9H17V15z" />
-  <path class="windows" d="M-15 -14h3M-9 -14h3M-15 -7h3M-9 -7h3M-15 0h3M-9 0h3M-15 7h3M-9 7h3M4 -3h3M10 -3h3M4 4h3M10 4h3" />
 {:else if house === "flat"}
   <path class="wall" d="M-19 15V-5H19V15z" /><path class="wall edge" d="M-11 -5V-14H8V-5z" /><path class="roof" d="M-21 -7H21V-3H-21z" /><path class="trunk" d="M-3 15V7q3 -4 6 0V15M-13 3v3M12 3v3" />
-{:else if house === "dome"}
-  <path class="wall" d="M-19 15V9A19 23 0 0 1 19 9V15z" /><path class="roof" d="M-21 13h42v3h-42z" /><path class="windows" d="M-10 4h4M-2 4h4M6 4h4" />
 {:else}
-  <path class="wall" d="M-15 -2h30v17h-30z" /><path class="roof" d="M-20 -1L-9 -16H9L20 -1z" /><path class="trunk" d="M-1 15V6" />
+  <path class="wall" d="M-19 15V9A19 23 0 0 1 19 9V15z" /><path class="roof" d="M-21 13h42v3h-42z" /><path class="windows" d="M-10 4h4M-2 4h4M6 4h4" />
 {/if}
 </g>
 
@@ -84,7 +72,7 @@
     stroke-linejoin: round;
   }
   /* A fine edge, or a red roof would be lost on red ground. */
-  :is(.leaf, .wall, .roof, .hill, .water, .stone, .hull, .lamp, .of) {
+  :is(.leaf, .wall, .roof, .hill, .water, .stone, .of) {
     stroke: light-dark(#fffc, #0009);
     stroke-width: 1.6px;
     paint-order: stroke;
@@ -113,12 +101,6 @@
   }
   .stone {
     fill: var(--m-stone);
-  }
-  .lamp {
-    fill: var(--m-lamp);
-  }
-  .hull {
-    fill: var(--m-way);
   }
   .snow {
     fill: #fff;

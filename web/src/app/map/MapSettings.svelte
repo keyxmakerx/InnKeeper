@@ -5,12 +5,13 @@
   import type { OwnTheme } from "../../ui/map-themes";
   import MapLook from "../../ui/MapLook.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import Segments from "../../ui/Segments.svelte";
   import Switch from "../../ui/Switch.svelte";
   import TextField from "../../ui/TextField.svelte";
   import type { MapPage } from "./page.svelte";
 
-  type Props = { page: MapPage; open: boolean };
-  let { page, open = $bindable() }: Props = $props();
+  type Props = { page: MapPage; open: boolean; view: "map" | "list" };
+  let { page, open = $bindable(), view = $bindable() }: Props = $props();
 
   const { ground, maps } = $derived(page);
   const theme = $derived(themeCalled(ground.theme.from));
@@ -35,6 +36,14 @@
 
 <Dialog title="The map" side bind:open>
   <div class="all">
+    <Segments
+      label="How to look at it"
+      options={[
+        { value: "map", label: "Map" },
+        { value: "list", label: "List" },
+      ]}
+      bind:value={view}
+    />
     {#if maps.canChange}
       <TextField
         label="Name of this map"
