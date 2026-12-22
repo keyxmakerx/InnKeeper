@@ -596,7 +596,8 @@ export class Story {
   moment(newest: string | null, present?: Present): Moment | undefined {
     const { saved, pieces, books } = this;
     const roleplay = saved && onStage(saved, present);
-    return roleplay && { roleplay, branch: this.tree.branch(newest).messages, pieces, books };
+    const branch = this.tree.branch(newest).messages;
+    return roleplay && { roleplay, branch, whole: branch, pieces, books };
   }
 
   /** Makes `newest` the last message on screen. What came after it is kept as

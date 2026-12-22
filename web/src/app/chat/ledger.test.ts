@@ -7,6 +7,7 @@ import Ledger from "../../ui/Ledger.svelte";
 import type { LedgerLine } from "../../ui/ledger";
 import { AiError } from "../ai";
 import { YOU } from "./ledger.svelte";
+import type { Story } from "./story.svelte";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -35,6 +36,8 @@ const garments = (inn: Inn, who: string) => {
 };
 
 const apron = { message: 2, who: "Marta Quill", line: "Clothing", piece: "apron", now: "torn" };
+
+const momentOf = (story: Story) => story.moment(story.branch.at(-1)!.id)!;
 
 test("a round is read, kept with its messages, shown, and told to the next speaker", async () => {
   const inn = await playInn(["She tears her apron.\n[Next: Sam]"]);
@@ -123,8 +126,8 @@ test("a feeling is told to nobody else, and correcting it keeps it so", async ()
   await inn.playing.ledger.change(marta, { ...line(inn, marta, "Feeling"), text: "wistful" } as LedgerLine);
   expect(line(inn, marta, "Feeling")).toMatchObject({ text: "wistful", secret: "always" });
   const { ledger } = inn.playing;
-  expect(ledger.tell(inn.who.Osric, 500).join()).not.toContain("wistful");
-  expect(ledger.tell(inn.who.Marta, 500).join()).toContain("wistful");
+  expect(ledger.tell(inn.who.Osric, 500, momentOf(inn.story)).join()).not.toContain("wistful");
+  expect(ledger.tell(inn.who.Marta, 500, momentOf(inn.story)).join()).toContain("wistful");
 });
 
 test("the user decides what stays between a character and the narrator", async () => {
@@ -133,7 +136,7 @@ test("the user decides what stays between a character and the narrator", async (
   await say(inn, "Hello.");
   const { ledger } = inn.playing;
   const marta = inn.who.Marta.character;
-  const told = (who: typeof inn.who.Marta) => ledger.tell(who, 500).join();
+  const told = (who: typeof inn.who.Marta) => ledger.tell(who, 500, momentOf(inn.story)).join();
   const [worn] = garments(inn, marta) as unknown as [{ name: string; secret?: boolean }];
   const wear = (secret: boolean) => {
     const clothing = line(inn, marta, "Clothing");
@@ -169,7 +172,7 @@ test("no correction opens what is secret", async () => {
   await say(inn, "Hello.");
   const { ledger } = inn.playing;
   const marta = inn.who.Marta.character;
-  const told = () => ledger.tell(inn.who.Osric, 900).join();
+  const told = () => ledger.tell(inn.who.Osric, 900, momentOf(inn.story)).join();
   const wear = (pieces: object[]) =>
     ledger.change(marta, { ...line(inn, marta, "Clothing"), pieces } as unknown as LedgerLine);
 
@@ -218,7 +221,7 @@ test("what somebody does while away is news, until the user opens it", async () 
   }));
   await say(inn, "Where did Marta Quill go?");
   const { ledger } = inn.playing;
-  const told = () => ledger.tell(inn.who.Osric, 900).join();
+  const told = () => ledger.tell(inn.who.Osric, 900, momentOf(inn.story)).join();
   const doing = () => line(inn, marta, "Doing");
   expect(told()).toContain("sweeping");
   await ledger.change(marta, { ...doing(), text: "digging" } as LedgerLine);

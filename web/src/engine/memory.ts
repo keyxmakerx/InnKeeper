@@ -15,7 +15,6 @@ import type { MemoryAsked } from "./types/MemoryAsked";
 import type { MemoryMessage } from "./types/MemoryMessage";
 import type { MemoryOutcome } from "./types/MemoryOutcome";
 import type { MemoryPiece } from "./types/MemoryPiece";
-import type { MemoryReader } from "./types/MemoryReader";
 import type { MemorySettings } from "./types/MemorySettings";
 import type { MemoryTouched } from "./types/MemoryTouched";
 import type { Passage } from "./types/Passage";
@@ -61,9 +60,11 @@ export class RoleplayMemory {
    * Sets the messages of the current branch from place `from` on. After a new
    * message, hand over only that one. After switching branch, all from the fork.
    * Someone missing from `present` never learns what a message says.
+   * `personas` are the ids of all of the roleplay's. While they are at several
+   * places, each place is read by itself.
    */
-  setChat(from: number, messages: MemoryMessage[]): void {
-    run(() => this.#core.setChat(from, json(messages)));
+  setChat(from: number, messages: MemoryMessage[], personas: string[]): void {
+    run(() => this.#core.setChat(from, json(messages), json(personas)));
   }
 
   /**
@@ -94,16 +95,18 @@ export class RoleplayMemory {
    * join. `stage` are the ids of the characters taking part now, and `memories`
    * is the room for memories in a character's prompt: what someone knows is
    * joined for them when it no longer fits. Each call asks for one summary, so
-   * ask again after the answer.
+   * ask again after the answer. `apart` is what `leftOutOfEach` gives: what
+   * two groups know is never joined.
    */
   askToCondense(
     id: string,
     stage: string[],
+    apart: string[][],
     memories: number,
     tokens: number,
   ): MemoryAsked | null {
     return answer(() =>
-      this.#core.askToCondense(id, json(stage), memories, tokens),
+      this.#core.askToCondense(id, json(stage), json(apart), memories, tokens),
     );
   }
 
@@ -136,8 +139,8 @@ export class RoleplayMemory {
   }
 
   /** Old messages that fit the moment, word for word, oldest first. */
-  recall(reader: MemoryReader, historyFrom: number, tokens: number): Passage[] {
-    return answer(() => this.#core.recall(json(reader), historyFrom, tokens));
+  recall(wanted: Remembering, tokens: number): Passage[] {
+    return answer(() => this.#core.recall(json(wanted), tokens));
   }
 
   /** Everything remembered on this branch, for the screen. */

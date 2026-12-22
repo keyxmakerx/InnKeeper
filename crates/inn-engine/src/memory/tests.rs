@@ -10,6 +10,8 @@ use uuid::Uuid;
 use super::*;
 use crate::Passage;
 
+mod apart;
+
 const PLENTY: Limits<'static> = Limits {
     tokens: 12_000,
     count: &|text| text.len() / 4,

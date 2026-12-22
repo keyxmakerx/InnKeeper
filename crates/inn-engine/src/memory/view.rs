@@ -1,6 +1,7 @@
 //! What is remembered on one branch, and what still has to be read.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
@@ -8,9 +9,9 @@ use inn_protocol::{MemoryMark, Stamp};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::book::{Book, Kind, MessageRef, Note, Run, Wording};
+use super::book::{Book, Change, Kind, MessageRef, Note, Run, Wording};
 use super::choose::Viewer;
-use super::request::Limits;
+use super::request::{Limits, Message};
 use crate::private_debug;
 
 /// The messages from the start of the chat to the one on screen, in order.
@@ -226,8 +227,16 @@ pub struct View<'a> {
     /// The condensed ones that were made for a character who missed part of the
     /// story.
     sides: HashSet<&'a str>,
-    /// Parts of the branch already read, in order.
-    read: Vec<Range<usize>>,
+    /// For each message of the branch, whether it was read already.
+    read: Vec<bool>,
+    /// Those whom somebody plays or has played. Each group has at least one, and which
+    /// of them heard a message says whose it is. See [`Book::view_of_all`].
+    personas: HashSet<&'a str>,
+    /// The messages that are left out for a group. See [`Book::view_of_group`].
+    pub(super) left_out: HashSet<&'a str>,
+    /// For each summary, which groups are not told it now. Two that differ in that are
+    /// never condensed into one. Empty for a story that is not split.
+    classes: HashMap<&'a str, Vec<bool>>,
 }
 
 struct Placed<'a> {
@@ -237,14 +246,34 @@ struct Placed<'a> {
     end: usize,
 }
 
+impl Placed<'_> {
+    /// Whether its messages count as read because of it.
+    fn reads(&self) -> bool {
+        self.state == State::Whole && !self.run.outcome
+    }
+
+    /// Whether one of the messages that it read is among those marked.
+    fn is_marked(&self, read: &[bool]) -> bool {
+        let mut there = read[self.start..self.end].iter().enumerate();
+        there.any(|(at, read)| *read && !self.run.passed.contains(&at))
+    }
+
+    /// Marks the messages that it read.
+    fn mark(&self, read: &mut [bool]) {
+        let there = read[self.start..self.end].iter_mut().enumerate();
+        for (at, read) in there {
+            *read |= !self.run.passed.contains(&at);
+        }
+    }
+}
+
 impl Book {
     pub fn view<'a>(&'a self, branch: &'a Branch<'a>) -> View<'a> {
         let mut placed = place(&self.runs, branch);
-        let read = placed
-            .iter()
-            .filter(|p| p.state == State::Whole && !p.run.outcome)
-            .map(|p| p.start..p.end)
-            .collect();
+        let mut read = vec![false; branch.len()];
+        for p in placed.iter().filter(|p| p.reads()) {
+            p.mark(&mut read);
+        }
         self.place_condensed(&mut placed);
 
         let notes: HashMap<&str, &Note> =
@@ -375,14 +404,96 @@ impl Book {
                 .map(|p| (p.run.id.as_str(), p.state == State::Whole))
                 .collect(),
             read,
+            personas: HashSet::new(),
+            left_out: HashSet::new(),
+            classes: HashMap::new(),
         }
     }
 }
 
 impl Book {
-    /// Whether the wording from `run`, or one before it that it was made from,
-    /// came from a message that is hidden or deleted now.
+    /// What one group is told, without what comes from messages that it did not hear:
+    /// [`crate::story::left_out`]. A wording stays out if any of its messages does, or
+    /// any of those behind a wording that it was made from. The one before it counts
+    /// then.
+    pub fn view_of_group<'a>(&'a self, branch: &'a Branch<'a>, left_out: &[&'a str]) -> View<'a> {
+        let mut view = self.view(branch);
+        if left_out.is_empty() {
+            return view;
+        }
+        view.left_out = left_out.iter().copied().collect();
+        let left_out = &view.left_out;
+        for memory in &mut view.memories {
+            let id = memory.id;
+            memory.versions.retain(|version| {
+                let run = version.run.and_then(|run| self.run(run));
+                !run.is_some_and(|run| self.is_left_out(id, run, left_out))
+            });
+        }
+        view.memories.retain(|memory| !memory.versions.is_empty());
+        view
+    }
+
+    /// The same as [`Book::view`], for reading a story that can be split and condensing
+    /// its summaries. `personas` are all of the roleplay, and `groups` is what
+    /// [`crate::story::left_out_of_each`] gives.
+    pub fn view_of_all<'a>(
+        &'a self,
+        branch: &'a Branch<'a>,
+        personas: &'a [String],
+        groups: &[HashSet<&str>],
+    ) -> View<'a> {
+        let mut view = self.view(branch);
+        view.personas = personas.iter().map(String::as_str).collect();
+        if !groups.is_empty() {
+            let summaries = view.memories.iter().filter_map(|memory| {
+                let run = memory.current().filter(|one| one.kind == Kind::Summary)?;
+                let run = self.run(run.run?)?;
+                let class = groups
+                    .iter()
+                    .map(|out| self.is_left_out(memory.id, run, out));
+                Some((memory.id, class.collect()))
+            });
+            view.classes = summaries.collect();
+        }
+        view
+    }
+
+    /// Whether anything behind this wording is among these messages.
+    fn is_left_out(&self, memory: &str, run: &Run, left_out: &HashSet<&str>) -> bool {
+        let change = run.changes.iter().find(|change| change.memory == memory);
+        change.is_some_and(|change| self.is_behind(change, run, left_out))
+    }
+
+    /// The same for a change that this run made or holds back.
+    pub(super) fn is_behind(&self, change: &Change, run: &Run, messages: &HashSet<&str>) -> bool {
+        let is_one = |id: &str| messages.contains(id);
+        if run.level == 0 {
+            let mut own = change.sources.iter().filter_map(|at| run.messages.get(*at));
+            let before = change.replaces.as_deref().filter(|_| !change.apart);
+            return own.any(|message| is_one(&message.id))
+                || self.comes_from(&change.memory, before, is_one);
+        }
+        // The level goes down with each step, also in a damaged record.
+        let below = run.built_on.iter().filter_map(|id| self.run(id));
+        let mut below = below.filter(|below| below.level < run.level);
+        below.any(|below| {
+            let parts = below.changes.iter().map(|change| &change.memory);
+            let mut parts = parts.filter(|part| run.parts.contains(part));
+            parts.any(|part| self.is_left_out(part, below, messages))
+        })
+    }
+
     fn comes_from_hidden(&self, memory: &str, run: Option<&str>, branch: &Branch) -> bool {
+        self.comes_from(memory, run, |id| {
+            let at = branch.at.get(id);
+            at.is_some_and(|at| branch.messages[*at].hidden)
+        })
+    }
+
+    /// Whether the wording from `run`, or one before it that it was made from, came
+    /// from one of these messages.
+    fn comes_from(&self, memory: &str, run: Option<&str>, is_one: impl Fn(&str) -> bool) -> bool {
         let mut next = run;
         // More steps than runs would be a circle, from a damaged record.
         for _ in 0..=self.runs.len() {
@@ -392,9 +503,8 @@ impl Book {
             let Some(change) = run.changes.iter().find(|c| c.memory == memory) else {
                 return false;
             };
-            let messages = change.sources.iter().filter_map(|at| run.messages.get(*at));
-            let mut places = messages.filter_map(|m| branch.at.get(m.id.as_str()));
-            if places.any(|at| branch.messages[*at].hidden) {
+            let mut messages = change.sources.iter().filter_map(|at| run.messages.get(*at));
+            if messages.any(|message| is_one(&message.id)) {
                 return true;
             }
             // One that only adds to those before it was not made from them.
@@ -417,9 +527,16 @@ fn place<'a>(runs: &'a [Run], branch: &Branch) -> Vec<Placed<'a>> {
                 .messages
                 .iter()
                 .find_map(|message| branch.at.get(message.id.as_str()))?;
+            let there = branch.messages.get(*start..end).unwrap_or_default();
+            // What it went past may be reworded.
+            let is_same = |(at, (now, then)): (usize, (&MessageRef, &MessageRef))| {
+                now == then || now.id == then.id && run.passed.contains(&at)
+            };
+            let mut both = there.iter().zip(&run.messages).enumerate();
             // An outcome stands even if the message is reworded.
-            let same =
-                run.outcome || branch.messages.get(*start..end) == Some(run.messages.as_slice());
+            let same = run.outcome
+                || there == run.messages
+                || there.len() == run.messages.len() && both.all(is_same);
             Some(Placed {
                 run,
                 state: if same && !run.retired {
@@ -435,14 +552,12 @@ fn place<'a>(runs: &'a [Run], branch: &Branch) -> Vec<Placed<'a>> {
     // Every device must settle an overlap the same way. The run that ends first
     // wins, which keeps the most runs.
     placed.sort_by(|a, b| (a.end, &a.run.id).cmp(&(b.end, &b.run.id)));
-    let mut read_to = 0;
-    for p in &mut placed {
-        if p.state == State::Whole && !p.run.outcome {
-            if p.start < read_to {
-                p.state = State::Stale;
-            } else {
-                read_to = p.end;
-            }
+    let mut read = vec![false; branch.len()];
+    for p in placed.iter_mut().filter(|p| p.reads()) {
+        if p.is_marked(&read) {
+            p.state = State::Stale;
+        } else {
+            p.mark(&mut read);
         }
     }
     placed
@@ -513,6 +628,28 @@ impl Book {
     }
 }
 
+/// The messages of one round.
+struct Batch {
+    /// Their places on the branch, at least one.
+    own: Vec<usize>,
+    end: End,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    /// More can still come.
+    Open,
+    /// These people met others there, or parted.
+    Closed,
+    /// What comes next was read already: a hole, left by an edited message or a run
+    /// asked for again.
+    Hole,
+}
+
+/// Summaries that can be condensed into one: their level, and which groups are not told
+/// them now.
+type Pile<'v> = (u8, &'v [bool]);
+
 /// Messages between two rounds, at the least, when a mark brings one forward.
 const MARK_WAITS: usize = 10;
 
@@ -533,8 +670,10 @@ impl<'a> View<'a> {
     /// do not wait for a full round. A marked message does not either, once ten
     /// messages are waiting.
     ///
-    /// `cue` gives the message at a place on the branch. It is asked only about
-    /// unread ones.
+    /// While the group is at several places, each of them is read by itself, as often as
+    /// a story that is not split. [`View::ask`] goes past what belongs to the others.
+    ///
+    /// `cue` gives the message at a place on the branch.
     pub fn due<'c>(
         &self,
         settings: &Settings,
@@ -545,29 +684,137 @@ impl<'a> View<'a> {
             return None;
         }
         let every = settings.every.max(1);
-        let mut start = settings.begin;
-        for read in self.read.iter().filter(|read| read.end > settings.begin) {
-            if read.start > start {
-                // A hole, left by an edited message or a run asked for again.
-                let hole = start..read.start.min(start + every);
-                return Some(self.end_well(hole, every, cue));
-            }
-            start = read.end;
-        }
         let len = self.branch.len();
         let left_out = left_out.min(len);
         let settled = len.saturating_sub(settings.leave).max(left_out);
-        let waiting = settled.saturating_sub(start);
-        let batch = start..settled.min(start + every);
-        let is_marked = || {
-            batch.clone().any(|at| {
-                let cue = cue(at);
-                let calls = cue.mark.is_some_and(|mark| mark != MemoryMark::Rest);
-                calls && !self.is_skipped(at, &cue)
-            })
-        };
-        let is_due = waiting >= every || left_out > start || (waiting >= MARK_WAITS && is_marked());
-        is_due.then(|| self.end_well(batch, every, cue))
+        // Each is looked at many times.
+        let cues: Vec<OnceCell<Cue>> = vec![OnceCell::new(); len];
+        let cue = |at: usize| *cues[at].get_or_init(|| cue(at));
+        // Messages of the groups that were looked at, and who heard these. Nothing that
+        // comes after a meeting is read before what led to it.
+        let mut looked = self.read.clone();
+        // What is older is only read if the user asks for it.
+        looked[..settings.begin.min(len)].fill(true);
+        let mut before: HashSet<&str> = HashSet::new();
+        let mut start = looked.iter().position(|looked| !looked)?;
+        loop {
+            let batch = self.batch(start, settled, every, &before, &cue);
+            let own = batch.own.len();
+            let is_marked = || {
+                batch.own.iter().any(|at| {
+                    let cue = cue(*at);
+                    let calls = cue.mark.is_some_and(|mark| mark != MemoryMark::Rest);
+                    calls && !self.is_skipped(*at, &cue)
+                })
+            };
+            let is_due = batch.end == End::Hole
+                || own >= every
+                || left_out > start
+                || (own >= MARK_WAITS && is_marked())
+                || (batch.end == End::Closed && settled.saturating_sub(start) >= every);
+            if is_due {
+                return Some(self.end_well(&batch.own, every, cue));
+            }
+            for at in batch.own {
+                looked[at] = true;
+                if !self.is_skipped(at, &cue(at)) {
+                    before.extend(self.heard_by(&cue(at)));
+                }
+            }
+            loop {
+                let next = (start + 1..settled).find(|at| !looked[*at])?;
+                start = next;
+                let one = cue(start);
+                if self.is_blank(start, &one) {
+                    // It belongs to those before it.
+                } else if self.heard_by(&one).any(|id| before.contains(id)) {
+                    before.extend(self.heard_by(&one));
+                } else {
+                    break;
+                }
+                looked[start] = true;
+            }
+        }
+    }
+
+    /// The messages from `start` on that one round reads: up to `every` of them, all of
+    /// which some of the same people heard. It goes past what only others heard, as
+    /// while a group is at several places, and ends where these part or meet.
+    fn batch<'c>(
+        &self,
+        start: usize,
+        settled: usize,
+        every: usize,
+        before: &HashSet<&'c str>,
+        cue: &impl Fn(usize) -> Cue<'c>,
+    ) -> Batch {
+        let mut own: Vec<usize> = Vec::new();
+        let mut passed = before.clone();
+        let mut end = End::Open;
+        for at in start..settled {
+            if own.len() == every {
+                break;
+            }
+            let one = cue(at);
+            let heard = |other: &&usize| !self.is_blank(**other, &cue(**other));
+            if self.is_blank(at, &one) {
+                if !self.read[at] {
+                    own.push(at);
+                } else if !self.is_skipped(at, &one) && !own.iter().any(|at| heard(&at)) {
+                    end = End::Hole;
+                    break;
+                }
+                // Otherwise another group's round has read it.
+                continue;
+            }
+            let apart = |other: &&usize| !self.meet(&one, &cue(**other));
+            let theirs = own.iter().filter(heard);
+            let is_apart = theirs.clone().next().is_some() && theirs.clone().all(|at| apart(&at));
+            if is_apart {
+                passed.extend(self.heard_by(&one));
+                continue;
+            }
+            if self.read[at] {
+                end = End::Hole;
+                break;
+            }
+            if self.heard_by(&one).any(|id| passed.contains(id)) {
+                end = End::Closed;
+                break;
+            }
+            // The first one that these did not hear: there the group parted.
+            if let Some(parted) = theirs.clone().find(apart).copied() {
+                let first = theirs.clone().next() == Some(&parted);
+                if !first {
+                    own.retain(|at| *at < parted);
+                }
+                end = End::Closed;
+                break;
+            }
+            own.push(at);
+        }
+        Batch { own, end }
+    }
+
+    /// For each of these messages, whether a request that begins with the first one
+    /// reads it, by the same rule.
+    pub(super) fn of_one_group(&self, messages: &[Message]) -> Vec<bool> {
+        let first = messages.first().and_then(|m| self.branch.place(&m.at.id));
+        let first = first.unwrap_or(0);
+        let mut heard: Vec<Cue> = Vec::new();
+        let own = messages.iter().enumerate().map(|(at, message)| {
+            let one = message.cue();
+            if self.is_blank(first + at, &one) {
+                // Another group's round can have read it.
+                return heard.is_empty() || !self.read[first + at];
+            }
+            let is_own = heard.iter().all(|other| self.meet(&one, other));
+            if is_own {
+                heard.push(one);
+            }
+            is_own
+        });
+        own.collect()
     }
 
     /// Ends a batch early where the scene comes to rest or the people present
@@ -575,28 +822,47 @@ impl<'a> View<'a> {
     /// parts to keep apart.
     fn end_well<'c>(
         &self,
-        batch: Range<usize>,
+        batch: &[usize],
         every: usize,
         cue: impl Fn(usize) -> Cue<'c>,
     ) -> Range<usize> {
         // Never so early that marks could call for rounds more often.
-        let least = batch.start + every.div_ceil(2).max(MARK_WAITS);
+        let least = every.div_ceil(2).max(MARK_WAITS);
+        let up_to = |count: usize| batch[0]..batch[count - 1] + 1;
         let mut before: Option<HashSet<&str>> = None;
-        for at in batch.clone() {
-            let cue = cue(at);
-            if self.is_skipped(at, &cue) {
+        for (count, at) in batch.iter().enumerate() {
+            let cue = cue(*at);
+            if self.is_skipped(*at, &cue) {
                 continue;
             }
             let present: HashSet<&str> = cue.present.iter().map(String::as_str).collect();
-            if at >= least && before.is_some_and(|before| before != present) {
-                return batch.start..at;
+            if count >= least && before.is_some_and(|before| before != present) {
+                return up_to(count);
             }
-            if at + 1 >= least && cue.mark == Some(MemoryMark::Rest) {
-                return batch.start..at + 1;
+            if count + 1 >= least && cue.mark == Some(MemoryMark::Rest) {
+                return up_to(count + 1);
             }
             before = Some(present);
         }
-        batch
+        up_to(batch.len())
+    }
+
+    /// Nothing in it is read, or no persona is known to have heard it. So it belongs
+    /// to no group, as in [`crate::story::as_group`].
+    fn is_blank(&self, at: usize, cue: &Cue) -> bool {
+        self.is_skipped(at, cue) || self.heard_by(cue).next().is_none()
+    }
+
+    /// The personas who heard it.
+    fn heard_by<'c>(&self, cue: &Cue<'c>) -> impl Iterator<Item = &'c str> {
+        let present = cue.present.iter().map(String::as_str);
+        present.filter(|id| self.personas.contains(id))
+    }
+
+    /// Whether a persona heard both.
+    fn meet(&self, one: &Cue, other: &Cue) -> bool {
+        self.heard_by(one)
+            .any(|id| other.present.iter().any(|other| other == id))
     }
 
     fn is_skipped(&self, at: usize, cue: &Cue) -> bool {
@@ -629,11 +895,12 @@ impl<'a> View<'a> {
         oldest(levels.into_values().find(|level| level.len() >= enough)?)
     }
 
-    /// The summaries this reader is told that may be condensed, by level.
-    fn to_condense(&self, viewer: Viewer) -> BTreeMap<u8, Vec<(usize, &'a str)>> {
+    /// The summaries this reader is told that may be condensed, by level and by the
+    /// groups that they are for.
+    fn to_condense(&self, viewer: Viewer) -> BTreeMap<Pile<'_>, Vec<(usize, &'a str)>> {
         // Undone ones count too, or they would be made again at once.
         let hidden = self.hidden(viewer, true);
-        let mut levels: BTreeMap<u8, Vec<(usize, &'a str)>> = BTreeMap::new();
+        let mut levels: BTreeMap<_, Vec<(usize, &'a str)>> = BTreeMap::new();
         for memory in &self.memories {
             let Some(version) = memory.current() else {
                 continue;
@@ -642,7 +909,8 @@ impl<'a> View<'a> {
             let theirs = memory.pinned || memory.locked || version.run.is_none();
             let is_told = !hidden.contains(memory.id) && viewer.knows(version);
             if version.kind == Kind::Summary && !theirs && is_told {
-                let level = levels.entry(version.level).or_default();
+                let class = self.classes.get(memory.id).map_or(&[][..], Vec::as_slice);
+                let level = levels.entry((version.level, class)).or_default();
                 level.push((version.start, memory.id));
             }
         }

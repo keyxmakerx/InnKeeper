@@ -1,6 +1,6 @@
 //! Writes the request that asks an AI what to remember.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -224,6 +224,9 @@ pub struct Pending {
     /// Id for the run the answer becomes.
     pub(super) run: String,
     pub(super) messages: Vec<MessageRef>,
+    /// Those that belong to another group, by place. See [`super::Run::passed`].
+    #[serde(default)]
+    pub(super) passed: Vec<usize>,
     /// Who witnessed each message. `None` if it was not sent.
     pub(super) present: Vec<Option<Vec<String>>>,
     /// Who wrote each message. `None` for narration.
@@ -254,6 +257,19 @@ pub(super) struct Condense {
     pub fingerprints: Vec<String>,
     /// When and where the first part begins and the last one ends.
     pub stamps: Vec<Stamp>,
+}
+
+impl Pending {
+    /// Somebody was not there for these messages after all.
+    pub(super) fn unheard(&mut self, who: &str, messages: &HashSet<&str>) {
+        for (message, present) in self.messages.iter().zip(&mut self.present) {
+            if let Some(present) = present.as_mut()
+                && messages.contains(message.id.as_str())
+            {
+                present.retain(|id| id != who);
+            }
+        }
+    }
 }
 
 /// Changes when the text of a wording, or who knows it, changes.
@@ -347,6 +363,9 @@ impl View<'_> {
     /// Asks what to remember from `messages`, which must be the ones from
     /// [`View::due`]. `tries` is how many answers were unusable so far.
     ///
+    /// It goes past messages that nobody heard who was at the others, as while a group
+    /// is at several places. So a request never holds two of these places.
+    ///
     /// `None` if the messages are not on this branch or the tries are used up.
     pub fn ask(
         &self,
@@ -365,7 +384,9 @@ impl View<'_> {
         let count = limits.count;
         let room = limits.tokens.saturating_sub(count(TASK));
         let for_messages = room * 7 / 10;
-        let most = (messages.len() >> tries).max(1);
+        let own = self.of_one_group(messages);
+        let most = (own.iter().filter(|own| **own).count() >> tries).max(1);
+        let mut read = 0;
         let mut story = String::new();
         let mut used = 0;
         let mut taken = 0;
@@ -374,7 +395,16 @@ impl View<'_> {
         let mut witnessed = Vec::new();
         let mut stamps = Vec::new();
         let mut said = Vec::new();
-        for (at, message) in messages.iter().take(most).enumerate() {
+        for (at, message) in messages.iter().enumerate() {
+            if read == most {
+                break;
+            }
+            if !own[at] {
+                witnessed.push(None);
+                stamps.push(None);
+                said.push(BTreeSet::new());
+                continue;
+            }
             let stamp = message.stamp.as_ref().and_then(clean);
             let speaker = message.speaker.as_deref();
             let speaker = speaker.and_then(|id| pieces.iter().find(|piece| piece.id == id));
@@ -426,10 +456,14 @@ impl View<'_> {
                 let _ = writeln!(story, "{lines}{text}");
             }
             taken = at + 1;
+            read += 1;
             witnessed.push(is_sent.then(|| message.witnesses().collect::<Vec<_>>()));
             stamps.push(stamp);
             said.push(words);
         }
+        witnessed.truncate(taken);
+        stamps.truncate(taken);
+        said.truncate(taken);
         let mut present: Vec<String> = Vec::new();
         for id in witnessed.iter().flatten().flatten() {
             if !present.contains(id) {
@@ -515,10 +549,12 @@ impl View<'_> {
         let pending = Pending {
             run,
             messages: refs[..taken].to_vec(),
+            passed: (0..taken).filter(|at| !own[*at]).collect(),
             present: witnessed,
             speakers: messages[..taken]
                 .iter()
-                .map(|m| m.speaker.clone())
+                .zip(&own)
+                .map(|(m, own)| m.speaker.clone().filter(|_| *own))
                 .collect(),
             stamps,
             said,
@@ -598,6 +634,7 @@ impl View<'_> {
         let pending = Pending {
             run,
             messages: Vec::new(),
+            passed: Vec::new(),
             present: Vec::new(),
             speakers: Vec::new(),
             stamps: Vec::new(),

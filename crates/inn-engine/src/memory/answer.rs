@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
-use super::book::{Book, Change, Kind, Knowers, Run, Touched, Wording};
+use super::book::{Book, Change, Kind, Knowers, MessageRef, Run, Touched, Wording};
 use super::json;
 use super::recall::terms;
 use super::request::{Condense, Pending, PieceRef, ends, fingerprint, told_apart};
@@ -108,6 +108,7 @@ impl Book {
         let pieces = &told_apart(pieces);
         let mut run = Run {
             messages: pending.messages.clone(),
+            passed: pending.passed.clone(),
             ..Run::empty(pending.run.clone())
         };
         let mut outcome = Outcome {
@@ -148,6 +149,7 @@ impl Book {
             // Messages at the end that it does not mention stay unread.
             let pending = &pending.up_to(pending.read_to(&answer)?);
             run.messages.clone_from(&pending.messages);
+            run.passed.clone_from(&pending.passed);
             let known = self.known(pending);
             let common = pending.common_ground(&known, pieces);
             for scene in answer.scenes.iter().take(MOST_ITEMS) {
@@ -225,7 +227,9 @@ impl Book {
     /// First are the ids of these memories. One that another of them follows
     /// already has no say any more.
     fn wishes(&self, pending: &Pending, change: &Change) -> (Vec<String>, Vec<String>) {
-        let ids: HashSet<&str> = pending.messages.iter().map(|m| m.id.as_str()).collect();
+        let own = pending.messages.iter().enumerate();
+        let own = own.filter(|(at, _)| !pending.passed.contains(at));
+        let ids: HashSet<&str> = own.map(|(_, m)| m.id.as_str()).collect();
         let sources = change
             .sources
             .iter()
@@ -236,7 +240,9 @@ impl Book {
         let mut titled = Vec::new();
         let mut near = Vec::new();
         for run in self.runs.iter().filter(|run| !run.outcome) {
-            let is_same_round = run.messages.iter().any(|m| ids.contains(m.id.as_str()));
+            let has = |m: &MessageRef| ids.contains(m.id.as_str());
+            // Most runs fall out with the first look.
+            let is_same_round = run.messages.iter().any(has) && run.own().any(has);
             for old in &run.changes {
                 if old.memory == change.memory {
                     titled.push(old);
@@ -273,6 +279,7 @@ impl Book {
         }
         self.runs.push(Run {
             messages: pending.messages.clone(),
+            passed: pending.passed.clone(),
             skipped: true,
             ..Run::empty(pending.run.clone())
         });
@@ -388,6 +395,7 @@ impl Pending {
     fn up_to(&self, end: usize) -> Self {
         let mut short = self.clone();
         short.messages.truncate(end);
+        short.passed.retain(|at| *at < end);
         short.present.truncate(end);
         short.speakers.truncate(end);
         short.stamps.truncate(end);
@@ -423,7 +431,8 @@ impl Pending {
             .filter(|at| **at < end && !covered.contains(*at));
         let many = left_out.count() > (sent.len() / 5).max(2);
         // So little at a time would take far too many requests.
-        let is_short = end * 2 < len;
+        let own = |end: usize| end - self.passed.iter().filter(|at| **at < end).count();
+        let is_short = own(end) * 2 < own(len);
         if (many || is_short) && !self.last_try {
             return Err(AnswerError::LeavesOut);
         }

@@ -78,10 +78,22 @@ impl LedgerKeeper {
         write(&self.0.wear(read(whose)?, &outfit).map_err(failed)?)
     }
 
-    pub fn tell(&self, reader: &str, stage: &str, people: &str, tokens: usize) -> Answer {
+    pub fn tell(
+        &self,
+        reader: &str,
+        stage: &str,
+        people: &str,
+        left_out: &str,
+        tokens: usize,
+    ) -> Answer {
+        let left_out: Vec<Uuid> = read(left_out)?;
         let stage: Vec<Uuid> = read(stage)?;
         let people: Vec<LedgerPerson> = read(people)?;
-        write(&self.0.tell(read(reader)?, &stage, &people, room(tokens)))
+        write(
+            &self
+                .0
+                .tell(read(reader)?, &stage, &people, &left_out, room(tokens)),
+        )
     }
 }
 

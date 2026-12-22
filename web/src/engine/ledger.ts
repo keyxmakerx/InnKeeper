@@ -141,11 +141,18 @@ export class RoleplayLedger {
 
   /**
    * The lines for a prompt, one for each person, just before the newest message.
-   * A tenth of the prompt is enough for `tokens`.
+   * A tenth of the prompt is enough for `tokens`. `leftOut` is what the function of
+   * that name gives: nothing that was noted in those messages is told.
    */
-  tell(reader: LedgerReader, stage: string[], people: LedgerPerson[], tokens: number): string[] {
+  tell(
+    reader: LedgerReader,
+    stage: string[],
+    people: LedgerPerson[],
+    leftOut: string[],
+    tokens: number,
+  ): string[] {
     return answer(() =>
-      this.#core.tell(json(reader), json(stage), json(people), tokens),
+      this.#core.tell(json(reader), json(stage), json(people), json(leftOut), tokens),
     );
   }
 

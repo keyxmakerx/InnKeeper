@@ -15,6 +15,9 @@ export interface Moment {
   /** The whole branch, oldest first, hidden messages included. The engine
    * decides what each AI may read. */
   branch: SavedMessage[];
+  /** The branch as it is stored, for memory and the Ledger. It differs from `branch`
+   * while the group is at several places: that has only what one of them heard. */
+  whole: SavedMessage[];
   /** The cast and the personas, by id. */
   pieces: ReadonlyMap<string, Piece>;
   books: readonly StoryBook[];
@@ -54,6 +57,12 @@ export const storyOf = ({ roleplay, branch, pieces, books, met }: Moment, seed: 
   ...(met && { met: [...met] }),
   turn_seed: seed,
 });
+
+/** Everybody who is there. */
+export const thereIn = ({ cast, playing }: SavedRoleplay): string[] => [
+  ...cast.filter(({ place, piece }) => place === "stage" && piece !== playing).map(({ piece }) => piece),
+  playing,
+];
 
 /** Whom the user plays here has been deleted. */
 export class NoPersona extends Error {}

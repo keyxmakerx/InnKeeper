@@ -12,7 +12,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::answer::Noted;
-use super::{Ledger, LedgerMessage};
+use super::{Ledger, LedgerMessage, goes_on_from};
 use crate::memory::text::{one_line, words};
 use crate::private_debug;
 
@@ -330,6 +330,11 @@ impl Ledger {
             return notes;
         }
         for (at, message) in self.messages.iter().enumerate() {
+            for change in self.taken_at(at) {
+                notes.retain(|note| {
+                    change.line != LedgerLine::Heading || note.whose != change.whose
+                });
+            }
             let headings = message.changes();
             let headings = headings.filter(|change| change.line == LedgerLine::Heading);
             for change in headings.filter(|one| !self.is_removed(one.whose, &Key::Heading)) {
@@ -348,6 +353,11 @@ impl Ledger {
             }
         }
         notes
+    }
+
+    fn taken_at(&self, at: usize) -> impl Iterator<Item = &LedgerChange> {
+        let taken = self.taken.iter().filter(move |(place, _)| *place == at);
+        taken.map(|(_, change)| change)
     }
 
     /// What each reader knows of `whose` before the message at `end`, without the
@@ -391,6 +401,12 @@ impl Ledger {
             }
         }
         for (at, message) in self.messages[..end].iter().enumerate() {
+            for change in self.taken_at(at).filter(|change| change.whose == whose) {
+                secrets.next(change);
+                let key = Key::from(&change.line);
+                truth.end(&key);
+                views.iter_mut().for_each(|view| view.end(&key));
+            }
             let meets = |reader: &LedgerReader| {
                 let there = matches!(reader, LedgerReader::Character(id) if message.was_there(*id));
                 there && were_there(message)
@@ -459,16 +475,15 @@ impl Ledger {
         // From here on the reader has not lost sight of them.
         let together = story().rev().take_while(|(_, m)| sees(m)).last();
         let together = together.map_or(self.messages.len(), |(at, _)| at);
-        let place = last_seen.and_then(|last| {
-            let mut before = self.messages[..=last].iter().rev();
-            before.find_map(|message| {
-                let reads = match reader {
-                    LedgerReader::Narrator => true,
-                    LedgerReader::Character(id) => message.was_there(id),
-                };
-                let stamp = message.stamp.as_ref();
-                stamp.filter(|_| reads && message.is_story())
-            })
+        let before = |at: &usize| goes_on_from(&self.messages, *at);
+        let mut scene = std::iter::successors(last_seen, before);
+        let place = scene.find_map(|at| {
+            let message = &self.messages[at];
+            let reads = match reader {
+                LedgerReader::Narrator => true,
+                LedgerReader::Character(id) => message.was_there(id),
+            };
+            message.stamp.as_ref().filter(|_| reads)
         });
         let own = match reader {
             LedgerReader::Narrator => true,

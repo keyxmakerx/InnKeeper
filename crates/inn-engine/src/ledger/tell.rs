@@ -106,11 +106,25 @@ impl Ledger {
 
     /// What `reader` is told before a reply: a line about each person on stage,
     /// and one about anybody away who was just spoken of. Put them just before the
-    /// newest message.
+    /// newest message. Nothing is told that came only from a message in `left_out`:
+    /// [`crate::story::left_out`] gives these.
     ///
     /// `people` are all characters and personas of the roleplay. A tenth of the
     /// prompt is enough room. Those who matter most come first.
     pub fn tell(
+        &self,
+        reader: LedgerReader,
+        stage: &[Uuid],
+        people: &[LedgerPerson],
+        left_out: &[Uuid],
+        limits: Limits,
+    ) -> Vec<String> {
+        let of_group = self.of_group(left_out);
+        let ledger = of_group.as_ref().unwrap_or(self);
+        ledger.tell_all(reader, stage, people, limits)
+    }
+
+    fn tell_all(
         &self,
         reader: LedgerReader,
         stage: &[Uuid],

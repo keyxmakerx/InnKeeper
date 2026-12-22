@@ -11,6 +11,8 @@ use crate::memory::Limits;
 const ROBIN: Uuid = Uuid::from_u128(1);
 const MARA: Uuid = Uuid::from_u128(2);
 const TEO: Uuid = Uuid::from_u128(3);
+/// Not among `people`.
+const ILSE: Uuid = Uuid::from_u128(4);
 const ALL: [Uuid; 3] = [ROBIN, MARA, TEO];
 const NARRATOR: LedgerReader = LedgerReader::Narrator;
 
@@ -177,7 +179,7 @@ fn everyone_knows_what_they_saw() {
     let page = ledger.page(MARA, eyes(TEO));
     assert_eq!((page.last_seen, page.place), (Some(0), Some(bakery)));
     assert_eq!(
-        ledger.tell(eyes(TEO), &[ROBIN, TEO], &people(), PLENTY),
+        ledger.tell(eyes(TEO), &[ROBIN, TEO], &people(), &[], PLENTY),
         Vec::<String>::new()
     );
 
@@ -473,12 +475,12 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
     );
     let mara = "Mara Venn. Doing: reading, (Now: Day 9 / here); Clothing: boots, coat (torn); Wound: a cut";
     assert_eq!(
-        ledger.tell(eyes(ROBIN), &ALL, &people(), PLENTY),
+        ledger.tell(eyes(ROBIN), &ALL, &people(), &[], PLENTY),
         [format!("{mara}."), "Teodor. Doing: cooking.".to_owned()]
     );
-    let told = ledger.tell(eyes(TEO), &ALL, &people(), PLENTY);
+    let told = ledger.tell(eyes(TEO), &ALL, &people(), &[], PLENTY);
     assert!(told[0].starts_with("Teodor") && told[1].starts_with("Mara"));
-    let told = ledger.tell(NARRATOR, &ALL, &people(), PLENTY);
+    let told = ledger.tell(NARRATOR, &ALL, &people(), &[], PLENTY);
     assert_eq!(
         told[0],
         format!("{mara}; Feeling: calm (nobody else knows).")
@@ -489,7 +491,7 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
         tokens: 20,
         ..PLENTY
     };
-    let told = ledger.tell(NARRATOR, &ALL, &people(), little);
+    let told = ledger.tell(NARRATOR, &ALL, &people(), &[], little);
     assert!(told[0].starts_with("Mara Venn. Doing") && !told[0].contains("calm"));
 
     // Whoever left is told of only when somebody speaks of them.
@@ -497,7 +499,7 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
     ledger.set_chat(1, vec![later.clone()]);
     let stage = [ROBIN, MARA];
     let has_teo = |ledger: &Ledger| {
-        let told = ledger.tell(eyes(MARA), &stage, &people(), PLENTY);
+        let told = ledger.tell(eyes(MARA), &stage, &people(), &[], PLENTY);
         told.into_iter().find(|line| line.starts_with("Teodor"))
     };
     assert_eq!(has_teo(&ledger), None);
@@ -512,7 +514,11 @@ fn a_prompt_gets_a_line_for_each_person_on_stage() {
         runs: LedgerRuns::Off,
         ..LedgerSettings::default()
     });
-    assert!(ledger.tell(NARRATOR, &ALL, &people(), PLENTY).is_empty());
+    assert!(
+        ledger
+            .tell(NARRATOR, &ALL, &people(), &[], PLENTY)
+            .is_empty()
+    );
     assert_eq!(ledger.due(0, 1), None);
 }
 
@@ -677,7 +683,7 @@ fn the_user_can_make_an_open_line_secret() {
         .write(MARA, &ring, Some("a stolen ring".into()), Some(true))
         .unwrap();
     assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
-    let told = |reader| ledger.tell(reader, &ALL, &people(), PLENTY);
+    let told = |reader| ledger.tell(reader, &ALL, &people(), &[], PLENTY);
     assert!(told(eyes(TEO)).is_empty());
     let secret = ["Mara Venn. Carries: a stolen ring (nobody else knows)."];
     assert_eq!(told(NARRATOR), secret);
@@ -826,7 +832,7 @@ fn the_narrator_is_told_who_knows() {
     round(&mut ledger, &[ROBIN, MARA], 1, bite);
     let alone = vec![wears(1, "Mara Venn", "ring", json!("worn"))];
     round(&mut ledger, &[MARA], 1, alone);
-    let told = |stage: &[Uuid]| ledger.tell(NARRATOR, stage, &people(), PLENTY);
+    let told = |stage: &[Uuid]| ledger.tell(NARRATOR, stage, &people(), &[], PLENTY);
     assert_eq!(
         told(&ALL),
         [
@@ -951,7 +957,7 @@ fn the_ai_says_how_much_and_the_sum_is_done_here() {
     assert!(page.lines[0].number == Some(LedgerNumber { now: 30, most: 50 }));
     let stored = serde_json::to_value(&noted[0].notes.changes[0].now).unwrap();
     assert_eq!(stored, json!({"by": -10}));
-    let told = ledger.tell(eyes(ROBIN), &both, &people(), PLENTY);
+    let told = ledger.tell(eyes(ROBIN), &both, &people(), &[], PLENTY);
     assert_eq!(told, ["Mara Venn. Health: 30 of 50."]);
 
     // A message that is taken out takes its blow back, and the others still count.
@@ -1415,7 +1421,7 @@ fn a_player_with_the_name_of_another_is_told_apart() {
         found.unwrap().whose
     };
     assert_eq!([whose("singing"), whose("listening")], [ROBIN, MARA]);
-    let told = ledger.tell(LedgerReader::Narrator, &ALL, &people, PLENTY);
+    let told = ledger.tell(LedgerReader::Narrator, &ALL, &people, &[], PLENTY);
     assert!(
         told.iter()
             .any(|line| line.contains("Other mara venn") && line.contains("singing"))
@@ -1438,4 +1444,89 @@ fn a_goal_is_understood_under_the_names_that_small_models_use() {
             "{line}"
         );
     }
+}
+
+/// Mara and Robin at the harbour, Teodor and Ilse at the inn, in turns after two
+/// messages that all of them heard.
+fn split() -> Ledger {
+    let mut ledger = Ledger::default();
+    let all = [ROBIN, MARA, TEO, ILSE];
+    let changes = vec![
+        wears(1, "Mara Venn", "coat", json!("worn")),
+        said(1, "Mara Venn", "Carries", json!("a letter")),
+    ];
+    round(&mut ledger, &all, 2, changes);
+    let places = [[ROBIN, MARA], [TEO, ILSE]];
+    let messages = (2..8).map(|n| message(n, &places[n as usize % 2]));
+    ledger.set_chat(2, messages.collect());
+    ledger
+}
+
+#[test]
+fn each_place_is_read_by_itself_and_in_one_go() {
+    let mut ledger = split();
+    let mut read = Vec::new();
+    let mut from = 0;
+    while let Some(due) = ledger.due(from, 1) {
+        let request = ledger.ask(due, &people(), PLENTY).unwrap();
+        let sent = |n: &usize| request.user.contains(&format!("Message {n}."));
+        read.push((0..8).filter(sent).collect::<Vec<_>>());
+        assert_eq!(request.covers.to, read.last().unwrap().last().unwrap() + 1);
+        let there = ["Mara Venn", "Teodor"].map(|name| request.user.contains(name));
+        assert_eq!(there, [read.len() == 1, read.len() == 2]);
+        let noted = ledger.answer(r#"{"changes": []}"#).unwrap();
+        assert_eq!(noted.len(), 3);
+        from = 0;
+    }
+    assert_eq!(read, [[2, 4, 6], [3, 5, 7]]);
+
+    // Once they have met, nothing goes past that.
+    let mut ledger = split();
+    let mut messages = ledger.messages[6..].to_vec();
+    messages.insert(1, message(20, &[ROBIN, MARA, TEO]));
+    ledger.set_chat(6, messages);
+    assert_eq!(ledger.due(0, 1), Some(LedgerDue { from: 2, to: 7 }));
+}
+
+#[test]
+fn a_prompt_for_one_place_says_nothing_of_what_was_noted_at_the_other() {
+    let mut ledger = split();
+    let harbour: Vec<Uuid> = [2, 4, 6].map(|at: usize| ledger.messages[at].id).into();
+    let inn: Vec<Uuid> = [3, 5, 7].map(|at: usize| ledger.messages[at].id).into();
+    let due = ledger.due(0, 1).unwrap();
+    ledger.ask(due, &people(), PLENTY).unwrap();
+    let changes = json!({"changes": [
+        wears(1, "Mara Venn", "coat", json!(null)),
+        wears(2, "Mara Venn", "oilskin", json!("wet")),
+        said(3, "Mara Venn", "Heading to", json!("the chandlery")),
+    ]});
+    ledger.answer(&changes.to_string()).unwrap();
+    // Somebody at the inn speaks of her.
+    ledger.messages[7].text = "Where is Mara Venn?".to_owned();
+    let tell = |ledger: &Ledger, reader, stage: &[Uuid], left_out: &[Uuid]| {
+        let told = ledger.tell(reader, stage, &people(), left_out, PLENTY);
+        told.join("\n")
+    };
+    let at_inn = tell(&ledger, NARRATOR, &[TEO, ILSE], &harbour);
+    assert!(at_inn.contains("coat") && at_inn.contains("a letter"));
+    for secret in ["oilskin", "chandlery"] {
+        assert!(!at_inn.contains(secret), "{at_inn}");
+        let at_harbour = tell(&ledger, NARRATOR, &[ROBIN, MARA], &inn);
+        assert!(at_harbour.contains(secret), "{at_harbour}");
+        // They have met.
+        assert!(tell(&ledger, NARRATOR, &ALL, &[]).contains(secret));
+    }
+
+    // What the user takes back is taken back everywhere.
+    let carries = other("Carries");
+    let old = tell(&ledger, eyes(TEO), &[TEO, ILSE], &harbour);
+    assert!(old.contains("a letter"));
+    let value = Some("a forged letter".into());
+    ledger.write(MARA, &carries, value, Some(true)).unwrap();
+    for reader in [NARRATOR, eyes(TEO)] {
+        let told = tell(&ledger, reader, &[TEO, ILSE], &harbour);
+        assert!(!told.contains("letter") && told.contains("coat"), "{told}");
+    }
+    let told = tell(&ledger, NARRATOR, &[ROBIN, MARA], &inn);
+    assert!(told.contains("a forged letter"));
 }

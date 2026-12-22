@@ -34,7 +34,7 @@ export class PretendKeeping implements Keeping {
 
   private current() {
     void this.version;
-    this.core.setChat(0, this.story.branch.map(forMemory));
+    this.core.setChat(0, this.story.branch.map(forMemory), []);
     return this.core;
   }
   shown = () => this.current().shown();

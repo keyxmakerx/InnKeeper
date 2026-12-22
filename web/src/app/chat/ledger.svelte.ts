@@ -1,4 +1,4 @@
-import { roomForModel } from "../../engine";
+import { leftOut, roomForModel } from "../../engine";
 import { forLedger, RoleplayLedger } from "../../engine/ledger";
 import type { LedgerPerson } from "../../engine/types/LedgerPerson";
 import type { LedgerReader } from "../../engine/types/LedgerReader";
@@ -17,6 +17,7 @@ import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown, Outfit } fr
 import { AiError, type stream } from "../ai";
 import type { Choice } from "../ai/mine.svelte";
 import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
+import { type Moment, thereIn } from "./scene";
 import type { Story } from "./story.svelte";
 
 /** The most of a model's context that one request about the Ledger fills. */
@@ -172,15 +173,18 @@ export class StoryLedger {
   }
 
   private get here(): string[] {
-    const { saved, stage } = this.options.story;
-    return saved ? [...stage, saved.playing] : [];
+    const { saved } = this.options.story;
+    return saved ? thereIn(saved) : [];
   }
 
-  /** The lines for a prompt that ends with `branch`, with only what this voice
-   * knows. The screen can show more, such as a try that is being replaced. */
-  tell(voice: Audience, tokens: number, branch = this.options.story.branch): string[] {
+  /** The lines for a prompt, with only what this voice knows and its own group was
+   * there for. The screen can show more, such as a try that is being replaced. */
+  tell(voice: Audience, tokens: number, moment: Pick<Moment, "roleplay" | "whole">): string[] {
+    const { roleplay, whole } = moment;
     const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
-    return this.current(branch)?.tell(reader, this.here, this.people(), tokens) ?? [];
+    const core = this.current(whole);
+    const gone = leftOut(roleplay, whole, voice);
+    return core?.tell(reader, thereIn(roleplay), this.people(), gone, tokens) ?? [];
   }
 
   // Reading the story

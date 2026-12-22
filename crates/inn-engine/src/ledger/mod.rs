@@ -26,6 +26,7 @@
 //! all of them know, so the answer cannot pass on anything else.
 
 mod answer;
+mod group;
 mod open;
 mod page;
 mod request;
@@ -34,7 +35,9 @@ mod tell;
 #[cfg(test)]
 mod tests;
 
-use inn_protocol::{Importance, LedgerNotes, LedgerSettings, SavedMessage, Speaker, Stamp};
+use inn_protocol::{
+    Importance, LedgerChange, LedgerNotes, LedgerSettings, SavedMessage, Speaker, Stamp,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -176,6 +179,15 @@ impl LedgerMessage {
             }
     }
 
+    /// Whether somebody was there for both.
+    fn meets(&self, other: &Self) -> bool {
+        let Present::Known(ids) = &self.present else {
+            return true;
+        };
+        let mut there = ids.iter().copied().chain(self.speaker);
+        there.any(|id| other.was_there(id))
+    }
+
     /// Everyone who was there, in a fixed order. None if that is not known.
     fn witnesses(&self) -> Option<Vec<Uuid>> {
         let Present::Known(ids) = &self.present else {
@@ -195,8 +207,22 @@ pub struct Ledger {
     messages: Vec<LedgerMessage>,
     /// For who is on the way, in a prompt. None if the story has no map.
     map: Option<LedgerMap>,
+    /// Lines that the user made secret in messages that this group does not have, by
+    /// position. Only in what [`Ledger::of_group`] gives.
+    taken: Vec<(usize, LedgerChange)>,
     /// The request that is out. It never leaves here.
     waiting: Option<Pending>,
+}
+
+/// The position of the message whose time and place still held when the one at `at` was
+/// written: the newest before it at which one of the same people was. While the story
+/// is at several places, the one just before it can be from another.
+pub(crate) fn goes_on_from(messages: &[LedgerMessage], at: usize) -> Option<usize> {
+    let before = messages[..at].iter().enumerate();
+    let mut before = before.rev().filter(|(_, one)| one.is_story()).peekable();
+    let newest = before.peek().map(|(at, _)| *at);
+    let same = before.find(|(_, one)| one.meets(&messages[at]));
+    same.map(|(at, _)| at).or(newest)
 }
 
 impl Ledger {

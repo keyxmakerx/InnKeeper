@@ -27,9 +27,9 @@ const chat: MemoryMessage[] = Array.from({ length: 10 }, (_, n) => ({
 
 test("a round goes from the messages to a stored record and back", () => {
   const memory = new RoleplayMemory();
-  memory.setChat(0, chat.slice(0, 9));
+  memory.setChat(0, chat.slice(0, 9), []);
   expect(memory.due(settings, 0)).toBeNull();
-  memory.setChat(9, chat.slice(9));
+  memory.setChat(9, chat.slice(9), []);
   const due = memory.due(settings, 0)!;
   expect(due).toEqual([0, 10]);
 
@@ -49,21 +49,21 @@ test("a round goes from the messages to a stored record and back", () => {
   expect(memory.answer(run, reply, pieces)).toMatchObject({ run, added: 2, claimed: 1 });
 
   const again = new RoleplayMemory();
-  again.setChat(0, chat);
+  again.setChat(0, chat, []);
   expect(again.put(["{}", memory.record(run)!])).toEqual([0]);
   expect(again.shown()).toEqual(memory.shown());
   const key = again.shown().find((shown) => shown.versions[0]!.kind === "item")!;
   expect(key.versions[0]).toMatchObject({ run, messages: ["a1"], claimed: ["ilse"] });
 
   const reader = { character: "mara" };
-  const wanted = { reader, pieces, stage: ["mara"], history_from: 10 };
+  const wanted = { reader, pieces, stage: ["mara"], history_from: 10, left_out: [] };
   const [story] = again.choose(wanted, 1000);
   expect(story!.text).toBe("Story part 1 of 1 (Day 1, The mill): Mara waited.");
 
-  again.setChat(10, [{ id: "b", speaker: "mara", text: "Which key?", present: ["mara"] }]);
+  again.setChat(10, [{ id: "b", speaker: "mara", text: "Which key?", present: ["mara"] }], []);
   const passage = { at: 1, id: "a1", revision: 0, text: "The blue key is lost." };
-  expect(again.recall(reader, 10, 500)).toEqual([passage]);
-  expect(again.recall({ character: "ilse" }, 10, 500)).toEqual([]);
+  expect(again.recall(wanted, 500)).toEqual([passage]);
+  expect(again.recall({ ...wanted, reader: { character: "ilse" } }, 500)).toEqual([]);
 
   const written = again.act({
     type: "write",
@@ -80,7 +80,7 @@ test("a round goes from the messages to a stored record and back", () => {
 
 test("messages that no model reads are skipped and can be read later", () => {
   const memory = new RoleplayMemory();
-  memory.setChat(0, chat);
+  memory.setChat(0, chat, []);
   const run = crypto.randomUUID();
   for (const tries of [0, 1, 2]) {
     expect(memory.skip(run).saved).toEqual([]);
@@ -97,6 +97,6 @@ test("messages that no model reads are skipped and can be read later", () => {
 
 test("failures arrive as codes", () => {
   const memory = new RoleplayMemory();
-  expect(() => memory.setChat(5, [])).toThrow(EngineError);
+  expect(() => memory.setChat(5, [], [])).toThrow(EngineError);
   expect(() => memory.answer("nobody asked", "{}", [])).toThrow("already_read");
 });

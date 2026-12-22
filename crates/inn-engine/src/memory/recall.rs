@@ -90,8 +90,10 @@ impl Message {
 }
 
 /// The newest messages this reader may be given, for [`super::Moment`].
-pub(super) fn newest(chat: &[Message], viewer: Viewer) -> String {
-    let read = chat.iter().rev().filter_map(|m| m.read_by(viewer));
+pub(super) fn newest(chat: &[Message], viewer: Viewer, left_out: &[&str]) -> String {
+    let chat = chat.iter().rev();
+    let chat = chat.filter(|message| !left_out.contains(&message.at.id.as_str()));
+    let read = chat.filter_map(|message| message.read_by(viewer));
     let mut newest: Vec<String> = read.take(NEWEST).collect();
     newest.reverse();
     newest.join("\n")
@@ -114,7 +116,10 @@ impl View<'_> {
         limits: Limits,
     ) -> Vec<Passage> {
         let common = common_words();
-        let read = |message: &Message| message.read_by(viewer);
+        let read = |message: &Message| {
+            let is_told = !self.left_out.contains(message.at.id.as_str());
+            message.read_by(viewer).filter(|_| is_told)
+        };
 
         let newest = chat.iter().skip(history_from).rev();
         let newest: Vec<(bool, String)> = newest

@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import { initSync } from "../../wasm/inn_wasm";
+import { asGroup, splitGroup } from "../../engine";
+import type { Roleplay } from "../../engine/types/Roleplay";
 import { AiError } from "../ai";
 import { playInn } from "../chat/testing";
 import { StoryMemory } from "./memory.svelte";
@@ -94,6 +96,36 @@ test("whoever was not there is never told what was remembered", async () => {
     await evening.memory.act({ type: "tell", memory: ring!.id, run: run!, who, knows: true }),
   ).toBe(true);
   expect(await evening.told(evening.who.Osric)).toContain(RING);
+});
+
+test("while the group is at two places, neither is told what the other did", async () => {
+  const evening = await secret();
+  const { story, playing } = evening;
+  const lena = crypto.randomUUID();
+  const inn = crypto.randomUUID();
+  // Lena is with Osric at the inn, and Sam and Marta go on without them.
+  const osric = evening.who.Osric.character;
+  const all: SavedRoleplay = {
+    ...story.saved!,
+    personas: [...story.saved!.personas, { id: lena, kind: "player" }],
+    cast: [
+      ...story.saved!.cast,
+      { ...story.saved!.cast.find(({ piece }) => piece === osric)!, piece: lena },
+    ],
+  };
+  const apart = splitGroup(all, [lena, osric], inn);
+  expect(apart.elsewhere).toHaveLength(1);
+  const whole = [...story.branch];
+  const told = (group: string | null) => {
+    const { roleplay, branch } = asGroup(apart, whole, group)!;
+    const moment = { ...story.moment(whole.at(-1)!.id)!, roleplay, branch, whole };
+    const scene = {} as Roleplay;
+    const window = { first_line: whole.length - 1, memories: 2000, passages: 2000, ledger: 500 };
+    playing.memory.fill(scene, "narrator", window, moment);
+    return JSON.stringify([scene.memories, scene.passages]);
+  };
+  expect(told(null)).toContain(RING);
+  expect(told(inn)).not.toMatch(/ring|third stair/);
 });
 
 test("what came from a hidden or deleted message is not told any more", async () => {

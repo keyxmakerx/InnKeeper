@@ -24,6 +24,11 @@ pub fn whereabouts(question: &str, sent: &str) -> Answer {
     write(&read::<MapQuestion>(question)?.whereabouts(&sent))
 }
 
+#[wasm_bindgen(js_name = isSamePlace)]
+pub fn is_same_place(question: &str, other: &str) -> Result<bool, String> {
+    Ok(read::<MapQuestion>(question)?.is_same_place(read(other)?))
+}
+
 /// `known` are the [`KnownPlace`]s and the ways between them, as a pair.
 #[wasm_bindgen(js_name = drawMaps)]
 pub fn draw_maps(story: &str, seed: u32, maps: &str, known: &str, changing: bool) -> Answer {

@@ -762,7 +762,7 @@ fn told(question: &MapQuestion, reader: LedgerReader) -> String {
         count: &|text| text.len() / 4,
     };
     ledger
-        .tell(reader, &[TOM, ILSE], &people, limits)
+        .tell(reader, &[TOM, ILSE], &people, &[], limits)
         .join("\n")
 }
 
@@ -1064,4 +1064,85 @@ fn a_place_that_the_user_put_on_the_map_is_there_and_tells_nothing() {
         .collect();
     question.maps[0].thought_of.clear();
     assert!(!question.places().contains(&own));
+}
+
+/// Tom and Mara are at the harbour, Ilse and the duke at the inn.
+fn apart(harbour: &str, inn: &str) -> MapQuestion {
+    let mut question = question();
+    question.say("Market", &[TOM, MARA, ILSE, DUKE], "They part.");
+    question.say(harbour, &[TOM, MARA], "Waves.");
+    question.say(inn, &[ILSE, DUKE], "A fire.");
+    question
+}
+
+#[test]
+fn a_message_without_a_stamp_is_where_its_own_group_is() {
+    let mut question = apart("Harbour", "The Inn");
+    question.say("", &[TOM, MARA], "A gull.");
+    question.say("", &[ILSE, DUKE], "Soup.");
+    question.say("", &[TOM, MARA], "Another gull.");
+    let place = |who| question.person(who).unwrap().seen.unwrap().place;
+    assert_eq!(
+        (place(TOM), place(ILSE)),
+        (Some(on(HARBOUR)), Some(on(MARKET)))
+    );
+    let view = question.view();
+    let inn = view.places.iter().find(|place| place.id == on(INN));
+    assert_eq!(inn.unwrap().known, MapKnown::Open);
+    question.persona = ILSE;
+    let place = |who| question.person(who).unwrap().seen.unwrap().place;
+    assert_eq!((place(TOM), place(ILSE)), (Some(on(MARKET)), Some(on(INN))));
+    // The Ledger says the same, for whoever knows everything too.
+    let page = question.open_ledger().page(MARA, LedgerReader::Narrator);
+    assert_eq!(page.place.unwrap().place.expose(), "Harbour");
+}
+
+#[test]
+fn time_that_differs_between_two_places_is_no_jump() {
+    let messages = |times: [&str; 2]| {
+        let mut question = apart("Harbour", "The Inn");
+        for n in 0..6 {
+            let there = [[TOM, MARA], [ILSE, DUKE]][n % 2];
+            let stamp = &mut question.say("Harbour", &there, "Rain.").stamp;
+            stamp.as_mut().unwrap().stamp.time = times[n % 2].to_owned().into();
+        }
+        let ledger = question.open_ledger();
+        let clock = Clock::new(ledger.messages());
+        clock.between(4, 8)
+    };
+    assert_eq!(messages(["Evening", "Evening"]), 4);
+    assert_eq!(messages(["Evening", "Midnight"]), 4);
+}
+
+#[test]
+fn two_groups_are_at_one_place_when_the_map_finds_the_same() {
+    let same = |one: &str, other: &str| {
+        let question = apart(one, other);
+        let there = question.is_same_place(ILSE);
+        let turned = MapQuestion {
+            persona: ILSE,
+            ..question
+        };
+        assert_eq!(turned.is_same_place(TOM), there, "{one} and {other}");
+        there
+    };
+    assert!(same("Harbour", "At the old harbour"));
+    assert!(same("Harbour", "The pier"));
+    // A hidden place is found under both of its names as well.
+    assert!(same("The Grey Den", "The old mill"));
+    // The map knows neither.
+    assert!(same("The Boathouse", "boathouse"));
+    assert!(!same("The Boathouse", "The Smithy"));
+    assert!(!same("Harbour", "The Inn"));
+    // Two rooms of a house, whether they have a place of their own or not.
+    assert!(!same("The Inn, upstairs", "The Inn, cellar"));
+    assert!(same("The Inn, upstairs", "Inn, Upstairs"));
+    assert!(!same("Boathouse, loft", "Boathouse"));
+    assert!(same("Riverside: Market", "Market"));
+
+    let mut question = question();
+    question.say("", &[TOM], "One.");
+    question.say("", &[ILSE], "Two.");
+    assert!(!question.is_same_place(ILSE), "nobody knows where they are");
+    assert!(!question.is_same_place(id(99)));
 }

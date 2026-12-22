@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::ledger::{Ledger, LedgerMessage, LedgerPerson, LedgerReader};
+use crate::ledger::{Ledger, LedgerMessage, LedgerPerson, LedgerReader, goes_on_from};
 use crate::lore::calls;
 use crate::random::Random;
 use crate::text::find_word;
@@ -781,24 +781,52 @@ fn is_seen(message: &LedgerMessage, who: Uuid) -> bool {
         || matches!(&message.present, Present::Known(ids) if ids.contains(&who))
 }
 
+/// When and where a message was written. Empty is not known.
+#[derive(Clone, Copy, Default)]
+struct Scene<'a> {
+    time: &'a str,
+    place: &'a str,
+}
+
+/// For each message. A stamp that leaves time or place out says nothing about it, so
+/// what held for these people before goes on.
+fn scenes(messages: &[LedgerMessage]) -> Vec<Scene<'_>> {
+    let mut scenes: Vec<Scene> = Vec::with_capacity(messages.len());
+    for (at, message) in messages.iter().enumerate() {
+        let mut scene = Scene::default();
+        if message.is_story() {
+            let before = goes_on_from(messages, at);
+            scene = before.map_or(scene, |before| scenes[before]);
+            let stamp = message.stamp.as_ref();
+            if let Some(stamp) = stamp.filter(|stamp| stamp::is_valid(stamp)) {
+                for (now, new) in [
+                    (&mut scene.place, &stamp.place),
+                    (&mut scene.time, &stamp.time),
+                ] {
+                    if !new.expose().is_empty() {
+                        *now = new.expose();
+                    }
+                }
+            }
+        }
+        scenes.push(scene);
+    }
+    scenes
+}
+
 /// Counts the messages of the story. One in which the story's time changes counts
 /// for more.
 struct Clock(Vec<u32>);
 
 impl Clock {
     fn new(messages: &[LedgerMessage]) -> Self {
+        let scenes = scenes(messages);
         let mut count = 0;
-        let mut time = "";
-        let counts = messages.iter().map(|message| {
+        let counts = messages.iter().enumerate().map(|(at, message)| {
             if message.is_story() {
-                let stamp = message.stamp.as_ref();
-                let new = stamp.filter(|stamp| stamp::is_valid(stamp));
-                let new = new.map_or("", |stamp| stamp.time.expose());
-                let jumps = !new.is_empty() && !time.is_empty() && new != time;
+                let before = goes_on_from(messages, at).map_or("", |before| scenes[before].time);
+                let jumps = !before.is_empty() && scenes[at].time != before;
                 count += if jumps { JUMP } else { 1 };
-                if !new.is_empty() {
-                    time = new;
-                }
             }
             count
         });
@@ -845,30 +873,22 @@ impl<'a> Chart<'a> {
         // Where the reader was last. A way comes from going, not from hearing.
         let mut last: Option<usize> = None;
         let mut now = None;
-        let (mut place, mut time) = (String::new(), String::new());
+        let scenes = scenes(messages);
         for (at, message) in messages.iter().enumerate() {
             let Some(text) = message.story() else {
                 continue;
             };
-            let stamp = message.stamp.as_ref();
-            if let Some(stamp) = stamp.filter(|stamp| stamp::is_valid(stamp)) {
-                // A stamp that leaves one of the two out says nothing about it.
-                for (now, new) in [(&mut place, &stamp.place), (&mut time, &stamp.time)] {
-                    if !new.expose().is_empty() {
-                        now.clone_from(new.expose());
-                    }
-                }
-            }
             if !reads(message) {
                 continue;
             }
+            let Scene { time, place } = scenes[at];
             let moment = MapMoment {
                 message: message.id,
-                time: time.clone(),
+                time: time.to_owned(),
             };
             if own.is_some() {
                 places.hear(&text);
-                places.hear(&place);
+                places.hear(place);
                 let small = text.to_lowercase();
                 let named = names.iter().filter(|(_, names)| {
                     names.iter().any(|name| find_word(&small, name).is_some())
@@ -878,7 +898,7 @@ impl<'a> Chart<'a> {
             places.scene = last.map(|at| places.found[at].id.clone());
             // Whoever comes in sees where they are, also if the story went there
             // without them.
-            let here = places.at(&place, MapKnown::Visited);
+            let here = places.at(place, MapKnown::Visited);
             if let Some(here) = here {
                 places.found[here].stamped = true;
                 places.found[here].last_there = Some(moment.clone());
@@ -897,7 +917,7 @@ impl<'a> Chart<'a> {
                     person.id,
                     Seen {
                         place: here,
-                        stamp: place.clone(),
+                        stamp: place.to_owned(),
                         moment: moment.clone(),
                         at,
                         together,
@@ -1145,6 +1165,29 @@ impl MapQuestion {
         let mut ledger = Ledger::new(self.ledger.clone());
         ledger.set_chat(0, self.messages.iter().map(Into::into).collect());
         ledger
+    }
+
+    /// Whether the persona is at the same place as this other person, by the stamps of
+    /// the last messages that the two were there for. Then their groups become one:
+    /// [`crate::story::join`]. The map finds a place under each of its names, and
+    /// anywhere else the same words count. Two rooms are two places. No if it is not
+    /// known.
+    ///
+    /// It looks at the whole truth, so the answer is for the host's app and not for the
+    /// screen: that two groups are close can be a secret.
+    pub fn is_same_place(&self, other: Uuid) -> bool {
+        let ledger = self.open_ledger();
+        let chart = Chart::new(&ledger, &self.sources(), LedgerReader::Narrator);
+        let place = |who: Uuid| {
+            let seen = &chart.people.get(&who)?.seen;
+            let found = &chart.places.found[seen.place?];
+            // The room has a place of its own, or it is only in the words.
+            let room = seen.stamp.trim().strip_prefix(main_part(&seen.stamp));
+            let room = crate::memory::text::words(room.unwrap_or_default());
+            let own = find_word(&room, &bare(&found.name)).is_some();
+            Some((seen.place, if own { String::new() } else { room }))
+        };
+        place(self.persona).is_some_and(|here| place(other) == Some(here))
     }
 
     /// The map as this persona knows it, and with "Show everyone" also where the

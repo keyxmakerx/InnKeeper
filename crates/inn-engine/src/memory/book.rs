@@ -58,6 +58,17 @@ impl Knowers {
         }
     }
 
+    /// Whether that changed anything. The user means it when they say that everyone
+    /// knows something.
+    fn take(&mut self, who: &str) -> bool {
+        let Self::Only(ids) = self else {
+            return false;
+        };
+        let before = ids.len();
+        ids.retain(|id| id != who);
+        ids.len() < before
+    }
+
     fn add(&mut self, who: &str) {
         if !self.include(who)
             && let Self::Only(ids) = self
@@ -128,6 +139,10 @@ pub struct Run {
     /// older summaries.
     #[serde(default)]
     pub messages: Vec<MessageRef>,
+    /// Those of `messages`, by place, that it went past without reading them, because
+    /// they were heard in another group. Another run reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passed: Vec<usize>,
     pub changes: Vec<Change>,
     /// Changes to locked memories, waiting for the user.
     #[serde(default)]
@@ -182,10 +197,18 @@ pub struct Told {
 }
 
 impl Run {
+    /// The messages that it read.
+    pub(super) fn own(&self) -> impl Iterator<Item = &MessageRef> {
+        let messages = self.messages.iter().enumerate();
+        let own = messages.filter(|(at, _)| !self.passed.contains(at));
+        own.map(|(_, message)| message)
+    }
+
     pub(super) fn empty(id: String) -> Self {
         Self {
             id,
             messages: Vec::new(),
+            passed: Vec::new(),
             changes: Vec::new(),
             held: Vec::new(),
             level: 0,
@@ -727,6 +750,46 @@ impl Book {
     /// locked stays.
     pub fn read_again(&mut self, run: &str) -> Touched {
         self.change_run(run, |run| run.retired = true)
+    }
+
+    /// Takes somebody off everything that comes from these messages, as in
+    /// [`Book::view_of_group`] and for good. What the user has told them is taken back
+    /// too, because they did so while this person counted as having been there.
+    pub(super) fn unheard(&mut self, who: &str, messages: &HashSet<&str>) -> Touched {
+        let mut wordings: HashSet<(String, String)> = HashSet::new();
+        for run in &self.runs {
+            for change in run.changes.iter().chain(&run.held) {
+                if self.is_behind(change, run, messages) {
+                    wordings.insert((change.memory.clone(), run.id.clone()));
+                }
+            }
+        }
+        let mut touched = Touched::default();
+        for run in &mut self.runs {
+            let mut is_changed = false;
+            for change in run.changes.iter_mut().chain(&mut run.held) {
+                if wordings.contains(&(change.memory.clone(), run.id.clone())) {
+                    is_changed |= change.wording.known_by.take(who);
+                }
+            }
+            if is_changed {
+                touched.saved.push(run.id.clone());
+            }
+        }
+        for note in &mut self.notes {
+            let is_one = |run: &str| wordings.contains(&(note.memory.clone(), run.to_owned()));
+            let told = note.told.len();
+            note.told
+                .retain(|told| told.who != who || !is_one(&told.run));
+            let mut is_changed = note.told.len() < told;
+            for edit in note.edits.iter_mut().filter(|edit| is_one(&edit.run)) {
+                is_changed |= edit.wording.known_by.take(who);
+            }
+            if is_changed {
+                touched.saved.push(note.memory.clone());
+            }
+        }
+        touched
     }
 
     /// Applies a change that was held back from a locked memory.

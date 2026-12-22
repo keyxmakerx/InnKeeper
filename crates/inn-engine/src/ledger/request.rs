@@ -183,11 +183,22 @@ impl Ledger {
         for at in first + 1..self.messages.len() {
             if self.is_waiting(at) && self.messages[at].witnesses() == there {
                 to = at + 1;
-            } else if self.messages[at].story().is_some() {
+            } else if self.messages[at].story().is_some() && !self.is_elsewhere(at, &there) {
                 break;
             }
         }
         Some(LedgerDue { from: first, to })
+    }
+
+    /// Whether nobody of these was at this message. While a group is at several
+    /// places, such messages lie between their own. Nothing in them can change what is
+    /// noted of these people, so one request goes on after them, and each place gets
+    /// requests of its own.
+    fn is_elsewhere(&self, at: usize, there: &Option<Vec<Uuid>>) -> bool {
+        let others = self.messages[at].witnesses();
+        others.zip(there.as_ref()).is_some_and(|(others, there)| {
+            !others.is_empty() && !others.iter().any(|id| there.contains(id))
+        })
     }
 
     fn is_waiting(&self, at: usize) -> bool {
@@ -250,6 +261,9 @@ impl Ledger {
                 continue;
             };
             if message.witnesses().as_ref() != Some(&there) {
+                if self.is_elsewhere(at, &Some(there.clone())) {
+                    continue;
+                }
                 break;
             }
             let mut start = String::new();

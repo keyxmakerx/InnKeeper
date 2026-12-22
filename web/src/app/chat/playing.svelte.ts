@@ -897,7 +897,7 @@ export class Playing {
     const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };
     const turn = { speaker, aim, room };
     const window = promptWindow(scene, turn);
-    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment.branch);
+    if (scene.ledger) scene.ledger = this.ledger.tell(speaker, window.ledger, moment);
     this.memory.fill(scene, speaker, window, moment);
     return { scene, turn, params };
   }
