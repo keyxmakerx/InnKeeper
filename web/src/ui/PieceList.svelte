@@ -138,6 +138,7 @@
     min-width: 0;
     min-height: 66px;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
     content-visibility: auto;
     contain-intrinsic-size: auto 66px;
   }
@@ -160,7 +161,7 @@
     overflow: hidden;
     width: 44px;
     height: 44px;
-    border-radius: 4px;
+    border-radius: var(--r-tag);
     background: var(--soft);
     color: var(--voice);
   }
@@ -212,11 +213,11 @@
     grid-column: 1 / -1;
     margin: 10px 0 18px;
     scroll-margin-top: 10px;
-    border-top: 4px solid var(--voice);
-    border-radius: var(--r);
+    border-radius: var(--r-big);
     outline: 0;
-    background: var(--panel);
-    box-shadow: 0 2px 14px #0003;
+    background: linear-gradient(color-mix(in srgb, var(--voice) 17%, var(--panel)), var(--panel) 170px);
+    box-shadow: var(--low);
+    animation: come var(--calm) var(--ease);
   }
   @media (max-width: 640px) {
     .open {

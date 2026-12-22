@@ -43,6 +43,7 @@
 <style>
   li {
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   button {
     display: flex;
@@ -92,7 +93,7 @@
   .tag {
     flex: none;
     padding: 1px 7px;
-    border-radius: 3px;
+    border-radius: 99px;
     background: var(--mark);
     color: var(--onmark);
     font-size: 13px;

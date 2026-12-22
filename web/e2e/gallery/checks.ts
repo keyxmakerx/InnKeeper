@@ -15,9 +15,19 @@ export async function open(page: Page, path = "/"): Promise<string[]> {
   return problems;
 }
 
+/** Waits until nothing is fading or gliding. What goes on for ever, such as a lamp
+    that breathes, is not waited for, and what was cut short is over. */
+export const settled = (page: Page) =>
+  page.evaluate(async () => {
+    const busy = () =>
+      document
+        .getAnimations()
+        .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
+    while (busy().length) await Promise.allSettled(busy().map((a) => a.finished));
+  });
+
 export async function expectAccessible(page: Page) {
-  // Colours are only measured once nothing is fading in.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  await settled(page); // or a colour is measured halfway
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`)).toEqual([]);
 }

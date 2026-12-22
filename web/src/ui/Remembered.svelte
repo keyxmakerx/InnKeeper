@@ -150,6 +150,7 @@
   blockquote {
     padding-left: 14px;
     border-left: 3px solid var(--line);
+    border-image: linear-gradient(#0000, var(--line) 16% 84%, #0000) 1;
     color: var(--mut);
     font-style: italic;
   }
@@ -171,6 +172,7 @@
     gap: 14px;
     padding: 10px 0;
     border-bottom: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   li small {
     display: block;

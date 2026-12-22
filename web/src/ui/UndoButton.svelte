@@ -27,7 +27,9 @@
     gap: 5px;
     min-height: 28px;
     padding: 0 9px 0 7px;
-    border: 1.5px solid var(--edge);
+    background: var(--knob);
+    box-shadow: var(--low);
+    animation: come 0.3s var(--ease);
     border-radius: var(--r);
     color: var(--ink);
     font: 600 13px/1 var(--ui);
