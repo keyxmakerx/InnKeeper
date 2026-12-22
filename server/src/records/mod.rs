@@ -30,8 +30,8 @@ pub(crate) use store::latest;
 use store::{Store, Write};
 
 /// Largest sealed record and picture, before base64.
-const MAX_RECORD: usize = SEALED_OVERHEAD + (1 << 20);
-const MAX_PICTURE: usize = SEALED_OVERHEAD + (16 << 20);
+pub(crate) const MAX_RECORD: usize = SEALED_OVERHEAD + (1 << 20);
+pub(crate) const MAX_PICTURE: usize = SEALED_OVERHEAD + (16 << 20);
 /// Largest batch, as JSON.
 const MAX_BATCH_BODY: usize = 8 << 20;
 const MAX_BATCH_WRITES: usize = 200;
@@ -165,7 +165,7 @@ async fn keep_blobs(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn id(headers: &HeaderMap, name: &str) -> Result<Uuid, ApiError> {
+pub(crate) fn id(headers: &HeaderMap, name: &str) -> Result<Uuid, ApiError> {
     headers
         .get(name)
         .and_then(|value| value.to_str().ok()?.parse().ok())
@@ -176,7 +176,7 @@ fn id(headers: &HeaderMap, name: &str) -> Result<Uuid, ApiError> {
 /// length and first byte.
 /// This stops a browser bug from storing readable text. It is no proof of
 /// encryption, which the server cannot check.
-fn check_sealed(data: &[u8], max: usize) -> Result<(), ApiError> {
+pub(crate) fn check_sealed(data: &[u8], max: usize) -> Result<(), ApiError> {
     if data.len() > max {
         return Err(ApiError(ErrorCode::TooLarge));
     }

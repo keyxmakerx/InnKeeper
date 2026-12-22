@@ -230,6 +230,24 @@ pub async fn of(
     Ok(rows.into_iter().map(vault).collect())
 }
 
+/// The vault in use, if this session has shown it.
+pub async fn shown_in_use(
+    db: &mut SqliteConnection,
+    user: Uuid,
+    session: Uuid,
+) -> Result<Uuid, ApiError> {
+    sqlx::query_scalar(
+        "SELECT vaults.vault FROM vaults
+         JOIN shown_vaults AS s ON s.session_id = ? AND s.vault = vaults.vault
+         WHERE user_id = ? AND left_at IS NULL",
+    )
+    .bind(session)
+    .bind(user)
+    .fetch_optional(db)
+    .await?
+    .ok_or(ApiError(ErrorCode::VaultUnproven))
+}
+
 /// Fails if the vault in use has a value and this session has not shown it.
 pub(super) async fn require_shown_in_use(
     db: &mut SqliteConnection,
