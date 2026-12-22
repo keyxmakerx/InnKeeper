@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Allowance } from "../../protocol/Allowance";
   import type { UserInfo } from "../../protocol/UserInfo";
   import Button from "../../ui/Button.svelte";
   import Dialog from "../../ui/Dialog.svelte";
@@ -6,18 +7,22 @@
   import { toast } from "../../ui/toasts.svelte";
   import * as api from "../api";
   import { desk } from "../desk.svelte";
-  import { day, words } from "../words";
+  import { day, inADay, words } from "../words";
 
   type Props = {
     /** Whose account is open. */
     user?: UserInfo;
+    tokens: Allowance;
+    /** Opens the form for this user's limit. */
+    limit: () => void;
     changed: () => void;
   };
 
-  let { user = $bindable(), changed }: Props = $props();
+  let { user = $bindable(), tokens, limit, changed }: Props = $props();
   const id = $props.id();
   let removing = $state.raw<UserInfo>();
   let typed = $state("");
+  const own = $derived(tokens.own.find((one) => one.user === user?.id));
 
   /** Closed first, because the question for proof is a dialog too. */
   async function run(work: (id: string) => Promise<void>, said: string) {
@@ -42,6 +47,13 @@
   {#if user}
     <div class="inside">
       <p class="quiet">Joined {day(user.created_at)}.</p>
+      <section>
+        <h3>Shared AI</h3>
+        <p>
+          {own ? "A limit of their own" : "Like everyone"}: {inADay(own ? own.daily : tokens.everyone)}.
+        </p>
+        <div><Button onclick={limit}>Change the limit</Button></div>
+      </section>
       <section>
         <h3>{user.off ? "This account is switched off" : "Switch the account off"}</h3>
         <p>

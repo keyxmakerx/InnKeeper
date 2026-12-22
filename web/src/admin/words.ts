@@ -47,6 +47,10 @@ export const NOTICES: Record<AdminNoticeKind, string> = {
     "Someone has your password and gave wrong codes at least five times. If that was not you, change your password now.",
 };
 
+/** What an allowance says. None is no limit. */
+export const inADay = (daily: number | null): string =>
+  daily === null ? "no limit" : `${daily.toLocaleString("en")} tokens a day`;
+
 export function day(seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString("en", {
     day: "numeric",

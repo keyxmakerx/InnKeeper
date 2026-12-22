@@ -2,6 +2,7 @@
 //! `auth::admin::CurrentAdmin`, or `ConfirmedAdmin` for risky actions, and never
 //! a `CurrentUser`.
 
+mod allowances;
 mod people;
 mod services;
 
@@ -17,6 +18,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .nest("/auth", auth::admin::api())
+        .merge(allowances::api())
         .merge(people::api())
         .merge(services::api())
         .nest("/mail", mail::api())

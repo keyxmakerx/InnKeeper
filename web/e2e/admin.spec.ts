@@ -381,6 +381,16 @@ test("an admin switches someone off and on, and removes them", async ({ page }) 
   expect(await wren.signIn()).toBe(200);
 
   await manage.click();
+  await expect(dialog.getByText("Like everyone: no limit.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Change the limit" }).click();
+  const limit = page.getByRole("dialog", { name: "Daily limit for shared AI" });
+  await limit.getByLabel("How much?").selectOption("some");
+  await limit.getByLabel("Tokens in a day").fill("90000");
+  await limit.getByRole("button", { name: "Save" }).click();
+  await expect(limit).toBeHidden();
+  await manage.click();
+  await expect(dialog.getByText("A limit of their own: 90,000 tokens a day.")).toBeVisible();
+
   await dialog.getByRole("button", { name: "Remove" }).click();
   const question = page.getByRole("dialog", { name: "Remove this account?" });
   const remove = question.getByRole("button", { name: "Remove for good" });
@@ -440,7 +450,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("link", { name: "People" }).click();
       await page.getByRole("button", { name: `Manage ${wren.email}` }).click();
       await look("People", "person");
-      await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
+      await page.getByRole("button", { name: "Change the limit" }).last().click();
+      await page.getByLabel("How much?").selectOption("some");
+      await look("People", "limit");
+      await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
       await page.getByRole("link", { name: "Email" }).click();
       await page.getByLabel("User name").fill("wren");
       await look("Email", "email");

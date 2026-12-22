@@ -690,6 +690,8 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
         ("users/switch", json!({ "id": MARK, "off": MARK })),
         ("users/remove", json!({ "id": MARK })),
         ("users/remove-codes", json!({ "id": MARK })),
+        ("allowances/tokens", json!({ "user": MARK, "daily": MARK })),
+        ("allowances/tokens/clear", json!({ "id": MARK })),
     ] {
         let status = desk.post(&format!("/admin/api/{path}"), body).await.0;
         assert_eq!(status, 400, "{path}");
@@ -711,6 +713,12 @@ async fn use_people(inn: &Inn, desk: &mut Browser) {
     assert!(users.to_string().contains(EMAIL_MARK));
     let users = users.as_array().unwrap();
     let id = &users.iter().find(|u| u["authenticator"] == true).unwrap()["id"];
+    let own = json!({ "user": id, "daily": 5, "note": MARK });
+    for (path, body) in [("tokens", own), ("tokens/clear", json!({ "id": id }))] {
+        let path = format!("/admin/api/allowances/{path}");
+        assert_eq!(desk.post(&path, body).await.0, 204, "{path}");
+    }
+    assert_eq!(desk.get("/admin/api/allowances").await.0, 200);
     for (path, body) in [
         ("switch", json!({ "id": id, "off": true, "note": MARK })),
         ("switch", json!({ "id": id, "off": false, "note": MARK })),
