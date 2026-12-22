@@ -370,8 +370,8 @@ pub enum Start<Id> {
     Chance { percent: u8 },
     /// When another event ends, with this outcome or, if none is named, any.
     AfterEvent { event: Id, outcome: Option<Id> },
-    /// When the story reaches this point. Judged by the same small AI request
-    /// as "when it fits".
+    /// When the story reaches this point. The scene director is asked about it
+    /// with its other questions, so without one only the user can start it.
     Reached {
         #[ts(as = "String")]
         point: Private<String>,
@@ -388,8 +388,8 @@ pub enum Start<Id> {
 #[ts(export)]
 pub struct Outcome<Id> {
     pub id: Id,
-    /// What happens in the story. The user picks it by hand, or the small AI
-    /// request notices it.
+    /// What happens in the story. The user picks it by hand, or the scene
+    /// director notices it.
     #[ts(as = "String")]
     pub point: Private<String>,
     /// As in [`Start::Reached`].

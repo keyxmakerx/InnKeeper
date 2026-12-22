@@ -28,6 +28,19 @@ use crate::{
     NoteRole, Persona, PlacedText, Presence, Roleplay, Speaker, Spot, private_debug,
 };
 
+/// It comes in for a voice that may read it, like what is found without an AI, and
+/// that has heard everything the choice was made from. For anybody else the choice
+/// itself could tell of what they missed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "../engine/types/")]
+pub struct ChosenLore {
+    /// The best first.
+    pub pieces: Vec<Uuid>,
+    /// All the messages that the question went with.
+    pub from: Vec<Uuid>,
+}
+
 /// A stored roleplay with everything it names. Pieces and books that are gone are
 /// left out.
 #[derive(Clone, PartialEq, Deserialize, TS)]
@@ -42,10 +55,10 @@ pub struct Story {
     /// The lorebooks of the roleplay and those of the characters.
     #[serde(default)]
     pub books: Vec<StoryBook>,
-    /// Lore that the scene director chose, from [`crate::read_which_lore`], the best
-    /// first. It comes in if this voice may read it, like what is found without an AI.
+    /// Lore that the scene director chose, from [`crate::read_which_lore`].
     #[serde(default)]
-    pub fits: Vec<Uuid>,
+    #[ts(optional = nullable)]
+    pub chosen: Option<ChosenLore>,
     /// Only with other people in the story: whom they have met, without those who
     /// are not shown yet. When one of them asks the AI beside the story something,
     /// it is told of nobody else.
@@ -974,6 +987,22 @@ impl<'a> Telling<'a> {
             .collect()
     }
 
+    /// False if one of them is not on this branch any more.
+    fn has_heard(&self, messages: &[Uuid]) -> bool {
+        let mut left: HashSet<Uuid> = messages.iter().copied().collect();
+        for message in self.story.branch.iter().rev() {
+            if left.is_empty() {
+                break;
+            }
+            if left.remove(&message.id)
+                && !line(&self.story.roleplay, message).is_story_for(self.voice)
+            {
+                return false;
+            }
+        }
+        left.is_empty()
+    }
+
     fn find_what_fits(&self, lore: &mut [LorePiece]) {
         let may_fit = self.may_fit();
         let texts: Vec<(Uuid, String)> = may_fit
@@ -982,7 +1011,9 @@ impl<'a> Telling<'a> {
             .collect();
         let names = self.names();
         let found = that_fit(&texts, &self.now(&names));
-        let chosen = self.story.fits.iter().copied();
+        let chosen = self.story.chosen.iter();
+        let chosen = chosen.filter(|chosen| self.has_heard(&chosen.from));
+        let chosen = chosen.flat_map(|chosen| chosen.pieces.iter().copied());
         let chosen = chosen.filter(|id| texts.iter().any(|(known, _)| known == id));
         for (rank, id) in chosen.chain(found).enumerate() {
             let mut lore = lore.iter_mut();

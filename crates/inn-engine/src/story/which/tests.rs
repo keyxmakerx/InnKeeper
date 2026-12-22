@@ -4,7 +4,7 @@ use inn_protocol::{
 };
 
 use super::super::testing::{id, piece, section};
-use super::super::{StoryBook, scene_for};
+use super::super::{ChosenLore, StoryBook, scene_for};
 use super::*;
 use crate::{Aim, PartKind, Prompt, Room, Sent, build_prompt};
 
@@ -90,7 +90,7 @@ fn story() -> Story {
                 lore(25, "The old mint", "A ruin", "Coins were struck there."),
             ],
         }],
-        fits: Vec::new(),
+        chosen: None,
         met: Vec::new(),
         user: None,
         turn_seed: 1,
@@ -126,6 +126,12 @@ fn lore_of(story: &mut Story, n: u128) -> &mut Piece {
     pieces.find(|piece| piece.id == id(n)).unwrap()
 }
 
+/// Made from the only message.
+fn chosen(pieces: Vec<Uuid>) -> Option<ChosenLore> {
+    let from = vec![id(60)];
+    Some(ChosenLore { pieces, from })
+}
+
 #[test]
 fn lore_comes_in_when_it_fits() {
     let mut story = story();
@@ -141,7 +147,7 @@ fn lore_comes_in_when_it_fits() {
     story.branch.pop();
 
     story.roleplay.lore_fits = false;
-    story.fits = vec![id(22)];
+    story.chosen = chosen(vec![id(22)]);
     assert_eq!(sent(&story, WREN), []);
     assert!(ask_which_lore(&story).is_none());
 }
@@ -160,7 +166,7 @@ fn what_somebody_has_set_otherwise_stays_out() {
     for (at, change) in changes.into_iter().enumerate() {
         let mut story = story();
         change(lore_of(&mut story, FERRY));
-        story.fits = vec![id(FERRY)];
+        story.chosen = chosen(vec![id(FERRY)]);
         assert_eq!(sent(&story, WREN), [], "{at}");
         let asked = ask_which_lore(&story);
         assert!(
@@ -193,7 +199,7 @@ fn a_secret_neither_comes_in_nor_changes_what_does() {
             .any(|one| one.id == id(30) && one.fits.is_some())
     );
     // The choice of another AI does not open it either.
-    story.fits = vec![id(30)];
+    story.chosen = chosen(vec![id(30)]);
     let chosen = prompt(&story, Audience::Character(id(WREN)));
     assert!(before.messages == chosen.messages);
 }
@@ -248,9 +254,14 @@ fn the_question_holds_only_what_all_have_heard_and_may_read() {
         assert!(!all.contains(word), "{word} in {all}");
     }
     // The scene director's other questions would show the whisper.
-    assert!(!asked.joins);
+    assert_eq!(asked.joins, None);
+    assert_eq!(asked.shows, [id(60)]);
     story.branch.retain(|message| message.id != id(59));
-    assert!(ask_which_lore(&story).unwrap().joins);
+    assert_eq!(ask_which_lore(&story).unwrap().joins, Some(vec![id(60)]));
+
+    // They would show the narrator's line about her as well.
+    story.characters[0].spoiler = true;
+    assert_eq!(ask_which_lore(&story).unwrap().joins, None);
 }
 
 #[test]
@@ -275,13 +286,32 @@ fn a_group_elsewhere_calls_nothing_here() {
 #[test]
 fn what_is_chosen_comes_in_for_a_few_tokens_at_most() {
     let mut story = story();
-    story.fits = vec![id(24), id(25), id(99)];
+    story.chosen = chosen(vec![id(24), id(25), id(99)]);
     // What was chosen goes first, and there are never more than three.
     let came: Vec<u128> = sent(&story, WREN).into_iter().map(|(n, _)| n).collect();
     assert_eq!(came, [FERRY, 24, 25]);
     lore_of(&mut story, 24).sections[0].text = "Long. ".repeat(400).into();
     let came: Vec<u128> = sent(&story, WREN).into_iter().map(|(n, _)| n).collect();
     assert_eq!(came, [FERRY, 25]);
+}
+
+/// Sam and Wren talked alone, and Ilse has come in since.
+#[test]
+fn a_choice_tells_nobody_of_a_talk_they_missed() {
+    let mut story = story();
+    let alone = said(59, Speaker::Character(id(WREN)), "We talked alone.");
+    story.branch.insert(0, alone);
+    story.branch[0].present = Present::Known(vec![id(SAM), id(WREN)]);
+    let before = sent(&story, ILSE);
+    story.chosen = Some(ChosenLore {
+        pieces: vec![id(24)],
+        from: vec![id(60), id(59)],
+    });
+    assert_eq!(sent(&story, ILSE), before);
+    assert_eq!(sent(&story, WREN), [(FERRY, Sent::Fits), (24, Sent::Fits)]);
+    // Nor is it known who heard a message that is gone.
+    story.branch.remove(0);
+    assert_eq!(sent(&story, WREN), before);
 }
 
 #[test]

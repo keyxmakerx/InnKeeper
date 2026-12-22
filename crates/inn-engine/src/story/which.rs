@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 
-use inn_protocol::{AnswerOption, Question, Usage};
+use inn_protocol::{AnswerOption, Piece, Question, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use ts_rs::TS;
@@ -57,10 +57,13 @@ pub struct LoreQuestion {
     pub pieces: Vec<Uuid>,
     /// The message that it was asked about. Not sent.
     pub about: Uuid,
-    /// Whether it may go into one request with the scene director's other questions.
-    /// Not if somebody who is there has missed one of the messages that those show,
-    /// because then the answer could tell of it. Not sent.
-    pub joins: bool,
+    /// The messages in it. Not sent.
+    pub shows: Vec<Uuid>,
+    /// The messages that count as shown if it goes into one request with the scene
+    /// director's other questions. None if it may not: if somebody who is there has
+    /// missed one of them, or if one of those there is a spoiler. The answer could tell
+    /// of it. Not sent.
+    pub joins: Option<Vec<Uuid>>,
 }
 
 private_debug!(LoreQuestion);
@@ -182,6 +185,7 @@ pub fn ask_which_lore(story: &Story) -> Option<LoreQuestion> {
 
     let mut left = MESSAGES;
     let mut messages = Vec::new();
+    let mut shows = Vec::new();
     for one in open.iter().take(NEWEST) {
         // The narrator's messages have no name.
         let speaker = match one.name.trim() {
@@ -200,8 +204,17 @@ pub fn ask_which_lore(story: &Story) -> Option<LoreQuestion> {
         }
         left = left.saturating_sub(cost);
         messages.push(json!({ "speaker": speaker, "text": text }));
+        shows.push(one.id);
     }
     messages.reverse();
+    let is_there = |piece: &&Piece| there.contains(&piece.id);
+    let a_secret_is_there = || {
+        let mut people = story.characters.iter().filter(is_there);
+        people.any(|piece| piece.spoiler)
+    };
+    let all_heard = gap.is_none_or(|gap| gap >= SHOWN_BY_OTHERS);
+    let by_others = open.iter().take(SHOWN_BY_OTHERS).map(|one| one.id);
+    let joins = (all_heard && !a_secret_is_there()).then(|| by_others.collect());
     Some(LoreQuestion {
         state: json!({ "messages": messages }).to_string(),
         question: Question {
@@ -210,11 +223,12 @@ pub fn ask_which_lore(story: &Story) -> Option<LoreQuestion> {
         },
         pieces: ids,
         about: newest.id,
-        joins: gap.is_none_or(|gap| gap >= SHOWN_BY_OTHERS),
+        shows,
+        joins,
     })
 }
 
-/// For [`Story::fits`], the likeliest first. Anything that is not a likelihood for
+/// For [`crate::story::ChosenLore`], the likeliest first. Anything that is not a likelihood for
 /// each option chooses nothing.
 pub fn read_which_lore(question: &LoreQuestion, answer: Option<&[f32]>) -> Vec<Uuid> {
     let is_sound = |answer: &&[f32]| {

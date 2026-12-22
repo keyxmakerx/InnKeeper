@@ -58,8 +58,9 @@ pub use roleplay::{
     Present, ReplyLength, Rewrite, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
 };
 pub use story::{
-    KeptBack, LoreQuestion, Story, StoryBook, WhyKept, arrivals_in, ask_which_lore, kept_back,
-    models_for, read_which_lore, scene_for,
+    KeptBack, LoreQuestion, Reached, Story, StoryBook, Watched, WhyKept, arrivals_in,
+    ask_which_lore, kept_back, models_for, read_the_watched, read_which_lore, scene_for, watch_for,
+    what_events_do, where_events_stand,
 };
 pub use text::estimate_tokens;
 pub use text_file::{TextChoice, story_as_text};

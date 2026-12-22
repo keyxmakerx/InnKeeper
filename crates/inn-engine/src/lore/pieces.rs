@@ -167,6 +167,13 @@ pub(crate) fn calls(words: &Triggers, macros: &Macros, line: &str, work: &Work) 
     words.appear(&recent, work)
 }
 
+/// The same for the newest of these messages, as many as the words look back.
+pub(crate) fn calls_in(words: &Triggers, macros: &Macros, lines: &[String], work: &Work) -> bool {
+    let words = Words::new(words, macros, work);
+    let recent = Recent::new(lines, words.depth);
+    words.appear(&recent, work)
+}
+
 /// Which of the pieces are where the scene is. A name counts before the words
 /// that a piece comes in by, and "Old harbour" before "Harbour".
 fn here(pieces: &[LorePiece], place: &str, macros: &Macros) -> Vec<bool> {

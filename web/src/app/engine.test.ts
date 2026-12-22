@@ -105,7 +105,6 @@ test("a stored roleplay becomes a prompt for one voice", () => {
       { id: sam, kind: { built_in: "person" }, name: "Sam" } as unknown as Piece,
     ],
     books: [],
-    fits: [],
     turn_seed: 1,
   };
   const scene = engine.sceneFor(story, { character: wren });
@@ -198,7 +197,6 @@ test("lore of somebody off stage offers to bring them in", () => {
     ],
     characters: [],
     books: [],
-    fits: [],
     turn_seed: 1,
   };
   // Whom the user plays is missing, so there is no scene yet.

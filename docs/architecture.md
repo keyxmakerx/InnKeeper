@@ -727,8 +727,8 @@ stop.
   not answered when the pause ends, fails or refuses, the `[Next: ...]` line
   decides, which is still asked for.
 - It costs one small extra request for each reply, which the screen says.
-- The same model can answer the watched events, which also
-  choose from a list, and mark what is worth remembering (section 12). What it
+- The same model answers the watched events, at most 3 at a time as
+  yes-or-no questions, and marks what is worth remembering (section 12). What it
   is asked about one moment goes into one request, because reading the text
   takes longer than answering. It does not write memories unless the user picks
   it for that.

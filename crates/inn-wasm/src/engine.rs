@@ -3,8 +3,8 @@
 
 use inn_engine::story::Audience;
 use inn_engine::{
-    Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room,
-    Speaker, Story, Stretch, Turns,
+    Aim, Card, DirectorQuestion, ImportedChat, Lorebook, Macros, NextQuestion, Reached, Roleplay,
+    Room, Speaker, Story, Stretch, Turns,
 };
 use inn_protocol::{
     ModelRef, Piece, Question, SavedMessage, SavedRoleplay, SceneDirector, ServiceRef, Tuning,
@@ -238,6 +238,31 @@ pub fn as_a_form(state: &str, questions: &str) -> Answer {
 pub fn read_the_form(questions: &str, answer: &str) -> Answer {
     let questions: Vec<Question> = read(questions)?;
     write(&inn_engine::read_the_form(&questions, answer))
+}
+
+/// The changes to store with the last message of the story. `found` is what
+/// `readTheWatched` gave, or an empty list.
+#[wasm_bindgen(js_name = whatEventsDo)]
+pub fn what_events_do(story: &str, found: &str) -> Answer {
+    let found: Vec<Reached> = read(found)?;
+    write(&inn_engine::what_events_do(&read::<Story>(story)?, &found))
+}
+
+#[wasm_bindgen(js_name = whereEventsStand)]
+pub fn where_events_stand(story: &str) -> Answer {
+    write(&inn_engine::where_events_stand(&read::<Story>(story)?))
+}
+
+/// Null if nothing is to be watched for now.
+#[wasm_bindgen(js_name = watchFor)]
+pub fn watch_for(story: &str, most: usize) -> Answer {
+    write(&inn_engine::watch_for(&read::<Story>(story)?, most))
+}
+
+#[wasm_bindgen(js_name = readTheWatched)]
+pub fn read_the_watched(watched: &str, answers: &str) -> Answer {
+    let answers: Vec<Option<Vec<f32>>> = read(answers)?;
+    write(&inn_engine::read_the_watched(&read(watched)?, &answers))
 }
 
 /// What to ask the small AI that directs, to pick lore for the next replies.

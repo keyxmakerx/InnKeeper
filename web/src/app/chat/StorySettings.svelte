@@ -8,6 +8,7 @@
   import TurnOrder from "../../ui/TurnOrder.svelte";
   import type { Choice } from "../ai/mine.svelte";
   import DirectorSettings from "./DirectorSettings.svelte";
+  import Events from "./Events.svelte";
   import type { Playing } from "./playing.svelte";
   import StoryReaders from "./StoryReaders.svelte";
   import { inOrder, orders, turnsOf } from "./turns";
@@ -76,5 +77,6 @@
   (shown) =>
     void story.trySave([], (now) => ({ ...now, stamps: shown ? "shown" : "background" }))}
 />
+<Events {playing} />
 <DirectorSettings {playing} {deciders} {writers} />
 <StoryReaders {story} {models} />

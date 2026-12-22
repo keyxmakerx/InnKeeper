@@ -86,7 +86,7 @@ fn story() -> Story {
             piece(9, "Sam"),
         ],
         books: Vec::new(),
-        fits: Vec::new(),
+        chosen: None,
         met: Vec::new(),
         user: None,
         turn_seed: 1,

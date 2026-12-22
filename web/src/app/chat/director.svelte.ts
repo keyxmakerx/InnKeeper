@@ -4,10 +4,14 @@ import {
   askWhichLore,
   readTheDirector,
   readTheForm,
+  readTheWatched,
   readWhichLore,
+  watchFor,
 } from "../../engine";
+import type { ChosenLore } from "../../engine/types/ChosenLore";
 import type { Direction } from "../../engine/types/Direction";
 import type { LoreQuestion } from "../../engine/types/LoreQuestion";
+import type { Reached } from "../../engine/types/Reached";
 import type { Stretch } from "../../engine/types/Stretch";
 import type { Question } from "../../protocol/Question";
 import type { SavedMessage } from "../../protocol/SavedMessage";
@@ -25,6 +29,8 @@ const LATEST_MS = 30_000;
 const LORE_LASTS = 3;
 /** What a model that thinks first may use for that. One that does not never uses it. */
 const TO_THINK = 500;
+/** What a model that only decides takes in one request. */
+const MOST_ASKED = 16;
 const NO_NUMBERS =
   "It wrote something else than the numbers it was asked for. A small, quick model that does not think first suits this best.";
 
@@ -36,6 +42,8 @@ interface Options {
   /** The models that write. Each can direct as well. */
   writers: () => readonly Choice[];
   stream: typeof stream;
+  /** Something that an event waited for has happened by the end of `message`. */
+  happened: (moment: Moment, message: SavedMessage, found: Reached[]) => void;
 }
 
 /** One question to the scene director that is on its way. */
@@ -60,8 +68,8 @@ export class StoryDirector {
   /** Ends when it has answered what it was asked last. */
   private busy: Promise<unknown> = Promise.resolve();
   private choosing: AbortController | undefined;
-  /** What it chose, from which list, and the message that it was asked about. */
-  private lore: { about: string; list: string; ids: string[] } | undefined;
+  /** What it chose, from which list, and the last message for which that was right. */
+  private lore: { about: string; list: string; chosen: ChosenLore } | undefined;
 
   constructor(private readonly options: Options) {}
 
@@ -112,7 +120,11 @@ export class StoryDirector {
     if (this.closed || !model || this.asking || message.out_of_character) return undefined;
     const scene = sceneOf(moment, "narrator", seed);
     const question = askTheDirector(scene, turns, stretch, said, roleplay.director);
-    if (!question) return undefined;
+    const its = question?.questions ?? [];
+    // Room for the one about lore is kept.
+    const watched = watchFor(storyOf(moment, 0), MOST_ASKED - its.length - 1);
+    const state = question?.state ?? watched?.state;
+    if (state === undefined) return undefined;
 
     this.looking?.abort();
     // Who speaks next matters more.
@@ -120,20 +132,24 @@ export class StoryDirector {
     const looking = (this.looking = new AbortController());
     const signal = AbortSignal.any([looking.signal, AbortSignal.timeout(LATEST_MS)]);
     const look: { found: Look["found"] } = { found: undefined };
-    const lore = this.alsoLore(moment);
-    const questions = [...question.questions, ...(lore ? [lore.question] : [])];
-    this.busy = this.ask(model, question.state, questions, signal)
+    // What an event waits for can be a secret, and the choice of lore could tell of it.
+    const lore = watched ? null : this.alsoLore(moment);
+    const watching = watched?.questions ?? [];
+    const questions = [...its, ...watching, ...(lore ? [lore.question] : [])];
+    this.busy = this.ask(model, state, questions, signal)
       .then((answers) => {
         if (looking.signal.aborted) return;
         // Not asked again for the same list if it said nothing.
-        if (lore) this.chose(lore, answers?.at(-1) ?? null);
-        const its = answers?.slice(0, question.questions.length);
-        const direction = its ? readTheDirector(question, its) : null;
+        if (lore) this.chose(lore, lore.joins ?? [], answers?.at(-1) ?? null);
+        const direction = question && answers ? readTheDirector(question, answers.slice(0, its.length)) : null;
         look.found = direction;
+        const seen = answers?.slice(its.length, its.length + watching.length);
+        const reached = watched && seen ? readTheWatched(watched, seen) : [];
+        if (reached.length > 0) this.options.happened(moment, message, reached);
         if (direction?.mark) void this.mark(message, direction.mark);
       })
       .finally(() => (look.found ??= null));
-    return question.means.some((one) => !("mark" in one)) ? look : undefined;
+    return question?.means.some((one) => !("mark" in one)) ? look : undefined;
   }
 
   /**
@@ -151,13 +167,14 @@ export class StoryDirector {
     const question = askWhichLore(storyOf(moment, 0));
     if (!question) return;
     if (this.lore?.list === listOf(question)) {
+      // It was still made from the messages of back then.
       this.lore.about = question.about;
       return;
     }
     const signal = AbortSignal.any([choosing.signal, AbortSignal.timeout(LATEST_MS)]);
     const answers = await this.ask(model, question.state, [question.question], signal, false);
     if (!answers || choosing.signal.aborted) return;
-    this.chose(question, answers[0] ?? null);
+    this.chose(question, question.shows, answers[0] ?? null);
   }
 
   /** The question about lore, to go with the others. Only for a model that writes, which
@@ -168,16 +185,17 @@ export class StoryDirector {
     return question?.joins && this.lore?.list !== listOf(question) ? question : null;
   }
 
-  private chose(question: LoreQuestion, likely: number[] | null): void {
-    const ids = readWhichLore(question, likely);
-    this.lore = { about: question.about, list: listOf(question), ids };
+  /** `from` are the messages that the request held. */
+  private chose(question: LoreQuestion, from: string[], likely: number[] | null): void {
+    const chosen = { pieces: readWhichLore(question, likely), from };
+    this.lore = { about: question.about, list: listOf(question), chosen };
   }
 
   /** The lore that it chose, if that was only just before the end of this branch. */
-  loreFor({ branch }: Moment): string[] {
+  loreFor({ branch }: Moment): ChosenLore | undefined {
     const { lore } = this;
     const isRecent = branch.slice(-LORE_LASTS).some(({ id }) => id === lore?.about);
-    return lore && isRecent ? lore.ids : [];
+    return isRecent ? lore?.chosen : undefined;
   }
 
   private async ask(

@@ -4,6 +4,10 @@
  */
 import * as core from "../wasm/inn_wasm";
 import { answer, run } from "./call";
+import type { EventChange } from "../protocol/EventChange";
+import type { EventState } from "../protocol/EventState";
+import type { Reached } from "./types/Reached";
+import type { Watched } from "./types/Watched";
 import type { Aim } from "./types/Aim";
 import type { Audience } from "../protocol/Audience";
 import type { Arrival } from "./types/Arrival";
@@ -271,6 +275,25 @@ export const readTheForm = (questions: readonly Question[], written: string) =>
   answer<(number[] | null)[]>(() => core.readTheForm(json(questions), written));
 
 /**
+ * The changes to store with the last message of the story, after those that it has.
+ * `found` is what `readTheWatched` gave, or empty.
+ */
+export const whatEventsDo = (story: Story, found: Reached[]) =>
+  answer<EventChange[]>(() => core.whatEventsDo(json(story), json(found)));
+
+/** How each event stands, by its id. One that is missing has not started. Only for the
+ * user's screen. */
+export const whereEventsStand = (story: Story) =>
+  answer<Record<string, EventState>>(() => core.whereEventsStand(json(story)));
+
+/** What to ask the scene director besides, `most` questions at the most. */
+export const watchFor = (story: Story, most: number) =>
+  answer<Watched | null>(() => core.watchFor(json(story), most));
+
+export const readTheWatched = (watched: Watched, answers: (number[] | null)[]) =>
+  answer<Reached[]>(() => core.readTheWatched(json(watched), json(answers)));
+
+/**
  * What to ask the scene director's model so that it picks lore that fits, from a short
  * list. It holds only what everybody who is there may read and has heard, so one
  * answer serves every voice. Null if there is nothing to choose from. Send `state` and
@@ -279,7 +302,7 @@ export const readTheForm = (questions: readonly Question[], written: string) =>
 export const askWhichLore = (story: Story) =>
   answer<LoreQuestion | null>(() => core.askWhichLore(json(story)));
 
-/** For the story's `fits`. `likely` is the answer to its question, as `decide` gives it. */
+/** For the story's `chosen`. `likely` is the answer to its question, as `decide` gives it. */
 export const readWhichLore = (question: LoreQuestion, likely: number[] | null) =>
   answer<string[]>(() => core.readWhichLore(json(question), json(likely)));
 

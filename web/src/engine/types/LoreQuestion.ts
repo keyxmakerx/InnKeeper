@@ -18,8 +18,13 @@ pieces: Array<string>,
  */
 about: string, 
 /**
- * Whether it may go into one request with the scene director's other questions.
- * Not if somebody who is there has missed one of the messages that those show,
- * because then the answer could tell of it. Not sent.
+ * The messages in it. Not sent.
  */
-joins: boolean, };
+shows: Array<string>, 
+/**
+ * The messages that count as shown if it goes into one request with the scene
+ * director's other questions. None if it may not: if somebody who is there has
+ * missed one of them, or if one of those there is a spoiler. The answer could tell
+ * of it. Not sent.
+ */
+joins: Array<string> | null, };
