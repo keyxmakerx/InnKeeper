@@ -1,0 +1,531 @@
+import { roomForModel } from "../../engine";
+import { forLedger, RoleplayLedger } from "../../engine/ledger";
+import type { LedgerPerson } from "../../engine/types/LedgerPerson";
+import type { LedgerReader } from "../../engine/types/LedgerReader";
+import type { Noted } from "../../engine/types/Noted";
+import type { PageLine } from "../../engine/types/PageLine";
+import type { Audience } from "../../protocol/Audience";
+import type { Kept } from "../../protocol/Kept";
+import type { LedgerChange } from "../../protocol/LedgerChange";
+import type { LedgerLine } from "../../protocol/LedgerLine";
+import type { LedgerSettings } from "../../protocol/LedgerSettings";
+import type { ModelRef } from "../../protocol/ModelRef";
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { Speaker } from "../../ui/cast";
+import type { Garment, LedgerLine as ShownLine, LedgerPage as Shown } from "../../ui/ledger";
+import type { stream } from "../ai";
+import type { Choice } from "../ai/mine.svelte";
+import { backgroundModel, mayRead, SMALL_CONTEXT } from "./models";
+import type { Story } from "./story.svelte";
+
+/** The most of a model's context that one request about the Ledger fills. */
+const MOST_ASKED = 6_000;
+/** Enough for a list of changes. */
+export const MOST_ANSWERED = 1_000;
+/** While they talk among themselves, so many messages are read at once. */
+const WHILE_TALKING = 5;
+
+/** What the screen calls the page of whoever the user plays. */
+export const YOU = "you";
+
+/** Only the words count in a name, as in the engine: "Bite-mark" is "bite mark". */
+const wordsOf = (name: string): string =>
+  name.toLowerCase().match(/[\p{Alphabetic}\p{N}]+/gu)?.join(" ") ?? name.toLowerCase();
+const keyOf = (line: LedgerLine): string => {
+  if (typeof line === "string") return line;
+  return JSON.stringify("piece" in line ? { piece: wordsOf(line.piece) } : { other: wordsOf(line.other) });
+};
+/** The line that the user means by a name. Built-in ones have rules of their own. */
+function named(name: string): LedgerLine {
+  const words = wordsOf(name);
+  if (words === "doing" || words === "feeling") return words;
+  if (["clothing", "clothes", "wearing"].includes(words)) return "clothing";
+  return { other: name };
+}
+const isPiece = (line: LedgerLine): line is { piece: string } =>
+  typeof line === "object" && "piece" in line;
+const nameOf = (line: LedgerLine): string => {
+  if (typeof line === "string") return line[0]!.toUpperCase() + line.slice(1);
+  return "piece" in line ? line.piece : line.other;
+};
+
+/** Something that the user has begun to add and not yet filled in. */
+type Begun = {
+  whose: string;
+  id: string;
+  name: string;
+  piece: boolean;
+  state: string;
+  secret?: boolean;
+};
+
+interface Options {
+  story: Story;
+  models: () => readonly Choice[];
+  fallback: () => ModelRef | null;
+  stream: typeof stream;
+}
+
+/**
+ * The Ledger of the open story: has an AI note what changed after each round,
+ * and lets the user correct it. Pages are worked out from the messages and never
+ * stored.
+ */
+export class StoryLedger {
+  /** What the last round changed, the most telling first. */
+  news = $state.raw<readonly { whose: string; text: string }[]>([]);
+  /** An AI service that would have to be allowed first. Nothing was sent to it. */
+  asking = $state.raw<Choice>();
+  /** Why the user's last change was not taken. */
+  problem = $state<string>();
+
+  private core: RoleplayLedger | undefined;
+  private known: readonly SavedMessage[] = [];
+  private settings: LedgerSettings | undefined;
+  /** Goes up when a page changes in a way that the story does not show yet. */
+  private version = $state(0);
+  private begun = $state.raw<readonly Begun[]>([]);
+  /** Whether an empty Doing is to be secret, by character. There is no line to hold it yet. */
+  private hushed = $state.raw<Readonly<Record<string, boolean>>>({});
+  /** A line that the user added keeps the id it had on the screen, so that it
+   * stays open there. */
+  private readonly ids = new Map<string, string>();
+  private queue: Promise<void> = Promise.resolve();
+  private stopping = new AbortController();
+
+  constructor(private readonly options: Options) {}
+
+  close(): void {
+    this.stopping.abort();
+    this.core?.close();
+    this.core = undefined;
+    this.known = [];
+    this.begun = this.news = [];
+    this.hushed = {};
+    this.ids.clear();
+    this.asking = this.problem = this.settings = undefined;
+  }
+
+  get on(): boolean {
+    return (this.options.story.saved?.ledger.runs ?? "off") !== "off";
+  }
+
+  /** The engine's Ledger, brought up to the story as it stands. */
+  private current(branch = this.options.story.branch): RoleplayLedger | undefined {
+    const { saved } = this.options.story;
+    if (!saved || this.stopping.signal.aborted) return undefined;
+    if (!this.core) {
+      this.core = new RoleplayLedger(saved.ledger);
+    } else if (this.settings !== saved.ledger) this.core.setSettings(saved.ledger);
+    this.settings = saved.ledger;
+    if (this.known !== branch) {
+      const same = branch.findIndex((message, at) => message !== this.known[at]);
+      const from = same < 0 ? branch.length : same;
+      if (from < branch.length || branch.length !== this.known.length) {
+        this.core.setChat(from, branch.slice(from).map(forLedger));
+      }
+      this.known = branch;
+    }
+    return this.core;
+  }
+
+  private people(): LedgerPerson[] {
+    const { story } = this.options;
+    const { saved, pieces } = story;
+    if (!saved) return [];
+    const ids = new Set([
+      ...saved.cast.map(({ piece }) => piece),
+      ...saved.personas.map(({ id }) => id),
+    ]);
+    return [...ids].flatMap((id) => {
+      const piece = pieces.get(id);
+      if (!piece) return [];
+      const name = story.nameOf({ character: id });
+      const adjusted = saved.adjusted.find((one) => one.piece === id)?.importance;
+      const other_names = piece.name === name ? [] : [piece.name];
+      return [{ id, name, other_names, importance: adjusted ?? piece.importance }];
+    });
+  }
+
+  private get here(): string[] {
+    const { saved, stage } = this.options.story;
+    return saved ? [...stage, saved.playing] : [];
+  }
+
+  /** The lines for a prompt that ends with `branch`, with only what this voice
+   * knows. The screen can show more, such as a try that is being replaced. */
+  tell(voice: Audience, tokens: number, branch = this.options.story.branch): string[] {
+    const reader: LedgerReader = voice === "outside" ? "narrator" : voice;
+    return this.current(branch)?.tell(reader, this.here, this.people(), tokens) ?? [];
+  }
+
+  // Reading the story
+
+  /** Reads what is new. `talking` waits until a few messages have come together. */
+  read(talking = false): Promise<void> {
+    if (this.options.story.saved?.ledger.runs !== "by_itself") return Promise.resolve();
+    this.queue = this.queue.then(() => this.readAll(talking ? WHILE_TALKING : 1));
+    return this.queue;
+  }
+
+  /** The user agreed that this AI service reads the story. */
+  async allow(): Promise<void> {
+    const { asking } = this;
+    if (asking && (await this.options.story.allow(asking.ref))) {
+      this.asking = undefined;
+      await this.read();
+    }
+  }
+
+  private async readAll(atLeast: number): Promise<void> {
+    const { story, models, fallback } = this.options;
+    for (let from = 0; ; ) {
+      const core = this.current();
+      const due = core?.due(from, atLeast);
+      if (!core || !due || !story.saved) return;
+      const model = backgroundModel(story.saved, models(), fallback());
+      if (!model) return;
+      this.asking = mayRead(story.saved, model.ref) ? undefined : model;
+      if (this.asking) return;
+      const { context } = roomForModel(model.context_tokens ?? SMALL_CONTEXT);
+      const room = Math.min(MOST_ASKED, context - MOST_ANSWERED);
+      const request = core.ask(due, this.people(), room);
+      if (!request) return;
+      let noted: Noted[];
+      try {
+        const answer = await this.send(model, request.system, request.user, story.saved.readers);
+        // Edited or taken back in the meantime: the engine then says so.
+        noted = this.current()?.answer(answer) ?? [];
+      } catch {
+        // A refusal, a failure or rubbish changes nothing. The rest is still
+        // read, and these messages wait for the next round.
+        if (this.stopping.signal.aborted) return;
+        from = request.covers.to;
+        continue;
+      }
+      if (this.stopping.signal.aborted) return;
+      this.tellNews(noted);
+      if (!(await this.store(noted))) return;
+    }
+  }
+
+  private async send(
+    model: Choice,
+    system: string,
+    user: string,
+    readers: Parameters<typeof stream>[2],
+  ): Promise<string> {
+    const messages = [
+      { role: "system" as const, content: system },
+      { role: "user" as const, content: user },
+    ];
+    const chat = { messages, params: { max_tokens: MOST_ANSWERED } };
+    let answer = "";
+    const { signal } = this.stopping;
+    for await (const event of this.options.stream(model.target, chat, readers, signal)) {
+      if (event.type === "delta") answer += event.text;
+    }
+    return answer;
+  }
+
+  private store(noted: readonly Noted[]): Promise<boolean> {
+    this.version += 1;
+    const { story } = this.options;
+    const revisions = new Map(noted.map(({ message }) => [message, story.find(message)?.revision]));
+    // When it is saved, the user can have edited or deleted the message. Then
+    // the notes are about words that are gone.
+    const messages = () =>
+      noted.flatMap(({ message, notes }) => {
+        const known = story.find(message);
+        return known && known.revision === revisions.get(message)
+          ? [{ ...known, ledger: notes }]
+          : [];
+      });
+    return noted.length > 0 ? story.trySave(messages) : Promise.resolve(true);
+  }
+
+  private tellNews(noted: readonly Noted[]): void {
+    const { story } = this.options;
+    const changes = noted.flatMap(({ message, notes }) => {
+      const before = new Set(story.find(message)?.ledger.changes.map((one) => JSON.stringify(one)));
+      return notes.changes.filter((one) => !one.by_hand && !before.has(JSON.stringify(one)));
+    });
+    const rank = ({ line }: LedgerChange) =>
+      isPiece(line) ? 0 : typeof line === "object" ? 1 : line === "feeling" ? 2 : 3;
+    const news = changes
+      .sort((a, b) => rank(a) - rank(b))
+      .map((change) => ({ whose: change.whose, text: newsOf(change, this.called(change.whose)) }));
+    if (news.length > 0) this.news = [...news, ...this.news];
+  }
+
+  private called(whose: string): string {
+    const { story } = this.options;
+    return whose === story.saved?.playing ? "You" : story.nameOf({ character: whose });
+  }
+
+  // The pages on screen
+
+  /** Everyone's page as the user sees it. Never put this into a prompt. */
+  pages(face: (id: string) => Speaker): Shown[] {
+    void this.version;
+    const { story } = this.options;
+    const { saved, branch } = story;
+    const core = this.current();
+    if (!saved || !core) return [];
+    const here = this.here;
+    const ids = [...new Set([...here, ...saved.cast.map(({ piece }) => piece)])];
+    return ids.flatMap((whose) => {
+      const page = core.page(whose, "narrator");
+      const away = !here.includes(whose);
+      if (away && page.last_seen === null && page.lines.length === 0) return [];
+      const ago = branch.length - 1 - (page.last_seen ?? -1);
+      return [
+        {
+          who: face(whose),
+          place: page.place?.place || "Somewhere",
+          seen: away ? `${ago} ${ago === 1 ? "message" : "messages"} ago` : undefined,
+          lines: this.lines(whose, page.lines),
+          removed: saved.ledger.kept
+            .filter((one) => one.whose === whose && one.how === "removed")
+            .map(({ line }) => nameOf(line)),
+        },
+      ];
+    });
+  }
+
+  private lines(whose: string, lines: readonly PageLine[]): ShownLine[] {
+    const id = (line: LedgerLine) => this.ids.get(whose + keyOf(line)) ?? keyOf(line);
+    const about = (one: PageLine) => ({
+      id: id(one.line),
+      name: nameOf(one.line),
+      secret: one.line === "feeling" ? ("always" as const) : one.secret,
+      locked: one.locked,
+      fresh: one.fresh ?? undefined,
+      was: one.was ?? undefined,
+    });
+    const removed = this.kept(whose, "clothing") === "removed";
+    const doing = lines.find(({ line }) => line === "doing");
+    const worn = lines.filter(({ line }) => isPiece(line));
+    const others = lines.filter(({ line }) => line !== "doing" && line !== "clothing" && !isPiece(line));
+    const begun = this.begun.filter((one) => one.whose === whose);
+    const pieces: Garment[] = [
+      ...worn.map((one) => ({
+        id: id(one.line),
+        name: nameOf(one.line),
+        state: one.now,
+        secret: one.secret,
+        fresh: one.fresh ?? undefined,
+      })),
+      ...begun.filter(({ piece }) => piece).map(({ id, name, state, secret }) => ({ id, name, state, secret })),
+    ];
+    const clothing: ShownLine = {
+      id: keyOf("clothing"),
+      name: "Clothing",
+      secret: worn.length > 0 && worn.every(({ secret }) => secret),
+      locked: this.kept(whose, "clothing") === "locked",
+      pieces,
+    };
+    return [
+      {
+        ...(doing ? about(doing) : {
+              id: keyOf("doing"),
+              name: "Doing",
+              secret: this.hushed[whose] ?? !this.newestKnows(whose),
+            }),
+        locked: this.kept(whose, "doing") === "locked",
+        fixed: true,
+        text: doing?.now ?? "",
+      },
+      ...(removed ? [] : [clothing]),
+      ...others.map((one) => ({ ...about(one), text: one.now })),
+      ...begun.filter(({ piece }) => !piece).map(({ id, name, secret }) => ({
+        id,
+        name,
+        text: "",
+        secret: named(name) === "feeling" ? ("always" as const) : secret,
+      })),
+    ];
+  }
+
+  private kept(whose: string, line: LedgerLine): Kept | undefined {
+    const kept = this.options.story.saved?.ledger.kept;
+    return kept?.find((one) => one.whose === whose && keyOf(one.line) === keyOf(line))?.how;
+  }
+
+  // What the user corrects
+
+  /** Takes over a line as the screen hands it back. */
+  async change(who: string, line: ShownLine): Promise<void> {
+    const whose = this.whose(who);
+    const core = this.current();
+    if (!whose || !core) return;
+    this.problem = undefined;
+    const before = core.page(whose, "narrator").lines;
+    const wanted = this.lineOf(whose, line, before);
+    const noted = new Map<string, Noted>();
+    const secret = line.secret === "always" || line.secret;
+    /** News about somebody who is away stays between them and the narrator. */
+    const away = !this.newestKnows(whose);
+    const write = (name: LedgerLine, now: string | null, wish?: boolean) => {
+      const old = before.find((one) => keyOf(one.line) === keyOf(name));
+      let secret = name === "feeling" || (wish ?? old?.secret ?? away);
+      if (name === "doing" && old) {
+        // What somebody does while away is news, and nobody there saw it. The
+        // user can still open it.
+        if (old.secret && !secret) this.hushed = { ...this.hushed, [whose]: false };
+        else if (away && old.now !== now && this.hushed[whose] !== false) secret = true;
+      }
+      const same = old && nameOf(old.line) === nameOf(name) && old.secret === secret;
+      if (old ? same && old.now === now : now === null) return;
+      // Unless the user moved the switch, the engine keeps what it knows of the
+      // line, which can be more than the page shows.
+      const moved = old ? old.secret !== secret : secret;
+      for (const one of core.write(whose, name, now, moved ? secret : undefined)) {
+        noted.set(one.message, one);
+      }
+    };
+    if (!("pieces" in line) && this.isTaken(whose, wanted, line.id, before)) return;
+    try {
+      if ("pieces" in line) this.changePieces(whose, line.pieces, before, write);
+      else if ("text" in line) {
+        this.begun = this.begun.filter(({ id }) => id !== line.id);
+        if (line.text) {
+          this.ids.set(whose + keyOf(wanted), line.id);
+          write(wanted, line.text, secret);
+        } else if (before.some((one) => keyOf(one.line) === keyOf(wanted))) write(wanted, null);
+        else if (wanted === "doing") {
+          this.hushed = { ...this.hushed, [whose]: secret ?? away };
+        } else {
+          const { id, name } = line;
+          this.begun = [...this.begun, { whose, id, name, piece: false, state: "", secret: secret ?? away }];
+        }
+      }
+    } catch {
+      this.problem = "That does not fit on the page. Shorten it, or remove something first.";
+    }
+    await this.store([...noted.values()]);
+    if ((this.kept(whose, wanted) === "locked") !== (line.locked ?? false)) {
+      await this.keep(whose, wanted, line.locked ? "locked" : undefined);
+    }
+  }
+
+  private changePieces(
+    whose: string,
+    shown: readonly Garment[],
+    before: readonly PageLine[],
+    write: (line: LedgerLine, now: string | null, secret?: boolean) => void,
+  ): void {
+    const worn = before.filter(({ line }) => isPiece(line));
+    const idOf = (line: LedgerLine) => this.ids.get(whose + keyOf(line)) ?? keyOf(line);
+    // A name in use is refused before anything ends, and the piece keeps its own.
+    const pieces = shown.map((one) => {
+      if (!one.name || !this.isTaken(whose, { piece: one.name }, one.id, worn)) return one;
+      const old = worn.find(({ line }) => idOf(line) === one.id);
+      return { ...one, name: old ? nameOf(old.line) : "" };
+    });
+    // First what is gone, so that there is room for what is new.
+    for (const { line } of worn) {
+      const now = pieces.find(({ id }) => id === idOf(line));
+      if (!now || keyOf({ piece: now.name }) !== keyOf(line)) write(line, null);
+    }
+    this.begun = this.begun.filter((one) => one.whose !== whose || !one.piece);
+    for (const { id, name, state, secret } of pieces) {
+      if (name) {
+        this.ids.set(whose + keyOf({ piece: name }), id);
+        write({ piece: name }, state, secret);
+      } else this.begun = [...this.begun, { whose, id, name, piece: true, state, secret }];
+    }
+  }
+
+  private lineOf(whose: string, shown: ShownLine, lines: readonly PageLine[]): LedgerLine {
+    if ("pieces" in shown) return "clothing";
+    const known = lines.find(
+      ({ line }) => (this.ids.get(whose + keyOf(line)) ?? keyOf(line)) === shown.id,
+    );
+    if (known) return known.line;
+    return shown.id === keyOf("doing") ? "doing" : named(shown.name);
+  }
+
+  /** Whether another line has that name. Writing to it by mistake could open
+   * what is secret there. */
+  private isTaken(whose: string, name: LedgerLine, id: string, lines: readonly PageLine[]): boolean {
+    const key = keyOf(name);
+    const removed = this.kept(whose, name) === "removed";
+    const other =
+      key === keyOf("clothing") ||
+      (key === keyOf("doing") && id !== key) ||
+      lines.some(({ line }) => keyOf(line) === key && (this.ids.get(whose + key) ?? key) !== id);
+    if (removed) this.problem = "You removed a line with that name. Put it back instead.";
+    else if (other) this.problem = "That is on the page already.";
+    return removed || other;
+  }
+
+  /** Takes a line off the page. The AI does not write it again. */
+  async remove(who: string, line: ShownLine): Promise<void> {
+    const whose = this.whose(who);
+    const core = this.current();
+    if (!whose || !core) return;
+    if (this.begun.some(({ id }) => id === line.id)) {
+      this.begun = this.begun.filter(({ id }) => id !== line.id);
+      return;
+    }
+    await this.keep(whose, this.lineOf(whose, line, core.page(whose, "narrator").lines), "removed");
+  }
+
+  /** Lets the AI write a removed line again. */
+  async restore(who: string, name: string): Promise<void> {
+    const whose = this.whose(who);
+    const kept = this.options.story.saved?.ledger.kept.find(
+      (one) => one.whose === whose && one.how === "removed" && nameOf(one.line) === name,
+    );
+    if (kept) await this.keep(kept.whose, kept.line, undefined);
+  }
+
+  /** The user has looked. From here on, what changes is marked. */
+  async looked(): Promise<void> {
+    this.news = [];
+    this.begun = [];
+    this.hushed = {};
+    const seen = this.current()?.seenNow() ?? null;
+    if (seen !== this.options.story.saved?.ledger.seen) await this.set((now) => ({ ...now, seen }));
+  }
+
+  private keep(whose: string, line: LedgerLine, how: Kept | undefined): Promise<boolean> {
+    return this.set((now) => {
+      const others = now.kept.filter(
+        (one) => one.whose !== whose || keyOf(one.line) !== keyOf(line),
+      );
+      return { ...now, kept: how ? [...others, { whose, line, how }] : others };
+    });
+  }
+
+  private set(change: (now: LedgerSettings) => LedgerSettings): Promise<boolean> {
+    return this.options.story.trySave([], (now) => ({ ...now, ledger: change(now.ledger) }));
+  }
+
+  private whose(who: string): string | undefined {
+    return who === YOU ? this.options.story.saved?.playing : who;
+  }
+
+  /** Whether they are in the newest message of the story. */
+  private newestKnows(whose: string): boolean {
+    const newest = this.options.story.branch.findLast(
+      ({ hidden, out_of_character }) => !hidden && !out_of_character,
+    );
+    const present = newest?.present;
+    return typeof present === "object" && "known" in present && present.known.includes(whose);
+  }
+}
+
+function newsOf({ line, now }: LedgerChange, name: string): string {
+  const you = name === "You";
+  const whose = you ? "Your" : `${name}’s`;
+  if (isPiece(line)) {
+    if (now === null) return `${whose} ${line.piece} is gone`;
+    if (now === "worn") return `${name} ${you ? "wear" : "wears"}: ${line.piece}`;
+    return `${whose} ${line.piece} is ${now}`;
+  }
+  if (now === null) return `${whose} ${nameOf(line).toLowerCase()} no longer holds`;
+  if (line === "doing") return `${name}: ${now}`;
+  return `${name}, ${nameOf(line).toLowerCase()}: ${now}`;
+}

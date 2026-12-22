@@ -40,8 +40,8 @@ export async function finish(page: Page) {
   await button(page, "Make my account").click();
 }
 
-export async function join(page: Page, email = someone(), folder?: string) {
-  await page.goto(invite(folder));
+export async function join(page: Page, email = someone(), data?: string) {
+  await page.goto(invite(data));
   await fillDetails(page, email);
   const code = await shownCode(page);
   await finish(page);
