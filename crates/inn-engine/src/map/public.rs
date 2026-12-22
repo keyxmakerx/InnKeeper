@@ -874,7 +874,22 @@ pub fn take_maps(
         .called
         .retain(|one| called.iter().all(|new| new.place != one.place));
     listing.called.extend(called);
-    listing.own.extend(own);
+    // No two of them have one name, or nobody could tell them apart in a list.
+    for mut one in own {
+        let name = one.name.expose().clone();
+        let short: String = name.chars().take(MAP_LIMITS.name as usize - 5).collect();
+        let is_free = |name: &String| {
+            let is_same =
+                |own: &MapOwnThing| own.name.expose().to_lowercase() == name.to_lowercase();
+            !listing.own.iter().any(is_same)
+        };
+        let mut names =
+            std::iter::once(name).chain((2..).map(|number| format!("{short} {number}")));
+        if let Some(free) = names.find(is_free) {
+            one.name = free.into();
+        }
+        listing.own.push(one);
+    }
     if begins {
         taken.insert(0, listing);
     } else {
@@ -1301,6 +1316,11 @@ mod tests {
         assert_eq!(first.spots, told.maps[0].spots);
         assert_eq!(first.markers, told.maps[0].markers);
         assert_eq!(first.own.len(), 3);
+        let mut names: Vec<_> = first.own.iter().map(|own| own.name.expose()).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 3);
+        assert!(names.iter().any(|name| name.ends_with(" 2")));
         assert_eq!(taken.pictures[0].record, first.id);
         assert!(copy.own.is_empty() && copy.thought_of.is_empty());
 
