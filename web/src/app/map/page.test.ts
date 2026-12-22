@@ -206,3 +206,16 @@ test("a mix is kept with the story's map, and can be forgotten", async () => {
   page.forgetMix(page.sowing.mixes[0]!.id);
   expect(page.sowing.mixes.some(({ own }) => own)).toBe(false);
 });
+
+test("a map that was changed keeps the look that was guessed", async () => {
+  const { page } = await open();
+  const { guessed } = page;
+  expect(guessed).toBeTruthy();
+  const from = () => page.maps.saved(page.ground.map)?.theme.from ?? "";
+  page.take([{ take_off: { item: { place: "piece:nobody" } } }]);
+  expect(from()).toBe("");
+  page.addPlace();
+  expect(from()).toBe(guessed);
+  page.undo();
+  expect(from()).toBe("");
+});
