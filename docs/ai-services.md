@@ -183,7 +183,8 @@ one. The rules are in section 7 of `architecture.md`, "Pictures by AI".
   AUTOMATIC1111 and the like, a `[` or `(` that nothing closes changes how much everything
   after it counts, and `AND` begins another picture. `plain` takes out `[`, `]`, `\` and
   every `(` or `)` without a partner, and writes `AND` small. `(rain:1.3)` still works, with
-  numbers up to 2, because `(x:1000)` would drown everything else.
+  numbers up to 2, because `(x:1000)` would drown everything else. Of brackets inside
+  brackets only the outermost pair stays, because their weights are multiplied.
 - **AUTOMATIC1111 writes the last description to `params.txt`** unless it was started
   with `--no-prompt-history`. `GET /sdapi/v1/cmd-flags` tells, and we ask before every
   picture. A global service that writes gets nothing (`keeps_record`). Users can go on
@@ -250,6 +251,13 @@ over https that opens a socket to a program on the same computer was not tried.
 | OpenAI, Gemini | `store: false`, always |
 | OpenRouter | `provider.zdr: true` and `data_collection: "deny"`. Always for global services. Users can turn it off for their own, because it hides some models |
 | Others | No such switch in the request. What they keep is set by the account |
+
+Gemini has a second difference, which no switch covers. With a free key,
+[Google's terms](https://ai.google.dev/gemini-api/terms) of 23 March 2026 let it use what
+is sent to improve its products, and let people read it. With billing turned on for the
+key they do not, and that is required when people in the EEA, Switzerland or the UK use
+the service. We cannot see which kind of key it is, so the line stands beside every
+Gemini service, for users and for the admin.
 
 Where a screen describes the switch, it says: "Not stored after the reply, apart
 from a short-lived cache in memory." More would not be true:

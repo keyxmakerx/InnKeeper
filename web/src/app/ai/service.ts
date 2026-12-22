@@ -26,6 +26,11 @@ export interface OwnService {
   picture_setup?: PictureSetup;
 }
 
+/** From the terms of the Gemini API of 23 March 2026. */
+export const GOOGLE_READS =
+  "With a free key, Google may use what is sent to improve its products, and people there may " +
+  "read it. Google says it does neither once billing is turned on for the key.";
+
 /** What the models of each kind of service can be for. The first is usual. */
 export const PURPOSES: Record<ProviderKind, readonly ModelPurpose[]> = {
   openai_compatible: ["chat", "pictures", "decisions"],

@@ -10,7 +10,7 @@
   import { listOwnModels, type ModelInfo } from "./own";
   import { AiError, explain, LOCAL_HELP } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
-  import { isLocal, isOurs, originOf, PRESETS, tidyAddress } from "./service";
+  import { GOOGLE_READS, isLocal, isOurs, originOf, PRESETS, tidyAddress } from "./service";
 
   type Props = {
     /** The service to change. Leave out to add one. */
@@ -161,7 +161,9 @@
       OLLAMA_KV_CACHE_DISK_SIZE to 0 and restart Ollama.
     </Notice>
   {/if}
-  {#if speaks === "automatic1111"}
+  {#if speaks === "gemini"}
+    <Notice>{GOOGLE_READS}</Notice>
+  {:else if speaks === "automatic1111"}
     <Notice>{LOCAL_HELP.AUTOMATIC1111!(location.origin)}</Notice>
   {:else if speaks === "comfyui"}
     <Notice>

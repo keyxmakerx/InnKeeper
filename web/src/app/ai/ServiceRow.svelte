@@ -13,7 +13,7 @@
   import { AiError, explain } from "./problem";
   import ProblemNote from "./ProblemNote.svelte";
   import ServiceForm from "./ServiceForm.svelte";
-  import { decidesPictures, isLocal, PURPOSES } from "./service";
+  import { decidesPictures, GOOGLE_READS, isLocal, PURPOSES } from "./service";
 
   type Props = {
     service: MyService;
@@ -146,6 +146,7 @@
   {#if changing}
     <ServiceForm {service} onsave={changed} oncancel={() => (changing = false)} />
   {:else}
+    {#if service.kind === "gemini"}<p class="quiet">{GOOGLE_READS}</p>{/if}
     {#if service.models.length > 0}
       <ul aria-label="Models you use">
         {#each service.models as model (model.id)}

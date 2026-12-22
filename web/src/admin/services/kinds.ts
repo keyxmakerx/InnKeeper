@@ -3,6 +3,10 @@ import type { ModelPurpose } from "../../protocol/ModelPurpose";
 import type { ProviderKind } from "../../protocol/ProviderKind";
 import type { RelayErrorCode } from "../../protocol/RelayErrorCode";
 
+/** From the terms of the Gemini API of 23 March 2026. */
+export const GOOGLE_READS =
+  "With a free key, Google may use what people write to improve its products, and people there may read it. Google says it does neither once billing is turned on for the key, and it asks for that if anyone here is in the EEA, Switzerland or the UK.";
+
 type Preset = {
   value: string;
   label: string;
@@ -46,6 +50,7 @@ export const PRESETS = [
     name: "Google",
     kind: "gemini",
     base_url: "https://generativelanguage.googleapis.com/v1beta",
+    about: GOOGLE_READS,
   },
   {
     value: "openai",

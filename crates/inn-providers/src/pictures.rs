@@ -4,7 +4,10 @@
 //! A description may come from an AI that has read a stranger's card, so nothing
 //! in it may steer the program that makes the picture.
 
-use std::{collections::BTreeSet, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use inn_protocol::{Picture, PictureSetup, PictureShape, ProviderKind, RelayErrorCode};
@@ -134,36 +137,38 @@ impl Words {
 /// - Between `<` and `>` they look for commands. Replacing the signs everywhere
 ///   leaves nothing behind, unlike removing the commands we know.
 /// - `[` makes what follows count less, and `(` more, up to the end if nothing
-///   closes them. Pairs of `(` and `)` stay, because people write `(rain:1.3)`.
-///   A backslash would make a `)` close nothing.
+///   closes them. A pair of `(` and `)` stays, because people write `(rain:1.3)`,
+///   but none inside it, because their weights are multiplied. A backslash would
+///   make a `)` close nothing.
 /// - `(x:1000)` makes everything else count next to nothing. Numbers up to 2 stand.
 /// - `AND` begins another picture, and what follows would belong only to that.
 fn plain(text: &str) -> String {
     let text = text.trim().replace(['<', '>', '[', ']', '\\'], " ");
     let mut open = Vec::new();
-    let mut alone = BTreeSet::new();
+    let mut pairs = BTreeMap::new();
     for (at, sign) in text.char_indices() {
         match sign {
             '(' => open.push(at),
-            ')' if open.pop().is_none() => drop(alone.insert(at)),
+            ')' => drop(open.pop().map(|start| pairs.insert(start, at))),
             _ => {}
         }
     }
-    alone.extend(open);
+    let mut stay = BTreeSet::new();
+    let mut last = None;
+    for (start, end) in pairs {
+        if last < Some(start) {
+            stay.extend([start, end]);
+            last = Some(end);
+        }
+    }
     let text: String = text
         .char_indices()
-        .map(|(at, sign)| if alone.contains(&at) { ' ' } else { sign })
-        .collect();
-    let text: String = text
-        .split_inclusive(')')
-        .map(|part| match part.rsplit_once([':', '(']) {
-            Some((before, end)) if part[before.len()..].starts_with(':') => {
-                let weight = end.strip_suffix(')').is_some_and(weighs_much);
-                format!("{before}{}{end}", if weight { ' ' } else { ':' })
-            }
-            _ => part.to_owned(),
+        .map(|(at, sign)| match sign {
+            '(' | ')' if !stay.contains(&at) => ' ',
+            _ => sign,
         })
         .collect();
+    let text: String = text.split_inclusive(')').map(without_weight).collect();
     text.split_inclusive(|sign: char| !(sign.is_alphanumeric() || sign == '_'))
         .map(|word| match word.strip_prefix("AND") {
             Some(end) if !end.starts_with(|sign: char| sign.is_alphanumeric() || sign == '_') => {
@@ -172,6 +177,19 @@ fn plain(text: &str) -> String {
             _ => word.to_owned(),
         })
         .collect()
+}
+
+/// Takes the `:` away from in front of a weight that counts too much. Then the one
+/// before it can be read as the last, as in `(x:1000:)`, so that is looked at too.
+fn without_weight(part: &str) -> String {
+    let mut part = part.to_owned();
+    while let Some(at) = part.rfind([':', '('])
+        && part[at..].starts_with(':')
+        && part[at + 1..].strip_suffix(')').is_some_and(weighs_much)
+    {
+        part.replace_range(at..=at, " ");
+    }
+    part
 }
 
 /// Whether some program could read this, from between a `:` and a `)`, as a number
@@ -572,7 +590,7 @@ mod tests {
     fn nothing_reaches_past_the_end_of_a_description() {
         for (text, expected) in [
             ("a lamp", "a lamp"),
-            ("(rain:1.3), ((fog))", "(rain:1.3), ((fog))"),
+            ("(rain:1.3), ((fog))", "(rain:1.3), ( fog )"),
             (&"[".repeat(60), &" ".repeat(60)),
             ("a ((b) c", "a  (b) c"),
             (")a( b", " a  b"),
@@ -589,7 +607,10 @@ mod tests {
                 "(a:1_000) (b:1<0) (c:\u{ff11}e\u{ff13})",
                 "(a 1_000) (b 1 0) (c \u{ff11}e\u{ff13})",
             ),
-            ("((a):9) (a:9(b:9))", "((a) 9) (a:9(b 9))"),
+            ("((a):9) (a:9(b:9))", "( a  9) (a:9 b 9 )"),
+            ("(x:1000:) (x:9: :) (x:2:)", "(x 1000 ) (x 9   ) (x:2 )"),
+            ("((x:2):2) ((x:2)", "( x:2 :2)  (x:2)"),
+            ("((x:10)00) (a (b) (c))", "( x 10 00) (a  b   c )"),
             (
                 "(sign: open), 9:30 (at 9:30 pm)",
                 "(sign: open), 9:30 (at 9:30 pm)",
@@ -597,6 +618,19 @@ mod tests {
             ("SAND ANDY AND_1 éAND 1AND", "SAND ANDY AND_1 éAND 1AND"),
         ] {
             assert_eq!(plain(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn brackets_inside_brackets_do_not_add_up() {
+        for nest in [
+            format!("{}x{}", "(".repeat(5), ":2)".repeat(5)),
+            format!("{}x{}", "(".repeat(100), ")".repeat(100)),
+            format!("{}x{}", "(".repeat(100), ")".repeat(99)),
+        ] {
+            let plain = plain(&nest);
+            assert_eq!(plain.matches('(').count(), 1, "{plain}");
+            assert_eq!(plain.matches(')').count(), 1, "{plain}");
         }
     }
 
