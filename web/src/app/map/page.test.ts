@@ -218,7 +218,7 @@ async function parted(secret: boolean, after = 1) {
   const named = (name: string) =>
     page.ground.spots.find(({ place }) => page.nameOf(place) === name)!.place;
   const who = () => page.crowd.people.find((one) => one.id === other);
-  return { page, who, self, inn: named("The Lantern Inn"), pass: named("Greywether Pass") };
+  return { page, who, self, other, inn: named("The Lantern Inn"), pass: named("Greywether Pass") };
 }
 
 test("somebody walks where they said they would, and arrives", async () => {
@@ -259,4 +259,19 @@ test("a map that was changed keeps the look that was guessed", async () => {
   expect(from()).toBe(guessed);
   page.undo();
   expect(from()).toBe("");
+});
+
+test("somebody with a usual place goes there after a while, and Undo takes it back", async () => {
+  const { page, who, inn, pass, other } = await parted(false, 40);
+  expect(who()).toMatchObject({ place: pass });
+  expect(page.haunts).toEqual([pass, inn]);
+  page.setHome(other, inn);
+  expect(page.homes.get(other)).toBe(inn);
+  expect(who()).toMatchObject({ place: inn });
+  page.undo();
+  expect(page.homes.size).toBe(0);
+  expect(who()).toMatchObject({ place: pass });
+  page.setHome(other, inn);
+  await page.maps.flush();
+  await expect.poll(() => page.story.saved?.map.homes).toEqual([{ who: other, place: inn }]);
 });

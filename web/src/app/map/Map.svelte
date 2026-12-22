@@ -25,6 +25,7 @@
   import PaintWhere from "./PaintWhere.svelte";
   import { MapPage } from "./page.svelte";
   import Things from "./Things.svelte";
+  import UsualPlace from "./UsualPlace.svelte";
 
   let { data, story: id }: Inside & { story: string } = $props();
 
@@ -64,6 +65,8 @@
   let looking = $state(false);
   let naming = $state.raw<Place>();
   let name = $state("");
+  /** Whose usual place is being chosen. */
+  let settling = $state.raw<MapPerson>();
   let painting = $state(false);
   let moving = $state(false);
   let brush = $state.raw<Brush>({
@@ -128,6 +131,15 @@
   $effect(() => {
     for (const { id } of page.crowd.people) pictures.want(story.pieces.get(id)?.picture ?? null);
   });
+
+  // A place that the persona does not know by now is not named.
+  const homes = $derived(
+    Object.fromEntries(
+      [...page.homes].flatMap(([who, place]) =>
+        page.haunts.includes(place) ? [[who, page.nameOf(place)]] : [],
+      ),
+    ),
+  );
 
   function visit(map: string) {
     open = undefined;
@@ -358,6 +370,8 @@
                 }
               : undefined}
             onkeep={maps.canChange ? makePiece : undefined}
+            {homes}
+            onhome={maps.canChange && !maps.changing ? (person) => (settling = person) : undefined}
             onwrite={(place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
           >
             {#snippet beside(id)}
@@ -440,6 +454,9 @@
     {#key idOf(page.picked)}
       <ItemLook {page} item={page.picked} {theme} onclose={() => (looking = false)} />
     {/key}
+  {/if}
+  {#if settling}
+    <UsualPlace {page} person={settling} onclose={() => (settling = undefined)} />
   {/if}
   <Dialog
     title="What is it called?"

@@ -76,6 +76,10 @@
     onkeep?: (place: MapPlace) => void;
     /** Opens what is written about a place. */
     onwrite?: (place: MapPlace) => void;
+    /** By person, the name of their usual place. In the list only. */
+    homes?: Readonly<Record<string, string>>;
+    /** Chooses the usual place of somebody. */
+    onhome?: (person: MapPerson) => void;
     /** Three dimensions were asked for, and this browser has none. The drawn map shows instead. */
     onflat?: () => void;
   };
@@ -84,7 +88,7 @@
     places, ways, people, scenery = [], pins = [], painted = [], moved = {}, look = "drawn", theme: paint = themes.plain, rich = false, src, list = false, peek = false,
     indoors = false, floors = [], rooms = [], stairs = [], floor = $bindable(),
     editing = false, picked = $bindable(), beside, brush, onpaint, onpainted, onmove, onsize, onfloor, proposed = {}, onopen, onmake,
-    open = $bindable(), ongo, onkeep, onwrite, onflat,
+    open = $bindable(), ongo, onkeep, onwrite, homes = {}, onhome, onflat,
   }: Props = $props();
 
   /** Pixels for one step. Marks keep their size, only the room between them grows. */
@@ -613,20 +617,27 @@
     ...pins.map((one) => ({ id: one.id, floor: one.floor, name: one.note ? `Your mark: ${one.note}` : "Your mark" })),
   ]);
   const isPast = (one: MapPerson) => one.seen !== undefined || one.said;
+  const usually = (one: MapPerson) => (list && homes[one.id] ? `. Usually at ${homes[one.id]}` : "");
   const say = (one: MapPerson) => (one.revealed ? "Here. Your character doesn’t know" : one.self ? "You are here" : one.said ? "Said to be here" : one.seen === undefined ? "Here now" : one.seen ? `Last seen here, ${one.seen}` : "Last seen here");
 </script>
+
+{#snippet usual(one: MapPerson)}
+  {#if list && onhome && !one.self}<div class="usual"><Button small icon="house" onclick={() => onhome(one)}>Usual place<span class="unseen"> of {one.name}</span></Button></div>{/if}
+{/snippet}
 
 {#snippet who(place: MapPlace)}
   {#each at(place.id) as one (one.id)}
     <li class={{ past: isPast(one), revealed: one.revealed }}>
       <Portrait name={one.name} src={one.src} accent={one.accent} size="small" />
-      <span><b>{one.name}</b>{say(one)}</span>
+      <span><b>{one.name}</b>{say(one)}{usually(one)}</span>
+      {@render usual(one)}
     </li>
   {/each}
   {#each coming(place.id) as one (one.id)}
     <li class={{ revealed: one.revealed }}>
       <Portrait name={one.name} src={one.src} accent={one.accent} size="small" />
-      <span><b>{one.name}</b>On the way here{one.revealed ? ". Your character doesn’t know" : ""}</span>
+      <span><b>{one.name}</b>On the way here{one.revealed ? ". Your character doesn’t know" : ""}{usually(one)}</span>
+      {@render usual(one)}
     </li>
   {/each}
 {/snippet}
@@ -679,7 +690,8 @@
           {#each away as one (one.id)}
             <li class={{ past: isPast(one), revealed: one.revealed }}>
               <Portrait name={one.name} src={one.src} accent={one.accent} size="small" />
-              <span><b>{one.name}</b>{one.somewhere ? "Somewhere you don’t know" : "On the way out of here"}</span>
+              <span><b>{one.name}</b>{one.somewhere ? "Somewhere you don’t know" : "On the way out of here"}{usually(one)}</span>
+              {@render usual(one)}
             </li>
           {/each}
         </ul>
@@ -1445,6 +1457,10 @@
     display: block;
     color: var(--ink);
     font-size: 16px;
+  }
+  .usual {
+    margin-left: auto;
+    flex: none;
   }
   .do {
     display: flex;

@@ -231,6 +231,23 @@ test("whoever left is seen on the way, and the list says so", async ({ page }) =
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/walking-list.png` });
 });
 
+test("somebody gets a usual place from the list, and keeps it", async ({ page }) => {
+  await openMap(page, "Write a story in which somebody leaves");
+  await lookAt(page, "List");
+  await page.getByRole("button", { name: "Usual place of Marta Quill" }).click();
+  await page.getByRole("combobox", { name: "Where they go" }).selectOption("The Lantern Inn");
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/usual.png` });
+  await button(page, "Save").click();
+  await expect(page.getByText(/\. Usually at The Lantern Inn/)).toBeVisible();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/usual-list.png` });
+  await expectAccessible(page);
+  await saved(page);
+  await page.reload();
+  await lookAt(page, "List");
+  await expect(page.getByText(/\. Usually at The Lantern Inn/)).toBeVisible();
+});
+
 test("the list paints without a finger", async ({ page }) => {
   await openMap(page);
   await change(page);

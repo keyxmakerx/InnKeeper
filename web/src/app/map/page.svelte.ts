@@ -545,6 +545,28 @@ export class MapPage {
     if (!isSaved) this.problem = "That could not be saved on this device.";
   }
 
+  /** What a person's usual place can be: all that the persona knows, on any map. */
+  readonly haunts = $derived.by((): MapPlace[] => {
+    const { maps } = this.maps.atlas;
+    const places = [...this.places.keys()].filter((place) => maps.some((map) => isOn(map, place)));
+    return places.sort((one, two) => this.nameOf(one).localeCompare(this.nameOf(two)));
+  });
+  /** By person, where they go when nothing else is going on. */
+  readonly homes = $derived.by((): ReadonlyMap<string, MapPlace> => {
+    const homes = this.maps.settings?.homes ?? [];
+    return new Map(homes.map(({ who, place }) => [who, place]));
+  });
+  setHome(who: string, place: MapPlace | undefined): void {
+    const { saved } = this.story;
+    if (!saved || this.homes.get(who) === place) return;
+    // Whoever left the story needs none.
+    const here = new Set([...saved.cast.map(({ piece }) => piece), ...saved.personas.map(({ id }) => id)]);
+    const others = [...this.homes].flatMap(([one, at]) =>
+      one !== who && here.has(one) ? [{ who: one, place: at }] : [],
+    );
+    this.maps.settle(place ? [...others, { who, place }] : others);
+  }
+
   /** Nobody notes where people are heading, so they stay where they were last seen. */
   get isStill(): boolean {
     return this.story.saved?.ledger.runs === "off";
