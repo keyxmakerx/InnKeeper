@@ -17,4 +17,9 @@ tools: boolean,
 /**
  * Why it may not, in words for the screen.
  */
-tools_note: string | null, };
+tools_note: string | null, 
+/**
+ * Asking for little thinking makes it think less than it would by itself.
+ * False where we do not know that: some think even less when not asked.
+ */
+low_saves: boolean, };

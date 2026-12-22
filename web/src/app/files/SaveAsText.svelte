@@ -1,0 +1,113 @@
+<script lang="ts">
+  import { storyAsText } from "../../engine";
+  import { openMessage, openRoleplay } from "../../engine/saved";
+  import type { SavedMessage } from "../../protocol/SavedMessage";
+  import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+  import Button from "../../ui/Button.svelte";
+  import Notice from "../../ui/Notice.svelte";
+  import Row from "../../ui/Row.svelte";
+  import Segments from "../../ui/Segments.svelte";
+  import Switch from "../../ui/Switch.svelte";
+  import { download, fileName } from "../characters/collection/files";
+  import { Tree } from "../chat/tree";
+  import type { Data } from "../data";
+
+  type Props = {
+    data: Pick<Data, "problem" | "get" | "list" | "sync" | "fetchPage">;
+    story: string;
+    /** Ids of messages that are covered for whoever saves it. */
+    covered?: readonly string[];
+  };
+  let { data, story, covered = [] }: Props = $props();
+
+  let open = $state(false);
+  let format = $state<"txt" | "md">("txt");
+  let outOfCharacter = $state(false);
+  let hidden = $state(false);
+  let busy = $state(false);
+  let problem = $state<string>();
+  let missing = $state(false);
+
+  /** What stands on screen of it. `whole` is false if older messages are missing. */
+  async function read() {
+    const item = await data.get<SavedRoleplay>(story);
+    if (item?.state !== "open") throw new Error("not there");
+    const roleplay = openRoleplay(JSON.stringify(item.content));
+    const all = (await data.list<SavedMessage>("message", story)).flatMap((one) =>
+      one.state === "open" ? [openMessage(JSON.stringify(one.content))] : [],
+    );
+    return { roleplay, ...new Tree(all).branch(roleplay.newest) };
+  }
+
+  /** On a new device the story can be here before its messages are. */
+  async function readWhole() {
+    let now = await read();
+    try {
+      let before: number | undefined;
+      while (!now.whole) {
+        const next = await data.fetchPage("message", story, before);
+        if (next === null) break;
+        before = next;
+      }
+    } catch {
+      // Without a connection the file gets what is here, and says so.
+    }
+    if (!now.whole) now = await read();
+    return now;
+  }
+
+  async function save() {
+    [busy, problem, missing] = [true, undefined, false];
+    try {
+      const { roleplay, messages, whole } = await readWhole();
+      const text = storyAsText(roleplay, messages, covered, {
+        markdown: format === "md",
+        out_of_character: outOfCharacter,
+        hidden,
+      });
+      const type = format === "md" ? "text/markdown" : "text/plain";
+      const file = new Blob([text], { type: `${type};charset=utf-8` });
+      download({ file, name: fileName(roleplay.name, format), leftOut: [], onlyHere: [] });
+      missing = !whole;
+    } catch {
+      if (data.problem !== "closed") problem = "The story could not be read. Try again.";
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<Row icon="scroll" title="Save as text" line="The story to read anywhere" bind:open>
+  <div class="in">
+    <Segments
+      label="Kind of file"
+      options={[
+        { value: "txt", label: "Plain text" },
+        { value: "md", label: "Markdown" },
+      ]}
+      bind:value={format}
+    />
+    <Switch look="box" label="With what was said out of character" bind:checked={outOfCharacter} />
+    <Switch look="box" label="With messages hidden from the AI" bind:checked={hidden} />
+    <p>The file is not locked. Whoever gets it can read the story.</p>
+    {#if problem}<Notice look="problem">{problem}</Notice>{/if}
+    {#if missing}
+      <Notice look="warning">
+        The file is saved, but older messages could not be opened, so it begins later than the story.
+      </Notice>
+    {/if}
+    <div><Button {busy} onclick={save}>Save the file</Button></div>
+  </div>
+</Row>
+
+<style>
+  .in {
+    display: grid;
+    gap: 14px;
+    padding: 6px 4px 18px;
+  }
+  p {
+    margin: 0;
+    color: var(--mut);
+  }
+</style>

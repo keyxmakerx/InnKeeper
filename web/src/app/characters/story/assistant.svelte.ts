@@ -103,7 +103,7 @@ export class Assistant {
       if (!(error instanceof EngineError)) throw error;
       throw new NotAdjusted("Nothing is written yet that everyone may read. Describe the picture yourself.");
     }
-    const text = readDescription(await this.send(asked, signal));
+    const text = readDescription(await this.send(asked, signal, true));
     if (text === null) throw new NotAdjusted("The AI sent back nothing to use.");
     return text;
   }
@@ -120,6 +120,7 @@ export class Assistant {
   private async send(
     { instructions, question }: { instructions: string; question: string },
     signal: AbortSignal,
+    isBackground = false,
   ): Promise<string> {
     const { choice, page } = this;
     if (!choice) throw new NotAdjusted("");
@@ -129,6 +130,7 @@ export class Assistant {
         { role: "user", content: question },
       ],
       params: {},
+      isBackground,
     };
     let reply = "";
     // Somebody may have come into the story since.

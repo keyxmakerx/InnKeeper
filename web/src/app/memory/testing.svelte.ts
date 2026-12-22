@@ -20,6 +20,7 @@ export class PretendKeeping implements Keeping {
   asking: Keeping["asking"] = $state.raw();
   problem: string | undefined = $state();
   reading = $state(false);
+  old: ReturnType<Keeping["oldPart"]> = $state.raw();
   /** Whether saving works. */
   saves = true;
   private version = $state(0);
@@ -37,6 +38,7 @@ export class PretendKeeping implements Keeping {
   }
   shown = () => this.current().shown();
   skipped = () => this.current().skipped();
+  oldPart = () => (this.story.saved!.memory.skips_imported ? this.old : undefined);
   act: Keeping["act"] = async (action) => {
     if (!this.saves) return false;
     this.current().act(action);
@@ -46,7 +48,7 @@ export class PretendKeeping implements Keeping {
   remember = async () => {
     // Everything at once, however little it is.
     for (let every = this.story.branch.length; every > 0; every -= 1) {
-      const due = this.current().due({ on: true, every, leave: 0 }, 0);
+      const due = this.current().due({ on: true, every, leave: 0, begin: 0 }, 0);
       if (!due) continue;
       const run = crypto.randomUUID();
       this.core.ask(run, due, this.pieces, 8000, 0);

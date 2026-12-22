@@ -51,7 +51,33 @@ impl Service {
             settings: SETTINGS.iter().map(|row| self.answer(row.key)).collect(),
             tools,
             tools_note: (!tools).then(|| NO_TOOLS.into()),
+            low_saves: self.low_saves(),
         }
+    }
+
+    /// Only where the maker says what the model does by itself (22 December 2026):
+    /// <https://developers.openai.com/api/docs/guides/reasoning> has "medium" since
+    /// GPT-5.5, and 5.2 and 5.4 do not think unless asked.
+    /// <https://docs.grok.com/developers/model-capabilities/text/reasoning> has "high".
+    /// <https://platform.claude.com/docs/en/build-with-claude/effort> has "medium" or
+    /// "high". <https://ai.google.dev/gemini-api/docs/generate-content/thinking> has
+    /// the same, but "minimal" for Flash-Lite.
+    fn low_saves(&self) -> bool {
+        let is_one_of =
+            |model: &str, names: &[&str]| names.iter().any(|name| model.starts_with(name));
+        let model = self.model.expose().trim();
+        self.uses(ReasoningEffort)
+            && match self.family() {
+                Family::OpenAi { .. } => {
+                    is_one_of(model, &["gpt-5.5", "gpt-5.6", "gpt-6"]) && !model.contains("-pro")
+                }
+                Family::Grok { model } => is_one_of(&model, &["grok-4.5", "grok-4.6", "grok-4.7"]),
+                Family::Claude { .. } => true,
+                Family::Gemini { version } => {
+                    version.is_some() && !model.contains("-lite") && !model.contains("-image")
+                }
+                Family::OpenRouter | Family::AnyOpenAiCompatible | Family::AnyAnthropic => false,
+            }
     }
 
     /// OpenAI offers tools for these only in its Responses format, which we do
@@ -309,6 +335,51 @@ mod tests {
             for answer in answers {
                 assert_eq!(answer.used == Yes, answer.note.is_none(), "{model}");
             }
+        }
+    }
+
+    #[test]
+    fn little_thinking_is_asked_for_only_where_it_saves() {
+        use ProviderKind::{Anthropic, Gemini, OpenaiCompatible};
+        const OPENAI: &str = "https://api.openai.com/v1";
+        const GROK: &str = "https://api.x.ai/v1";
+        for (kind, url, model, saves) in [
+            (OpenaiCompatible, OPENAI, "gpt-6-luna", true),
+            (OpenaiCompatible, OPENAI, "gpt-5.5", true),
+            // These do not think unless asked.
+            (OpenaiCompatible, OPENAI, "gpt-5.4", false),
+            (OpenaiCompatible, OPENAI, "gpt-5.2-2025-12-11", false),
+            (OpenaiCompatible, OPENAI, "gpt-5.5-pro", false),
+            (OpenaiCompatible, OPENAI, "gpt-4o", false),
+            (OpenaiCompatible, OPENAI, "gpt-9", false),
+            (OpenaiCompatible, GROK, "grok-4.7", true),
+            (OpenaiCompatible, GROK, "grok-4.3", false),
+            (Anthropic, "", "claude-sonnet-5-6", true),
+            (Anthropic, "", "claude-haiku-4-5", false),
+            // Every Claude that has the setting thinks more by itself.
+            (Anthropic, "", "claude-future-9", true),
+            (Gemini, "", "gemini-3.8-flash", true),
+            (Gemini, "", "gemini-3.5-flash-lite", false),
+            (Gemini, "", "gemini-2.5-pro", false),
+            (Gemini, "", "gemini-flash-latest", false),
+            (
+                OpenaiCompatible,
+                "https://openrouter.ai/api/v1",
+                "openai/gpt-6-luna",
+                false,
+            ),
+            (
+                OpenaiCompatible,
+                "http://localhost:11434/v1",
+                "llama",
+                false,
+            ),
+        ] {
+            assert_eq!(
+                service(kind, url, model).accepts().low_saves,
+                saves,
+                "{model}"
+            );
         }
     }
 
