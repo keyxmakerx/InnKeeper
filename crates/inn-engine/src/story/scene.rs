@@ -730,25 +730,43 @@ impl<'a> Telling<'a> {
         Ok((usage, fits))
     }
 
+    /// Whether this voice may be told that there is such a place: if it may read
+    /// something about it, or if nobody has written anything.
+    fn knows_of(&self, place: &Piece, book_of: Option<Uuid>) -> bool {
+        let is_written = |section: &Section| !section.text.expose().trim().is_empty();
+        let is_bare =
+            place.summary.expose().trim().is_empty() && !place.sections.iter().any(is_written);
+        let may_read_some = readable_summary(place, self.voice).is_some()
+            || readable_sections(place, book_of, self.voice).any(is_written);
+        self.may_name(place) && (is_bare || may_read_some)
+    }
+
     /// Where one can go from a place, told while the scene is there, so that nobody
     /// invents a cellar beside the one that there is.
-    fn spot(&self, piece: &Piece) -> Option<Spot> {
+    fn spot(&self, piece: &Piece, book_of: Option<Uuid>) -> Option<Spot> {
         let is_place = |piece: &Piece| piece.kind == KindRef::BuiltIn(BuiltInKind::Place);
         if !is_place(piece) {
             return None;
         }
         let books = self.books_here();
-        let all: Vec<&Piece> = books.iter().flat_map(|(from, _)| &from.pieces).collect();
+        let all = books.iter().flat_map(|(from, owner)| {
+            let pieces = from.pieces.iter();
+            pieces.map(|piece| (piece, *owner))
+        });
+        let all: Vec<(&Piece, Option<Uuid>)> = all.collect();
         let is_on = |other: &Piece| {
             let own = self.adjusted(other).and_then(|a| a.usage.as_ref());
             own.unwrap_or(&other.usage).enabled
         };
         let from_here = piece.links.iter();
-        let from_here = from_here.filter_map(|id| all.iter().find(|other| other.id == *id));
-        let to_here = all.iter().filter(|other| other.links.contains(&piece.id));
+        let from_here = from_here.filter_map(|id| all.iter().find(|(other, _)| other.id == *id));
+        let to_here = all
+            .iter()
+            .filter(|(other, _)| other.links.contains(&piece.id));
         let mut names: Vec<String> = Vec::new();
-        for other in from_here.chain(to_here) {
-            if other.id == piece.id || !is_place(other) || !is_on(other) || !self.may_name(other) {
+        for (other, owner) in from_here.chain(to_here) {
+            let is_way = other.id != piece.id && is_place(other) && is_on(other);
+            if !is_way || !self.knows_of(other, *owner) {
                 continue;
             }
             let secret = if other.spoiler { SECRET_SO_FAR } else { "" };
@@ -757,7 +775,7 @@ impl<'a> Telling<'a> {
                 names.push(name);
             }
         }
-        let from = match self.may_name(piece) {
+        let from = match self.knows_of(piece, book_of) {
             true => one_line(called(piece)),
             false => "here".to_owned(),
         };
@@ -847,7 +865,7 @@ impl<'a> Telling<'a> {
             importance: self.importance(piece),
             links: piece.links.clone(),
             char,
-            spot: self.spot(piece),
+            spot: self.spot(piece, owner),
             now,
         })
     }
