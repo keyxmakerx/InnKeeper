@@ -23,7 +23,7 @@ import {
 import { type Data, NotReady } from "../data";
 import * as api from "./api";
 import { type Account, ApiFailure } from "./api";
-import { knowsOther, rememberVault } from "./known";
+import { forgetVault, knowsOther, rememberVault } from "./known";
 import { makePasskey, type UsedPasskey, usePasskey } from "./passkeys";
 import { wrapFor } from "./security/proof.svelte";
 
@@ -35,7 +35,8 @@ export type Place =
   | { at: "starting" }
   /** The server could not be reached. */
   | { at: "failed" }
-  | { at: "out" }
+  /** `deleted`: with their account, a moment ago. */
+  | { at: "out"; deleted?: true }
   /** Signed in, but the vault is closed. */
   /** `copies` came with a passkey that could not open any of them. */
   | ({ at: "locked"; account: Account; copies?: WrappedCopy[] } & StillHere)
@@ -503,6 +504,22 @@ export function signOut(): Promise<void> {
       }
     }
     await sessionEnded();
+  });
+}
+
+/** Deletes the account, right after someone has proved that it is theirs. Then
+ * the store still has to be forgotten. */
+export function deleteAccount(account: Account): Promise<void> {
+  return alone(async () => {
+    try {
+      await api.deleteAccount();
+    } catch (error) {
+      // The answer may have been lost.
+      if (!api.mayHaveWorked(error) || (await api.currentAccount())) throw error;
+    }
+    await forgetVault(account);
+    await lock();
+    place = { at: "out", deleted: true };
   });
 }
 

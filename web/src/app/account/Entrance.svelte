@@ -100,7 +100,9 @@
   {#key invite}<SignUp {invite} onsignin={leaveInvite} />{/key}
 {:else}
   <SignIn
-    reason={confirming === undefined
+    reason={place.at === "out" && place.deleted
+      ? "Your account is deleted, and this browser has forgotten your stories."
+      : confirming === undefined
       ? undefined
       : "This link works only in the browser where you asked for it, while you are signed in there. Sign in here to send a new one from Settings."}
   />

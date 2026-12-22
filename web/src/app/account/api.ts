@@ -270,6 +270,9 @@ export const endOtherSessions = () => call("POST", "sessions/end-others");
 
 export const signOut = () => call("POST", "sign-out");
 
+/** For good. Refused as a `conflict` for 30 days after an emailed reset. */
+export const deleteAccount = () => call("POST", "account/delete", {});
+
 export const readNotices = (upTo: number) => call("POST", "notices/read", { up_to: upTo });
 
 /** The last 90 days, newest first. Nobody can clear them. */

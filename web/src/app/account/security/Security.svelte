@@ -20,6 +20,7 @@
   import ChangePassword from "./ChangePassword.svelte";
   import ChangeEmail from "./ChangeEmail.svelte";
   import Codes from "./Codes.svelte";
+  import DeleteAccount from "./DeleteAccount.svelte";
   import Devices from "./Devices.svelte";
   import History from "./History.svelte";
   import { Names } from "./names.svelte";
@@ -348,6 +349,20 @@
       bind:open={() => open === "fresh", unfold("fresh")}
     >
       <StartFresh {account} {keys} {which} {ways} />
+    </Row>
+    <Row
+      icon="leave"
+      title="Delete my account"
+      line="Everything goes, for good"
+      bind:open={() => open === "delete", unfold("delete")}
+    >
+      <DeleteAccount
+        {account}
+        passkey={form.passkey}
+        {data}
+        oncopy={() => (open = "copy")}
+        onclose={close}
+      />
     </Row>
   </section>
 </div>
