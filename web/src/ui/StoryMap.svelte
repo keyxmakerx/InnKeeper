@@ -939,7 +939,7 @@
   .shore path {
     stroke-width: calc(var(--wide) + 26px);
   }
-  .mist :is(ellipse, circle) {
+  .mist ellipse {
     stroke-width: 40px;
   }
   .shore {
@@ -947,7 +947,7 @@
     fill: var(--m-shore);
     filter: blur(5px);
   }
-  .shore :is(ellipse, circle) {
+  .shore ellipse {
     stroke-width: 22px;
   }
   .land {
@@ -955,7 +955,7 @@
     fill: var(--m-land);
     filter: blur(2.5px);
   }
-  .land :is(ellipse, circle) {
+  .land ellipse {
     stroke: none;
   }
   .ways path {
