@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, test } from "vitest";
 import { newPiece } from "../../engine";
-import { firstMap } from "../../engine/map";
 import type { Piece } from "../../protocol/Piece";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { StoryMap } from "../../protocol/StoryMap";
@@ -10,6 +9,7 @@ import { initSync } from "../../wasm/inn_wasm";
 import { storyRecords } from "../characters/story/testing";
 import { pretendData } from "../chat/testing";
 import { MapPage } from "./page.svelte";
+import { partedRecords } from "./testing";
 
 beforeAll(() => {
   initSync({ module: readFileSync("src/wasm/inn_wasm_bg.wasm") });
@@ -211,46 +211,14 @@ test("a mix is kept with the story's map, and can be forgotten", async () => {
 /** The innkeeper says where she is heading, and then the two part. */
 async function parted(secret: boolean, after = 1) {
   const { data, store } = pretendData();
-  const records = await storyRecords();
-  const { id, content } = records.at(-1)!;
-  const story = content as SavedRoleplay;
-  const other = story.cast[0]!.piece;
-  const map = firstMap(id);
-  const messages = Array.from({ length: 2 + after }, (_, index) => ({
-    id: crypto.randomUUID() as string,
-    after: null as string | null,
-    written: index,
-    from: "narrator",
-    name: "",
-    text: "Rain.",
-    revision: 0,
-    hidden: false,
-    present: { known: index < 2 ? [story.playing, other] : [story.playing] },
-    stamp: index ? null : { stamp: { time: "Day 1", place: "The Lantern Inn" }, by_hand: false },
-    out_of_character: null,
-    ledger: {
-      read: 0,
-      changes:
-        index === 1
-          ? [{ whose: other, line: "heading", now: "Greywether Pass", secret, by_hand: false }]
-          : [],
-    },
-  }));
-  for (const [index, one] of messages.entries()) one.after = messages[index - 1]?.id ?? null;
-  await store.saveAll([
-    ...records,
-    ...messages.map((one) => ({ id: one.id, collection: "message" as const, parent: id, content: one })),
-    { id, collection: "chat", content: { ...story, newest: messages.at(-1)!.id } },
-    // A walk takes some time on it.
-    { id: map, collection: "map", parent: id, content: { id: map, name: "", distance: "far" } },
-  ]);
-  const page = new MapPage(data, id);
+  const { records, story, self, other } = await partedRecords(secret, after);
+  await store.saveAll(records);
+  const page = new MapPage(data, story);
   await page.open();
   const named = (name: string) =>
     page.ground.spots.find(({ place }) => page.nameOf(place) === name)!.place;
-  const [inn, pass] = [named("The Lantern Inn"), named("Greywether Pass")];
   const who = () => page.crowd.people.find((one) => one.id === other);
-  return { page, who, inn, pass, self: story.playing };
+  return { page, who, self, inn: named("The Lantern Inn"), pass: named("Greywether Pass") };
 }
 
 test("somebody walks where they said they would, and arrives", async () => {
