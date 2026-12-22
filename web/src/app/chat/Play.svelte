@@ -26,6 +26,10 @@
   import { orderNames } from "../../ui/TurnOrder.svelte";
   import WholeCast from "../../ui/WholeCast.svelte";
   import { Models, sameModel } from "../ai/mine.svelte";
+  import { Aloud, lineOf } from "../aloud/aloud.svelte";
+  import AloudNote from "../aloud/AloudNote.svelte";
+  import ReadAloud from "../aloud/ReadAloud.svelte";
+  import VoicesPage from "../aloud/VoicesPage.svelte";
   import { NAME } from "../assistant/name";
   import { opener } from "../assistant/opener.svelte";
   import type { Data } from "../data";
@@ -89,6 +93,20 @@
       }),
   );
   const { story, ledger, memory } = playing;
+  const aloud = untrack(
+    () =>
+      new Aloud({
+        records: data,
+        models: () => models,
+        ...(others && { ask: others.asks.speak }),
+        tale: () => {
+          const { cast = [], personas = [], readers = [] } = story.saved ?? {};
+          const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
+          const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
+          return { id, readers, people };
+        },
+      }),
+  );
   untrack(() => others?.onopen(playing));
 
   const opened = playing.open();
@@ -98,6 +116,7 @@
   });
   onDestroy(() => {
     forget();
+    aloud.close();
     models.close();
     playing.close();
     pictures.close();
@@ -137,9 +156,15 @@
       looking ||
       remembering ||
       nudging ||
+      aloud.open ||
       picturing !== undefined ||
       choosing !== undefined ||
       deleting !== undefined;
+  });
+  $effect(() => {
+    if (story.state !== "open" || playing.writing) return;
+    const last = story.branch.at(-1);
+    untrack(() => aloud.came(last));
   });
   let toldOverflow = $state(false);
 
@@ -379,6 +404,7 @@
 {/snippet}
 
 {#snippet after()}
+  <AloudNote {aloud} />
   {#if playing.push}
     <StoryNote
       text="For the next reply: {labelOf(playing.push)}."
@@ -485,6 +511,7 @@
   {#if at === beats.length - 1}{@render nudge()}{/if}
   {#if beat && beat.id !== playing.writing?.id}
     {const { id } = $derived(beat)}
+    <ReadAloud {aloud} line={lineOf(beat)} />
     <IconButton
       icon="picture"
       label={beat.picture ? "See the picture" : "Picture of this moment"}
@@ -577,6 +604,7 @@
             {#snippet tools()}
               <MessageTools
                 {playing}
+                {aloud}
                 message={line}
                 newest={line.id === story.branch.at(-1)?.id}
                 onpicture={() => (pictured = line.id)}
@@ -681,6 +709,13 @@
       deciders={models.deciders}
     />
     <div class="look">
+      <Button
+        icon="sound"
+        onclick={() => {
+          settings = false;
+          aloud.open = true;
+        }}>Voices</Button
+      >
       <!-- Only once there is such a page. -->
       {#if screens.write}
         <Button icon="edit" href={address.write(story.id)}>Change the story and its people</Button>
@@ -720,6 +755,7 @@
   />
 {/if}
 <Nudges {playing} bind:open={nudging} />
+<VoicesPage {aloud} onallow={(service) => story.allow(service)} shared={others && "host"} />
 <Dialog title="Ledger" wide bind:open={keeping} onclose={() => ledger.looked()}>
   {#if keeping}
     {#if ledger.asking}

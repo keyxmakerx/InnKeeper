@@ -1,6 +1,6 @@
 import type { UsageCount } from "../../ui/usage";
 import type { Data } from "../data";
-import { onUse, type Target } from "./index";
+import { onUse, type Target, type Use } from "./index";
 
 /** The parts of `Data` needed here. */
 type Records = Pick<Data, "list" | "save" | "remove" | "subscribe" | "problem">;
@@ -27,10 +27,14 @@ const FORGOTTEN = 30;
 const NAME = "innkeeper-ai-use";
 
 /** A service of their own as a whole, and each model the admin offers. */
-const keyOf = (target: Target) =>
-  "own" in target ? ownKey(target.own.id) : offeredKey(target.global.id);
+const keyOf = (target: Target, use: Use) => {
+  const key = "own" in target ? ownKey(target.own.id) : offeredKey(target.global.id);
+  return use === "aloud" ? aloudKey(key) : key;
+};
 export const ownKey = (id: string) => `own ${id}`;
 export const offeredKey = (id: string) => `offered ${id}`;
+/** What it read aloud, counted in parts. */
+export const aloudKey = (key: string) => `${key} aloud`;
 
 /** Answers that are not in a record yet, and those on their way into one. */
 let fresh = $state.raw<Counted["days"]>({});
@@ -57,8 +61,8 @@ export function keepCount(records: Records, every = EVERY): () => void {
     timer = undefined;
     queue = queue.then(write).catch(() => {});
   };
-  const stop = onUse((target) => {
-    const day = { [dateOf(0)]: { [keyOf(target)]: 1 } };
+  const stop = onUse((target, use) => {
+    const day = { [dateOf(0)]: { [keyOf(target, use)]: 1 } };
     fresh = add([fresh, day]);
     timer ??= setTimeout(save, every);
   });
@@ -163,7 +167,7 @@ function tidy(days: unknown): Counted["days"] {
     goodDays.map(([date, day]) => {
       const good = parts(day).filter(
         (entry): entry is [string, number] =>
-          /^(own|offered) [\w-]+$/.test(entry[0]) &&
+          /^(own|offered) [\w-]+( aloud)?$/.test(entry[0]) &&
           Number.isInteger(entry[1]) &&
           (entry[1] as number) >= 0 &&
           (entry[1] as number) < 1e6,

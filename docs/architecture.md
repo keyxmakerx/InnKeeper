@@ -402,6 +402,33 @@ and users can connect their own, which the browser calls directly.
 - A home machine that only speaks plain http can be reached by the server, or by
   the browser on that same machine. Browsers refuse it from another device.
 
+### Reading aloud
+
+Each character, persona and the narrator has a voice. What stands in quotes is said by
+the character, the rest by the narrator. Three can speak: a service in OpenAI's format,
+our own helper beside the server (`voice/`, off until the admin switches it on), or the
+device itself.
+
+- **Only a tap begins it**, or the switch "Read new replies aloud", which is off and
+  counts for one story. Locking, leaving the page and a second tap stop it.
+- **A voice service is one more reader.** It needs the same yes for each story as any
+  other AI service. In a shared story everybody has to agree, through the same `gate`.
+  Whoever plays in somebody else's story hears it only from their own device.
+- **What is covered is never read aloud.** Neither is what is hidden.
+- **Of the device's voices, only those count that the browser calls local**, because the
+  others send the text to the browser's maker. The voice is looked up again right before
+  each part. If it is gone, nothing is read, or the browser would take another one.
+- **Text goes out part by part**, and at most the next part is made ahead, so nobody
+  pays for what they do not hear.
+- **Sound is never stored**, by the app, the server or the helper. The relay passes text
+  and sound through memory only. The helper writes no log and has no way out to the
+  internet.
+- **Who has which voice belongs to the user**, in one encrypted `settings` record. It is
+  not in a story or on a character, so it cannot be shared or published.
+- A voice is tried with a fixed sentence that we made up, never with words of a story.
+- The helper uses up nobody's daily allowance. A service that costs the admin something
+  counts four characters as one token.
+
 ## 8. Accounts and /admin
 
 - Everything for administration, pages and API alike, sits under `/admin`, so a

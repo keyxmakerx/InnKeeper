@@ -59,6 +59,7 @@ services:
     networks:
       default:
       # maple:
+      # voices:
 
   # Maple's helper, for "Maple" among the AI services in /admin. It locks what is
   # sent for Maple's protected computers. It is off. To switch it on, take the "# "
@@ -85,13 +86,60 @@ services:
   #   ulimits:
   #     core: 0
 
+  # The voices, for "Voices on this server" among the AI services in /admin. They
+  # read replies aloud. They are off. To switch them on, take the "# " away from the
+  # lines from "voice-helper" to the second "core", and from the four other lines that
+  # begin with "# voice". They need 2 GB of free memory and 2 GB of disk. The first
+  # start downloads the voices, about 350 MB. After that nothing goes out, and nothing
+  # that is read aloud is kept or logged.
+  # voice-helper:
+  #   image: ghcr.io/keyxmakerx/innkeeper-voices:${INNKEEPER_VERSION:-latest}
+  #   restart: unless-stopped
+  #   depends_on:
+  #     voice-helper-files: { condition: service_completed_successfully }
+  #   networks: [voices]
+  #   volumes: ["voice-model:/model:ro"]
+  #   environment:
+  #     VOICE_THREADS: ${INNKEEPER_VOICE_CPUS:-4}
+  #   healthcheck:
+  #     test: [CMD, /venv/bin/python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/health')"]
+  #     interval: 60s
+  #     timeout: 10s
+  #     start_period: 90s
+  #     start_interval: 3s
+  #   read_only: true
+  #   # espeak-ng loads a copy of itself from there, so it has to be "exec".
+  #   tmpfs: ["/tmp:exec,size=64m,mode=1777"]
+  #   cap_drop: [ALL]
+  #   security_opt: ["no-new-privileges:true"]
+  #   pids_limit: 200
+  #   cpus: ${INNKEEPER_VOICE_CPUS:-4}
+  #   mem_limit: 2g
+  #   memswap_limit: 2g
+  #   ulimits:
+  #     core: 0
+  # voice-helper-files:
+  #   image: ghcr.io/keyxmakerx/innkeeper-voices:${INNKEEPER_VERSION:-latest}
+  #   command: [/venv/bin/python, /app/download.py]
+  #   networks: [voice-download]
+  #   volumes: ["voice-model:/model"]
+  #   read_only: true
+  #   cap_drop: [ALL]
+  #   security_opt: ["no-new-privileges:true"]
+  #   ulimits:
+  #     core: 0
+
 networks:
   default:
   # The range is outside those that Docker hands out. INNKEEPER_TRUSTED_PROXY must
   # not include it.
   # maple: { ipam: { config: [{ subnet: 10.213.88.0/28 }] } }
+  # No way out to the internet, and no address on this machine. It needs Docker 28.
+  # voices: { internal: true, ipam: { config: [{ subnet: 10.213.89.0/28 }] }, driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated } }
+  # voice-download:
 
 volumes:
   data:
   secret:
   backups:
+  # voice-model:
