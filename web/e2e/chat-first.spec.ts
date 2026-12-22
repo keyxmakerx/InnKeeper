@@ -64,6 +64,7 @@ test("from an invite to two replies, and our server never sees a word", async ({
   await expect(page.getByText("I shake the walnuts off my coat.")).toBeVisible();
 
   expect(sent.some((request) => request.includes("/api/records"))).toBe(true);
-  expect(sent.join()).not.toMatch(/walnut|Boots|Soup|Lantern|small-lantern/);
-  expect(said.join()).not.toMatch(/walnut|Boots|Soup/);
+  // With characters that locked text never has, or chance could spell a word.
+  expect(sent.join()).not.toMatch(/walnuts off|Boots off|Soup\?|Snowed In|small-lantern/);
+  expect(said.join()).not.toMatch(/walnuts off|Boots off|Soup\?/);
 });
