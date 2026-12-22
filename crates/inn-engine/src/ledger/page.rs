@@ -124,7 +124,9 @@ impl Secrets {
         let opens = change.by_hand && change.now.is_some() && !change.is_secret();
         let stays = matches!(key, Key::Piece(_) | Key::Other(_)) && self.has(&key) && !opens;
         let is_secret = change.is_secret() || stays;
-        if is_secret && change.now.is_some() {
+        // When the AI ends an open line in secret, its name is known already. An end
+        // by the user can be all that is left of a secret line.
+        if is_secret && (change.now.is_some() || change.by_hand) {
             self.0.insert(key);
         } else if !is_secret {
             self.0.remove(&key);
@@ -425,7 +427,7 @@ impl Ledger {
             let mut notes: LedgerNotes = message.notes.clone();
             notes.changes.retain(|old| {
                 let is_own = old.by_hand && old.whose == whose;
-                !(is_own && key.covers(&Key::from(&old.line)))
+                !(is_own && key == Key::from(&old.line))
             });
             notes.changes.push(change);
             notes.check()?;

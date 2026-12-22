@@ -868,3 +868,23 @@ fn a_line_is_opened_only_on_purpose() {
         .unwrap();
     assert_eq!(shown(&ledger, MARA, eyes(TEO)).len(), 2);
 }
+
+#[test]
+fn a_secret_line_that_the_user_ends_comes_back_secret() {
+    let ring = LedgerLine::Piece("ring".to_owned().into());
+    for end in [&ring, &LedgerLine::Clothing] {
+        let mut ledger = Ledger::default();
+        round(&mut ledger, &ALL, 1, Vec::new());
+        // All in the same message.
+        ledger.write(MARA, &ring, Some("worn"), Some(true)).unwrap();
+        ledger.write(MARA, end, None, None).unwrap();
+        assert!(shown(&ledger, MARA, NARRATOR).is_empty());
+        ledger.write(MARA, &ring, Some("worn"), None).unwrap();
+        assert_eq!(shown(&ledger, MARA, NARRATOR), ["ring: worn"]);
+        assert!(shown(&ledger, MARA, eyes(TEO)).is_empty());
+        ledger
+            .write(MARA, &ring, Some("worn"), Some(false))
+            .unwrap();
+        assert_eq!(shown(&ledger, MARA, eyes(TEO)), ["ring: worn"]);
+    }
+}
