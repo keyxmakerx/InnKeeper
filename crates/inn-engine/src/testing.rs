@@ -1,6 +1,6 @@
 //! Made-up roleplays for tests.
 
-use inn_protocol::{Narrator, NarratorStyle, Private};
+use inn_protocol::{Importance, Narrator, NarratorStyle, Private};
 use uuid::Uuid;
 
 use crate::{
@@ -21,12 +21,14 @@ pub fn member(id: u128, name: &str) -> Member {
         muted: false,
         length: None,
         wordiness: Wordiness::Usual,
+        importance: Importance::Standard,
     }
 }
 
 /// Members are numbered from 1.
 pub fn scene(names: &[&str]) -> Roleplay {
     Roleplay {
+        made_for: None,
         narrator: Narrator {
             style: NarratorStyle::None,
             instructions: Private::default(),
@@ -43,9 +45,13 @@ pub fn scene(names: &[&str]) -> Roleplay {
         },
         scenario: None,
         lorebooks: Vec::new(),
+        lore: Vec::new(),
+        links: Vec::new(),
+        event_waits: false,
         branch: Vec::new(),
         greeting: None,
         memories: Vec::new(),
+        ledger: None,
         passages: Vec::new(),
         instructions: None,
         closing: None,

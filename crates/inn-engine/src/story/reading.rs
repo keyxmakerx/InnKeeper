@@ -1,24 +1,9 @@
 //! Who may read what. Every prompt, whatever it is for, takes the sections it
 //! sends from here.
 
+pub use inn_protocol::Audience;
 use inn_protocol::{Piece, Reader, Section};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 use uuid::Uuid;
-
-/// Whom a model writes as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Audience {
-    /// One character, by the id of their piece.
-    Character(Uuid),
-    /// The narrator, or one model that voices everyone.
-    Narrator,
-    /// The AI that the user talks to out of character. It is nobody in the story
-    /// and may know all of it.
-    Outside,
-}
 
 /// `owner` is the character a section belongs to, from [`owner_of`]. Without
 /// one, only the narrator reads what is meant for "this character".

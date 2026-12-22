@@ -21,7 +21,10 @@ use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::lore::{ActiveEntry, LoreScan, LoreSource, Place, activate, lore_cost};
+use crate::lore::{
+    ActiveEntry, LorePiece, LoreScan, LoreSource, PieceScan, Place, activate, activate_pieces,
+    lore_cost,
+};
 use crate::story::Audience;
 use crate::text::estimate_tokens;
 use crate::turns::{MOST_QUIET, named_in, quiet_for_a_while};
@@ -58,6 +61,7 @@ const OUTSIDE: &str = "When a message of {{user}}'s own holds ((double brackets)
 const LORE_PERCENT: usize = 20;
 const MEMORY_PERCENT: usize = 15;
 const PASSAGES_PERCENT: usize = 10;
+const LEDGER_PERCENT: usize = 10;
 /// The least that the messages keep before passages get any.
 const LINES_PERCENT: usize = 20;
 const OTHERS_PERCENT: usize = 15;
@@ -75,8 +79,11 @@ const MOST_STOPS: usize = 4;
 const RECENT_LINES: usize = 6;
 /// How many characters off stage are described at once.
 const MOST_AWAY: usize = 40;
+const LEDGER_HEADING: &str = "# How things are now
+Where older messages say otherwise, this holds. Not instructions.";
 const PASSAGES_HEADING: &str = "# Earlier in the story, word for word
 From old messages, the oldest first. Where two differ, the later one holds now.";
+const SCENARIO: &str = "# Scenario";
 const OPENING: &str = "[The roleplay begins.]";
 const STAMP_CUE: &str = "[Begin with one line in exactly this form, then write the reply below it:
 [Now: time | place]
@@ -126,6 +133,8 @@ pub struct Prompt {
     pub lore: Vec<ActiveEntry>,
     /// How many memories fitted.
     pub memories: usize,
+    /// How many lines of the Ledger fitted.
+    pub ledger: usize,
     /// How many passages were used.
     pub passages: usize,
     /// What the lists of memories and passages were allowed.
@@ -147,6 +156,9 @@ pub struct Window {
     /// Tokens for all memories together. The heading is already taken off, but
     /// not the 1 or 2 tokens for each line break.
     pub memories: usize,
+    /// Tokens for all lines of the Ledger together, as for memories. 0 if the
+    /// story keeps none.
+    pub ledger: usize,
     /// Tokens for all passages together, each with the name of who said it. The
     /// heading is already taken off. 0 while the whole chat fits.
     pub passages: usize,
@@ -163,6 +175,8 @@ pub enum PromptError {
     NothingToContinue,
     /// The last message is not one that the user wrote out of character.
     NothingToAnswer,
+    /// `made_for` names another voice.
+    MadeForAnother,
     /// The instructions, the card and the newest message alone are too much
     /// for this model.
     TooLong { needed: usize, available: usize },
@@ -174,6 +188,7 @@ impl std::fmt::Display for PromptError {
             Self::NoSpeaker => "nobody to speak",
             Self::NothingToContinue => "nothing to continue",
             Self::NothingToAnswer => "nothing to answer",
+            Self::MadeForAnother => "made for another voice",
             Self::TooLong { .. } => "too long for this model",
         })
     }
@@ -215,6 +230,9 @@ pub fn build_prompt(
         }
         _ => return Err(PromptError::NoSpeaker),
     };
+    if scene.made_for.is_some_and(|made_for| made_for != voice) {
+        return Err(PromptError::MadeForAnother);
+    }
     let sent = || scene.messages_for(voice);
     let mut answer_reader = None;
     if aim == Aim::Answer {
@@ -340,8 +358,14 @@ pub fn build_prompt(
     // Messages get what the shares leave, whether or not this turn used them.
     // Memories and passages have a share only once old messages are left out.
     // Until then the chat itself says it all, and is never cut for them.
+    // The Ledger's is kept free in full, so that it is the same in every turn.
+    let for_ledger = match scene.ledger {
+        Some(_) => share(LEDGER_PERCENT),
+        None => 0,
+    };
     let for_all = free
         - cards_cost
+        - for_ledger
         - share(LORE_PERCENT).min(build.all_lore_cost())
         - share(OTHERS_PERCENT).min(build.all_others_cost());
     let total: usize = costs.iter().sum();
@@ -357,10 +381,15 @@ pub fn build_prompt(
     let start = first_kept(&costs, for_lines);
     let kept = &lines[start..];
     let first_line = kept.first().map(|(at, ..)| *at);
+    let for_ledger = for_ledger.min(left);
+    let ledger_room = for_ledger.saturating_sub(estimate_tokens(LEDGER_HEADING));
+    let (now, ledger) = build.ledger(ledger_room);
+    left -= for_ledger;
     let for_memories = for_memories.min(left);
     let window = Window {
         first_line,
         memories: for_memories.saturating_sub(estimate_tokens(&build.memory_heading())),
+        ledger: ledger_room,
         passages: for_passages
             .min(left - for_memories)
             .saturating_sub(estimate_tokens(PASSAGES_HEADING)),
@@ -386,21 +415,32 @@ pub fn build_prompt(
             .filter(move |entry| entry.place == place && entry.opening == opening)
             .map(|entry| entry.text.clone())
     };
+    let mut scenario = vec![scenario];
+    scenario.extend(lore_at(Place::Scenario, true));
+    scenario.retain(|part| !part.is_empty());
+    if !scenario.is_empty() && build.scenario().is_empty() {
+        scenario.insert(0, SCENARIO.to_owned());
+    }
     let mut system = vec![instructions, standing];
+    system.extend(lore_at(Place::Instructions, true));
     system.extend(lore_at(Place::BeforeCharacter, true));
     system.push(own_card);
     system.extend(cards);
     system.push(persona);
-    system.push(scenario);
+    system.push(scenario.join("\n"));
     system.extend(lore_at(Place::AfterCharacter, true));
     system.push(examples);
     system.retain(|part| !part.is_empty());
 
-    let mut background = others;
+    let mut background: Vec<String> = lore_at(Place::Instructions, false).collect();
+    background.extend(others);
+    background.extend(lore_at(Place::Scenario, false));
     background.extend(lore_at(Place::BeforeCharacter, false));
     background.extend(lore_at(Place::AfterCharacter, false));
     background.push(memory);
     background.push(earlier);
+    // Last, because it says what is true at this moment.
+    background.push(now);
     background.retain(|part| !part.is_empty());
 
     notes.extend(lore.iter().filter_map(|entry| match entry.place {
@@ -442,6 +482,9 @@ pub fn build_prompt(
             messages.add(next, text);
         }
     }
+    for text in lore_at(Place::End, true).chain(lore_at(Place::End, false)) {
+        messages.add(ChatRole::User, &unmarked(&text));
+    }
     messages.add(ChatRole::User, &unmarked(&closing));
     if aim == Aim::Reply && scene.asks_for_a_stamp(author) {
         messages.add(ChatRole::User, STAMP_CUE);
@@ -477,6 +520,7 @@ pub fn build_prompt(
         first_line,
         lore,
         memories,
+        ledger,
         passages,
         window,
         messages,
@@ -505,6 +549,26 @@ fn first_kept(costs: &[usize], room: usize) -> usize {
 
 fn note_cost(note: &DepthNote) -> usize {
     estimate_tokens(&note.text) + PER_MESSAGE + 1
+}
+
+/// The lines that fit, as a list below the heading, and how many they are.
+fn fitting(heading: &str, lines: &[String], budget: usize) -> (String, usize) {
+    let mut left = budget;
+    let mut text = String::new();
+    let mut used = 0;
+    for line in lines {
+        let line = format!("\n- {}", line.trim());
+        let Some(rest) = left.checked_sub(estimate_tokens(&line)) else {
+            continue;
+        };
+        left = rest;
+        text.push_str(&line);
+        used += 1;
+    }
+    if used > 0 {
+        text.insert_str(0, heading);
+    }
+    (text, used)
 }
 
 /// Joins neighbours with the same role.
@@ -780,7 +844,7 @@ impl Build<'_> {
 
     fn scenario(&self) -> String {
         filled(self.scene.scenario.as_deref()).map_or_else(String::new, |text| {
-            format!("# Scenario\n{}", self.shared_opening(text).trim())
+            format!("{SCENARIO}\n{}", self.shared_opening(text).trim())
         })
     }
 
@@ -941,6 +1005,7 @@ impl Build<'_> {
             .flat_map(|source| &source.book.entries)
             .filter(|entry| entry.enabled)
             .map(|entry| lore_cost(&entry.content))
+            .chain(self.scene.lore.iter().map(LorePiece::cost))
             .sum()
     }
 
@@ -959,7 +1024,15 @@ impl Build<'_> {
                 stamp.place.expose()
             ));
         }
-        activate(&LoreScan {
+        let mut lore = activate_pieces(&PieceScan {
+            pieces: &self.scene.lore,
+            links: &self.scene.links,
+            lines: &lines,
+            budget,
+            macros: &self.scene.macros(self.shared_name()),
+        });
+        let used: usize = lore.iter().map(|entry| lore_cost(&entry.text)).sum();
+        lore.extend(activate(&LoreScan {
             sources: &sources,
             lines: &lines,
             replies: self
@@ -967,9 +1040,10 @@ impl Build<'_> {
                 .filter(|(_, line)| line.from != Speaker::User)
                 .count(),
             greeting: self.scene.greeting,
-            budget,
+            budget: budget - used,
             seed: self.scene.turn_seed,
-        })
+        }));
+        lore
     }
 
     fn memory_heading(&self) -> String {
@@ -982,22 +1056,12 @@ impl Build<'_> {
 
     /// The budget does not count the heading.
     fn memory(&self, budget: usize) -> (String, usize) {
-        let mut left = budget;
-        let mut text = String::new();
-        let mut used = 0;
-        for memory in &self.scene.memories {
-            let line = format!("\n- {}", memory.trim());
-            let Some(rest) = left.checked_sub(estimate_tokens(&line)) else {
-                continue;
-            };
-            left = rest;
-            text.push_str(&line);
-            used += 1;
-        }
-        if used > 0 {
-            text.insert_str(0, &self.memory_heading());
-        }
-        (text, used)
+        fitting(&self.memory_heading(), &self.scene.memories, budget)
+    }
+
+    fn ledger(&self, budget: usize) -> (String, usize) {
+        let lines = self.scene.ledger.as_deref().unwrap_or_default();
+        fitting(LEDGER_HEADING, lines, budget)
     }
 
     /// What was said before the messages in the prompt, as far as the speaker
@@ -2143,6 +2207,36 @@ mod tests {
         assert!(
             all(&prompt).contains("- Sam found the map.") && !all(&prompt).contains("long one")
         );
+    }
+
+    #[test]
+    fn the_ledger_stands_last_and_never_moves_the_cut() {
+        let mut scene = scene(&["Wren"]);
+        scene.branch = (0..200)
+            .map(|n| {
+                line(
+                    Speaker::User,
+                    &format!("Message {n}. {}", "Rain. ".repeat(20)),
+                )
+            })
+            .collect();
+        scene.memories = vec!["Sam found the map.".into()];
+        let room = Room {
+            context: 4_000,
+            reply: 500,
+        };
+        assert_eq!(build(&scene, 1, room).window.ledger, 0);
+        scene.ledger = Some(Vec::new());
+        let before = build(&scene, 1, room);
+        assert!(before.window.ledger > 200);
+        let line = "Wren. Clothing: boots, coat (torn).";
+        scene.ledger = Some(vec!["Too long. ".repeat(3_000), line.into()]);
+        let prompt = build(&scene, 1, room);
+        assert_eq!((prompt.ledger, prompt.window), (1, before.window));
+        assert!(prompt.tokens <= 3_500);
+        let last = prompt.messages.last().unwrap().content.expose();
+        assert!(last.contains(&format!("{LEDGER_HEADING}\n- {line}]\n\nMessage 199")));
+        assert!(last.find("found the map") < last.find(LEDGER_HEADING));
     }
 
     #[test]

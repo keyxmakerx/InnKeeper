@@ -32,7 +32,7 @@ pub use card::{Card, DepthNote, ImportedCard, NoteRole, SourceFormat};
 pub use chat::{ImportedChat, ImportedMessage, ImportedSpeaker};
 pub use error::ImportError;
 pub use inn_protocol::{TurnOrder, Turns, Wordiness};
-pub use lore::{ActiveEntry, LoreScan, LoreSource, Place, activate};
+pub use lore::{ActiveEntry, LorePiece, LoreScan, LoreSource, Place, PlacedText, activate};
 pub use lorebook::{Entry, Lorebook};
 pub use macros::Macros;
 pub use model::{
@@ -44,6 +44,7 @@ pub use roleplay::{
     Aim, Line, Member, MessageReader, OutOfCharacter, Passage, Persona, Presence, Present,
     ReplyLength, Roleplay, Room, Speaker, Stamps, typed_out_of_character,
 };
+pub use story::{Story, StoryBook, models_for, scene_for};
 pub use text::estimate_tokens;
 pub use turns::{
     Arrival, ArrivalReason, Left, NextQuestion, NextTurn, StopReason, Stretch, arrivals,

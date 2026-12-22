@@ -4,16 +4,16 @@
  */
 import * as core from "../wasm/inn_wasm";
 import type { Aim } from "./types/Aim";
-import type { Audience } from "./types/Audience";
+import type { Audience } from "../protocol/Audience";
 import type { Arrival } from "./types/Arrival";
 import type { Card } from "./types/Card";
 import type { ImportError } from "./types/ImportError";
 import type { ImportedCard } from "./types/ImportedCard";
 import type { ImportedChat } from "./types/ImportedChat";
 import type { Lorebook } from "./types/Lorebook";
-import type { MessageReader } from "./types/MessageReader";
+import type { MessageReader } from "../protocol/MessageReader";
 import type { ModelChoice } from "./types/ModelChoice";
-import type { ModelRef } from "./types/ModelRef";
+import type { ModelRef } from "../protocol/ModelRef";
 import type { ModelSettings } from "./types/ModelSettings";
 import type { Prompt } from "./types/Prompt";
 import type { PromptError } from "./types/PromptError";
@@ -26,7 +26,10 @@ import type { NextTurn } from "./types/NextTurn";
 import type { ReplyEnd } from "./types/ReplyEnd";
 import type { Stretch } from "./types/Stretch";
 import type { Window } from "./types/Window";
+import type { Story } from "./types/Story";
 import type { Turns } from "../protocol/Turns";
+import type { ServiceRef } from "../protocol/ServiceRef";
+import type { SavedRoleplay } from "../protocol/SavedRoleplay";
 
 export type EngineProblem = ImportError | PromptError | "bad_input" | "bad_output";
 
@@ -69,6 +72,24 @@ export const importChat = (file: Uint8Array) =>
   answer<ImportedChat>(() => core.importChat(file));
 
 /**
+ * What one voice may be told of a stored roleplay. Every prompt for a story made
+ * of pieces starts here: never turn a piece into a card for the model, because a
+ * card does not know who may read a section. Null if whom the user plays is not
+ * in `story`. The messages in it are not sorted out yet: any request other than
+ * `buildPrompt` chooses them with `messagesFor`.
+ *
+ * Make the narrator's for `nextTurn`, and then one for the voice that speaks.
+ * A prompt for another voice is refused with "made_for_another". Set `chosen`,
+ * `more_to_come`, `left`, `memories`, `ledger` and `passages` on the result.
+ */
+export const sceneFor = (story: Story, voice: Audience) =>
+  answer<Roleplay | null>(() => core.sceneFor(json(story), json(voice)));
+
+/** The models set for a voice, for `chooseModel`. `user` is the user's default. */
+export const modelsFor = (roleplay: SavedRoleplay, voice: Audience, user: ModelRef | null) =>
+  answer<ModelSettings>(() => core.modelsFor(json(roleplay), json(voice), json(user)));
+
+/**
  * Who speaks now, or why nobody does. Call it again after every reply, with the
  * `next` that `readReply` found.
  */
@@ -100,8 +121,8 @@ export const chooseModel = (settings: ModelSettings, available: ModelRef[]) =>
   answer<ModelChoice | null>(() => core.chooseModel(json(settings), json(available)));
 
 /** Who would read the text if these models were used. Check before sending. */
-export const readers = (models: ModelRef[], allowed: string[]) =>
-  answer<Readers>(() => core.readers(json(models), allowed));
+export const readers = (models: ModelRef[], allowed: ServiceRef[]) =>
+  answer<Readers>(() => core.readers(json(models), json(allowed)));
 
 export interface Turn {
   speaker: Speaker;
@@ -114,8 +135,8 @@ export const roomForModel = (context: number) =>
   answer<Room>(() => core.roomForModel(context));
 
 /**
- * How much of the chat fits, and how much room is left for memories and
- * passages. Call it first, choose those, and then build the prompt.
+ * How much of the chat fits, and how much room is left for memories, the
+ * Ledger and passages. Call it first, choose those, and then build the prompt.
  */
 export const promptWindow = (scene: Roleplay, turn: Turn) =>
   answer<Window>(() => core.window(json(scene), json(turn)));

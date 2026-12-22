@@ -5,6 +5,8 @@ import { beforeAll, expect, test } from "vitest";
 import * as engine from "../engine";
 import { emptyMessage, openMessage, openRoleplay, saveMessage, saveRoleplay } from "../engine/saved";
 import type { Roleplay } from "../engine/types/Roleplay";
+import type { Story } from "../engine/types/Story";
+import type { Piece } from "../protocol/Piece";
 import { initSync } from "../wasm/inn_wasm";
 
 const here = import.meta.dirname;
@@ -46,6 +48,75 @@ test("a card becomes a prompt in the browser build", () => {
   expect(prompt.messages.map((message) => message.role)).toEqual(["system", "user"]);
   expect(prompt.lore).toHaveLength(1);
   expect(prompt.repeats).toBe(1);
+});
+
+test("a stored roleplay becomes a prompt for one voice", () => {
+  const [wren, sam, other] = [1, 2, 3].map((n) => `00000000-0000-0000-0000-00000000000${n}`) as [
+    string,
+    string,
+    string,
+  ];
+  const roleplay = openRoleplay(
+    JSON.stringify({
+      id: other,
+      name: "The ferry",
+      cast: [{ piece: wren, place: "stage" }],
+      personas: [{ id: sam, kind: "persona" }],
+      playing: sam,
+      narrator: { style: "none" },
+      seed: 7,
+    }),
+  );
+  const message = openMessage(
+    JSON.stringify({
+      id: other,
+      after: null,
+      written: 0,
+      from: { persona: sam },
+      name: "Sam",
+      text: "When does the ferry leave?",
+      hidden: false,
+      present: { known: [wren, sam] },
+      out_of_character: null,
+    }),
+  );
+  const story: Story = {
+    roleplay,
+    branch: [message],
+    characters: [
+      {
+        id: wren,
+        kind: { built_in: "person" },
+        name: "Wren",
+        voice: {},
+        sections: [
+          { id: sam, title: "Looks", text: "A yellow coat.", reader: "everyone" },
+          { id: other, title: "Fate", text: "Will leave soon.", reader: "narrator" },
+        ],
+      } as unknown as Piece,
+      { id: sam, kind: { built_in: "person" }, name: "Sam" } as unknown as Piece,
+    ],
+    books: [],
+    fits: [],
+    turn_seed: 1,
+  };
+  const scene = engine.sceneFor(story, { character: wren });
+  if (!scene) throw new Error("no scene");
+  const turn: engine.Turn = {
+    speaker: { character: wren },
+    aim: "reply",
+    room: engine.roomForModel(8000),
+  };
+  const text = JSON.stringify(engine.buildPrompt(scene, turn));
+  expect(text).toContain("A yellow coat.");
+  expect(text).not.toContain("Will leave soon.");
+  expect(() => engine.buildPrompt(scene, { ...turn, speaker: "narrator" })).toThrow();
+  expect(engine.sceneFor({ ...story, characters: [] }, "narrator")).toBeNull();
+
+  const model = { service: { own: other }, model: "small" };
+  const models = engine.modelsFor(roleplay, { character: wren }, model);
+  expect(engine.chooseModel(models, [model])?.source).toBe("user");
+  expect(engine.readers([model], [])).toEqual({ services: [{ own: other }], to_ask: [{ own: other }] });
 });
 
 test("our own lines come out of a streamed reply", () => {

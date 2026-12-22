@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
-use inn_protocol::{NarratorTurn, STORY_LIMITS, TurnOrder, Turns};
+use inn_protocol::{Importance, NarratorTurn, STORY_LIMITS, TurnOrder, Turns};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -292,7 +292,8 @@ impl<'a> Choice<'a> {
         (here && self.last_speaker != Some(Speaker::Narrator)).then_some(Speaker::Narrator)
     }
 
-    /// The narrator, for a new scene or when nobody else can answer.
+    /// The narrator, for a new scene, an event that has begun, or when nobody else
+    /// can answer.
     fn narrator_needed(&self) -> Option<Speaker> {
         if !self.narrates() {
             return None;
@@ -300,7 +301,8 @@ impl<'a> Choice<'a> {
         let goes_on = self.stretch.replies == 0 || self.stretch.talk.is_some();
         let when_needed = self.scene.beside() == Some(NarratorTurn::WhenNeeded);
         let alone = self.ready.is_empty() || (when_needed && self.others().is_empty());
-        let needed = (alone && goes_on) || (when_needed && self.scene.is_new_scene());
+        let needed = (alone && goes_on)
+            || (when_needed && (self.scene.is_new_scene() || self.scene.event_waits));
         let again = self.last_speaker == Some(Speaker::Narrator) && !self.ready.is_empty();
         (needed && !again).then_some(Speaker::Narrator)
     }
@@ -452,7 +454,7 @@ impl<'a> Choice<'a> {
         None
     }
 
-    /// Draws one. Whoever has been quiet for longer is likelier.
+    /// Draws one. Whoever has been quiet for longer or matters more is likelier.
     fn by_talkativeness(&self, members: &[&'a Member], random: &mut Random) -> Option<&'a Member> {
         let weights: Vec<f64> = members
             .iter()
@@ -462,7 +464,14 @@ impl<'a> Choice<'a> {
                 let since = replies.position(|(_, line)| line.from == from(member));
                 let longest = self.ready.len();
                 let quiet = since.map_or(longest, |since| (since + 1).min(longest));
-                member.card.talkativeness() * quiet as f64
+                let matters = match member.importance {
+                    Importance::Minor => 0.5,
+                    Importance::Supporting => 0.75,
+                    Importance::Standard => 1.0,
+                    Importance::Important => 1.25,
+                    Importance::Critical => 1.5,
+                };
+                member.card.talkativeness() * quiet as f64 * matters
             })
             .collect();
         let mut left = random.fraction() * weights.iter().sum::<f64>();

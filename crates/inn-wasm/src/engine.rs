@@ -3,9 +3,10 @@
 
 use inn_engine::story::Audience;
 use inn_engine::{
-    Aim, Card, ImportedChat, Lorebook, Macros, ModelRef, NextQuestion, Roleplay, Room, Speaker,
+    Aim, Card, ImportedChat, Lorebook, Macros, NextQuestion, Roleplay, Room, Speaker, Story,
     Stretch, Turns,
 };
+use inn_protocol::{ModelRef, SavedRoleplay, ServiceRef};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -55,6 +56,22 @@ pub fn import_chat(file: &[u8]) -> Answer {
     write(&ImportedChat::from_jsonl(file).map_err(failed)?)
 }
 
+/// Null if whom the user plays is not in `story`.
+#[wasm_bindgen(js_name = sceneFor)]
+pub fn scene_for(story: &str, voice: &str) -> Answer {
+    write(&inn_engine::scene_for(&read::<Story>(story)?, read(voice)?))
+}
+
+/// `user` is the user's default, or null.
+#[wasm_bindgen(js_name = modelsFor)]
+pub fn models_for(roleplay: &str, voice: &str, user: &str) -> Answer {
+    write(&inn_engine::models_for(
+        &read::<SavedRoleplay>(roleplay)?,
+        read(voice)?,
+        read(user)?,
+    ))
+}
+
 #[wasm_bindgen(js_name = nextTurn)]
 pub fn next_turn(scene: &str, turns: &str, stretch: &str, said: Option<String>) -> Answer {
     write(&inn_engine::next_turn(
@@ -96,10 +113,10 @@ pub fn choose_model(settings: &str, available: &str) -> Answer {
 /// Which services would read the text if `models` were used, and which of them
 /// the user has not allowed yet.
 #[wasm_bindgen]
-pub fn readers(models: &str, allowed: Vec<String>) -> Answer {
+pub fn readers(models: &str, allowed: &str) -> Answer {
     write(&inn_engine::readers(
         &read::<Vec<ModelRef>>(models)?,
-        &allowed,
+        &read::<Vec<ServiceRef>>(allowed)?,
     ))
 }
 
@@ -249,12 +266,19 @@ mod tests {
 
     #[test]
     fn unset_models_may_be_left_out() {
-        let settings =
-            r#"{"group":{"service":"a","model":"x"},"user":{"service":"b","model":"y"}}"#;
+        let model = |n| {
+            format!(
+                r#"{{"service":{{"own":"00000000-0000-0000-0000-00000000000{n}"}},"model":"x"}}"#
+            )
+        };
+        let settings = format!(r#"{{"group":{},"user":{}}}"#, model(1), model(2));
         assert_eq!(
-            choose_model(settings, r#"[{"service":"b","model":"y"}]"#).unwrap(),
-            r#"{"model":{"service":"b","model":"y"},"source":"user","passed_over":["group"]}"#
+            choose_model(&settings, &format!("[{}]", model(2))).unwrap(),
+            format!(
+                r#"{{"model":{},"source":"user","passed_over":["group"]}}"#,
+                model(2)
+            )
         );
-        assert_eq!(choose_model(settings, "[]").unwrap(), "null");
+        assert_eq!(choose_model(&settings, "[]").unwrap(), "null");
     }
 }

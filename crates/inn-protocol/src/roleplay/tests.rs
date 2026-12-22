@@ -16,7 +16,7 @@ fn id(number: u128) -> Uuid {
 
 fn model() -> Option<ModelRef> {
     Some(ModelRef {
-        service: id(90),
+        service: ServiceRef::Own(id(90)),
         model: text("MARKER"),
     })
 }
@@ -32,6 +32,7 @@ fn roleplay() -> SavedRoleplay {
     SavedRoleplay {
         id: id(1),
         name: text("The MARKER ferry"),
+        summary: text("MARKER"),
         picture: Some(id(2)),
         scene: Some(id(3)),
         sections: vec![Section {
@@ -41,6 +42,17 @@ fn roleplay() -> SavedRoleplay {
             reader: Reader::Everyone,
             locked: false,
             place: None,
+        }],
+        openings: vec![SceneOpening {
+            id: id(5),
+            title: text("MARKER"),
+            text: text("The water is rising. MARKER"),
+            speaker: Some(id(10)),
+            stage: vec![id(10)],
+            stamp: Some(Stamp {
+                time: text("MARKER"),
+                place: text("MARKER"),
+            }),
         }],
         cast: vec![RoleplayMember {
             piece: id(10),
@@ -81,7 +93,7 @@ fn roleplay() -> SavedRoleplay {
         outside_voice: voice(),
         voice: voice(),
         background_model: model(),
-        readers: vec![id(90)],
+        readers: vec![ServiceRef::Global(id(90))],
         turns: Turns::default(),
         talk: Talk::default(),
         ledger: LedgerSettings {
@@ -300,6 +312,18 @@ fn a_roleplay_that_cannot_work_is_refused() {
         twice(StoryPart::Adjusted)
     );
     assert_eq!(check(|r| r.name = text(" ")), StoryProblem::NoName);
+    assert_eq!(
+        check(|r| r.openings.push(r.openings[0].clone())),
+        twice(StoryPart::Openings)
+    );
+    let too_long = StoryProblem::TooLong {
+        part: StoryPart::Summary,
+        most: STORY_LIMITS.summary,
+    };
+    assert_eq!(
+        check(|r| r.summary = text(&"a".repeat(STORY_LIMITS.summary as usize + 1))),
+        too_long
+    );
     fn many() -> Vec<AdjustedPiece> {
         let words = vec![text(&"\n".repeat(500)); 200];
         let mut usage = Usage::default();

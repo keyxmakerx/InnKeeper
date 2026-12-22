@@ -1,17 +1,9 @@
 //! Which model writes a turn, and which services get to read it.
 
+pub use inn_protocol::ModelRef;
+use inn_protocol::ServiceRef;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-
-/// A model the user has chosen in InnKeeper. Never taken from an imported card
-/// or a library item: only the user decides where text goes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../engine/types/")]
-pub struct ModelRef {
-    /// The app's id for the AI service.
-    pub service: String,
-    pub model: String,
-}
 
 /// Everywhere a model can be set for one turn. Leave out what does not apply: a
 /// narrator has only its own, the roleplay's and the user's, and the voice
@@ -97,34 +89,44 @@ pub fn choose_model(settings: ModelSettings, available: &[ModelRef]) -> Option<M
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct Readers {
-    pub services: Vec<String>,
+    /// In the order they were given.
+    pub services: Vec<ServiceRef>,
     /// Those the user has not yet allowed for this roleplay. If any, ask
     /// before sending anything.
-    pub to_ask: Vec<String>,
+    pub to_ask: Vec<ServiceRef>,
 }
 
 /// Works out who would read the text if these models were used, before anything
 /// is sent. `allowed` holds the services the roleplay may already go to.
-pub fn readers(models: &[ModelRef], allowed: &[String]) -> Readers {
-    let mut services: Vec<String> = models.iter().map(|model| model.service.clone()).collect();
-    services.sort();
-    services.dedup();
+pub fn readers(models: &[ModelRef], allowed: &[ServiceRef]) -> Readers {
+    let mut services: Vec<ServiceRef> = Vec::new();
+    for model in models {
+        if !services.contains(&model.service) {
+            services.push(model.service);
+        }
+    }
     let to_ask = services
         .iter()
         .filter(|service| !allowed.contains(service))
-        .cloned()
+        .copied()
         .collect();
     Readers { services, to_ask }
 }
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
 
-    fn model(n: usize) -> ModelRef {
+    fn service(n: u128) -> ServiceRef {
+        ServiceRef::Own(Uuid::from_u128(n))
+    }
+
+    fn model(n: u128) -> ModelRef {
         ModelRef {
-            service: format!("service {n}"),
-            model: "m".into(),
+            service: service(n),
+            model: "m".to_owned().into(),
         }
     }
 
@@ -175,8 +177,13 @@ mod tests {
     #[test]
     fn a_new_service_needs_asking_once() {
         let models = [model(2), model(1), model(2)];
-        let readers = readers(&models, &["service 1".to_owned()]);
-        assert_eq!(readers.services, ["service 1", "service 2"]);
-        assert_eq!(readers.to_ask, ["service 2"]);
+        let readers = readers(&models, &[service(1)]);
+        assert_eq!(readers.services, [service(2), service(1)]);
+        assert_eq!(readers.to_ask, [service(2)]);
+        // The server cannot name its own service like one of the user's.
+        let mut posing = model(1);
+        posing.service = ServiceRef::Global(Uuid::from_u128(1));
+        let to_ask = super::readers(&[posing.clone()], &[service(1)]).to_ask;
+        assert_eq!(to_ask, [posing.service]);
     }
 }

@@ -7,7 +7,9 @@ import type { Narrator } from "./Narrator";
 import type { RoleplayGroup } from "./RoleplayGroup";
 import type { RoleplayMember } from "./RoleplayMember";
 import type { RoleplayPersona } from "./RoleplayPersona";
+import type { SceneOpening } from "./SceneOpening";
 import type { Section } from "./Section";
+import type { ServiceRef } from "./ServiceRef";
 import type { Stamps } from "./Stamps";
 import type { Talk } from "./Talk";
 import type { Turns } from "./Turns";
@@ -28,6 +30,10 @@ export type SavedRoleplay = {
  */
 id: string, name: string, 
 /**
+ * From the scene, for the story's page. Never sent to an AI.
+ */
+summary: string, 
+/**
  * An encrypted picture that belongs to this record.
  */
 picture: string | null, 
@@ -39,6 +45,13 @@ scene: string | null,
  * The situation. A section for "this character" is the narrator's here.
  */
 sections: Array<Section>, 
+/**
+ * From the scene, so that the story can start afresh when that is gone. An AI
+ * gets only the one that the user picks, as the first message. Skip a speaker
+ * or somebody on stage who has left the cast: without a speaker, the narrator
+ * says it.
+ */
+openings: Array<SceneOpening>, 
 /**
  * Everyone in it, on stage or not. "Turn by turn" follows this order.
  */
@@ -74,11 +87,11 @@ voice: VoiceSettings,
  */
 background_model: ModelRef | null, 
 /**
- * The AI services that the user has allowed to read this roleplay, by
- * [`ModelRef::service`]. Ask before any other gets a word of it. This holds
- * only because a service with another address has another id.
+ * The AI services that the user has allowed to read this roleplay. Ask before
+ * any other gets a word of it. This holds only because a service with another
+ * address has another id.
  */
-readers: Array<string>, turns: Turns, talk: Talk, ledger: LedgerSettings, stamps: Stamps, 
+readers: Array<ServiceRef>, turns: Turns, talk: Talk, ledger: LedgerSettings, stamps: Stamps, 
 /**
  * The user's own main instructions, in place of the app's. Empty means the
  * app's.

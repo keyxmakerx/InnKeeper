@@ -1,6 +1,7 @@
 //! Everything the engine needs to know about a roleplay to take a turn.
 
-use inn_protocol::{Narrator, NarratorStyle, NarratorTurn, Stamp, Wordiness};
+use inn_protocol::{Importance, Narrator, NarratorStyle, NarratorTurn, Stamp, Wordiness};
+pub use inn_protocol::{MessageReader, OutOfCharacter, Presence, Present, ReplyLength, Stamps};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -8,11 +9,16 @@ use uuid::Uuid;
 use crate::stamp::is_valid;
 use crate::story::Audience;
 use crate::turns::name_words;
-use crate::{Card, DepthNote, Left, Lorebook, Macros, private_debug};
+use crate::{Card, DepthNote, Left, LorePiece, Lorebook, Macros, private_debug};
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../engine/types/")]
 pub struct Roleplay {
+    /// The one voice this may be sent to, from [`crate::scene_for`]. It may hold
+    /// what the others must not read. None if it is the same for all.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub made_for: Option<Audience>,
     /// Whether a narrator writes everyone, stands beside the cast with a model
     /// of their own each, or is not there.
     pub narrator: Narrator,
@@ -27,6 +33,18 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub lorebooks: Vec<Lorebook>,
+    /// Lore and events from pieces.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub lore: Vec<LorePiece>,
+    /// The pieces that those on stage link to.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub links: Vec<Uuid>,
+    /// An event has begun and the narrator has not told of it yet.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub event_waits: bool,
     /// The messages of the current branch, oldest first. Never the whole tree.
     /// Send all of it: leaving old messages out moves the point where the prompt
     /// is cut, and a prompt that begins differently costs the user more.
@@ -41,6 +59,12 @@ pub struct Roleplay {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub memories: Vec<String>,
+    /// What the speaker knows of how everyone is now, one finished line each, from
+    /// the Ledger. None if the story keeps none. Any that does not fit is left
+    /// out.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub ledger: Option<Vec<String>>,
     /// Parts of old messages chosen for this turn, word for word. The oldest are
     /// left out if they do not fit. Any that the speaker may not know, or that
     /// the prompt holds anyway, is left out too.
@@ -113,35 +137,10 @@ pub struct Member {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub wordiness: Wordiness,
-}
-
-/// How long a reply should be. What the user's instructions or a card says about
-/// length goes before it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum ReplyLength {
-    #[default]
-    FitsTheMoment,
-    /// One to three sentences.
-    Short,
-    /// One or two paragraphs.
-    Medium,
-    /// Three to five paragraphs.
-    Long,
-}
-
-/// Where a member is, seen from the current scene.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Presence {
-    /// In the scene. Only these take turns.
-    Stage,
-    /// Could walk in. Gets one line in the prompt.
-    Nearby,
-    /// Not mentioned in the prompt, unless somebody just spoke of them.
-    Away,
+    /// Those who matter more take more turns when nobody is asked.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub importance: Importance,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -188,18 +187,6 @@ pub struct Line {
     pub out_of_character: Option<OutOfCharacter>,
 }
 
-/// Has no default, because leaving it out must not show a message to everyone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Present {
-    /// The ids of the persona and the characters.
-    Known(Vec<Uuid>),
-    /// Every character reads the message, also one who joins later. Only for
-    /// messages from an imported chat.
-    Unknown,
-}
-
 /// Something said earlier in the story, as [`crate::memory::View::recall`]
 /// finds it. The prompt leaves it out unless `id` and `revision` are those of
 /// the message at `at`, because who may read it is judged by that message.
@@ -215,42 +202,6 @@ pub struct Passage {
     pub revision: u64,
     /// All or part of its text, without the name of who said it.
     pub text: String,
-}
-
-/// Whether the prompt keeps track of where and when the story is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum Stamps {
-    /// On screen, above each message.
-    #[default]
-    Shown,
-    /// Only in the prompt.
-    Background,
-    Off,
-}
-
-/// A message between the user and an AI, outside the story.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, export_to = "../engine/types/")]
-pub struct OutOfCharacter {
-    pub reader: MessageReader,
-    /// Stays in the prompt after the message has scrolled out of it. Counts only
-    /// on the user's own messages.
-    #[serde(default)]
-    #[ts(as = "Option<_>", optional)]
-    pub standing: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../engine/types/")]
-pub enum MessageReader {
-    Everyone,
-    /// The model behind this one voice, beside the one outside the story, which
-    /// reads every such message. `Only(Outside)` means nobody else.
-    Only(Audience),
 }
 
 /// The words of a message that the user marked as out of character by how they
