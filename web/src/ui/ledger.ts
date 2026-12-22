@@ -1,15 +1,16 @@
 import type { Speaker } from "./cast";
 
 /** Something someone wears. The state is one of `wornStates` or the person's own words. */
-export type Garment = { id: string; name: string; state: string; fresh?: Fresh };
+export type Garment = { id: string; name: string; state: string; secret?: boolean; fresh?: Fresh };
 export type Fresh = "new" | "changed";
 
 /** One line of a page: words, pieces of clothing, or a number with a most. */
 export type LedgerLine = {
   id: string;
   name: string;
-  /** Only this character and the narrator know it. */
-  secret?: boolean;
+  /** Only this character and the narrator know it. The person decides, also for
+      one piece of clothing, but not where it is "always", such as a feeling. */
+  secret?: boolean | "always";
   locked?: boolean;
   /** Always there, such as what they are doing. */
   fixed?: boolean;

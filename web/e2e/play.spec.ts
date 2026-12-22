@@ -552,7 +552,7 @@ test("clothing can be taken off, described and added to", async ({ page }) => {
   await shirt.click();
   await ledger(page).getByRole("radio", { name: "Off" }).check();
   await expect(shirt).toHaveAccessibleName("White shirt off");
-  await expect(ledger(page).getByRole("button", { name: /^Clothing/ })).toHaveText(/4 pieces, 2 off/);
+  await expect(ledger(page).getByRole("button", { name: /^Clothing/ })).toHaveText(/5 pieces, 2 off/);
   await ledger(page).getByRole("textbox", { name: "Or in your own words" }).fill("half buttoned");
   await page.keyboard.press("Enter");
   await expect(shirt).toHaveAccessibleName("White shirt half buttoned");
@@ -617,4 +617,27 @@ test("a dark part follows the nearest colour around it", async ({ page }) => {
   );
   const [red, blue] = ["rgb(255, 156, 148)", "rgb(165, 201, 238)"];
   expect(colours).toEqual([blue, red, blue, red]);
+});
+
+test("a line or a piece can be kept secret, and starts so for someone away", async ({ page }) => {
+  await open(page, "/#play");
+  await look(page, "Ivo");
+  const only = ledger(page).getByRole("switch", { name: "Only Ivo and the narrator know" });
+  const knife = ledger(page).getByRole("button", { name: /^Thin knife/ });
+  await expect(knife).toHaveText(/Only Ivo and the narrator know/);
+  await knife.click();
+  await only.click();
+  await expect(knife).not.toHaveText(/Only Ivo/);
+  await ledger(page).getByRole("button", { name: /^Feeling/ }).click();
+  await expect(ledger(page).getByRole("switch", { name: "Lock" })).toBeVisible();
+  await expect(only).toHaveCount(0);
+  const doing = ledger(page).getByRole("button", { name: /^Doing/ });
+  await doing.click();
+  await only.click();
+  await expect(doing).toHaveText(/Only Ivo and the narrator know/);
+
+  await ledger(page).getByRole("button", { name: /^Pell/ }).click();
+  await ledger(page).getByRole("textbox", { name: "Add a line" }).fill("Owes");
+  await page.keyboard.press("Enter");
+  await expect(ledger(page).getByRole("switch", { name: "Only Pell and the narrator know" })).toBeChecked();
 });

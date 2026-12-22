@@ -24,6 +24,9 @@
   let list = $state<HTMLElement>();
   let adding = $state("");
   const named = $derived(page.who.id === "you" ? "you" : page.who.name);
+  const onlyThey = $derived(`Only ${named} and the narrator know`);
+  // Nobody in the newest message could have seen what is written about somebody away.
+  const unseen = $derived(page.seen ? { secret: true } : {});
   const states = wornStates.map((value) => ({ value: value as string, label: value[0]!.toUpperCase() + value.slice(1) }));
   const known = (state: string) => wornStates.some((one) => one === state);
 
@@ -41,18 +44,26 @@
     const name = clean(adding, longestName);
     if (!name) return;
     const id = crypto.randomUUID();
-    onchange({ id, name, text: "" });
+    onchange({ id, name, text: "", ...unseen });
     adding = "";
     start(id);
   }
   function addPiece(line: LedgerLine & { pieces: Garment[] }) {
     const id = crypto.randomUUID();
-    onchange({ ...line, pieces: [...line.pieces, { id, name: "", state: "worn" }] });
+    onchange({ ...line, pieces: [...line.pieces, { id, name: "", state: "worn", ...unseen }] });
     start(id);
   }
 </script>
 
+{#snippet secrecy(what: { secret?: boolean }, onsecret: (secret: boolean) => void)}
+  <Switch
+    label="Only {named} and the narrator know"
+    checked={what.secret ?? false}
+    onchange={(event) => onsecret(event.currentTarget.checked)}
+  />
+{/snippet}
 {#snippet care(line: LedgerLine)}
+  {#if !("pieces" in line) && line.secret !== "always"}{@render secrecy({ secret: line.secret }, (secret) => onchange({ ...line, secret }))}{/if}
   <Switch
     label="Lock"
     hint="The AI leaves this line as it is."
@@ -84,7 +95,7 @@
         fresh={line.fresh}
         was={line.was}
         locked={line.locked}
-        secret={line.secret ? `Only ${named} and the narrator know` : undefined}
+        secret={line.secret ? onlyThey : undefined}
       >
         {#snippet value()}
           {#if "text" in line}{line.text || "Nothing yet"}
@@ -111,7 +122,7 @@
       </LedgerRow>
       {#if "pieces" in line}
         {#each line.pieces as one (one.id)}
-          <LedgerRow piece name={one.name || "New piece"} open={open === one.id} ontoggle={() => toggle(one.id)} fresh={one.fresh}>
+          <LedgerRow piece name={one.name || "New piece"} open={open === one.id} ontoggle={() => toggle(one.id)} fresh={one.fresh} secret={one.secret ? onlyThey : undefined}>
             {#snippet value()}<span class={["state", { plain: one.state === "worn", off: one.state === "off" }]}>{one.state}</span>{/snippet}
             <Segments label="How {one.name || "it"} is" options={states} value={one.state} onchange={(state) => piece(line, one.id, { state })} />
             <TextField
@@ -130,6 +141,7 @@
               maxlength={longestName}
               onchange={(event) => piece(line, one.id, { name: clean(event.currentTarget.value, longestName) })}
             />
+            {@render secrecy(one, (secret) => piece(line, one.id, { secret }))}
             <div>
               <Button small icon="remove" onclick={() => onchange({ ...line, pieces: line.pieces.filter(({ id }) => id !== one.id) })}>
                 Remove {one.name.toLowerCase() || "this piece"}

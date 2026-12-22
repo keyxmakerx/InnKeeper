@@ -4,7 +4,7 @@ import type { Garment, LedgerLine, LedgerPage } from "../../src/ui/ledger";
 /** What everyone in the made-up inn is doing and wearing. */
 const about: Record<string, { doing: string; feeling?: string; wears: string[]; more?: LedgerLine[] }> = {
   wren: { doing: "Adding up the bar bill", feeling: "Amused, and pretending not to be", wears: ["Green wool dress", "Linen apron", "Red shawl: over the chair", "Boots"] },
-  ivo: { doing: "Turning a glass on the bar", feeling: "Curious about the stranger", wears: ["White shirt", "Black waistcoat", "Long coat: off", "Silver ring"] },
+  ivo: { doing: "Turning a glass on the bar", feeling: "Curious about the stranger", wears: ["White shirt", "Black waistcoat", "Long coat: off", "Silver ring", "Thin knife: up his sleeve"] },
   ottoline: { doing: "Counting her buttons", feeling: "Patient", wears: ["Purple gown", "Lace gloves: torn", "Travelling cloak: open"], more: [{ id: "carries", name: "Carries", text: "A tin of forty-one buttons" }] },
   tam: { doing: "Drying off by the fire", wears: ["Brown cloak: soaked", "Work shirt", "Riding boots: off"], more: [{ id: "hand", name: "Left hand", text: "Cut, wrapped in a cloth" }] },
   sefa: { doing: "Writing everything down", wears: ["Blue robe", "Ink-stained cuffs"] },
@@ -20,7 +20,7 @@ const about: Record<string, { doing: string; feeling?: string; wears: string[]; 
 const pieces = (wears: string[]): Garment[] =>
   wears.map((one, index) => {
     const [name, state = "worn"] = one.split(": ");
-    return { id: `piece-${index}`, name: name!, state };
+    return { id: `piece-${index}`, name: name!, state, ...(name === "Thin knife" ? { secret: true } : {}) };
   });
 
 const gone: [string, string][] = [["14 messages ago", "The stable"], ["1 day ago in the story", "The bridge"]];
@@ -33,7 +33,7 @@ export function pages(here: readonly Speaker[], away: readonly Speaker[], place:
       place,
       lines: [
         { id: "doing", name: "Doing", text: doing, fixed: true },
-        ...(feeling ? [{ id: "feeling", name: "Feeling", text: feeling, secret: true }] : []),
+        ...(feeling ? [{ id: "feeling", name: "Feeling", text: feeling, secret: "always" as const }] : []),
         { id: "worn", name: "Clothing", pieces: pieces(wears) },
         ...more,
       ],

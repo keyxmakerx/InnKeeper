@@ -29,7 +29,7 @@
     <span class="name">{#if !piece}{name}{/if}</span>
     <span class="value">
       {#if piece}<b>{name}</b> {/if}{@render value()}
-      {#if secret}<span class="was">{secret}</span>{/if}
+      {#if secret}<span class={["was", { whole: piece }]}>{secret}</span>{/if}
       {#if was}<span class="was">before: {was}</span>{/if}
     </span>
     {#if fresh}<span class="tag">{fresh === "new" ? "New" : "Changed"}</span>{/if}
@@ -85,6 +85,9 @@
     display: block;
     color: var(--mut);
     font-size: 14px;
+  }
+  .whole {
+    flex-basis: 100%;
   }
   .tag {
     flex: none;
