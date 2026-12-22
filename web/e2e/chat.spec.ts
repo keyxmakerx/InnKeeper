@@ -271,6 +271,33 @@ test("the Ledger notes what changed, and takes a correction", async ({ page }) =
   expect(said.join("\n")).not.toMatch(/apron|nail/);
 });
 
+test("what is remembered is read, shown with who knows it, and corrected", async ({ page }) => {
+  await play(page);
+  service.answers = [say("Marta nods. “I will keep it safe.”", YOURS)];
+  await write(page, "Marta, the silver ring is under the third stair.");
+  await allow(page);
+  await expect(newest(page)).toContainText("I will keep it safe.");
+  await quiet(page);
+  await button(page, "What is remembered").click();
+  const memory = page.getByRole("dialog", { name: "What is remembered" });
+  await expect(memory.getByText("Nothing is remembered yet.")).toBeVisible();
+  service.finds = [
+    [{ title: "The ring", kind: "item", text: "A silver ring lies under the third stair.", about: ["Marta Quill"], known_by: ["everyone"], messages: [2] }],
+  ];
+  await button(page, "Remember now").click();
+  const ring = memory.getByRole("button", { name: /A silver ring lies under|The ring/ }).first();
+  await expect(ring).toBeVisible();
+  await expect(memory.getByText("They talked by the fire.")).toBeVisible();
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/remembered.png` });
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await button(page, "What is remembered").click();
+  await expect(ring).toBeVisible();
+  expect(service.remembering).toHaveLength(1);
+  expect(said.join("\n")).not.toMatch(/ring|stair/);
+});
+
 test("locking takes the story off the screen and hangs up", async ({ page, context }) => {
   await play(page);
   service.answers = [begin("“Listen,”")];

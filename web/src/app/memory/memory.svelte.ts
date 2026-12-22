@@ -1,0 +1,439 @@
+import { EngineError } from "../../engine";
+import { RoleplayMemory } from "../../engine/memory";
+import type { MemoryAction } from "../../engine/types/MemoryAction";
+import type { MemoryAsked } from "../../engine/types/MemoryAsked";
+import type { MemoryMessage } from "../../engine/types/MemoryMessage";
+import type { MemoryPiece } from "../../engine/types/MemoryPiece";
+import type { MemoryReader } from "../../engine/types/MemoryReader";
+import type { MemoryTouched } from "../../engine/types/MemoryTouched";
+import type { Roleplay } from "../../engine/types/Roleplay";
+import type { ShownMemory } from "../../engine/types/ShownMemory";
+import type { SkippedRound } from "../../engine/types/SkippedRound";
+import type { Window } from "../../engine/types/Window";
+import type { Audience } from "../../protocol/Audience";
+import type { ModelRef } from "../../protocol/ModelRef";
+import type { SavedMessage } from "../../protocol/SavedMessage";
+import type { stream } from "../ai";
+import type { Choice } from "../ai/mine.svelte";
+import { backgroundModel, mayRead, SMALL_CONTEXT } from "../chat/models";
+import type { Moment } from "../chat/scene";
+import type { Story } from "../chat/story.svelte";
+import type { Change, Data, Item } from "../data";
+
+/** The most of a model's context that one request fills. Small models lose
+ * their way in more. */
+const MOST_ASKED = 8_000;
+/** Enough for what one round brings. */
+export const MOST_REMEMBERED = 2_000;
+/** The newest messages wait, because they are the ones most often rewritten. */
+const LEAVE = 4;
+/** Old summaries that are joined after one round, so that it ends. */
+const MOST_JOINED = 3;
+
+interface How {
+  on: boolean;
+  /** How many of the oldest messages do not wait for a full round. */
+  leftOut: number;
+}
+
+interface Options {
+  data: Data;
+  story: Story;
+  models: () => readonly Choice[];
+  fallback: () => ModelRef | null;
+  stream: typeof stream;
+}
+
+/**
+ * The automatic memory of the open story. Has an AI read what is new now and
+ * then, keeps what it finds as records below the story, and gives each voice
+ * what it remembers for its next reply.
+ */
+export class StoryMemory {
+  reading = $state(false);
+  /** Why something was not remembered or not saved. Never quotes the story. */
+  problem = $state<string>();
+
+  private wanted = $state.raw<Choice>();
+  private core: RoleplayMemory | undefined;
+  private known: readonly SavedMessage[] = [];
+  /** Goes up with everything that changes what is remembered. */
+  private version = $state(0);
+  /** Messages that no longer fitted in the last prompt. */
+  private leftOut = 0;
+  /** Tokens for memories in a character's prompt, once one was made. */
+  private room: number | undefined;
+  /** Everything that another device remembered is here. */
+  private whole = false;
+  /** Changes to the core and the store, one after another. */
+  private changes: Promise<unknown> = Promise.resolve();
+  /** Rounds, one after another. */
+  private rounds: Promise<void> = Promise.resolve();
+  private readonly stopping = new AbortController();
+  private unsubscribe: (() => void) | undefined;
+
+  constructor(private readonly options: Options) {}
+
+  /** Loads what is remembered. Call it once the story is open. */
+  async open(): Promise<void> {
+    const { data, story } = this.options;
+    if (this.isClosed || this.core) return;
+    this.core = new RoleplayMemory();
+    this.unsubscribe = data.subscribe((changes) => this.heard(changes));
+    await this.inTurn(async () => {
+      const items = await data.list("memory", story.id);
+      if (this.isClosed) return;
+      this.put(items);
+      this.version += 1;
+    });
+  }
+
+  close(): void {
+    this.stopping.abort();
+    this.unsubscribe?.();
+    this.core?.close();
+    this.core = undefined;
+    this.known = [];
+    this.wanted = this.problem = undefined;
+    this.reading = false;
+    this.version += 1;
+  }
+
+  /** An AI service that would have to be allowed first. Nothing was sent to it. */
+  get asking(): Choice | undefined {
+    const { wanted } = this;
+    const { saved } = this.options.story;
+    return wanted && saved && !mayRead(saved, wanted.ref) ? wanted : undefined;
+  }
+
+  private get isClosed(): boolean {
+    return this.stopping.signal.aborted;
+  }
+
+  private inTurn<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.changes.then(task);
+    this.changes = result.catch(() => undefined);
+    return result;
+  }
+
+  /** What another tab or device changed, and our own changes, which are the
+   * same as what is here already. */
+  private heard(changes: readonly Change[]): void {
+    const { data, story } = this.options;
+    if (data.problem === "closed") return this.close();
+    const ids = changes
+      .filter(({ collection, parent }) => collection === "memory" && parent === story.id)
+      .map(({ id }) => id);
+    if (ids.length > 0) void this.inTurn(() => this.reload(ids));
+  }
+
+  /** Makes these records in the core what they are in the store. */
+  private async reload(ids: readonly string[]): Promise<void> {
+    for (const id of new Set(ids)) {
+      const item = await this.options.data.get(id);
+      if (this.isClosed) return;
+      if (item) this.put([item]);
+      else this.core?.takeOut([id]);
+    }
+    this.version += 1;
+  }
+
+  private put(items: readonly Item[]): void {
+    const records = items.flatMap((item) => {
+      // Nothing that was altered may reach an AI, not even what it last said.
+      if (item.state === "open") return [JSON.stringify(item.content)];
+      this.core?.takeOut([item.id]);
+      return [];
+    });
+    const unreadable = this.core?.put(records).length ?? 0;
+    if (unreadable > 0 || records.length < items.length) {
+      this.problem = "Some of what was remembered cannot be read. It was left as it is.";
+    }
+  }
+
+  /** The engine's memory, brought up to the story as it stands. */
+  private current(branch = this.options.story.branch): RoleplayMemory | undefined {
+    if (!this.core || !this.options.story.saved) return undefined;
+    if (this.known !== branch) {
+      const same = branch.findIndex((message, at) => message !== this.known[at]);
+      const from = same < 0 ? branch.length : same;
+      if (from < branch.length || branch.length !== this.known.length) {
+        this.core.setChat(from, branch.slice(from).map(forMemory));
+      }
+      this.known = branch;
+    }
+    return this.core;
+  }
+
+  /** The people and the lore of the story. What is a spoiler by its very name is
+   * left out, because names count as known to everyone. */
+  private pieces(): MemoryPiece[] {
+    const { story } = this.options;
+    const { saved, pieces, books } = story;
+    if (!saved) return [];
+    const importanceOf = (id: string) => saved.adjusted.find((one) => one.piece === id)?.importance;
+    const lore = books.flatMap((book) => book.pieces);
+    return [...pieces.values(), ...lore]
+      .filter(({ spoiler }) => !spoiler)
+      .map((piece) => {
+        const { id } = piece;
+        const name = pieces.has(id) ? story.nameOf({ character: id }) : piece.name;
+        const other_names = piece.name === name ? [] : [piece.name];
+        return { id, name, other_names, importance: importanceOf(id) ?? piece.importance };
+      });
+  }
+
+  private get here(): string[] {
+    const { saved, stage } = this.options.story;
+    return saved ? [...stage, saved.playing] : [];
+  }
+
+  // For a reply
+
+  /**
+   * Gives a scene what this voice remembers, and old messages that it heard and
+   * that fit the moment, as things stood then.
+   */
+  fill(scene: Roleplay, voice: Audience, window: Window, moment: Moment): void {
+    const core = this.current(moment.branch);
+    if (!core) return;
+    const reader: MemoryReader = typeof voice === "object" ? voice : "narrator";
+    const history_from = window.first_line ?? 0;
+    if (typeof voice === "object") this.room = window.memories;
+    const { cast, playing } = moment.roleplay;
+    const there = cast.filter(({ place, piece }) => place === "stage" && piece !== playing);
+    const stage = [...there.map(({ piece }) => piece), playing];
+    const wanted = { reader, pieces: this.pieces(), stage, history_from };
+    scene.memories = core.choose(wanted, window.memories).map(({ text }) => text);
+    scene.passages =
+      window.passages > 0 ? core.recall(reader, history_from, window.passages) : [];
+  }
+
+  /** What was left out of a prompt is read soon, before it is forgotten. */
+  sent(firstLine: number | null): void {
+    this.leftOut = firstLine ?? 0;
+  }
+
+  // Reading the story
+
+  /** Reads what is new, if enough has come together. */
+  read(): Promise<void> {
+    return this.go(() => ({ on: this.options.story.saved!.memory.on, leftOut: this.leftOut }));
+  }
+
+  /** Reads everything that is new right now, also while it does not by itself. */
+  remember(): Promise<void> {
+    return this.go(() => ({ on: true, leftOut: this.options.story.branch.length }));
+  }
+
+  /** The user agreed that this AI service reads the story. */
+  async allow(): Promise<void> {
+    const { asking } = this;
+    if (asking && (await this.options.story.allow(asking.ref))) {
+      await this.read();
+    }
+  }
+
+  private go(how: () => How): Promise<void> {
+    this.rounds = this.rounds.then(async () => {
+      if (this.isClosed || !this.options.story.saved) return;
+      try {
+        await this.readAll(how);
+      } catch {
+        // A service that cannot be reached, or that is not allowed any more.
+        // The messages wait for the next round.
+      } finally {
+        this.reading = false;
+      }
+    });
+    return this.rounds;
+  }
+
+  private async readAll(how: () => How): Promise<void> {
+    const { story } = this.options;
+    let tries = 0;
+    let last: string | undefined;
+    for (;;) {
+      const use = story.saved?.memory;
+      if (!use) return;
+      const { on, leftOut } = how();
+      const due = this.current()?.due({ on, every: use.every, leave: LEAVE }, leftOut);
+      if (!due) break;
+      if (!(await this.isWhole())) return;
+      const run = crypto.randomUUID();
+      const answered = await this.ask((core, tokens) =>
+        core.ask(run, due, this.pieces(), tokens, tries),
+      );
+      if (answered === "stop") return;
+      if (answered === "nothing") {
+        // No model reads these. They stay marked as not read.
+        if (last === undefined) return;
+        const skipped = last;
+        if (!(await this.change((core) => core.skip(skipped)))) return;
+        tries = 0;
+        last = undefined;
+        continue;
+      }
+      const came = await this.take(run, answered);
+      if (came === "stop") return;
+      tries = came === "taken" ? 0 : tries + 1;
+      last = came === "taken" ? undefined : run;
+    }
+    await this.join();
+  }
+
+  /** Joins the oldest summaries once there are many. */
+  private async join(): Promise<void> {
+    const { room } = this;
+    if (room === undefined || !this.options.story.saved?.memory.on) return;
+    for (let count = 0; count < MOST_JOINED; count += 1) {
+      const run = crypto.randomUUID();
+      const answered = await this.ask((core, tokens) =>
+        core.askToCondense(run, this.here, room, tokens),
+      );
+      if (answered === "stop" || answered === "nothing") return;
+      if ((await this.take(run, answered)) !== "taken") return;
+    }
+  }
+
+  /** On a new device, what was read elsewhere may still be on its way, and would
+   * be paid for twice. */
+  private async isWhole(): Promise<boolean> {
+    if (this.whole) return true;
+    await this.options.data.sync();
+    // What arrived is taken in one after another.
+    await this.changes;
+    this.whole = true;
+    return !this.isClosed;
+  }
+
+  /** Sends one request. Who may read the story is looked up for each. */
+  private async ask(
+    write: (core: RoleplayMemory, tokens: number) => MemoryAsked | null,
+  ): Promise<{ text: string } | "nothing" | "stop"> {
+    const { story, models, fallback } = this.options;
+    const core = this.current();
+    const { saved } = story;
+    if (!core || !saved) return "stop";
+    const model = backgroundModel(saved, models(), fallback());
+    if (!model) return "stop";
+    const context = model.context_tokens ?? SMALL_CONTEXT;
+    const tokens = Math.min(MOST_ASKED, context - Math.min(MOST_REMEMBERED, context / 2));
+    const asked = write(core, Math.floor(tokens));
+    if (!asked) return "nothing";
+    const { system, user, send } = asked.request;
+    if (!send) return { text: "" };
+    this.wanted = model;
+    if (!mayRead(saved, model.ref)) return "stop";
+    this.reading = true;
+    const messages = [
+      { role: "system" as const, content: system },
+      { role: "user" as const, content: user },
+    ];
+    const chat = { messages, params: { max_tokens: MOST_REMEMBERED } };
+    let text = "";
+    const { signal } = this.stopping;
+    for await (const event of this.options.stream(model.target, chat, saved.readers, signal)) {
+      if (event.type === "delta") text += event.text;
+    }
+    return this.isClosed ? "stop" : { text };
+  }
+
+  /** Reads an answer and stores what came of it. */
+  private take(run: string, { text }: { text: string }): Promise<"taken" | "unusable" | "stop"> {
+    return this.inTurn(async () => {
+      // The story may have changed since. The engine then says so.
+      const core = this.current();
+      if (!core) return "stop";
+      try {
+        core.answer(run, text, this.pieces());
+      } catch (error) {
+        if (!(error instanceof EngineError)) throw error;
+        const isLate = error.problem === "outdated" || error.problem === "already_read";
+        return isLate ? "stop" : "unusable";
+      }
+      return (await this.store({ saved: [run], deleted: [] })) ? "taken" : "stop";
+    });
+  }
+
+  // The memories on screen
+
+  /** Everything remembered at this point of the story. Never put this into a
+   * prompt. */
+  shown(): ShownMemory[] {
+    void this.version;
+    return this.current()?.shown() ?? [];
+  }
+
+  /** Messages that no model would read. `read_again` has them read after all. */
+  skipped(): SkippedRound[] {
+    void this.version;
+    return this.current()?.skipped() ?? [];
+  }
+
+  /** Does what the user asks. True once it is saved, false if nothing changed. */
+  act(action: MemoryAction): Promise<boolean> {
+    return this.change((core) => core.act(action));
+  }
+
+  private change(change: (core: RoleplayMemory) => MemoryTouched): Promise<boolean> {
+    return this.inTurn(async () => {
+      const core = this.current();
+      if (!core) return false;
+      try {
+        return await this.store(change(core));
+      } catch (error) {
+        if (!(error instanceof EngineError)) throw error;
+        this.problem = "That could not be changed. It may have changed in the meantime.";
+        return false;
+      }
+    });
+  }
+
+  /** Stores what the core changed. If that fails, the core goes back to what is
+   * stored, so that the screen never shows what would be lost. */
+  private async store({ saved, deleted }: MemoryTouched): Promise<boolean> {
+    if (saved.length + deleted.length === 0) return false;
+    const { data, story } = this.options;
+    const drafts = saved.flatMap((id) => {
+      const record = this.core?.record(id);
+      if (record === undefined) return [];
+      const content = JSON.parse(record) as unknown;
+      return [{ id, collection: "memory" as const, parent: story.id, content }];
+    });
+    try {
+      if (drafts.length > 0) await data.saveAll(drafts);
+      for (const id of deleted) await data.remove(id);
+      this.problem = undefined;
+      return !this.isClosed;
+    } catch {
+      if (this.isClosed) return false;
+      await this.reload([...saved, ...deleted]);
+      this.problem = "What was remembered could not be saved on this device.";
+      return false;
+    } finally {
+      this.version += 1;
+    }
+  }
+}
+
+/** What memory needs of a stored message. */
+function forMemory(message: SavedMessage): MemoryMessage {
+  const { id, revision, from, text, hidden, present, stamp, mark } = message;
+  const isPersona = typeof from === "object" && "persona" in from;
+  let speaker: string | null = null;
+  if (typeof from === "object") speaker = "persona" in from ? from.persona : from.character;
+  return {
+    id,
+    revision,
+    speaker,
+    text,
+    by_ai: !isPersona,
+    out_of_character: message.out_of_character !== null || from === "outside",
+    hidden,
+    // Of a message nobody knows the listeners of, no character is told.
+    present: typeof present === "object" ? present.known : [],
+    stamp: stamp?.stamp ?? null,
+    mark,
+  };
+}

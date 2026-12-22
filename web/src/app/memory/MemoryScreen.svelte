@@ -1,0 +1,433 @@
+<script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import type { MemoryUse } from "../../protocol/MemoryUse";
+  import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
+  import Button from "../../ui/Button.svelte";
+  import { memoriesFor, type MemoryChange, memoryKinds, type MemoryKindName } from "../../ui/memory";
+  import MemoryNews from "../../ui/MemoryNews.svelte";
+  import Notice from "../../ui/Notice.svelte";
+  import Remembered from "../../ui/Remembered.svelte";
+  import Row from "../../ui/Row.svelte";
+  import SearchField from "../../ui/SearchField.svelte";
+  import Select from "../../ui/Select.svelte";
+  import Slider from "../../ui/Slider.svelte";
+  import StorySoFar from "../../ui/StorySoFar.svelte";
+  import Switch from "../../ui/Switch.svelte";
+  import type { Accent } from "../../ui/theme";
+  import { toast } from "../../ui/toasts.svelte";
+  import WhoseEyes from "../../ui/WhoseEyes.svelte";
+  import WriteMemory from "../../ui/WriteMemory.svelte";
+  import type { Choice } from "../ai/mine.svelte";
+  import { modelKey } from "../chat/models";
+  import type { Story } from "../chat/story.svelte";
+  import type { Keeping } from "./keeping";
+  import { MemoryPage, type Shown, undoNews } from "./view";
+
+  type Props = {
+    memory: Keeping;
+    story: Story;
+    saved: SavedRoleplay;
+    /** Every character of the story, on stage or not. */
+    people: readonly { id: string; name: string; src?: string; accent?: Accent }[];
+    models: readonly Choice[];
+    /** Goes to a message in the story. */
+    onopen: (message: string) => void;
+  };
+  let { memory, story, saved, people, models, onopen }: Props = $props();
+
+  /** The limits of the shared `RoleplayLimits`. */
+  const [LEAST_READ, MOST_READ] = [10, 100];
+  const SAME = "";
+  const kinds = (Object.keys(memoryKinds) as MemoryKindName[]).filter((kind) => kind !== "summary");
+
+  let chosen = $state<string>();
+  let words = $state("");
+  let writing = $state(false);
+  let chapter = $state<string>();
+
+  const who = $derived(people.some(({ id }) => id === chosen) ? chosen : undefined);
+  const person = $derived(people.find(({ id }) => id === who));
+  const page = $derived(
+    new MemoryPage({
+      memories: memory.shown(),
+      branch: story.branch,
+      cast: people.map(({ id }) => id),
+      personas: saved.personas.map(({ id }) => id),
+    }),
+  );
+
+  // Typing gives a change with every key. It is saved once they pause.
+  type Typed = { line: Shown; title: string; text: string };
+  let typed = $state.raw<Readonly<Record<string, Typed>>>({});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const withTyped = <Line extends Shown>(lines: Line[]): Line[] =>
+    lines.map((line) => {
+      const now = typed[line.id];
+      return now ? { ...line, title: now.title, text: now.text } : line;
+    });
+
+  /** False if something the user wrote could not be saved. It then stays on screen. */
+  async function saveTyped(): Promise<boolean> {
+    clearTimeout(timer);
+    timer = undefined;
+    const waiting = Object.entries(typed);
+    let all = true;
+    for (const [id, now] of waiting) {
+      const { line, title, text } = now;
+      // They are about to write something else, and deleting has its own button.
+      if (!text.trim()) continue;
+      const action = page.actionFor(line, { type: "edit", title, text });
+      if (action && !(await memory.act(action))) all = false;
+      else if (typed[id] === now) typed = without(typed, id);
+    }
+    return all;
+  }
+  const without = (all: typeof typed, id: string) =>
+    Object.fromEntries(Object.entries(all).filter(([one]) => one !== id));
+  onDestroy(() => {
+    if (timer !== undefined) void saveTyped();
+  });
+
+  const found = $derived(memoriesFor(withTyped(page.facts(who)), { words }));
+  const chapters = $derived(memoriesFor(withTyped(page.story(who)), { words }));
+  const undone = $derived(who ? [] : memoriesFor(page.undone(), { words }));
+  const outliving = $derived(who ? [] : page.outliving());
+  const news = $derived(who || words ? [] : page.news(saved.memory.seen));
+  const skipped = $derived(who || words ? [] : memory.skipped());
+  const open = $derived(chapters.find(({ id }) => id === chapter));
+  const empty = $derived(!found.length && !chapters.length && !undone.length);
+  const nothing = $derived(memory.shown().length === 0);
+
+  const set = (change: Partial<MemoryUse>) =>
+    story.trySave([], (now) => ({ ...now, memory: { ...now.memory, ...change } }));
+  const looked = () => set({ seen: page.readTo() });
+  // There is no last time yet, or it was in another version of the story.
+  let first = true;
+  $effect(() => {
+    if (!first || page.readTo() === null) return;
+    first = false;
+    const { seen } = untrack(() => saved.memory);
+    const known = untrack(() => story.branch).some(({ id }) => id === seen);
+    if (!known) void looked();
+  });
+
+  async function change(line: Shown, what: MemoryChange) {
+    if (what.type === "open") return onopen(what.message);
+    if (what.type === "edit") {
+      const { title, text } = what;
+      typed = { ...typed, [line.id]: { line, title, text } };
+      clearTimeout(timer);
+      timer = setTimeout(() => void saveTyped(), 800);
+      return;
+    }
+    // What was typed belongs to the wording that is changed now. If it is about
+    // to be deleted, there is nothing to keep.
+    if (what.type === "remove") typed = without(typed, line.id);
+    else if (!(await saveTyped())) return;
+    const now = [...page.facts(who), ...page.story(who), ...page.undone()];
+    const action = page.actionFor(now.find(({ id }) => id === line.id) ?? line, what);
+    if (!action || !(await memory.act(action))) return;
+    if (what.type === "read-again") await read();
+    if (what.type === "remove") await removed(line, what.hide);
+  }
+
+  async function removed(line: Shown, hide: boolean) {
+    const done = line.shared ? "Taken back. The rest of this memory stays" : "Memory deleted";
+    const messages = hide ? (line.sources ?? []) : [];
+    let hidden = true;
+    for (const { message } of messages) hidden = (await story.hide(message, true)) && hidden;
+    if (!hidden) toast(`${done}, but not every message could be hidden`);
+    else if (messages.length > 0) {
+      toast(`${done}, ${messages.length > 1 ? "messages" : "message"} hidden`);
+    } else toast(done);
+  }
+
+  async function undo(id: string) {
+    if (await memory.act(undoNews(id))) toast("Taken back");
+  }
+
+  async function read() {
+    const before = memory.shown().length;
+    await memory.remember();
+    // Then the page says why.
+    if (memory.asking || memory.problem) return;
+    const added = memory.shown().length - before;
+    if (added > 0) toast(added === 1 ? "One new memory" : `${added} new memories`);
+    else toast("Up to date");
+  }
+
+  async function readAgain(run: string) {
+    if (await memory.act({ type: "read_again", run })) await read();
+  }
+
+  async function keep(own: { kind: MemoryKindName; title: string; text: string; knows: string[] }) {
+    const { kind, title, text, knows } = own;
+    const said = `${title} ${text}`.toLowerCase();
+    const about = people.filter(({ name }) => said.includes(name.toLowerCase()));
+    const wording = {
+      title,
+      text,
+      about: [...about.map(({ name }) => name), ...(title ? [title] : [])],
+      pieces: about.map(({ id }) => id),
+      keywords: [],
+      // The user wrote it, so whoever they play knows it.
+      known_by: { only: [...knows, saved.playing] },
+    };
+    if (await memory.act({ type: "write", kind, wording })) toast("It will be remembered");
+  }
+
+  const readers = $derived([
+    { value: SAME, label: "The same as the story" },
+    ...models.map(({ ref, name, service }) => ({ value: modelKey(ref), label: `${name}, through ${service}` })),
+  ]);
+  const reader = $derived.by(() => {
+    const key = saved.background_model ? modelKey(saved.background_model) : SAME;
+    return readers.some(({ value }) => value === key) ? key : SAME;
+  });
+  function setReader(key: string | undefined) {
+    const model = models.find(({ ref }) => modelKey(ref) === key)?.ref ?? null;
+    void story.trySave([], (now) => ({ ...now, background_model: model }));
+  }
+
+  // A slider passes many numbers on its way.
+  let every = $state(untrack(() => saved.memory.every));
+  let sliding: ReturnType<typeof setTimeout> | undefined;
+  function saveEvery() {
+    clearTimeout(sliding);
+    sliding = undefined;
+    void set({ every });
+  }
+  $effect(() => {
+    if (every === saved.memory.every) return;
+    clearTimeout(sliding);
+    sliding = setTimeout(saveEvery, 400);
+  });
+  onDestroy(() => {
+    if (sliding !== undefined) saveEvery();
+  });
+</script>
+
+<!-- What the open story remembers, who knows it, and how it is kept. -->
+<div class="page">
+  <h1>What is remembered</h1>
+
+  {#if people.length}
+    <div class="doors">
+      <WhoseEyes label="Who remembers" all="Everything" {people} value={who} onchange={(id) => (chosen = id)} />
+    </div>
+  {/if}
+  <p class="lead">
+    {#if person}
+      This is what {person.name} knows, and all {person.name} is ever told. The rest they never saw
+      or heard about.
+    {:else}
+      The faces beside each one show who knows it. Choose one to see the story from where they
+      stand.
+    {/if}
+  </p>
+  {#if !nothing}
+    <div class="search"><SearchField label="Search memories" bind:value={words} /></div>
+  {/if}
+
+  {#if memory.problem}
+    <div class="gap"><Notice look="problem">{memory.problem}</Notice></div>
+  {/if}
+  {#if memory.asking}
+    <div class="gap">
+      <Notice title="May this AI service read the story?">
+        <strong>{memory.asking.name}</strong> would do the remembering. It is run by
+        <strong>{memory.asking.service}</strong>, and whoever runs it can read what it is sent.
+        Nothing has been sent yet.
+        <span class="do">
+          <Button small look="main" onclick={() => memory.allow()}>Allow for this story</Button>
+        </span>
+      </Notice>
+    </div>
+  {/if}
+  {#if news.length}
+    <div class="gap"><MemoryNews items={news} onundo={undo} ondone={looked} /></div>
+  {/if}
+  {#each skipped as round (round.run)}
+    <div class="gap">
+      <Notice look="warning" title="One part could not be read">
+        {page.where(round)}. Nothing in it is lost, only not remembered.
+        <span class="do">
+          <Button small busy={memory.reading} onclick={() => readAgain(round.run)}>Read it again</Button>
+        </span>
+      </Notice>
+    </div>
+  {/each}
+  {#if outliving.length && !words}
+    <div class="gap">
+      <Notice title="Kept, although a message is hidden">
+        You pinned, locked or wrote these yourself, so they are still told. Delete one if it should
+        go too.
+        <ul>
+          {#each outliving as line (line.id)}
+            <li>
+              {line.text}
+              <Button
+                small
+                aria-label="Delete: {line.text}"
+                onclick={() => change(line, { type: "remove", hide: false })}>Delete</Button
+              >
+            </li>
+          {/each}
+        </ul>
+      </Notice>
+    </div>
+  {/if}
+
+  {#if chapters.length}
+    <section>
+      <h2>{memoryKinds.summary.group}</h2>
+      <StorySoFar
+        parts={chapters}
+        {people}
+        faceless={!!who}
+        onopen={(id) => (chapter = id === chapter ? undefined : id)}
+      />
+      {#if open}
+        {#key open.id}
+          <div class="gap">
+            <Remembered
+              memory={open}
+              {people}
+              faceless={!!who}
+              onchange={(what) => change(open, what)}
+              bind:open={() => true, (stays) => stays || (chapter = undefined)}
+            />
+          </div>
+        {/key}
+      {/if}
+    </section>
+  {/if}
+  {#each kinds as kind (kind)}
+    {@render group(memoryKinds[kind].group, found.filter((one) => one.kind === kind))}
+  {/each}
+  {@render group("Taken back", undone)}
+
+  {#if nothing}
+    <p class="none">
+      Nothing is remembered yet. {saved.memory.on
+        ? "It begins by itself once the story is a little longer."
+        : "Remembering is switched off below."}
+    </p>
+  {:else if empty}
+    <p class="none">
+      {person?.name ?? "Nobody"} remembers {words ? "nothing like that" : "nothing yet"}.
+    </p>
+  {/if}
+
+  <div class="gap"><Button icon="add" onclick={() => (writing = true)}>Write one yourself</Button></div>
+
+  <section class="who">
+    <h2>Who does the remembering</h2>
+    <Switch
+      label="Remember by itself"
+      hint="Switched off, nothing new is read. What is here is still told."
+      bind:checked={() => saved.memory.on, (on) => void set({ on })}
+    />
+    <Select
+      label="Read by"
+      options={readers}
+      hint="It also keeps the Ledger. A small model on your own computer may do both badly."
+      bind:value={() => reader, setReader}
+    />
+    <Slider
+      label="Messages read at once"
+      min={LEAST_READ}
+      max={MOST_READ}
+      step={5}
+      hint="Each time is one more AI request, while InnKeeper is open."
+      bind:value={every}
+    />
+    <Button busy={memory.reading} onclick={read}>Remember now</Button>
+  </section>
+  <section>
+    <Row title="What it can and cannot do" icon="info">
+      <div class="help">
+        <p>
+          A character is told only what happened while they were there. InnKeeper compares what the
+          AI writes with the messages and holds back what gives away something that not everybody
+          heard.
+        </p>
+        <p>
+          This is not a promise. A secret can slip through when the AI tells it in quite other
+          words, or in a single word, or when it can be guessed from other things that happened at
+          the same time. Look at a character’s page if something must stay secret.
+        </p>
+        <p>
+          A memory you delete can come up again while its message is in the story. Hide the message
+          too, and no AI is told about it any more. What you pinned, locked or wrote yourself stays
+          until you delete it.
+        </p>
+      </div>
+    </Row>
+  </section>
+</div>
+
+{#snippet group(title: string, lines: Shown[])}
+  {#if lines.length}
+    <section>
+      <h2>{title}</h2>
+      {#each lines as line (line.id)}
+        <Remembered memory={line} {people} faceless={!!who} onchange={(what) => change(line, what)} />
+      {/each}
+    </section>
+  {/if}
+{/snippet}
+
+<WriteMemory bind:open={writing} {people} onkeep={keep} />
+
+<style>
+  .page {
+    max-width: 820px;
+  }
+  .doors {
+    margin: 18px 0 8px;
+  }
+  .lead {
+    max-width: 60ch;
+    margin: 10px 0 16px;
+    color: var(--mut);
+  }
+  .search {
+    max-width: 420px;
+  }
+  section {
+    padding-top: 32px;
+  }
+  h2 {
+    margin-bottom: 6px;
+  }
+  .gap {
+    margin-top: 18px;
+  }
+  .do {
+    display: block;
+    margin-top: 8px;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-top: 8px;
+    overflow-wrap: anywhere;
+  }
+  .who {
+    display: grid;
+    justify-items: start;
+    gap: 16px;
+  }
+  .help {
+    display: grid;
+    gap: 12px;
+    max-width: 60ch;
+  }
+  .none {
+    padding: 40px 0;
+    color: var(--mut);
+  }
+</style>
