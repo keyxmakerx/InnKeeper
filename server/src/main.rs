@@ -77,6 +77,7 @@ async fn main() -> ExitCode {
 }
 
 async fn serve() -> Result<(), Box<dyn Error>> {
+    listen::make_room();
     // One listener for the whole run, so that no signal falls between two rounds.
     let (stop, stopped) = watch::channel(false);
     tokio::spawn(async move {

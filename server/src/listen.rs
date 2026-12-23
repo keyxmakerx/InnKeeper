@@ -18,6 +18,26 @@ use tower_http::add_extension::AddExtension;
 /// next request over it is an error page for somebody.
 const HEAD: Duration = Duration::from_secs(150);
 
+/// How many files and connections the program may have open, if the system lets it.
+#[cfg(unix)]
+const OPEN: u64 = 1 << 16;
+
+/// Takes room for more connections than the usual 1024. A program may do that up to
+/// a limit that the system sets, without any rights. If it cannot, less has to do.
+pub fn make_room() {
+    #[cfg(unix)]
+    {
+        use rustix::process::{Resource, getrlimit, setrlimit};
+        let mut room = getrlimit(Resource::Nofile);
+        let most = room.maximum.map_or(OPEN, |most| most.min(OPEN));
+        // None is no limit at all.
+        if room.current.is_some_and(|now| now < most) {
+            room.current = Some(most);
+            let _ = setrlimit(Resource::Nofile, room);
+        }
+    }
+}
+
 /// Answers requests until `ended` is done, and then the ones that are under way.
 /// An answer may take as long as it likes.
 pub async fn serve<L: Listener<Addr = SocketAddr>>(
