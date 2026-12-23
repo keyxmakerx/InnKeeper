@@ -244,7 +244,8 @@ export class Playing {
   /** A reply waits while old messages are read, before they are forgotten. */
   catchingUp = $state.raw<AbortController>();
 
-  private readonly stream: typeof stream;
+  /** What asks an AI about this story. In one with others it looks first who has agreed. */
+  readonly stream: typeof stream;
   /** Replies since one last had to wait for that. */
   private sinceCaughtUp = BETWEEN_CATCHING_UP;
   private running: Promise<void> | undefined;
@@ -869,10 +870,15 @@ export class Playing {
 
   // One reply
 
+  /** Whom the others in the story have met. Undefined in a story of one's own. */
+  get met(): readonly string[] | undefined {
+    return this.options.met?.();
+  }
+
   private moment(newest: string | null, present?: Present): Moment {
     const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
-    return { ...moment, met: this.options.met?.() };
+    return { ...moment, met: this.met };
   }
 
   private tuningOf({ ref }: Choice): Tuning | null {

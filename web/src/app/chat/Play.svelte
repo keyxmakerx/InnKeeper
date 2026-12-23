@@ -55,6 +55,7 @@
   import { labelOf } from "./nudges";
   import NextRequest from "./NextRequest.svelte";
   import StorySettings from "./StorySettings.svelte";
+  import Suggest from "../suggest/Suggest.svelte";
   import { turnsOf, whyEnded } from "./turns";
 
   /** Other people in the story, who play along from their own browsers. */
@@ -111,6 +112,9 @@
   let aside = $state(false);
   /** Who else reads what is said out of character, once the user has picked. */
   let picked = $state<string>();
+  let compose = $state<Compose>();
+  /** What the button for a suggested message says and does. */
+  let suggest = $state.raw<{ label: string; onclick: () => void }>();
   /** The moment on stage, while it is not the newest. */
   let where = $state<string>();
   let active = $state<string>();
@@ -531,7 +535,9 @@
     />
   {/if}
   {@render others?.now()}
+  <Suggest {playing} {models} {aside} bind:offer={suggest} onback={() => compose?.back()} />
   <Compose
+    bind:this={compose}
     bind:text={playing.draft}
     bind:aside
     bind:reader={() => picked ?? usual, (to) => (picked = to)}
@@ -549,6 +555,7 @@
     narrator={hasNarrator && saved?.narrator.style !== "voices_everyone"
       ? { name: "narrator", next: called === "narrator", onclick: () => call("narrator") }
       : undefined}
+    {suggest}
     turns={{
       label: orderNames[turnsOf(saved?.turns.order ?? "natural")],
       onclick: () => (settings = true),
