@@ -477,7 +477,7 @@ async fn nothing_a_user_sends_reaches_the_logs_or_the_disk() {
     }
     common::routes::assert_all_answered(&logged);
     common::entries::assert_all_known(&logged);
-    // The one secret that may be logged, and only once.
+    // The code of a new server may be logged, and only once.
     assert!(
         !logged.contains("#setup="),
         "links are only for the terminal"

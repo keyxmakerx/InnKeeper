@@ -3,8 +3,8 @@
   import Button from "../../ui/Button.svelte";
   import Notice from "../../ui/Notice.svelte";
   import * as api from "../api";
-  import Command from "../Command.svelte";
-  import { ADMIN_CODE, words } from "../words";
+  import NewLink from "../NewLink.svelte";
+  import { words } from "../words";
   import AccountForm from "./AccountForm.svelte";
   import Doorway from "./Doorway.svelte";
 
@@ -31,8 +31,8 @@
         bad_request: "Part of it may be missing. Copy the whole link.",
       })}
     </Notice>
-    <p>To get a new link, run this on the machine that InnKeeper runs on:</p>
-    <Command text={ADMIN_CODE} />
+    <h2>Get a new link</h2>
+    <NewLink />
     <p><Button href="#">Go to sign-in</Button></p>
   </Doorway>
 {/await}
