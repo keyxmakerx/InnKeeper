@@ -69,7 +69,8 @@
 
   const under = $derived(page.drawnAs === "painted" ? page.under : null);
   $effect(() => pictures.want(under));
-  const drawing = $derived(drawnAs(page, pictures.get(under)));
+  // What the assistant would change shows on the drawn map. A picture would cover it.
+  const drawing = $derived(drawnAs(page, drafting.draft ? undefined : pictures.get(under)));
   /** The ground and the things lie under it, so there is nothing to paint on. */
   const isPicture = $derived(drawing.look === "picture");
 

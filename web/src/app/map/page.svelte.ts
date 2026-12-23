@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { newPiece } from "../../engine";
 import { drawMaps, FIRST_FLOOR, type Knowing, knowingOf, storyMap } from "../../engine/map";
+import type { Atlas } from "../../engine/types/Atlas";
 import type { Ground } from "../../engine/types/Ground";
 import type { MapArea } from "../../engine/types/MapArea";
 import type { MapItem } from "../../engine/types/MapItem";
@@ -14,7 +15,6 @@ import type { MapWhere } from "../../engine/types/MapWhere";
 import type { NamedPlace } from "../../engine/types/NamedPlace";
 import type { ShownPerson } from "../../engine/types/ShownPerson";
 import type { MapLook } from "../../protocol/MapLook";
-import type { MapCalled } from "../../protocol/MapCalled";
 import type { MapOwnThing } from "../../protocol/MapOwnThing";
 import type { MapPlace } from "../../protocol/MapPlace";
 import type { MapPoint } from "../../protocol/MapPoint";
@@ -212,7 +212,7 @@ export class MapPage {
   private called(
     place: MapPlace,
     given: string | undefined,
-    atlas: Pick<MapAtlas, "called"> = this.maps.atlas,
+    atlas: Pick<Atlas, "called"> = this.maps.atlas,
   ): string {
     const own = atlas.called.find((one) => one.place === place)?.name;
     const name = own ?? given;
@@ -324,26 +324,20 @@ export class MapPage {
   /**
    * The map that is looked at with only what the persona knows, also while hidden
    * places or everyone shows. Whatever leaves the browser is made from this.
-   * Undefined if they do not know this map.
+   * Undefined if they do not know this map, or if that cannot be said now.
    */
   toTell(): { ground: Ground; nameOf: (place: MapPlace) => string } | undefined {
-    const { known, maps, story, ground } = this;
-    if (!known || !maps.settings) return undefined;
-    const names = new Map(
-      known.places.flatMap((one) => (one.known === "shown" ? [] : [[one.id, one] as const])),
-    );
-    const { places, ways } = knowingOf(known);
-    const knowing = {
-      places: places.filter(({ place }) => names.has(place)),
-      ways: ways.filter((way) => way.every((place) => names.has(place))),
-    };
-    const atlas = drawMaps(story.id, maps.settings.seed, maps.all, knowing);
+    const { knows, maps, story, ground } = this;
+    // While a version of the story's own is missing, nobody can say what it hides.
+    if (story.unsure || !maps.settings) return undefined;
+    const names = new Map(knows.names.map(({ place, name }) => [place, name]));
+    const atlas = drawMaps(story.id, maps.settings.seed, maps.all, knows);
     const told = atlas.maps.find(({ map }) => map === ground.map);
     if (!told) return undefined;
     const from = told.theme.from || this.guess;
     return {
       ground: { ...told, theme: { ...told.theme, from } },
-      nameOf: (place) => this.called(place, names.get(place)?.name, atlas),
+      nameOf: (place) => this.called(place, names.get(place), atlas),
     };
   }
 
