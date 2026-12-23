@@ -81,7 +81,8 @@ export class Conductor {
     this.following = true;
     try {
       const before = story.moment(message.after);
-      if (before) await addEvents(this.playing, message, eventsOf(before, message));
+      // An event that was changed in this story could begin by its old words.
+      if (before && !story.unsure) await addEvents(this.playing, message, eventsOf(before, message));
     } finally {
       store.followed();
       this.following = false;
