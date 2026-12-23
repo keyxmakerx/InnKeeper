@@ -30,6 +30,9 @@ const LATEST_MS = 30_000;
 /** Lore that it chose counts while the message it was chosen for is among the last
  * so many. */
 const LORE_LASTS = 3;
+/** After a message at which the scene was not calm, it is asked about that again at the
+ * third one, or a long quarrel would leave no room for the choice of lore. */
+const UNTIL_CALM = 3;
 /** What a model that thinks first may use for that. One that does not never uses it. */
 const TO_THINK = 500;
 /** What a model that only decides takes in one request. */
@@ -82,6 +85,9 @@ export class StoryDirector {
   /** What it chose, from which list, and the last message for which that was right. */
   private lore: { about: string; list: string; chosen: ChosenLore } | undefined;
 
+  /** The last message at which the scene was not calm. */
+  private notCalm: string | undefined;
+
   constructor(private readonly options: Options) {}
 
   close(): void {
@@ -89,6 +95,7 @@ export class StoryDirector {
     this.looking?.abort();
     this.choosing?.abort();
     this.lore = undefined;
+    this.notCalm = undefined;
     this.problem = undefined;
   }
 
@@ -136,18 +143,20 @@ export class StoryDirector {
     const its = question?.questions ?? [];
     // Room for the one about lore is kept.
     const watched = watchFor(storyOf(moment, 0), MOST_ASKED - its.length - 1);
+    const isTooSoon = isDue && moment.branch.slice(-UNTIL_CALM).some(({ id }) => id === this.notCalm);
     // A watched event goes first. Neither may tell of the other.
     const mayAsk = !watched && !this.options.isShared?.();
-    const hints = mayAsk ? askAboutHints(storyOf(moment, 0), isDue) : null;
+    const hints = mayAsk ? askAboutHints(storyOf(moment, 0), isDue && !isTooSoon) : null;
     const state = question?.state ?? watched?.state ?? hints?.state;
-    if (state === undefined) return undefined;
+    const isMoment = isTooSoon ? false : undefined;
+    if (state === undefined) return isTooSoon ? { found: null, isMoment } : undefined;
 
     this.looking?.abort();
     // Who speaks next matters more.
     this.choosing?.abort();
     const looking = (this.looking = new AbortController());
     const signal = AbortSignal.any([looking.signal, AbortSignal.timeout(LATEST_MS)]);
-    const look: { found: Look["found"]; isMoment: Look["isMoment"] } = { found: undefined, isMoment: undefined };
+    const look: { found: Look["found"]; isMoment: Look["isMoment"] } = { found: undefined, isMoment };
     // What an event waits for can be a secret, and the choice of lore could tell of it.
     const lore = watched || hints ? null : this.alsoLore(moment);
     const watching = watched?.questions ?? hints?.questions ?? [];
@@ -163,13 +172,14 @@ export class StoryDirector {
         const reached = watched && seen ? readTheWatched(watched, seen) : [];
         if (reached.length > 0) this.options.happened(moment, message, reached);
         const about = hints && seen ? readAboutHints(hints, seen) : undefined;
-        look.isMoment = about?.is_moment ?? undefined;
+        look.isMoment = about?.is_moment ?? isMoment;
+        if (about?.is_moment === false) this.notCalm = message.id;
         look.found = direction;
         if (about?.notes.length) this.options.hinted?.(message, about.notes);
         if (direction?.mark) void this.mark(message, direction.mark);
       })
       .finally(() => (look.found ??= null));
-    const isWaitedFor = isDue && hints !== null;
+    const isWaitedFor = isDue && (isTooSoon || hints !== null);
     return isWaitedFor || question?.means.some((one) => !("mark" in one)) ? look : undefined;
   }
 

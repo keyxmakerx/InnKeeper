@@ -311,3 +311,24 @@ test("it is not asked about hints together with lore, or when none is there", as
   expect(about[0]).not.toContain(LORE);
   expect(inn.forms.filter((form) => form.includes(CALM))).toHaveLength(0);
 });
+
+test("while the scene is not calm, it is asked about that at every third message", async () => {
+  const inn = await open(1);
+  await inn.direct({ marks: false });
+  const { director } = inn.playing;
+  const look = director.look.bind(director);
+  const moments: (boolean | undefined)[] = [];
+  director.look = (...given) => {
+    const found = look(given[0], given[1], given[2], given[3], given[4], given[5], true);
+    void later(0).then(() => moments.push(found?.isMoment));
+    return found;
+  };
+  inn.directions.push(...Array.from({ length: 8 }, () => ({ [NEXT]: "Pim", [CALM]: false })));
+  inn.playing.talk();
+  await later(12_000);
+  await stop(inn);
+  const asked = inn.directing.map(({ asks }) => asks.some((ask) => ask.startsWith(CALM)));
+  expect(asked.slice(0, 4)).toEqual([true, false, false, true]);
+  // It keeps saying no in between.
+  expect(moments.slice(0, 4)).toEqual([false, false, false, false]);
+});
