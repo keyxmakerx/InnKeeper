@@ -45,7 +45,7 @@
       ]}
       bind:value={view}
     />
-    {#if view === "map"}<HowDrawn {page} />{/if}
+    {#if view === "map"}<HowDrawn {page} onlaid={() => (open = false)} />{/if}
     {#if maps.canChange}
       <TextField
         label="Name of this map"
