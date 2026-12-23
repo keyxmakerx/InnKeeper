@@ -5,6 +5,8 @@ import type { Going } from "../../protocol/Going";
 import type { Piece } from "../../protocol/Piece";
 import { initSync } from "../../wasm/inn_wasm";
 import { AiError } from "../ai";
+import { inSteps, isCovered } from "../chat/groups";
+import { headings } from "../chat/stamps";
 import { closeAll, gathered, type Seat } from "./testing.svelte";
 
 beforeAll(() => {
@@ -193,6 +195,36 @@ test("they meet again, and then both halves are told", async () => {
   expect(people(sam)).toContain(unas);
   await playing.goOn();
   expect(people(toms)).toContain(unas);
+}, 30_000);
+
+test("the story to read says to each player where it goes on, and nothing of where they were not", async () => {
+  const inn = await gathered(["“Salt.” [Now: Midnight | The harbour] [Next: Tom]", "“Pah.” [Next: Una]", "“Brr.” [Now: Midnight | The common room] [Next: Tom]"]);
+  const { story, tom, una, isRead, settled, to } = inn;
+  await story.save([], (now) => ({ ...now, narrator: { ...now.narrator, style: { beside_cast: { speaks: "when_needed" } } } }));
+  await tom.says("SALTWATER, thinks Tom.", false, await to("The harbour"));
+  await isRead("“Salt.”");
+  await una.says("GRAVELPIT, mutters Una.");
+  await isRead("“Pah.”");
+  const read = async (who: Seat) => {
+    const { saved, branch } = await who.look();
+    const all = headings(saved!, branch, inSteps(branch, isCovered(saved!)));
+    return branch.flatMap(({ id, text }) => (all.has(id) ? [[all.get(id), text.split(/[ ,]/)[0]]] : []));
+  };
+  await settled();
+  const evening = "Day 1, evening, The common room";
+  const toms = [["Day 1, evening, The harbour", "SALTWATER"], ["Midnight, The harbour", "“Salt.”"]];
+  expect(await read(una)).toEqual([[evening, "They"]]);
+  expect(await read(tom)).toEqual([[evening, "They"], ...toms]);
+
+  // The story takes him back there. Una has not read how late it is by now.
+  await tom.says("BACKAGAIN, thinks Tom.");
+  await isRead("“Brr.”");
+  await vi.waitFor(() => expect(story.saved!.elsewhere).toEqual([]), { timeout: 4000 });
+  await una.says("Phone, one moment.", true);
+  await isRead("Phone, one");
+  await settled();
+  expect(await read(una)).toEqual([[evening, "They"]]);
+  expect(await read(tom)).toEqual([[evening, "They"], ...toms, [evening, "“Brr.”"]]);
 }, 30_000);
 
 test("one leaves the story while they are apart, and nobody is told what they alone knew", async () => {
