@@ -45,6 +45,10 @@ check() {
 }
 
 check
+# Two copies of the pages lie in the image, and browsers get the smaller one.
+script=$(curl -s http://127.0.0.1:18080/admin | grep -o '/admin/assets/[^"]*\.js' | head -1)
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' "http://127.0.0.1:18080$script" \
+  | grep -qi '^content-encoding: gzip' || { echo "$script is not compressed" >&2; exit 1; }
 docker rm -f "$name" >/dev/null
 start -e INNKEEPER_ORIGIN=https://inn.example \
   -e INNKEEPER_ADMIN_ORIGIN=https://desk.example

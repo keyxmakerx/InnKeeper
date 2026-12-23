@@ -151,6 +151,7 @@ async fn state_in(dir: &TempDir, separate_admin: bool) -> (AppState, Config) {
         fs::create_dir_all(&assets).unwrap();
         fs::write(web_dir.join(name).join("index.html"), page).unwrap();
         fs::write(assets.join("main-1a2b.js"), name).unwrap();
+        fs::write(assets.join("main-1a2b.js.gz"), "smaller").unwrap();
     }
     let data_dir = dir.path().join("data");
     fs::create_dir_all(&data_dir).unwrap();

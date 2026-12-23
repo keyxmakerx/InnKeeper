@@ -277,4 +277,6 @@ const HARMLESS = [
   "own_picture", "off",
   // Of a map: how things look, and what the persona still has to know first.
   "floors", "gone", "line", "main", "many", "upright",
+  // Of memory: whether the user's own browser looks by meaning too.
+  "by_meaning",
 ];

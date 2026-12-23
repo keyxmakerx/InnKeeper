@@ -63,6 +63,15 @@ for (const half of ["app", "admin"]) {
   }
 }
 
+// It runs in a worker, and Vite lists only what the pages themselves are made of.
+const runtime = JSON.parse(read(join(web, "node_modules/onnxruntime-web/package.json")));
+add(
+  `${runtime.name} ${runtime.version}`,
+  "MIT",
+  `https://www.npmjs.com/package/${runtime.name}/v/${runtime.version}`,
+  [],
+);
+
 // Some leave their licence out of the package. Nothing may go out without the
 // notice it asks for, so `licences/` has those texts as they stand in the source.
 const kept = (file) => read(join(import.meta.dirname, "licences", file));
@@ -70,6 +79,8 @@ for (const { name, licence, texts } of parts.values()) {
   if (name.startsWith("@zxcvbn-ts/")) texts.push(kept("zxcvbn-ts.txt"));
   else if (texts.length > 0) continue;
   else if (name.startsWith("ts-rs")) texts.push(kept("ts-rs.txt"));
+  // With its version: a new one may bring other notices.
+  else if (name === "onnxruntime-web 1.31.1") texts.push(kept("onnxruntime.txt"));
   else if (licence.includes("Apache-2.0")) texts.push(read(join(rust, "Apache-2.0.txt")));
   else if (licence !== "MPL-2.0") throw new Error(`${name} has no text of its licence`);
 }
@@ -84,6 +95,12 @@ const std = readdirSync(rust, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile() && /^(MIT|Apache-2\.0|LICENSE-.*)(\.txt)?$/.test(entry.name))
   .map((entry) => read(join(entry.parentPath, entry.name)));
 if (std.length === 0) throw new Error(`no licences of Rust itself in ${rust}`);
+add(
+  "all-MiniLM-L6-v2 (model)",
+  "Apache-2.0",
+  "https://huggingface.co/Xenova/all-MiniLM-L6-v2",
+  [read(join(rust, "Apache-2.0.txt"))],
+);
 add("The Rust standard library", "MIT OR Apache-2.0", "https://github.com/rust-lang/rust", std);
 add("SQLite", "public domain", "https://sqlite.org/copyright.html", []);
 
