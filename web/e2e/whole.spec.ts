@@ -39,6 +39,7 @@ const PRIVATE = [
   "ties the rope twice",
   "never sleeps on water",
   "coils the wet rope",
+  "steers by a tin compass", // a line that Ada changes in this story only
   "climbs to the lens room",
   "Only the tide answers",
   "oilskin", // the Ledger
@@ -390,6 +391,24 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await expect(button(ada, "Read aloud")).toBeVisible();
   });
 
+  await test.step("Ada changes a line that counts only in this story", async () => {
+    const story = ada.url();
+    const text = ada.getByRole("list", { name: "Sections" }).first().getByRole("textbox", { name: /, text$/ }).first();
+    await ada.goto(`${story}/write`);
+    await ada.locator("button[data-row]").filter({ hasText: "Mirelle Dask" }).first().click();
+    await expect(ada.getByText("Changes here count only in this story.")).toBeVisible();
+    await expect(button(ada, "Back to the original")).toHaveCount(0);
+    await text.fill("She steers by a tin compass.");
+    await saved(ada);
+    await expect(button(ada, "Back to the original")).toBeVisible();
+    // In the collection she is as she was.
+    await ada.goto("/#/collection");
+    await ada.getByRole("list", { name: "Characters" }).getByRole("button", { name: "Mirelle Dask" }).click();
+    await ada.getByRole("link", { name: "Change", exact: true }).click();
+    await expect(text).toHaveValue("She never sleeps on water.");
+    await ada.goto(story);
+  });
+
   await test.step("the group splits up, and whoever stays behind does not know what the others do", async () => {
     const here = (name: string) => button(ada, `Place: ${name}`);
     const all = () => service.asked.at(-1)!.messages.map(({ content }) => content).join("\n");
@@ -397,6 +416,9 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await box(ada).fill("After you, Mirelle.");
     await button(ada, "Send").click();
     await expect(ada.getByText(/^You are at Far Lighthouse now/)).toBeVisible();
+    // She is told what counts in this story, not what stands in the collection.
+    expect(all()).toContain("She steers by a tin compass.");
+    expect(all()).not.toContain("She never sleeps on water.");
     await button(ada, "Stay here").click();
     const who = dialog(ada, "Who stays behind?");
     for (const name of ["Quillon", "Odile Marrow"]) await who.getByRole("switch", { name }).check();
@@ -618,6 +640,10 @@ test("from an empty server to a second device, and whoever runs it reads nothing
     await phone.getByRole("main").getByRole("link", { name: /The Long Ferry/ }).click();
     await phone.goto(`${phone.url()}/write`);
     await expect(phone.locator('[data-part="people"]')).toContainText("Odile Marrow");
+    await phone.locator("button[data-row]").filter({ hasText: "Mirelle Dask" }).first().click();
+    const about = phone.getByRole("list", { name: "Sections" }).first().getByRole("textbox", { name: /, text$/ });
+    await expect(about.first()).toHaveValue("She steers by a tin compass.");
+    await button(phone, "Done").click();
     await phone.locator('[data-part="world"]').getByRole("link", { name: "Map" }).click();
     await expect(phone.locator("[data-mark]").filter({ hasText: "Kelder Jetty" })).toBeVisible();
     await phone.goto("/#/");
