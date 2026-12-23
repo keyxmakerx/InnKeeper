@@ -25,7 +25,7 @@ test("a change to one piece of clothing counts as a change to the page", () => {
 });
 
 test("clothing is counted, with what is off", () => {
-  expect(count([])).toBe("nothing");
+  expect(count([])).toBe("Not known yet");
   expect(count([{ id: "a", name: "Apron", state: "worn" }])).toBe("1 piece");
   expect(count([{ id: "a", name: "Apron", state: "worn" }, { id: "b", name: "Coat", state: "off" }])).toBe("2 pieces, 1 off");
 });

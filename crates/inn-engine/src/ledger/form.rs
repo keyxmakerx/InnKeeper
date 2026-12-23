@@ -14,7 +14,7 @@ use super::Ledger;
 use super::answer::{is_named, name_of};
 use super::page::{Key, Known, LedgerReader};
 use super::passing::{Told, gave_away};
-use super::request::{Pending, as_field, line_name};
+use super::request::{Pending, Touched, as_field, line_name};
 use crate::lenient::as_text;
 use crate::memory::recall::terms;
 use crate::memory::text::{one_line, words};
@@ -92,7 +92,7 @@ pub(super) struct Thing {
 }
 
 impl Thing {
-    fn new(text: &str) -> Option<Self> {
+    pub(super) fn new(text: &str) -> Option<Self> {
         let text = one_line(text, usize::MAX);
         let (name, state) = match text.split_once(['(', '（']) {
             Some((name, state)) => {
@@ -154,6 +154,18 @@ impl Thing {
     /// Whether these words name all of it.
     pub(super) fn is_in(&self, text: &str) -> bool {
         !self.terms.is_empty() && self.terms.is_subset(&terms([text]))
+    }
+
+    /// What this message calls it: its whole name, or the word that says what it is, as
+    /// "apron" for a "brown apron" and "tray" for a "tray of buns".
+    pub(super) fn said_in(&self, text: &str) -> Option<String> {
+        if self.is_in(text) {
+            return Some(self.name.clone());
+        }
+        let mut all = self.name.split_whitespace();
+        let is_joint = |word: &&str| ["of", "with", "from", "in", "for"].contains(word);
+        let kind = all.by_ref().take_while(|word| !is_joint(word)).last()?;
+        Self::new(kind)?.is_in(text).then(|| kind.to_owned())
     }
 
     pub(super) fn without_state(&self) -> Self {
@@ -348,6 +360,24 @@ impl Before<'_> {
         Some(self.page.get(key)?.now.to_string())
     }
 
+    /// The things of theirs that not everyone there knows of, with the last message
+    /// that still names them.
+    fn touched<'b>(&'b self, read: &'b Read) -> impl Iterator<Item = (&'b Touched, Thing, usize)> {
+        let person = self.pending.people.iter().find(|one| one.id == self.whose);
+        let touched = self.pending.touched.iter();
+        let touched = touched.filter(|one| one.whose == self.whose);
+        touched.filter_map(move |one| {
+            let said = Thing::new(&one.said)?;
+            let mut texts = read.texts.iter().rev();
+            let (at, ..) = texts.find(|(_, speaker, text)| {
+                let is_theirs = *speaker == Some(self.whose)
+                    || person.is_some_and(|person| is_named(person, text));
+                is_theirs && said.is_in(text)
+            })?;
+            Some((one, said, *at))
+        })
+    }
+
     fn was_shown(&self, key: &Key) -> bool {
         self.pending.shown.contains(&(self.whose, key.clone()))
     }
@@ -393,6 +423,8 @@ impl Ledger {
                 },
                 _ => Vec::new(),
             });
+            let touched = pending.touched.iter().filter(|one| one.whose == person.id);
+            let things = things.chain(touched.map(|one| one.thing.clone()));
             (person.id, things.collect::<Vec<_>>())
         });
         let had: Vec<_> = had.collect();
@@ -643,8 +675,50 @@ fn compare_one(
         .chain(others)
         .cloned()
         .collect();
-    if let Some(worn) = worn {
-        compare_clothes(&worn, &elsewhere, before, read, &mut add);
+    let touched: Vec<_> = before.touched(read).collect();
+    if let Some(mut worn) = worn {
+        // First what is gone, so that there is room for what is new.
+        let is_bare = worn.is_empty();
+        for (one, said, at) in &touched {
+            let Some(entry) = before.page.get(&one.key) else {
+                continue;
+            };
+            let Key::Piece(_) = &one.key else {
+                continue;
+            };
+            let old = entry.now.to_string();
+            let place = worn.iter().position(|piece| piece.is(said));
+            let now = match place.map(|place| worn.remove(place)) {
+                Some(piece) if piece.is_off() => Some(OFF.to_owned()),
+                Some(Thing {
+                    state: Some(state), ..
+                }) => Some(state),
+                Some(_) if old == OFF => Some(WORN.to_owned()),
+                Some(_) => continue,
+                None if said.is_among(&elsewhere) => None,
+                None => Some(OFF.to_owned()),
+            };
+            if now.as_deref().map(words) == Some(words(&old))
+                || now.as_deref() == Some(WORN) && old != OFF
+            {
+                continue;
+            }
+            // Its name can say more than somebody who came later has seen. So it ends,
+            // which tells them nothing, and goes on under the word of the messages.
+            let line = entry.change.line.clone();
+            let is_whole = words(&one.said) == words(&one.thing.name);
+            if !is_whole || now.is_none() {
+                add(*at, line.clone(), None, false);
+            }
+            let line = match is_whole {
+                true => Some(line),
+                false => name_of(&one.said).map(LedgerLine::Piece),
+            };
+            if let (Some(line), Some(now)) = (line, now.filter(fits)) {
+                add(*at, line, Some(now), false);
+            }
+        }
+        compare_clothes(&worn, is_bare, &elsewhere, before, read, &mut add);
     }
 
     let worn = form.list("wears").unwrap_or_default();
@@ -659,6 +733,7 @@ fn compare_one(
         let carries = Key::from(&LedgerLine::Other(CARRIES.to_owned().into()));
         let is_unknown = before.unseen(&carries).is_some() && !before.was_shown(&carries);
         let also = LedgerLine::Other(ALSO.to_owned().into());
+        end_carried(&mut left, &touched, before, &mut add);
         let on_it = before.words(&Key::from(&also)).unwrap_or_default();
         let on_it = things(&on_it);
         let second: Vec<Thing> = left
@@ -726,8 +801,52 @@ fn compare_one(
     }
 }
 
+/// What became of the carried things that not everyone there knows of. One that is still
+/// there goes out of `carried`, so that nobody is told of it. A list ends once nothing on
+/// it is left. Otherwise it stays, because writing down the rest would tell of it.
+fn end_carried(
+    carried: &mut Vec<Thing>,
+    touched: &[(&Touched, Thing, usize)],
+    before: &Before,
+    add: &mut dyn FnMut(usize, LedgerLine, Option<String>, bool),
+) {
+    let mut gone: Vec<(&Touched, usize)> = Vec::new();
+    for (one, said, at) in touched {
+        if matches!(one.key, Key::Piece(_)) {
+            continue;
+        }
+        match carried.iter().position(|thing| thing.is(said)) {
+            Some(place)
+                if carried[place].state.is_none() || carried[place].state == one.thing.state =>
+            {
+                carried.remove(place);
+            }
+            _ => gone.push((one, *at)),
+        }
+    }
+    for name in [CARRIES, ALSO] {
+        let line = LedgerLine::Other(name.to_owned().into());
+        let key = Key::from(&line);
+        let gone = || gone.iter().filter(|(one, _)| one.key == key);
+        let Some(last) = gone().map(|(_, at)| *at).max() else {
+            continue;
+        };
+        let all = things(&before.unseen(&key).unwrap_or_default());
+        let is_gone = |thing: &Thing| {
+            gone().any(|(one, _)| words(&one.thing.written()) == words(&thing.written()))
+        };
+        // What they hold now goes on the second list, in place of what was there.
+        let is_written = name == ALSO && !carried.is_empty();
+        if all.iter().all(is_gone) && !is_written {
+            add(last, line, None, false);
+        }
+    }
+}
+
+/// `is_bare` if the form says that they wear nothing.
 fn compare_clothes(
     worn: &[Thing],
+    is_bare: bool,
     elsewhere: &[Thing],
     before: &Before,
     read: &Read,
@@ -770,7 +889,7 @@ fn compare_clothes(
         }
         let named = read.naming(&old.terms);
         // An empty list for somebody who was dressed is no oversight.
-        if named.is_none() && !worn.is_empty() {
+        if named.is_none() && !is_bare {
             continue;
         }
         let now = (!old.is_among(elsewhere)).then(|| OFF.to_owned());

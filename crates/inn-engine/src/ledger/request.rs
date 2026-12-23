@@ -9,7 +9,8 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::answer::is_named;
-use super::page::{Key, LedgerReader};
+use super::form::{Thing, things};
+use super::page::{Entry, Key, LedgerReader};
 use super::{Ledger, LedgerMessage, LedgerPerson, form, told_apart};
 use crate::memory::text::words;
 use crate::memory::{Limits, shorten, when_and_where};
@@ -95,9 +96,21 @@ pub(super) struct Pending {
     pub names: Vec<String>,
     /// The lines that the request holds.
     pub shown: HashSet<(Uuid, Key)>,
+    pub touched: Vec<Touched>,
 }
 
-private_debug!(LedgerRequest, Pending);
+/// A thing that not everyone there knows of, and that the new messages name. The
+/// request says only the word that they have for it. So somebody who came later can see
+/// it being taken off, and is not told what they did not see.
+pub(super) struct Touched {
+    pub whose: Uuid,
+    /// The piece, or the list that it stands on.
+    pub key: Key,
+    pub thing: Thing,
+    pub said: String,
+}
+
+private_debug!(LedgerRequest, Pending, Touched);
 
 /// The name of a line, as the AI and a prompt see it.
 pub(super) fn line_name(line: &LedgerLine) -> &str {
@@ -253,7 +266,8 @@ impl Ledger {
             text: pages,
             has_numbers,
             shown,
-        } = self.pages(&asked, &there, due.from, room / 3, count);
+            touched,
+        } = self.pages(&asked, &people, &there, due, room / 3, count);
 
         let mut left = room.saturating_sub(count(&pages) + 40);
         let mut story = String::new();
@@ -310,6 +324,7 @@ impl Ledger {
             people,
             names,
             shown,
+            touched,
         });
         Some(LedgerRequest {
             system: format!("{TASK}{}", if has_numbers { NUMBERS } else { "" }),
@@ -346,20 +361,25 @@ impl Ledger {
     }
 
     /// The pages of those who are asked about, with only what everyone `there` knows to
-    /// be so.
+    /// be so, and the names of things that are [`Touched`].
     fn pages(
         &self,
         asked: &[(Uuid, &str)],
+        people: &[LedgerPerson],
         there: &[Uuid],
-        end: usize,
+        due: LedgerDue,
         mut room: usize,
         count: &dyn Fn(&str) -> usize,
     ) -> Pages {
         let mut pages = Pages::default();
+        let new = &self.messages[due.from..due.to.min(self.messages.len())];
+        let heard = |one: &&LedgerMessage| one.witnesses().is_some_and(|all| all == there);
+        let new: Vec<_> = new.iter().filter(heard).collect();
         for &(whose, name) in asked {
             let mut readers = vec![LedgerReader::Narrator];
             readers.extend(there.iter().copied().map(LedgerReader::Character));
-            let (views, secrets) = self.known(whose, &readers, end);
+            let (views, secrets) = self.known(whose, &readers, due.from);
+            let mut touched = Vec::new();
             let mut fields: Vec<(&str, Vec<String>)> = Vec::new();
             for (key, entry) in views[0].iter() {
                 let all_know = views.iter().all(|view| {
@@ -369,6 +389,8 @@ impl Ledger {
                 // Its owner is there, so they see it in the new messages.
                 let is_seen = entry.is_seen_on_meeting() && !secrets.has(key);
                 if !all_know && !is_seen {
+                    let is_free = !secrets.has(key) && !self.is_locked(whose, key);
+                    touched.extend(is_free.then_some((key, entry)));
                     continue;
                 }
                 let (field, text) = as_field(&entry.change.line, &entry.now.to_string());
@@ -388,6 +410,51 @@ impl Ledger {
                     None => fields.push((field, vec![text])),
                 }
             }
+            let person = people.iter().find(|person| person.id == whose);
+            let said = |thing: &Thing| {
+                let about = new.iter().filter(|one| {
+                    one.speaker == Some(whose)
+                        || person.is_some_and(|person| is_named(person, &one.text))
+                });
+                about.rev().find_map(|one| thing.said_in(&one.text))
+            };
+            for one in touched_things(&touched, whose, &said) {
+                // Two that the messages call the same, or that everyone knows one of.
+                let is_same = |other: &Thing| Thing::new(&one.said).is_some_and(|it| it.is(other));
+                let own = pages.touched.iter().filter(|other| other.whose == whose);
+                let known = views[0]
+                    .iter()
+                    .filter(|(key, _)| pages.shown.contains(&(whose, (*key).clone())));
+                let known = known.flat_map(|(key, entry)| match key {
+                    Key::Piece(name) => things(name),
+                    _ => things(&entry.now.to_string()),
+                });
+                if own.clone().any(|other| is_same(&other.thing))
+                    || known.into_iter().any(|one| is_same(&one))
+                {
+                    continue;
+                }
+                let field = match &one.key {
+                    Key::Piece(_) => "wears",
+                    _ => "carries",
+                };
+                // Somebody who has it off already may put it on.
+                let is_off = views[0]
+                    .get(&one.key)
+                    .is_some_and(|entry| entry.now.to_string() == form::OFF);
+                if !is_off {
+                    let cost = count(field) + count(&one.said) + 1;
+                    if cost > room {
+                        continue;
+                    }
+                    room -= cost;
+                    match fields.iter_mut().find(|(name, _)| *name == field) {
+                        Some((_, texts)) => texts.push(one.said.clone()),
+                        None => fields.push((field, vec![one.said.clone()])),
+                    }
+                }
+                pages.touched.push(one);
+            }
             let fields = fields.iter();
             let fields = fields.map(|(name, texts)| format!("{name}: {}", texts.join(", ")));
             let fields = fields.collect::<Vec<_>>().join("; ");
@@ -403,6 +470,37 @@ struct Pages {
     text: String,
     has_numbers: bool,
     shown: HashSet<(Uuid, Key)>,
+    touched: Vec<Touched>,
+}
+
+/// The pieces and the carried things among these lines that `said` has a word for.
+fn touched_things(
+    lines: &[(&Key, &Entry)],
+    whose: Uuid,
+    said: &dyn Fn(&Thing) -> Option<String>,
+) -> Vec<Touched> {
+    let things = lines.iter().flat_map(|(key, entry)| {
+        let all = match &entry.change.line {
+            LedgerLine::Piece(name) => Thing::new(name.expose()).into_iter().collect(),
+            LedgerLine::Other(name)
+                if [form::CARRIES, form::ALSO].contains(&name.expose().as_str()) =>
+            {
+                things(&entry.now.to_string())
+            }
+            _ => Vec::new(),
+        };
+        all.into_iter().map(|thing| ((*key).clone(), thing))
+    });
+    let touched = things.filter_map(|(key, thing)| {
+        let said = said(&thing)?;
+        Some(Touched {
+            whose,
+            key,
+            thing,
+            said,
+        })
+    });
+    touched.collect()
 }
 
 /// A line as the form has it. What somebody took off is not on it.
