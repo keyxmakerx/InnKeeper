@@ -560,6 +560,12 @@ export class Story {
     return this.sources.own;
   }
 
+  /** The lorebooks as they are here, for something that leaves the story. */
+  given(): readonly StoryBook[] {
+    void this.pieces;
+    return this.saved ? storyHere(this.saved, this.branch, this.sources, true).books : [];
+  }
+
   /** What lore was called before it got another name in this story or turned out to be
    * another, by the id that it has now. Without names of hidden lore, because that it
    * is the same as something open can be the secret. */

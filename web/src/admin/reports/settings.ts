@@ -1,3 +1,5 @@
+import { isAppLook } from "../../app/library/looks";
+
 /** What InnKeeper itself calls the fields of a story. Whatever is missing from the
     lists in this file stands among the texts, so a gap never hides anything. */
 export const FIELDS = new Set(
@@ -12,6 +14,10 @@ export const FIELDS = new Set(
   sections speaker speaks spoiler stage stamp starts story style summary tags
   talkativeness text themes time title turns unnoticed usage voice watched when_it_fits
   when_linked whole_words wordiness words changes creator day
+  app at belongs bends cells colour colours distance drawn floor floors form forms
+  ground height high inside laid left line look made main many map maps mask mix named
+  outline part points shapes size solid solids sown spots stairs tall theme thick thing
+  things to top turn upright wall ways wide width within word grid
   by covered drafted_from_private entry firmness hints kept ledger level limits line
   lines locked now on other outfits revision revisions secret shows state wishes
   `.match(/\w+/g),
@@ -25,17 +31,23 @@ export const CHOICES = new Map(
   Object.entries({
     accent: "gray red orange gold green teal blue purple pink",
     again: "never",
+    app: "way_out door tall_plant low_plant rock light seat vehicle container sign landmark dwelling machine crossing fire other",
     also_rule: "any all not_all none",
     blocks: "divider",
     body: "lorebook",
     built_in: "person place faction thing event rule plot other",
+    distance: "near some_way far",
     from: "gone narrator",
+    ground: "ground paved water growth open rise building wall room",
     icon: "person place banner box hourglass scroll thread dot heart star moon flame leaf paw crown sword shield key coin book eye skull",
     importance: "minor supporting standard important critical",
+    kind: "stairs lift ladder",
+    look: "drawn raised painted",
     order: "natural list pooled manual",
     place: "auto instructions before_characters after_characters scenario end stage nearby away",
     present: "gone narrator",
     reader: "everyone character narrator",
+    solid: "block cylinder cone dome disc roof ball",
     shows: "hint noticeable strong",
     speaks: "when_needed first_each_round last_each_round when_asked",
     style: "none voices_everyone",
@@ -47,5 +59,15 @@ export const CHOICES = new Map(
     for judging something: the age, the picture and what the sender said about ages
     and sexual content. */
 export const NUMBERS = set(
-  "always below chance character enabled event exact_case group id lasts links look_back messages most number order outcome own owner patterns people percent person piece playable repeat speaker spoiler stage talkativeness unnoticed watched when_it_fits when_linked whole_words",
+  "at belongs bends floor floors from grid height high inside laid left line main many place points size tall thick to top turn upright wide width always below chance character enabled event exact_case group id lasts links look_back messages most number order outcome own owner patterns people percent person piece playable repeat speaker spoiler stage talkativeness unnoticed watched when_it_fits when_linked whole_words",
 );
+
+/** Fields that say how something on a map looks. The app's own words and plain colours
+    are settings there, and any other is somebody's own. */
+const LOOKS = set("colour form from part theme word");
+
+/** Which cells of a grid are painted, written in the letters of base64. */
+const CELLS = /^[A-Za-z\d+/]+$/;
+
+export const isDrawing = (value: string, key: string): boolean =>
+  (LOOKS.has(key) && isAppLook(value)) || (key === "cells" && CELLS.test(value));

@@ -1,7 +1,11 @@
 import { checkPublish, EngineError, prepareItem, tidyLabel, type ToPublish } from "../../engine";
+import { mapName, prepareMaps, type WholeMaps } from "../../engine/map";
 import { openRoleplay, SavedError } from "../../engine/saved";
 import type { ImportedBook } from "../../engine/types/ImportedBook";
+import type { MapBeside } from "../../engine/types/MapBeside";
+import type { MapPick } from "../../engine/types/MapPick";
 import type { Numbers } from "../../engine/types/Numbers";
+import type { CatalogueEntry } from "../../protocol/CatalogueEntry";
 import type { Kind } from "../../protocol/Kind";
 import type { LibraryItem } from "../../protocol/LibraryItem";
 import type { LibraryLevel } from "../../protocol/LibraryLevel";
@@ -19,7 +23,7 @@ import { type LibraryApi, LibraryError } from "./api";
 import { twoAtATime } from "./copy";
 import { type Marked, marked } from "../characters/drafted";
 import { piecesOf } from "./lines";
-import type { Link, Source } from "./notes";
+import type { Link, Source, Taken } from "./notes";
 import { withPlayer } from "./private";
 
 /** Something of the user's own that could be published. */
@@ -27,10 +31,22 @@ export type Own =
   | { kind: "character"; content: Piece }
   | { kind: "lorebook"; content: ImportedBook }
   | { kind: "scene"; content: Scene }
-  | { kind: "story"; content: SavedRoleplay; here?: InStory };
+  | { kind: "story"; content: SavedRoleplay; here?: InStory }
+  | { kind: "map"; content: OwnMap };
 
 /** What the pieces of a story are in it, where it has something of its own. */
 export type InStory = Pick<Holdings, "characters" | "books">;
+
+/** One map of a story, with what of it goes along. */
+export interface OwnMap {
+  id: string;
+  name: string;
+  summary: "";
+  whole: WholeMaps;
+  pick: MapPick;
+  /** The look that it shows in while none is chosen. */
+  look: string;
+}
 
 /** All that an item can be made from. */
 export interface Holdings {
@@ -41,13 +57,14 @@ export interface Holdings {
   books: readonly ImportedBook[];
 }
 
-export const sourceOf = ({ kind, content }: Own): Source => ({
-  kind,
-  id: kind === "lorebook" ? content.book.id : content.id,
-});
+export const sourceOf = ({ kind, content }: Own): Source =>
+  kind === "map"
+    ? { kind, id: content.id, story: content.whole.story }
+    : { kind, id: kind === "lorebook" ? content.book.id : content.id };
 
-/** Undefined if it was deleted. */
+/** Undefined if it was deleted, and for a map, which has to be opened first. */
 export function find({ kind, id }: Source, all: Holdings): Own | undefined {
+  if (kind === "map") return undefined;
   const is = (one: { id: string }) => one.id === id;
   if (kind === "lorebook") {
     const content = all.books.find(({ book }) => is(book));
@@ -80,11 +97,17 @@ const castOf = (own: Own, all: Holdings, { characters } = partsOf(own, all)): Pi
 
 /** The lorebooks that belong to it, for the user to tick. */
 export function booksOf(own: Own, all: Holdings): ImportedBook[] {
-  if (own.kind === "lorebook") return [];
+  if (own.kind === "lorebook" || own.kind === "map") return [];
   const people = own.kind === "character" ? [own.content] : castOf(own, all);
   const direct = own.kind === "character" ? [] : own.content.books;
   const ids = new Set([...direct, ...people.flatMap(({ voice }) => voice?.books ?? [])]);
   return partsOf(own, all).books.filter(({ book }) => ids.has(book.id));
+}
+
+/** The pieces whose names or texts go along with a map. */
+export function piecesIn({ whole, pick }: OwnMap): Piece[] {
+  const places = new Set<string>(pick.places);
+  return whole.pieces.filter(({ id }) => places.has(`piece:${id}`));
 }
 
 /** What the assistant wrote after it had read private things, and nobody has read over yet. */
@@ -93,6 +116,15 @@ export function unreadIn(own: Own, all: Holdings, books: readonly string[]): Mar
     { collection: "lorebook", parent: null, content: book },
     ...pieces.map((content): Marked => ({ collection: "lore", parent: book.id, content })),
   ];
+  if (own.kind === "map") {
+    const bookOf = (piece: Piece) =>
+      all.books.find(({ pieces }) => pieces.some(({ id }) => id === piece.id))?.book.id ?? null;
+    return marked(
+      piecesIn(own.content).map(
+        (content): Marked => ({ collection: "lore", parent: bookOf(content), content, story: own.content.whole.story }),
+      ),
+    );
+  }
   const itself: Marked[] =
     own.kind === "lorebook"
       ? book(own.content)
@@ -112,6 +144,17 @@ export const beginsWith = (own: Own, all: Holdings): boolean =>
     ({ voice }) => voice !== null && voice.ledger.lines.length + voice.ledger.outfits.length > 0,
   );
 
+/** Who made the maps that these were taken from, as long as they are in the library.
+    Only the note of that says so when none of their places has a text. */
+export const makersOfMaps = (
+  { pick }: OwnMap,
+  taken: readonly Taken[],
+  entry: (item: string) => CatalogueEntry | undefined,
+): string[] =>
+  taken
+    .filter(({ record }) => record === pick.map || pick.inner.includes(record))
+    .flatMap(({ item }) => entry(item)?.creator.name ?? []);
+
 /** Who made it, as far as it says so. Empty if the user did. */
 export function makersOf(own: Own, all: Holdings, books: readonly string[]): string[] {
   const chosen = partsOf(own, all).books.filter(({ book }) => books.includes(book.id));
@@ -120,7 +163,9 @@ export function makersOf(own: Own, all: Holdings, books: readonly string[]): str
       ? [own.content.book.creator, ...own.content.pieces.map(({ creator }) => creator)]
       : own.kind === "story"
         ? []
-        : [own.content.creator];
+        : own.kind === "map"
+          ? piecesIn(own.content).map(({ creator }) => creator)
+          : [own.content.creator];
   const names = [
     ...direct,
     ...castOf(own, all).map(({ creator }) => creator),
@@ -137,11 +182,19 @@ export interface Draft {
   /** Titles of sections that stay behind, because no AI may read them. */
   leftOut: string[];
   tagsLeftOut: string[];
+  /** What of a map never gets into the library. */
+  beside?: MapBeside | undefined;
 }
 
 /** The front of an item, in words that may differ from the private ones. */
 export const frontOf = ({ body, books }: PublicStory) =>
-  body === "lorebook" ? books[0]! : "character" in body ? body.character : body.scene;
+  body === "lorebook"
+    ? books[0]!
+    : "character" in body
+      ? body.character
+      : "scene" in body
+        ? body.scene
+        : body.map;
 
 /** The texts that an AI or a reader gets as prose. Titles and trigger words stay. */
 const PROSE = new Set(["summary", "text", "examples", "instructions", "description", "point", "fact"]);
@@ -154,6 +207,25 @@ export function replaceNames(at: object, names: readonly string[]): void {
   }
 }
 
+function preparedMap({ whole, pick, look }: OwnMap, kinds: readonly Kind[], numbers?: Numbers) {
+  const [made, beside] = prepareMaps(whole, pick, kinds, numbers);
+  const { body } = made.story;
+  if (body !== "lorebook" && "map" in body) {
+    // Elsewhere the app would guess another look, from the words of another story.
+    for (const { theme } of body.map.maps) theme.from ||= look;
+  }
+  return { ...made, beside };
+}
+
+/** A map may have no name of its own, and shows the story's then. Elsewhere it goes
+    by the item's, and so does the book with the texts of its places. */
+function nameWithin({ body, books }: PublicStory) {
+  if (body === "lorebook" || !("map" in body)) return;
+  const { name, maps } = body.map;
+  if (maps[0]) maps[0].name ||= mapName(name);
+  for (const book of books) book.name ||= name;
+}
+
 /** The readable copy, before anything is sent. Throws an `EngineError`. */
 export function draft(
   own: Own,
@@ -162,10 +234,11 @@ export function draft(
   words: Link["words"],
   numbers?: Numbers,
 ): Draft {
+  const texts = new Set<string>(own.kind === "map" ? own.content.pick.texts : []);
   const books =
     own.kind === "lorebook" ? [own.content] : booksOf(own, all).filter(({ book }) => ticked.includes(book.id));
   const cast = castOf(own, all);
-  const what: ToPublish =
+  const what = (own: Exclude<Own, { kind: "map" }>): ToPublish =>
     own.kind === "character"
       ? { character: own.content }
       : own.kind === "lorebook"
@@ -173,15 +246,22 @@ export function draft(
         : own.kind === "scene"
           ? { scene: [own.content, cast] }
           : { story: [own.content, cast] };
-  const made = prepareItem(what, books, all.kinds, all.characters, numbers);
-  const { story } = made;
+  const made =
+    own.kind === "map"
+      ? preparedMap(own.content, all.kinds, numbers)
+      : { ...prepareItem(what(own), books, all.kinds, all.characters, numbers), beside: undefined };
+  const { story, beside } = made;
   const { ages = {}, without = [], ...front } = words;
   Object.assign(frontOf(story), front);
+  if (own.kind === "map") nameWithin(story);
   for (const piece of piecesOf(story)) piece.age = ages[piece.number] ?? piece.age;
   if (without.length) replaceNames(story, without);
   const sections = [
     ...(own.kind === "scene" || own.kind === "story" ? own.content.sections : []),
     ...(own.kind === "character" ? own.content.sections : []),
+    ...(own.kind === "map" ? piecesIn(own.content).filter(({ id }) => texts.has(`piece:${id}`)) : []).flatMap(
+      ({ sections }) => sections,
+    ),
     ...cast.flatMap(({ sections }) => sections),
     ...books.flatMap(({ pieces }) => pieces.flatMap(({ sections }) => sections)),
   ];
@@ -192,6 +272,7 @@ export function draft(
     numbers: made.numbers,
     leftOut: sections.flatMap(({ id, title }) => (left.has(id) ? [title || "Untitled"] : [])),
     tagsLeftOut: words.tags ? [] : made.tags_left_out,
+    beside,
   };
 }
 

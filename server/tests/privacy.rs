@@ -779,6 +779,18 @@ async fn library_calls(inn: &Inn) {
     assert_eq!(status, 200);
     item["creator"] = other["id"].clone();
     item["pictures"] = json!([uploaded[2]["id"]]);
+    // A map this time.
+    item["story"] = json!({ "kinds": [], "books": [], "body": { "map": {
+        "name": PUBLIC_MARK, "summary": PUBLIC_MARK, "picture": 0, "tags": [PUBLIC_MARK],
+        "places": [{ "named": PUBLIC_MARK }], "own": [],
+        "maps": [{
+            "name": PUBLIC_MARK, "inside": null, "distance": "far", "look": "drawn",
+            "theme": { "from": "", "name": PUBLIC_MARK, "colours": [], "forms": [] },
+            "floors": [{ "name": PUBLIC_MARK }], "stairs": [],
+            "spots": [{ "place": 0, "at": [1, 1], "floor": 0 }], "within": [], "ways": [],
+            "shapes": [], "things": [], "sown": [],
+        }],
+    } } });
     let (status, waiting) = reader.post("/api/library/publish", item.clone()).await;
     assert_eq!(status, 200);
     let report = json!({ "id": waiting["id"], "reason": "other" });

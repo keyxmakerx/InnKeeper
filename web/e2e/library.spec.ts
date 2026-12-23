@@ -1,5 +1,6 @@
 import { type Browser, expect, type Locator, type Page, type Request, test } from "@playwright/test";
 import type { LibraryItem } from "../src/protocol/LibraryItem";
+import type { LibraryPicture } from "../src/protocol/LibraryPicture";
 import { button, join, someone } from "./account/people";
 import { expectAccessible, sizes } from "./gallery/checks";
 
@@ -308,6 +309,11 @@ test("a story becomes a scene, with its lorebook only if ticked", async ({ brows
 
 test("nobody runs into NSFW or Edge without turning it on", async ({ browser }) => {
   const { page } = await person(browser);
+  // The item and its pictures. The wall may fetch what other tests published.
+  const hers: string[] = [];
+  page.on("response", async (response) => {
+    if (/library\/pictures$/.test(response.url())) hers.push(((await response.json()) as LibraryPicture).id);
+  });
   await writeStory(page);
   await pick(page, "Characters", "Marta Quill");
   await penName(page, `Tolly ${own()}`);
@@ -323,11 +329,13 @@ test("nobody runs into NSFW or Edge without turning it on", async ({ browser }) 
   await expect(page.getByText("You chose not to see things like this")).toBeVisible();
   await expect(page.locator(".gate").getByText("Edge", { exact: true })).toBeVisible();
   const address = page.url();
+  hers.push(address.split("/").at(-1)!);
 
   const reader = await person(browser);
   const fetched: string[] = [];
   reader.page.on("request", (request) => {
-    if (/library\/(item|picture)$/.test(request.url())) fetched.push(request.url());
+    if (!/library\/(item|picture)$/.test(request.url())) return;
+    if (hers.some((id) => request.postData()?.includes(id))) fetched.push(request.url());
   });
   await search(reader.page, "People", name);
   await expect(reader.page.getByText(/hidden by what you chose/)).toBeVisible();
@@ -339,6 +347,7 @@ test("nobody runs into NSFW or Edge without turning it on", async ({ browser }) 
   expect(fetched).toEqual([]);
   await button(reader.page, "Open it this once").click();
   await expect(button(reader.page, "Make it mine")).toBeEnabled();
+  expect(fetched).not.toEqual([]);
 
   await search(reader.page, "People", name);
   await reader.page.getByRole("button", { name: /^You see/ }).click();

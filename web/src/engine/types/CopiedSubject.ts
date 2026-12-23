@@ -2,4 +2,4 @@
 import type { Piece } from "../../protocol/Piece";
 import type { Scene } from "../../protocol/Scene";
 
-export type CopiedSubject = { "character": Piece } | "lorebook" | { "scene": [Scene, Array<Piece>] };
+export type CopiedSubject = { "character": Piece } | "lorebook" | { "scene": [Scene, Array<Piece>] } | "map";

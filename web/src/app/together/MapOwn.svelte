@@ -6,7 +6,7 @@
   import { sharedAs } from "./room.svelte";
   import { hostsMap, withPlayers } from "./walk.svelte";
 
-  let { data, vault, story, from }: Inside & { story: string; from?: "write" } = $props();
+  let { data, vault, story, from, map }: Inside & { story: string; from?: "write"; map?: string } = $props();
 
   let others = $state.raw<MapOthers>();
   async function look() {
@@ -21,5 +21,5 @@
 
 <!-- The map of a story of the person's own, alone or with others. -->
 {#await looked then its}
-  <Map data={its} {vault} {story} {from} {others} />
+  <Map data={its} {vault} {story} {from} {map} {others} />
 {/await}

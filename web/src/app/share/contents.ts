@@ -44,7 +44,8 @@ const WATCHER = "Only the AI that watches for it, if that is turned on";
 /** What to call it in a sentence. */
 export function nameOf({ story: { body, books } }: Share): string {
   if (body === "lorebook") return books[0]?.name ?? "";
-  return "character" in body ? body.character.name : body.scene.name;
+  if ("character" in body) return body.character.name;
+  return "scene" in body ? body.scene.name : body.map.name;
 }
 
 const stampText = (stamp: Stamp | null) =>

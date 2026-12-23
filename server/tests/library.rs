@@ -97,6 +97,33 @@ fn draft(creator: &Value, name: &str) -> Value {
     })
 }
 
+/// A map with one place on it, which has a text.
+fn map(name: &str) -> Value {
+    json!({
+        "name": name, "summary": "Salt and gulls.", "picture": null, "tags": ["sea"],
+        "places": [{ "named": "Old mill" }, { "piece": 1 }], "own": [],
+        "maps": [{
+            "name": name, "inside": null, "distance": "near", "look": "drawn",
+            "theme": { "from": "desert", "name": "", "colours": [], "forms": [] },
+            "floors": [{ "name": "" }], "stairs": [],
+            "spots": [{ "place": 0, "at": [5, 6], "floor": 0 }, { "place": 1, "at": [900, 6], "floor": 0 }],
+            "within": [], "ways": [{ "from": 0, "to": 1, "bends": [] }], "shapes": [], "things": [], "sown": [],
+        }],
+    })
+}
+
+fn map_draft(creator: &Value, name: &str) -> Value {
+    let mut draft = draft(creator, "The inn");
+    let mut inn = piece(&mut draft).take();
+    inn["number"] = 1.into();
+    inn["kind"] = json!({ "built_in": "place" });
+    (inn["age"], inn["voice"]) = (Value::Null, Value::Null);
+    draft["story"] = json!({ "kinds": [], "body": { "map": map(name) }, "books": [{
+        "name": name, "summary": "", "picture": null, "tags": [], "look_back": null, "owner": null, "pieces": [inn],
+    }] });
+    draft
+}
+
 /// The character inside a draft.
 fn piece(draft: &mut Value) -> &mut Value {
     &mut draft["story"]["body"]["character"]
@@ -241,6 +268,43 @@ async fn everything_needs_a_signed_in_user() {
         .send_bytes(Method::PUT, "/api/library/pictures", vec![1])
         .await;
     assert_eq!(status, 401);
+}
+
+#[tokio::test]
+async fn a_map_is_published_and_read_and_a_private_field_is_refused() {
+    let inn = inn(false).await;
+    let (mut wren, _, pen) = creator(&inn, "wren@inn.example", "Night Ink").await;
+    let good = map_draft(&pen, "Saltmarsh");
+    let (status, made) = call(&mut wren, "publish", good.clone()).await;
+    assert_eq!(status, 200);
+    let (_, item) = call(&mut wren, "item", json!({ "id": made["id"] })).await;
+    assert_eq!(item["entry"]["kind"], "map");
+    assert_eq!(item["entry"]["name"], "Saltmarsh");
+    assert_eq!(item["story"]["body"], good["story"]["body"]);
+
+    let id = Uuid::from_u128(7).to_string();
+    for (path, value) in [
+        (
+            "/maps/0/things",
+            json!([{ "thing": { "app": { "own": id } }, "form": "", "colour": "", "at": [1, 1],
+            "size": 100, "tall": 100, "turn": 0, "floor": 0, "belongs": null }]),
+        ),
+        (
+            "/maps/0/spots",
+            json!([{ "place": 0, "at": [5, 6], "floor": 0 }]),
+        ),
+        ("/maps/0/theme/from", json!("HUSHED: where they met")),
+        ("/places/0", json!({ "piece": 2 })),
+    ] {
+        let mut bad = good.clone();
+        *bad["story"]["body"]["map"].pointer_mut(path).unwrap() = value;
+        assert_eq!(call(&mut wren, "publish", bad).await.0, 400, "{path}");
+    }
+    for field in ["markers", "id", "left_off", "brushes"] {
+        let mut bad = good.clone();
+        bad["story"]["body"]["map"]["maps"][0][field] = json!([]);
+        assert_eq!(call(&mut wren, "publish", bad).await.0, 400, "{field}");
+    }
 }
 
 #[tokio::test]

@@ -23,12 +23,12 @@
   });
 </script>
 
-{#if page.at === "browse"}<Browse {library} />
+{#if page.at === "browse"}<Browse {library} only={page.only} />
 {:else if page.at === "yours"}<Yours {library} />
 {:else if page.at === "item"}
   {#key page.id}<ItemPage {library} id={page.id} />{/key}
 {:else if page.at === "creator"}
   {#key page.id}<Browse {library} by={page.id} />{/key}
 {:else}
-  {#key page.id}<PublishPage {library} email={account.email} update={page.id} />{/key}
+  {#key page.id ?? page.map?.map}<PublishPage {library} email={account.email} update={page.id} map={page.map} />{/key}
 {/if}

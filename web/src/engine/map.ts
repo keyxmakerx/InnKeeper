@@ -3,10 +3,13 @@
  * them step by step. Load the WebAssembly module first. Nothing here stores
  * anything: save what `changeMaps` returns.
  */
+import type { Kind } from "../protocol/Kind";
 import type { MapHome } from "../protocol/MapHome";
 import type { MapPlace } from "../protocol/MapPlace";
 import type { MapSettings } from "../protocol/MapSettings";
 import type { Piece } from "../protocol/Piece";
+import type { PublicMaps } from "../protocol/PublicMaps";
+import type { PublicStory } from "../protocol/PublicStory";
 import type { StoryMap } from "../protocol/StoryMap";
 import type { TogetherMaps } from "../protocol/TogetherMaps";
 import type { TogetherPlace } from "../protocol/TogetherPlace";
@@ -15,14 +18,22 @@ import { answer, run } from "./call";
 import type { Atlas } from "./types/Atlas";
 import type { Changed } from "./types/Changed";
 import type { KnownPlace } from "./types/KnownPlace";
+import type { MapBeside } from "./types/MapBeside";
+import type { MapOffer } from "./types/MapOffer";
+import type { MapPick } from "./types/MapPick";
 import type { MapQuestion } from "./types/MapQuestion";
+import type { MapSecrets } from "./types/MapSecrets";
 import type { MapSent } from "./types/MapSent";
 import type { MapStep } from "./types/MapStep";
 import type { MapView } from "./types/MapView";
 import type { NamedPlace } from "./types/NamedPlace";
+import type { Numbers } from "./types/Numbers";
+import type { Prepared } from "./types/Prepared";
 import type { ReadSteps } from "./types/ReadSteps";
 import type { Same } from "./types/Same";
 import type { SharedMaps } from "./types/SharedMaps";
+import type { ShownMaps } from "./types/ShownMaps";
+import type { TakenMaps } from "./types/TakenMaps";
 import type { Whereabouts } from "./types/Whereabouts";
 
 const json = JSON.stringify;
@@ -190,3 +201,63 @@ export const readMapSteps = (
     ),
   );
 };
+
+/** A story's maps and everything that is on them, hidden places too. */
+export interface WholeMaps extends Knowing {
+  story: string;
+  seed: number;
+  maps: StoryMap[];
+  /** Every piece in the story's lorebooks. */
+  pieces: Piece[];
+}
+
+/** What of this map can go into the library, or into another story. */
+export const offerMaps = (whole: WholeMaps, map: string): MapOffer =>
+  answer(() => core.offerMaps(json(whole), json(map)));
+
+/** The readable copy of what was picked, and what of it only the user's own stories get. `numbers` are those of the last revision. */
+export const prepareMaps = (
+  whole: WholeMaps,
+  pick: MapPick,
+  kinds: readonly Kind[],
+  numbers: Numbers = { given: {}, used: 0 },
+): [Prepared, MapBeside] =>
+  answer(() => core.prepareMaps(json(whole), json(pick), json(kinds), json(numbers)));
+
+/** Published maps as they are drawn. Null if the item holds none. */
+export const showMaps = (story: PublicStory, withSpoilers: boolean): ShownMaps | null =>
+  answer(() => core.showMaps(json(story), withSpoilers));
+
+/** What of an item about maps is only for those who ask for the spoilers. Null for others. */
+export const mapSecrets = (story: PublicStory): MapSecrets | null =>
+  answer(() => core.mapSecrets(json(story)));
+
+/** A name from elsewhere as a map can have it: trimmed, and cut if it is too long. */
+export const mapName = (name: string): string => core.mapName(name);
+
+/** The names in the item that a story has too, for asking whether they are the same. */
+export const metPlaces = (maps: PublicMaps, loose: readonly MapPlace[]): MapPlace[] =>
+  answer(() => core.metPlaces(json(maps), json(loose)));
+
+/** The story that published maps go to. */
+export interface MapTarget {
+  story: string;
+  /** All that it has now. Read them just before. */
+  maps: readonly StoryMap[];
+  /** It has places already, so the copy lies beside its first map. */
+  begun: boolean;
+  /** The places without a piece that it has, on a map or not. */
+  loose: readonly MapPlace[];
+  /** Those of them that the user says are the same as in the item. */
+  same: readonly MapPlace[];
+  /** See `MapBeside`. */
+  suggested: readonly number[];
+}
+
+/**
+ * The maps to save below the story, in one go. Only for an item that has passed
+ * `checkStory`, with the `numbers` of its `copyStory`. Throws if the story has no
+ * room for them.
+ */
+export const takeMaps = (maps: PublicMaps, numbers: Numbers, into: MapTarget): TakenMaps =>
+  answer(() => core.takeMaps(json(maps), json(numbers), json(into), () => crypto.randomUUID()));

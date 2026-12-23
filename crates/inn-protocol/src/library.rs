@@ -34,6 +34,7 @@ pub enum LibraryKind {
     Character,
     Lorebook,
     Scene,
+    Map,
 }
 
 /// Who an item is for. The creator chooses, and there is no default.
@@ -234,6 +235,7 @@ impl Publish {
                 PublicBody::Character(_) => LibraryKind::Character,
                 PublicBody::Lorebook => LibraryKind::Lorebook,
                 PublicBody::Scene(_) => LibraryKind::Scene,
+                PublicBody::Map(_) => LibraryKind::Map,
             },
             name: shown.name.expose().clone(),
             summary: shown.summary.expose().clone(),

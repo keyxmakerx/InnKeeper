@@ -34,12 +34,12 @@
 
   const shows = (secret: boolean) => whole || spoilers || !secret;
   const texts = ({ lines }: Part) => lines.filter((line) => !line.setting && shows(line.secret));
-  const settings = ({ lines }: Part) => (whole ? lines.filter(({ setting }) => setting) : []);
+  const settings = ({ lines }: Part) => (whole ? lines.filter(({ setting, drawing }) => setting && !drawing) : []);
   const shown = $derived(parts.filter((part) => shows(part.secret)));
   const id = $props.id();
 </script>
 
-{#snippet line({ label, text, reader, picture: number }: Line)}
+{#snippet line({ label, text, reader, picture: number }: Line, again: boolean)}
   {#if number !== undefined}
     <figure {@attach () => want(number)}>
       {#if picture(number)}<img src={picture(number)} alt={text || label} />{:else}<p class="quiet">
@@ -49,7 +49,7 @@
     </figure>
   {:else}
     <div class="line">
-      <svelte:element this={`h${level}`} class="label"><Shown text={label} /></svelte:element>
+      {#if !again}<svelte:element this={`h${level}`} class="label"><Shown text={label} /></svelte:element>{/if}
       {#if reader}<p class="quiet">{reader}</p>{/if}
       <p class="text"><Shown {text} /></p>
     </div>
@@ -57,7 +57,9 @@
 {/snippet}
 
 {#snippet inside(part: Part)}
-  {#each texts(part) as one (one.key)}{@render line(one)}{/each}
+  {const lines = $derived(texts(part))}
+  <!-- Several of a kind, such as the places on a map, stand under one heading. -->
+  {#each lines as one, at (one.key)}{@render line(one, !one.reader && lines[at - 1]?.label === one.label)}{/each}
   {#if settings(part).length}
     <p class="settings">
       {#each settings(part) as { key, label, text }, at (key)}{at ? " · " : ""}<Shown

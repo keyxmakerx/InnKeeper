@@ -13,7 +13,7 @@ export type Line = {
   aside?: boolean;
 };
 
-import { CHOICES, FIELDS, NUMBERS } from "./settings";
+import { CHOICES, FIELDS, isDrawing, NUMBERS } from "./settings";
 
 /** Longer text takes several lines, so that a page can show it in steps. */
 const LONGEST = 2000;
@@ -85,7 +85,7 @@ export function linesOf(content: unknown, title: string): Line[] {
 
 function isSetting(value: unknown, key = ""): boolean {
   if (typeof value !== "string") return NUMBERS.has(key);
-  return CHOICES.get(key)?.has(value) || (NUMBERS.has(key) && UUID.test(value));
+  return CHOICES.get(key)?.has(value) || isDrawing(value, key) || (NUMBERS.has(key) && UUID.test(value));
 }
 
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;

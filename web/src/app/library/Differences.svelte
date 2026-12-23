@@ -8,10 +8,11 @@
 </script>
 
 <ul>
-  {#each all as { key, part, label, before, now, picture } (key)}
+  {#each all as { key, part, label, before, now, picture, drawing } (key)}
     <li>
       <h4><Shown text="{part}: {label}" /></h4>
       {#if picture}<p>Another picture.</p>
+      {:else if drawing}<p>Drawn differently.</p>
       {:else if before !== undefined && now !== undefined}
         <!-- Anything that nobody can see is named. -->
         {#if showsEverything(before) && showsEverything(now)}

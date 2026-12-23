@@ -99,7 +99,7 @@
           </ul>
         {/if}
         <h2>What comes with it</h2>
-        {#each inside[item.kind] as part (part.title)}
+        {#each item.kind === "map" ? [] : inside[item.kind] as part (part.title)}
           <Fold title={part.title} count={part.count}>
             <ul class="list">{#each part.list as one (one)}<li>{one}</li>{/each}</ul>
           </Fold>
