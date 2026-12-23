@@ -43,6 +43,15 @@ with ThreadPoolExecutor(len(asked)) as pool:
     print(json.dumps(list(pool.map(ask, asked))))
 """
 
+# Asks for something long and hangs up after a moment.
+LEAVE = """
+import socket, sys, time
+body = sys.stdin.buffer.read()
+asked = socket.create_connection(("voice-helper", 8080))
+asked.sendall(b"POST /v1/audio/speech HTTP/1.1\\r\\nHost: x\\r\\nContent-Length: %d\\r\\n\\r\\n" % len(body) + body)
+time.sleep(2)
+"""
+
 
 def docker(*args, stdin=None, check=True):
     done = subprocess.run(["docker", *args], input=stdin, capture_output=True, text=True)
@@ -95,6 +104,13 @@ def check(files):
         slowest = max(seconds for _, _, seconds, _ in answers)
         expect(f"{listeners} at once wait up to {slowest:.1f} s for {lasts(answers[0][1]):.1f} s of sound",
                all(status == 200 for status, *_ in answers))
+    figures = ask(say("9081726354" * 24), say("9081726354" * 60))
+    expect("a long number is read figure by figure", figures[0][0] == 200 and lasts(figures[0][1]) > 40, figures)
+    expect("a longer one is refused", figures[1][0] == 413, figures[1])
+    # Whoever has gone does not hold up the next.
+    docker("exec", "-i", CLIENT, PYTHON, "-c", LEAVE, stdin=say(LINE * 20)[1])
+    [[status, _, seconds, _]] = ask(say())
+    expect(f"after somebody has left, the next waits {seconds:.1f} s", status == 200 and seconds < 15)
     crowd = [status for status, *_ in ask(*[say()] * 14)]
     expect("a crowd is asked to come back", {200, 429} == set(crowd), crowd)
 
@@ -106,6 +122,7 @@ def check(files):
         ("three voices", 400, say(voice="af_heart+af_sky+af_nova")),
         ("a wrong pace", 400, say(speed=MARK)),
         ("too long a text", 400, say(LINE * 60)),
+        ("a text that nobody waits for", 413, say(LINE * 40, speed=0.5)),
         ("a huge request", 413, say(LINE * 1000)),
         ("an unknown address", 404, (f"/{MARK}", LINE)),
         ("an unknown page", 404, (f"/{MARK}", None)),

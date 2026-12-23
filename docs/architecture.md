@@ -442,7 +442,9 @@ device itself.
   other AI service. In a shared story everybody has to agree, through the same `gate`.
   Whoever plays in somebody else's story hears it only from their own device. While a
   change of the story does not open, no service is asked, as for every other AI.
-- **What is covered is never read aloud.** Neither is what is hidden.
+- **What is covered is never read aloud.** Neither is what is hidden. A message that is
+  hidden, deleted or changed while it is read ends at once, and one that waits its turn
+  is looked at again before it begins.
 - **Of the device's voices, only those count that the browser calls local**, because the
   others send the text to the browser's maker. Chromium on Android calls every voice
   local without knowing it, and the phone's own speech program may use the internet. The
@@ -1111,6 +1113,10 @@ original and every other story as they were.
   to be the same are one for them, and out of sight if either of them is.
 - **Deleting an original** gives every story that uses it a copy first, with its
   picture (`web/src/app/characters/removing.ts`). It needs a connection.
+- **Limits and secret wishes of a persona** stand only on the original, so they are
+  the same in every story and a change to them is no change of the original. A
+  version is saved without any. Only the copy of a persona that is deleted keeps
+  the limits, because they are there for the player's sake, and never the wishes.
 - **Limits** are in `OWN_LIMITS`. An AI's oldest version goes first, never what a
   person wrote and never one that holds at some end of the story.
 

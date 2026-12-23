@@ -55,10 +55,11 @@
         records: data,
         models: () => ({ speakers: [] }),
         tale: () => {
+          const find = (id: string) => story.branch.find((line) => line.id === id);
           const { cast = [], personas = [] } = story.saved ?? {};
           const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
           const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
-          return { id: place, readers: [], people };
+          return { id: place, readers: [], people, find };
         },
       }),
   );

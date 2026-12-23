@@ -1003,18 +1003,92 @@ fn limits_and_wishes_stand_only_on_the_original() {
             (&original.limits, &original.wishes)
         );
     }
+}
 
-    // Without an original there are none.
-    let leaving = Leaving {
-        piece: original,
-        what: OwnKind::Persona,
-        book: None,
-        look_back: None,
-        id: id(42),
+#[test]
+fn the_limits_of_a_deleted_persona_stay_and_its_wishes_go() {
+    let mut story = story();
+    with_wishes(&mut story.characters[0], "a letter");
+    let mut original = story.characters.remove(0);
+    let limits = original.limits.clone();
+    let persona = |own: &[OwnPiece]| {
+        let mut story = story.clone();
+        story.own = own.to_vec();
+        let here = pieces_here(&story).characters;
+        here.into_iter().find(|one| one.id == id(PERSONA)).unwrap()
     };
-    let kept = keep_originals(&before(Vec::new()), vec![leaving], 6).unwrap();
-    assert!(bare(&kept.save[0]));
-    story.characters.remove(0);
-    let sam = persona(&story);
-    assert!(sam.limits.is_empty() && sam.wishes.is_empty());
+    let leave = |own: &[OwnPiece], piece: &Piece, number| {
+        let leaving = Leaving {
+            piece: piece.clone(),
+            what: OwnKind::Persona,
+            book: None,
+            look_back: None,
+            id: id(number),
+        };
+        keep_originals(&before(own.to_vec()), vec![leaving], 6).unwrap()
+    };
+    let changed = |own: &[OwnPiece], name: &str| {
+        let mut piece = persona(own);
+        piece.name = name.to_owned().into();
+        // What comes in does not count.
+        with_wishes(&mut piece, "something else");
+        let edit = OwnEdit {
+            piece,
+            what: OwnKind::Persona,
+            book: None,
+            own_picture: false,
+            original: None,
+            id: id(50),
+            change: id(51),
+            now: 7,
+        };
+        let version = edit_own(&story.branch, own, edit).unwrap();
+        add_own(&before(own.to_vec()), vec![version]).unwrap().save
+    };
+
+    let kept = leave(&[], &original, 40).save;
+    assert!(kept[0].piece_now().unwrap().wishes.is_empty());
+    let sam = persona(&kept);
+    assert!(!sam.limits.is_empty() && sam.limits == limits && sam.wishes.is_empty());
+
+    // Changed in the story afterwards, and once more.
+    let once = changed(&kept, "Captain Sam");
+    let twice = changed(&once, "Old Sam");
+    assert_eq!((twice.len(), twice[0].id), (1, id(40)));
+    let sam = persona(&twice);
+    assert_eq!(
+        (sam.name.expose().as_str(), &sam.limits),
+        ("Old Sam", &limits)
+    );
+    assert!(sam.wishes.is_empty());
+
+    // Changed there before it was deleted: the story's version stands above.
+    let mine = own(20, piece(PERSONA, "Captain Sam"), OwnKind::Persona, None);
+    let mut both = vec![mine];
+    both.extend(leave(&both, &original, 40).save);
+    let sam = persona(&both);
+    assert_eq!(
+        (sam.name.expose().as_str(), &sam.limits),
+        ("Captain Sam", &limits)
+    );
+    let again = changed(&both, "Old Sam");
+    assert!(again[0].id == id(20) && again[0].piece_now().unwrap().limits.is_empty());
+
+    // No other version says what they are.
+    let mut other = piece(PERSONA, "Sam");
+    with_wishes(&mut other, "something else");
+    let other = own(21, other, OwnKind::Persona, None);
+    assert!(persona(std::slice::from_ref(&other)).limits.is_empty());
+    assert_eq!(persona(&[other, kept[0].clone()]).limits, limits);
+
+    // A first try could not delete it, and its limits have changed since.
+    original.limits[0].text = "a new limit".to_owned().into();
+    for tried in [&kept, &twice] {
+        let second = leave(tried, &original, 41);
+        assert!(second.remove.is_empty());
+        assert_eq!((second.save.len(), second.save[0].id), (1, id(40)));
+        assert_eq!(persona(&second.save).limits, original.limits);
+        assert_eq!(persona(&second.save).name, persona(tried).name);
+        assert!(leave(&second.save, &original, 42).save.is_empty());
+    }
 }

@@ -126,10 +126,11 @@
         models: () => models,
         ...(others && { ask: others.asks.speak }),
         tale: () => {
+          const find = (id: string) => story.branch.find((line) => line.id === id);
           const { cast = [], personas = [], readers = [] } = story.saved ?? {};
           const ids = [...story.stage, ...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
           const people = [...new Set(ids)].map((id) => ({ id, name: story.nameOf({ character: id }) }));
-          return { id, readers, people, unsure: story.unsure };
+          return { id, readers, people, unsure: story.unsure, find };
         },
       }),
   );
