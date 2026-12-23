@@ -65,6 +65,7 @@ import type { BuiltInKind } from "../protocol/BuiltInKind";
 import type { KeptShare } from "../protocol/KeptShare";
 import type { Kind } from "../protocol/Kind";
 import type { KindRef } from "../protocol/KindRef";
+import type { PlayerLimit } from "../protocol/PlayerLimit";
 import type { PublicStory } from "../protocol/PublicStory";
 import type { Publish } from "../protocol/Publish";
 import type { SavedMessage } from "../protocol/SavedMessage";
@@ -802,6 +803,16 @@ export const askForWording = (about: AboutSection, section: string, wish: string
 
 /** The new text in what an AI answered, or undefined if there is none. */
 export const readWording = (reply: string, title: string) => core.readWording(reply, title);
+
+/**
+ * What to send to have hints written for a secret wish. The only request that ever holds
+ * the wish: the user has to say yes to it each time.
+ */
+export const askForHints = (wish: string, limits: readonly PlayerLimit[]) =>
+  answer<{ instructions: string; question: string }>(() => core.askForHints(wish, json(limits)));
+
+/** The hints in what an AI answered, from faint to plain. Null if there are too few. */
+export const readHints = (reply: string) => answer<string[] | null>(() => core.readHints(reply));
 
 // The group splits up. A group is the id of one in `elsewhere`, or null for the one on
 // stage. The new ids are for the caller to make.

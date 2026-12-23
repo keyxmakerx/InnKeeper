@@ -21,6 +21,7 @@
   import TextArea from "../../../ui/TextArea.svelte";
   import UndoButton from "../../../ui/UndoButton.svelte";
   import UsageField from "../../../ui/UsageField.svelte";
+  import { address } from "../../shell/address";
   import type { Assistant } from "./assistant.svelte";
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
@@ -71,6 +72,10 @@
   const story = $derived(page.story);
   const speaks = $derived(member !== undefined || (!inside && piece.voice !== null && !persona));
   const stories = $derived(page.storiesWith(id));
+  /** Only one of the user's own has a page for that, and nobody of another player. */
+  const likes = $derived(
+    persona && (!story || story.personas.some((one) => one.id === id && one.kind === "persona")),
+  );
   const own = $derived(member !== undefined && story?.newest === null);
   const plan = $derived(piece.plan && planValue(piece.plan));
   const events = $derived(
@@ -235,6 +240,12 @@
             />
           {/snippet}
         </Field>
+      </SideBlock>
+    {/if}
+    {#if likes}
+      <SideBlock title="Likes and limits">
+        <Button small href={address.likes(id)}>Open the page</Button>
+        <p class="mut">What you hope for in a story, and what you don’t want in it.</p>
       </SideBlock>
     {/if}
     {#if member}

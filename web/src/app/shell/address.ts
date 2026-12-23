@@ -18,6 +18,8 @@ export type Screen =
   | { name: "collection" }
   /** A character, a persona or a lorebook, changed outside of any story. */
   | { name: "change"; thing: string }
+  /** What the user hopes for and does not want when they play this persona. */
+  | { name: "likes"; persona: string }
   | { name: "share"; what: Shareable; id: string }
   | { name: "library"; page: LibraryPage }
   | { name: "services" }
@@ -44,6 +46,7 @@ export const address = {
   changed: "#/changed",
   collection: "#/collection",
   change: (thing: string) => `#/collection/${thing}/change`,
+  likes: (persona: string) => `#/collection/${persona}/likes`,
   share: (what: Shareable, id: string) => `#/share/${what}/${id}`,
   library: "#/library",
   libraryItem: (item: string) => `#/library/item/${item}`,
@@ -84,6 +87,7 @@ export function screenAt(hash: string): Screen {
     if (kind === "begin" && page === undefined) return { name: "begin", scene: id };
     if (kind === "story" && page === undefined) return { name: "play", story: id };
     if (kind === "collection" && page === "change") return { name: "change", thing: id };
+    if (kind === "collection" && page === "likes") return { name: "likes", persona: id };
     if (kind === "story" && page === "write") return { name: "write", story: id };
     if (kind === "story" && page === "map") return { name: "map", story: id };
   }
