@@ -10,20 +10,21 @@
   /** Trees stand in threes, so those are drawn by hand below. */
   const entry = $derived(kind === "trees" ? undefined : recipeFor({ kind, form }, { tree: usual, house: built }));
   const solids = $derived(made ? ("solids" in made ? made.solids : undefined) : entry ? recipes[entry.id] : undefined);
+  const tall = $derived(made && "solids" in made ? (made.tall ?? 1) : 1);
   /** Which colour of it changes when it gets one of its own. */
   const tint = $derived(entry?.tint ?? (kind === "trees" ? "leaf" : kind === "house" ? "roof" : kind === "hill" || kind === "water" ? kind : "stone"));
   const own = $derived(colourOf(colour));
-  const outline = $derived(made && "outline" in made ? `M${made.outline.map(({ x, y }) => `${x} ${y}`).join("L")}z` : undefined);
+  const outline = $derived(made && "outline" in made && made.outline.length ? `M${made.outline.map(({ x, y }) => `${x} ${y}`).join("L")}z` : undefined);
 </script>
 
 <!-- One thing of a drawn map, around the middle of its own spot. Its colours come from the theme, see `styleOf`. -->
 <g style={own ? `--m-${tint}: ${own};${tint === "leaf" ? ` --m-dark: color-mix(in srgb, ${own} 78%, #000);` : ""}` : undefined}>
 {#if solids}
-  <g transform="translate(0 15) scale(.38)">{#each flat(solids) as one, index (index)}<path class="of" d={one.d} style:fill={colourOf(one.colour) ?? "var(--m-wall)"} />{/each}</g>
+  <g transform="translate(0 15) scale(.38 {0.38 * tall})">{#each flat(solids) as one, index (index)}<path class="of" d={one.d} style:fill={colourOf(one.colour) ?? "var(--m-wall)"} />{/each}</g>
 {:else if made && "outline" in made}
-  <path class="of" d={outline} style:fill={colourOf(made.colour) ?? "var(--m-wall)"} />
+  <path class="of" transform="translate(0 15) scale(.38)" d={outline} style:fill={colourOf(made.colour) ?? "var(--m-wall)"} />
 {:else if made && "src" in made}
-  <image href={made.src} x="-22" y="-28" width="44" height="44" />
+  <image href={made.src} x="-22" y="-29" width="44" height="44" preserveAspectRatio="xMidYMax" />
 {:else if kind === "trees"}
   {#if tree === "leafy"}
     <path class="trunk" d="M-13 6v7M12 3v7M1 15v8" />

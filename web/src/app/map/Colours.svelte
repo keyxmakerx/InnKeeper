@@ -6,9 +6,11 @@
     theme: MapTheme;
     /** The name of one of the theme's colours, any as "#rrggbb", or empty. */
     value: string;
+    /** What it is called when it has none of its own. Empty if it always has one. */
+    usual?: string;
     onchange: (colour: string) => void;
   };
-  let { label, theme, value, onchange }: Props = $props();
+  let { label, theme, value, usual = "As usual", onchange }: Props = $props();
 
   const names: Record<(typeof paints)[number], string> = {
     back: "Around it",
@@ -31,9 +33,11 @@
 <fieldset style={styleOf(theme)}>
   <legend>{label}</legend>
   <div>
-    <button type="button" class="usual" aria-pressed={!value} onclick={() => onchange("")}>
-      As usual
-    </button>
+    {#if usual}
+      <button type="button" class="usual" aria-pressed={!value} onclick={() => onchange("")}>
+        {usual}
+      </button>
+    {/if}
     {#each paints.filter((one) => one !== "back") as one (one)}
       <button
         type="button"

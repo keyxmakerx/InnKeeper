@@ -408,7 +408,9 @@
   </div>
 </Dialog>
 
-<Things bind:open={choosing} ground={standing} theme={themeOf(kept.theme, kept.own)} onthing={({ thing, form }) => add(kindOf(thing, form), 1, form)} onsign={() => toast("Your own signs come next")} />
+<Things bind:open={choosing} ground={standing} theme={themeOf(kept.theme, kept.own)} onthing={({ thing, form }) => typeof thing === "string" && add(kindOf(thing, form), 1, form)} onsign={() => toast("Your own signs come next")}
+  made={[]} pictures={{}} onownsign={() => {}} onmake={() => toast("The sheet for your own things opens here")} onchange={() => {}}
+  elsewhere={[]} onshow={() => {}} oncopy={() => {}} />
 
 <Dialog title="What is it called?" open={!!naming} onclose={() => (naming = undefined)}>
   <TextField label="Name" bind:value={name} />

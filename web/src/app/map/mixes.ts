@@ -1,6 +1,7 @@
 import type { MapBrush } from "../../protocol/MapBrush";
 import type { MapMix } from "../../protocol/MapMix";
-import { kindOf } from "../../ui/ground";
+import type { MapOwnThing } from "../../protocol/MapOwnThing";
+import { kindOf, lookOf } from "../../ui/ground";
 import type { Brush, Mix, Sowable } from "../../ui/map";
 import type { MapTheme, ThemeId } from "../../ui/map-themes";
 import { inTheme, type ThingOffer, things } from "./things";
@@ -35,8 +36,14 @@ export interface Sowing {
   stored: (mix: Brush["mix"]) => MapMix[];
 }
 
-/** What there is to lay on a map with this theme. */
-export function sowing(theme: MapTheme, from: ThemeId, kept: readonly MapBrush[]): Sowing {
+/** What there is to lay on a map with this theme. The things of one's own come first. */
+export function sowing(
+  theme: MapTheme,
+  from: ThemeId,
+  kept: readonly MapBrush[],
+  made: readonly MapOwnThing[] = [],
+  pictures: Readonly<Record<string, string>> = {},
+): Sowing {
   const parts = new Map<string, MapMix>();
   const list: Sowable[] = [];
   const add = (part: MapMix, label: string) => {
@@ -45,9 +52,12 @@ export function sowing(theme: MapTheme, from: ThemeId, kept: readonly MapBrush[]
     parts.set(id, part);
     const { thing, form, colour } = part;
     const kind = typeof thing === "string" ? kindOf(thing, form) : "other";
-    list.push({ id, label, kind, ...(form ? { form } : {}), ...(colour ? { colour } : {}) });
+    const mine = typeof thing === "string" ? undefined : made.find((one) => one.id === thing.own);
+    const { size: _, ...look } = mine ? lookOf(mine.made, pictures) : {};
+    list.push({ id, label, kind, ...(form ? { form } : {}), ...(colour ? { colour } : {}), ...look });
     return id;
   };
+  for (const { id, name } of made) add({ thing: { own: id }, form: "", colour: "", many: false }, name);
   // Nobody strews ways out.
   const offered = inTheme(things, theme).filter(({ thing }) => thing !== "way_out");
   const called = (label: string) => offered.find((one) => one.label === label);
