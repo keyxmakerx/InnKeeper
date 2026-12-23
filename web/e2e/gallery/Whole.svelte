@@ -122,7 +122,7 @@
       on: part === "people" ? undefined : true,
       stories: 1,
       sections: [],
-      usage: { always: false, fits: false, linked: false, words: [] },
+      usage: { always: false, linked: false, words: [] },
       links: [],
       plan: part === "events" ? { starts: [], outcomes: [] } : undefined,
     };

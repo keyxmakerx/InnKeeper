@@ -735,6 +735,7 @@ fn share() -> Share {
         adults_in_messages: true,
         story: public_scene(),
         play: Some(SharedPlay {
+            lore_fits: false,
             people: vec![SharedPerson {
                 name: text("Robin MARKER"),
                 age: Some(29),

@@ -6,6 +6,7 @@
   import type { Piece } from "../../../protocol/Piece";
   import type { SceneOpening } from "../../../protocol/SceneOpening";
   import Button from "../../../ui/Button.svelte";
+  import Empty from "../../../ui/Empty.svelte";
   import Fold from "../../../ui/Fold.svelte";
   import OnePage, { type PageLink } from "../../../ui/OnePage.svelte";
   import OptionCards from "../../../ui/OptionCards.svelte";
@@ -387,8 +388,18 @@
         </Button>
         <Button small onclick={() => (bringing = "character")}>From your collection</Button>
       {/snippet}
-      <h3 class="now">In the scene now</h3>
-      {@render list("In the scene now", onStage)}
+      {#if people.length === 0}
+        <Empty
+          icon="people"
+          title="Nobody is in it yet."
+          line={styleName === "none"
+            ? "Somebody has to answer you: add a character, or choose a narrator further down."
+            : "Until you add a character, only the narrator answers you."}
+        />
+      {:else}
+        <h3 class="now">In the scene now</h3>
+        {@render list("In the scene now", onStage)}
+      {/if}
       {#each folds as [name, inside] (name)}
         <Fold
           title={name}

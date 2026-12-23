@@ -286,7 +286,7 @@ export class Things {
       return [{ book: book.content, pieces }];
     });
     const scene = sceneFor(
-      { roleplay: story, branch, characters, books, fits: [], turn_seed: 0 },
+      { roleplay: story, branch, characters, books, turn_seed: 0 },
       "outside",
     );
     return scene ? storyMessages(scene).map((at) => branch[at]!) : [];

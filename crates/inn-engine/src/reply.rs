@@ -6,6 +6,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::stamp::{LastLine, StampReader};
+use crate::story::Audience;
 use crate::{Member, Roleplay, Speaker, private_debug};
 
 const MARK: &str = "[next:";
@@ -47,8 +48,9 @@ impl ReplyReader {
             _ => None,
         };
         let asked = scene.asks_for_a_stamp(speaker);
+        let now = scene.stamp_for(Audience::Narrator).cloned();
         Self {
-            stamp: StampReader::new(name.map_or("Narrator", Member::name)).loosely(asked),
+            stamp: StampReader::new(name.map_or("Narrator", Member::name)).loosely(asked, now),
             keeps_stamp: asked,
             next: NextReader::default(),
             last: LastLine::default(),

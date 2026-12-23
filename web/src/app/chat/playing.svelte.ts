@@ -13,6 +13,7 @@ import {
   tidyReply,
   typedOutOfCharacter,
 } from "../../engine";
+import type { EventChange } from "../../protocol/EventChange";
 import type { Aim } from "../../engine/types/Aim";
 import type { Left } from "../../engine/types/Left";
 import type { NewLength } from "../../engine/types/NewLength";
@@ -38,6 +39,7 @@ import type { Data } from "../data";
 import { StoryMemory } from "../memory/memory.svelte";
 import { isAtHome, quiet } from "./athome";
 import { type Look, StoryDirector } from "./director.svelte";
+import { addEvents, eventsOf, rememberEnds } from "./happens";
 import { StoryLedger } from "./ledger.svelte";
 import { asTuned, backgroundModel, mayRead, modelFor, withModel } from "./models";
 import { type Moment, newSeed, NoPersona, sceneOf } from "./scene";
@@ -242,7 +244,8 @@ export class Playing {
   /** A reply waits while old messages are read, before they are forgotten. */
   catchingUp = $state.raw<AbortController>();
 
-  private readonly stream: typeof stream;
+  /** What asks an AI about this story. In one with others it looks first who has agreed. */
+  readonly stream: typeof stream;
   /** Replies since one last had to wait for that. */
   private sinceCaughtUp = BETWEEN_CATCHING_UP;
   private running: Promise<void> | undefined;
@@ -263,7 +266,15 @@ export class Playing {
     this.ledger = new StoryLedger(background);
     this.memory = new StoryMemory({ ...background, data: options.data });
     const deciders = options.deciders ?? (() => []);
-    this.director = new StoryDirector({ story: this.story, deciders, decide: options.decide ?? decide });
+    this.director = new StoryDirector({
+      story: this.story,
+      deciders,
+      decide: options.decide ?? decide,
+      writers: options.models,
+      stream: this.stream,
+      happened: (moment, message, found) =>
+        void addEvents(this, message, eventsOf(moment, this.story.find(message.id) ?? message, found)),
+    });
   }
 
   async open(): Promise<void> {
@@ -353,9 +364,12 @@ export class Playing {
       text: marked ?? typed.trim(),
       out_of_character: reader === undefined ? null : { reader, standing: false },
     });
+    const before = story.moment(this.newest);
+    if (before) message.events = eventsOf(before, message);
     this.clear();
     const saved = await story.trySave([message], (now) => ({ ...now, newest: message.id }));
     if (!saved) return;
+    void rememberEnds(this, message.id, message.events);
     // Words added while it was being saved stay.
     this.draft = this.draft.startsWith(typed) ? this.draft.slice(typed.length) : this.draft;
     this.look(new Stretch(null, null), newSeed());
@@ -628,6 +642,7 @@ export class Playing {
       }
       spent += Date.now() - began;
       stretch.isNew = false;
+      if (ids.length > 0) this.chooseLore();
     }
     for (;;) {
       const turn = this.whoIsNext(stretch, seed);
@@ -759,6 +774,15 @@ export class Playing {
     }
   }
 
+  /** For the replies after this one. Nothing waits for it. */
+  private chooseLore(): void {
+    try {
+      void this.director.chooseLore(this.moment(this.newest)).catch(() => {});
+    } catch {
+      // Without it, lore comes in by its words.
+    }
+  }
+
   /**
    * Gives the scene director the pause to say who is next, and goes on without
    * it if that was not enough. Gives how much of the pause that took.
@@ -846,10 +870,15 @@ export class Playing {
 
   // One reply
 
+  /** Whom the others in the story have met. Undefined in a story of one's own. */
+  get met(): readonly string[] | undefined {
+    return this.options.met?.();
+  }
+
   private moment(newest: string | null, present?: Present): Moment {
     const moment = this.story.moment(newest, present);
     if (!moment) throw new Unwritten("prompt");
-    return { ...moment, met: this.options.met?.() };
+    return { ...moment, met: this.met };
   }
 
   private tuningOf({ ref }: Choice): Tuning | null {
@@ -862,7 +891,7 @@ export class Playing {
     const own = this.tuningOf(model);
     const { params, room } = settingsFor(moment.roleplay, speaker, own, model.context_tokens);
     const rewrite = again && length ? { text: again.text, length } : undefined;
-    const told = sceneOf(moment, speaker, seed);
+    const told = sceneOf(moment, speaker, seed, this.director.loreFor(moment));
     const nudge = push ? ("nudge" in push ? push.nudge : undefined) : directed;
     const own_nudge = push && "own" in push ? push.own : undefined;
     const scene = { ...told, chosen, more_to_come: more, left, rewrite, nudge, own_nudge };
@@ -940,12 +969,17 @@ export class Playing {
         });
       };
       if (spoken && finishes) {
+        let more: EventChange[] = [];
         await save(() =>
-          [this.story.find(finishes)].flatMap((now) =>
+          [this.story.find(finishes)].flatMap((now) => {
             // It may have been deleted meanwhile, on another device too.
-            now && !isDeleted(now) ? [{ ...reworded(now, seam(now.text, text)), model: model.ref, ended }] : [],
-          ),
+            if (!now || isDeleted(now)) return [];
+            const whole = { ...reworded(now, seam(now.text, text)), model: model.ref, ended };
+            more = eventsOf(moment, whole);
+            return [{ ...whole, events: [...whole.events, ...more] }];
+          }),
         );
+        void rememberEnds(this, finishes, more);
       } else if (spoken) {
         const message = this.story.message(
           {
@@ -963,7 +997,9 @@ export class Playing {
           },
           after,
         );
+        message.events = eventsOf(moment, message);
         await save([message], (now) => ({ ...onStage(now, then), newest: id }));
+        void rememberEnds(this, id, message.events);
       }
       if (problem) throw problem;
       if (stopping.signal.aborted) return "stop";

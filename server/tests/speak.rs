@@ -117,7 +117,9 @@ async fn whatever_is_no_sound_is_a_failure_with_only_a_code() {
 async fn sound_that_nobody_fetches_makes_the_next_wait() {
     let inn = inn(false).await;
     let user = &user(&inn).await;
-    let fake = service::start(200, SOUND.into()).await;
+    // A short one gives its place back at once.
+    let long = SOUND.repeat(10_000);
+    let fake = service::start(200, long.clone()).await;
     let model = offer(&inn, &fake.address).await;
     let ask = || send(&inn, user, speak_body(&model, "Good evening"));
     let mut waiting = Vec::new();
@@ -129,7 +131,7 @@ async fn sound_that_nobody_fetches_makes_the_next_wait() {
     waiting.pop();
     // The fifth hung up, which the server notices a moment later.
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(say(&inn, user, &model).await.unwrap(), SOUND.as_bytes());
+    assert_eq!(say(&inn, user, &model).await.unwrap(), long.as_bytes());
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@
   import type { DirectorTime } from "../../protocol/DirectorTime";
   import type { ServiceInfo } from "../../protocol/ServiceInfo";
   import Button from "../../ui/Button.svelte";
+  import Panel from "../../ui/Panel.svelte";
   import Notice from "../../ui/Notice.svelte";
   import * as api from "../api";
   import CopyButton from "../CopyButton.svelte";
@@ -49,8 +50,7 @@
     });
 </script>
 
-<section aria-labelledby="director">
-  <h2 id="director">Scene director</h2>
+<Panel title="Scene director" icon="idea">
   <p>
     A small AI that only decides who speaks next and when a scene has ended. It writes nothing. The
     app works without it: the model that writes the story then decides that too.
@@ -132,10 +132,9 @@
   {#if !added && timed && !timed.model && timed.time.type === "chose"}
     <div><Button look="main" busy={adding.busy} onclick={add}>Let everyone use it</Button></div>
   {/if}
-</section>
+</Panel>
 
 <style>
-  section,
   ol,
   li {
     display: grid;

@@ -90,7 +90,7 @@ async fn changes(
 ) -> Result<Response, ApiError> {
     let Query(query) = query.map_err(bad_request)?;
     let since = cursor(query.since)?;
-    let answer = answers.place().await?;
+    let answer = answers.page().await?;
     answer.json(&store.changes(since, limit(query.limit)).await?)
 }
 
@@ -100,7 +100,7 @@ async fn list(
     Input(query): Input<RecordQuery>,
 ) -> Result<Response, ApiError> {
     let before = query.before.map_or(Ok(i64::MAX), cursor)?;
-    let answer = answers.place().await?;
+    let answer = answers.page().await?;
     let page: RecordPage = store
         .page(query.collection, query.parent, before, limit(query.limit))
         .await?;
