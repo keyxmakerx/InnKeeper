@@ -5,7 +5,7 @@ export const SETUP_CODE = "seven brass kettles";
 /** Until a server has its first admin it does nothing but ask for one. This goes
     through that at every server but the one on which a test does it. */
 export default async function setUpServers() {
-  const ports = [8080, 8090, 8091, 8092, 8093, 8094, 8095, 8097];
+  const ports = [8080, 8090, 8091, 8092, 8093, 8094, 8095, 8096, 8097];
   await Promise.all(ports.map((port) => setUp(`http://localhost:${port}`)));
 }
 

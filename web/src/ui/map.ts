@@ -70,10 +70,17 @@ export type Scenery = Spot & { id: string; kind: Kind; /** Laid by a brush, with
   fixed?: boolean;
 };
 export type Kind = "trees" | "hill" | "water" | "house" | "fire" | "well" | "boat" | "lamp" | "rock" | "bush" | "exit" | "other";
-/** Out of solid shapes, cut out of a sheet, or a picture. */
-export type Made = { solids: readonly Solid[] } | { outline: readonly Spot[]; colour: string } | { src: string };
+/**
+ * Out of solid shapes, cut out of a sheet, or a picture. An outline is measured
+ * like a solid, to the right and down, and ends at 0. It stands like a sign, or
+ * lies on the ground.
+ */
+export type Made =
+  | { solids: readonly Solid[]; /** 1 is as tall as it was built. */ tall?: number }
+  | { outline: readonly Spot[]; colour: string; upright: boolean; thick: number }
+  | { src: string };
 /** A sign that a person stuck on the map for themselves. It keeps its size. */
-export type Pin = Spot & { id: string; icon: IconName; note?: string; colour?: string; floor?: string };
+export type Pin = Spot & { id: string; icon: IconName; /** A picture of the person's own, in place of the icon. */ src?: string; note?: string; colour?: string; floor?: string };
 /** What a finger lays down. It keeps what each of the three was, for going back to it. */
 export type Brush = {
   hold: "things" | "ground" | "colour";

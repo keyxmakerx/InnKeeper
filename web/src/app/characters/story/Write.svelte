@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { newPiece, textLengths } from "../../../engine";
   import type { Kind } from "../../../protocol/Kind";
   import type { KindRef } from "../../../protocol/KindRef";
   import type { NarratorTurn } from "../../../protocol/NarratorTurn";
@@ -23,6 +24,7 @@
   import UndoButton from "../../../ui/UndoButton.svelte";
   import WaysIn from "../../../ui/WaysIn.svelte";
   import { Models } from "../../ai/mine.svelte";
+  import { describe } from "../../together/services";
   import { address } from "../../shell/address";
   import type { Inside } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
@@ -34,6 +36,9 @@
   import FromCollection from "./FromCollection.svelte";
   import GoesTo from "./GoesTo.svelte";
   import ModelField from "./ModelField.svelte";
+  import HowLong from "../HowLong.svelte";
+  import { lengthOf } from "../lengths";
+  import MainText from "./MainText.svelte";
   import OpenThing from "./OpenThing.svelte";
   import { StoryPage } from "./page.svelte";
   import PageNotices from "../PageNotices.svelte";
@@ -57,11 +62,11 @@
 
   // The shell makes a new screen for another story.
   // svelte-ignore state_referenced_locally
-  const page = new StoryPage(data, id);
-  // svelte-ignore state_referenced_locally
   const pictures = new Pictures(data);
   // svelte-ignore state_referenced_locally
   const models = new Models(data);
+  // svelte-ignore state_referenced_locally
+  const page = new StoryPage(data, id, (service) => describe(models, service));
   const assistant = new Assistant(page, models);
   onDestroy(() => {
     assistant.close();
@@ -260,6 +265,16 @@
   const styleName = $derived(typeof style === "object" ? "beside_cast" : (style ?? "none"));
   const speaks = $derived(typeof style === "object" ? style.beside_cast.speaks : "when_needed");
 
+  /** The ways into a story are as long as those of a character. */
+  const wayLengths = $derived.by(() => {
+    const piece = newPiece({ built_in: "person" }, []);
+    const openings = (story?.openings ?? []).map(({ id, title, text, stamp }) => {
+      return { id, title, text, stamp, group: false };
+    });
+    const voice = { ...piece.voice!, openings };
+    return textLengths({ ...piece, voice });
+  });
+
   function setStyle(name: "none" | "beside_cast" | "voices_everyone", speaks: NarratorTurn) {
     const style = name === "beside_cast" ? { beside_cast: { speaks } } : name;
     page.edit("narrator", { narrator: { ...story!.narrator, style } });
@@ -360,6 +375,7 @@
               label="How it begins"
               bind:value={() => one.text, (text) => setWay(one.id, { text }, true)}
             />
+            <HowLong length={lengthOf(wayLengths, one.id)} />
             <div class="row">
               <Button look="main" onclick={() => (way = undefined)}>Done</Button>
               <Button
@@ -555,6 +571,12 @@
             () => settingsOf(story), (values) => page.edit("writes", toSettings(values, story))
           }
         />
+        <MainText
+          value={story.instructions}
+          style={story.narrator.style}
+          shared={story.personas.some(({ kind }) => kind === "player")}
+          onchange={(instructions, typing) => page.edit("writes", { instructions }, typing)}
+        />
         <TextArea
           label="Author's note"
           hint="Every AI in the scene reads this, just before the newest messages."
@@ -589,7 +611,9 @@
     <Paint
       subject={subjectOf(painting)}
       {models}
-      readers={story.readers}
+      readers={page.readers}
+      isShared={page.isShared}
+      onlook={() => page.lookAgain()}
       inStory
       onallow={(service) => page.allow(service)}
       onkeep={(picture) => keep(painting!, picture)}

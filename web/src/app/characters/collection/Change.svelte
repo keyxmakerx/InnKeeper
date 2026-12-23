@@ -59,7 +59,7 @@
   onDestroy(() => {
     assistant.close();
     models.close();
-    page.close();
+    void page.leave();
     shelf.close();
     pictures.close();
   });
