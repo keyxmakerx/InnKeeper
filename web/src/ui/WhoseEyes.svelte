@@ -37,6 +37,24 @@
     padding: 4px;
     overflow-x: auto;
     scrollbar-width: thin;
+    /* Fades out where it goes on, and not at its end or when all of them fit. */
+    mask-image: linear-gradient(90deg, #000 calc(100% - var(--goes-on)), #0000);
+    animation: goes-on linear both;
+    animation-timeline: scroll(self inline);
+  }
+  @property --goes-on {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+  @keyframes goes-on {
+    0%,
+    80% {
+      --goes-on: 48px;
+    }
+    100% {
+      --goes-on: 0px;
+    }
   }
   button {
     display: grid;

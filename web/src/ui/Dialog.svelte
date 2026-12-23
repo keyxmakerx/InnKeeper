@@ -159,6 +159,8 @@
   .body {
     position: relative;
     display: grid;
+    /* No wider than the window, whatever is in it. A long row scrolls by itself. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     padding: 4px 22px 22px;
     overflow-y: auto;

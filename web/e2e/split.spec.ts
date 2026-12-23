@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { SavedService } from "../src/app/ai/mine.svelte";
 import type { Data } from "../src/app/data";
 import { button, join, someone } from "./account/people";
-import { PretendService, say } from "./chat/service";
+import { begin, PretendService, say } from "./chat/service";
 import { expectAccessible, sizes } from "./gallery/checks";
 
 test.use({ baseURL: "http://localhost:8095", contextOptions: { reducedMotion: "reduce" } });
@@ -105,6 +105,36 @@ test("whoever stays here has what the others did covered, and can read it anyway
   expect(said.join("\n")).not.toMatch(/beacon|Greywether/i);
 });
 
+test("a reply says where it is being written, while the other place is on screen", async ({ page }) => {
+  await play(page);
+  await page.getByRole("button", { name: "You play Sam" }).click();
+  await button(page, "Bring in another of yours").click();
+  await button(page, "Add a persona").click();
+  await page.getByLabel("Name").fill("Lena");
+  await button(page, "Add").click();
+  await expect(button(page, "You play Lena. Change")).toBeVisible();
+  // Lena goes up alone, and Sam is played while the reply up there arrives.
+  await place(page, "The common room").click();
+  await expect(page.getByText("The map begins with Lena’s first message.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  service.answers = [say("Osric nods.", "\n[Next: Lena]")];
+  await write(page, "I need some air.");
+  await expect(newest(page)).toContainText("Osric nods.");
+  await place(page, "The common room").click();
+  await page.getByRole("dialog", { name: "Here" }).getByRole("button", { name: /^Greywether Pass/ }).click();
+  const along = page.getByRole("button", { name: /comes along$/, pressed: true });
+  while ((await along.count()) > 0) await along.first().click();
+  service.answers = [begin("The path is steep and")];
+  await button(page, "Send").click();
+  await expect(newest(page)).toContainText("The path is steep and");
+  await expect(newest(page).getByRole("paragraph").filter({ hasText: "Greywether Pass" })).toHaveCount(0);
+  await button(page, "You play Lena. Change").click();
+  await page.getByRole("dialog", { name: "Who you play" }).getByRole("button", { name: /^(. )?Sam/ }).click();
+  await expect(place(page, "The common room")).toBeVisible();
+  await expect(newest(page)).toContainText("The path is steep and");
+  await expect(newest(page).getByText("Greywether Pass", { exact: true })).toBeVisible();
+});
+
 test("on a phone the row above the message box fades where it goes on", async ({ page }) => {
   await page.setViewportSize(sizes.phone);
   await play(page);
@@ -196,8 +226,27 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/read-back-places.png` });
   await button(page, "Back to the scene").click();
 
-  // Sam comes back.
+  // Sam comes back. The newest reply is still from the inn, and says so.
+  const where = (name: string) => newest(page).getByRole("paragraph").filter({ hasText: name });
+  await expect(where("Greywether Pass")).toHaveCount(0);
+  await expect(where("The common room")).toHaveCount(0);
   await playing("Lena", "Sam");
+  await expect(place(page, "Greywether Pass")).toBeVisible();
+  await expect(newest(page)).toContainText("Marta shrugs.");
+  await expect(where("The common room")).toHaveText("The common room");
+  await expectAccessible(page);
+  if (process.env.PICTURES) {
+    await expect(page.getByText("You play Sam now")).toHaveCount(0, { timeout: 15_000 });
+    await page.screenshot({ path: `${process.env.PICTURES}/said-elsewhere.png` });
+    await page.setViewportSize(sizes.phone);
+    await page.screenshot({ path: `${process.env.PICTURES}/said-elsewhere-phone.png` });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+  // It goes by the message that is shown.
+  for (let turns = 0; turns < 2; turns++) await button(page, "Earlier").click();
+  await expect(newest(page)).toContainText("The wind howls.");
+  await expect(where("The common room")).toHaveCount(0);
+  for (let turns = 0; turns < 2; turns++) await button(page, "Later").click();
   service.answers = [say("Snow falls off the coat.", YOURS)];
   await goAlone("Greywether Pass", /^The Lantern Inn/);
   await expect(newest(page)).toContainText("Snow falls off the coat.");

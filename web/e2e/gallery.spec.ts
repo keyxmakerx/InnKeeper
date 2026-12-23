@@ -117,6 +117,18 @@ test("a password can be shown, and its error is read with it", async ({ page }) 
   await expect(field).toHaveValue("too short");
 });
 
+test("a key is hidden without looking like a password to a password manager", async ({ page }) => {
+  await open(page);
+  const field = page.getByLabel("Key", { exact: true });
+  await expect(field).toHaveAttribute("type", "text");
+  await expect(field).toHaveAttribute("autocomplete", "off");
+  await expect(field).toHaveAttribute("data-bwignore", "true");
+  await expect(field).toHaveCSS("-webkit-text-security", "disc");
+  await page.getByRole("button", { name: "Show key" }).click();
+  await expect(field).toHaveCSS("-webkit-text-security", "none");
+  await expect(field).toHaveValue("sk-otter-1");
+});
+
 test("a dialog holds focus, closes on Escape and gives focus back", async ({ page }) => {
   await open(page);
   const opener = page.getByRole("button", { name: "Rename", exact: true });

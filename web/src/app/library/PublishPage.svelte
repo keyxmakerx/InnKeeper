@@ -62,6 +62,7 @@
     beginsWith,
     unreadIn,
   } from "./publish";
+  import { readable } from "./reading";
   import StoryView from "./StoryView.svelte";
   import { isAbove, whyNotPublished } from "./words";
 
@@ -592,7 +593,7 @@
       {#if level}<span class="badge"><LevelBadge {level} /></span>{/if}
       {#if isPerson}
         <div class="arch">
-          <CharacterCard name={front.name} line={front.summary} {...src && { src }} {...href && { href }} />
+          <CharacterCard name={front.name} line={readable(front.summary, front.name)} {...src && { src }} {...href && { href }} />
         </div>
       {:else}
         <SceneCard title={front.name} line="by {penName || "…"}" {...src && { src }} {...href && { href }} />

@@ -168,6 +168,7 @@
           bind:value={password}
         />
         <TextField label="Address" type="url" value="https://ai.example/v1" readonly />
+        <TextField label="Key" type="key" value="sk-otter-1" />
         <TextArea label="Greeting" bind:value={greeting} />
         <Select
           label="Model"
