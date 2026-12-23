@@ -286,7 +286,10 @@ fn what_was_added_goes_with_the_memory_and_is_never_told_to_a_newcomer() {
         } = one;
         (is_gone, unaware)
     };
-    assert_eq!(check(&story, &own, std::slice::from_ref(&known)), (false, vec![]));
+    assert_eq!(
+        check(&story, &own, std::slice::from_ref(&known)),
+        (false, vec![])
+    );
     // Deleted or taken back, and corrected.
     assert_eq!(check(&story, &own, &[]), (true, vec![]));
     let other = fact("The bridge at Hask leans over the gorge.", &[101, 102]);
@@ -304,7 +307,10 @@ fn what_was_added_goes_with_the_memory_and_is_never_told_to_a_newcomer() {
     let osric = json!({ "piece": id(4), "place": "away" });
     let osric = serde_json::from_value(osric).unwrap();
     story.roleplay.cast.push(osric);
-    assert_eq!(check(&story, &own, std::slice::from_ref(&known)), (false, vec![id(4)]));
+    assert_eq!(
+        check(&story, &own, std::slice::from_ref(&known)),
+        (false, vec![id(4)])
+    );
     let everyone = std::slice::from_ref(&known);
     assert_eq!(
         check(&story, &own, &[everyone[0].clone(), fallen()]),
