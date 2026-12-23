@@ -10,7 +10,7 @@
   import * as api from "../api";
   import { desk } from "../desk.svelte";
   import { Sending } from "../form.svelte";
-  import { isMapleHelper, MAPLE_GUIDE, PRESETS } from "./kinds";
+  import { isMapleHelper, MAPLE_GUIDE, PRESETS, VOICES_GUIDE } from "./kinds";
 
   type Props = {
     /** The one to change. Without it, this adds one. */
@@ -73,10 +73,10 @@
         bind:value={preset}
         onchange={fill}
       />
-      {#if preset === "maple"}
+      {#if preset === "maple" || preset === "voices"}
         <Notice>
           The helper has to be switched on first.
-          <a href={MAPLE_GUIDE} target="_blank" rel="noreferrer">How to switch it on</a>
+          <a href={preset === "maple" ? MAPLE_GUIDE : VOICES_GUIDE} target="_blank" rel="noreferrer">How to switch it on</a>
         </Notice>
       {/if}
     {/if}

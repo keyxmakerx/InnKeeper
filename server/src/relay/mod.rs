@@ -10,6 +10,7 @@ mod decide;
 mod pictures;
 mod seal;
 pub mod services;
+mod speak;
 mod stream;
 pub mod usage;
 
@@ -26,7 +27,7 @@ use axum::{
 use futures_util::stream::poll_fn;
 use inn_protocol::{
     ChatRequest, Decided, ErrorCode, ModelPurpose, OfferedModel, OwnUse, ProviderKind,
-    RelayErrorCode, ServiceMeter,
+    RelayErrorCode, ServiceMeter, Voices, VoicesRequest,
 };
 use inn_providers::{
     Caller, Chat, HttpCall, Method, ModelInfo, chat_call, check_version, choices_fit, models_call,
@@ -37,7 +38,9 @@ use serde_json::value::RawValue;
 use tokio::{sync::mpsc, task::spawn_blocking};
 use uuid::Uuid;
 
-use crate::{AppState, auth::CurrentUser, error::ApiError, uploads::Upload};
+use crate::{
+    AppState, answers::Answers, auth::CurrentUser, error::ApiError, input::Input, uploads::Upload,
+};
 pub use decide::time_director;
 use usage::{Limits, Turn};
 
@@ -58,6 +61,7 @@ pub struct Relay {
     client: reqwest::Client,
     limits: Limits,
     picture_limits: Limits,
+    speech_limits: Limits,
     places: pictures::Places,
 }
 
@@ -75,6 +79,7 @@ impl Relay {
             client,
             limits: Limits::new(4, 60),
             picture_limits: Limits::new(1, 10),
+            speech_limits: Limits::new(1, 120),
             places: pictures::Places::default(),
         })
     }
@@ -118,6 +123,11 @@ pub fn api() -> Router<AppState> {
             "/picture",
             post(picture).layer(DefaultBodyLimit::max(pictures::MAX_REQUEST_BYTES)),
         )
+        .route(
+            "/speak",
+            post(speak).layer(DefaultBodyLimit::max(speak::MAX_REQUEST_BYTES)),
+        )
+        .route("/voices", post(voices))
 }
 
 async fn models(
@@ -153,6 +163,26 @@ async fn decide(
 ) -> Result<Json<Decided>, ApiError> {
     let (turn, upload) = receive(&state.relay.limits, user.id, &state, request).await?;
     Ok(Json(decide::run(state, user.id, turn, upload).await?))
+}
+
+/// See [`SpeakRequest`](inn_protocol::SpeakRequest) for the answer.
+async fn speak(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    answers: Answers,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let (turn, upload) = receive(&state.relay.speech_limits, user.id, &state, request).await?;
+    speak::run(state, user.id, turn, upload, answers).await
+}
+
+async fn voices(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Input(request): Input<VoicesRequest>,
+) -> Result<Json<Voices>, ApiError> {
+    let _turn = state.relay.limits.start(user.id)?;
+    Ok(Json(speak::voices(&state, request).await?))
 }
 
 /// Answers with a stream of `ChatEvent`, one per server-sent event. Once the

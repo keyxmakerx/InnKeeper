@@ -116,10 +116,10 @@ impl Service {
             return false;
         }
         // NanoGPT says that its promises do not hold for pictures. The others do not
-        // say that they do.
-        let no_pictures = ["redpill.ai", "nano-gpt.com", "lebrel.ai", "hemmingway.io"];
-        if purpose == ModelPurpose::Pictures && no_pictures.into_iter().any(|host| self.is_at(host))
-        {
+        // say that they do, and none says so of reading aloud.
+        let only_text = ["redpill.ai", "nano-gpt.com", "lebrel.ai", "hemmingway.io"];
+        let other = matches!(purpose, ModelPurpose::Pictures | ModelPurpose::Speech);
+        if other && only_text.into_iter().any(|host| self.is_at(host)) {
             return false;
         }
         // Lebrel runs only these itself. Others go to companies that may store text,

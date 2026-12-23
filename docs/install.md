@@ -253,6 +253,23 @@ the server, or the server's owner could read along. Enter the key in InnKeeper a
 leave it out of Maple's program: otherwise every website you visit could write with
 your account. This does not work on a phone.
 
+### Voices
+
+A small program that reads replies aloud, with 54 voices in English, Spanish, French,
+Hindi, Italian, Japanese, Portuguese and Chinese. It is optional and runs on this
+machine, on the processor. It needs Docker 28 or newer, 2 GB of free memory and 2 GB of
+disk. The first start downloads the voices, about 350 MB. After that nothing goes out,
+and nothing that is read aloud is kept or logged.
+
+To switch it on, open the compose file, find the note about the voices, and take the
+`# ` away from the lines that it names. Start the stack, and add "Voices on this
+server" in `/admin` under AI services. It uses 4 processor threads. **On a machine with
+fewer, set `INNKEEPER_VOICE_CPUS`** to as many as it has, or Docker refuses to start the
+voices. With fewer threads, people wait longer for the first words.
+
+People can also use a service of their own that reads aloud in OpenAI's format, or the
+voices of their device. For those, nothing has to be switched on here.
+
 ### The scene director
 
 A small AI that only chooses, for example who speaks next. It is optional and
@@ -443,10 +460,14 @@ source of your version. Build your image with that address:
 docker build --build-arg INNKEEPER_SOURCE=https://code.example/my-innkeeper .
 ```
 
-Two optional parts are separate programs with licences of their own. Neither is in
-InnKeeper's image, and each is downloaded only if you switch it on:
+Three optional parts are separate programs. None is in InnKeeper's image, and each is
+downloaded only if you switch it on:
 
 - The scene director runs llama.cpp (MIT) with the model d1-2B by Liquid AI. The
   model's licence, the LFM Open License 1.0, is not open source. A company that
   earns 10 million dollars or more a year may not use it commercially.
 - Maple's helper, Maple Proxy, is under the MIT licence.
+- The voices are a program of ours under the same licence as InnKeeper, with parts under
+  the GPL (espeak-ng) and the LGPL (LAME). Their licences are in the image, in
+  `/usr/share/doc/innkeeper-voice/licences.txt`. The voices themselves, Kokoro 82M, are
+  under the Apache License 2.0.

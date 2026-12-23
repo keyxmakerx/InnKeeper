@@ -21,6 +21,12 @@ export function unitOf(counts: readonly UsageCount[], pictures: boolean): string
   return one ? "reply" : "replies";
 }
 
+/** Speech is counted in parts, each a sentence or two. */
+export const partsOf = (counts: readonly UsageCount[]) =>
+  counts.reduce((sum, { count }) => sum + count, 0) === 1 ? "part" : "parts";
+
+export const PARTS = "A part is a sentence or two. A reply has many.";
+
 const DAY = 24 * 60 * 60 * 1000;
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });

@@ -1,5 +1,6 @@
 /target
 /data
+/web/data
 node_modules
 /web/dist
 /web/src/wasm
@@ -13,3 +14,4 @@ node_modules
 /backups
 *.secret
 compose.override.yaml
+__pycache__

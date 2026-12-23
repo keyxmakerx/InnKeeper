@@ -10,3 +10,5 @@ backups
 *.secret
 *.db
 compose.override.yaml
+**/__pycache__
+voice

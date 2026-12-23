@@ -334,6 +334,7 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   await expect(tom.getByText("Boots off")).toHaveCount(0);
   await expectAccessible(tom);
   await picture(tom, "covered");
+  await expect(button(tom, "Read aloud")).toHaveCount(0);
   const search = await searchFor(tom, "boots");
   await expect(search.getByText("Something that is covered for you has this too.")).toBeVisible();
   await expect(search).not.toContainText(/Boots off|Marta|Found/);
@@ -343,6 +344,11 @@ test("a sexual story asks for ages, shows the past covered, and somebody is take
   await button(tom, "Close").click();
   await button(tom, "Read it anyway").click();
   await expect(tom.getByText("Boots off")).toBeVisible();
+  // Only his own device may read to him, and this one has no voice.
+  await button(tom, "Read aloud").click();
+  const voices = tom.getByRole("dialog", { name: "Voices" });
+  await expect(voices).toContainText("no service can read aloud");
+  await button(tom, "Close").click();
   await button(tom, "Read back").click();
   await picture(tom, "covered-read-back");
   await expectAccessible(tom);
