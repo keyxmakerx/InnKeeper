@@ -39,6 +39,7 @@
 >
   <div class="box">
     <textarea
+      autocomplete="off"
       bind:value={text}
       rows="1"
       aria-label="Ask {NAME}"

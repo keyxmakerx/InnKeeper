@@ -51,12 +51,14 @@
     {/if}
     <div class="names">
       <input
+        autocomplete="off"
         class="name"
         aria-label="Name"
         value={item.name}
         oninput={(event) => onname(event.currentTarget.value)}
       />
       <input
+        autocomplete="off"
         class="line"
         aria-label="In one line"
         placeholder="Say what it is in one line"
