@@ -1142,29 +1142,6 @@ fn a_piece_without_words_comes_in_by_its_name() {
     lacks(&text, &["Mill-Everyone"]);
 }
 
-#[test]
-fn a_player_with_the_name_of_another_is_told_apart() {
-    let mut story = with_tom();
-    let name = |story: &Story, n| {
-        let mut all = story.characters.iter();
-        let piece = all.find(|piece| piece.id == id(n)).unwrap();
-        piece.name.expose().clone()
-    };
-    let wren = name(&story, 1);
-    let tom = story.characters.last_mut().unwrap();
-    tom.name = wren.to_uppercase().into();
-    story.branch[1].name = wren.to_uppercase().into();
-    let plain = with_plain_players(&story);
-    let other = format!("Other {}", wren.to_uppercase());
-    assert_eq!(name(&plain, 4), other);
-    assert_eq!(name(&plain, 1), wren);
-    assert_eq!(*plain.branch[1].name.expose(), other);
-    // The name that they had when they wrote it stays.
-    story.branch[1].name = "Tom".to_owned().into();
-    let plain = with_plain_players(&story);
-    assert_eq!(plain.branch[1].name.expose(), "Tom");
-}
-
 const HARBOUR: u128 = 40;
 
 /// Tom (4) has gone to the harbour with Teodor. Sam and Wren are at the inn.
@@ -1421,4 +1398,27 @@ fn a_part_of_the_scene_beside_the_characters_has_its_title() {
         holds(&text, &[&format!("{before}It rings by itself.")]);
         assert_eq!(text.contains("The bell"), !before.is_empty());
     }
+}
+
+#[test]
+fn a_player_with_the_name_of_another_is_told_apart() {
+    let mut story = with_tom();
+    let name = |story: &Story, n| {
+        let mut all = story.characters.iter();
+        let piece = all.find(|piece| piece.id == id(n)).unwrap();
+        piece.name.expose().clone()
+    };
+    let wren = name(&story, 1);
+    let tom = story.characters.last_mut().unwrap();
+    tom.name = wren.to_uppercase().into();
+    story.branch[1].name = wren.to_uppercase().into();
+    let plain = with_plain_players(&story);
+    let other = format!("Other {}", wren.to_uppercase());
+    assert_eq!(name(&plain, 4), other);
+    assert_eq!(name(&plain, 1), wren);
+    assert_eq!(*plain.branch[1].name.expose(), other);
+    // The name that they had when they wrote it stays.
+    story.branch[1].name = "Tom".to_owned().into();
+    let plain = with_plain_players(&story);
+    assert_eq!(plain.branch[1].name.expose(), "Tom");
 }

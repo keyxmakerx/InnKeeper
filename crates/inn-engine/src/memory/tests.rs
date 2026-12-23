@@ -630,6 +630,34 @@ fn asks_for_less_after_each_failure_and_then_stops() {
 }
 
 #[test]
+fn a_damaged_answer_never_becomes_a_summary() {
+    let chat = talk("a", 10);
+    for answer in [
+        // The first list is not closed.
+        r#"{"scenes": [{"from": 1, "to": 10, "text": "They talked."}, "memories": [{"kind": "event", "title": "Pact", "text": "They agreed."}]}"#,
+        // Pieces of an item stand beside a scene.
+        r#"{"scenes": [{"from": 1, "to": 10, "text": "They talked."}, "event", "Pact"], "memories": [{"kind": "event", "title": "Pact", "text": "They agreed."}]}"#,
+    ] {
+        let mut book = Book::default();
+        let pending = ask(&book, "r", &chat, 0).1;
+        let mut ids = 0;
+        let new_id = || {
+            ids += 1;
+            format!("r-{ids}")
+        };
+        book.read_answer(&pending, answer, &cast(), new_id).unwrap();
+        let Some(Record::Run(run)) = book.record("r") else {
+            panic!("no run");
+        };
+        let texts = run
+            .changes
+            .iter()
+            .map(|change| change.wording.text.as_str());
+        assert_eq!(texts.collect::<Vec<_>>(), ["They talked.", "They agreed."]);
+    }
+}
+
+#[test]
 fn untidy_items_are_sorted_out() {
     let mut book = Book::default();
     let chat = talk("a", 10);
