@@ -15,7 +15,7 @@ import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from speech import LANGUAGES, Speaker, mp3
+from speech import LANGUAGES, NobodyListens, Speaker, TooLong, mp3
 
 MOST_BYTES = 32_768
 MOST_LETTERS = 4_096
@@ -99,10 +99,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.refuse(429)
         try:
             with turn:
-                if self.gone():
-                    self.close_connection = True
-                    return
-                sound = mp3(speaker.say(text, voice, speed))
+                sound = mp3(speaker.say(text, voice, speed, self.gone))
+        except NobodyListens:
+            self.close_connection = True
+            return
+        except TooLong:
+            return self.refuse(413)
         except Exception:
             return self.refuse(500)
         finally:
@@ -110,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(200, sound, "audio/mpeg")
 
     def gone(self) -> bool:
-        """Whoever asked has hung up while waiting."""
+        """Whoever asked has hung up."""
         waiting, _, _ = select.select([self.connection], [], [], 0)
         try:
             return bool(waiting) and self.connection.recv(1, socket.MSG_PEEK) == b""
@@ -134,7 +136,7 @@ def main():
     # The first request in each language would otherwise wait for its dictionary.
     for language in "abjz":
         name = next(name for name in speaker.styles if name[0] == language)
-        speaker.say({"j": "はい。", "z": "好。"}.get(language, "Yes."), name, 1)
+        speaker.say({"j": "はい。", "z": "好。"}.get(language, "Yes."), name, 1, lambda: False)
     server = Server(("0.0.0.0", 8080), Handler)
     print(f"{len(speaker.styles)} voices are ready.", flush=True)
     nowhere = os.open(os.devnull, os.O_WRONLY)

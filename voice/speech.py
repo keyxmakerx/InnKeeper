@@ -2,6 +2,7 @@
 
 import re
 import threading
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 
@@ -12,8 +13,12 @@ import onnxruntime
 from misaki import en, espeak, ja, zh
 
 RATE = 24_000
-# What the model can read at once, without the marks at both ends.
-MOST_SOUNDS = 510
+# The model can read 510 sounds at once, without the marks at both ends. At the usual
+# pace this many last about 15 seconds. When it is slower, a piece has fewer.
+MOST_AT_ONCE = 250
+# At the usual pace, in one text. 4 threads need 30 to 40 seconds for them, and
+# InnKeeper waits for 50. A part that the app sends has 500 at most, unless it is odd.
+MOST_SOUNDS = 2_400
 # The first letter of a voice's name.
 LANGUAGES = {
     "a": "en-US",
@@ -30,13 +35,23 @@ ESPEAK = {"e": "es", "f": "fr-fr", "h": "hi", "i": "it", "p": "pt-br"}
 GAP = np.zeros(RATE // 5, np.float32)
 # The model hurries over these two. Written this way, it stops for a moment.
 HEARD = {"—": ", —", "–": ", —", "…": "..."}
+# Nobody can follow so long a number. It is read figure by figure.
+LONG_NUMBER = re.compile(r"\d{7,}|\d(?:,?\d){15,}")
+
+
+class TooLong(Exception):
+    """Saying this would take longer than anybody waits for it."""
+
+
+class NobodyListens(Exception):
+    pass
 
 
 class Speaker:
     def __init__(self, folder: Path, sounds: dict[str, int], threads: int):
         self.sounds = sounds
         self.styles = {
-            file.stem: np.fromfile(file, np.float32).reshape(-1, 1, 256)[:MOST_SOUNDS]
+            file.stem: np.fromfile(file, np.float32).reshape(-1, 1, 256)[:MOST_AT_ONCE]
             for file in sorted((folder / "voices").glob("*.bin"))
             if file.stem[0] in LANGUAGES
         }
@@ -45,9 +60,14 @@ class Speaker:
         options.inter_op_num_threads = 1
         # Between requests the threads sleep instead of waiting busily.
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        # Every piece has another size, so a plan for its memory would never be used again.
+        options.enable_mem_pattern = False
         self.model = onnxruntime.InferenceSession(
             folder / "model.onnx", options, providers=["CPUExecutionProvider"]
         )
+        # Without this, it keeps the memory of the longest piece for good.
+        self.tidy = onnxruntime.RunOptions()
+        self.tidy.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
         # What turns letters into sounds is not made for several threads.
         self.reading = threading.Lock()
 
@@ -58,12 +78,25 @@ class Speaker:
             raise KeyError
         return np.mean([self.styles[name] for name in names], axis=0)
 
-    def say(self, text: str, voice: str, speed: float) -> np.ndarray:
+    def say(
+        self, text: str, voice: str, speed: float, gone: Callable[[], bool]
+    ) -> np.ndarray:
+        """Asks before each piece whether whoever wanted it is `gone`."""
+
+        def check():
+            if gone():
+                raise NobodyListens
+
         style = self.style(voice)
+        text = LONG_NUMBER.sub(lambda long: " ".join(long[0].replace(",", "")), text)
         with self.reading:
-            parts = list(self.parts(text, voice[0]))
+            if len(self.heard(text, voice[0])) > MOST_SOUNDS * speed:
+                raise TooLong
+            most = int(MOST_AT_ONCE * min(speed, 1))
+            parts = list(self.parts(text, voice[0], most, check))
         said = []
         for part in parts:
+            check()
             ids = [self.sounds[sound] for sound in part]
             wave = self.model.run(
                 None,
@@ -72,15 +105,21 @@ class Speaker:
                     "style": style[len(ids) - 1],
                     "speed": np.array([speed], np.float32),
                 },
+                self.tidy,
             )[0]
             said += [level(trim(wave.reshape(-1))), GAP]
         return np.concatenate(said[:-1]) if said else GAP
 
-    def parts(self, text: str, language: str):
-        """The sounds of a text, in pieces that the model can read at once."""
-        heard = re.sub(r"\s*([—–…])", lambda mark: HEARD[mark[1]], text)
-        sounds = "".join(s for s in reader(language)(heard) if s in self.sounds).strip()
-        if len(sounds) <= MOST_SOUNDS:
+    def heard(self, text: str, language: str) -> str:
+        """The sounds of a text."""
+        text = re.sub(r"\s*([—–…])", lambda mark: HEARD[mark[1]], text)
+        return "".join(s for s in reader(language)(text) if s in self.sounds).strip()
+
+    def parts(self, text: str, language: str, most: int, check: Callable[[], None]):
+        """The sounds of a text, in pieces of at most so many."""
+        check()
+        sounds = self.heard(text, language)
+        if len(sounds) <= most:
             if re.search(r"\w", sounds):
                 yield sounds
             return
@@ -91,8 +130,8 @@ class Speaker:
             ends = [end for end in ends if text[:end].strip() and text[end:].strip()]
             if ends:
                 cut = min(ends, key=lambda end: abs(end - middle))
-                yield from self.parts(text[:cut], language)
-                yield from self.parts(text[cut:], language)
+                yield from self.parts(text[:cut], language, most, check)
+                yield from self.parts(text[cut:], language, most, check)
                 return
 
 

@@ -135,6 +135,21 @@ async fn sound_that_nobody_fetches_makes_the_next_wait() {
 }
 
 #[tokio::test]
+async fn a_part_has_up_to_600_letters() {
+    let inn = inn(false).await;
+    let user = &user(&inn).await;
+    let fake = service::start(200, SOUND.into()).await;
+    let model = offer(&inn, &fake.address).await;
+    for (letters, status) in [(601, 400), (600, 200)] {
+        let mut body: Value = serde_json::from_str(&speak_body(&model, "Hush")).unwrap();
+        body["utterance"]["text"] = "é".repeat(letters).into();
+        let answer = send(&inn, user, body.to_string()).await;
+        assert_eq!(answer.status(), status, "{letters} letters");
+    }
+    assert_eq!(fake.received().len(), 1);
+}
+
+#[tokio::test]
 async fn one_part_at_a_time_and_hanging_up_makes_room() {
     let inn = inn(false).await;
     let user = &user(&inn).await;
