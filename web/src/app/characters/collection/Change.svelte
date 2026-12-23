@@ -17,7 +17,8 @@
   import WordsField from "../../../ui/WordsField.svelte";
   import { Models } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
-  import type { Inside } from "../../shell/screens";
+  import NewStory from "../../chat/NewStory.svelte";
+  import { type Inside, screens } from "../../shell/screens";
   import KindChooser from "../kinds/KindChooser.svelte";
   import KindForm from "../kinds/KindForm.svelte";
   import { sortOf } from "../kinds/values";
@@ -162,6 +163,13 @@
     if (person?.voice) page.editPiece(id, `${id}/books`, { voice: { ...person.voice, books } });
   }
 
+  let beginning = $state(false);
+  /** What was just typed goes along too. */
+  async function begin() {
+    await page.flush();
+    beginning = true;
+  }
+
   // Pictures
 
   let painting = $state<string>();
@@ -274,6 +282,9 @@
     <div class="top">
       <h1>{(person ?? book)?.name || "No name"}</h1>
       {#if book}<SavedNote waiting={page.waiting()} />{/if}
+      {#if screens.write && person?.voice && !persona}
+        <Button icon="play" onclick={begin}>Begin a story</Button>
+      {/if}
     </div>
     <PageNotices {data} {page} {problem} id={book?.id ?? id} {what} />
 
@@ -341,6 +352,9 @@
     </Paint>
   {/if}
   <AskAi {assistant} {page} />
+  {#if beginning && person}
+    <NewStory {data} having={[person]} onclose={() => (beginning = false)} />
+  {/if}
   {#if bringing}
     <FromCollection
       {data}

@@ -239,7 +239,7 @@ async fn changes(
     answers: Answers,
     Input(query): Input<TogetherQuery>,
 ) -> Result<Response, ApiError> {
-    let answer = answers.place().await?;
+    let answer = answers.page().await?;
     let page: TogetherPage = visitor.changes(&query).await?;
     answer.json(&page)
 }

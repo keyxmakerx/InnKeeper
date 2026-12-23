@@ -278,8 +278,11 @@ three minutes. `server/tests/uploads.rs` goes through every route and fails for 
 reads more than 64 KB without a place.
 
 **Large answers** hold a place too until the reader has them, through
-`server/src/answers.rs`: four for each user and 16 in all. A reader who takes nothing
-for a minute or two loses the rest.
+`server/src/answers.rs`: four for each user and 16 in all. Pages of records have two for
+each user and 12 in all, apart from those, so that nobody's story waits behind slow
+pictures. An answer of up to 64 KB gives its place back before it is sent. A reader who
+takes nothing for a minute or two loses the rest, and so does one who takes longer than
+five minutes.
 
 Titles, character names, tags, file names and pictures are content and live
 inside the ciphertext. Lists therefore load and decrypt in the browser.
