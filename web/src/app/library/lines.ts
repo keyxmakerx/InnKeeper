@@ -42,6 +42,8 @@ export interface Line {
   secret: boolean;
   /** How the app uses it, and nothing that someone wrote. */
   setting: boolean;
+  /** Nobody has written anything in it. */
+  empty?: true;
   /** Its number in the item. */
   picture?: number;
   /** Numbers of a map, which nobody reads. The drawing beside it shows them. */
@@ -150,6 +152,7 @@ function sections(out: Lines, all: readonly PublicSection[], inScene: boolean, o
     const label = title || "Untitled";
     const who = reader === "character" && own ? own : readers[reader];
     out.prose(label, text || "Empty", who, reader === "narrator" || (inScene && reader === "character"), title);
+    if (!text) out.all.at(-1)!.empty = true;
     if (at !== null) out.setting(`Where "${label}" stands`, place(at));
     if (shows) out.setting(`How strongly "${label}" shows`, shownAs[shows]);
   }
@@ -564,6 +567,13 @@ export function differences(before: Revised, now: Revised): Difference[] {
   }
   return found;
 }
+
+/** How many parts would spoil something. A section that nobody filled in does not. */
+export const secretsIn = (parts: readonly Part[]): number =>
+  parts.reduce(
+    (sum, part) => sum + (part.secret ? 1 : part.lines.filter(({ secret, empty }) => secret && !empty).length),
+    0,
+  );
 
 /** Every piece in an item. */
 export const piecesOf = ({ body, books }: PublicStory): PublicPiece[] => [

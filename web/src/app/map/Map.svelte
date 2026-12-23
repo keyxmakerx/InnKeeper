@@ -200,7 +200,9 @@
     }),
   );
   $effect(() => {
-    const shown = places.filter((one) => view === "list" || one.id === open);
+    // Of a large map only those that are looked at, or an older phone reads pictures for a while.
+    const all = view === "list" || (places.length <= 40 && !others?.guest);
+    const shown = places.filter(({ id }) => all || id === open || (page.picked && idOf(page.picked) === id));
     for (const one of shown) pictures.want(page.pictureOf(one.id as Place));
   });
   const people = $derived(
@@ -227,10 +229,12 @@
     page.visit(map);
   }
 
-  async function makePiece(place: MapPlace) {
+  async function makePiece(place: Pick<MapPlace, "id" | "name">) {
     const piece = await page.makePiece(place.id as Place);
     if (!piece) return;
-    open = `piece:${piece}`;
+    const made: Place = `piece:${piece}`;
+    if (maps.changing) page.picked = { place: made };
+    else open = made;
     toast(`${place.name} is a place of this story now`);
   }
 
@@ -651,7 +655,17 @@
   {/if}
   {#if looking && page.picked && !("laid" in page.picked)}
     {#key idOf(page.picked)}
-      <ItemLook {page} item={page.picked} {theme} onmake={make} onclose={() => (looking = false)} />
+      {const place = "place" in page.picked ? page.picked.place : undefined}
+      <ItemLook
+        {page}
+        item={page.picked}
+        {theme}
+        src={place && pictures.get(page.pictureOf(place))}
+        written={place?.startsWith("piece:") ? address.write(id, place.slice("piece:".length)) : undefined}
+        onkeep={() => place && void makePiece({ id: place, name: page.nameOf(place) })}
+        onmake={make}
+        onclose={() => (looking = false)}
+      />
     {/key}
   {/if}
   {#if settling}
@@ -675,6 +689,7 @@
         maxlength={100}
         hint={naming?.startsWith("piece:") ? "It is called that in the whole story." : undefined}
         bind:value={name}
+        onfocus={(event) => event.currentTarget.select()}
       />
     </form>
     {#snippet actions()}
@@ -822,7 +837,11 @@
       padding: 4px 10px;
     }
     h1 {
+      overflow: hidden;
       font-size: 22px;
+      /* Room for what hangs below the line. */
+      line-height: 1.25;
+      text-overflow: ellipsis;
       white-space: nowrap;
     }
     .title p {

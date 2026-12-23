@@ -52,9 +52,10 @@
     });
 </script>
 
-<Panel title="Scene director" icon="idea">
+<Panel title="Your own small scene director" icon="idea">
   <p>
-    A small AI that only decides who speaks next and when a scene has ended. It writes nothing. The
+    One way to fill the job “Scene director” above, for which any model that writes will do too. This
+    is a small AI that only decides who speaks next and when a scene has ended. It writes nothing. The
     app works without it: the model that writes the story then decides that too.
   </p>
   {#if directors.length}

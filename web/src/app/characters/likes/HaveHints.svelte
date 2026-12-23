@@ -6,7 +6,7 @@
   import Dialog from "../../../ui/Dialog.svelte";
   import { NotAdjusted } from "../../../ui/readers";
   import Select from "../../../ui/Select.svelte";
-  import type { Models } from "../../ai/mine.svelte";
+  import { labelOf, type Models } from "../../ai/mine.svelte";
   import { address } from "../../shell/address";
   import { askOnce } from "../story/assistant.svelte";
 
@@ -77,7 +77,7 @@
       disabled={!!running}
       options={[
         ...(choice ? [] : [{ value: "", label: "Choose one" }]),
-        ...choices.map((one) => ({ value: keyOf(one), label: `${one.name}, ${one.service}` })),
+        ...choices.map((one) => ({ value: keyOf(one), label: labelOf(one) })),
       ]}
       bind:value={() => (choice ? keyOf(choice) : ""), (value) => (picked = value)}
     />

@@ -14,6 +14,11 @@ inner: Array<string>, places: Array<MapPlace>,
  */
 texts: Array<MapPlace>, ways: Array<[MapPlace, MapPlace]>, 
 /**
+ * Each a map and what on it keeps its name, see [`OfferedName`]. The rest goes
+ * along without one.
+ */
+names: Array<[string, string]>, 
+/**
  * Floors whose picture goes along, only into another story of the user's own.
  */
 pictures: Array<string>, };

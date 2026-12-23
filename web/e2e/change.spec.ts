@@ -26,14 +26,17 @@ test("a new character is written without a story, with a lorebook and tags", asy
   await button(page, "New lorebook").click();
   await page.getByRole("textbox", { name: "Name of the lorebook" }).fill("Harbour");
   await button(page, "New place").click();
-  await nameField(page).fill("The pier");
+  // Its name is selected, so typing takes the place of it.
+  await page.keyboard.type("The pier");
+  await expect(nameField(page)).toHaveValue("The pier");
   await expect(page.getByText("Comes in", { exact: true })).toBeVisible();
   await saved(page);
   await back(page);
 
   await show(page, "Characters");
   await button(page, "New character").click();
-  await nameField(page).fill("Wren");
+  await expect(nameField(page)).toBeFocused();
+  await page.keyboard.type("Wren");
   await expect(page.getByRole("heading", { level: 1, name: "Wren" })).toBeVisible();
   // Nothing that only a story can decide.
   for (const part of ["Where they are", "Group", "AI model", "In this story"]) {
@@ -59,6 +62,7 @@ test("going back without writing leaves nobody empty behind", async ({ page }) =
   await collection(page);
   await button(page, "New character").click();
   await expect(nameField(page)).toHaveValue("New person");
+  await expect(nameField(page)).toBeFocused();
   await back(page);
   await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
   await expect(page.getByText("New person")).toHaveCount(0);

@@ -109,6 +109,7 @@
 
   {#if draft !== undefined}
     <textarea
+      autocomplete="off"
       bind:this={editor}
       aria-label="Edit this message"
       bind:value={draft}

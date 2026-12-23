@@ -33,6 +33,7 @@
   const usable = "a[href], button, input, select, textarea, [tabindex]";
   let dialog: HTMLDialogElement;
   let body = $state<HTMLElement>();
+  let shownAt = 0;
 
   // The browser's own dialog keeps focus inside, makes the page behind it
   // unreachable and puts focus back afterwards.
@@ -43,6 +44,7 @@
 
   function show() {
     dialog.showModal();
+    shownAt = performance.now();
     // Long text with nothing to press in it still has to scroll by keyboard.
     if (body && body.scrollHeight > body.clientHeight && !body.querySelector(usable)) {
       body.tabIndex = 0;
@@ -66,6 +68,8 @@
   }
 
   function pressedOutside(event: PointerEvent) {
+    // The second press of a double click on what opened the window is not meant for it.
+    if (event.timeStamp - shownAt < 500) return;
     if (dismissable && event.target === dialog) close();
   }
 </script>
@@ -159,6 +163,8 @@
   .body {
     position: relative;
     display: grid;
+    /* No wider than the window, whatever is in it. A long row scrolls by itself. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     padding: 4px 22px 22px;
     overflow-y: auto;

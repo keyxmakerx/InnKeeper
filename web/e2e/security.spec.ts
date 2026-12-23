@@ -270,22 +270,30 @@ for (const [size, viewport] of Object.entries(sizes)) {
   }
 }
 
-test("a reload stays open only after the server has seen that this browser holds the key", async ({
+test("the stories open only after the server has seen that this browser holds the key", async ({
   page,
 }) => {
   const { email } = await join(page);
   await leave(page, "Sign out");
   await expect(heading(page, "Sign in")).toBeVisible();
-  await page.route("**/api/auth/vault/show", (route) => route.abort());
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  const show = "**/api/auth/vault/show";
+  await page.route(show, (route) => route.abort());
   await signIn(page, email);
-  await inside(page);
-  await page.unrouteAll();
-  await page.reload();
-  await expect(password(page)).toBeVisible();
-  const shown = page.waitForResponse("**/api/auth/vault/show");
+  await expect(page.getByText("the server stopped answering")).toBeVisible();
   await password(page).fill(PASSWORD);
   await button(page, "Unlock").click();
-  expect((await shown).status()).toBe(204);
+  await expect(page.getByText("The server did not answer.")).toBeVisible();
+  await page.reload();
+  await expect(password(page)).toBeVisible();
+  expect(asked.filter((path) => path.startsWith("/api/") && !path.startsWith("/api/auth/"))).toEqual([]);
+
+  // Once is no reason to stop.
+  await page.unrouteAll();
+  await page.route(show, (route) => route.abort(), { times: 1 });
+  await password(page).fill(PASSWORD);
+  await button(page, "Unlock").click();
   await inside(page);
   await page.reload();
   await inside(page);

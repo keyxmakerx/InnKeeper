@@ -248,7 +248,7 @@
           ],
           "stamp": {
             "time": "First evening, after dark",
-            "place": "The common room"
+            "place": "The Lantern Inn, the common room"
           }
         },
         {
@@ -260,7 +260,7 @@
           ],
           "stamp": {
             "time": "First night, past midnight",
-            "place": "The common room"
+            "place": "The Lantern Inn, the common room"
           }
         }
       ],
@@ -338,7 +338,13 @@
             "enabled": true,
             "always": true,
             "words": {
-              "any": [],
+              "any": [
+                "common room",
+                "kitchen",
+                "guest room",
+                "guest rooms",
+                "cellar"
+              ],
               "also": [],
               "also_rule": "any",
               "exact_case": false,

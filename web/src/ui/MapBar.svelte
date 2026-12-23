@@ -74,7 +74,7 @@
 <div class="bar">
   {#if part === "say"}
     <form onsubmit={(event) => { event.preventDefault(); say(words); }}>
-      <input bind:this={field} bind:value={words} aria-label="Say what to change" placeholder="Say what to change" enterkeyhint="send" />
+      <input autocomplete="off" bind:this={field} bind:value={words} aria-label="Say what to change" placeholder="Say what to change" enterkeyhint="send" />
       <IconButton icon="send" label="Send" disabled={!words.trim()} onclick={() => say(words)} />
       <IconButton icon="close" label="Close" onclick={shut} />
     </form>

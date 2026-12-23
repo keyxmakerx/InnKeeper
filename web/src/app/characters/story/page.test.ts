@@ -93,6 +93,8 @@ test("someone new and new lore can be taken back", async () => {
   const people = page.cast.length;
   const person = page.addPerson("New person");
   const place = page.addLore("world", { built_in: "place" }, "New place");
+  // Their names are selected when they open, but only that once.
+  expect([person, place, person, page.cast[1]!.piece.id].map((one) => page.isUnnamed(one))).toEqual([true, true, false, false]);
   await page.flush();
   expect(await stored(data, person)).toMatchObject({ name: "New person" });
   expect((await data.get(place))?.parent).toBe(page.story!.books[0]);

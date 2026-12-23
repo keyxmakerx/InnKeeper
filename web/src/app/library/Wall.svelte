@@ -5,6 +5,7 @@
   import { accents } from "../../ui/theme";
   import { address } from "../shell/address";
   import type { Library } from "./library.svelte";
+  import { readable } from "./reading";
 
   type Props = {
     library: Library;
@@ -33,7 +34,7 @@
         id: entry.id,
         kind: kinds[entry.kind],
         title: entry.name,
-        line: entry.summary,
+        line: readable(entry.summary, entry.kind === "character" ? entry.name : ""),
         by: entry.creator.name,
         href: address.libraryItem(entry.id),
         accent: accentOf(entry.id),

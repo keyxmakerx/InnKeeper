@@ -3,7 +3,7 @@ import type { MessageStamp } from "../../protocol/MessageStamp";
 import type { SavedMessage } from "../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../protocol/SavedRoleplay";
 import type { Stamp } from "../../protocol/Stamp";
-import { isCovered, peopleIn, type Step } from "./groups";
+import { isCovered, isPersona, peopleIn, type Step } from "./groups";
 
 /** Whether it says where those are whom the user plays. A message can have gone
  * somewhere without them. */
@@ -62,6 +62,59 @@ export function stampFor(
   return stamp ? { stamp, by_hand: false } : null;
 }
 
+const inWords = (...parts: readonly string[]): string =>
+  parts.map((one) => one.trim()).filter(Boolean).join(", ");
+const isSame = (one: string, other: string) =>
+  one.trim().toLowerCase() === other.trim().toLowerCase();
+
+/**
+ * Where a message was said, if that is not the place that the top of the page names,
+ * and when, if that is another time too.
+ */
+export function saidElsewhere(there: Stamp | undefined, here: Stamp | undefined): string | undefined {
+  if (!there?.place.trim() || isSame(there.place, here?.place ?? "")) return undefined;
+  return inWords(isSame(there.time, here?.time ?? "") ? "" : there.time, there.place);
+}
+
+/** For each message where and when it was said. Empty for a story that never split, or
+ * that shows no time and place. */
+export function heldIn(saved: SavedRoleplay, branch: readonly SavedMessage[]): Map<string, Stamp> {
+  const mayHaveSplit = saved.may_split || saved.elsewhere.length > 0;
+  if (saved.stamps !== "shown" || !mayHaveSplit) return new Map();
+  // Without their words, because a long story takes a while to hand over.
+  return new Map(stampsHeld(saved, branch.map((one) => ({ ...one, text: "" }))));
+}
+
+/**
+ * The next message of the same people, if one of these said where and when they are and
+ * is about to say it no more. It says so from then on: the story stays where it has gone.
+ */
+export function stampedNext(
+  saved: SavedRoleplay,
+  branch: readonly SavedMessage[],
+  gone: readonly string[],
+): SavedMessage | undefined {
+  const at = branch.findIndex(({ id }) => gone.includes(id));
+  const last = branch[at];
+  if (!last?.stamp || last.hidden) return undefined;
+  const people = personasIn(saved, last);
+  const next = branch
+    .slice(at + 1)
+    .filter((one) => !one.hidden && !one.out_of_character)
+    .find((one) => {
+      const there = personasIn(saved, one);
+      return !people || !there || there.some((id) => people.includes(id));
+    });
+  return next && !next.stamp ? { ...next, stamp: { stamp: last.stamp.stamp, by_hand: false } } : undefined;
+}
+
+/** Undefined if nobody knows who was there. */
+function personasIn(saved: SavedRoleplay, { present, from }: SavedMessage): string[] | undefined {
+  if (present === "unknown") return undefined;
+  const speaker = typeof from === "object" && "persona" in from ? [from.persona] : [];
+  return [...speaker, ...present.known.filter((id) => isPersona(saved, id))];
+}
+
 /**
  * Where the story goes on in another place or at another time than it was read last,
  * by the step that says so. Empty for a story that never split. What is covered says
@@ -73,13 +126,12 @@ export function headings(
   steps: readonly Step[],
 ): Map<string, string> {
   const all = new Map<string, string>();
-  if (saved.stamps !== "shown") return all;
-  const held = new Map(stampsHeld(saved, branch));
+  const held = heldIn(saved, branch);
   let written = "";
   for (const { id, covered, lines } of steps) {
     const isTold = !covered && !lines[0].out_of_character;
     const stamp = isTold ? held.get(id) : undefined;
-    const line = stamp ? [stamp.time, stamp.place].map((one) => one.trim()).filter(Boolean).join(", ") : "";
+    const line = stamp ? inWords(stamp.time, stamp.place) : "";
     if (!line || line === written) continue;
     all.set(id, line);
     written = line;

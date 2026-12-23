@@ -12,6 +12,8 @@
   type Props = {
     /** Leave out for what the person wrote. */
     who?: Speaker;
+    /** Where it was said, if that is not the place at the top, and when. */
+    where?: string;
     text: string;
     /** Out of character. Says who else reads it. It is then a slip of paper and not the story. */
     aside?: string;
@@ -30,7 +32,7 @@
     tools?: Snippet;
   };
 
-  let { who, text, aside, writing, at, count, onat, onread, onmodel, oncopy, after, tools }: Props = $props();
+  let { who, where, text, aside, writing, at, count, onat, onread, onmodel, oncopy, after, tools }: Props = $props();
 
   // The panel takes the height its words need, and gets there smoothly.
   let words = $state(0);
@@ -59,6 +61,7 @@
   aria-label="{who?.name ?? 'You'}, {at} of {count}"
   aria-busy={writing}
 >
+  {#if where}<p class="where">{where}</p>{/if}
   <div class="top">
     <h2>{#if who?.narrator && !aside}<Icon name="quill" size={18} />{/if}{who?.name ?? "You"}</h2>
     {#if who?.model}<ModelTag model={who.model} who={who.name} onclick={onmodel} />{/if}
@@ -129,6 +132,10 @@
   h2 :global(svg) {
     margin-right: 7px;
     vertical-align: -2px;
+  }
+  .where {
+    color: var(--mut);
+    font-size: 15px;
   }
   /* A slip of paper, with an edge of its own. */
   .aside {

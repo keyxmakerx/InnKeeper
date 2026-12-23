@@ -333,6 +333,53 @@ test("what is remembered is read, shown with who knows it, and corrected", async
   expect(said.join("\n")).not.toMatch(/ring|stair/);
 });
 
+test("with more people than fit in a row, what is remembered still fits on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 801 });
+  await play(page);
+  const memory = page.getByRole("dialog", { name: "What is remembered" });
+  /** Says it and has it read. */
+  const remember = async (words: string, text: string) => {
+    service.answers = [say(`Marta nods at “${words}”`, YOURS)];
+    await write(page, words);
+    if (words.startsWith("One")) await allow(page);
+    await expect(newest(page)).toContainText(`nods at “${words}”`);
+    await quiet(page);
+    await button(page, "What is remembered").click();
+    service.finds = [[{ title: "", kind: "item", text, about: ["Marta Quill"], known_by: ["everyone"], messages: [1, 2] }]];
+    await button(page, "Remember now").click();
+    await expect(memory.getByText(text).first()).toBeVisible();
+  };
+  // Only what comes after the first look is new.
+  await remember("One spoon is missing.", "Marta counts nine spoons.");
+  await page.keyboard.press("Escape");
+  await remember("The ring is under the stair.", "A silver ring lies under the third stair of the old house by the river.");
+  await page.keyboard.press("Escape");
+  // Four more in the cast, which makes seven people.
+  await page.evaluate(async () => {
+    const { data } = window as unknown as { data: Data };
+    const [story] = await data.list<{ cast: { piece: string }[] }>("chat");
+    const [one] = await data.list<{ id: string; name: string }>("character");
+    if (story?.state !== "open" || one?.state !== "open") throw new Error("not open");
+    const more = ["Hollis", "Juniper", "Wilhelmina", "Bartholomew"].map((name) => ({ ...one.content, id: crypto.randomUUID(), name }));
+    const cast = [...story.content.cast, ...more.map(({ id }) => ({ ...story.content.cast[0]!, piece: id }))];
+    await data.saveAll([
+      ...more.map((content) => ({ id: content.id, collection: "character" as const, content })),
+      { id: story.id, collection: "chat" as const, content: { ...story.content, cast } },
+    ]);
+  });
+  await page.reload();
+  await button(page, "What is remembered").click();
+  const doors = memory.getByRole("group", { name: "Who remembers" });
+  await expect(doors.getByRole("button")).toHaveCount(8);
+  await expect(memory.getByRole("button", { name: /^Undo: A silver ring/ })).toBeInViewport({ ratio: 1 });
+  await expect(memory.getByRole("button", { name: "All fine" })).toBeInViewport({ ratio: 1 });
+  await expectAccessible(page);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/remembered-seven.png` });
+  // The row itself goes on to the last of them.
+  await doors.getByRole("button", { name: "Bartholomew" }).click();
+  await expect(doors.getByRole("button", { name: "Bartholomew" })).toBeInViewport({ ratio: 1 });
+});
+
 test("locking takes the story off the screen and hangs up", async ({ page, context }) => {
   await play(page);
   service.answers = [begin("“Listen,”")];

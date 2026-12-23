@@ -150,7 +150,7 @@
   function show({ id, out_of_character }: SavedMessage) {
     active = id;
     // At the newest it stays there while the story goes on.
-    where = beats.at(-1)?.lines.some((line) => line.id === id) ? undefined : id;
+    where = beats[newest]?.lines.some((line) => line.id === id) ? undefined : id;
     reading ||= out_of_character !== null;
     const its = steps(lines).find((one) => one.lines.some((line) => line.id === id));
     spot = reading ? { key: its?.id ?? id } : undefined;
@@ -164,12 +164,23 @@
   const headed = $derived(
     reading && saved ? headings(saved, story.branch, steps(lines)) : new Map<string, string>(),
   );
+  /** Whether a question out of character waits. The host's AI is asked only by the host. */
+  const isAsked = $derived.by(() => {
+    const last = lines.findLast((line) => !isElsewhere(line));
+    return !isOver && !!last?.out_of_character && isPerson(last.from);
+  });
   const told = $derived(lines.findLastIndex((line) => !line.out_of_character));
   const beats = $derived(steps(lines.filter((line, index) => !line.out_of_character || index > told)));
+  /** The newest that whom they play was there for. What happens elsewhere stays one step
+   * on, so that nobody is taken away from what they are answering. */
+  const newest = $derived(Math.max(beats.findLastIndex(({ covered }) => !covered), 0));
   const at = $derived.by(() => {
     const found = where ? beats.findIndex(({ lines }) => lines.some(({ id }) => id === where)) : -1;
-    return found < 0 ? beats.length - 1 : found;
+    return found < 0 ? newest : found;
   });
+  function turnTo(index: number) {
+    where = index === newest ? undefined : beats[index]?.id;
+  }
   const step = $derived(beats[at]);
   const beat = $derived(step && !step.covered ? step.lines[0] : undefined);
   const lit = $derived.by(() => {
@@ -284,21 +295,22 @@
   {/each}
 {/snippet}
 {#snippet passed()}
+  {#if isAsked}<StoryNote text="Waiting for {company.host} to ask for a reply." />{/if}
   {#each trip.news as { who, what } (who)}
     <StoryNote text="{story.nameOf({ character: who })} {what === 'left' ? 'leaves' : 'is here'}." />
   {/each}
   {#if trip.taken}
-    {const { message, place } = $derived(trip.taken)}
+    {const { message, place, before } = $derived(trip.taken)}
     <StoryNote
       text="You went along to {placeInWords(place)}."
-      action={mayWrite ? { label: "Stay here", onclick: () => stayHere(message) } : undefined}
+      action={mayWrite ? { label: `Stay at ${placeInWords(before)}`, onclick: () => stayHere(message) } : undefined}
     />
   {/if}
 {/snippet}
 {#snippet after()}
   <AloudNote {aloud} />
   {#if step}{@render notes(step.lines.at(-1)!.id)}{/if}
-  {#if at === beats.length - 1}{@render passed()}{/if}
+  {#if at >= newest}{@render passed()}{/if}
   {#if story.unsaved}<Notice look="problem">{story.unsaved}</Notice>{/if}
 {/snippet}
 
@@ -323,6 +335,7 @@
         bind:aside
         bind:reader
         {readers}
+        asker={company.host}
         onanyone={() => {}}
         onsend={() => void send()}
         ontalk={table.goesOn ? undefined : () => void wish("talk", "They talk among themselves until somebody writes")}
@@ -456,9 +469,9 @@
           <div class="below">
             <div class="steps">
               <Button small icon="list" onclick={() => (reading = true)}>Read back</Button>
-              <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => (where = beats[at - 1]!.id)} />
+              <IconButton icon="back" label="Earlier" disabled={at === 0} onclick={() => turnTo(at - 1)} />
               <span>{at + 1} of {beats.length}</span>
-              <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => (where = beats[at + 2] && beats[at + 1]!.id)} />
+              <IconButton icon="next" label="Later" disabled={at === beats.length - 1} onclick={() => turnTo(at + 1)} />
             </div>
             {@render after()}
           </div>
@@ -470,10 +483,10 @@
           aside={beat.out_of_character ? reads(beat) : undefined}
           at={at + 1}
           count={beats.length}
-          onat={(to) => (where = to === beats.length ? undefined : beats[to - 1]!.id)}
+          onat={(to) => turnTo(to - 1)}
           onread={() => (reading = true)}
           oncopy={copy}
-          after={at === beats.length - 1 || troublesAfter(beat.id).length ? after : undefined}
+          after={at >= newest || troublesAfter(beat.id).length ? after : undefined}
           tools={spoken}
         />
       {:else}
@@ -506,7 +519,7 @@
 
 {#snippet spoken()}
   {#if beat}<ReadAloud {aloud} line={lineOf(beat)} />{/if}
-  {#if at === beats.length - 1 && mayWrite}{@render nudge()}{/if}
+  {#if at === newest && mayWrite}{@render nudge()}{/if}
 {/snippet}
 {#snippet nudge()}
   <IconButton icon="idea" label="Nudge the next reply" aria-haspopup="dialog" onclick={() => (nudging = true)} />

@@ -23,7 +23,10 @@
 //! stays so until the user opens it, also when it ends, because its name can be
 //! the secret. Hidden and out of character messages count for nothing. A request holds only
 //! messages at which the same people were present, and of the pages only what
-//! all of them know, so the answer cannot pass on anything else.
+//! all of them know, so the answer cannot pass on anything else. A piece of clothing or
+//! a carried thing that some of them do not know of can still change once the messages
+//! name it. The request then has only their word for it, and nobody learns more than
+//! what became of it.
 
 mod answer;
 mod form;

@@ -321,7 +321,7 @@
           ],
           "stamp": {
             "time": "Day 22, 06:40",
-            "place": "The radio room"
+            "place": "The station, the radio room"
           }
         },
         {
@@ -333,7 +333,7 @@
           ],
           "stamp": {
             "time": "Day 22, 06:21",
-            "place": "The mess"
+            "place": "The station, the mess"
           }
         }
       ],
@@ -405,7 +405,16 @@
             "enabled": true,
             "always": true,
             "words": {
-              "any": [],
+              "any": [
+                "radio room",
+                "mess",
+                "med bay",
+                "workshop",
+                "cabin",
+                "cabins",
+                "hub",
+                "corridor"
+              ],
               "also": [],
               "also_rule": "any",
               "exact_case": false,

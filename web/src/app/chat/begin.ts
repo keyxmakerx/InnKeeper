@@ -36,6 +36,7 @@ export function beginFrom(
   opening: SceneOpening | undefined,
   cast: ReadonlyMap<string, Piece>,
   director: ModelRef | null = null,
+  seed = newSeed(),
 ): { roleplay: SavedRoleplay; first: SavedMessage | undefined } {
   const members = scene.cast.map(({ piece }) => piece);
   const named = opening?.stage.filter((id) => members.includes(id)) ?? [];
@@ -64,7 +65,7 @@ export function beginFrom(
     playing: persona.id,
     narrator: scene.narrator,
     turns: scene.turns,
-    seed: newSeed(),
+    seed,
     map: { on: true, seed: newSeed(), everyone: false, homes: [] },
     drafted_from_private: scene.drafted_from_private,
   };
@@ -78,26 +79,44 @@ export function beginFrom(
   return { roleplay: { ...roleplay, newest: first.id }, first };
 }
 
+/** For `openingText`, while nobody has been picked to play. */
+const YOUR_NAME = "[your name]";
+
+/**
+ * What an opening says once the names are in it, and who says it. Whoever picks one
+ * reads the same words that the story then begins with.
+ */
+export function openingText(
+  { seed }: { seed: number },
+  opening: SceneOpening,
+  persona: Piece | undefined,
+  cast: readonly Piece[],
+): { speaker: Piece | undefined; name: string; text: string } {
+  // Whoever has left the cast says nothing, and the narrator does instead.
+  const speaker = cast.find(({ id }) => id === opening.speaker);
+  const name = speaker ? speaker.voice?.called || speaker.name : "";
+  const played = persona?.name || YOUR_NAME;
+  const others = cast.filter((one) => one !== speaker).map((one) => one.name);
+  const text = fillPlaceholders(opening.text, name, played, seed);
+  return { speaker, name, text: speaker ? tidyReply(text, name, [played, ...others]) : text };
+}
+
 /** The first message of a roleplay, as one of its openings has it. */
 export function openingMessage(
-  { seed }: SavedRoleplay,
+  roleplay: SavedRoleplay,
   opening: SceneOpening,
   persona: Piece,
   cast: readonly Piece[],
   present: Present,
 ): SavedMessage {
-  // Whoever has left the cast says nothing, and the narrator does instead.
-  const speaker = cast.find(({ id }) => id === opening.speaker);
-  const name = speaker ? speaker.voice?.called || speaker.name : "";
-  const others = cast.filter((one) => one !== speaker).map((one) => one.name);
-  const filled = fillPlaceholders(opening.text, name, persona.name, seed);
+  const { speaker, name, text } = openingText(roleplay, opening, persona, cast);
   const said: Partial<SavedMessage> = {
     id: crypto.randomUUID(),
     after: null,
     written: Date.now(),
     from: speaker ? { character: speaker.id } : "narrator",
     name,
-    text: speaker ? tidyReply(filled, name, [persona.name, ...others]) : filled,
+    text,
     hidden: false,
     present,
     stamp: opening.stamp && { stamp: opening.stamp, by_hand: false },

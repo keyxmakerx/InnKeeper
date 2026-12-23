@@ -3,9 +3,10 @@
   import type { Option } from "../../ui/Choice.svelte";
   import Button from "../../ui/Button.svelte";
   import Panel from "../../ui/Panel.svelte";
+  import { accepts } from "./index";
   import JobLine from "./JobLine.svelte";
-  import { JOBS } from "./jobs";
-  import { type Choice, type Models, sameModel } from "./mine.svelte";
+  import { JOBS, NO_TOOLS } from "./jobs";
+  import { type Choice, labelOf, type Models, sameModel } from "./mine.svelte";
 
   type Props = {
     models: Models;
@@ -46,10 +47,43 @@
       ...(valueOf(job, all) === GONE
         ? [{ value: GONE, label: models.isWhole ? "Not there any more" : "…", disabled: true }]
         : []),
-      ...(start ? [{ value: BEGIN, label: `As set here: ${start.name}, ${start.service}` }] : []),
+      ...(start ? [{ value: BEGIN, label: `As set here: ${labelOf(start)}` }] : []),
       ...(optional ? [{ value: NONE, label: without }] : []),
-      ...all.map(({ name, service }, at) => ({ value: String(at), label: `${name}, ${service}` })),
+      ...all.map((one, at) => ({ value: String(at), label: labelOf(one) })),
     ];
+  }
+
+  /** Whoever answers as the assistant cannot use tools. */
+  let cannotAct = $state(false);
+  $effect(() => {
+    const ref = models.wantedFor("keeper") ?? models.default;
+    const keeper = ref ? models.find(ref) : undefined;
+    cannotAct = false;
+    if (!keeper) return;
+    let isOver = false;
+    accepts(keeper.target).then(
+      ({ tools }) => {
+        if (!isOver) cannotAct = !tools;
+      },
+      // A service that cannot be read says so elsewhere.
+      () => {},
+    );
+    return () => void (isOver = true);
+  });
+
+  function noteOf(job: AiJob, value: string, all: readonly Choice[]): string | undefined {
+    if (value === GONE && models.isWhole) {
+      return "The one you picked is not there. Nothing goes to another by itself.";
+    }
+    if (hasNone) return "None yet";
+    const notes = [];
+    if (value === BEGIN) notes.push("Set by whoever runs this InnKeeper. You can change it.");
+    // It is shown as if it had been picked.
+    else if ((job === "story" || job === "pictures") && !picked(job) && all.length > 1) {
+      notes.push("The first in this list, until you pick one.");
+    }
+    if (job === "keeper" && cannotAct) notes.push(NO_TOOLS);
+    return notes.join(" ") || undefined;
   }
 
   function pick(job: AiJob, value: string, all: readonly Choice[]) {
@@ -73,13 +107,7 @@
       <JobLine
         {title}
         {about}
-        note={isGone
-          ? "The one you picked is not there. Nothing goes to another by itself."
-          : value === BEGIN
-            ? "Set by whoever runs this InnKeeper. You can change it."
-            : hasNone
-              ? "None yet"
-              : undefined}
+        note={noteOf(job, value, all)}
         warn={isGone}
         options={hasNone ? [] : optionsOf(job, without, all)}
         {value}

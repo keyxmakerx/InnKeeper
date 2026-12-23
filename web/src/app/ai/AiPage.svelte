@@ -7,7 +7,7 @@
   import Usage from "../../ui/Usage.svelte";
   import HowItWrites from "./HowItWrites.svelte";
   import Jobs from "./Jobs.svelte";
-  import type { Models, MyService } from "./mine.svelte";
+  import { type Models, type MyService, permits } from "./mine.svelte";
   import { limitsUsed } from "./index";
   import { clockAt, limitsHere, PARTS, partsOf, unitOf } from "./meter";
   import type { ModelInfo } from "./own";
@@ -174,7 +174,7 @@
             {#if shown === model.id}
               <div class="more">
                 <p class="quiet">
-                  {model.service_name}{DOES[model.purpose]}{model.local ? ", run by whoever runs this server" : ""}
+                  {model.service_name}{DOES[model.purpose]}{model.local ? ", run by whoever runs this server" : ""}{permits({ target: { global: model } })}
                 </p>
                 {#if model.purpose === "chat"}
                   <Button

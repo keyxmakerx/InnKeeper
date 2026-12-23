@@ -241,7 +241,7 @@
           ],
           "stamp": {
             "time": "Day 1, nine in the morning",
-            "place": "The shop, 14 Marrow Street"
+            "place": "Pell's Books, 14 Marrow Street"
           }
         },
         {
@@ -253,7 +253,7 @@
           ],
           "stamp": {
             "time": "Day 3, late afternoon",
-            "place": "The back of the shop"
+            "place": "Pell's Books, the back room"
           }
         }
       ],
@@ -325,7 +325,11 @@
             "enabled": true,
             "always": true,
             "words": {
-              "any": [],
+              "any": [
+                "shop",
+                "bookshop",
+                "back room"
+              ],
               "also": [],
               "also_rule": "any",
               "exact_case": false,

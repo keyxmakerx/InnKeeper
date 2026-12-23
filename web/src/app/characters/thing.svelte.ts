@@ -84,6 +84,11 @@ export class ThingPage extends Editing {
     await this.inTurn(remove).catch(() => undefined);
   }
 
+  override isUnnamed(id: string): boolean {
+    // Whoever is made in the collection has a page of their own.
+    return super.isUnnamed(id) || (id === this.id && this.isUntouched());
+  }
+
   private isUntouched(): boolean {
     const { collection } = this;
     if (this.state !== "open" || collection === "lore" || this.conflicts.length) return false;
@@ -102,6 +107,7 @@ export class ThingPage extends Editing {
 
   addLore(at: string, kind: KindRef, name: string): string {
     const content = { ...newPiece(kind, this.kinds), name };
+    this.unnamed.add(content.id);
     this.change(at, [[content.id, { collection: "lore", parent: this.book!.id, content }]]);
     return content.id;
   }

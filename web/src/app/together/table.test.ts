@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { Story } from "../chat/story.svelte";
-import type { Data } from "../data";
+import { ApiError, type Data } from "../data";
 import { initSync } from "../../wasm/inn_wasm";
 import { HostTable, PlayerTable, type Wish } from "./table.svelte";
 import { type Guest, type Inn, openInn } from "./testing";
@@ -121,6 +121,20 @@ test("a player waits while the host is away, and the host's browser makes a new 
   await vi.waitFor(() => expect(table.alone).toBe(true));
   host.stopFollowing();
   await vi.waitFor(() => expect(third.waiting).toBe("host away"));
+});
+
+test("everybody reads who has left while the lock is changed", async () => {
+  const { inn, tom, host } = await sit();
+  const third = tableOf(await inn.join("Una"));
+  await vi.waitFor(() => expect(host.people).toHaveLength(2));
+  await vi.waitFor(() => expect(third.people).toHaveLength(2));
+  const mend = vi.spyOn(inn.desk, "mend").mockRejectedValue(new ApiError("offline"));
+  await tom.server.leave({ story: inn.story, erase: false });
+  for (const table of [host, third]) {
+    await vi.waitFor(() => expect(table.waiting).toBe("new key"));
+    expect(table.left).toEqual(["Tom"]);
+  }
+  mend.mockRestore();
 });
 
 test("the host goes on alone without a connection, and a held back list stops everybody", async () => {

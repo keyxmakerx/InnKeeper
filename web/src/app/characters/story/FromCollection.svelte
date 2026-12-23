@@ -9,7 +9,9 @@
   import Portrait from "../../../ui/Portrait.svelte";
   import SearchField from "../../../ui/SearchField.svelte";
   import type { Data } from "../../data";
+  import { originsOf } from "../origin";
   import { Pictures } from "../pictures.svelte";
+  import { readable } from "../records";
 
   type Props = {
     data: Data;
@@ -29,6 +31,7 @@
 
   let open = $state(true);
   let all = $state.raw<Line[]>();
+  let origins = $state.raw<ReadonlyMap<string, string>>(new Map());
   let query = $state("");
   let picked = $state<string[]>([]);
   let busy = $state(false);
@@ -50,6 +53,8 @@
     all = items
       .flatMap((item) => (item.state === "open" && !have.includes(item.id) ? lineOf(item.id, item.content) : []))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    // Also those that are here already count, so that each is called as in the collection.
+    if (what === "character") origins = await originsOf(data, readable(items, openPiece)).catch(() => origins);
   }
   load().catch(() => (problem = "Your collection could not be opened."));
 
@@ -101,6 +106,7 @@
             {:else}<Icon name="book" />{/if}
             <span class="words">
               <span class="name">{name || "No name"}</span>
+              {#if origins.has(id)}<span class="line">{origins.get(id)}</span>{/if}
               {#if line}<span class="line">{line}</span>{/if}
             </span>
           </label>

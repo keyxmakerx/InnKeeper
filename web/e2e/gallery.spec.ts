@@ -117,6 +117,18 @@ test("a password can be shown, and its error is read with it", async ({ page }) 
   await expect(field).toHaveValue("too short");
 });
 
+test("a key is hidden without looking like a password to a password manager", async ({ page }) => {
+  await open(page);
+  const field = page.getByLabel("Key", { exact: true });
+  await expect(field).toHaveAttribute("type", "text");
+  await expect(field).toHaveAttribute("autocomplete", "off");
+  await expect(field).toHaveAttribute("data-bwignore", "true");
+  await expect(field).toHaveCSS("-webkit-text-security", "disc");
+  await page.getByRole("button", { name: "Show key" }).click();
+  await expect(field).toHaveCSS("-webkit-text-security", "none");
+  await expect(field).toHaveValue("sk-otter-1");
+});
+
 test("a dialog holds focus, closes on Escape and gives focus back", async ({ page }) => {
   await open(page);
   const opener = page.getByRole("button", { name: "Rename", exact: true });
@@ -134,8 +146,25 @@ test("a dialog holds focus, closes on Escape and gives focus back", async ({ pag
   // It opens again, so the caller was told that it closed.
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
+  // Just after it opened, a press beside it counts as the second of a double click.
+  await page.waitForTimeout(500);
   await page.mouse.click(5, 5);
   await expect(dialog).toBeHidden();
+});
+
+test("a double click opens a dialog and leaves it open", async ({ page }) => {
+  await open(page);
+  const opener = page.getByRole("button", { name: "Rename", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Rename character" });
+  // The second press has to land beside the dialog, which is lower on a phone.
+  await page.setViewportSize(sizes.phone);
+  await opener.evaluate((button) => button.scrollIntoView({ block: "start" }));
+  const { x, y } = (await opener.boundingBox())!;
+  await page.mouse.dblclick(x + 10, y + 10);
+  await expect(dialog).toBeVisible();
+  expect((await dialog.boundingBox())!.y).toBeGreaterThan(y + 10);
+  await page.waitForTimeout(500);
+  await expect(dialog).toBeVisible();
 });
 
 test("a dialog that needs an answer cannot be brushed aside", async ({ page }) => {

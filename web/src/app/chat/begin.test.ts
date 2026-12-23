@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { beforeAll, expect, test, vi } from "vitest";
 import { openRoleplay } from "../../engine/saved";
 import { initSync } from "../../wasm/inn_wasm";
-import { beginFrom, beginOwn, copyPicture, draftsOf, openingMessage } from "./begin";
+import { beginFrom, beginOwn, copyPicture, draftsOf, openingMessage, openingText } from "./begin";
 import { playInn } from "./testing";
 
 beforeAll(() => {
@@ -28,6 +28,23 @@ test("a story keeps the scene's summary and openings, and skips who has left", a
   const without = beginFrom({ ...scene, openings, cast }, persona, opening, pieces);
   expect(without.first).toMatchObject({ from: "narrator", name: "" });
   expect(without.first?.present).toMatchObject({ known: expect.not.arrayContaining([marta]) });
+});
+
+test("whoever picks an opening reads what the story then says", async () => {
+  const { scene, persona, pieces, who } = await playInn();
+  const cast = [...pieces.values()];
+  const opening = {
+    ...scene.openings[0]!,
+    text: "{{char}} nods at {{user}}. The door is {{random:red,blue,green,black}}.",
+    speaker: who.Marta.character,
+  };
+  for (const seed of [1, 2, 3, 4]) {
+    const read = openingText({ seed }, opening, persona, cast).text;
+    expect(read).toMatch(/^Marta Quill nods at Sam\. The door is (red|blue|green|black)\.$/);
+    expect(beginFrom(scene, persona, opening, pieces, null, seed).first?.text).toBe(read);
+  }
+  // Nobody has been picked yet.
+  expect(openingText({ seed: 1 }, opening, undefined, cast).text).toContain("nods at [your name].");
 });
 
 test("the usual scene director comes along, and may not read anything yet", async () => {

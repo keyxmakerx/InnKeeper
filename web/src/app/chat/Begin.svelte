@@ -12,8 +12,10 @@
   import { Models } from "../ai/mine.svelte";
   import type { Data } from "../data";
   import { address } from "../shell/address";
-  import { beginFrom, draftsOf, copyPicture } from "./begin";
+  import { shortened } from "../characters/personas";
+  import { beginFrom, draftsOf, copyPicture, openingText } from "./begin";
   import { Pictures } from "./pictures.svelte";
+  import { newSeed } from "./scene";
 
   let { data, scene: id }: { data: Data; scene: string } = $props();
 
@@ -22,6 +24,9 @@
   let personas = $state.raw<Piece[]>([]);
   let persona = $state<string>();
   let opening = $state("");
+  /** Known already, because what an opening says can depend on it. */
+  const seed = newSeed();
+  const played = $derived(personas.find((one) => one.id === persona));
   let busy = $state(false);
   let failed = $state(false);
   let closed = $state(false);
@@ -81,14 +86,14 @@
   async function begin() {
     // Whoever leaves meanwhile takes these from the page.
     const from = scene;
-    const played = personas.find((one) => one.id === persona);
-    if (!from || !played) return;
+    const you = played;
+    if (!from || !you) return;
     const pieces = new Map(cast.map((one) => [one.id, one]));
     const chosen = from.openings.find((one) => one.id === opening);
     busy = true;
     failed = false;
     try {
-      const made = beginFrom(from, played, chosen, pieces, await models.directorForNew());
+      const made = beginFrom(from, you, chosen, pieces, await models.directorForNew(), seed);
       await data.saveAll(draftsOf(made));
       // The story begins with the scene's picture. It is worth a short wait, not a long one.
       if (from.picture) {
@@ -110,11 +115,6 @@
   /** As many faces as the page shows before the story has begun. */
   const MOST = 12;
   const LINE = 160;
-  function start(text: string): string {
-    const line = text.trim().replace(/\s+/g, " ");
-    const letters = [...line];
-    return letters.length > LINE ? `${letters.slice(0, LINE).join("").trimEnd()}…` : line;
-  }
 </script>
 
 {#await loading}
@@ -149,10 +149,10 @@
         <Panel title="How it begins" icon="door">
           <OptionCards
             label="How it begins"
-            options={scene.openings.map(({ id, title, text }, index) => ({
-              value: id,
-              label: title || `Opening ${index + 1}`,
-              about: start(text),
+            options={scene.openings.map((one, index) => ({
+              value: one.id,
+              label: one.title || `Opening ${index + 1}`,
+              about: shortened(openingText({ seed }, one, played, cast).text, LINE),
             }))}
             bind:value={opening}
           />

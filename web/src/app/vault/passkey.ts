@@ -34,7 +34,7 @@ export async function readPasskey(credential: PublicKeyCredential): Promise<Pass
   // answers with a different secret.
   if (!personWasChecked(credential.response)) return { json };
 
-  const first = credential.getClientExtensionResults().prf?.results?.first;
+  const first = credential.getClientExtensionResults?.()?.prf?.results?.first;
   const secret = first === undefined ? undefined : copyOf(first);
   if (secret?.length !== 32) return { json };
   const opener = await unlocker("passkey", secret);
