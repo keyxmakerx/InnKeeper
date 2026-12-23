@@ -36,5 +36,6 @@
   button {
     margin-left: 10px;
     text-decoration: underline;
+    text-underline-offset: 3px;
   }
 </style>

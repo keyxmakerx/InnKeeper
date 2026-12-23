@@ -165,6 +165,8 @@ const MAX_RECORD = 133 + (1 << 20);
 const MAX_PICTURE = 133 + (16 << 20);
 const RESEND_AT_ONCE = 200;
 
+const storeName = (user: string) => `innkeeper-records-${user}`;
+
 /**
  * The user's records, readable. Screens read and write here and never call the
  * record store themselves.
@@ -175,8 +177,6 @@ const RESEND_AT_ONCE = 200;
  * Closes by itself when the vault locks or another tab signs out. `problem` is
  * then `closed`, and subscribers are told.
  */
-const storeName = (user: string) => `innkeeper-records-${user}`;
-
 export class Data {
   /** Why the last sync failed, if it did. */
   problem: Problem | null = null;

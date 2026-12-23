@@ -42,7 +42,10 @@
   </Notice>
 {:else if problem === "terms_needed"}
   <Notice look="warning" title="The terms have changed">
-    <p>Reload this page to read them. Until you agree, your changes stay on this device.</p>
+    <p>
+      Reload this page to read them. Until you agree, your changes stay on this device. Copy a
+      message that you have not sent yet, it is gone after reloading.
+    </p>
     <Button small icon="retry" onclick={() => location.reload()}>Reload</Button>
   </Notice>
 {:else if problem && problem !== "closed" && problem !== "unauthorized"}
