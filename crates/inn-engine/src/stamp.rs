@@ -6,6 +6,8 @@ use inn_protocol::{STORY_LIMITS, Stamp};
 /// The most characters in each of the two texts.
 const MOST: usize = STORY_LIMITS.stamp as usize;
 const MARK: &str = "[now:";
+/// Some models set the line in bold or as code.
+const DRESSING: [char; 3] = ['*', '_', '`'];
 /// The two texts, with room for untidy spacing. A line that goes on for longer
 /// without closing is story that only looks like a stamp.
 const LONGEST: usize = 2 * MOST + 20;
@@ -32,7 +34,7 @@ pub(crate) fn line(stamp: &Stamp) -> String {
 /// broken, or only repeats the form.
 fn parse(text: &str) -> Option<Stamp> {
     let (time, place) = text.split_once('|')?;
-    let (time, place) = (time.trim(), place.trim());
+    let (time, place) = (without(time, "time:"), without(place, "place:"));
     if time.eq_ignore_ascii_case("time") && place.eq_ignore_ascii_case("place") {
         return None;
     }
@@ -41,6 +43,15 @@ fn parse(text: &str) -> Option<Stamp> {
         place: place.to_owned().into(),
     };
     is_valid(&stamp).then_some(stamp)
+}
+
+/// Without a label of the model's own.
+fn without<'a>(text: &'a str, label: &str) -> &'a str {
+    let text = text.trim();
+    match text.get(..label.len()) {
+        Some(begin) if begin.eq_ignore_ascii_case(label) => text[label.len()..].trim(),
+        _ => text,
+    }
 }
 
 /// Separates the stamp from a story reply while it streams.
@@ -52,6 +63,8 @@ pub struct StampReader {
     held: String,
     stage: Stage,
     stamp: Option<Stamp>,
+    /// Whether the line may lack its mark, as in `[Evening | Kitchen]`.
+    loose: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -81,7 +94,14 @@ impl StampReader {
             held: String::new(),
             stage: Stage::Line,
             stamp: None,
+            loose: false,
         }
+    }
+
+    /// For a model that was asked for the line: small ones often leave out its mark.
+    pub fn loosely(mut self, loose: bool) -> Self {
+        self.loose = loose;
+        self
     }
 
     /// Takes the next piece of the reply and returns the story text to show.
@@ -112,6 +132,14 @@ impl StampReader {
     /// The story text still held back, and the stamp. None if the line was
     /// missing or broken: the last stamp stays.
     pub fn finish(mut self) -> (String, Option<Stamp>) {
+        if self.stage == Stage::Line && self.loose && self.held.contains(']') {
+            // Nothing comes behind it any more.
+            self.held.push('\n');
+            match self.look() {
+                Found::Line { stamp, .. } => return (String::new(), stamp),
+                _ => self.held.pop(),
+            };
+        }
         // A line that was cut off part way is not story.
         let cut_line = self.stage == Stage::Line && matches!(self.look(), Found::Unsure(true));
         if cut_line {
@@ -130,8 +158,7 @@ impl StampReader {
                 return Found::Unsure(false);
             }
         }
-        // Some models set the line in bold or as code.
-        let bare = rest.trim_start_matches(['*', '_', '`']);
+        let bare = rest.trim_start_matches(DRESSING);
         let dressing = &rest[..rest.len() - bare.len()];
         let marked = bare
             .chars()
@@ -142,6 +169,8 @@ impl StampReader {
             // Matched characters are ASCII, so this counts bytes too.
             return if marked == bare.len() {
                 Found::Unsure(!rest.is_empty())
+            } else if self.loose {
+                self.look_without_mark(bare, dressing)
             } else {
                 Found::Story
             };
@@ -169,7 +198,7 @@ impl StampReader {
             };
         }
         let after = &body[end + 1..];
-        let closing: String = dressing.chars().rev().collect();
+        let closing = closing(dressing);
         let after = match after.strip_prefix(&closing) {
             Some(after) => after,
             // The dressing may still be on its way.
@@ -180,6 +209,100 @@ impl StampReader {
             stamp,
             ends: self.held.len() - after.len(),
         }
+    }
+
+    /// Two short texts with a bar between them, alone in their brackets and on their
+    /// line. Anything else in brackets is story.
+    fn look_without_mark(&self, bare: &str, dressing: &str) -> Found {
+        let Some(body) = bare.strip_prefix('[') else {
+            return Found::Story;
+        };
+        let end = body.find([']', '\n']);
+        let text = &body[..end.unwrap_or(body.len())];
+        let bars = text.matches('|').count();
+        if text.chars().count() > LONGEST || bars > 1 {
+            return Found::Story;
+        }
+        let Some(end) = end else {
+            return Found::Unsure(bars == 1);
+        };
+        if bars == 0 || body[end..].starts_with('\n') {
+            return Found::Story;
+        }
+        let Some(stamp) = parse(text) else {
+            return Found::Story;
+        };
+        let after = &body[end + 1..];
+        let line = after.split('\n').next().unwrap_or_default();
+        if !closing(dressing).starts_with(line.trim()) {
+            return Found::Story;
+        }
+        if !after.contains('\n') {
+            return Found::Unsure(true);
+        }
+        Found::Line {
+            stamp: Some(stamp),
+            ends: self.held.len() - after.len() + line.len(),
+        }
+    }
+}
+
+/// What ends the dressing that begins so.
+fn closing(dressing: &str) -> String {
+    dressing.chars().rev().collect()
+}
+
+/// Takes out a stamp that a model wrote at the end of its reply, and never one with
+/// more of the story behind it.
+#[derive(Default)]
+pub(crate) struct LastLine {
+    held: String,
+}
+
+impl LastLine {
+    pub(crate) fn push(&mut self, piece: &str) -> String {
+        self.held.push_str(piece);
+        let starts = self.starts().unwrap_or(self.held.len());
+        let blank = |c: char| c.is_whitespace() || DRESSING.contains(&c);
+        let keep_from = self.held[..starts].trim_end_matches(blank).len();
+        self.held.drain(..keep_from).collect()
+    }
+
+    /// The story text still held back, and the stamp.
+    pub(crate) fn finish(self) -> (String, Option<Stamp>) {
+        let Some(starts) = self.starts() else {
+            return (self.held, None);
+        };
+        let (story, line) = self.held.split_at(starts);
+        let body = line.get(MARK.len()..).unwrap_or_default();
+        let (text, after) = body.split_once(']').unwrap_or((body, ""));
+        let stamp = body.contains(']').then(|| parse(text)).flatten();
+        let story = story.trim_end();
+        let story = story.strip_suffix(&closing(after.trim())).unwrap_or(story);
+        (story.trim_end().to_owned(), stamp)
+    }
+
+    /// Where the line begins, or what could still become it.
+    fn starts(&self) -> Option<usize> {
+        let mut brackets = self.held.match_indices('[').map(|(at, _)| at);
+        brackets.find(|at| {
+            let rest = &self.held[*at..];
+            let Some(mark) = rest.get(..MARK.len()) else {
+                return MARK.starts_with(&rest.to_lowercase());
+            };
+            let body = &rest[mark.len()..];
+            if !mark.eq_ignore_ascii_case(MARK) {
+                return false;
+            }
+            let end = body.find([']', '\n']);
+            let text = &body[..end.unwrap_or(body.len())];
+            let after = &body[end.unwrap_or(body.len())..];
+            let after = after.strip_prefix(']').unwrap_or(after);
+            let is_last = |c: char| c.is_whitespace() || DRESSING.contains(&c);
+            text.chars().count() <= LONGEST
+                && after.chars().all(is_last)
+                && !body[end.unwrap_or(0)..].starts_with('\n')
+        })
     }
 }
 
@@ -288,5 +411,84 @@ mod tests {
         }
         // On the same line as the stamp.
         assert_eq!(read(&[LINE, " She nods."]).0, "She nods.");
+    }
+
+    #[test]
+    fn a_line_without_its_mark_is_taken_too() {
+        let kitchen = "[Evening | The kitchen above the smithy]";
+        for (line, time) in [
+            (kitchen.to_owned(), "Evening"),
+            (format!("**{kitchen}**"), "Evening"),
+            (format!("Ilse: {kitchen}"), "Evening"),
+            ("[Time: 08:15 | Place: Ferry landing]".to_owned(), "08:15"),
+        ] {
+            let reply = format!("{line}\n\n\"Quiet [so far].\"");
+            for at in 0..=reply.len() {
+                let mut reader = StampReader::new("Ilse").loosely(true);
+                let mut story = reader.push(&reply[..at]);
+                story.push_str(&reader.push(&reply[at..]));
+                let (rest, stamp) = reader.finish();
+                assert_eq!(story + &rest, "\"Quiet [so far].\"", "{line} at {at}");
+                assert_eq!(stamp.unwrap().time.expose(), time);
+            }
+            // With nothing behind it.
+            let mut reader = StampReader::new("Ilse").loosely(true);
+            assert_eq!(reader.push(&line), "");
+            let (story, stamp) = reader.finish();
+            assert_eq!((story.as_str(), stamp.is_some()), ("", true), "{line}");
+        }
+        for story in [
+            "[She waits.]\nHm.",
+            "[A | B] she reads aloud.",
+            "[one | two | three]\nHm.",
+            "[ | ]\nHm.",
+            "[She stops",
+            "[Tea | or not\nHm.",
+            "She nods.\n[Evening | Kitchen]",
+        ] {
+            let mut reader = StampReader::new("Ilse").loosely(true);
+            let single = story.split_inclusive(|_: char| true);
+            let seen: String = single.map(|c| reader.push(c)).collect();
+            let (rest, stamp) = reader.finish();
+            assert_eq!(seen + &rest, story);
+            assert!(stamp.is_none(), "{story}");
+        }
+        // Only if it was asked for.
+        assert_eq!(read(&[kitchen, "\nHm."]).0, format!("{kitchen}\nHm."));
+    }
+
+    #[test]
+    fn a_stamp_at_the_end_is_taken_too() {
+        let last = |pieces: &[&str]| {
+            let mut reader = LastLine::default();
+            let mut story: String = pieces.iter().map(|piece| reader.push(piece)).collect();
+            let (rest, stamp) = reader.finish();
+            story.push_str(&rest);
+            (story, stamp)
+        };
+        for end in [
+            format!("\n\n{LINE}"),
+            format!(" {LINE}\n"),
+            format!("\n**{LINE}**"),
+        ] {
+            let reply = format!("*She nods.* [sic]{end}");
+            for at in 0..=reply.len() {
+                let (story, stamp) = last(&[&reply[..at], &reply[at..]]);
+                assert_eq!(story, "*She nods.* [sic]", "{end} at {at}");
+                assert!(stamp == bakery());
+            }
+        }
+        for story in [
+            "",
+            "She nods. \n",
+            &format!("She stops.\n{LINE}\nHe goes."),
+            "[Now: she runs.\nThe door slams.",
+            "A [bracket], and [Nowhere].",
+        ] {
+            let single: Vec<&str> = story.split_inclusive(|_: char| true).collect();
+            assert_eq!(last(&single).0, story);
+            assert!(last(&[story]).1.is_none());
+        }
+        assert_eq!(last(&["She nods.\n[Now: Day"]).0, "She nods.");
     }
 }

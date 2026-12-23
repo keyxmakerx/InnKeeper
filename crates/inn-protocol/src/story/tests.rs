@@ -40,6 +40,7 @@ fn piece() -> Piece {
             reader: Reader::Character,
             locked: true,
             place: Some(PromptPlace::AmongMessages { below: 4 }),
+            shows: None,
         }],
         importance: Importance::Important,
         usage: Usage {
@@ -155,6 +156,7 @@ fn public_piece(number: u16) -> PublicPiece {
             text: text("Wind-burned."),
             reader: PublicReader::Everyone,
             place: None,
+            shows: Some(Shows::Hint),
         }],
         importance: Importance::Standard,
         usage: Usage::default(),
@@ -313,6 +315,7 @@ fn debug_output_holds_nothing_private() {
             sections: vec![SectionStart {
                 title: text("MARKER"),
                 reader: Reader::Everyone,
+                shows: None,
             }],
             ..KindStart::default()
         },

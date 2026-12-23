@@ -269,7 +269,8 @@ test("somebody has decided about every field that could say who reads", () => {
 /** Switches and lists that let nobody read more. `both` keeps the mark of a private draft. */
 const HARMLESS = [
   "also", "always", "any", "begins_stretch", "books", "by_hand", "drafted_from_private", "exact_case", "group", "known",
-  "links", "locked", "marks", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat", "skips_imported",
+  "links", "locked", "marks", "may_split", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
+  "skips_imported",
   "stage", "standing", "stop", "tags", "voice", "watched", "when_it_fits", "when_linked",
   "whole_words",
   // Of a map: how things look, and what the persona still has to know first.

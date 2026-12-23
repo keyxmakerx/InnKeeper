@@ -136,7 +136,7 @@ function put(content: Content, field: Field, from: string, to: string): Content 
       const holder = content as Piece;
       const sections = target
         ? editSection(holder.sections, { section: target, before: from, after: to })
-        : [...holder.sections, { id, title, text: to, reader, locked: false, place: null }];
+        : [...holder.sections, { id, title, text: to, reader, locked: false, place: null, shows: null }];
       return { ...holder, sections };
     }
     case "opening":
