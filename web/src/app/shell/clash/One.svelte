@@ -21,7 +21,7 @@
   import type { Conflict, Data } from "../../data";
   import { type Clash, type Compared, type Picked, same, settle } from "./compare";
   import { together, type Whole } from "./conflicts.svelte";
-  import { canKeepBoth, nameOf, nameOnMap, type Names, valueText } from "./words";
+  import { canKeepBoth, nameOf, nameOnMap, type Names, isWish, valueText } from "./words";
 
   type Props = {
     data: Data;
@@ -39,11 +39,11 @@
   const { mine, theirs, orphaned } = $derived(conflict);
   const compared = $derived(before?.compared ?? together(conflict));
   const isMap = $derived((mine ?? theirs)?.collection === "map");
-  /** What is chosen together: on a map, everything of one kind. */
+  /** What is chosen together: on a map everything of one kind, and all wishes. */
   const groups = $derived.by(() => {
     const all = new Map<string, Clash[]>();
     for (const clash of compared?.clashes ?? []) {
-      const key = isMap ? nameOnMap(clash) : clash.id;
+      const key = isMap ? nameOnMap(clash) : isWish(clash) ? "wishes" : clash.id;
       all.set(key, [...(all.get(key) ?? []), clash]);
     }
     return [...all.values()];
@@ -76,8 +76,9 @@
     groups.map((group) => {
       const clash = group[0]!;
       const { id, path } = clash;
-      if (isMap) {
-        return { id, name: nameOnMap(clash), here: "As it is here", there: "As it is there", both: false };
+      if (isMap || isWish(clash)) {
+        const name = isMap ? nameOnMap(clash) : "Secret wishes";
+        return { id, name, here: "As it is here", there: "As it is there", both: false };
       }
       return {
         id,

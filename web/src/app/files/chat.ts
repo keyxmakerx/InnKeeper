@@ -247,6 +247,7 @@ export function storyOf(found: FoundChat, { name, who, note, now }: Wishes): { i
         stamp: null,
         out_of_character: null,
         events: [],
+        hints: [],
         // The Ledger begins at the end of it.
         ledger: { read: 0, changes: [] },
         mark: null,

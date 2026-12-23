@@ -42,6 +42,12 @@ test("values are shown in words", () => {
   );
 });
 
+test("a secret wish is never shown", () => {
+  const sam = { name: "Sam", limits: [{ id: FERRY, text: "No spiders", firmness: "never" }], wishes: [{ id: FERRY, text: "Dance" }] };
+  expect(valueText(sam, names)).toBe("Name: Sam\nWhat must not happen: Text: No spiders\nFirmness: never");
+  expect(valueText({ text: "Hello", hints: [{ hint: FERRY, what: "given" }] }, names)).toBe("Hello");
+});
+
 test("a key is never shown whole", () => {
   const shown = valueText({ base_url: "https://ai.example/v1", key: "aaaaaaaaaaaa1234" }, names);
   expect(shown).toBe("Address: https://ai.example/v1\nKey: ends in 1234");

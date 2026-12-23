@@ -70,6 +70,8 @@ const FIELDS: Record<string, string> = {
   adjusted: "Changes only for this story",
   page: "How the page looks",
   kind: "Kind",
+  limits: "What must not happen",
+  wishes: "Secret wishes",
   look_back: "How far back it looks",
   hidden: "Kept from the AI",
   models: "Models",
@@ -180,7 +182,14 @@ export function nameOnMap({ path }: Clash): string {
   return typeof field === "string" ? fieldName(field) : "What is on it";
 }
 
+/** Whether it is about a secret wish. The page shows only that, because its hints can
+ * be covered, and somebody may look over the user's shoulder. */
+export const isWish = ({ path }: Clash): boolean => path.includes("wishes");
+
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
+
+/** Never shown in words. */
+const UNSAID = new Set(["id", "no_retention", "wishes", "hints"]);
 
 /** A value as the page shows it. An empty text shows as "Empty". */
 export function valueText(value: unknown, names: Names, step?: Step): string {
@@ -205,7 +214,7 @@ export function valueText(value: unknown, names: Names, step?: Step): string {
   }
   // A message with what was made from it. The text says which one it is.
   if (field?.startsWith("text+revision")) return text((value as { text?: unknown }).text);
-  const entries = Object.entries(value).filter(([name]) => name !== "id" && name !== "no_retention");
+  const entries = Object.entries(value).filter(([name]) => !UNSAID.has(name));
   return entries
     .map(([name, one]) => {
       // Nobody has to see a key to know which one it is.

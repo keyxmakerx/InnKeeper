@@ -1,4 +1,4 @@
-use super::super::testing::{id, piece, section};
+use super::super::testing::{id, piece, section, with_wishes};
 use super::*;
 
 const WREN: u128 = 1;
@@ -16,7 +16,7 @@ fn private(text: &str) -> Private<String> {
 /// SECRET stands in all that must stay with whoever wrote it.
 fn person(n: u128, name: &str) -> Piece {
     let own = |reader, at| section(n * 100 + at, "SECRET", "SECRET", reader);
-    Piece {
+    let mut person = Piece {
         kind: KindRef::BuiltIn(BuiltInKind::Person),
         age: Some(30),
         summary: private(&format!("{name} in a line")),
@@ -42,7 +42,9 @@ fn person(n: u128, name: &str) -> Piece {
             own(Reader::Nobody, 3),
         ],
         ..piece(n, name)
-    }
+    };
+    with_wishes(&mut person, "SECRET");
+    person
 }
 
 fn model() -> Option<ModelRef> {
@@ -78,6 +80,10 @@ fn message(n: u128, from: Speaker, text: &str) -> SavedMessage {
             by_hand: true,
         }),
         out_of_character: None,
+        hints: vec![HintNote {
+            hint: id(904),
+            what: HintStep::TurnedAway,
+        }],
         events: vec![EventChange {
             event: id(904),
             change: EventStep::Started,
@@ -115,7 +121,7 @@ fn story() -> SavedRoleplay {
             { "id": id(HOST), "kind": "persona" }, { "id": id(TOM), "kind": "player" },
         ],
         "summary": "A crossing", "scene": id(902), "picture": id(70),
-        "instructions": "SECRET", "closing": "SECRET", "nudges": ["SECRET"],
+        "instructions": "SECRET", "closing": "SECRET", "nudges": ["SECRET"], "wishes": { "on": true, "dropped": [id(905)] },
         "note": { "text": "SECRET", "below": 2 }, "books": [id(903)],
         "ledger": { "starts": [
             { "whose": id(WREN), "line": "feeling", "now": "SECRET", "secret": true },

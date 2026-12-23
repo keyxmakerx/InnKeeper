@@ -224,6 +224,8 @@ fn read_card(card: &Card, split_headings: bool, new_id: &mut dyn FnMut() -> Uuid
             ledger: LedgerStart::default(),
         }),
         plan: None,
+        limits: Vec::new(),
+        wishes: Vec::new(),
         kept: Private::default(),
         drafted_from_private: false,
     };
@@ -386,7 +388,7 @@ fn to_u32(number: usize) -> u32 {
 mod tests {
     use inn_protocol::{Accent, Plan, Shows, Stamp};
 
-    use super::super::testing::{counter, id, piece, section};
+    use super::super::testing::{counter, id, piece, section, with_wishes};
     use super::*;
 
     const V1: &[u8] = include_bytes!("../../tests/fixtures/card_v1.json");
@@ -472,6 +474,35 @@ mod tests {
         let pieces = book.iter().flat_map(|book| &book.pieces);
         for piece in pieces.chain([&piece]) {
             assert!(!piece.drafted_from_private);
+        }
+    }
+
+    #[test]
+    fn what_a_player_wishes_and_does_not_want_is_in_no_file_and_comes_from_none() {
+        let mut character = import(&read(V3));
+        // More than a card has fields for, so that whole pieces go along.
+        character.piece.accent = Some(Accent::Teal);
+        with_wishes(&mut character.piece, "MARKER");
+        let book = character.book.as_mut().unwrap();
+        book.pieces[0].accent = Some(Accent::Teal);
+        with_wishes(&mut book.pieces[0], "MARKER");
+        let file = String::from_utf8(export_all(&character).card.to_json()).unwrap();
+        assert!(!file.contains("MARKER"));
+
+        // A file that brings some in all the same.
+        let planted = json!(character.piece);
+        let mut planting = file.clone();
+        for field in ["limits", "wishes"] {
+            let empty = format!("\"{field}\":[]");
+            assert!(file.matches(&empty).count() >= 2, "{file}");
+            planting = planting.replace(&empty, &format!("\"{field}\":{}", planted[field]));
+        }
+        assert!(planting.contains("MARKER"));
+        let ImportedCharacter { piece, book } = import(&read(planting.as_bytes()));
+        assert_eq!(piece.accent, Some(Accent::Teal));
+        let pieces = book.iter().flat_map(|book| &book.pieces);
+        for piece in pieces.chain([&piece]) {
+            assert!(piece.wishes.is_empty() && piece.limits.is_empty());
         }
     }
 

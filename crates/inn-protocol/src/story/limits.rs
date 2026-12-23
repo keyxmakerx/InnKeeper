@@ -48,6 +48,13 @@ pub struct StoryLimits {
     pub public_pieces: u32,
     /// Kinds in one published item.
     pub public_kinds: u32,
+    /// What a player does not want, and the letters in one.
+    pub player_limits: u32,
+    pub player_limit: u32,
+    pub wishes: u32,
+    /// The hints of one wish, and the letters in one.
+    pub hints: u32,
+    pub hint: u32,
 
     /// All texts of one piece, lorebook or scene together, in bytes of UTF-8.
     /// Leaves room for the rest within the 1 MB a record can hold.
@@ -81,6 +88,11 @@ pub const STORY_LIMITS: StoryLimits = StoryLimits {
     messages: 100_000,
     public_pieces: 1_000,
     public_kinds: 100,
+    player_limits: 50,
+    player_limit: 300,
+    wishes: 50,
+    hints: 12,
+    hint: 300,
 
     record_bytes: 600_000,
     public_bytes: 4_000_000,
@@ -126,6 +138,10 @@ pub enum StoryPart {
     /// The groups of a roleplay that are in other places.
     Elsewhere,
     Map,
+    /// What the player of a persona does not want.
+    PlayerLimits,
+    /// The secret wishes of a persona, their hints, and what became of those.
+    Wishes,
 }
 
 /// Why a story cannot be saved or published. Never quotes it.
@@ -424,6 +440,24 @@ impl Piece {
         }
         if let Some(plan) = &self.plan {
             meter.plan(plan)?;
+        }
+        let part = StoryPart::PlayerLimits;
+        count(part, self.limits.len(), STORY_LIMITS.player_limits)?;
+        unique(part, self.limits.iter().map(|limit| limit.id))?;
+        for limit in &self.limits {
+            meter.text(part, &limit.text, STORY_LIMITS.player_limit)?;
+        }
+        count(StoryPart::Wishes, self.wishes.len(), STORY_LIMITS.wishes)?;
+        unique(StoryPart::Wishes, self.wishes.iter().map(|w| w.id))?;
+        // What is noted in a story names the hint alone.
+        let hints = || self.wishes.iter().flat_map(|wish| &wish.hints);
+        unique(StoryPart::Wishes, hints().map(|hint| hint.id))?;
+        for wish in &self.wishes {
+            meter.text(StoryPart::Wishes, &wish.text, STORY_LIMITS.point)?;
+            count(StoryPart::Wishes, wish.hints.len(), STORY_LIMITS.hints)?;
+        }
+        for hint in hints() {
+            meter.text(StoryPart::Wishes, &hint.text, STORY_LIMITS.hint)?;
         }
         meter.kept(&self.kept)
     }

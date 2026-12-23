@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { compare, GUARDS, settle, WHOLE } from "./compare";
+import { isWish } from "./words";
 
 const section = (id: string, text: string, reader = "everyone") => ({ id, title: id, text, reader });
 const wren = {
@@ -110,6 +111,35 @@ test("a message's text stays with what was made from it", () => {
   expect(opened.clashes.map(({ path }) => path)).toEqual([["hidden"]]);
   const heard = { ...was, present: { known: ["wren", "ada"] } };
   expect(compare(was, edited("A secret"), heard).clashes.map(({ path }) => path)).toEqual([["present"]]);
+});
+
+test("a wish waits, hints stay covered, and limits of both sides hold", () => {
+  const wish = (on: boolean, covered: boolean, hint: string) => ({
+    id: "w", text: "Dance", on, covered, hints: [{ id: "h", text: hint }],
+  });
+  const limit = (id: string, firmness: string) => ({ id, text: id, firmness });
+  const here = { limits: [limit("a", "never"), limit("b", "never")], wishes: [wish(true, true, "Music")] };
+  const there = { limits: [limit("a", "rather_not"), limit("c", "never")], wishes: [wish(false, false, "Music")] };
+  for (const [one, two] of [[here, there], [there, here]] as const) {
+    const { joined, clashes } = compare(undefined, one, two);
+    expect(clashes).toEqual([]);
+    const { limits, wishes } = joined as typeof here;
+    expect(wishes).toEqual([wish(false, true, "Music")]);
+    expect(limits.map(({ id, firmness }) => id + firmness).sort()).toEqual(["anever", "bnever", "cnever"]);
+  }
+  // One had looked, and the other had new ones drafted.
+  const was = { wishes: [wish(true, true, "Music")] };
+  const looked = { wishes: [wish(true, false, "Music")] };
+  const drafted = { wishes: [wish(true, true, "A song")] };
+  expect(compare(was, looked, drafted).joined).toEqual(drafted);
+  const both = compare(undefined, drafted, was);
+  expect(both.clashes.map(isWish)).toEqual([true]);
+});
+
+test("what became of hints is put together with the message", () => {
+  const message = (...hints: { hint: string; what: string }[]) => ({ after: null, from: "person", text: "Yes", revision: 1, hints });
+  const [given, taken] = [{ hint: "h", what: "given" }, { hint: "h", what: "taken_up" }];
+  expect(compare(message(), message(given), message(taken)).joined).toEqual(message(given, taken));
 });
 
 test("a choice of one kind is not mixed with one of another", () => {
@@ -268,7 +298,7 @@ test("somebody has decided about every field that could say who reads", () => {
 
 /** Switches and lists that let nobody read more. `both` keeps the mark of a private draft. */
 const HARMLESS = [
-  "also", "always", "any", "begins_stretch", "books", "by_hand", "drafted_from_private", "exact_case", "group", "known",
+  "also", "always", "any", "begins_stretch", "books", "by_hand", "covered", "drafted_from_private", "dropped", "exact_case", "group", "known",
   "links", "locked", "lore_fits", "marks", "may_split", "muted", "nudges", "on", "patterns", "people", "plan", "playable", "repeat",
   "skips_imported",
   "stage", "standing", "stop", "tags", "voice", "watched", "when_it_fits", "when_linked",

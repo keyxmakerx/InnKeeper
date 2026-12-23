@@ -96,9 +96,32 @@ pub(crate) mod testing {
             spoiler: false,
             voice: None,
             plan: None,
+            limits: Vec::new(),
+            wishes: Vec::new(),
             kept: Private::default(),
             drafted_from_private: false,
         }
+    }
+
+    /// What the player of a persona wishes and does not want, with a mark in every text.
+    pub fn with_wishes(piece: &mut Piece, mark: &str) {
+        let text = || Private::from(mark.to_owned());
+        let number = piece.id.as_u128() * 1_000;
+        piece.limits = vec![PlayerLimit {
+            id: id(number + 700),
+            text: text(),
+            firmness: Firmness::Never,
+        }];
+        piece.wishes = vec![Wish {
+            id: id(number + 701),
+            text: text(),
+            on: true,
+            covered: false,
+            hints: vec![WishHint {
+                id: id(number + 702),
+                text: text(),
+            }],
+        }];
     }
 
     pub fn section(number: u128, title: &str, text: &str, reader: Reader) -> Section {

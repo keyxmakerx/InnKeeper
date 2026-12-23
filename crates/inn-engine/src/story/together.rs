@@ -320,6 +320,7 @@ pub fn shared_story(
         talk: _,
         director: _,
         nudges: _,
+        wishes: _,
         ledger,
         memory: _,
         stamps,
@@ -402,6 +403,9 @@ pub fn cast_of(
         voice: _,
         plan: _,
         drafted_from_private: _,
+        // Not even that there are any.
+        limits: _,
+        wishes: _,
         kept: _,
     } = piece;
     Ok(TogetherCast {
@@ -489,6 +493,7 @@ pub fn shared_messages(
             stamp,
             out_of_character,
             events: _,
+            hints: _,
             // Only through the Ledger's own functions.
             ledger: _,
             mark: _,
@@ -622,6 +627,9 @@ pub fn persona_to_send(piece: &Piece, picture: Option<Uuid>) -> PlayerPersona {
         voice: _,
         plan: _,
         drafted_from_private: _,
+        // Not even that there are any.
+        limits: _,
+        wishes: _,
         kept: _,
     } = piece;
     let to_send = |section: &Section| {
@@ -852,6 +860,7 @@ fn saved(
         stamp: None,
         out_of_character: None,
         events: Vec::new(),
+        hints: Vec::new(),
         ledger: LedgerNotes::default(),
         mark: None,
         model: None,
@@ -1029,6 +1038,11 @@ pub fn view_story(views: &Views) -> Result<ViewedStory, StoryProblem> {
         talk: Talk::default(),
         director: SceneDirector::default(),
         nudges: Vec::new(),
+        // Nothing of it is given where several people play.
+        wishes: WishUse {
+            on: false,
+            dropped: Vec::new(),
+        },
         ledger: LedgerSettings {
             // Nothing here asks an AI by itself.
             runs: match ledger {

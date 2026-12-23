@@ -238,6 +238,9 @@ impl Publisher<'_> {
             plan,
             // The screen asks the user to read it over first.
             drafted_from_private: _,
+            // What its player wishes and does not want is nobody else's.
+            limits: _,
+            wishes: _,
             kept: _,
         } = piece;
         Ok(PublicPiece {
@@ -654,7 +657,7 @@ pub(super) fn block<A, B>(block: &Block<A>, new_picture: Option<B>) -> Option<Bl
 mod tests {
     use serde_json::{Map, json};
 
-    use super::super::testing::{counter, id, piece, section};
+    use super::super::testing::{counter, id, piece, section, with_wishes};
     use super::super::{CopiedSubject, copy_story};
     use super::*;
 
@@ -685,6 +688,7 @@ mod tests {
     fn example() -> Example {
         let kept: Private<_> = Map::from_iter([("note".to_owned(), json!("SECRET"))]).into();
         let mut wren = piece(1, "Wren");
+        with_wishes(&mut wren, "SECRET");
         wren.picture = Some(id(71));
         wren.creator = private("SECRET");
         wren.age = Some(34);

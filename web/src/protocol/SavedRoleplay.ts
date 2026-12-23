@@ -18,6 +18,7 @@ import type { Stamps } from "./Stamps";
 import type { Talk } from "./Talk";
 import type { Turns } from "./Turns";
 import type { VoiceSettings } from "./VoiceSettings";
+import type { WishUse } from "./WishUse";
 
 /**
  * One roleplay. A record of the kind `chat`. Its messages are records below it.
@@ -112,7 +113,11 @@ readers: Array<ServiceRef>, turns: Turns, talk: Talk, director: SceneDirector,
 /**
  * The user's own, for pressing by hand.
  */
-nudges: Array<string>, ledger: LedgerSettings, memory: MemoryUse, 
+nudges: Array<string>, 
+/**
+ * What becomes of the persona's secret wishes here.
+ */
+wishes: WishUse, ledger: LedgerSettings, memory: MemoryUse, 
 /**
  * The maps are in records of their own.
  */
