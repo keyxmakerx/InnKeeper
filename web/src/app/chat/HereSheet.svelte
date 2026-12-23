@@ -57,6 +57,10 @@
 
   let correcting = $state(false);
   let name = $state("");
+  function wrong() {
+    name = story.stamp?.place ?? "";
+    correcting = true;
+  }
   function correct(event: SubmitEvent) {
     event.preventDefault();
     const place = name.trim();
@@ -80,28 +84,36 @@
         open = false;
         ongo(name);
       }}
-      onwrong={correcting
-        ? undefined
-        : () => {
-            name = story.stamp?.place ?? "";
-            correcting = true;
-          }}
+      onwrong={correcting ? undefined : wrong}
     >
       {#snippet map()}
         <GroundMap {ground} places={drawn} {people} floor={known.floor} peek />
       {/snippet}
     </Here>
-    {#if correcting}
-      <form onsubmit={correct}>
-        <TextField label="Where the story is" placeholder="The common room" maxlength={200} bind:value={name} />
-        <p>Every character’s AI is told this from here on.</p>
-        <div><Button look="main" type="submit">Change</Button></div>
-      </form>
+  {:else if open && story.stamp}
+    <!-- Whom the user plays has heard nothing yet. The top of the page says as much. -->
+    {#if story.stamp.place}<h3>{story.stamp.place}</h3>{/if}
+    <p>The map begins with {story.persona?.name || "your persona"}’s first message.</p>
+    {#if story.stampable && !correcting}
+      <div class="do"><Button onclick={wrong}>We are somewhere else</Button></div>
     {/if}
+  {/if}
+  {#if open && correcting}
+    <form onsubmit={correct}>
+      <TextField label="Where the story is" placeholder="The common room" maxlength={200} bind:value={name} />
+      <p>Every character’s AI is told this from here on.</p>
+      <div><Button look="main" type="submit">Change</Button></div>
+    </form>
   {/if}
 </Dialog>
 
 <style>
+  h3 {
+    font: 700 25px/1.2 var(--head);
+  }
+  .do {
+    margin-top: 18px;
+  }
   form {
     display: grid;
     gap: 10px;

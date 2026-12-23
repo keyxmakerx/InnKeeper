@@ -148,10 +148,19 @@ test("two of one's own are in two places, and meet again", async ({ page }) => {
     await people.getByRole("button", { name: new RegExp(`^(. )?${to}`) }).click();
     await expect(button(page, `You play ${to}. Change`)).toBeVisible();
   };
+  // She has heard nothing yet, so there is no map to show.
+  const here = page.getByRole("dialog", { name: "Here" });
+  await place(page, "The common room").click();
+  await expect(here.getByRole("heading", { name: "The common room" })).toBeVisible();
+  await expect(here.getByText("The map begins with Lena’s first message.")).toBeVisible();
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/here-begins.png` });
+  await button(page, "We are somewhere else").click();
+  await expect(here.getByLabel("Where the story is")).toHaveValue("The common room");
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
   await playing("Lena", "Sam");
 
   // Sam goes up alone.
-  const here = page.getByRole("dialog", { name: "Here" });
   const goAlone = async (from: string, to: RegExp) => {
     await place(page, from).click();
     await here.getByRole("button", { name: to }).click();
