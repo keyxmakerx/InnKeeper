@@ -86,6 +86,50 @@ test("what is changed stays after a reload, and Undo takes it back", async ({ pa
   await expect(mark(page, "Old Mill")).toBeVisible();
 });
 
+test("a single place is in the middle, wherever it was put", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 801 });
+  await openMap(page);
+  await change(page);
+  await mark(page, "Greywether Pass").click();
+  await beside(page, "Greywether Pass").getByRole("button", { name: "Take off" }).click();
+  const place = mark(page, "The Lantern Inn");
+  await place.click();
+  const drag = async (x: number, y: number) => {
+    const from = await middle(page.locator("[data-mark].picked"));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + x, from.y + y, { steps: 6 });
+    await page.mouse.up();
+  };
+  /** Its mark stands there, with the name below. In 3D the name is above. */
+  const opensInTheMiddle = async (name: string) => {
+    await button(page, "Done").click();
+    await saved(page);
+    await page.reload();
+    await expect(place).toBeVisible();
+    const aside = async () => {
+      const [of, map] = [await middle(place), await middle(page.locator(".view"))];
+      return [Math.abs(of.x - map.x) < 3, Math.abs(of.y - map.y) < 70];
+    };
+    await expect.poll(aside, name).toEqual([true, true]);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${name}.png` });
+  };
+  await drag(-120, 90);
+  await opensInTheMiddle("single");
+
+  // What stands on one side of it does not push it to the other, and is still in sight.
+  await change(page);
+  await add(page, "Thing");
+  await page.getByRole("dialog").getByRole("button", { name: "Tower block" }).click();
+  await drag(150, -190);
+  await opensInTheMiddle("single-tower");
+  await button(page, "Settings of the map").click();
+  await page.getByRole("radio", { name: "3D", exact: true }).check();
+  await page.keyboard.press("Escape");
+  await change(page);
+  await opensInTheMiddle("single-solid");
+});
+
 test("the way back leads to where one came from", async ({ page }) => {
   await openMap(page);
   await page.reload();
