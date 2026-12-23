@@ -183,6 +183,30 @@ test("it is waited for no longer than a pause, and then the hint goes by the cou
   await stop(inn);
 });
 
+test("the first answer waits three seconds at most, and not once the user picks somebody", async () => {
+  const waiting = async () => {
+    const inn = await wishing([...REPLIES], 12, 15);
+    await inn.direct({ marks: false });
+    inn.directions.push("never");
+    return inn;
+  };
+  const slow = await waiting();
+  await say(slow, "What a night.", 2500);
+  expect(slow.asked).toHaveLength(0);
+  await later(1000);
+  expect(slow.asked).toHaveLength(1);
+  await stop(slow);
+
+  const picked = await waiting();
+  await say(picked, "What a night.", 500);
+  expect(picked.asked).toHaveLength(0);
+  picked.playing.call(picked.who.Pim);
+  await later(300);
+  expect(picked.asked).toHaveLength(1);
+  expect(picked.playing.writing?.from ?? picked.story.branch.at(-1)!.from).toEqual(picked.who.Pim);
+  await stop(picked);
+});
+
 test("what the user made of it is noted with their own message", async () => {
   const inn = await wishing();
   await inn.direct({ marks: false });

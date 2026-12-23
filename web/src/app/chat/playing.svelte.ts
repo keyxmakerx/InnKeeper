@@ -56,6 +56,8 @@ const QUESTION_MS = 5_000;
 /** Enough for a number, also from a model that thinks first. */
 export const MOST_PICKED = 500;
 const TICK_MS = 100;
+/** The most that the first answer to the user's message waits for the scene director. */
+const CALM_MS = 3000;
 /** Replies between two times that one has to wait for memory. */
 const BETWEEN_CATCHING_UP = 10;
 
@@ -781,13 +783,14 @@ export class Playing {
   /** Whether one waits for whoever may answer now. Then the scene director is asked if
    * this is its moment. */
   private isHintDue(): boolean {
-    const { saved } = this.story;
-    if (!saved || !this.story.persona?.wishes.length) return false;
+    const { model, asking } = this.director;
+    // Each question hands the whole branch over, so it is not asked in vain.
+    if (!model || asking || this.options.isShared?.() || this.last?.out_of_character) return false;
     try {
       const moment = this.moment(this.newest);
-      const cast = saved.cast.filter(({ place }) => place === "stage");
-      const voices: Audience[] = ["narrator", ...cast.map(({ piece }) => ({ character: piece }))];
-      return voices.some((speaker) => this.hintFor(this.task({ speaker, aim: "reply" }), moment));
+      // The answer is the same for every voice that an AI writes.
+      const task = this.task({ speaker: "narrator", aim: "reply" });
+      return this.hintFor(task, moment) !== null;
     } catch {
       return false;
     }
@@ -813,11 +816,13 @@ export class Playing {
     }
   }
 
-  /** Gives the scene director as long as a pause. Typing on does not hold it up,
-   * because the answer to the user's message is not held either. */
+  /** Gives the scene director as long as a pause, but never long. Typing on does not
+   * hold it up, because the answer to the user's message is not held either. */
   private async isAnswered(stretch: Stretch, look: Look): Promise<void> {
-    const until = Date.now() + (this.story.saved?.talk.pause ?? 0) * 1000;
-    while (look.found === undefined && Date.now() < until) {
+    const pause = (this.story.saved?.talk.pause ?? 0) * 1000;
+    const until = Date.now() + Math.min(pause, CALM_MS);
+    const decided = this.choices();
+    while (look.found === undefined && Date.now() < until && this.choices() === decided) {
       stretch.signal.throwIfAborted();
       await new Promise((done) => setTimeout(done, TICK_MS));
     }
