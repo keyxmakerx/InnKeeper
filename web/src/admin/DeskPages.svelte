@@ -2,6 +2,7 @@
   import type { AdminAccount } from "../protocol/AdminAccount";
   import Button from "../ui/Button.svelte";
   import Notice from "../ui/Notice.svelte";
+  import SourceLink from "../ui/SourceLink.svelte";
   import Toasts from "../ui/Toasts.svelte";
   import { toast } from "../ui/toasts.svelte";
   import TopFrame from "../ui/TopFrame.svelte";
@@ -66,6 +67,7 @@
     <footer>
       <span>Signed in as {account.email}</span>
       <Button small icon="leave" onclick={leave}>Sign out</Button>
+      <SourceLink />
     </footer>
   </div>
 </TopFrame>
@@ -91,6 +93,7 @@
     gap: 8px 16px;
     padding-top: 18px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
     color: var(--mut);
   }
 </style>

@@ -1,0 +1,613 @@
+<script lang="ts">
+  import { onDestroy, onMount } from "svelte";
+  import type { MapPlace as Place } from "../../protocol/MapPlace";
+  import Button from "../../ui/Button.svelte";
+  import Dialog from "../../ui/Dialog.svelte";
+  import Empty from "../../ui/Empty.svelte";
+  import { idOf, itemOf, ownOf, themeCalled } from "../../ui/ground";
+  import GroundMap from "../../ui/GroundMap.svelte";
+  import Icon from "../../ui/Icon.svelte";
+  import IconButton from "../../ui/IconButton.svelte";
+  import type { Brush, MapPerson, MapPlace } from "../../ui/map";
+  import { themeOf, themes } from "../../ui/map-themes";
+  import MapActions from "../../ui/MapActions.svelte";
+  import MapBar from "../../ui/MapBar.svelte";
+  import MapBrush from "../../ui/MapBrush.svelte";
+  import Notice from "../../ui/Notice.svelte";
+  import TextField from "../../ui/TextField.svelte";
+  import { toast } from "../../ui/toasts.svelte.ts";
+  import { opener } from "../assistant/opener.svelte";
+  import { Pictures } from "../characters/pictures.svelte";
+  import { address } from "../shell/address";
+  import type { Inside } from "../shell/screens";
+  import SyncNotice from "../shell/SyncNotice.svelte";
+  import ItemLook from "./ItemLook.svelte";
+  import MapSettings from "./MapSettings.svelte";
+  import PaintWhere from "./PaintWhere.svelte";
+  import { MapPage } from "./page.svelte";
+  import Things from "./Things.svelte";
+
+  let { data, story: id }: Inside & { story: string } = $props();
+
+  // The shell makes a new screen for another story.
+  // svelte-ignore state_referenced_locally
+  const page = new MapPage(data, id);
+  // svelte-ignore state_referenced_locally
+  const pictures = new Pictures(data);
+  // svelte-ignore state_referenced_locally
+  let problem = $state.raw(data.problem);
+  onMount(() => {
+    void page.open();
+    return data.subscribe(() => (problem = data.problem));
+  });
+  onDestroy(() => {
+    page.close();
+    pictures.close();
+  });
+
+  const { maps, story } = page;
+  const ground = $derived(page.ground);
+  const theme = $derived(themeOf(themeCalled(ground.theme.from), ownOf(ground.theme)));
+
+  // What was just changed goes into the store before the page can be closed.
+  const hidden = () => document.visibilityState === "hidden" && void maps.flush();
+  const leaving = (event: BeforeUnloadEvent) => {
+    if (!maps.isAtRisk()) return;
+    event.preventDefault();
+    void maps.flush();
+  };
+
+  let view = $state<"map" | "list">("map");
+  /** The place whose note is open. */
+  let open = $state<string>();
+  // The bar for changing it takes the place of the assistant's button, and on a
+  // phone the note does.
+  $effect(() => {
+    opener.away =
+      maps.changing ||
+      (view === "map" && open !== undefined && matchMedia("(max-width: 640px)").matches);
+    return () => (opener.away = false);
+  });
+  let settings = $state(false);
+  let choosing = $state(false);
+  let looking = $state(false);
+  let naming = $state.raw<Place>();
+  let name = $state("");
+  let painting = $state(false);
+  let moving = $state(false);
+  let brush = $state.raw<Brush>({
+    hold: "things",
+    mix: [],
+    apart: "usual",
+    alike: false,
+    ground: "growth",
+    colour: "leaf",
+    wide: 0.6,
+    wipe: false,
+  });
+
+  /** The brush holds the first mix of the theme until somebody chooses. */
+  function paint() {
+    page.beginPainting();
+    if (!brush.mix.length) brush = { ...brush, mix: page.sowing.mixes[0]?.mix ?? [] };
+    painting = true;
+  }
+
+  // Why something was not done. The page goes on as before.
+  $effect(() => {
+    if (!page.problem) return;
+    toast(page.problem);
+    page.problem = undefined;
+  });
+
+  // What is known about each place
+
+  const been = $derived(new Map(maps.knowing.places.map((one) => [one.place, one.been])));
+  const places = $derived(
+    ground.spots.map(({ place }): MapPlace => {
+      const piece = page.piece(place);
+      const holds = ground.within.flatMap((one) =>
+        one.inside === place ? [page.nameOf(one.place)] : [],
+      );
+      const [text, src] = [page.textOf(place), pictures.get(page.pictureOf(place))];
+      return {
+        id: place,
+        name: page.nameOf(place),
+        icon: "place",
+        loose: !piece,
+        ...(text ? { text } : {}),
+        ...(src ? { src } : {}),
+        ...(been.get(place) ? { been: page.lastAt(place) ?? "" } : {}),
+        ...(holds.length ? { holds } : {}),
+        ...(page.mapIn(place) ? { map: { inside: 0 } } : {}),
+      };
+    }),
+  );
+  $effect(() => {
+    const shown = places.filter((one) => view === "list" || one.id === open);
+    for (const one of shown) pictures.want(page.pictureOf(one.id as Place));
+  });
+  const people = $derived.by((): MapPerson[] => {
+    const { persona } = story;
+    if (!persona || !page.here) return [];
+    const src = pictures.get(persona.picture);
+    const { id, name, accent } = persona;
+    const look = { ...(accent ? { accent } : {}), ...(src ? { src } : {}) };
+    return [{ id, name, ...look, place: page.here, self: true }];
+  });
+  $effect(() => pictures.want(story.persona?.picture ?? null));
+
+  function visit(map: string) {
+    open = undefined;
+    page.visit(map);
+  }
+
+  async function makePiece(place: MapPlace) {
+    const piece = await page.makePiece(place.id as Place);
+    if (!piece) return;
+    open = `piece:${piece}`;
+    toast(`${place.name} is a place of this story now`);
+  }
+
+  /** The map that this one lies in. */
+  const outer = $derived(page.trail.at(-2));
+  const subtitle = $derived.by(() => {
+    const line = page.showHidden
+      ? "with hidden places"
+      : `as ${story.persona?.name || "your character"} knows it`;
+    return outer ? line : line[0]!.toUpperCase() + line.slice(1);
+  });
+
+  // Changing it
+
+  function begin() {
+    open = undefined;
+    page.begin();
+  }
+  function finish() {
+    painting = moving = false;
+    page.finish();
+  }
+
+  function pick(item: typeof page.picked) {
+    const { joining } = page;
+    if (joining && item && "place" in item && item.place !== joining) {
+      page.join(joining, item.place);
+      page.joining = undefined;
+    }
+    page.picked = item;
+  }
+
+  type Action = Parameters<typeof MapActions>[1]["actions"][number];
+  function actions(id: string): Action[] {
+    const item = itemOf(ground, id);
+    if (!item) return [];
+    const off: Action = {
+      icon: "remove",
+      label: "Take off",
+      onpick: () => {
+        page.takeOff(item);
+        if (!page.problem) toast("It is off the map.", () => page.undo());
+      },
+    };
+    const look: Action = {
+      icon: "edit",
+      label: "Look",
+      onpick: () => {
+        looking = page.lift(item) !== undefined;
+      },
+    };
+    const copy: Action = { icon: "copy", label: "One more", onpick: () => page.copy(item) };
+    if (page.joining) {
+      if (!("place" in item) || item.place === page.joining) return [];
+      return [{ icon: "way", label: "To here", onpick: () => pick(item) }];
+    }
+    if ("stairs" in item) return [off];
+    if ("marker" in item) return [look, off];
+    if ("shape" in item) return [look, copy, off];
+    if (!("place" in item)) {
+      const place: Action = { icon: "place", label: "Place", onpick: () => page.makePlace(item) };
+      return [look, copy, place, off];
+    }
+    const { place } = item;
+    const call: Action = {
+      icon: "quill",
+      label: "Name",
+      onpick: () => {
+        name = page.nameOf(place);
+        naming = place;
+      },
+    };
+    const join: Action = {
+      icon: "way",
+      label: "Join",
+      onpick: () => {
+        page.picked = item;
+        page.joining = place;
+      },
+    };
+    return [call, look, join, off];
+  }
+  const nameOf = (id: string) => {
+    const item = itemOf(ground, id);
+    return item && "place" in item ? page.nameOf(item.place) : "What is picked";
+  };
+
+  const offers = $derived(
+    page.isInside
+      ? (["room", "part", "thing", "stairs", "floor"] as const)
+      : ground.inside && !ground.spots.length
+        ? (["room", "place", "paint", "thing"] as const)
+        : (["place", "paint", "thing"] as const),
+  );
+  function add(what: "place" | "room" | "part" | "stairs" | "floor", count: number) {
+    if (what === "room") page.addRooms(count);
+    else if (what === "part") page.addPlatform();
+    else if (what === "stairs") page.addStairs();
+    else if (what === "floor") page.addFloor("above");
+    else page.addPlace();
+  }
+
+  const used = $derived(
+    [...new Set(ground.shapes.map(({ colour }) => colour))].filter((one) => one.startsWith("#")),
+  );
+  const floors = $derived(
+    ground.floors.map((floor) => ({ ...floor, name: floor.name || "Ground floor" })),
+  );
+</script>
+
+<svelte:document onvisibilitychange={hidden} />
+<svelte:window onbeforeunload={leaving} />
+
+{#if story.state === "opening" || (story.state === "open" && maps.state === "opening")}
+  <p class="unseen" role="status">Opening the map…</p>
+{:else if story.state !== "open" || !maps.settings}
+  <div class="closed">
+    {#if story.state === "newer"}
+      <Notice look="warning" title="This story needs a newer page">
+        It was changed with a newer version of InnKeeper. Reload the page to open it.
+      </Notice>
+    {:else if story.state === "gone"}
+      <Notice title="This story is gone">It was deleted, perhaps on another device.</Notice>
+    {:else}
+      <Notice look="problem" title="This story cannot be opened">
+        Reload the page to try again. If it was made on another device, it may not have arrived yet.
+      </Notice>
+    {/if}
+    <div><Button look="main" href={address.start}>Your stories</Button></div>
+  </div>
+{:else}
+  <div class={["page", { helped: !opener.away }]}>
+    <header>
+      <a href={address.play(id)} aria-label="Back to the story"><Icon name="back" size={20} /></a>
+      <div class="title">
+        <h1>{maps.changing ? "Change the map" : maps.settings.on ? page.nameOfMap(ground) : "Map"}</h1>
+        <p>
+          {#if maps.changing}{maps.failed ? "Not saved yet" : "It saves by itself"}
+          {:else}
+            {#if outer}In <button type="button" onclick={() => visit(outer.id)}>{outer.name}</button>,{" "}{/if}{subtitle}
+          {/if}
+        </p>
+      </div>
+      {#if maps.settings.on}
+        <div class="end">
+          {#if !maps.changing && maps.canChange}
+            <IconButton icon="edit" label="Change the map" onclick={begin} />
+          {/if}
+          <IconButton
+            icon="more"
+            label="Settings of the map"
+            aria-haspopup="dialog"
+            onclick={() => (settings = true)}
+          />
+        </div>
+      {/if}
+    </header>
+    <div class="notices">
+      <SyncNotice {data} {problem} />
+      {#if maps.failed}
+        <Notice look="problem" title="Your last change is only on this page">
+          <p>Your browser did not let InnKeeper keep it. Do not close the page yet.</p>
+          <Button small onclick={() => maps.flush()}>Try again</Button>
+        </Notice>
+      {/if}
+      {#if maps.state === "newer"}
+        <Notice look="warning" title="The map needs a newer page">
+          It was changed with a newer version of InnKeeper. You can look at it here. Reload the page
+          to change it.
+        </Notice>
+      {:else if maps.state === "damaged"}
+        <Notice look="warning" title="One of the maps does not open any more">
+          You can look at the others. Nothing can be changed, so that nothing more is lost.
+        </Notice>
+      {/if}
+    </div>
+
+    {#if !maps.settings.on}
+      <div class="none">
+        <Empty icon="place" title="This story has no map." line="It was turned off. Nothing on it is lost.">
+          <Button look="main" onclick={() => page.turn(true)}>Turn the map on</Button>
+        </Empty>
+      </div>
+    {:else if !ground.spots.length && !maps.changing && !maps.atlas.maps.length}
+      <div class="none">
+        <Empty
+          icon="place"
+          title="No place is known yet."
+          line="The map draws itself as the story goes from place to place. You can also begin it yourself."
+        >
+          {#if maps.canChange}<Button look="main" icon="edit" onclick={begin}>Begin the map</Button>{/if}
+          <Button href={address.write(id)}>Add a place to the story</Button>
+        </Empty>
+      </div>
+    {:else}
+      <div class="hold">
+        {#key ground.map}
+          <GroundMap
+            ground={{ ...ground, floors }}
+            {places}
+            {people}
+            list={view === "list"}
+            editing={maps.changing}
+            brush={painting && !moving ? brush : undefined}
+            bind:open
+            bind:floor={() => page.floor, (floor) => (page.floor = floor)}
+            bind:picked={() => page.picked, pick}
+            onmove={(item, to) => page.move(item, to)}
+            onsize={(shape, wide, high) => page.stretch(shape, wide, high)}
+            onpaint={(points, width, stroke) => page.paint(points, width, brush, stroke)}
+            ondrop={(key) => maps.drop(key)}
+            onfloor={(where) => page.addFloor(where)}
+            onopen={(place) => visit(page.mapIn(place.id as Place)?.map ?? ground.map)}
+            onmake={maps.canChange
+              ? (place) => {
+                  open = undefined;
+                  page.makeMap(place.id as Place);
+                }
+              : undefined}
+            onkeep={maps.canChange ? makePiece : undefined}
+            onwrite={(place) => (location.hash = address.write(id, place.id.slice("piece:".length)))}
+          >
+            {#snippet beside(id)}
+              {const offered = $derived(actions(id))}
+              {#if offered.length}<MapActions name={nameOf(id)} actions={offered} />{/if}
+            {/snippet}
+          </GroundMap>
+        {/key}
+      </div>
+      {#if maps.changing && painting}
+        <div class="tools">
+          {#if view === "list"}
+            <PaintWhere
+              {ground}
+              floor={page.floor}
+              {brush}
+              nameOf={(place) => page.nameOf(place)}
+              onpaint={(area) => {
+                const secret = brush.wipe ? undefined : page.secretOf(area);
+                const isDone = page.paintThere(area, brush);
+                const done = secret ? `It belongs to ${page.nameOf(secret)}, and is as hidden.` : "It is done.";
+                if (!page.problem) toast(isDone ? done : "Nothing changed there.");
+              }}
+            />
+          {/if}
+          <MapBrush
+            bind:brush
+            bind:moving
+            {theme}
+            {used}
+            things={page.sowing.things}
+            mixes={page.sowing.mixes}
+            onkeep={(name) => page.keepMix(name, brush.mix)}
+            onforget={(id) => page.forgetMix(id)}
+            note={page.belongs && `This belongs to ${page.nameOf(page.belongs)}, and is as hidden.`}
+            onundo={maps.canUndo ? () => page.undo() : undefined}
+            ondone={() => (painting = moving = false)}
+          />
+        </div>
+      {:else if maps.changing && page.joining}
+        <div class="guess" role="group" aria-label="A new way">
+          <span role="status">Where does the way from {page.nameOf(page.joining)} lead?</span>
+          <Button small onclick={() => (page.joining = undefined)}>Cancel</Button>
+        </div>
+      {:else if maps.changing}
+        <div class="tools">
+          <MapBar
+            {offers}
+            onpaint={paint}
+            onthing={() => (choosing = true)}
+            onadd={add}
+            onundo={maps.canUndo ? () => page.undo() : undefined}
+            ondone={finish}
+          />
+        </div>
+      {:else if page.guessed && maps.canChange && view === "map" && !open}
+        <div class="guess" role="group" aria-label="The look of this map">
+          <span>Does “{themes[themeCalled(page.guessed)].name}” suit this map?</span>
+          <span>
+            <Button small onclick={() => (settings = true)}>Pick another look</Button>
+            <Button
+              small
+              onclick={() =>
+                page.setTheme({ from: page.guessed!, name: "", colours: [], forms: [] })}
+              >Yes</Button
+            >
+          </span>
+        </div>
+      {/if}
+    {/if}
+  </div>
+
+  <MapSettings {page} bind:open={settings} bind:view />
+  <Things
+    bind:open={choosing}
+    {ground}
+    {theme}
+    onthing={({ thing, form }) => page.addThing(thing, form)}
+    onsign={(sign) => page.addMarker(sign)}
+  />
+  {#if looking && page.picked && !("laid" in page.picked)}
+    {#key idOf(page.picked)}
+      <ItemLook {page} item={page.picked} {theme} onclose={() => (looking = false)} />
+    {/key}
+  {/if}
+  <Dialog
+    title="What is it called?"
+    open={naming !== undefined}
+    onclose={() => (naming = undefined)}
+  >
+    <form
+      id="{id}-name"
+      onsubmit={(event) => {
+        event.preventDefault();
+        if (naming && name.trim()) void page.rename(naming, name);
+        naming = undefined;
+      }}
+    >
+      <TextField
+        label="Name"
+        maxlength={100}
+        hint={naming?.startsWith("piece:") ? "It is called that in the whole story." : undefined}
+        bind:value={name}
+      />
+    </form>
+    {#snippet actions()}
+      <Button onclick={() => (naming = undefined)}>Cancel</Button>
+      <Button look="main" type="submit" form="{id}-name" disabled={!name.trim()}>Call it that</Button>
+    {/snippet}
+  </Dialog>
+{/if}
+
+<style>
+  .page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 60px;
+    padding: 6px 14px;
+  }
+  header a {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: -8px;
+    color: var(--ink);
+  }
+  .title {
+    min-width: 0;
+  }
+  h1 {
+    font-size: 27px;
+    line-height: 1.1;
+  }
+  .title p {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--mut);
+    font-size: 14px;
+    line-height: 1.2;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .end {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .notices {
+    display: grid;
+    gap: 8px;
+    padding: 0 14px;
+  }
+  .notices:has(> :global(*)) {
+    padding-bottom: 10px;
+  }
+  .title button {
+    position: relative;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline 1px;
+    text-underline-offset: 3px;
+  }
+  /* Large enough for a finger. */
+  .title button::after {
+    position: absolute;
+    inset: -14px -8px;
+    content: "";
+  }
+  .hold {
+    flex: 1;
+    min-height: 0;
+  }
+  .tools {
+    position: relative;
+    z-index: 1;
+    padding: 0 12px 12px;
+  }
+  .guess {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    width: min(100% - 24px - 2 * var(--free-right, 0px) - var(--free-left, 0px), 460px);
+    margin: 0 auto 12px;
+    padding: 6px 8px 6px 14px;
+    border-radius: 16px;
+    background: var(--panel);
+    box-shadow: 0 2px 14px #0003;
+    font-size: 15px;
+  }
+  .guess span:last-child {
+    white-space: nowrap;
+  }
+  .none,
+  .closed {
+    display: grid;
+    gap: 16px;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 24px 16px;
+  }
+  .page {
+    position: relative;
+  }
+  /* The room that the assistant's button takes in the corner. */
+  .helped {
+    --free-below: 76px;
+    --free-right: 80px;
+  }
+  @media (max-width: 640px) {
+    .helped {
+      --free-right: 0px;
+      --free-left: 62px;
+    }
+    header {
+      padding: 4px 10px;
+    }
+    h1 {
+      font-size: 22px;
+      white-space: nowrap;
+    }
+    .title p {
+      font-size: 13px;
+    }
+    .tools {
+      padding: 0;
+    }
+    .guess {
+      margin-left: calc(12px + var(--free-left, 0px));
+    }
+  }
+</style>

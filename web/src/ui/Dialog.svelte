@@ -1,6 +1,7 @@
 <script lang="ts">
   import { type Snippet, untrack } from "svelte";
   import IconButton from "./IconButton.svelte";
+  import { dissolve } from "./motion";
 
   type Props = {
     open?: boolean;
@@ -84,7 +85,8 @@
   onpointerdown={pressedOutside}
 >
   {#if open}
-    <div class="inside">
+    <!-- Stays while the dialog fades away. -->
+    <div class="inside" out:dissolve={{ duration: 180 }}>
       <h2 id="{id}-title" class={{ room: dismissable }}>{title}</h2>
       <div class="body" bind:this={body}>{@render children()}</div>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
@@ -106,20 +108,39 @@
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-radius: 10px;
+    border-radius: calc(var(--r-big) + 2px);
     background: var(--drawer);
     color: var(--ink);
-    box-shadow: 0 18px 50px #000a;
+    box-shadow: var(--high);
+    opacity: 0;
+    translate: 0 14px;
+    transition:
+      opacity 0.18s,
+      translate 0.18s,
+      overlay 0.18s allow-discrete,
+      display 0.18s allow-discrete;
   }
   dialog.wide {
     width: min(760px, calc(100% - 32px));
   }
   dialog[open] {
     display: flex;
-    animation: rise 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    opacity: 1;
+    translate: 0;
+    animation: rise 0.36s var(--ease);
   }
+  /* Darkest at the edges, so that what is behind it sinks away. */
   dialog::backdrop {
-    background: #0009;
+    background: radial-gradient(circle at 50% 45%, #1a0a1080, #120509d9 85%);
+    opacity: 0;
+    transition:
+      opacity 0.18s,
+      overlay 0.18s allow-discrete,
+      display 0.18s allow-discrete;
+  }
+  dialog[open]::backdrop {
+    opacity: 1;
+    animation: dim 0.36s ease-out;
   }
   .inside {
     position: relative;
@@ -154,6 +175,7 @@
     gap: 10px;
     padding: 14px 22px;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   .close {
     position: absolute;
@@ -163,7 +185,17 @@
   @keyframes rise {
     from {
       opacity: 0;
-      translate: 0 24px;
+      translate: 0 28px;
+    }
+  }
+  @keyframes lift {
+    from {
+      translate: 0 100%;
+    }
+  }
+  @keyframes dim {
+    from {
+      opacity: 0;
     }
   }
 
@@ -174,7 +206,16 @@
       width: 100%;
       max-height: calc(100dvh - 40px);
       margin-bottom: 0;
-      border-radius: 14px 14px 0 0;
+      border-radius: 24px 24px 0 0;
+    }
+    dialog:not(.side) {
+      opacity: 1;
+      translate: 0 100%;
+      transition-duration: 0.24s;
+    }
+    dialog[open]:not(.side) {
+      translate: 0;
+      animation: lift 0.42s var(--ease);
     }
     .body {
       padding-inline: 16px;
@@ -197,9 +238,11 @@
     height: 100dvh;
     max-height: none;
     margin: 0 0 0 auto;
-    border-radius: 0;
+    border-radius: var(--r-big) 0 0 var(--r-big);
+    translate: 40px 0;
   }
   dialog.side[open] {
+    translate: 0;
     animation-name: slide;
   }
   .side .body {

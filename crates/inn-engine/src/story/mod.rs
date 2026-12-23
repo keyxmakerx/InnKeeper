@@ -4,26 +4,32 @@
 //! has no source of randomness.
 
 mod about;
+mod apart;
 mod arrive;
 mod book;
 mod card;
 mod copy;
 mod edit;
 mod events;
-mod fits;
+mod happens;
 mod headings;
 mod ids;
 mod kept;
 mod kinds;
+mod lengths;
 mod names;
+mod near;
 mod publish;
 mod reading;
 mod scene;
 pub(crate) mod share;
 mod together;
+mod which;
 mod wording;
 
 pub(crate) use about::REST as MOST_MORE;
+pub(crate) use apart::as_seen;
+pub use apart::{GroupView, as_group, groups_at, join, play_elsewhere, split, stamp_of};
 pub use arrive::arrivals_in;
 pub use book::{
     ExportedBook, ImportedBook, book_from_lorebook, book_to_lorebook, entry_from_piece,
@@ -31,22 +37,26 @@ pub use book::{
 pub use card::{ExportedCard, ImportedCharacter, character_from_card, character_to_card};
 pub use copy::{Copied, CopiedPicture, CopiedSubject, copy_story};
 pub use edit::{EditError, SectionEdit, edit_piece, edit_section};
-pub use events::{EventTurn, advance_events, event_states, remembered};
-pub use fits::{FitChoice, FitRequest, ask_what_fits, read_what_fits};
+pub use events::{EventTurn, Reached, advance_events, event_states, remembered};
+pub use happens::{Watched, read_the_watched, watch_for, what_events_do, where_events_stand};
 pub use ids::renew_ids;
 pub use kinds::{BuiltInStart, built_in_kind, new_piece};
+pub use lengths::{TextLength, WhichText, text_lengths};
 pub use publish::{Numbers, PublishError, Published, Selection, Subject, publish};
 pub use reading::{Audience, book_owner, may_read, owner_of, readable_sections, readable_summary};
-pub use scene::{KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for};
+pub use scene::{
+    ChosenLore, KeptBack, Story, StoryBook, WhyKept, kept_back, models_for, scene_for,
+};
 pub use share::{
     CopiedPlay, CopiedShare, Receiver, ShareChoice, Shared, WholeStory, copy_share, share_item,
     share_story,
 };
 pub use together::{
     Arrived, Behind, Ids, Opened, SecretNotes, SharedMessage, TogetherError, ViewedStory, Views,
-    cast_of, met_in, persona_to_send, shared_messages, shared_story, take_message, take_persona,
-    view_message, view_story, with_notes,
+    Went, cast_of, met_in, persona_to_send, shared_messages, shared_story, take_going,
+    take_message, take_persona, view_message, view_story, with_notes,
 };
+pub use which::{LoreQuestion, ask_which_lore, read_which_lore};
 pub use wording::{AboutSection, WordingRequest, ask_for_wording, read_wording};
 
 #[cfg(test)]
@@ -99,6 +109,7 @@ pub(crate) mod testing {
             reader,
             locked: false,
             place: None,
+            shows: None,
         }
     }
 }

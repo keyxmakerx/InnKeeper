@@ -26,7 +26,7 @@
 
 <!-- The top of a story's page. Changed where it stands, like everything below. -->
 <section class="darkroom" aria-label="Front page" data-part="front">
-  {#if src}<img {src} alt="" />{/if}
+  <div class={["view", "melts", { unlit: !src }]}>{#if src}<img {src} alt="" />{/if}</div>
   <div class="over">
     <div class="change"><Button small icon="edit" onclick={onpicture}>Change picture</Button></div>
     <textarea
@@ -56,15 +56,24 @@
   section {
     position: relative;
     display: grid;
-    min-height: 290px;
+    min-height: 330px;
     margin: 0 -34px;
-    overflow: hidden;
-    background: var(--wine);
     color: var(--ink);
   }
-  img {
+  /* The picture fades into the page below it, and so does its shade. */
+  .view {
+    --melt: 96px;
     position: absolute;
     inset: 0;
+    overflow: hidden;
+  }
+  .view::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 46%, #1a0a1000 80%);
+  }
+  img {
     width: 100%;
     height: 100%;
     object-position: 50% 45%;
@@ -75,20 +84,12 @@
     flex-direction: column;
     justify-content: flex-end;
     gap: 8px;
-    padding: 60px 34px 20px;
-    background: linear-gradient(78deg, #1a0a10f0 5%, #1a0a10c0 50%, #1a0a1000 80%);
+    padding: 60px 34px 34px;
   }
   .change {
     position: absolute;
     top: 18px;
     right: 22px;
-  }
-  .change :global(button),
-  .do :global(button) {
-    border-color: #ffffff90;
-  }
-  .change :global(button) {
-    background: #1a0a10e0;
   }
   textarea {
     field-sizing: content;
@@ -123,12 +124,17 @@
   }
   @media (max-width: 640px) {
     section {
-      min-height: 300px;
+      min-height: 330px;
       margin: 0 -16px;
     }
+    .view {
+      --melt: 76px;
+    }
+    .view::after {
+      background: linear-gradient(#1a0a1000 5%, #1a0a10e0 50%);
+    }
     .over {
-      padding: 70px 16px 16px;
-      background: linear-gradient(#1a0a1000 5%, #1a0a10e0 45%);
+      padding: 70px 16px 28px;
     }
     .change {
       top: 12px;

@@ -28,6 +28,8 @@ import type { MailTest } from "../protocol/MailTest";
 import type { NewInvite } from "../protocol/NewInvite";
 import type { PasskeyAdded } from "../protocol/PasskeyAdded";
 import type { PasskeyStart } from "../protocol/PasskeyStart";
+import type { ReportedContent } from "../protocol/ReportedContent";
+import type { ReportedMessages } from "../protocol/ReportedMessages";
 import type { ReportedShare } from "../protocol/ReportedShare";
 import type { RestoreCode } from "../protocol/RestoreCode";
 import type { RestoreState } from "../protocol/RestoreState";
@@ -258,6 +260,12 @@ export const reportedShares = () => read<ReportedShare[]>("shares");
 /** The secret, which has 32 bytes, and then the locked copy. */
 export const readShare = (id: string) => fetchBytes("shares/read", { id });
 export const closeShare = (id: string) => tell("shares/close", { id });
+
+/** Messages from stories that several people play. */
+export const reportedMessages = () => read<ReportedMessages[]>("together");
+export const readMessages = (id: string) => send<ReportedContent[]>("together/read", { id });
+export const messagePicture = (id: string) => fetchBytes("together/picture", { id });
+export const closeMessages = (id: string) => tell("together/close", { id });
 
 export const mail = () => read<MailSetup>("mail/settings");
 export const saveMail = (settings: SaveMailSettings) => tell("mail/save", settings);

@@ -11,7 +11,8 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use common::{
-    Browser, Inn, ORIGIN, USER_STORAGE, blob, inn, key, lock, sealed_in, sign_up_body, signed,
+    Browser, Inn, ORIGIN, USER_STORAGE, blob, inn, key, lock, sealed_in, set_up_admin,
+    sign_up_body, signed,
 };
 use http_body_util::BodyExt;
 use inn_protocol::{BOX_FORMAT, BOX_OVERHEAD, INVITE_FORMAT, INVITE_OVERHEAD, MAX_PLAYERS};
@@ -1374,11 +1375,13 @@ async fn a_reported_message_is_read_by_the_admin_until_it_is_closed() {
     let locked = lock(&[8; 32], &place, b"a drawing of a lighthouse");
     let content = json!({
         "text": "The kettle is mine.", "name": "Wren", "out_of_character": null,
+        "going": { "to": { "named": "The lighthouse" }, "with": [] },
         "picture": { "id": picture, "hash": base64(&Sha256::digest(&locked)) },
     });
     let mut first = table.say_openly(&mut wren, player, &content).await;
     first["picture"] = json!({ "key": base64(&[8; 32]), "blob": base64(&locked) });
-    let content = json!({ "text": "Rain again.", "written_by": "ai_changed", "picture": null });
+    let content = json!({ "text": "Rain again.", "written_by": "ai_changed", "picture": null,
+        "going": { "to": { "place": Uuid::new_v4() }, "with": [] } });
     // The host's page says it was Wren.
     let mut second = table.say_openly(&mut host, player, &content).await;
     second["report"] = first["report"].clone();
@@ -1412,11 +1415,13 @@ async fn a_reported_message_is_read_by_the_admin_until_it_is_closed() {
         json!([
             {
                 "id": id, "text": "The kettle is mine.", "name": "Wren", "written_by": null,
+                "going_to": "The lighthouse",
                 "unreadable": false, "names_another": false,
             },
             {
                 "id": found[0].messages[1].id, "text": "Rain again.", "name": null,
-                "written_by": "ai_changed", "unreadable": false, "names_another": true,
+                "written_by": "ai_changed", "going_to": null, "unreadable": false,
+                "names_another": true,
             },
         ])
     );
@@ -1451,6 +1456,74 @@ async fn a_reported_message_is_read_by_the_admin_until_it_is_closed() {
     assert!(reports::read(&inn.state, report).await.is_err());
     host.ok("report", again).await;
     assert!(reports::reported(&inn.db).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_admin_reads_messages_with_a_fresh_proof_and_the_others_are_told() {
+    const LIST: &str = "/admin/api/together";
+    const READ: &str = "/admin/api/together/read";
+    const PICTURE: &str = "/admin/api/together/picture";
+    const CLOSE: &str = "/admin/api/together/close";
+    let inn = inn(true).await;
+    let (mut table, mut host, mut wren, _) = three(&inn).await;
+    let player = wren.player;
+    let content = json!({ "text": "The kettle is mine.", "name": "Wren", "picture": null });
+    let report = table.say_openly(&mut wren, player, &content).await;
+    host.ok("report", report.clone()).await;
+    let id = json!({ "id": report["report"] });
+
+    let mut desk = Browser::admin(&inn);
+    let mut other = Browser::admin(&inn);
+    assert_eq!(desk.get(LIST).await.0, 401);
+    for path in [READ, PICTURE, CLOSE] {
+        assert_eq!(desk.post(path, id.clone()).await.0, 401, "{path}");
+        // Nor does a player get there, not even with a session of their own.
+        assert_ne!(host.browser.post(path, id.clone()).await.0, 200, "{path}");
+    }
+    set_up_admin(&inn, &mut desk, "keeper@desk.example").await;
+    set_up_admin(&inn, &mut other, "second@desk.example").await;
+    let told = async |other: &mut Browser| {
+        let session = other.get("/admin/api/auth/session").await.1;
+        let notices = session["notices"].as_array().unwrap().iter();
+        notices.map(|one| one["kind"].clone()).collect::<Vec<_>>()
+    };
+
+    let (status, list) = desk.get(LIST).await;
+    assert_eq!(status, 200);
+    assert_eq!(list[0]["messages"][0]["account"], json!(wren.account));
+    assert!(!list.to_string().contains("kettle"));
+    let old = "UPDATE admin_sessions SET confirmed_at = 0";
+    sqlx::query(old).execute(&inn.db).await.unwrap();
+    for path in [READ, PICTURE, CLOSE] {
+        assert_eq!(desk.post(path, id.clone()).await.0, 403, "{path}");
+    }
+    assert!(told(&mut other).await.is_empty());
+    let fresh = "UPDATE admin_sessions SET confirmed_at = created_at";
+    sqlx::query(fresh).execute(&inn.db).await.unwrap();
+
+    let (status, read) = desk.post(READ, id.clone()).await;
+    assert_eq!(status, 200);
+    assert_eq!(read[0]["text"], "The kettle is mine.");
+    assert_eq!(told(&mut other).await, ["reported_messages_opened"]);
+    let message = json!({ "id": list[0]["messages"][0]["id"] });
+    assert_eq!(desk.post(PICTURE, message).await.0, 404, "it has none");
+
+    assert_eq!(desk.post(CLOSE, id.clone()).await.0, 204);
+    assert_eq!(desk.post(CLOSE, id.clone()).await.0, 404);
+    assert_eq!(desk.post(READ, id).await.0, 404);
+    assert_eq!(desk.get(LIST).await.1, json!([]));
+    assert_eq!(
+        told(&mut other).await,
+        ["reported_messages_opened", "report_closed"]
+    );
+
+    // Of the story itself an admin learns its size and whose storage it uses.
+    let users = desk.get("/admin/api/users").await.1;
+    let users = users.as_array().unwrap().iter();
+    let hosts: Vec<_> = users.filter(|one| one["shared_stories"] == 1).collect();
+    assert_eq!(hosts.len(), 1);
+    assert_eq!(hosts[0]["id"], json!(host.account));
+    assert_eq!(hosts[0]["shared_bytes"], 10_000_000, "not exact");
 }
 
 #[tokio::test]
@@ -1563,6 +1636,7 @@ async fn an_odd_message_can_be_reported_too() {
         r#"{"text":"Go away.","name":5}"#,
         r#"{"text":"Go away.","written_by":"robot"}"#,
         r#"{"text":"Go away.","picture":{}}"#,
+        r#"{"text":"","going":{"to":{"named":"Go away.","place":5},"with":[]}}"#,
         "Go away.",
     ];
     let report = Uuid::new_v4();

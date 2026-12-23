@@ -340,7 +340,7 @@
     width: 150px;
     height: 180px;
     border: 4px solid var(--brass);
-    border-radius: 100px 100px 5px 5px;
+    border-radius: 100px 100px 20px 20px;
     color: var(--lamplight);
   }
   h1 {
@@ -384,7 +384,7 @@
   .cover {
     width: 100%;
     height: 260px;
-    border-radius: 6px;
+    border-radius: var(--r);
     object-fit: cover;
   }
   section,

@@ -127,7 +127,7 @@
             <Switch
               look="box"
               label="Watch for it"
-              hint="Asks the AI with a small extra request."
+              hint="Needs a scene director in the story. It is asked along with its other questions."
               bind:checked={() => start.watched, (watched) => setStart(index, { ...start, watched })}
             />
           {/if}
@@ -328,8 +328,8 @@
     align-items: flex-start;
     gap: 4px;
     padding: 6px 4px 6px 12px;
-    border-left: 3px solid var(--gold);
-    background: var(--soft);
+    border-radius: var(--r);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 22%, var(--soft)), var(--soft) 40%);
   }
   .what {
     display: flex;

@@ -374,6 +374,7 @@
     gap: 8px;
     padding: 6px 0;
     border-top: 1px solid var(--line);
+    border-image: var(--rule) 1;
   }
   li:last-child {
     border-bottom: 1px solid var(--line);

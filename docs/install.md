@@ -2,7 +2,7 @@
 
 For the person who runs the server. You need:
 
-- A Linux machine with Docker and about 1 GB of free memory.
+- A Linux machine with Docker and 2 GB of free memory.
 - A program that runs compose files, such as [Portainer](https://docs.portainer.io/start/install-ce)
   or [Dockge](https://github.com/louislam/dockge). You can also do it all
   [with commands](#with-commands).
@@ -265,9 +265,13 @@ To switch it on, open the stack and put all of
 It is the same file with the scene director beside it, so your data and your
 environment variables stay. **What you changed in the file itself does not.** Carry
 those lines over, such as your proxy's network and above all
-`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How to use a graphics chip, and what to do
-without internet access, stands in the file. Then start the stack, and press "Look
-for it" in `/admin` under AI services.
+`INNKEEPER_ADMIN_ORIGIN`: without it, `/admin` answers at the app's address again. How
+to use a graphics chip, and what to do without internet access, stands in the file.
+
+It uses four processor threads. If your machine has fewer, set
+`INNKEEPER_DIRECTOR_CPUS` to the number it has, or Docker refuses to start the
+director. Then start the stack, and press "Look for it" in `/admin` under AI
+services.
 
 ## Back up
 
@@ -421,5 +425,28 @@ The container's log says what went wrong. It never holds anything people write.
 | Pages open, but signing in or saving fails with "forbidden" | The address in your browser is not the one where you did the setup, or not exactly the one in `INNKEEPER_ORIGIN`. For `/admin` with an address of its own, the same goes for `INNKEEPER_ADMIN_ORIGIN` |
 | `/admin` shows "not found" | It has an address of its own in `INNKEEPER_ADMIN_ORIGIN`. Send that address to port 8081 |
 | "Bad gateway" from your proxy | The proxy cannot reach InnKeeper. In a container, it needs a [shared network](#a-proxy-in-a-container) |
+| It starts again by itself while many people are busy | It reached its limit of 1.5 GB of memory. Give it more with `INNKEEPER_MEMORY`, such as `3g` |
 | Pictures or a backup cannot be uploaded | nginx needs `client_max_body_size 80m;` |
 | "The server secret and the database do not belong together" | The storage named `secret` or the one named `data` comes from another installation. Bring back a backup, or the secret that was saved with this database |
+
+## Licence
+
+InnKeeper is under the GNU Affero General Public License, version 3 only. The
+image has its text in `/usr/share/doc/innkeeper/LICENSE`, and beside it, in
+`licences.txt`, the licences of everything built into it.
+
+Running InnKeeper as it is asks nothing of you: the pages already link to its
+source code. If you change it and let others use it, the link must lead to the
+source of your version. Build your image with that address:
+
+```
+docker build --build-arg INNKEEPER_SOURCE=https://code.example/my-innkeeper .
+```
+
+Two optional parts are separate programs with licences of their own. Neither is in
+InnKeeper's image, and each is downloaded only if you switch it on:
+
+- The scene director runs llama.cpp (MIT) with the model d1-2B by Liquid AI. The
+  model's licence, the LFM Open License 1.0, is not open source. A company that
+  earns 10 million dollars or more a year may not use it commercially.
+- Maple's helper, Maple Proxy, is under the MIT licence.

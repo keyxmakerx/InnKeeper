@@ -21,13 +21,16 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY web ./
+# Where the pages say that their source code is. Whoever changes InnKeeper sets it.
+ARG INNKEEPER_SOURCE=https://github.com/keyxmakerx/InnKeeper
 COPY --from=rust /src/web/src/wasm ./src/wasm
 COPY --from=rust /licences /licences
 COPY --from=rust /usr/local/cargo/registry/src /usr/local/cargo/registry/src
 COPY scripts/licences.mjs ../scripts/
+COPY scripts/licences ../scripts/licences
 # The admin pages show it.
 COPY compose.director.yaml ../
-RUN npm run build \
+RUN INNKEEPER_SOURCE="$INNKEEPER_SOURCE" npm run build \
  && node ../scripts/licences.mjs /licences/server.json /licences/wasm.json /licences/rust \
     > /licences/list.txt \
  && rm -r dist/*/.vite
@@ -35,16 +38,25 @@ RUN npm run build \
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=rust /src/target/release/innkeeper /usr/local/bin/innkeeper
 COPY --from=web /src/web/dist /srv/web
+COPY LICENSE /usr/share/doc/innkeeper/LICENSE
 COPY --from=web /licences/list.txt /usr/share/doc/innkeeper/licences.txt
 COPY --from=rust --chown=nonroot:nonroot /empty /data
 COPY --from=rust --chown=nonroot:nonroot /empty /secret
 COPY --from=rust --chown=nonroot:nonroot /empty /backups
+ARG INNKEEPER_SOURCE=https://github.com/keyxmakerx/InnKeeper
+LABEL org.opencontainers.image.title=InnKeeper \
+      org.opencontainers.image.licenses=AGPL-3.0-only \
+      org.opencontainers.image.source=https://github.com/keyxmakerx/InnKeeper \
+      org.opencontainers.image.url="$INNKEEPER_SOURCE"
 # With INNKEEPER_ADMIN_ORIGIN, /admin leaves port 8080 and answers only at 8081.
 ENV INNKEEPER_BIND=0.0.0.0:8080 \
     INNKEEPER_DATA_DIR=/data \
     INNKEEPER_SECRET_FILE=/secret/server.secret \
     INNKEEPER_BACKUP_DIR=/backups \
     INNKEEPER_WEB_DIR=/srv/web
+# Large pieces of memory go back to the system as soon as they are free. Without
+# this, the server keeps what its busiest moment took, and takes twice as much.
+ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=262144 MALLOC_TRIM_THRESHOLD_=262144
 USER nonroot
 VOLUME /data /secret /backups
 EXPOSE 8080 8081

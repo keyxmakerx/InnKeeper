@@ -14,6 +14,24 @@ part on one page at http://localhost:5176.
   `darkroom`, not only `color-scheme`.
 - Where a picture will be and there is none, the class `unlit` draws a dark room
   with one lamp lit. A flat block of wine reads as something that failed to load.
+- Edges are soft. Corners take `--r` (`--r-tag` for a word on a colour, `--r-big`
+  for a panel), a surface rests on `--low` or `--high` instead of in a frame, and
+  a dividing line fades at its ends: `border-image: var(--rule) 1`, or
+  `--rule-down` for an upright one. A button that is not the main one is filled
+  with `--knob`. Only what is typed or ticked in keeps an `--edge`.
+- A picture never ends in a cut: `melts` on the box around it fades its bottom
+  into the page, over `--melt`. Text stands on a solid colour or on the picture's
+  own shade, never on the part that fades.
+- A portrait wears `framed`: a thin, half see-through line in that character's
+  colour, all the way around. `--rim-of` and `--rim-wide` make it stronger, for
+  whoever speaks. No glow around it beyond the faint one behind the speaker.
+- What appears on a page wears `comes`, and a list of cards `comes-each`, so that
+  they settle one after another. `--quick` is for what is under a finger and
+  `--calm` for what comes and goes, both with `--ease`. What has to fade or fold
+  before it leaves uses `unfold` or `dissolve` from `motion.ts`.
+- Nothing lifts under the pointer, nothing moves for ever beside text that is
+  read, and nobody waits for a movement before they can type or tap. All of it
+  stands still for people whose device asks for less motion.
 - Below 640px wide is a phone.
 - Characters are shown in arches and scenes in rectangles. A character's model is
   always visible beside its name.
@@ -84,7 +102,7 @@ that is slow and then fails. Both fill a `Frame` that is `slim`, `bare` and `alo
 |---|---|
 | `Said` | On the stage: one moment, with steps to earlier and later ones |
 | `WholeCast` | Everyone in the scene, in a `Dialog` that `onmore` of `Stage` opens. `Stage` shows 8, or 4 to 5 on a phone, and someone who comes in takes the place of whoever was quiet the longest |
-| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there |
+| `StoryLog` | In `ReadBack`: the messages. Holds 120 at most on the page, keeps the place while more are brought in, and stays at the newest only if you are there. `at` takes it to one message |
 | `Message`, `StoryNote` | One message, and a quiet line that nobody says |
 | `Compose` | The message box, with out of character and who else reads it. `outside` in `cast.ts` answers it, never someone in the story. `ontalk` lets the characters talk among themselves, `onpause` holds them and lets them go on, `mine` asks for the person's turn, and `narrator` for the narrator |
 | `NextUp` | Who writes next, while there is time to cut in. Pass `held` while something is in the box, and wait with it |
@@ -124,7 +142,22 @@ gallery, or `/?screens#memory` for one of them.
 | `Settle` | Two devices changed the same thing: choose for each part |
 | `WhoYouPlay` | Which of your people you play, and what the others do meanwhile. `playing` of `Compose` opens it |
 | `AsksYou` | A character spoke to another one of yours |
+| `SourceLink` | Where the source code is. The licence asks for it: on the pages before signing in, in Settings and in the admin pages |
 | `WillBeSent` | What the AI gets with the next reply, what was left out and why |
+
+**The map, and playing together**
+
+| Part | For |
+|---|---|
+| `GroundMap` | A stored map, given as the engine keeps it. `ground.ts` turns it into what `StoryMap` wants |
+| `StoryMap` | The map itself: drawn, in 3D, over a picture, or as a list. Everything on it is a button, and the arrow keys move what is picked. Only the places in sight are in the page once there are more than 60 |
+| `solid.ts` | The three dimensions, without a library: equal things in one draw call, nothing drawn while nothing moves, and it comes back when the device took the drawing away |
+| `map-things.ts`, `map-themes.ts`, `MapThing` | What things are made of, for the drawn map and for 3D alike, and the colours of each theme. A new thing is one recipe and one line in `catalogue`, see `/?screens#map-shapes` |
+| `ThingPicture` | One thing on the ground of its map, for choosing it |
+| `GoingTo`, `Here`, `Lift` | Going somewhere with the next message and who comes along, what is near, and the floors of a building |
+| `Covered` | What one's persona did not see. `count` for several messages in a row, which then say neither where nor who |
+| `Players`, `PlayedBy`, `HereNow` | Who plays whom in a shared story, and who is here or writing |
+| `Usage` | How much of an AI service is used, on one line that unfolds. What a service does not say is never shown as unused |
 
 A new part goes on the gallery page (`e2e/gallery`), which the browser tests
 check for contrast, labels and keyboard use in light and dark, on a computer and

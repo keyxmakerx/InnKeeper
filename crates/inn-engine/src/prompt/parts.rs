@@ -63,6 +63,8 @@ pub enum PartKind {
 #[ts(export, export_to = "../engine/types/")]
 pub enum Sent {
     All,
+    /// All of it. Nothing calls for it, but it fits the scene.
+    Fits,
     /// Only the first line, or only what fits the moment.
     InPart,
     NameOnly,
@@ -111,7 +113,7 @@ impl Part {
     }
 
     pub fn sent(mut self, sent: Sent) -> Self {
-        if !matches!(sent, Sent::All | Sent::InPart | Sent::NameOnly) {
+        if !matches!(sent, Sent::All | Sent::Fits | Sent::InPart | Sent::NameOnly) {
             self.text.clear();
         }
         self.sent = sent;

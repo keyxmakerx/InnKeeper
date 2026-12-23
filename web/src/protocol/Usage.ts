@@ -10,8 +10,8 @@ export type Usage = {
  */
 enabled: boolean, always: boolean, words: Triggers, 
 /**
- * When a small extra AI request says that it fits. Always off in anything
- * that came from outside until the user turns it on.
+ * Not used any more: [`SavedRoleplay::lore_fits`](crate::SavedRoleplay::lore_fits)
+ * decides for the whole story. Kept so that older pieces still open.
  */
 when_it_fits: boolean, 
 /**

@@ -1,0 +1,158 @@
+<script lang="ts">
+  import Button from "../../ui/Button.svelte";
+  import Dialog from "../../ui/Dialog.svelte";
+  import { ownOf, themeCalled, usualsOf } from "../../ui/ground";
+  import type { OwnTheme } from "../../ui/map-themes";
+  import MapLook from "../../ui/MapLook.svelte";
+  import Notice from "../../ui/Notice.svelte";
+  import Segments from "../../ui/Segments.svelte";
+  import Switch from "../../ui/Switch.svelte";
+  import TextField from "../../ui/TextField.svelte";
+  import type { MapPage } from "./page.svelte";
+
+  type Props = { page: MapPage; open: boolean; view: "map" | "list" };
+  let { page, open = $bindable(), view = $bindable() }: Props = $props();
+
+  const { ground, maps } = $derived(page);
+  const theme = $derived(themeCalled(ground.theme.from));
+
+  // Trying out colours is one step of Undo, for as long as this stays open.
+  let opened = $state("");
+  $effect(() => {
+    if (open) opened = crypto.randomUUID();
+  });
+  const setTheme = (from: string, own: OwnTheme) =>
+    page.setTheme({ from, name: "", ...usualsOf(own) }, `${opened}/theme`);
+
+  const others = $derived(maps.atlas.maps.filter(({ map }) => map !== ground.map));
+  let around = $state("");
+  function putAround() {
+    page.putAround(around);
+    if (page.problem) return;
+    around = "";
+    open = false;
+  }
+</script>
+
+<Dialog title="The map" side bind:open>
+  <div class="all">
+    <Segments
+      label="How to look at it"
+      options={[
+        { value: "map", label: "Map" },
+        { value: "list", label: "List" },
+      ]}
+      bind:value={view}
+    />
+    {#if maps.canChange}
+      <TextField
+        label="Name of this map"
+        maxlength={100}
+        placeholder={page.nameOfMap({ ...ground, name: "" })}
+        value={ground.name}
+        onchange={(event) => page.nameMap(event.currentTarget.value)}
+      />
+      <MapLook
+        bind:theme={() => theme, (from) => setTheme(from, {})}
+        bind:own={() => ownOf(ground.theme), (own) => setTheme(theme, own ?? {})}
+      />
+    {/if}
+    <Switch
+      label="Show hidden places"
+      hint="Also those that your character has not heard of. Only until you leave this page."
+      bind:checked={page.showHidden}
+    />
+    {#if page.showHidden}
+      <Notice look="warning">This can give away what the story still keeps from you.</Notice>
+    {/if}
+
+    {#if page.leftOff.length && maps.canChange}
+      <section>
+        <h3>Taken off this map</h3>
+        <ul>
+          {#each page.leftOff as place (place)}
+            <li>
+              {page.nameOf(place)}
+              <Button
+                small
+                aria-label="Put back: {page.nameOf(place)}"
+                onclick={() => page.putBack(place)}>Put back</Button
+              >
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+    {#if others.length}
+      <section>
+        <h3>Other maps of this story</h3>
+        <ul>
+          {#each others as map (map.map)}
+            <li>
+              {page.nameOfMap(map)}
+              <Button
+                small
+                aria-label="Open: {page.nameOfMap(map)}"
+                onclick={() => {
+                  page.visit(map.map);
+                  open = false;
+                }}>Open</Button
+              >
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+    {#if maps.canChange && !ground.inside && !ground.somewhere}
+      <form
+        onsubmit={(event) => {
+          event.preventDefault();
+          putAround();
+        }}
+      >
+        <TextField
+          label="A larger map around this one"
+          hint="What is the place called that this map shows? It becomes one place on the larger map."
+          maxlength={100}
+          bind:value={around}
+        />
+        <Button type="submit" icon="up" disabled={!around.trim()}>Make the larger map</Button>
+      </form>
+    {/if}
+    <Switch
+      label="This story has a map"
+      hint="Turned off, it is put away. Nothing on it is lost."
+      bind:checked={() => maps.settings?.on ?? false, (on) => void page.turn(on)}
+    />
+  </div>
+</Dialog>
+
+<style>
+  .all,
+  form {
+    display: grid;
+    gap: 20px;
+  }
+  form {
+    gap: 10px;
+    justify-items: start;
+  }
+  form > :global(:first-child) {
+    width: 100%;
+  }
+  h3 {
+    margin-bottom: 6px;
+    font-size: 19px;
+  }
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 48px;
+  }
+</style>

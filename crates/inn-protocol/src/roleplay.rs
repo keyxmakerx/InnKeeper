@@ -13,8 +13,9 @@ use uuid::Uuid;
 
 use crate::story::{Meter, count, turns, unique, within};
 use crate::{
-    EventChange, Importance, LedgerNotes, LedgerSettings, Narrator, Private, STORY_LIMITS,
-    SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Tuning, Turns, Usage,
+    EventChange, Importance, LedgerNotes, LedgerSettings, MapSettings, Narrator, Private,
+    STORY_LIMITS, SceneOpening, Section, ServiceRef, Stamp, StoryPart, StoryProblem, Tuning, Turns,
+    Usage,
 };
 
 mod together;
@@ -103,6 +104,9 @@ pub struct SavedRoleplay {
     /// Lets members share settings, such as a model.
     #[serde(default)]
     pub groups: Vec<RoleplayGroup>,
+    /// Lore also comes in when it fits the scene, although nothing calls for it.
+    #[serde(default = "yes")]
+    pub lore_fits: bool,
     #[serde(default)]
     pub books: Vec<Uuid>,
     /// Settings of characters and lore that differ here from the piece's own.
@@ -113,6 +117,13 @@ pub struct SavedRoleplay {
     pub personas: Vec<RoleplayPersona>,
     /// The one of them who writes the user's next message.
     pub playing: Uuid,
+    /// The other groups, while the people are not all in one place. Those on stage
+    /// and the persona whom the user plays are the group that is not in here.
+    #[serde(default)]
+    pub elsewhere: Vec<Elsewhere>,
+    /// Whether the group may split up at all.
+    #[serde(default = "yes")]
+    pub may_split: bool,
     #[serde(default)]
     pub narrator: Narrator,
     #[serde(default)]
@@ -146,6 +157,9 @@ pub struct SavedRoleplay {
     pub ledger: LedgerSettings,
     #[serde(default)]
     pub memory: MemoryUse,
+    /// The maps are in records of their own.
+    #[serde(default)]
+    pub map: MapSettings,
     #[serde(default)]
     pub stamps: Stamps,
     /// The user's own main instructions, in place of the app's. Empty means the
@@ -171,6 +185,21 @@ pub struct SavedRoleplay {
     /// For the texts of this record alone. Comes along from a scene.
     #[serde(default)]
     pub drafted_from_private: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// People who are together in another place than those on stage. A message belongs
+/// to whoever was present, so nothing else is stored of a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Elsewhere {
+    pub id: Uuid,
+    /// At least one persona, and whoever is with them.
+    pub people: Vec<Uuid>,
 }
 
 /// A character in a roleplay.
@@ -600,7 +629,7 @@ pub enum ReplyEnd {
 }
 
 /// A long list of ids and settings can fill a record without much text.
-fn fits(record: &impl Serialize) -> Result<(), StoryProblem> {
+pub(crate) fn fits(record: &impl Serialize) -> Result<(), StoryProblem> {
     let most = ROLEPLAY_LIMITS.record_bytes;
     let bytes = serde_json::to_vec(record).map_or(usize::MAX, |json| json.len());
     if bytes > most as usize {
@@ -610,6 +639,24 @@ fn fits(record: &impl Serialize) -> Result<(), StoryProblem> {
 }
 
 impl SavedRoleplay {
+    /// Nobody is in two places, and no group is without a persona.
+    fn check_groups(&self) -> Result<(), StoryProblem> {
+        let part = StoryPart::Elsewhere;
+        count(part, self.elsewhere.len(), ROLEPLAY_LIMITS.personas)?;
+        unique(part, self.elsewhere.iter().map(|group| group.id))?;
+        let apart = || self.elsewhere.iter().flat_map(|group| &group.people);
+        // Somebody of the cast who is said to be on stage too is elsewhere, and whoever
+        // has left the cast is nobody. Both can happen when the changes of two devices
+        // are put together.
+        unique(part, apart().chain([&self.playing]))?;
+        let is_persona = |id: &Uuid| self.personas.iter().any(|one| one.id == *id);
+        let has_persona = |group: &Elsewhere| group.people.iter().any(is_persona);
+        match self.elsewhere.iter().all(has_persona) {
+            true => Ok(()),
+            false => Err(StoryProblem::Missing { part }),
+        }
+    }
+
     /// Call before saving.
     pub fn check(&self) -> Result<(), StoryProblem> {
         let mut meter = Meter::new(STORY_LIMITS.record_bytes);
@@ -642,6 +689,8 @@ impl SavedRoleplay {
             return Err(StoryProblem::Missing { part });
         }
 
+        self.check_groups()?;
+
         let voices = [&self.voice, &self.narrator_voice, &self.outside_voice];
         let groups = self.groups.iter().map(|group| &group.voice);
         let cast = self.cast.iter().map(|member| &member.voice);
@@ -669,6 +718,7 @@ impl SavedRoleplay {
         }
 
         self.ledger.check()?;
+        self.map.check()?;
         within(
             StoryPart::Memory,
             self.memory.every,

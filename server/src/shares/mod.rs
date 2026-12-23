@@ -3,7 +3,8 @@
 //! A share is an encrypted copy behind a link that works once. The secret is in
 //! the part of the link that browsers do not send, so the server cannot read a
 //! copy. The one exception is a report, in which the receiver sends the secret
-//! along. Nothing here records who opened or reported a share.
+//! along. Nothing here records who opened or reported a share. How much somebody
+//! reported within a day is counted in memory only.
 
 pub mod moderation;
 mod store;
@@ -13,7 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, FromRequestParts, State},
-    http::{HeaderMap, HeaderName, StatusCode, header, request::Parts},
+    http::{HeaderMap, StatusCode, request::Parts},
+    response::Response,
     routing::{get, post},
 };
 use hkdf::Hkdf;
@@ -25,6 +27,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     AppState,
+    answers::Answers,
     auth::CurrentUser,
     error::ApiError,
     input::{Input, fixed_bytes},
@@ -96,12 +99,13 @@ async fn stop(sender: Sender, Input(share): Input<StopShare>) -> Result<StatusCo
 /// page is not enough.
 async fn open(
     State(state): State<AppState>,
-    _: CurrentUser,
+    answers: Answers,
     Input(share): Input<OpenShare>,
-) -> Result<([(HeaderName, &'static str); 1], Vec<u8>), ApiError> {
+) -> Result<Response, ApiError> {
     let (find, token) = hashes(&share)?;
+    let answer = answers.place().await?;
     let copy = store::open(&state.db, find, token).await?;
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], copy))
+    Ok(answer.bytes("application/octet-stream", copy))
 }
 
 /// The receiver has saved the copy, so the server deletes its own.
@@ -119,7 +123,7 @@ async fn done(
 /// this one share, until the admin closes the report.
 async fn report(
     State(state): State<AppState>,
-    _: CurrentUser,
+    user: CurrentUser,
     upload: Upload,
 ) -> Result<StatusCode, ApiError> {
     let (secret, copy) = upload
@@ -132,7 +136,7 @@ async fn report(
     if !belongs_to(&secret, copy) {
         return Err(ApiError(ErrorCode::BadRequest));
     }
-    store::report(&state, &secret, copy).await?;
+    store::report(&state, user, &secret, copy).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
