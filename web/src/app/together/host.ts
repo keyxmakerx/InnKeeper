@@ -170,6 +170,7 @@ export class HostStore implements StoryStore {
   fetchPage: Data["fetchPage"] = (...where) => this.data.fetchPage(...where);
   sync: Data["sync"] = () => this.data.sync();
   conflicts: Data["conflicts"] = () => this.data.conflicts();
+  idFor: Data["idFor"] = (what) => this.data.idFor(what);
   savePicture: Data["savePicture"] = (...picture) => this.data.savePicture(...picture);
   loadPicture: Data["loadPicture"] = (id) => this.data.loadPicture(id);
   removePicture: Data["removePicture"] = (id) => this.data.removePicture(id);

@@ -1,16 +1,31 @@
-import { newPiece } from "../../../engine";
+import { EngineError, newPiece } from "../../../engine";
+import { addOwn, editOwn, printOf, saveOwn, settleChange, stepOf, treeStepOf } from "../../../engine/own";
+import { openMessage } from "../../../engine/saved";
+import type { StoryBook } from "../../../engine/types/StoryBook";
 import type { Book } from "../../../protocol/Book";
 import type { Collection } from "../../../protocol/Collection";
 import type { KindRef } from "../../../protocol/KindRef";
+import type { OwnPiece } from "../../../protocol/OwnPiece";
 import type { Piece } from "../../../protocol/Piece";
+import type { SavedMessage } from "../../../protocol/SavedMessage";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { ServiceRef } from "../../../protocol/ServiceRef";
-import type { Data } from "../../data";
+import { type Here, ownId, unplaced, versionsIn } from "../../chat/sources";
+import { Tree } from "../../chat/tree";
+import { ApiError, type Data, type Item } from "../../data";
 import { Agreements, type Describe } from "../../together/agreed.svelte";
-import { Editing, type Held } from "../editing.svelte";
+import { type Content, Editing, type Entries, type Held } from "../editing.svelte";
 import { emptyBook } from "../records";
+import { isThere } from "../removing";
+import { same } from "./merge";
+import { inVersion, isLastWord, isOriginal, isVersion, whatIsHere } from "./versions";
 
-/** One story with everything in it, while its page is open. */
+/**
+ * One story with everything in it, while its page is open. What is changed here
+ * counts only here: the story gets a version of its own, and the original stays as
+ * it is. The versions are records of the page like any other, so saving, Undo and
+ * changes from elsewhere need nothing special for them.
+ */
 export class StoryPage extends Editing {
   private readonly agreements: Agreements;
 
@@ -23,6 +38,79 @@ export class StoryPage extends Editing {
   readonly story = $derived.by(
     () => this.records.get(this.id)?.content as SavedRoleplay | undefined,
   );
+  /** All messages, read once a version depends on them. */
+  private tree = $state.raw(new Tree());
+  private messagesRead = $state(false);
+  /** Versions that do not open here, as `versionsIn` tells them. */
+  private closedOwn = $state.raw<Pick<ReturnType<typeof versionsIn>, "broken" | "unknown">>({
+    broken: new Set(),
+    unknown: [],
+  });
+  /** Made while the page is open. Nothing older can be lost, so it is changed itself. */
+  private readonly made = new Set<string>();
+  /** The id that a new version of a piece gets, by the piece and the version that it
+   * goes on from. The same after Undo, in another tab and on another device, so that
+   * two of them never make two versions but ask, as with every other record. */
+  private readonly ids = new Map<string, string>();
+  /** Pictures of versions that went, for Undo. The server deletes them with the version. */
+  private readonly kept = new Map<string, { picture: string; bytes: Uint8Array }>();
+  /** Versions that only wait for a picture. */
+  private readonly empty = new Set<string>();
+  /** What each version began as, for when it was begun elsewhere as well. */
+  private readonly began = new Map<string, OwnPiece>();
+
+  private readonly branch = $derived.by(() =>
+    this.tree.branch(this.story?.newest ?? null).messages.map(stepOf),
+  );
+  private readonly ofOwn = $derived.by(() =>
+    [...this.records.values()].flatMap(({ collection, content }) =>
+      collection === "own" ? [content as OwnPiece] : [],
+    ),
+  );
+  /** Versions that depend on a message which is not here yet, or does not open. What is
+   * typed now would go under them once it comes. */
+  private readonly unplaced = $derived.by(() => {
+    if (!this.messagesRead) return [];
+    const { whole } = this.tree.branch(this.story?.newest ?? null);
+    return unplaced(this.ofOwn, whole, (id) => this.tree.get(id) !== undefined);
+  });
+  /** Whom nobody can show or change here now. */
+  private readonly hidden = $derived(
+    new Set([
+      ...this.closedOwn.broken,
+      ...this.ofOwn.flatMap(({ id, piece }) => (this.unplaced.includes(id) ? [piece] : [])),
+    ]),
+  );
+  /** Everybody and all lore as they are at the newest message. */
+  private readonly here = $derived.by(() => this.hereWith(() => true));
+
+  private hereWith(counts: (one: OwnPiece) => boolean): Here | undefined {
+    if (!this.story) return undefined;
+    const { hidden } = this;
+    const characters: Piece[] = [];
+    const books = new Map<string, StoryBook>();
+    const all = [...this.records];
+    for (const [id, { collection, content }] of all) {
+      if (collection === "lorebook") books.set(id, { book: content as Book, pieces: [] });
+      if ((collection === "character" || collection === "persona") && !hidden.has(id)) {
+        characters.push(content as Piece);
+      }
+    }
+    for (const [id, { collection, parent, content }] of all) {
+      if (collection === "lore" && !hidden.has(id)) books.get(parent!)?.pieces.push(content as Piece);
+    }
+    const own = this.ofOwn.filter((one) => !hidden.has(one.piece) && counts(one));
+    return whatIsHere({ saved: this.story, branch: this.branch, characters, books: [...books.values()], own });
+  }
+  private readonly byId = $derived.by(() => {
+    const lore = this.here?.books.flatMap(({ pieces }) => pieces) ?? [];
+    return new Map([...lore.map((piece) => [piece.id, piece] as const), ...(this.here?.pieces ?? [])]);
+  });
+  /** The version that each piece comes from. Those without one are the originals. */
+  private readonly holding = $derived.by(
+    () => new Map(this.here?.holding.map(({ piece, version }) => [piece, version])),
+  );
+
   /** In the order of the cast. */
   readonly cast = $derived(
     (this.story?.cast ?? []).flatMap((member) => {
@@ -47,13 +135,7 @@ export class StoryPage extends Editing {
       return [{ book: held.content as Book, pieces, own: own.includes(id), by }];
     });
   });
-  // Lore of somebody who was taken out may still be loaded, for Undo.
-  readonly lore = $derived.by(() => {
-    const books = new Set(this.books.map(({ book }) => book.id));
-    return [...this.records.values()].flatMap(({ collection, parent, content }) =>
-      collection === "lore" && books.has(parent!) ? [content as Piece] : [],
-    );
-  });
+  readonly lore = $derived.by(() => this.here?.books.flatMap(({ pieces }) => pieces) ?? []);
 
   get readers(): readonly ServiceRef[] {
     return this.story ? this.agreements.readersOf(this.story) : [];
@@ -67,9 +149,137 @@ export class StoryPage extends Editing {
     return this.agreements.read();
   }
 
-  /** This story included, also when it is not counted yet. */
-  storiesWith(id: string): number {
-    return super.storiesWith(id) || 1;
+  /** As it is in this story. */
+  override piece(id: string): Piece | undefined {
+    return this.byId.get(id);
+  }
+
+  /** A version did not open, and nobody can say of what it is. It may have kept
+   * something from an AI, so none is asked. */
+  override get unsure(): boolean {
+    return this.closedOwn.unknown.length > 0 || this.arriving;
+  }
+
+  override get arriving(): boolean {
+    return this.unplaced.length > 0;
+  }
+
+  /** Whether the story has a version of its own of it. */
+  isOwn(id: string): boolean {
+    return this.holding.has(id);
+  }
+
+  /** Whether changes go into the original, because it was made just now. */
+  isNew(id: string): boolean {
+    // A version that came meanwhile holds, and so it is what changes from then on.
+    return this.made.has(id) && !this.holding.has(id);
+  }
+
+  isLore(id: string): boolean {
+    return this.here?.books.some(({ pieces }) => pieces.some((piece) => piece.id === id)) ?? false;
+  }
+
+  /** As it is in the collection or its lorebook. Undefined if it is gone there. */
+  original(id: string): Piece | undefined {
+    const held = this.records.get(id);
+    return held && ["character", "persona", "lore"].includes(held.collection) ? (held.content as Piece) : undefined;
+  }
+
+  /** Whether the original has changed since the story got its version of it. */
+  changedSince(id: string): boolean {
+    const [original, version] = [this.original(id), this.ofOwn.find((one) => one.id === this.holding.get(id))];
+    return !!original && !!version && version.original !== printOf(original);
+  }
+
+  /** All that there are, also those that do not count here or wait for a yes. */
+  get versions(): readonly OwnPiece[] {
+    return this.ofOwn;
+  }
+
+  /** Whether a version is what the story shows. */
+  holds({ id, piece, now }: OwnPiece): boolean {
+    return this.holding.get(piece) === id || ("same_as" in now && !this.byId.has(piece));
+  }
+
+  /** Whether the story as it is now has come past where the version begins. */
+  isOnBranch({ from }: OwnPiece): boolean {
+    return from === null || this.branch.some(({ id }) => id === from);
+  }
+
+  /** What a message says. */
+  textOf(message: string): string | undefined {
+    return this.tree.get(message)?.text;
+  }
+
+  /** What the piece would be here if this change had not been made. */
+  without({ piece, change }: OwnPiece): Piece | undefined {
+    const here = this.hereWith((one) => one.change !== change);
+    return here?.pieces.get(piece) ?? here?.books.flatMap(({ pieces }) => pieces).find(({ id }) => id === piece);
+  }
+
+  override waiting(id?: string): boolean {
+    return super.waiting(id) || (id !== undefined && this.versionsOf(id).some((one) => super.waiting(one)));
+  }
+
+  override refusedFor(id: string): string | undefined {
+    const own = this.versionsOf(id).flatMap((one) => super.refusedFor(one) ?? []);
+    return own[0] ?? super.refusedFor(id);
+  }
+
+  /** Also of one that has just gone. */
+  private versionsOf(id: string): string[] {
+    const there = this.ofOwn.filter(({ piece }) => piece === id).map((one) => one.id);
+    const made = [...this.ids].flatMap(([of, version]) => (of.startsWith(id) ? [version] : []));
+    return [...new Set([...there, ...made])];
+  }
+
+  protected override with(id: string, part: Partial<Content>): Entries {
+    const piece = this.byId.get(id);
+    if (id === this.id || this.isNew(id)) return super.with(id, part);
+    // One whose version here does not open is not on the page, and its original stays.
+    return piece ? this.versionWith({ ...piece, ...(part as Partial<Piece>) }, "picture" in part) : [];
+  }
+
+  /** The person's change to a piece in this story. */
+  private versionWith(piece: Piece, own_picture = false): Entries {
+    const { id } = piece;
+    const held = this.records.get(id);
+    const original = held?.content as Piece | undefined;
+    const versions = this.ofOwn.filter((one) => one.piece === id && isVersion(one));
+    const known = this.holding.get(id);
+    const isLore = held ? held.collection === "lore" : !this.here!.pieces.has(id);
+    const isPersona = this.story!.personas.some((one) => one.id === id && one.kind === "persona");
+    const place = placeOf(id, known);
+    // Only something that came this moment has none yet.
+    if (!this.ids.has(place)) this.ids.set(place, crypto.randomUUID());
+    const version = editOwn(this.branch, versions, {
+      piece,
+      what: isLore ? "lore" : isPersona ? "persona" : "character",
+      book: isLore ? (held?.parent ?? null) : null,
+      own_picture,
+      original: original ?? null,
+      id: this.ids.get(place)!,
+      change: crypto.randomUUID(),
+      now: Date.now(),
+    });
+    // It is another one here, and that one is on the page in its place.
+    if (!version) return [];
+    // Those stand only on the original.
+    if ("piece" in version.now) Object.assign(version.now.piece, { limits: [], wishes: [] });
+    const isThere = this.records.has(version.id);
+    const others = versions.filter((one) => one.id !== version.id);
+    if (!isNeeded(others) && isOriginal(version, original)) {
+      // Typing may go on in it.
+      this.ids.set(placeOf(id), version.id);
+      return isThere ? [[version.id, undefined]] : [];
+    }
+    // Saving sets it again, with what other devices have written.
+    if (!isThere && !this.empty.has(version.id)) {
+      const now = { piece: inVersion(this.byId.get(id)!) };
+      this.began.set(version.id, { ...version, own_picture: false, now });
+    }
+    if (!isThere) version.turn = Math.max(0, ...others.map(({ turn }) => turn)) + 1;
+    return [[version.id, { collection: "own", parent: this.id, content: version }]];
   }
 
   protected fits(collection: Collection): boolean {
@@ -86,17 +296,248 @@ export class StoryPage extends Editing {
     await this.lookAgain();
     if (!this.story) return;
     const { cast, personas, books } = this.story;
-    let unreadable = await this.bring([
-      ...cast.map(({ piece }) => piece),
-      ...personas.map(({ id }) => id),
-    ]);
+    const versions = await this.data.list<OwnPiece>("own", this.id);
+    if (versions.some((one) => one.state === "open" && needsMessages(one.content))) await this.readMessages();
     if (this.isClosed()) return;
-    const theirs = this.cast.flatMap(({ piece }) => piece.voice?.books ?? []);
+    this.closedOwn = versionsIn(versions, []);
+    let unreadable = this.takeNew(versions);
+    const own = this.ofOwn;
+    const others = own.flatMap(({ now }) => ("same_as" in now ? [now.same_as] : []));
+    const people = [...cast.map(({ piece }) => piece), ...personas.map(({ id }) => id)];
+    unreadable += await this.bring(new Set([...people, ...others]));
+    if (this.isClosed()) return;
+    // Another lorebook can be theirs here than in the collection.
+    const originals = [...people, ...others].flatMap((id) => (this.records.get(id)?.content as Piece | undefined) ?? []);
+    const theirs = [...originals, ...own.flatMap(({ now }) => ("piece" in now ? [now.piece] : []))].flatMap(
+      ({ voice }) => voice?.books ?? [],
+    );
+    theirs.push(...own.flatMap(({ book }) => book ?? []));
     for (const book of new Set([...books, ...theirs])) {
       if (!this.records.has(book)) unreadable += await this.bringBook(book);
       if (this.isClosed()) return;
     }
     this.unreadable = unreadable;
+    if (this.state === "opening") await this.dropEmpty();
+    await this.makeIds();
+  }
+
+  /** A page that closed while a picture was on its way leaves a version that says
+   * nothing, and the story would no longer follow the original. */
+  private async dropEmpty(): Promise<void> {
+    // One that does not open could count again without the one that stands on it.
+    if (this.closedOwn.unknown.length > 0) return;
+    const old = Date.now() - 600_000;
+    for (const one of this.ofOwn) {
+      if (this.hidden.has(one.piece)) continue;
+      const others = this.versionsAt(one.piece).filter(({ id }) => id !== one.id);
+      if (one.written > old || isNeeded(others) || !isOriginal(one, this.original(one.piece))) continue;
+      // If it says something of its own, the original only came to say the same later.
+      if ("piece" in one.now && one.original !== printOf(one.now.piece)) continue;
+      await this.data.remove(one.id);
+      this.forget(one.id);
+    }
+  }
+
+  /** The original keeps its own picture. */
+  override async savePicture(id: string, bytes: Uint8Array): Promise<void> {
+    if (id === this.id || this.isNew(id)) return super.savePicture(id, bytes);
+    await this.flush();
+    const piece = this.piece(id);
+    if (!piece) return;
+    const [[version] = []] = this.versionWith(piece, true);
+    if (!version) return;
+    // The server takes a picture only for a record that it has. Until the picture is
+    // there, the version says what the story shows anyway, and is no change yet.
+    const isNew = !(await this.data.get(version));
+    if (isNew) this.empty.add(version);
+    try {
+      if (isNew) {
+        const content = this.began.get(version);
+        await this.data.save({ id: version, collection: "own", parent: this.id, content });
+      }
+      const picture = await this.data.savePicture(version, bytes);
+      this.change(`${id}/picture`, this.with(id, { picture }));
+      this.empty.delete(version);
+    } catch (error) {
+      // In turn, so that nobody still reads it when it goes.
+      await this.inTurn(async () => {
+        if (isNew && !this.isClosed() && !this.records.has(version)) await this.data.remove(version);
+        this.empty.delete(version);
+      });
+      throw error;
+    }
+  }
+
+  protected override take(item: Item): boolean {
+    return this.empty.has(item.id) || super.take(item);
+  }
+
+  private versionsAt(id: string): OwnPiece[] {
+    return this.ofOwn.filter((one) => one.piece === id && isVersion(one));
+  }
+
+  /** The original gets what this story says, and the story follows it again. */
+  async alsoOriginal(id: string): Promise<void> {
+    await this.flush();
+    const [before, shown] = [this.original(id)?.picture ?? null, this.piece(id)?.picture ?? null];
+    // A picture belongs to one record, so the original gets one of its own.
+    const picture =
+      shown === before || !shown ? shown : await this.data.savePicture(id, await this.data.loadPicture(shown));
+    // Those of another branch go on there.
+    const all = this.versionsAt(id);
+    const goes = all.filter((one) => (one.state === "holds" && this.isOnBranch(one)) || isLastWord(one));
+    const stays = all.filter((one) => !goes.includes(one));
+    await this.keepPictures(goes);
+    const held = this.records.get(id);
+    const [piece, original] = [this.piece(id), this.original(id)];
+    const version = this.ofOwn.find((one) => one.id === this.holding.get(id));
+    if (!held || !piece || !original || !version || !("piece" in version.now)) throw new ApiError("closed");
+    // In this story, a link can lead to another one than it names.
+    const { links } = version.now.piece;
+    const { limits, wishes } = original;
+    const content: Piece = { ...piece, picture, links, limits, wishes };
+    const said = stays.some(({ by, state }) => by === "person" && state === "holds")
+      ? [lastWord(content, version, all)]
+      : [];
+    const kept = said.map((one): Entries[number] => [one.id, { collection: "own", parent: this.id, content: one }]);
+    this.change(`${id}/own`, [[id, { ...held, content }], ...withoutThem(goes), ...kept]);
+    await this.flush();
+  }
+
+  /** The story follows the original again, on every branch. */
+  async backToOriginal(id: string): Promise<void> {
+    await this.flush();
+    const goes = this.versionsAt(id).filter(({ state }) => state !== "undone");
+    await this.keepPictures(goes);
+    this.change(`${id}/own`, withoutThem(goes));
+    await this.flush();
+  }
+
+  private async keepPictures(versions: readonly OwnPiece[]): Promise<void> {
+    for (const { id, now, own_picture } of versions) {
+      const picture = own_picture && "piece" in now && now.piece.picture;
+      if (picture) this.kept.set(id, { picture, bytes: await this.data.loadPicture(picture) });
+    }
+  }
+
+  /** Puts back the pictures of versions that Undo has brought back. */
+  override async flush(): Promise<void> {
+    await super.flush();
+    for (const [version, { picture, bytes }] of [...this.kept]) {
+      const back = this.records.get(version);
+      if (this.isClosed() || !back) continue;
+      this.kept.delete(version);
+      // Typing can begin the same version again, without the picture.
+      const { now } = back.content as OwnPiece;
+      if (!("piece" in now) || now.piece.picture !== picture) continue;
+      try {
+        await this.data.sync();
+        if (!(await isThere(this.data, picture))) await this.data.savePicture(version, bytes, picture);
+      } catch {
+        // With the next change it is tried again.
+        this.kept.set(version, { picture, bytes });
+        this.failed = !this.isClosed();
+      }
+    }
+  }
+
+  /**
+   * Takes what the Scribe suggested or did and was undone, or with `holds` off takes it
+   * back. Not a step of Undo, because it can be answered the other way at any time.
+   */
+  async answer(change: string, holds: boolean): Promise<void> {
+    await this.flush();
+    await this.inTurn(async () => {
+      const { save, remove } = settleChange(await this.ownBefore(), change, holds);
+      const drafts = save.map((one) => ({ id: one.id, collection: "own" as const, parent: this.id, content: saveOwn(one) }));
+      if (drafts.length > 0) await this.data.saveAll(drafts);
+      for (const id of remove) await this.data.remove(id);
+    });
+  }
+
+  /** As the store has it now, because another device may have written some. */
+  private async ownBefore() {
+    const personas = this.story!.personas.map(({ id }) => id);
+    const { own } = versionsIn(await this.data.list<OwnPiece>("own", this.id), []);
+    if (own.some(needsMessages) && !this.messagesRead) await this.readMessages();
+    return { messages: this.tree.messages().map(treeStepOf), own, personas };
+  }
+
+  private async makeIds(): Promise<void> {
+    // Both, because the version that holds now may go.
+    const all = [...this.byId.keys()].flatMap((id) => [[id, ""], [id, this.holding.get(id) ?? ""]] as const);
+    const missing = all.filter(([id, on]) => !this.ids.has(placeOf(id, on)));
+    const made = await Promise.all(missing.map(([id, on]) => ownId(this.data, this.id, id, on)));
+    // Somebody may have typed meanwhile.
+    missing.forEach(([id, on], at) => {
+      if (!this.ids.has(placeOf(id, on))) this.ids.set(placeOf(id, on), made[at]!);
+    });
+  }
+
+  /** Another tab or device may have begun the same version. */
+  protected override baseOf(id: string): Content | undefined {
+    return super.baseOf(id) ?? this.began.get(id);
+  }
+
+  /** Undo of the first change takes the version away, but not what came from elsewhere. */
+  protected override heldBefore(id: string): Held | undefined {
+    const content = this.began.get(id);
+    return content && { collection: "own", parent: this.id, content };
+  }
+
+  private async readMessages(): Promise<void> {
+    const items = await this.data.list<SavedMessage>("message", this.id);
+    if (this.isClosed()) return;
+    this.tree = new Tree(items.flatMap(readable));
+    this.messagesRead = true;
+  }
+
+  protected override async arrives(item: Item): Promise<void> {
+    if (item.collection !== "own" || item.state !== "open" || this.messagesRead) return;
+    if (needsMessages(item.content as OwnPiece)) await this.readMessages();
+  }
+
+  /** What was written or edited in the chat can decide which version holds. */
+  protected override heardMessages(ids: readonly string[]): void {
+    if (!this.messagesRead) return;
+    void this.inTurn(async () => {
+      const items = await Promise.all(ids.map((id) => this.data.get<SavedMessage>(id)));
+      if (this.isClosed()) return;
+      const tree = new Tree(this.tree.messages());
+      items.forEach((item, at) => {
+        const [message] = item ? readable(item) : [];
+        if (message) tree.put(message);
+        else tree.remove(ids[at]!);
+      });
+      this.tree = tree;
+    });
+  }
+
+  protected override async fit(drafts: [string, Held][], refused: Map<string, string>): Promise<string[]> {
+    const mine = drafts.filter(([, { collection }]) => collection === "own");
+    if (mine.length === 0 || !this.story) return [];
+    const { own, ...before } = await this.ownBefore();
+    const gone: string[] = [];
+    // Those that Undo brings back keep their order.
+    const turn = ([, { content }]: [string, Held]) => (content as OwnPiece).turn;
+    for (const [id, held] of mine.toSorted((one, two) => turn(one) - turn(two))) {
+      // Nothing about it has changed, such as after Undo right away.
+      if (own.some((one) => same(one, held.content))) continue;
+      // It has no place in the story that could be looked for.
+      if (isLastWord(held.content as OwnPiece)) continue;
+      try {
+        const { save, remove } = addOwn({ ...before, own }, [held.content as OwnPiece]);
+        const at = drafts.findIndex(([one]) => one === id);
+        drafts[at] = [id, { ...held, content: save[0]! }];
+        own.splice(0, own.length, ...own.filter((one) => one.id !== id && !remove.includes(one.id)), save[0]!);
+        gone.push(...remove);
+      } catch (error) {
+        if (!(error instanceof EngineError)) throw error;
+        refused.set(id, error.message);
+        drafts.splice(drafts.findIndex(([one]) => one === id), 1);
+      }
+    }
+    return gone;
   }
 
   /** Changes the story itself. */
@@ -114,12 +555,12 @@ export class StoryPage extends Editing {
     if (this.isShared) return void this.agreements.ask(this.id, service);
     const { readers } = held.content as SavedRoleplay;
     const entries = this.with(this.id, { readers: [...readers, service] });
-    this.rewrite(this.id, held.content, entries[0]![1].content);
+    this.rewrite(this.id, held.content, entries[0]![1]!.content);
     this.set(entries);
     this.changed([this.id], false);
   }
-  /** Changes a piece everywhere it is used, and how this story uses it. */
-  editPiece(
+  /** Changes a piece in this story, and how the story uses it. */
+  override editPiece(
     id: string,
     at: string,
     part: Partial<Piece>,
@@ -135,6 +576,7 @@ export class StoryPage extends Editing {
   addPerson(name: string, kind: KindRef = { built_in: "person" }): string {
     const piece = { ...newPiece(kind, this.kinds), name };
     const cast = [onStage(piece.id), ...this.story!.cast];
+    this.made.add(piece.id);
     this.change("people", [
       [piece.id, { collection: "character", parent: null, content: piece }],
       ...this.with(this.id, { cast }),
@@ -195,7 +637,8 @@ export class StoryPage extends Editing {
   /** Adds lore to the story's first lorebook, made if it has none. */
   addLore(at: string, kind: KindRef, name: string): string {
     const piece = { ...newPiece(kind, this.kinds), name };
-    const entries: [string, Held][] = [];
+    const entries: Entries = [];
+    this.made.add(piece.id);
     let book = this.story!.books.find((id) => this.records.has(id));
     if (!book) {
       const content: Book = { ...emptyBook(), name: this.story!.name || "Lore" };
@@ -209,34 +652,39 @@ export class StoryPage extends Editing {
     this.change(at, entries);
     return piece.id;
   }
-
-  /**
-   * Gives this story a character of its own, apart from the other stories.
-   * Only before the first message: messages name the character they are from.
-   */
-  ownCopy(id: string): string {
-    const held = this.records.get(id)!;
-    const copy = crypto.randomUUID();
-    // Wherever the story names them: the cast, the ways in, whom the user plays.
-    const story = JSON.parse(JSON.stringify(this.story), (_, value: unknown) =>
-      value === id ? copy : value,
-    ) as SavedRoleplay;
-    this.change(`${id}/own`, [
-      // A picture belongs to one record, so the copy starts without.
-      [copy, { ...held, content: { ...(held.content as Piece), id: copy, picture: null } }],
-      ...this.with(this.id, story),
-    ]);
-    const picture = (held.content as Piece).picture;
-    if (picture) {
-      this.data
-        .loadPicture(picture)
-        .then((bytes) => this.savePicture(copy, bytes))
-        // It can be chosen again.
-        .catch(() => {});
-    }
-    return copy;
-  }
 }
+
+/**
+ * Whether a version has to stay beside these, also when it says what the original
+ * says. An AI's would hold again without it. And what the person last said about who
+ * may read a section would again be what stands in an older one.
+ */
+const isNeeded = (others: readonly OwnPiece[]) =>
+  others.some(({ by, state }) => by === "person" || state === "holds");
+
+const withoutThem = (versions: readonly OwnPiece[]) => versions.map(({ id }): Entries[number] => [id, undefined]);
+
+/**
+ * Who may read a piece is what the person said last in the whole story. That went into
+ * the original, but an older version of theirs on another branch would now be the last
+ * word. So this one stays above it. It rests on a message that never was, which is its
+ * own id, so it holds nowhere and has no texts.
+ */
+function lastWord(original: Piece, version: OwnPiece, all: readonly OwnPiece[]): OwnPiece {
+  const id = crypto.randomUUID();
+  const sections = original.sections.map((section) => ({ ...section, title: "", text: "" }));
+  const written = Math.max(Date.now(), ...all.map((one) => one.written + 1));
+  const now = { piece: { ...inVersion(original), sections } };
+  return saveOwn({ ...version, id, from: id, by: "person", did: null, because: [], own_picture: false, original: null, written, now });
+}
+
+const placeOf = (piece: string, holding = "") => `${piece} ${holding}`;
+
+/** Whether what was said decides if it holds. */
+const needsMessages = ({ from, because }: OwnPiece) => from !== null || because.length > 0;
+
+const readable = (item: Item<SavedMessage>) =>
+  item.state === "open" ? [openMessage(JSON.stringify(item.content))] : [];
 
 const onStage = (piece: string): SavedRoleplay["cast"][number] => ({
   piece,

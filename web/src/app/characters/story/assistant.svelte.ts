@@ -112,9 +112,16 @@ export class Assistant {
   private async mayRead(gets: "section" | "picture", signal: AbortSignal): Promise<void> {
     if (!this.choice) throw new NotAdjusted("Choose an AI in the settings first.");
     await this.page.lookAgain();
+    this.beSure();
     if (this.page.allows(this.choice.ref.service)) return;
     this.gets = gets;
     if (!(await this.ask(signal))) throw new NotAdjusted("");
+  }
+
+  private beSure(): void {
+    if (this.page.unsure) {
+      throw new NotAdjusted("A change in this story could not be opened, so no AI is asked about it.");
+    }
   }
 
   private async send(
@@ -126,6 +133,7 @@ export class Assistant {
     if (!choice) throw new NotAdjusted("");
     // Somebody may have come into the story since.
     await page.lookAgain();
+    this.beSure();
     return askOnce(choice, asked, page.readers, signal, isBackground);
   }
 

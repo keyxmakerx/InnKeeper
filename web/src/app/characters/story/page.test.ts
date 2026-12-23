@@ -1,13 +1,20 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import type { OwnPiece } from "../../../protocol/OwnPiece";
 import type { Piece } from "../../../protocol/Piece";
 import type { SavedRoleplay } from "../../../protocol/SavedRoleplay";
 import type { Section } from "../../../protocol/Section";
+import type { SavedMessage } from "../../../protocol/SavedMessage";
+import { openPiece } from "../../../engine";
+import { openMessage } from "../../../engine/saved";
 import { Data } from "../../data";
 import { Device, type Person, TestServer } from "../../data/testing";
 import { lockAllTabs } from "../../vault/lock";
 import { examples } from "../examples";
+import { removeOriginal } from "../removing";
+import { ThingPage } from "../thing.svelte";
 import { StoryPage } from "./page.svelte";
+import { waitingIn, writtenOf } from "./scribe";
 import { storyRecords } from "./testing";
 
 let server: TestServer;
@@ -40,6 +47,15 @@ async function twoDevices(): Promise<[Data, Data, Person]> {
   return [(await Device.open(person)).data, (await Device.open(person)).data, person];
 }
 
+const versions = (data: Data, story: string) => data.list("own", story);
+
+/** What the story's own version of a piece says. */
+async function own(data: Data, story: string, piece: string): Promise<Piece | undefined> {
+  const all = await data.list<OwnPiece>("own", story);
+  const found = all.flatMap((one) => (one.state === "open" && one.content.piece === piece ? [one.content] : []));
+  return found[0] && "piece" in found[0].now ? found[0].now.piece : undefined;
+}
+
 test("a story opens with everything in it, and a change is saved and undone", async () => {
   const [data] = await twoDevices();
   const id = await begin(data);
@@ -55,7 +71,7 @@ test("a story opens with everything in it, and a change is saved and undone", as
   expect(page.isAtRisk()).toBe(true);
   await page.flush();
   expect(page.isAtRisk()).toBe(false);
-  expect(await stored(data, marta)).toMatchObject({ name: "Ma" });
+  expect(await own(data, id, marta)).toMatchObject({ name: "Ma" });
   expect(page.waiting(marta)).toBe(true);
   await data.sync();
   await vi.waitFor(() => expect(page.waiting()).toBe(false));
@@ -132,7 +148,7 @@ test("somebody who arrives while a change waits to be saved is not deleted", asy
   await saving;
   expect(await stored(data, guest.id)).toBeDefined();
   await page.flush();
-  expect(await stored(data, guest.id)).toMatchObject({ name: "Guest of honour" });
+  expect(await own(data, id, guest.id)).toMatchObject({ name: "Guest of honour" });
   page.close();
 });
 
@@ -246,13 +262,12 @@ test("a section hidden in another tab stays hidden, and Undo does not open it", 
   const typed = sections.map((one) => (one === second ? { ...one, text: "Typed here" } : one));
   page.editPiece(marta, "a", { sections: typed }, true);
   const hidden = { ...first, reader: "nobody", text: "Hidden there" };
-  await data.save({
-    id: marta,
-    collection: "character",
-    content: { ...page.piece(marta)!, sections: [hidden, ...sections.slice(1)] },
-  });
+  const other = await openPage(data, id);
+  other.editPiece(marta, "a", { sections: [hidden, ...sections.slice(1)] } as Partial<Piece>);
+  await other.flush();
+  other.close();
   await page.flush();
-  const now = async () => (await stored(data, marta)) as unknown as Piece;
+  const now = async () => (await own(data, id, marta))!;
   expect((await now()).sections.slice(0, 2)).toEqual([hidden, { ...second, text: "Typed here" }]);
   page.undo();
   await page.flush();
@@ -277,7 +292,7 @@ test("a change from another device shows, and Undo does not take it back", async
   there.close();
 });
 
-test("two devices that change the same piece both keep their version", async () => {
+test("two devices that change the same piece are asked which one stays", async () => {
   const [one, two] = await twoDevices();
   const id = await begin(one);
   await one.sync();
@@ -291,13 +306,11 @@ test("two devices that change the same piece both keep their version", async () 
   await two.sync();
   await vi.waitFor(() => expect(there.conflicts).toHaveLength(1));
   // As the page for what was changed in two places does it, in another tab.
-  await two.pick(marta, "theirs");
+  const version = there.conflicts[0]!.id;
+  await two.pick(version, "theirs", undefined, false);
   await vi.waitFor(() => expect(there.piece(marta)?.name).toBe("From here"));
   expect(there.conflicts).toEqual([]);
-  const names = (await two.list<{ name: string }>("character")).map(
-    (item) => item.state === "open" && item.content.name,
-  );
-  expect(names).toEqual(expect.arrayContaining(["From here", "From there"]));
+  expect(await versions(two, id)).toHaveLength(1);
   here.close();
   there.close();
 });
@@ -309,7 +322,7 @@ test("what breaks a rule is not saved, and says why", async () => {
   const marta = page.cast[0]!.piece.id;
   page.editPiece(marta, "a", { name: "" }, true);
   await page.flush();
-  expect(page.refused.get(marta)).toBe("no_name");
+  expect(page.refusedFor(marta)).toBe("no_name");
   expect(await stored(data, marta)).toMatchObject({ name: "Marta Quill" });
   page.editPiece(marta, "a", { name: "Marta" }, true);
   await page.flush();
@@ -317,26 +330,520 @@ test("what breaks a rule is not saved, and says why", async () => {
   page.close();
 });
 
-test("a character of this story's own leaves the other story alone", async () => {
+test("a change counts only in this story, and Undo leaves nothing behind", async () => {
   const [data] = await twoDevices();
   const id = await begin(data);
   const other = crypto.randomUUID();
   await data.save({ id: other, collection: "chat", content: { ...(await stored(data, id)), id: other } });
   const page = await openPage(data, id);
   const marta = page.cast[0]!.piece.id;
-  expect(page.storiesWith(marta)).toBe(2);
-  const playing = { personas: [...page.story!.personas, { id: marta, kind: "character" as const }] };
-  page.edit("you", { ...playing, playing: marta });
-  const copy = page.ownCopy(marta);
-  page.editPiece(copy, "a", { name: "My Marta" });
+  const persona = page.personas[0]!.id;
+  const place = page.lore[0]!.id;
+  const before = await Promise.all([marta, persona, place].map((one) => stored(data, one)));
+
+  page.editPiece(marta, "name", { name: "M" }, true);
+  page.editPiece(marta, "name", { name: "My Marta" }, true);
+  page.editPiece(persona, "a", { name: "Me here" }, true);
+  page.editPiece(place, "b", { name: "Here" }, true);
   await page.flush();
-  expect(page.cast[0]!.piece.name).toBe("My Marta");
-  expect(page.storiesWith(copy)).toBe(1);
-  expect(JSON.stringify(page.story)).not.toContain(marta);
-  expect(page.story!.playing).toBe(copy);
-  expect(await stored(data, marta)).toMatchObject({ name: "Marta Quill" });
-  expect(JSON.stringify(await stored(data, other))).toContain(marta);
+  expect(page.piece(marta)?.name).toBe("My Marta");
+  expect(page.isOwn(marta)).toBe(true);
+  expect(await versions(data, id)).toHaveLength(3);
+  expect(await Promise.all([marta, persona, place].map((one) => stored(data, one)))).toEqual(before);
+  const second = await openPage(data, other);
+  expect(second.cast[0]!.piece.name).toBe("Marta Quill");
+  second.close();
+  // In the collection, a change says where it shows.
+  const alone = new ThingPage(data, marta);
+  await alone.open();
+  expect(alone.storiesWith(marta)).toBe(1);
+  alone.close();
+  const again = await openPage(data, id);
+  expect(again.cast[0]!.piece.name).toBe("My Marta");
+  expect(again.piece(persona)?.name).toBe("Me here");
+  expect(again.piece(place)?.name).toBe("Here");
+  again.close();
+
+  page.undo();
+  page.undo();
+  page.undo();
+  await page.flush();
+  expect(page.piece(marta)?.name).toBe("Marta Quill");
+  expect(await versions(data, id)).toEqual([]);
   page.close();
+});
+
+test("typing the original's text on the way to another one is one step for Undo", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const first = await openPage(data, id);
+  const persona = first.personas[0]!.id;
+  first.editPiece(persona, "name", { name: "Robin of the Pass" }, true);
+  await first.flush();
+  first.close();
+  for (const saves of [false, true]) {
+    const page = await openPage(data, id);
+    page.editPiece(persona, "name", { name: "Robin" }, true);
+    if (saves) await page.flush();
+    page.editPiece(persona, "name", { name: "Somebody" }, true);
+    if (saves) await page.flush();
+    page.undo();
+    expect(page.piece(persona)!.name).toBe("Robin of the Pass");
+    await page.flush();
+    expect(page.piece(persona)!.name).toBe("Robin of the Pass");
+    expect(await own(data, id, persona)).toMatchObject({ name: "Robin of the Pass" });
+    page.close();
+  }
+});
+
+test("a picture chosen in a story is the story's, and goes again with Undo", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const marta = page.cast[0]!.piece;
+  await page.savePicture(marta.id, new Uint8Array([1, 2, 3]));
+  await page.flush();
+  const { picture } = page.piece(marta.id)!;
+  expect(picture).not.toBe(marta.picture);
+  expect(await data.loadPicture(picture!)).toEqual(new Uint8Array([1, 2, 3]));
+  expect(((await stored(data, marta.id)) as unknown as Piece).picture).toBe(marta.picture);
+  page.editPiece(marta.id, "a", { name: "Marta Q." }, true);
+  expect(page.piece(marta.id)!.picture).toBe(picture);
+  page.undo();
+  page.undo();
+  await page.flush();
+  expect(page.piece(marta.id)!.picture).toBe(marta.picture);
+  expect(await versions(data, id)).toEqual([]);
+
+  // Without a connection, nothing is left of it either.
+  vi.spyOn(data, "savePicture").mockRejectedValue(new TypeError("offline"));
+  await expect(page.savePicture(marta.id, new Uint8Array([4]))).rejects.toThrow("offline");
+  await page.flush();
+  expect(page.isOwn(marta.id)).toBe(false);
+  expect(await versions(data, id)).toEqual([]);
+  page.close();
+});
+
+test("the original's text by hand lets the story follow the original again", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const marta = page.cast[0]!.piece.id;
+  page.editPiece(marta, "a", { name: "Marta Q." }, true);
+  await page.flush();
+  page.editPiece(marta, "a", { name: "Marta Quill" }, true);
+  await page.flush();
+  expect(await versions(data, id)).toEqual([]);
+  expect(page.isOwn(marta)).toBe(false);
+  // Typing goes on in the same one, although it was gone.
+  page.editPiece(marta, "a", { name: "Marta Quills" }, true);
+  await page.flush();
+  expect(await versions(data, id)).toHaveLength(1);
+  const { content } = (await data.get<Piece>(marta)) as { content: Piece };
+  await data.save({ id: marta, collection: "character", content: { ...content, summary: "From the collection" } });
+  await page.flush();
+  expect(page.piece(marta)).toMatchObject({ name: "Marta Quills" });
+  expect(page.piece(marta)?.summary).not.toBe("From the collection");
+  page.close();
+});
+
+/** What the Scribe would write, from the beginning of the story. */
+const byScribe = (piece: Piece, part: Partial<OwnPiece> = {}): OwnPiece => ({
+  id: crypto.randomUUID(), piece: piece.id, what: "character", book: null, now: { piece: { ...piece, picture: null, drafted_from_private: true } },
+  own_picture: false, from: null, turn: 1, change: crypto.randomUUID(), written: 1, by: "ai",
+  state: "holds", did: "updated", because: [], original: null, ...part,
+});
+const write = (data: Data, story: string, ...all: OwnPiece[]) =>
+  data.saveAll(all.map((one) => ({ id: one.id, collection: "own" as const, parent: story, content: one })));
+
+test("what an AI changed stays, and the person's change stands on it", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const marta = page.cast[0]!.piece;
+  const version = byScribe({ ...marta, summary: "Later" });
+  await write(data, id, version);
+  await vi.waitFor(() => expect(page.piece(marta.id)?.summary).toBe("Later"));
+  page.editPiece(marta.id, "a", { name: "Marta Q." }, true);
+  await page.flush();
+  expect(page.piece(marta.id)).toMatchObject({ name: "Marta Q.", summary: "Later" });
+  expect(await versions(data, id)).toHaveLength(2);
+  expect(await stored(data, version.id)).toEqual(version);
+  page.undo();
+  await page.flush();
+  expect(page.piece(marta.id)).toMatchObject({ name: "Marta Quill", summary: "Later" });
+  expect(await versions(data, id)).toHaveLength(1);
+  page.close();
+});
+
+test("what the Scribe did shows with what stood there before, and can be taken back", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const marta = page.cast[0]!.piece;
+  const version = byScribe({ ...marta, summary: "Later" });
+  await write(data, id, version);
+  await vi.waitFor(() => expect(page.isOwn(marta.id)).toBe(true));
+  const names = () => undefined;
+  const shown = () => writtenOf(page, marta.id, names);
+  expect(shown()).toMatchObject([{ id: version.change, before: marta.summary, text: "Later", undone: false }]);
+  await page.answer(version.change, false);
+  await vi.waitFor(() => expect(page.piece(marta.id)?.summary).toBe(marta.summary));
+  expect(shown()).toMatchObject([{ text: "Later", undone: true }]);
+  await page.answer(version.change, true);
+  await vi.waitFor(() => expect(page.piece(marta.id)?.summary).toBe("Later"));
+  // Once the person has written over it, taking it back would change nothing.
+  page.editPiece(marta.id, "a", { summary: "Mine" }, true);
+  await page.flush();
+  expect(shown()[0]!.settled).toBeDefined();
+  page.close();
+});
+
+test("what the Scribe asks changes nothing before the yes", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const [marta, other] = page.cast.map(({ piece }) => piece) as [Piece, Piece];
+  const first = byScribe({ ...marta, summary: "Later" }, { state: "waits" });
+  const second = byScribe({ ...other, summary: "Elsewhere" }, { state: "waits" });
+  await write(data, id, first, second);
+  const asked = () => waitingIn(page, () => undefined);
+  await vi.waitFor(() => expect(asked()).toHaveLength(2));
+  expect(page.piece(marta.id)?.summary).toBe(marta.summary);
+  expect(asked().find((one) => one.id === first.change)!.texts.map(({ text }) => text)).toEqual([marta.summary, "Later"]);
+  await page.answer(first.change, true);
+  await page.answer(second.change, false);
+  await vi.waitFor(() => expect(asked()).toEqual([]));
+  expect(page.piece(marta.id)?.summary).toBe("Later");
+  expect(page.piece(other.id)?.summary).toBe(other.summary);
+  page.close();
+});
+
+test("the original can get what the story says, and Undo gives both back", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const marta = page.cast[0]!.piece;
+  await page.savePicture(marta.id, new Uint8Array([1, 2, 3]));
+  page.editPiece(marta.id, "a", { summary: "Here", drafted_from_private: true }, true);
+  await page.flush();
+  const picture = page.piece(marta.id)!.picture!;
+  expect(page.changedSince(marta.id)).toBe(false);
+  await data.save({ id: marta.id, collection: "character", content: { ...marta, name: "Marta there" } });
+  await vi.waitFor(() => expect(page.changedSince(marta.id)).toBe(true));
+
+  await page.alsoOriginal(marta.id);
+  const original = (await stored(data, marta.id)) as unknown as Piece;
+  expect(original).toMatchObject({ name: "Marta Quill", summary: "Here", drafted_from_private: true });
+  expect(await data.loadPicture(original.picture!)).toEqual(new Uint8Array([1, 2, 3]));
+  expect(original.picture).not.toBe(picture);
+  expect(await versions(data, id)).toEqual([]);
+  expect(page.piece(marta.id)).toEqual(original);
+  // The server deletes the picture together with the version.
+  await data.sync();
+  await expect(data.loadPicture(picture)).rejects.toThrow();
+
+  page.undo();
+  await page.flush();
+  expect(await stored(data, marta.id)).toMatchObject({ name: "Marta there", summary: marta.summary });
+  expect(page.piece(marta.id)).toMatchObject({ name: "Marta Quill", summary: "Here", picture });
+  expect(await data.loadPicture(picture)).toEqual(new Uint8Array([1, 2, 3]));
+
+  // Typing begins the version anew, and the picture stays away.
+  await page.backToOriginal(marta.id);
+  await data.sync();
+  const saved = vi.spyOn(data, "savePicture");
+  page.editPiece(marta.id, "c", { name: "Marta anew" }, true);
+  await page.flush();
+  expect(page.isOwn(marta.id)).toBe(true);
+  expect(saved).not.toHaveBeenCalled();
+  page.close();
+});
+
+test("back to the original takes all versions of it away, with Undo", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const [marta, other] = page.cast.map(({ piece }) => piece) as [Piece, Piece];
+  await write(data, id, byScribe({ ...marta, summary: "Later" }));
+  await vi.waitFor(() => expect(page.isOwn(marta.id)).toBe(true));
+  page.editPiece(marta.id, "a", { name: "Marta Q." }, true);
+  page.editPiece(other.id, "b", { name: "Someone" }, true);
+  await page.flush();
+  await page.backToOriginal(marta.id);
+  expect(page.piece(marta.id)).toEqual(marta);
+  expect(page.piece(other.id)?.name).toBe("Someone");
+  expect(await versions(data, id)).toHaveLength(1);
+  page.undo();
+  await page.flush();
+  expect(page.piece(marta.id)).toMatchObject({ name: "Marta Q.", summary: "Later" });
+  expect(await versions(data, id)).toHaveLength(3);
+  const again = await openPage(data, id);
+  expect(again.piece(marta.id)).toMatchObject({ name: "Marta Q.", summary: "Later" });
+  again.close();
+  page.close();
+});
+
+/** Something that was said, for the end of the story. */
+const said = (after: string | null): SavedMessage =>
+  openMessage(JSON.stringify({ id: crypto.randomUUID(), after, from: "narrator", name: "", text: "Snow.", written: 1, revision: 0, present: "unknown", hidden: false, out_of_character: null }));
+
+test("what is hidden here stays hidden when somebody goes back in the story", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const first = said(null);
+  const next = said(first.id);
+  const save = (one: SavedMessage) => ({ id: one.id, collection: "message" as const, parent: id, content: one });
+  const goTo = async (newest: string) =>
+    data.save({ id, collection: "chat", content: { ...(await stored(data, id)), newest } });
+  await data.saveAll([save(first), save(next)]);
+  await goTo(next.id);
+  const page = await openPage(data, id);
+  const marta = page.cast[0]!.piece;
+  const because = [{ message: next.id, revision: next.revision }];
+  await write(data, id, byScribe({ ...marta, summary: "Later" }, { from: next.id, because }));
+  await vi.waitFor(() => expect(page.piece(marta.id)?.summary).toBe("Later"));
+  const reader = (reader: Section["reader"], on = page) => ({
+    sections: on.piece(marta.id)!.sections.map((one, at) => (at === 0 ? { ...one, reader } : one)),
+  });
+  page.editPiece(marta.id, "a", reader("nobody"));
+  await page.flush();
+  page.close();
+
+  await goTo(first.id);
+  const back = await openPage(data, id);
+  expect(back.piece(marta.id)).toMatchObject({ summary: marta.summary });
+  expect(back.piece(marta.id)!.sections[0]!.reader).toBe("nobody");
+  // Opened up at a message where the hiding does not hold. It says what the original says.
+  const { sections: original } = marta;
+  back.editPiece(marta.id, "a", { sections: original });
+  await back.flush();
+  expect(back.piece(marta.id)!.sections[0]!.reader).toBe(original[0]!.reader);
+  back.close();
+  const again = await openPage(data, id);
+  expect(again.piece(marta.id)!.sections[0]!.reader).toBe(original[0]!.reader);
+  again.editPiece(marta.id, "a", reader("nobody", again));
+  await again.flush();
+  again.close();
+  await goTo(next.id);
+  const open = await openPage(data, id);
+  const { sections } = open.piece(marta.id)!;
+  open.editPiece(marta.id, "a", {
+    sections: sections.map((one, at) => (at === 0 ? { ...one, reader: "everyone" as const } : one)),
+  });
+  await open.flush();
+  expect(open.piece(marta.id)!.sections[0]!.reader).toBe("everyone");
+  open.close();
+});
+
+test("what went into the original stays hidden on every other branch", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const start = await openPage(data, id);
+  const marta = start.cast[0]!.piece;
+  const everyone = marta.sections.map((one) => ({ ...one, reader: "everyone" as const }));
+  start.close();
+  await data.save({ id: marta.id, collection: "character", content: { ...marta, sections: everyone } });
+  const first = said(null);
+  const [one, two] = [said(first.id), said(first.id)];
+  await data.saveAll([first, one, two].map((content) => ({ id: content.id, collection: "message" as const, parent: id, content })));
+  const goTo = async (newest: string) => {
+    const content = { ...((await stored(data, id)) as unknown as SavedRoleplay), newest };
+    await data.save({ id, collection: "chat", content });
+  };
+  const hide = (page: StoryPage, at: number, reader: Section["reader"] = "nobody") =>
+    page.editPiece(marta.id, `s${at}`, {
+      sections: page.piece(marta.id)!.sections.map((one, index) => (index === at ? { ...one, reader } : one)),
+    });
+  const readers = (page: StoryPage) => page.piece(marta.id)!.sections.slice(0, 2).map(({ reader }) => reader);
+
+  // On one branch the Scribe changes them, and the person hides the first section.
+  await write(data, id, byScribe({ ...marta, sections: everyone, summary: "Later" }, { from: one.id }));
+  await goTo(one.id);
+  let page = await openPage(data, id);
+  hide(page, 0);
+  await page.flush();
+  page.close();
+  // On the other one they hide the second, and the original gets that.
+  await goTo(two.id);
+  page = await openPage(data, id);
+  expect(readers(page)).toEqual(["nobody", "everyone"]);
+  hide(page, 1);
+  await page.flush();
+  await page.alsoOriginal(marta.id);
+  expect(page.isOwn(marta.id)).toBe(false);
+  expect(readers(page)).toEqual(["nobody", "nobody"]);
+  expect(page.unsure).toBe(false);
+  page.close();
+  await goTo(one.id);
+  page = await openPage(data, id);
+  expect(page.piece(marta.id)!.summary).toBe("Later");
+  expect(readers(page)).toEqual(["nobody", "nobody"]);
+  page.close();
+
+  // What is opened up like this is open there, and Undo hides it again.
+  await goTo(two.id);
+  page = await openPage(data, id);
+  hide(page, 1, "everyone");
+  await page.flush();
+  const before = (await versions(data, id)).length;
+  await page.alsoOriginal(marta.id);
+  expect(readers(page)).toEqual(["nobody", "everyone"]);
+  expect((await versions(data, id)).length).toBe(before - 1);
+  page.undo();
+  page.undo();
+  await page.flush();
+  expect(readers(page)).toEqual(["nobody", "nobody"]);
+  page.close();
+});
+
+test("a deleted persona whose name is changed here keeps its limits", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const start = await openPage(data, id);
+  const persona = start.personas[0]!;
+  start.close();
+  const limits = [{ id: crypto.randomUUID(), text: "No spiders", firmness: "never" as const }];
+  await data.save({ id: persona.id, collection: "persona", content: openPiece({ ...persona, limits }) });
+  await removeOriginal(data, persona.id);
+  const page = await openPage(data, id);
+  expect(page.piece(persona.id)!.limits).toEqual(limits);
+  page.editPiece(persona.id, "a", { name: "Robin after all" }, true);
+  await page.flush();
+  page.close();
+  const again = await openPage(data, id);
+  expect(again.piece(persona.id)).toMatchObject({ name: "Robin after all", limits });
+  again.close();
+});
+
+test("somebody made here whom the Scribe changed can still be hidden", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const made = page.addPerson("Somebody new");
+  await page.flush();
+  expect(page.isNew(made)).toBe(true);
+  const section = { ...page.cast[0]!.piece.sections[0]!, id: crypto.randomUUID(), reader: "everyone" as const };
+  await write(data, id, byScribe({ ...page.piece(made)!, sections: [section] }));
+  await vi.waitFor(() => expect(page.isOwn(made)).toBe(true));
+  expect(page.isNew(made)).toBe(false);
+  page.editPiece(made, "a", { sections: [{ ...section, reader: "nobody" }] });
+  await page.flush();
+  expect(page.piece(made)!.sections[0]!.reader).toBe("nobody");
+  page.close();
+  const again = await openPage(data, id);
+  expect(again.piece(made)!.sections[0]!.reader).toBe("nobody");
+  again.close();
+});
+
+test("whose change rests on a message that is not here yet cannot be changed", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const first = said(null);
+  const next = said(first.id);
+  await data.save({ id, collection: "chat", content: { ...(await stored(data, id)), newest: next.id } });
+  const marta = ((await stored(data, id)) as unknown as SavedRoleplay).cast[0]!.piece;
+  const piece = (await stored(data, marta)) as unknown as Piece;
+  const because = [{ message: first.id, revision: first.revision }];
+  await write(data, id, byScribe({ ...piece, summary: "Later" }, { from: first.id, because }));
+  const save = (one: SavedMessage) => ({ id: one.id, collection: "message" as const, parent: id, content: one });
+  await data.saveAll([save(next)]);
+  const page = await openPage(data, id);
+  expect(page.arriving).toBe(true);
+  expect(page.unsure).toBe(true);
+  expect(page.piece(marta)).toBeUndefined();
+  page.editPiece(marta, "a", { name: "Too early" }, true);
+  await page.flush();
+  expect(await versions(data, id)).toHaveLength(1);
+  await data.saveAll([save(first)]);
+  await vi.waitFor(() => expect(page.piece(marta)?.summary).toBe("Later"));
+  expect(page.unsure).toBe(false);
+  page.close();
+});
+
+test("no version of a persona holds a secret wish, and an empty one goes again", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const start = await openPage(data, id);
+  const persona = start.personas[0]!;
+  start.close();
+  const wishes = [{ id: crypto.randomUUID(), text: "A letter from the sea", on: true, covered: false, hints: [] }];
+  const wished = openPiece({ ...persona, wishes });
+  await data.save({ id: persona.id, collection: "persona", content: wished });
+  const page = await openPage(data, id);
+  const saved: unknown[] = [];
+  const saveAll = data.saveAll.bind(data);
+  vi.spyOn(data, "saveAll").mockImplementation((all) => {
+    saved.push(...structuredClone(all.filter(({ collection }) => collection === "own")));
+    return saveAll(all);
+  });
+  page.editPiece(persona.id, "a", { name: "Robin here" }, true);
+  await page.flush();
+  await page.savePicture(persona.id, new Uint8Array([1]));
+  await page.flush();
+  page.undo();
+  page.undo();
+  await page.flush();
+  // The page goes while a first picture is on its way.
+  vi.spyOn(data, "savePicture").mockImplementation(() => new Promise(() => {}));
+  void page.savePicture(persona.id, new Uint8Array([2]));
+  await vi.waitFor(async () => expect(await versions(data, id)).toHaveLength(1));
+  page.close();
+  expect(saved.length).toBeGreaterThan(2);
+  expect(JSON.stringify(saved)).not.toContain("letter from the sea");
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+  const again = await openPage(data, id);
+  expect(again.isOwn(persona.id)).toBe(false);
+  expect(await versions(data, id)).toEqual([]);
+  expect(again.piece(persona.id)!.wishes).toHaveLength(1);
+  // One with a change stays, also when the original comes to say the same.
+  const other = again.cast[0]!.piece;
+  again.editPiece(other.id, "a", { name: "Their name here" }, true);
+  await again.flush();
+  await data.save({ id: other.id, collection: "character", content: { ...other, name: "Their name here" } });
+  again.close();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+  const later = await openPage(data, id);
+  expect(later.isOwn(other.id)).toBe(true);
+  later.close();
+
+  // One that was saved with them, by an older page. Undo saves what it said before.
+  const old = byScribe({ ...wished, name: "Robin then" }, { what: "persona", by: "person", did: null });
+  await write(data, id, old);
+  saved.length = 0;
+  const mended = await openPage(data, id);
+  mended.editPiece(persona.id, "a", { name: "Robin now" }, true);
+  await mended.flush();
+  mended.undo();
+  await mended.flush();
+  expect(mended.piece(persona.id)!.name).toBe("Robin then");
+  mended.close();
+  expect(saved.length).toBeGreaterThan(0);
+  expect(JSON.stringify(saved)).not.toContain("letter from the sea");
+});
+
+test("a version that does not open is left alone, and no AI is asked", async () => {
+  const [data] = await twoDevices();
+  const id = await begin(data);
+  const page = await openPage(data, id);
+  const marta = page.cast[0]!.piece;
+  page.editPiece(marta.id, "a", { name: "Marta Q." }, true);
+  await page.flush();
+  page.close();
+  const [version] = await versions(data, id);
+  const [get, list] = [data.get.bind(data), data.list.bind(data)];
+  const closed = { ...version, state: "damaged", content: undefined } as never;
+  vi.spyOn(data, "get").mockImplementation(async (one) => (one === version!.id ? closed : get(one)) as never);
+  vi.spyOn(data, "list").mockImplementation(async (...all) => (all[0] === "own" ? [closed] : list(...all)) as never);
+  const again = await openPage(data, id);
+  expect(again.unreadable).toBe(1);
+  expect(again.unsure).toBe(true);
+  const save = vi.spyOn(data, "saveAll");
+  again.editPiece(marta.id, "a", { name: "Over it" }, true);
+  await again.flush();
+  expect(again.refusedFor(marta.id)).toBe("closed");
+  expect(save.mock.calls.flatMap(([all]) => all).map((one) => one.id)).not.toContain(version!.id);
+  again.close();
 });
 
 test("locking takes the story off the page, and leaving saves the last words", async () => {
