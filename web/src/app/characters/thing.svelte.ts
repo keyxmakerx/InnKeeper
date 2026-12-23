@@ -87,7 +87,7 @@ export class ThingPage extends Editing {
   private isUntouched(): boolean {
     const { collection } = this;
     if (this.state !== "open" || collection === "lore" || this.conflicts.length) return false;
-    if (this.storiesWith(this.id) || this.lore.length || this.unreadable) return false;
+    if (this.usesOf(this.id) || this.lore.length || this.unreadable) return false;
     const now = this.person ?? this.book;
     // Opened too, so that both have their fields in the same order.
     const fresh = this.book
