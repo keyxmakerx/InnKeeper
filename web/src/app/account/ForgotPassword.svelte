@@ -43,7 +43,7 @@
     </Notice>
     <form onsubmit={(event) => sending.run(event, send)}>
       {#if sending.problem}<Notice look="problem">{sending.problem}</Notice>{/if}
-      <TextField label="Email" type="email" autocomplete="username" required bind:value={email} />
+      <TextField label="Email" type="email" name="email" autocomplete="username" required bind:value={email} />
       <div class="actions">
         <Button look="main" type="submit" busy={sending.busy}>Send me a link</Button>
         <Button icon="back" disabled={sending.busy} onclick={onback}>Back</Button>

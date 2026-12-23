@@ -513,3 +513,47 @@ test("it keeps the model that was picked for it", async ({ page }) => {
   await own.selectOption({ label: "The same as the story" });
   await expect(own).toHaveValue("none");
 });
+
+test("on the page of a story a change stays in that story, and it leads to what it cannot do", async ({ page }) => {
+  await enter(page);
+  const story = page.url();
+  await page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first().click();
+  const line = page.getByRole("textbox", { name: "In one line", exact: true });
+  await expect(line).toBeVisible();
+  const before = await line.inputValue();
+  await button(page, "Ask Keeper").click();
+  ai.moves = [
+    { read: { ref: "character-2" } },
+    { draft: { ref: "character-2", line: "Keeps the inn, and a brass telescope." } },
+    "Here is the new line.",
+  ];
+  await ask(page, "Give her a telescope");
+  await panel(page).getByRole("button", { name: "Let it read" }).click();
+  const draft = panel(page).getByRole("region", { name: "Draft: Marta Quill" });
+  await expect(draft).toContainText("Counts only in Snowed In at the Lantern.");
+  await expect(line).toHaveValue(before);
+  for (const viewport of Object.values(sizes)) {
+    await page.setViewportSize(viewport);
+    await expect(draft).toBeVisible();
+    await expectAccessible(page);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/keeper-only-here-${viewport.width}.png` });
+  }
+  await page.setViewportSize(sizes.computer);
+  await draft.getByRole("button", { name: "Keep In one line" }).click();
+  await expect(line).toHaveValue("Keeps the inn, and a brass telescope.");
+  await expect(page.getByText("Changes here count only in this story.")).toBeVisible();
+  await expect(button(page, "Also change the original")).toBeVisible();
+
+  ai.moves = [{ explain: { topic: "together" }, open: { page: "together", ref: "story-1" } }, "You invite them there."];
+  await ask(page, "Can my friend join?");
+  await expect(panel(page)).toContainText("You invite them there.");
+  expect(ai.sent).toContain("up to five people");
+  await panel(page).getByRole("link", { name: "Play Snowed In at the Lantern with others" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Play it with others" })).toBeVisible();
+
+  await page.goto("/#/collection");
+  await expect(page.getByText("Marta Quill").first()).toBeVisible();
+  await expect(page.getByText(/brass telescope/).and(page.locator("main *"))).toHaveCount(0);
+  await page.goto(story);
+  await expect(page.locator("button[data-row]").filter({ hasText: "Marta Quill" }).first()).toContainText("telescope");
+});

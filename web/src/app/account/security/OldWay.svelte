@@ -11,6 +11,7 @@
   <TextField
     label="Your recovery code {of}"
     hint="Capital letters and dashes don't matter."
+    notLogin
     autocomplete="off"
     autocapitalize="characters"
     spellcheck="false"
@@ -22,6 +23,7 @@
   <TextField
     label="Your password {of}"
     type="password"
+    notLogin
     autocomplete="new-password"
     required
     bind:value={old.text}
