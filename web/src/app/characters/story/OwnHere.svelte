@@ -82,7 +82,7 @@
         </Notice>
       </div>
     {/if}
-    {#if all.length}<TwoTexts {all} />{:else}<p>Both say the same.</p>{/if}
+    {#if all.length}<TwoTexts {all} goes={sheet === "take" ? "original" : "story"} />{:else}<p>Both say the same.</p>{/if}
     {#if problem}<div class="gap"><Notice look="problem">That did not work. Nothing has changed. Try again in a moment.</Notice></div>{/if}
     {#snippet actions()}
       <Button onclick={() => (sheet = undefined)}>Leave it</Button>

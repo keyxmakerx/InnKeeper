@@ -118,6 +118,14 @@
     }
   }
 
+  /** What becomes of the limits and wishes of a persona that stories still use. */
+  const goes = $derived.by(() => {
+    const limits = piece?.limits.length ? `Its limits stay in ${used === 1 ? "that story" : "those stories"}` : "";
+    const wishes = piece?.wishes.length ? "its secret wishes are deleted" : "";
+    if (limits && wishes) return `${limits}, and ${wishes}.`;
+    return limits ? `${limits}.` : wishes && "Its secret wishes are deleted.";
+  });
+
   async function askToDelete() {
     doing = "delete";
     used = undefined;
@@ -217,6 +225,7 @@
           ? "One story uses it, and keeps a copy of its own."
           : `${used} stories use it, and each keeps a copy of its own.`}
       {:else}No story uses it.{/if}
+      {#if used && goes}{goes}{/if}
     </p>
     <p>
       {#if !piece}Its {book!.pieces.length} entries of lore are deleted too.{/if}

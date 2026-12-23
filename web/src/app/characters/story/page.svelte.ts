@@ -21,7 +21,7 @@ import { type Content, Editing, type Entries, type Held } from "../editing.svelt
 import { emptyBook } from "../records";
 import { isThere } from "../removing";
 import { same } from "./merge";
-import { inVersion, isOriginal, isVersion, whatIsHere } from "./versions";
+import { inVersion, isLastWord, isOriginal, isVersion, whatIsHere } from "./versions";
 
 /**
  * One story with everything in it, while its page is open. What is changed here
@@ -183,7 +183,8 @@ export class StoryPage extends Editing {
 
   /** Whether changes go into the original, because it was made just now. */
   isNew(id: string): boolean {
-    return this.made.has(id);
+    // A version that came meanwhile holds, and so it is what changes from then on.
+    return this.made.has(id) && !this.holding.has(id);
   }
 
   isLore(id: string): boolean {
@@ -252,7 +253,7 @@ export class StoryPage extends Editing {
 
   protected override with(id: string, part: Partial<Content>): Entries {
     const piece = this.byId.get(id);
-    if (id === this.id || this.made.has(id)) return super.with(id, part);
+    if (id === this.id || this.isNew(id)) return super.with(id, part);
     // One whose version here does not open is not on the page, and its original stays.
     return piece ? this.versionWith({ ...piece, ...(part as Partial<Piece>) }, "picture" in part) : [];
   }
@@ -344,10 +345,15 @@ export class StoryPage extends Editing {
   /** A page that closed while a picture was on its way leaves a version that says
    * nothing, and the story would no longer follow the original. */
   private async dropEmpty(): Promise<void> {
+    // One that does not open could count again without the one that stands on it.
+    if (this.closedOwn.unknown.length > 0) return;
     const old = Date.now() - 600_000;
     for (const one of this.ofOwn) {
+      if (this.hidden.has(one.piece)) continue;
       const others = this.versionsAt(one.piece).filter(({ id }) => id !== one.id);
       if (one.written > old || isNeeded(others) || !isOriginal(one, this.original(one.piece))) continue;
+      // If it says something of its own, the original only came to say the same later.
+      if ("piece" in one.now && one.original !== printOf(one.now.piece)) continue;
       await this.data.remove(one.id);
       this.forget(one.id);
     }
@@ -355,7 +361,7 @@ export class StoryPage extends Editing {
 
   /** The original keeps its own picture. */
   override async savePicture(id: string, bytes: Uint8Array): Promise<void> {
-    if (id === this.id || this.made.has(id)) return super.savePicture(id, bytes);
+    if (id === this.id || this.isNew(id)) return super.savePicture(id, bytes);
     await this.flush();
     const piece = this.piece(id);
     if (!piece) return;
@@ -399,7 +405,9 @@ export class StoryPage extends Editing {
     const picture =
       shown === before || !shown ? shown : await this.data.savePicture(id, await this.data.loadPicture(shown));
     // Those of another branch go on there.
-    const goes = this.versionsAt(id).filter((one) => one.state === "holds" && this.isOnBranch(one));
+    const all = this.versionsAt(id);
+    const goes = all.filter((one) => (one.state === "holds" && this.isOnBranch(one)) || isLastWord(one));
+    const stays = all.filter((one) => !goes.includes(one));
     await this.keepPictures(goes);
     const held = this.records.get(id);
     const [piece, original] = [this.piece(id), this.original(id)];
@@ -409,7 +417,11 @@ export class StoryPage extends Editing {
     const { links } = version.now.piece;
     const { limits, wishes } = original;
     const content: Piece = { ...piece, picture, links, limits, wishes };
-    this.change(`${id}/own`, [[id, { ...held, content }], ...withoutThem(goes)]);
+    const said = stays.some(({ by, state }) => by === "person" && state === "holds")
+      ? [lastWord(content, version, all)]
+      : [];
+    const kept = said.map((one): Entries[number] => [one.id, { collection: "own", parent: this.id, content: one }]);
+    this.change(`${id}/own`, [[id, { ...held, content }], ...withoutThem(goes), ...kept]);
     await this.flush();
   }
 
@@ -433,8 +445,12 @@ export class StoryPage extends Editing {
   override async flush(): Promise<void> {
     await super.flush();
     for (const [version, { picture, bytes }] of [...this.kept]) {
-      if (this.isClosed() || !this.records.has(version)) continue;
+      const back = this.records.get(version);
+      if (this.isClosed() || !back) continue;
       this.kept.delete(version);
+      // Typing can begin the same version again, without the picture.
+      const { now } = back.content as OwnPiece;
+      if (!("piece" in now) || now.piece.picture !== picture) continue;
       try {
         await this.data.sync();
         if (!(await isThere(this.data, picture))) await this.data.savePicture(version, bytes, picture);
@@ -533,6 +549,8 @@ export class StoryPage extends Editing {
     for (const [id, held] of mine.toSorted((one, two) => turn(one) - turn(two))) {
       // Nothing about it has changed, such as after Undo right away.
       if (own.some((one) => same(one, held.content))) continue;
+      // It has no place in the story that could be looked for.
+      if (isLastWord(held.content as OwnPiece)) continue;
       try {
         const { save, remove } = addOwn({ ...before, own }, [held.content as OwnPiece]);
         const at = drafts.findIndex(([one]) => one === id);
@@ -671,6 +689,20 @@ const isNeeded = (others: readonly OwnPiece[]) =>
   others.some(({ by, state }) => by === "person" || state === "holds");
 
 const withoutThem = (versions: readonly OwnPiece[]) => versions.map(({ id }): Entries[number] => [id, undefined]);
+
+/**
+ * Who may read a piece is what the person said last in the whole story. That went into
+ * the original, but an older version of theirs on another branch would now be the last
+ * word. So this one stays above it. It rests on a message that never was, which is its
+ * own id, so it holds nowhere and has no texts.
+ */
+function lastWord(original: Piece, version: OwnPiece, all: readonly OwnPiece[]): OwnPiece {
+  const id = crypto.randomUUID();
+  const sections = original.sections.map((section) => ({ ...section, title: "", text: "" }));
+  const written = Math.max(Date.now(), ...all.map((one) => one.written + 1));
+  const now = { piece: { ...inVersion(original), sections } };
+  return saveOwn({ ...version, id, from: id, by: "person", did: null, because: [], own_picture: false, original: null, written, now });
+}
 
 const placeOf = (piece: string, holding = "") => `${piece} ${holding}`;
 

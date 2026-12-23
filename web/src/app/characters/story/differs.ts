@@ -8,6 +8,8 @@ export interface Differs {
   name: string;
   before: string;
   now: string;
+  /** Not written by anybody, such as "Another picture", so no word of it is marked. */
+  plain?: boolean;
 }
 
 /** What no version holds, or what nobody sees. */
@@ -18,8 +20,12 @@ export function differs(before: Piece, now: Piece, names: Names): Differs[] {
   const found: Differs[] = [];
   const look = (id: string, name: string, was: unknown, is: unknown, field?: string) => {
     if (same(was ?? null, is ?? null)) return;
+    if (field === "picture") {
+      const said = [was ? "A picture" : "No picture", is ? (was ? "Another picture" : "A picture") : "No picture"];
+      found.push({ id, name, before: said[0]!, now: said[1]!, plain: true });
+      return;
+    }
     const [one, two] = [valueText(was, names, field), valueText(is, names, field)];
-    // Both say "A picture".
     found.push({ id, name, before: one, now: one === two ? `Another one: ${two}` : two });
   };
   const fields = (at: string, was: object, is: object, title = "") => {

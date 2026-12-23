@@ -2,19 +2,25 @@
   import { differing } from "../../../ui/settle";
   import type { Differs } from "./differs";
 
-  let { all }: { all: readonly Differs[] } = $props();
+  type Props = { all: readonly Differs[]; /** The side whose text will be gone. */ goes: "original" | "story" };
+  let { all, goes }: Props = $props();
+  const [ORIGINAL, HERE] = $derived(
+    goes === "original"
+      ? ["In the original, gets replaced", "In this story"]
+      : ["In the original", "In this story, goes away"],
+  );
 </script>
 
 <!-- What the original says and what this story says, side by side. What only one has is marked. -->
-<div class="two heads" aria-hidden="true"><b>In the original</b><b>In this story</b></div>
-{#each all as { id, name, before, now } (id)}
+<div class="two heads" aria-hidden="true"><b>{ORIGINAL}</b><b>{HERE}</b></div>
+{#each all as { id, name, before, now, plain } (id)}
   <section>
     <h3>{name}</h3>
     <div class="two">
-      {#each [["In the original", before, now], ["In this story", now, before]] as const as [where, text, other] (where)}
+      {#each [[ORIGINAL, before, now], [HERE, now, before]] as const as [where, text, other] (where)}
         <p>
           <small>{where}</small>
-          {#each differing(text, other) as run, at (at)}{#if run.only}<mark>{run.text}</mark>{:else}{run.text}{/if}{:else}<em>Empty</em>{/each}
+          {#each differing(text, plain ? text : other) as run, at (at)}{#if run.only}<mark>{run.text}</mark>{:else}{run.text}{/if}{:else}<em>Empty</em>{/each}
         </p>
       {/each}
     </div>
