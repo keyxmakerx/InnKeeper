@@ -60,7 +60,8 @@ test("the place opens what is here, and going somewhere takes along whoever come
   await expect(newest(page)).toContainText("Marta looks up.");
 
   await page.getByRole("button", { name: "Place: The common room" }).click();
-  await expect(here(page).getByRole("heading", { name: "The common room" })).toBeVisible();
+  // The map knows whose room that is.
+  await expect(here(page).getByRole("heading", { name: "The Lantern Inn" })).toBeVisible();
   await expect(here(page).getByRole("list", { name: "Who is here" })).toContainText("Marta");
   await here(page).getByRole("button", { name: /^Greywether Pass/ }).click();
   await expect(here(page)).toHaveCount(0);

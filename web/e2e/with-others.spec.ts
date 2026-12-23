@@ -616,7 +616,7 @@ test("each sees the host's map as their persona knows it, and the host can show 
   for (const page of [tom, una]) {
     await page.getByRole("button", { name: "Map", exact: true }).click();
     await expect(page.locator("[data-mark]")).toHaveCount(1);
-    await expect(mark(page, "The common room")).toBeVisible();
+    await expect(mark(page, "The Lantern Inn")).toBeVisible();
   }
   await expect(tom.getByText("As Tam knows it")).toBeVisible();
   await expect(button(tom, "Change the map")).toHaveCount(0);
@@ -796,7 +796,7 @@ test("one goes up to the pass alone, each place goes on by itself, and they meet
   await button(tom, "Back to the scene").click();
 
   service.answers = [say("Snow falls off his coat.\n[Next: Sam]")];
-  await goAlone(tom, "The common room");
+  await goAlone(tom, "The Lantern Inn");
   await button(tom, "Send").click();
   for (const page of [host, tom, una]) await expect(newest(page)).toContainText("Snow falls off his coat.", { timeout: 25_000 });
   await picture(host, "apart-met");
